@@ -21,8 +21,9 @@ Production correspondence, in `rust/crates/dr-recovery/src/family_head/recovery`
 
 * `published` and `declares`: `witness/record_step.rs`, in `RecoveryWitness::publish` and `admit_loss` (link area
   `witness_record`).
-* `certifiesCut` relates the keeper's inclusive last position to the exclusive end in `KeeperTenures::tenure`.
-  The source verifier authenticates the segment and its interval before `check_tenure` checks the requested cut.
+* `certifiesCut` relates the inclusive last position of a `TenureStatement` to the exclusive end in `PoolTenures::tenure`.
+  The source verifies the checkpoint it states the hold from, and the reader the pool signature, before `check_tenure`
+  checks the requested cut.
 * `Pass.over` and `Pass.moves`: `CellBarrier::point`, by which the coordinator makes the point and the witness checks it (by
   reading).
 * `comesBack`: `verify_fenced_database_cut` and `WriterFence::verify` (by reading).

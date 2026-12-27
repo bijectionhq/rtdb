@@ -1,4 +1,4 @@
-use logkeeper_contract::{BatchSeal, Lsn, Refusal, SegmentReads, WriteError};
+use {logkeeper_contract::{BatchSeal, Lsn}, logkeeper_proto::{Cause, SegmentReads, WriteFailure}};
 use logkeeper_testkit::{FaultLog, LogCall};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_database::AttachmentHealth;
@@ -54,7 +54,7 @@ async fn public_probes_are_equal_with_no_default_and_a_failed_private_default() 
     let segment = logs.head(database).await.unwrap().value.segment().unwrap();
     let held = faults.inner().latest_seal(&segment).await.unwrap().unwrap();
     let sent = BatchSeal { previous_last: Lsn(held.previous_last.0 + 1), ..held };
-    faults.inject(LogCall::Append, WriteError::Definite(Refusal::Equivocated {
+    faults.inject(LogCall::Append, WriteFailure::Definite(Cause::Equivocated {
         held: Some(Box::new(held)),
         sent: Box::new(sent),
     }));

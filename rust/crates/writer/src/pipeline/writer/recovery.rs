@@ -18,7 +18,7 @@ mod recovery_w36_step;
 pub(in crate::pipeline) use cursor::Serving;
 
 use rtdb_value::error::public;
-use logkeeper_contract::{BatchSeal, Refusal, Unknown, UnknownCause, WriteError};
+use {logkeeper_contract::BatchSeal, logkeeper_proto::{Cause, Unknown, UnknownCause, WriteFailure}};
 use rtdb_log::{ends::SettledEnd, seat::RecoveryError, segment_log::SeatedLog};
 
 use super::*;
@@ -33,21 +33,21 @@ use recovery_step::{self as step, Advice, Hears};
 use recovery_w36_step::{AfterSettlement, LogRefusal};
 
 /// The two seals of a refusal that shows two histories, or the refusal as it was.
-fn equivocation(error: WriteError) -> std::result::Result<(Option<BatchSeal>, BatchSeal), WriteError> {
+fn equivocation(error: WriteFailure) -> std::result::Result<(Option<BatchSeal>, BatchSeal), WriteFailure> {
     match error {
-        WriteError::Definite(Refusal::Equivocated { held, sent })
-        | WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { held, sent } }) => Ok((held.map(|held| *held), *sent)),
+        WriteFailure::Definite(Cause::Equivocated { held, sent })
+        | WriteFailure::Unknown(Unknown { cause: UnknownCause::Equivocated { held, sent } }) => Ok((held.map(|held| *held), *sent)),
         error => Err(error),
     }
 }
 
 impl Refused {
-    fn of(error: &WriteError) -> Self {
+    fn of(error: &WriteFailure) -> Self {
         match error {
-            WriteError::Unknown(_) => Self::Unknown,
-            WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Fenced) => Self::Taken,
+            WriteFailure::Unknown(_) => Self::Unknown,
+            WriteFailure::Definite(Cause::HeadMoved { .. } | Cause::Fenced) => Self::Taken,
             error if rtdb_log::refusal::refused_by_quarantine(error) => Self::Quarantined,
-            WriteError::Definite(_) => Self::Other,
+            WriteFailure::Definite(_) => Self::Other,
         }
     }
 }
@@ -67,11 +67,11 @@ pub(super) fn resume_position(stream: FrameCoordinates, head: Lsn, through: Vers
 /// sealed segment and says nothing below a wake. The loss that bore a database is checked against its predecessor's end
 /// before the seal (`rtdb_log::seat::Seat::seal_hot`).
 pub(in crate::pipeline) fn opened_from(
-    log: &rtdb_log::DatabaseLog, oldest: &logkeeper_contract::SegmentRef, image: &rtdb_fold_persisted::durable_roots::ColdImage,
+    log: &rtdb_log::DatabaseLog, oldest: &logkeeper_proto::SegmentRef, image: &rtdb_fold_persisted::durable_roots::ColdImage,
 ) -> Result<cursor::Opening> {
     let predecessor = &oldest.genesis.predecessor;
     let woken = match predecessor {
-        logkeeper_contract::Predecessor::Segment { .. } => None,
+        logkeeper_proto::Predecessor::Segment { .. } => None,
         _ => Some(crate::recovery::names(predecessor, image) == Some(true)),
     };
     let database = DatabaseId::from_uuid(log.database());
@@ -120,7 +120,7 @@ struct SeatRun {
     /// The end that the recovered append settled at.
     installed: Option<SettledEnd>,
     claimed: Option<cursor::Claim>,
-    roll_error: Option<WriteError>,
+    roll_error: Option<WriteFailure>,
 }
 
 impl SeatRun {
@@ -159,13 +159,13 @@ struct Watch {
 #[derive(Default)]
 struct Watched {
     /// The start of the clock that `failing` counts on.
-    origin: Option<logkeeper_effects::Tick>,
+    origin: Option<bijection_effects::Tick>,
     failing: Option<Failing>,
     refused: Option<Anomaly>,
 }
 
 impl Watched {
-    fn at(&mut self, now: logkeeper_effects::Tick) -> u64 {
+    fn at(&mut self, now: bijection_effects::Tick) -> u64 {
         let origin = *self.origin.get_or_insert(now);
         step::clock_nanos(now.saturating_duration_since(origin).as_nanos())
     }
@@ -182,10 +182,10 @@ impl RecoveryWatch {
     }
 
     /// The time `now` on the clock of this watch.
-    fn elapsed(&self, now: logkeeper_effects::Tick) -> u64 { self.watched().at(now) }
+    fn elapsed(&self, now: bijection_effects::Tick) -> u64 { self.watched().at(now) }
 
     /// The writer serves again. A failure soon after goes on where this recovery began.
-    fn serves(&self, now: logkeeper_effects::Tick) {
+    fn serves(&self, now: bijection_effects::Tick) {
         let mut watched = self.watched();
         let at = watched.at(now);
         watched.failing = lasting::after(watched.failing, Attempt::Serves, at).failing;
@@ -247,7 +247,7 @@ fn advice(refused: &Anomaly, waiting: &'static str) -> &'static str {
 pub(super) struct RecoveryWatcher {
     watch: RecoveryWatch,
     space: SpaceWatch,
-    clock: Arc<dyn logkeeper_effects::Monotonic>,
+    clock: Arc<dyn bijection_effects::Monotonic>,
     incidents: Arc<dyn rtdb_observe::IncidentSink>,
     database: uuid::Uuid,
 }
@@ -396,28 +396,6 @@ fn told_as(effect: OutcomeEffect, anomaly: Anomaly) -> Anomaly {
 }
 
 impl Writes<'_> {
-    /// All claims after the acknowledged prefix have drained with definite refusals.
-    /// Logkeeper breaks the capability on WallAhead, so renew it before sealing fresh frames.
-    pub(super) async fn rewind_wall_ahead(&mut self, first: Version, decided_wall_us: Option<i64>, wall_us: i64) -> Result<()> {
-        let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
-        let observed_at = decided_wall_us.unwrap_or_else(|| self.database.options.wall.now().as_micros());
-        seat.writer.observe_wall_ahead(observed_at, wall_us);
-        let stream = self.database.require_prefix()?.stream;
-        let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
-        writer.pipeline.end_generation_and_withdraw_from(first.0);
-        let (decided, next_lsn) = resume_position(stream, writer.acknowledged, Version(writer.pipeline.decided_through()))?;
-        writer.sequencer.resume(decided);
-        writer.next = next_lsn;
-        let acknowledged = writer.acknowledged;
-        if let Some(seat) = self.database.db_log.seat() {
-            seat.witnessed.discard_carried_above(acknowledged);
-        }
-        match Box::pin(self.database.seat_lifecycle().roll()).await? {
-            crate::Roll::InPlace(_) | crate::Roll::Resumed(_) | crate::Roll::NotDue => Ok(()),
-            crate::Roll::Fenced | crate::Roll::Lost => Err(no_writer()),
-        }
-    }
-
     pub(super) async fn append_failed(&mut self, error: AttemptError) -> Anomaly {
         if let AttemptError::SegmentLog(SegmentLogError::Equivocated { held, sent })
             | AttemptError::MayHold(SegmentLogError::Equivocated { held, sent }) = error
@@ -519,8 +497,8 @@ impl Writes<'_> {
     /// The packet remains in custody even if the read failed definitively.
     /// No later read of this history can recover a missing end. Give up the
     /// writer so its next owner can resolve requests by application receipt.
-    pub(in crate::pipeline) async fn settlement_refused(&mut self, refusal: Refusal) -> Anomaly {
-        if let Refusal::Equivocated { held, sent } = refusal {
+    pub(in crate::pipeline) async fn settlement_refused(&mut self, refusal: Cause) -> Anomaly {
+        if let Cause::Equivocated { held, sent } = refusal {
             return self.equivocated(held.map(|seal| *seal), *sent).await.with_prior_use_unknown();
         }
         let stops = rtdb_log::seat::settlement_stops_writer(&refusal);
@@ -627,7 +605,7 @@ impl Writes<'_> {
 
     /// The write error of a refused recovery, for the caller to judge. A refused settlement and two histories are dealt with
     /// here and end the recovery.
-    async fn unsettled_write(&mut self, error: RecoveryError) -> Result<WriteError> {
+    async fn unsettled_write(&mut self, error: RecoveryError) -> Result<WriteFailure> {
         let error = match error {
             RecoveryError::Settlement(refusal) => return Err(self.settlement_refused(refusal).await),
             RecoveryError::Write(error) => error,
@@ -676,13 +654,13 @@ impl Writes<'_> {
 
     /// Why a recovery ends at `step`, which asks for no outcome. A step that does ask is none to stop at, so the writer is
     /// withdrawn as for an outcome that no step asked for.
-    fn recovery_stopped(&mut self, step: SeatRecoveryStep, cause: RecoveryCause, roll_error: Option<WriteError>) -> Anomaly {
+    fn recovery_stopped(&mut self, step: SeatRecoveryStep, cause: RecoveryCause, roll_error: Option<WriteFailure>) -> Anomaly {
         match step {
             SeatRecoveryStep::Withdraw => {
                 self.withdraw_writer();
                 no_writer()
             }
-            SeatRecoveryStep::FailUnreachable => rtdb_log::log_error(logkeeper_contract::Refusal::Unreachable),
+            SeatRecoveryStep::FailUnreachable => rtdb_log::log_error(logkeeper_proto::Cause::Unreachable),
             SeatRecoveryStep::FailRollError => roll_error.map_or_else(no_writer, rtdb_log::write_error),
             SeatRecoveryStep::Unasked | SeatRecoveryStep::RecoverAppend { .. } | SeatRecoveryStep::CheckUnfenced
                 | SeatRecoveryStep::RollSegment | SeatRecoveryStep::ReadFreshHead | SeatRecoveryStep::Proceed(_) => {
@@ -937,7 +915,6 @@ mod tests {
             SegmentLogError::Ended { size: Lsn(9), split: true },
             SegmentLogError::Full,
             SegmentLogError::Unavailable,
-            SegmentLogError::WallAhead { wall_us: 9 },
             SegmentLogError::Conflict { head: Lsn(9) },
         ];
         for refusal in refusals {
@@ -1130,7 +1107,7 @@ mod tests {
         use std::collections::VecDeque;
         use std::sync::{Arc, Mutex};
 
-        use logkeeper_contract::{Next, SealEnvelope, Sealed};
+        use logkeeper_proto::{Next, SealEnvelope, Sealed};
         use rtdb_log::{PoolLog, seat::test_support::{AckRewrite, InterceptAck}};
 
         use crate::pipeline::tests::put;
@@ -1197,8 +1174,8 @@ mod tests {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut db = cell.writer(DATABASE, 1).await;
-        let denied = db.writes().settlement_refused(Refusal::StorageDenied {
-            operation: logkeeper_contract::ObjectOperation::Get, object: "packet".into(),
+        let denied = db.writes().settlement_refused(Cause::StorageDenied {
+            access: logkeeper_proto::StorageAccess::Read, object: "packet".into(),
         }).await;
         assert_eq!(denied.code, rtdb_blob::error::PERMISSION_DENIED);
         assert_eq!(denied.context["object"], "packet");
@@ -1211,10 +1188,10 @@ mod tests {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut db = cell.writer(DATABASE, 1).await;
-        let busy = db.writes().settlement_refused(Refusal::Busy).await;
+        let busy = db.writes().settlement_refused(Cause::Busy).await;
         assert!(busy.prior_use_unknown());
         assert!(db.seat.phase.recovering());
-        let missing = db.writes().settlement_refused(Refusal::EndUnrecorded).await;
+        let missing = db.writes().settlement_refused(Cause::EndUnrecorded).await;
         assert_eq!(missing.code, rtdb_log::errors::LOG_END_UNRECORDED);
         assert_eq!(missing.effect(), OutcomeEffect::MayHaveApplied);
         assert!(db.seat.phase.writer().is_none());
@@ -1339,7 +1316,7 @@ mod tests {
         use std::collections::VecDeque;
         use std::sync::Mutex;
 
-        use logkeeper_contract::{Heads, Next, SealEnvelope, Sealed};
+        use logkeeper_proto::{Heads, Next, SealEnvelope, Sealed};
         use rtdb_log::{
             PoolLog,
             seat::test_support::{AckRewrite, InterceptAck},
@@ -1417,9 +1394,7 @@ mod tests {
             let packet: Vec<_> = prepared.records.iter().map(|(_, record)| record.clone()).collect();
             let five_digest = prepared.frame_digest(1);
             let five_at = Lsn(start.0 + 1);
-            let expectation = logkeeper_contract::AppendExpectation::for_records(
-                origin.id, start, &packet, prepared.witness_ceiling,
-            ).unwrap();
+            let expectation = logkeeper_proto::AppendExpectation::for_records(origin.id, start, &packet).unwrap();
             if holders.len() == 2 {
                 script.lock().unwrap().push_back(AckRewrite::TruncateQuorum);
             }
@@ -1437,7 +1412,7 @@ mod tests {
             let observer = cell.logs.handle(0);
             let recovered = expectation.settle(&observer, &observer, &origin, cell.logs.verifier().as_ref()).await.unwrap();
             match recovered {
-                logkeeper_contract::AppendSettlement::Admitted(batch) => {
+                logkeeper_proto::AppendSettlement::Admitted(batch) => {
                     assert!(installed);
                     let verifier = cell.logs.verifier();
                     assert_eq!(expectation.authenticated_position(&origin, &batch, five_at, verifier.as_ref()).unwrap(),
@@ -1445,12 +1420,12 @@ mod tests {
                     assert!(expectation.authenticated_position(&origin, &batch, Lsn(start.0 - 1), verifier.as_ref()).is_err());
                     assert_eq!(db_b.state().frame_digests(five_at, five_at).as_deref(), Some(five_digest.as_slice()));
                 }
-                logkeeper_contract::AppendSettlement::Excluded { through } => {
+                logkeeper_proto::AppendSettlement::Excluded { through } => {
                     assert!(!installed);
                     assert_eq!(through.0 + 1, start.0);
                 }
-                logkeeper_contract::AppendSettlement::Lost(_) => panic!("no loss declared"),
-                logkeeper_contract::AppendSettlement::Undecided => panic!("a successor is installed"),
+                logkeeper_proto::AppendSettlement::Lost(_) => panic!("no loss declared"),
+                logkeeper_proto::AppendSettlement::Undecided => panic!("a successor is installed"),
             }
             assert!(db_a.writes().recover_writer().await.is_err());
             assert_eq!(db_b.writes().tx_status(&first[1].key).await.unwrap().basis.position(), two);

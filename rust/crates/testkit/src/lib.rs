@@ -7,7 +7,7 @@
 use std::{net::{Ipv4Addr, SocketAddr}, num::NonZeroU16, sync::Arc, time::Duration};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use logkeeper_effects::Skew;
+use bijection_effects::Skew;
 use rtdb_auth::{AuthConfig, ROOT_USERNAME, Secret};
 use rtdb_client::{
     AdminClient, CellName, CellTrustAnchors, Connections, Effects, FixedCredentials, HandleEvidence, HostedConfig,
@@ -209,7 +209,7 @@ pub fn run<T>(
     let effects = runtime.effects();
     let consultation = runtime.consultation();
     runtime.block_on(async move {
-        let media = MemoryMedia::simulated(effects.clone(), logkeeper_contract::ClockBounds::DEFAULT)?;
+        let media = MemoryMedia::simulated(effects.clone(), logkeeper_law::ClockBounds::DEFAULT)?;
         let anchors = anchors(&media)?;
         let auth = AuthConfig::SingleRootUser { password: Secret::new(PASSWORD) };
         let mut control = start_control(&media, &auth).await?;

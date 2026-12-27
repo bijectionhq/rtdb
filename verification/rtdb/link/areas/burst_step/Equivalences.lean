@@ -62,12 +62,12 @@ theorem link_every_absent (ends : List Ended) :
     rw [index_at ends n inside]
     cases rust : ends[n] <;> simp_all [endOf]
 
-theorem link_goes_again (ends : List Ended) (rewinds resent stopped : Bool) :
-    goes_again ends rewinds resent stopped ↔
-      BurstStep.sendsAgain (ends.map endOf) rewinds resent stopped = true := by
+theorem link_goes_again (ends : List Ended) (resent stopped : Bool) :
+    goes_again ends resent stopped ↔
+      BurstStep.sendsAgain (ends.map endOf) resent stopped = true := by
   unfold goes_again BurstStep.sendsAgain
-  rw [link_every_absent, Bool.and_eq_true]
-  cases rewinds <;> cases resent <;> cases stopped <;> simp
+  rw [link_every_absent, Bool.and_eq_true, Bool.and_eq_true]
+  cases resent <;> cases stopped <;> simp
 
 #print axioms link_sends_next
 #print axioms link_none_held

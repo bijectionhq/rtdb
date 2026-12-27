@@ -1,6 +1,6 @@
 # The cell's registers bucket, Logkeeper's registers bucket, and the control role (Pass C §1.9, §3.6; Pass O §3.4).
 #
-# Logkeeper's heads, hints and pool directories (`head/`, `hint/`, `dir/`) lie in a bucket of their own, `log_registers`,
+# Logkeeper's heads, their annexes and its hints (`head/`, `head-annex/`, `hint/`) lie in a bucket of their own, `log_registers`,
 # under a policy of its own. It holds no RTDB register, so the keepers write no bucket that holds one. Both buckets are
 # encrypted by S3's own key, so a keeper needs no KMS permission.
 #
@@ -10,8 +10,10 @@
 # Terraform writes no statement of its own: `rtdb-deploy` renders the cell's statements (ingress, control, the
 # control role's break-glass statement and the policies of the two buckets) into `registers-policy.generated.json.tftpl`
 # (`rtdb iam-policy cell registers`), and `cargo test -p rtdb-iam` fails when the checked-in template differs from the
-# rendering. The member head grants use the cell's one storage domain.
-# A pool's own role statements are rtdb-pool's (`rtdb iam-policy pool registers`).
+# rendering. A pool's own role statements are rtdb-pool's (`rtdb iam-policy pool registers`).
+#
+# What a node and a follower may do with the stores of the log, this bucket and the log's key home (storage.tf), Logkeeper
+# says: `rtdb iam-policy cell log` renders its statements into `log-policy.generated.json.tftpl`.
 
 locals {
   registers_arn             = aws_s3_bucket.registers.arn
@@ -27,6 +29,31 @@ locals {
     pool          = local.pool_tag
   }
   registers_policy = jsondecode(templatefile(local.registers_policy_document, local.registers_facts))
+  log_policy_document = "${path.module}/log-policy.generated.json.tftpl"
+  log_facts = {
+    partition      = local.partition
+    cell           = var.cell
+    domain         = local.domain
+    log_registers  = aws_s3_bucket.log_registers.bucket
+    primary_bucket = aws_s3_bucket.primary_log_keys.bucket
+    replica_bucket = aws_s3_bucket.replica_log_keys.bucket
+  }
+  # Logkeeper names no statement. A name here says which one it is, in a policy that holds others beside it.
+  log_grants = {
+    for role, statements in jsondecode(templatefile(local.log_policy_document, merge(local.log_facts, {
+      primary_key = aws_kms_key.log.arn
+      replica_key = aws_kms_replica_key.log.arn
+    }))) : role => [for index, statement in statements : merge(statement, { Sid = "LogClient${index}" })]
+  }
+  # The part that the policy of a bucket repeats for the members. It leaves out the KMS keys, whose ARNs a plan does not know
+  # and whose own policies say who uses them (storage.tf), and the denial, which each bucket already states for everybody.
+  member_log_grants = {
+    for role, statements in jsondecode(templatefile(local.log_policy_document, merge(local.log_facts, { primary_key = "", replica_key = "" }))) :
+    role => [
+      for index, statement in statements : merge(statement, { Sid = "LogClient${index}" })
+      if statement.Effect == "Allow" && !startswith(statement.Action[0], "kms:")
+    ]
+  }
   # The inline policies of each role. IAM limits their sum, without white space, and `jsonencode` writes none.
   # `terraform_data.pool_prerequisites` refuses a sum above the limit.
   inline_policies = {
@@ -46,14 +73,13 @@ locals {
     var.allow_domain_rebind ? local.registers_policy.control_break_glass : [],
   )
   member_register_grants = {
-    node     = local.registers_policy.member_node
+    node     = concat(local.registers_policy.member_node, local.member_log_grants.node)
     worker   = local.registers_policy.member_worker
-    follower = local.registers_policy.member_follower
+    follower = concat(local.registers_policy.member_follower, local.member_log_grants.follower)
   }
   # S3 refuses a bucket policy over 20,480 bytes, and each member statement repeats the member conditions. So roles that
   # hold the same grant on the same resource share it, and grants that differ only in the resource become one statement,
-  # under the first one's name. The three head grants keep statements of their own.
-  member_pinned_sids = toset(["FollowerKeeperHeadsAndHints", "NodeKeeperHeadCreate", "NodeKeeperHeadSwap"])
+  # under the first one's name.
   member_register_grant_roles = {
     for key, grants in {
       for grant in flatten([
@@ -63,7 +89,6 @@ locals {
               role = role
               sid  = statement.Sid
               rule = jsonencode({
-                Pinned    = contains(local.member_pinned_sids, statement.Sid) ? statement.Sid : ""
                 Effect    = statement.Effect
                 Action    = statement.Action
                 Condition = try(statement.Condition, {})
@@ -179,7 +204,7 @@ resource "aws_s3_bucket_policy" "registers" {
   }
 }
 
-# Logkeeper's registers bucket: the heads, the hints and the pool directories.
+# Logkeeper's registers bucket: the heads, their annexes and the hints.
 resource "aws_s3_bucket" "log_registers" {
   bucket = "${var.name}-log-reg-${local.bucket_suffix}"
   tags   = var.tags

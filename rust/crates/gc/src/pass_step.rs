@@ -32,15 +32,6 @@ pub fn audited(count: usize) -> Option<usize> {
     if count == 0 { None } else { Some(count) }
 }
 
-/// Whether a writer still appends to the segment that keeps `pack`. A log that is not hot has no such segment.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> appended == Some(pack)))]
-pub fn is_appended(appended: Option<u128>, pack: u128) -> bool {
-    match appended {
-        Some(segment) => segment == pack,
-        None => false,
-    }
-}
-
 /// Whether a pass has nothing to settle: no record, and no published root that took over from a claim.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> records > 0 || published > 0))]
 pub fn settles_nothing(records: usize, published: usize) -> bool {
@@ -137,22 +128,22 @@ pub fn is_settled(pending: usize) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (stored && through != registered)))]
-pub(super) fn reject_image(stored: bool, through: u64, registered: u64) -> bool {
+pub fn reject_image(stored: bool, through: u64, registered: u64) -> bool {
     stored && through != registered
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (!(loaded || root))))]
-pub(super) fn needs_withdrawn_roots(loaded: bool, root: bool) -> bool {
+pub fn needs_withdrawn_roots(loaded: bool, root: bool) -> bool {
     !loaded && !root
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (probed && claimed)))]
-pub(super) fn claim_blocks_sweep(probed: bool, claimed: bool) -> bool {
+pub fn claim_blocks_sweep(probed: bool, claimed: bool) -> bool {
     probed && claimed
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (root_remains ==> root)))]
-pub(super) fn may_delete_before_roots(root: bool, root_remains: bool) -> bool {
+pub fn may_delete_before_roots(root: bool, root_remains: bool) -> bool {
     root || !root_remains
 }
 

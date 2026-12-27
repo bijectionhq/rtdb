@@ -7,7 +7,7 @@
 //! next node of the ring. A wake refuses past its share of the activations. A recovery storm after a zone loss queues on
 //! activations and paces rather than refusing, up to a bounded queue and wait.
 
-use logkeeper_effects::within as timeout;
+use bijection_effects::within as timeout;
 use rtdb_database::attached::AWAKE_IDLE_FOOTPRINT;
 use std::{collections::BTreeMap, sync::Arc};
 use std::time::Duration;
@@ -237,7 +237,7 @@ const MAX_OBSERVED: usize = 256;
 /// Monitor Object: the node's admission state, which queued requests wait on via a fair per-DB
 /// round-robin wake queue. Every release wakes only the next fair database's front waiter.
 pub struct Admission {
-    monotonic: Arc<dyn logkeeper_effects::Monotonic>,
+    monotonic: Arc<dyn bijection_effects::Monotonic>,
     options: AdmissionOptions,
     state: Mutex<State>,
 }
@@ -269,7 +269,7 @@ impl Drop for WaiterGuard<'_> {
 }
 
 impl Admission {
-    pub fn new(options: AdmissionOptions, monotonic: Arc<dyn logkeeper_effects::Monotonic>) -> Self {
+    pub fn new(options: AdmissionOptions, monotonic: Arc<dyn bijection_effects::Monotonic>) -> Self {
         let now = tokio::time::Instant::from_std(monotonic.now().into_std());
         Self {
             monotonic,

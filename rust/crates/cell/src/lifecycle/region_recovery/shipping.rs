@@ -22,19 +22,17 @@ use rtdb_identity::{Certified, PoolRole};
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_dr_recovery::family_head::{
     FamilyAddress, FamilyWitnessRead,
-    recovery::{RecoveryActivation, RecoveryAuthority, RecoveryCustody, confirm_shipped_cut, confirm_unchanged_cut, cell::{CoverageJournal, ShippedDatabaseCut, publish_cell_cut}, image::{ImageCapture, prepare_image_shipment}, witness::{ParkBinding, RecoveryWitness, tenure::KeeperTenures}},
+    recovery::{RecoveryActivation, RecoveryAuthority, RecoveryCustody, confirm_shipped_cut, confirm_unchanged_cut, cell::{CoverageJournal, ShippedDatabaseCut, publish_cell_cut}, image::{ImageCapture, prepare_image_shipment}, witness::{ParkBinding, RecoveryWitness}},
 };
 use rtdb_recovery_proof::cell::{BarrierDatabase, CellBarrier, CellCertificate, CellManifest, DatabaseCut};
 use rtdb_store::register::{Db, Pool};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
-use logkeeper_contract::root_digest;
-use rtdb_fold_persisted::durable_roots::ColdRoot;
 use rtdb_writer::{CertifyPark, ParkImage};
 use serde::{Deserialize, Serialize};
 
 use super::{
     pass_step::{Image, Tell, image_outlives, period_micros, tell},
-    source::{SourceCapture, WriterImageSource},
+    source::{SourceCapture, StatedTenures, WriterImageSource},
 };
 use rtdb_cell_registers::passes::run_job;
 use crate::passes::Ticked;
@@ -118,11 +116,12 @@ pub trait ImageHolders: Send + Sync {
 
 /// What every serving node of a source Cell ships its held databases through.
 pub struct HeldImagePorts {
-    pub entropy: Arc<dyn logkeeper_effects::Entropy>,
+    pub entropy: Arc<dyn bijection_effects::Entropy>,
     /// The witness barriers each shipment must name.
     pub journal: Arc<RecoveryWitness>,
     pub source: WriterImageSource,
-    pub keeper: Arc<KeeperTenures>,
+    /// States this node's holds under its pool's signer.
+    pub stated: Arc<StatedTenures>,
     pub custody: Arc<dyn RecoveryCustody>,
     pub authority: Arc<dyn RecoveryAuthority>,
 }
@@ -185,9 +184,9 @@ impl HeldImages {
 #[async_trait]
 impl CertifyPark for HeldImages {
     async fn certify(&self, image: ParkImage<'_>) -> Result<()> {
-        let root = root_digest(&ColdRoot::Root(image.root.clone()).encode()?);
+        let root = image.checkpoint.opaque_root_digest;
         let segment = image.segment.0;
-        let capture = self.ports.source.capture_park(image, &self.ports.keeper).await?;
+        let capture = self.ports.source.capture_park(image, &self.ports.stated).await?;
         let park = ParkBinding {
             database: capture.image.bucket.database,
             segment,
@@ -200,7 +199,7 @@ impl CertifyPark for HeldImages {
 }
 
 pub struct ShipperPorts {
-    pub monotonic: Arc<dyn logkeeper_effects::Monotonic>,
+    pub monotonic: Arc<dyn bijection_effects::Monotonic>,
     pub barriers: Arc<dyn BarrierReservation>,
     pub journal: Arc<dyn CoverageJournal>,
     pub publications: Arc<dyn PublicationJournal>,
@@ -232,7 +231,7 @@ impl ImageShipper {
 
     /// A shipping pass and its fallback coverage report each have one period on the shipper's clock.
     async fn timeout<T: Send>(&self, work: impl Future<Output = T> + Send) -> Option<T> {
-        logkeeper_effects::within(self.ports.monotonic.as_ref(), self.period, work).await
+        bijection_effects::within(self.ports.monotonic.as_ref(), self.period, work).await
     }
 
     pub async fn run(self, cancel: CancellationToken) {

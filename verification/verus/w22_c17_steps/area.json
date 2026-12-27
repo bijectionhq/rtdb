@@ -1,9 +1,8 @@
 {
-  "summary": "Generation leases, purge seal framing, Arrow column layouts, timer names, keeper release rounds and disposal coverage.",
+  "summary": "Generation leases, purge seal framing, Arrow column layouts, timer names and disposal coverage.",
   "caller_sources": [
     "rust/crates/typed-model/src/generation_floor.rs",
     "rust/crates/pg-codec/src/text/column.rs",
-    "rust/crates/cell-custody/src/keeper_releases.rs",
     "rust/crates/gc/src/coverage.rs"
   ],
   "flags": [
@@ -14,11 +13,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::keeper_releases_step::cycle_total": "rust/crates/cell-custody/src/keeper_releases_step.rs",
-    "proof::keeper_releases_step::credit": "rust/crates/cell-custody/src/keeper_releases_step.rs",
-    "proof::keeper_releases_step::accumulate": "rust/crates/cell-custody/src/keeper_releases_step.rs",
-    "proof::keeper_releases_step::outstanding": "rust/crates/cell-custody/src/keeper_releases_step.rs",
-    "proof::keeper_releases_step::inspect_ledger": "rust/crates/cell-custody/src/keeper_releases_step.rs",
     "proof::coverage_step::needs_ending": "rust/crates/gc/src/coverage_step.rs",
     "proof::coverage_step::drop_end": "rust/crates/gc/src/coverage_step.rs",
     "proof::coverage_step::after_tombstone": "rust/crates/gc/src/coverage_step.rs",
@@ -44,98 +38,11 @@
     "proof::laws::float_arrays_keep_the_child_type_even_when_all_null": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::either_invalid_digit_rejects_a_timer_byte": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::a_capital_letter_is_never_canonical": "verification/verus/w22_c17_steps/laws.rs",
-    "proof::laws::a_short_page_preserves_the_release_total": "verification/verus/w22_c17_steps/laws.rs",
-    "proof::laws::a_failed_release_adds_no_credit": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::a_drop_incident_is_specific_to_its_end": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::a_tombstone_controls_the_incident": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::ordered_ranges_stay_ordered_across_a_middle_range": "verification/verus/w22_c17_steps/laws.rs"
   },
   "controls": {
-    "w22_c17_keeper_releases_cycle_total": {
-      "defect": "Discards earlier pages from the traversal total.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/keeper_releases_step.rs",
-          "find": "else { prior + page }",
-          "replace": "else { page }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/keeper_releases_step.rs",
-          "function": "cycle_total",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c17_keeper_releases_credit": {
-      "defect": "Counts failures as settled.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/keeper_releases_step.rs",
-          "find": "Some(false) | None => 0",
-          "replace": "Some(false) | None => 1"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/keeper_releases_step.rs",
-          "function": "credit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c17_keeper_releases_accumulate": {
-      "defect": "Loses the last settlement.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/keeper_releases_step.rs",
-          "find": "    total + one",
-          "replace": "    total"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/keeper_releases_step.rs",
-          "function": "accumulate",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c17_keeper_releases_outstanding": {
-      "defect": "Reports the full initial debt after partial settlement.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/keeper_releases_step.rs",
-          "find": "{ Some(rows - settled) }",
-          "replace": "{ Some(rows) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/keeper_releases_step.rs",
-          "function": "outstanding",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c17_keeper_releases_inspect_ledger": {
-      "defect": "Checks for release while live segments remain.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/keeper_releases_step.rs",
-          "find": "matches!(live, Some(false))",
-          "replace": "matches!(live, Some(true))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/keeper_releases_step.rs",
-          "function": "inspect_ledger",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w22_c17_coverage_needs_ending": {
       "defect": "Consults incidents only for already certified data.",
       "mutate": [

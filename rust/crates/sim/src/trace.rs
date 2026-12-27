@@ -8,11 +8,6 @@ use {crate::Duration, vstd::prelude::*};
 
 #[cfg(verus_keep_ghost)]
 verus! {
-// lean-link: sim_values = RTDB.Serve.SimValues.delta
-pub open spec fn activity_delta(current: u64, earlier: u64) -> u64 {
-    if current >= earlier { (current - earlier) as u64 } else { 0 }
-}
-
 // lean-link: sim_values = RTDB.Serve.SimValues.endMismatch
 pub open spec fn end_mismatch(common: usize, left: usize, right: usize) -> Option<usize> {
     if common < left || common < right { Some(common) } else { None }
@@ -40,61 +35,26 @@ pub enum CallEnd {
     Answered,
 }
 
-/// What the disk was asked to do, and how often it did not.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
-#[derive(Clone, Copy, Default, Eq, PartialEq)]
-#[cfg_attr(verus_keep_ghost, derive(Structural))]
-pub struct DiskActivity {
-    pub reads: u64,
-    pub writes: u64,
-    pub syncs: u64,
-    pub faults: u64,
-    pub power_losses: u64,
-}
-
-impl DiskActivity {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures
-            out.reads == activity_delta(self.reads, earlier.reads),
-            out.writes == activity_delta(self.writes, earlier.writes),
-            out.syncs == activity_delta(self.syncs, earlier.syncs),
-            out.faults == activity_delta(self.faults, earlier.faults),
-            out.power_losses == activity_delta(self.power_losses, earlier.power_losses),
-    ))]
-    pub(crate) fn since(self, earlier: Self) -> Self {
-        Self {
-            reads: self.reads.saturating_sub(earlier.reads),
-            writes: self.writes.saturating_sub(earlier.writes),
-            syncs: self.syncs.saturating_sub(earlier.syncs),
-            faults: self.faults.saturating_sub(earlier.faults),
-            power_losses: self.power_losses.saturating_sub(earlier.power_losses),
-        }
-    }
-}
-
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug))]
 #[derive(Clone, Eq, PartialEq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
 pub enum EffectKind {
     Opened,
-    /// `version` is the head after the call, if the database could say it. `disk` is what the call did there.
-    Called { call: Call, end: CallEnd, version: Option<u64>, disk: DiskActivity },
+    /// `version` is the head after the call, if the database could say it.
+    Called { call: Call, end: CallEnd, version: Option<u64> },
     /// The disk lost its power during a call, and the database went with it.
     LostPower,
     Crashed,
     Restarted,
     /// The database did the work whose time had come.
-    Tended { version: Option<u64>, disk: DiskActivity },
+    Tended { version: Option<u64> },
     LinkCut,
     LinkHealed,
     ProfileSet,
     ClockAdvanced(Duration),
     ClockSkewed { micros: i64 },
-    WritebackFailed,
     DiskLimited(Option<u64>),
-    LogCorrupted,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

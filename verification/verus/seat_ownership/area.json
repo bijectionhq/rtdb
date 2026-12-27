@@ -1387,8 +1387,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/ownership.rs",
-          "find": "if destination && unchanged.feed_key",
-          "replace": "if unchanged.feed_key"
+          "find": "if destination && unchanged.annex && unchanged.image {",
+          "replace": "if unchanged.annex && unchanged.image {"
         }
       ],
       "expect": [

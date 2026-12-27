@@ -1,14 +1,13 @@
 #![allow(unexpected_cfgs)]
 
-//! A follower reads each database's head itself, at a fixed period, and compares it with what the range owners delivered.
+//! A follower reads each database's head itself, at a fixed period, and compares it with what the feed delivered.
 //!
-//! An owner's silence is not evidence: only a head read shows whether an advance is missing. [`HeadReads`] keeps the one
+//! A keeper that names no commit is not evidence, and a head that changed without a commit is named by none: only a head read shows whether an advance is missing. [`HeadReads`] keeps the one
 //! point a read saw undelivered. Verus area `feed_freshness` proves that a point seen by one read is delivered by the next
-//! or the follower is told that history is missing, whatever the owners say.
+//! or the follower is told that history is missing, whatever the keepers say.
 //!
-//! [`HeadSweeps`] keeps how far one read of every followed head has shown the follower complete. An owner's word that a
-//! range is complete is an [`OwnerWord`], which nothing outside this crate can read. A page's claim is a [`Claim`], and only
-//! [`HeadSweeps::claim`] makes one.
+//! [`HeadSweeps`] keeps how far one read of every followed head has shown the follower complete. A page's claim is a
+//! [`Claim`], and only [`HeadSweeps::claim`] makes one.
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -30,13 +29,6 @@ pub struct HeadReads {
     /// The previous read gave no head.
     unread: bool,
 }
-
-/// What a keeper range owner said about the completeness of its range, in Unix microseconds. The owner can lie or be
-/// behind, so only [`HeadSweeps::claim`] uses it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub struct OwnerWord(Option<i64>);
 
 /// That the follower was given every change of some databases acknowledged by a time. The databases are those the follower
 /// was resumed with and those named by its first pages. It says nothing of any other database.
@@ -78,10 +70,6 @@ impl HeadReads {
     pub closed spec fn missed(self) -> bool { self.unread }
 }
 
-impl OwnerWord {
-    pub closed spec fn said(self) -> Option<i64> { self.0 }
-}
-
 impl Claim {
     pub closed spec fn at(self) -> i64 { self.through_us }
 
@@ -106,25 +94,19 @@ impl HeadSweeps {
     }
 }
 
-/// What a page may claim: the earlier of the owner's word and the sweeps', for the databases of the sweep, and nothing
-/// while either is missing.
-pub open spec fn claimed(proved: Option<(i64, u64)>, owner: Option<i64>) -> Option<(i64, u64)> {
-    match (proved, owner) {
-        (Some(p), Some(o)) => Some((if p.0 <= o { p.0 } else { o }, p.1)),
-        _ => None,
-    }
-}
-
 pub open spec fn reaches(held: FeedPoint, other: FeedPoint) -> bool {
     other.version <= held.version && other.committed <= held.committed
 }
 
 }
 
-/// Whether a follower that holds `held` was given everything up to `other`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == reaches(held, other)))]
-fn covers(held: FeedPoint, other: FeedPoint) -> bool {
-    other.version <= held.version && other.committed <= held.committed
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl FeedPoint {
+    /// Whether a follower that holds `self` was given everything up to `other`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == reaches(self, other)))]
+    pub fn covers(self, other: FeedPoint) -> bool {
+        other.version <= self.version && other.committed <= self.committed
+    }
 }
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
@@ -138,7 +120,7 @@ impl HeadReads {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.seen() is None, !out.missed()))]
     pub fn new() -> Self { Self { seen: None, unread: false } }
 
-    /// Records a read that gave no head. True when the previous one gave none either: nobody but the range owners has
+    /// Records a read that gave no head. True when the previous one gave none either: no register has
     /// answered for a whole period, so a follower that no claim of completeness reaches must be told.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == old(self).missed(), final(self).missed(), final(self).seen() == old(self).seen(),
@@ -156,7 +138,7 @@ impl HeadReads {
     ))]
     pub fn overdue(&self, held: FeedPoint) -> bool {
         match self.seen {
-            Some(seen) => !covers(held, seen),
+            Some(seen) => !held.covers(seen),
             None => false,
         }
     }
@@ -170,7 +152,7 @@ impl HeadReads {
     ))]
     pub fn read(&mut self, held: FeedPoint, read: FeedPoint) -> bool {
         self.unread = false;
-        if covers(held, read) {
+        if held.covers(read) {
             self.seen = None;
             return false;
         }
@@ -183,16 +165,6 @@ impl HeadReads {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl Default for HeadSweeps {
     fn default() -> Self { Self::new() }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl OwnerWord {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.said() == through_us))]
-    pub(crate) fn new(through_us: Option<i64>) -> Self { Self(through_us) }
-
-    /// Whether the owner said anything.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.said() is Some)))]
-    pub(crate) fn is_given(&self) -> bool { self.0.is_some() }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -276,20 +248,12 @@ impl HeadSweeps {
         }
     }
 
-    /// What a page may say of a range, given the range owner's word.
+    /// What a page may say of its completeness.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out is Some == claimed(self.proved(), owner.said()) is Some,
-        out is Some ==> claimed(self.proved(), owner.said()) == Some((out->0.at(), out->0.named())),
+        out is Some == self.proved() is Some,
+        out is Some ==> self.proved() == Some((out->0.at(), out->0.named())),
     ))]
-    pub fn claim(&self, owner: &OwnerWord) -> Option<Claim> {
-        match (self.proved, owner.0) {
-            (Some(proved), Some(owner)) => Some(Claim {
-                through_us: if proved.through_us <= owner { proved.through_us } else { owner },
-                pages: proved.pages,
-            }),
-            _ => None,
-        }
-    }
+    pub fn claim(&self) -> Option<Claim> { self.proved }
 }
 
 #[cfg(test)]
@@ -297,36 +261,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_owner_s_word_is_passed_on_only_as_far_as_a_sweep_showed() {
-        let claim = |sweeps: &HeadSweeps, owner| {
-            sweeps.claim(&OwnerWord::new(owner)).map(|claim| (claim.through_us(), claim.pages()))
-        };
+    fn a_page_claims_only_what_a_whole_sweep_showed() {
+        let claim = |sweeps: &HeadSweeps| sweeps.claim().map(|claim| (claim.through_us(), claim.pages()));
         let mut sweeps = HeadSweeps::new();
-        assert_eq!(claim(&sweeps, Some(100)), None);
+        assert_eq!(claim(&sweeps), None);
         sweeps.begin(40, 2, 1);
-        assert_eq!(claim(&sweeps, Some(100)), None, "the sweep is still under way");
+        assert_eq!(claim(&sweeps), None, "the sweep is still under way");
         sweeps.settled(&HeadReads::new(), at(1, 1));
         sweeps.finish();
-        assert_eq!(claim(&sweeps, Some(100)), Some((40, 2)));
-        assert_eq!(claim(&sweeps, Some(30)), Some((30, 2)));
-        assert_eq!(claim(&sweeps, None), None);
+        assert_eq!(claim(&sweeps), Some((40, 2)));
 
         sweeps.begin(70, 3, 1);
         sweeps.missed();
         sweeps.finish();
-        assert_eq!(claim(&sweeps, Some(100)), Some((40, 2)), "a sweep that could not read a head shows nothing");
+        assert_eq!(claim(&sweeps), Some((40, 2)), "a sweep that could not read a head shows nothing");
 
         let mut behind = HeadReads::new();
         assert!(behind.read(at(1, 1), at(1, 2)));
         sweeps.begin(80, 3, 1);
         sweeps.settled(&behind, at(1, 1));
         sweeps.finish();
-        assert_eq!(claim(&sweeps, Some(100)), Some((40, 2)), "a sweep that found an advance missing shows nothing");
+        assert_eq!(claim(&sweeps), Some((40, 2)), "a sweep that found an advance missing shows nothing");
 
         sweeps.begin(90, 3, 2);
         sweeps.settled(&HeadReads::new(), at(1, 1));
         sweeps.finish();
-        assert_eq!(claim(&sweeps, Some(100)), Some((40, 2)), "one head of two was read");
+        assert_eq!(claim(&sweeps), Some((40, 2)), "one head of two was read");
     }
 
     fn at(version: u64, committed: u64) -> FeedPoint { FeedPoint { version, committed } }

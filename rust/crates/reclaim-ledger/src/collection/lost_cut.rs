@@ -19,7 +19,7 @@
 use std::collections::BTreeSet;
 
 use bytes::Bytes;
-use logkeeper_contract::Refusal;
+use logkeeper_proto::Cause;
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_frame_evidence::frame_header::FrameCoordinates;
 use rtdb_unit_store::lineage::{fork_fence::HoldRuling, unconfirmed_holds::{HoldRelease, SeenHolds, UnconfirmedHolds}};
@@ -113,7 +113,7 @@ impl LostCut {
     }
 }
 
-fn busy() -> Anomaly { rtdb_log::log_error(Refusal::Busy) }
+fn busy() -> Anomaly { rtdb_log::log_error(Cause::Busy) }
 
 impl CollectionRecords<'_> {
     /// What the loss of `database` lost. `None` until a pass recorded it.

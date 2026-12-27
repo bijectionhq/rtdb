@@ -26,7 +26,6 @@
     "proof::subscription_step::head_answer": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
     "proof::subscription_step::repeated_refusal": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
     "proof::subscription_step::log_start": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
-    "proof::subscription_step::opens_at_tail": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
     "proof::subscription_step::own_commit": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
     "proof::subscription_step::seal_shows": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
     "proof::subscription_step::scope_moved": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
@@ -287,23 +286,6 @@
         {
           "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
           "function": "log_start",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c09_subscription_step_opens_at_tail": {
-      "defect": "Keeps an unsampled subscription away from the tail.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
-          "find": "        None => true,\n    }\n}",
-          "replace": "        None => false,\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
-          "function": "opens_at_tail",
           "category": "postcondition not satisfied"
         }
       ]

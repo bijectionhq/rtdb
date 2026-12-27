@@ -2,7 +2,7 @@ use rtdb_value::error::public;
 use rtdb_erase_ledger::looked_up::OwnAnswers;
 use std::{sync::Arc, time::Duration};
 
-use logkeeper_contract::{Checkpoint, Head, HeadVersion, Lsn, SegmentRef, TenureEvidence, TenureSigner, Versioned};
+use {logkeeper_contract::{Checkpoint, Generation, HeadVersion, Lsn}, logkeeper_proto::{Head, Versioned}};
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::{census::TableTotals, persisted::{history::{ForkFrom, RestorableRange}}, durable_roots::ColdImage};
 use crate::recovery::{Withdrawn, Won};
@@ -101,7 +101,7 @@ pub(super) enum WriterControl {
     OpenWriter { won: Box<Won>, reply: Reply<Version> },
     OpenWriterWithGrant { won: Box<Won>, grant: SeatGrant, reply: Reply<Version> },
     SeatGrant(Reply<SeatGrant>),
-    Tenure { epoch: WriterEpoch, reply: Reply<(TenureSigner, TenureEvidence)> },
+    CommittedTenure { epoch: WriterEpoch, through: Lsn, reply: Reply<(Generation, Checkpoint)> },
     Restrict { narrowing: Narrowing, reply: Reply<Drained> },
     /// Answers once no equivocation is being recorded, since the writer records one before it goes on.
     SettleEquivocation(Reply<()>),
@@ -109,7 +109,7 @@ pub(super) enum WriterControl {
     Refresh(Reply<()>),
     LoadBirthRoot(Reply<()>),
     LoadNewestRoot(Reply<()>),
-    DropParkedHistory { log: DatabaseLog, segment: SegmentRef, coverage: Checkpoint, reply: Reply<()> },
+    DropParkedHistory { log: DatabaseLog, seal: Checkpoint, reply: Reply<()> },
     PendingLineageMasks(Reply<bool>),
     ColdForkPoint { child: Uuid, from: ForkFrom, reply: Reply<ChildBasis> },
     SharedBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, terms: rtdb_history::lineage::BirthTerms, reply: Reply<ColdImage> },
@@ -127,7 +127,7 @@ pub(super) enum WriterControl {
         reply: Reply<(Versioned<Head>, Option<RecordedRestore>)>,
     },
     SettleStandingRestore { log: DatabaseLog, standing: Option<crate::JudgedStanding>, reply: Reply<Option<RecordedRestore>> },
-    GiveUpLostRestore { log: DatabaseLog, evidence: logkeeper_contract::LossEvidence, reply: Reply<bool> },
+    GiveUpLostRestore { log: DatabaseLog, evidence: logkeeper_proto::LossEvidence, reply: Reply<bool> },
     GiveUpRefusedRestore { log: DatabaseLog, retry: [u8; 32], reply: Reply<bool> },
     RestoreCold { log: DatabaseLog, time: Timestamp, expected: HeadVersion, reply: Reply<(Versioned<Head>, Restored)> },
     TableTotalsAt { time: Option<Timestamp>, reply: Reply<(TableTotals, Timestamp)> },
@@ -591,7 +591,10 @@ impl WriterControl {
                 finish(db, status, reply, result);
             }
             Self::SeatGrant(reply) => { let r = Ok(db.seat_lifecycle().seat_grant()); finish(db, status, reply, r); }
-            Self::Tenure { epoch, reply } => { let r = db.seat_status().tenure(epoch).await; finish(db, status, reply, r); }
+            Self::CommittedTenure { epoch, through, reply } => {
+                let r = db.seat_status().committed_tenure(epoch, through).await;
+                finish(db, status, reply, r);
+            }
             Self::Restrict { narrowing, reply } => { let r = db.seat_lifecycle().restrict(narrowing); finish(db, status, reply, r); }
             Self::SettleEquivocation(reply) => finish(db, status, reply, Ok(())),
             Self::ReadFresh { probe, reply } => {
@@ -608,8 +611,8 @@ impl WriterControl {
             Self::Refresh(reply) => { let r = db.refresh().await; finish(db, status, reply, r); }
             Self::LoadBirthRoot(reply) => { let r = db.forks().load_birth_root().await; finish(db, status, reply, r); }
             Self::LoadNewestRoot(reply) => { let r = db.forks().load_newest_root().await; finish(db, status, reply, r); }
-            Self::DropParkedHistory { log, segment, coverage, reply } => {
-                let r = db.write_view().drop_parked_history(&log, &segment, &coverage).await;
+            Self::DropParkedHistory { log, seal, reply } => {
+                let r = db.write_view().drop_parked_history(&log, &seal).await;
                 finish(db, status, reply, r);
             }
             Self::PendingLineageMasks(reply) => { let r = db.pending_lineage_masks().await; finish(db, status, reply, r); }
@@ -1378,9 +1381,10 @@ impl WriterHandle {
         self.call_control(WriterControl::SeatGrant).await
     }
 
-    /// Lends the segment key and evidence only while this actor holds the requested writer epoch.
-    pub async fn tenure(&self, epoch: WriterEpoch) -> Result<(TenureSigner, TenureEvidence)> {
-        self.call_control(|reply| WriterControl::Tenure { epoch, reply }).await
+    /// The generation of the writer and its committed checkpoint at `through`, only while this actor holds the requested
+    /// writer epoch and `through` ends a batch of its segment. The checkpoint names no root.
+    pub async fn committed_tenure(&self, epoch: WriterEpoch, through: Lsn) -> Result<(Generation, Checkpoint)> {
+        self.call_control(|reply| WriterControl::CommittedTenure { epoch, through, reply }).await
     }
 
     pub async fn restrict(&self, narrowing: Narrowing) -> Result<Drained> {
@@ -1419,11 +1423,9 @@ impl WriterHandle {
         self.call_control(WriterControl::LoadNewestRoot).await
     }
 
-    pub async fn drop_parked_history(
-        &self, log: &DatabaseLog, segment: &SegmentRef, coverage: &Checkpoint,
-    ) -> Result<()> {
-        let (log, segment, coverage) = (log.clone(), segment.clone(), coverage.clone());
-        self.call_control(|reply| WriterControl::DropParkedHistory { log, segment, coverage, reply }).await
+    pub async fn drop_parked_history(&self, log: &DatabaseLog, seal: &Checkpoint) -> Result<()> {
+        let (log, seal) = (log.clone(), seal.clone());
+        self.call_control(|reply| WriterControl::DropParkedHistory { log, seal, reply }).await
     }
 
     pub async fn pending_lineage_masks(&self) -> Result<bool> {
@@ -1491,7 +1493,7 @@ impl WriterHandle {
     }
 
     /// Gives up the pending restore whose own segment lost its keepers under `evidence` ([`Forks::give_up_lost_restore`]).
-    pub async fn give_up_lost_restore(&self, log: &DatabaseLog, evidence: logkeeper_contract::LossEvidence) -> Result<bool> {
+    pub async fn give_up_lost_restore(&self, log: &DatabaseLog, evidence: logkeeper_proto::LossEvidence) -> Result<bool> {
         let log = log.clone();
         self.call_control(|reply| WriterControl::GiveUpLostRestore { log, evidence, reply }).await
     }

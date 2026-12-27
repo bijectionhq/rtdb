@@ -1,4 +1,4 @@
-//! The end tag of a stored cursor, the clock spread, the first seal of a segment and the bounds of a time scan.
+//! The presence tag of a stored position, the clock spread, the first seal of a segment and the bounds of a time scan.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -33,15 +33,15 @@ pub open spec fn floor_of(before: u64, start: u64) -> u64 { if before < start { 
 pub open spec fn whole(before: u64, floor: u64) -> bool { before == floor }
 }
 
-/// The byte that says whether an interval has an end key after it.
+/// The byte that says whether a value follows it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == tagged(present)))]
-pub(crate) fn end_tag(present: bool) -> u8 {
+pub(crate) fn presence_tag(present: bool) -> u8 {
     if present { 1 } else { 0 }
 }
 
-/// Whether an end key follows the tag. `None` for a byte that no writer writes.
+/// Whether a value follows the tag. `None` for a byte that no writer writes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == told(tag)))]
-pub(crate) fn end_follows(tag: u8) -> Option<bool> {
+pub(crate) fn is_present(tag: u8) -> Option<bool> {
     if tag == 0 {
         Some(false)
     } else if tag == 1 {
@@ -74,12 +74,6 @@ pub(crate) fn first_seal(previous: u64, start: u64, same_chain: bool) -> FirstSe
     }
 }
 
-
-/// Whether a page tells more of its completeness than the one delivered last.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (!same && given)))]
-pub(crate) fn advances_horizon(same: bool, given: bool) -> bool {
-    !same && given
-}
 
 /// The position after which a scan for a batch time reads: no segment holds a record before its start.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == floor_of(before, start)))]

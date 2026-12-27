@@ -3,7 +3,7 @@
 #![allow(unexpected_cfgs)]
 
 use sha2::{Digest as _, Sha256};
-use logkeeper_contract::{BatchSeal, EvidenceVerifier, IdentityVerifier, Lsn, PlainCommitmentPath, SegmentGenesis, SegmentHeader, SegmentId};
+use {logkeeper_contract::{BatchSeal, EvidenceVerifier, IdentityVerifier, Lsn, PlainCommitmentPath, SegmentHeader, SegmentId}, logkeeper_proto::SegmentGenesis};
 use std::collections::BTreeMap;
 use rtdb_history::lineage::Birth;
 use rtdb_value::{error::Result, timestamp::Timestamp};
@@ -13,7 +13,7 @@ pub enum HeaderInput {
     Genesis { birth: Birth },
     Idle {
         time: Timestamp,
-        floor: logkeeper_contract::ClockBounds,
+        floor: logkeeper_law::ClockBounds,
         rounds: Vec<IdleRound>,
         tail: BTreeMap<SegmentId, SegmentHeader>,
     },
@@ -161,11 +161,11 @@ pub mod commitment;
 
 impl HeaderCommitment {
     pub fn idle_tail(tail: BTreeMap<SegmentId, SegmentHeader>) -> Option<Self> {
-        Self::idle(logkeeper_contract::ClockBounds::EXACT, tail)
+        Self::idle(logkeeper_law::ClockBounds::EXACT, tail)
     }
 
     pub fn idle(
-        floor: logkeeper_contract::ClockBounds,
+        floor: logkeeper_law::ClockBounds,
         tail: BTreeMap<SegmentId, SegmentHeader>,
     ) -> Option<Self> {
         wire::idle_commitment(floor, tail)
@@ -186,7 +186,7 @@ pub use control::{ControlCommitment, ControlKind, mark_fold_digest, xact_control
 /// bounds). Neither process state nor node deployment configuration participates
 /// in the derivation during verification or replay, so writer sealing, log
 /// reopen/replay, and offline certificate verification derive the exact same
-/// [`logkeeper_contract::SafeLowerBound`].
+/// [`logkeeper_law::SafeLowerBound`].
 ///
 /// The writer that seals a Beacon judges its rounds as fresh evidence, and a reader of the frame as kept evidence.
 /// `judge` says which.
@@ -196,8 +196,8 @@ pub fn derive_idle_witness(
     rounds: &[IdleRound],
     at: Lsn,
     judge: RoundJudge<'_>,
-    floor: logkeeper_contract::ClockBounds,
-) -> Option<logkeeper_contract::SafeLowerBound> {
+    floor: logkeeper_law::ClockBounds,
+) -> Option<logkeeper_law::SafeLowerBound> {
     let (fresh, appends) = rounds.split_last()?;
     if !floor.is_valid() || !idle_bound::is_whole(rounds, at) {
         return None;
@@ -231,10 +231,10 @@ impl FrameHeader {
     }
 
     /// Componentwise union of the authenticated widening floor and every
-    /// keeper-signed [`logkeeper_contract::ClockBounds`] across
+    /// keeper-signed [`logkeeper_law::ClockBounds`] across
     /// [`Self::idle_rounds`], or `None` if no idle rounds or invalid bounds
     /// are present.
-    pub fn idle_rounds_clock_bounds(&self) -> Option<logkeeper_contract::ClockBounds> {
+    pub fn idle_rounds_clock_bounds(&self) -> Option<logkeeper_law::ClockBounds> {
         let Self::Continuing(next) = self else { return None };
         idle_bound::signed_bounds(next.idle_floor(), &next.idle_rounds)
     }
@@ -248,7 +248,7 @@ impl FrameHeader {
     }
 
     /// Verifies an idle Beacon header's signed rounds under its durable widening
-    /// floor and returns its authenticated [`logkeeper_contract::SafeLowerBound`]
+    /// floor and returns its authenticated [`logkeeper_law::SafeLowerBound`]
     /// (carrying the union of the signed keeper bounds and widening floor) iff
     /// `ContinuingTime::Idle` equals the exact derived lower bound from
     /// [`derive_idle_witness`]. The refusal carries what the rounds prove about their keepers. Kept evidence.
@@ -257,21 +257,21 @@ impl FrameHeader {
         genesis: &SegmentHeader,
         at: Lsn,
         verifier: &dyn EvidenceVerifier,
-    ) -> std::result::Result<logkeeper_contract::SafeLowerBound, IdleRefusal> {
+    ) -> std::result::Result<logkeeper_law::SafeLowerBound, IdleRefusal> {
         self.judged_idle_witness(genesis, at, RoundJudge::Kept(verifier))
     }
 
     /// [`Self::checked_idle_witness_bound`] for the writer that seals this header now. Fresh evidence.
     pub fn sealed_idle_witness(
         &self, genesis: &SegmentHeader, at: Lsn, verifier: &dyn IdentityVerifier,
-    ) -> Option<logkeeper_contract::SafeLowerBound> {
+    ) -> Option<logkeeper_law::SafeLowerBound> {
         self.judged_idle_witness(genesis, at, RoundJudge::Fresh(verifier)).ok()
     }
 
     /// The rule of both.
     fn judged_idle_witness(
         &self, genesis: &SegmentHeader, at: Lsn, judge: RoundJudge<'_>,
-    ) -> std::result::Result<logkeeper_contract::SafeLowerBound, IdleRefusal> {
+    ) -> std::result::Result<logkeeper_law::SafeLowerBound, IdleRefusal> {
         let Self::Continuing(next) = self else { return Err(IdleRefusal::Unproven) };
         let lo = self.idle_witness().ok_or(IdleRefusal::Unproven)?;
         if self.segment() != genesis.id() {
@@ -313,7 +313,7 @@ impl FrameOpening {
             && !placement::origin(
                 genesis.log_ref.log.0, u128::from_be_bytes(birth.database().0),
                 birth.created().map(|(_, epoch)| epoch.0),
-                matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty { .. }),
+                matches!(genesis.predecessor, logkeeper_proto::Predecessor::Empty { .. }),
             )
         {
             return None;
@@ -597,18 +597,17 @@ mod tests {
     }
 
     fn verified_test_opening(mut header: FrameHeader, at: Lsn) -> crate::frame_facts::VerifiedOpening {
-        use logkeeper_contract::{
-            ClusterId, LogId, LogRef, ScopeId, FeedKey, KeeperId, LOG_FORMAT, Member, NodeId, PlainBatch,
-            GroupId, OwnerGroup, Predecessor, Signer, Zone, chain_base, plain_root,
-        };
+        use {logkeeper_contract::{
+    ClusterId, LogId, LogRef, ScopeId, KeeperId, LOG_FORMAT, Member, NodeId, PlainBatch, GroupId, OwnerGroup, Signer, Zone,
+    chain_base, plain_root,
+}, logkeeper_proto::Predecessor};
 
         let signer = Signer::from_seed(&[1; 32]);
         let genesis = SegmentGenesis {
-            writer_binding: logkeeper_contract::IdentitySignature::new(Vec::new(), logkeeper_contract::ED25519, Vec::new()).unwrap(),
+            writer_binding: logkeeper_contract::IdentitySignature::new(logkeeper_contract::SignerCredential::CertChain(Vec::new()), logkeeper_contract::ED25519, Vec::new()).unwrap(),
             format: LOG_FORMAT,
             admission: 0, quiet_ms: 0,
             log_ref: LogRef { cluster: ClusterId::new("cell").unwrap(), owner: GroupId::new(ScopeId::new("domain").unwrap(), OwnerGroup::new("pool").unwrap()), log: LogId(1) },
-            feed_key: FeedKey::for_log(LogId(1)),
             writer: [1; 32],
             writer_node: NodeId(1),
             segment_key: signer.public_key(),

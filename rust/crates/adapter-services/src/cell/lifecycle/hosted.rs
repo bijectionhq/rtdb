@@ -21,7 +21,7 @@ use rtdb_cell_registers::records::{
     ServingScope, TerminalSealEvidenceRecord,
 };
 use rtdb_cell_registers::standing::{KeptSeal, ResumeTarget, Service, Standing, SuspensionCut, SuspensionId, SuspensionParty};
-use logkeeper_effects::WallClock;
+use bijection_effects::WallClock;
 use rtdb_domain::tenant::PrincipalIdentity;
 use rtdb_history::disposal::Custody;
 use rtdb_history::lineage::{AdmittedDigest, BirthStatement};

@@ -14,7 +14,7 @@
   "required_functions": {
     "proof::refusal_w43_step::definite": "rust/crates/log/src/refusal/refusal_w43_step.rs",
     "proof::refusal_w43_step::writer": "rust/crates/log/src/refusal/refusal_w43_step.rs",
-    "proof::laws::the_same_judgement_reaches_both_callers": "verification/verus/w43_a13_steps/laws.rs",
+    "proof::laws::a_retirement_before_birth_is_never_an_end": "verification/verus/w43_a13_steps/laws.rs",
     "proof::laws::a_dropped_segment_is_never_an_outage": "verification/verus/w43_a13_steps/laws.rs",
     "proof::laws::a_marker_covers_the_last_slot": "verification/verus/w43_a13_steps/laws.rs",
     "proof::ship_step::retired_through": "rust/crates/log/src/recovery_history/ship_step.rs"
@@ -25,8 +25,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/refusal/refusal_w43_step.rs",
-          "find": "    match cause {\n        Cause::EndUnrecorded => Definite::EndUnrecorded,",
-          "replace": "    match cause {\n        Cause::EndUnrecorded => Definite::Corrupted,"
+          "find": "    match cause {\n        Observed::EndUnrecorded => Definite::EndUnrecorded,",
+          "replace": "    match cause {\n        Observed::EndUnrecorded => Definite::Corrupted,"
         }
       ],
       "expect": [
@@ -42,8 +42,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/refusal/refusal_w43_step.rs",
-          "find": "    match cause {\n        Cause::Punctured => Writer::Segment(SegmentReport::Punctured),",
-          "replace": "    match cause {\n        Cause::Punctured => Writer::Unavailable,"
+          "find": "    match cause {\n        Observed::Punctured => Writer::Segment(SegmentReport::Punctured),",
+          "replace": "    match cause {\n        Observed::Punctured => Writer::Unavailable,"
         }
       ],
       "expect": [
@@ -54,7 +54,7 @@
         }
       ]
     },
-    "w43-a13-laws-the-same-judgement-reaches-both-callers": {
+    "w43-a13-laws-a-retirement-before-birth-is-never-an-end": {
       "defect": "Conflates retirement before birth with a database that ended.",
       "mutate": [
         {
@@ -66,7 +66,7 @@
       "expect": [
         {
           "file": "verification/verus/w43_a13_steps/laws.rs",
-          "function": "the_same_judgement_reaches_both_callers",
+          "function": "a_retirement_before_birth_is_never_an_end",
           "category": "postcondition not satisfied"
         }
       ]

@@ -16,7 +16,7 @@ mod root_step;
 use std::{convert::Infallible, future::Future, sync::Arc};
 
 use async_trait::async_trait;
-use logkeeper_contract::{Head, Refusal, Versioned, WriteError};
+use logkeeper_proto::{Head, Cause, Versioned, WriteFailure};
 use rtdb_domain::names::CellName;
 use rtdb_effects::plan::drive;
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, birth_object, put_birth_root};
@@ -170,9 +170,9 @@ impl ImportedRoots {
         let log = self.log.database(replacement);
         let (evidence, head) = match log.create(cold.root.clone()).await {
             Ok(head) => (root_step::HeadEvidence::Created, head),
-            Err(WriteError::Definite(Refusal::Exists)) => {
+            Err(WriteFailure::Definite(Cause::Exists)) => {
                 let head = log.observe_head().await.map_err(log_error)?.into_head();
-                let same = matches!(&head.value, Head::Sealed { cut, proof: logkeeper_contract::DurablePoint::Empty } if *cut == cold.cut());
+                let same = matches!(&head.value, Head::Sealed { cut, proof: logkeeper_proto::DurablePoint::Empty } if *cut == cold.cut());
                 (root_step::HeadEvidence::Reopened(same), head)
             }
             Err(error) => return Err(write_error(error)),

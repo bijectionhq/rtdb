@@ -71,8 +71,7 @@ groups:
         annotations:
           summary: A corrupt secondary key-home copy could not be repaired and awaits an operator
       - alert: RtdbKeyHomeSecondarySilent
-        # Each node asks the second bucket every 15 s, so a quiet cell is seen too. A database that takes more than about 40
-        # records a second can use up its keyring, 4096 records, before this fires.
+        # Each node asks the second bucket every 15 s, so a quiet cell is seen too. Writes go on, so nothing else shows it.
         expr: |
           max by (rtdb_cell) (rtdb_key_home_secondary_silent_seconds{job="rtdb"}) > 45
           or sum by (rtdb_cell) (increase(rtdb_key_home_secondary_failures_total{job="rtdb"}[5m])) > 5
@@ -80,7 +79,7 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: The key bucket in the recovery region does not answer or refuses requests. No new key is confirmed, so each writer stops at its next keyring (4096 records), segment, flush or start, and a node that restarts does not come up. See dev/architecture/storage.md, Recovery region
+          summary: The key bucket in the recovery region does not answer or refuses requests. Writes and starts go on, but each key made meanwhile has one copy and is lost if the serving region is lost first. Erases, retired keys, replaced keyrings and new recovery buckets wait until it answers. See dev/architecture/storage.md, Recovery region
       - alert: RtdbServedLogFailing
         # The node's own log of what it served before a segment ended. It stays while the gauge does, so it needs no "for".
         expr: rtdb_served_log_failing_seconds{job="rtdb"} > 60
@@ -94,12 +93,6 @@ groups:
           severity: critical
         annotations:
           summary: Two different batches of one segment carry the signature of the same writer key, so the key is in other hands
-      - alert: RtdbDestroyedStoreAnswered
-        expr: increase(rtdb_destroyed_store_answered_total{job="rtdb"}[1h]) > 0
-        labels:
-          severity: critical
-        annotations:
-          summary: A keeper store that an operator recorded as destroyed answered, so a declared loss can have given up batches that still exist
       - alert: RtdbHostClockOff
         # 0.5 s is the bound that every host relies on when it ends a certificate (HOST_WALL_BEHIND). The measure holds only
         # what no slow round and no allowed keeper error explains, so any value above the bound is a wrong clock.
@@ -461,13 +454,6 @@ groups:
           severity: critical
         annotations:
           summary: A suspended database keeps log frames that an erase covers, and the deadline of the erase is near or has passed
-      - alert: RtdbErasureSegmentUndropped
-        # A pass looks at such a segment once a day, so the window covers two passes.
-        expr: increase(rtdb_erasure_segment_undropped_total{job="rtdb"}[2d]) > 0
-        labels:
-          severity: warning
-        annotations:
-          summary: A log segment that no reader needs is not dropped, so its key lives and the archive of its database keeps growing. The log line names the database and the segment
       - alert: RtdbErasureObjectUnsettled
         expr: increase(rtdb_erasure_object_unsettled_total{job="rtdb"}[1h]) > 0
         labels:

@@ -63,7 +63,7 @@ output "health_outputs" {
 }
 
 output "recovery_partner_endpoint" {
-  description = "What a commissioned partner Cell takes unchanged as its `recovery_source`: a text that only RTDB's module reads. Null without `recovery_partners`."
+  description = "What a commissioned partner Cell takes unchanged as its `recovery_source`: a text that only RTDB's module reads. Null without `recovery_partners`. A Cell that ships nothing has no pool signers to give, and its partner refuses the text."
   value = length(var.recovery_partners) == 0 ? null : jsonencode({
     cell                = var.cell
     account             = local.account
@@ -73,7 +73,6 @@ output "recovery_partner_endpoint" {
     replica_key_bucket  = aws_s3_bucket.replica_keys.bucket
     replica_kms_key_arn = aws_kms_replica_key.domain.arn
     reader_role_arn     = one(aws_iam_role.declared_loss_reader[*].arn)
-    trust_pem           = local.trust
-    retired_ca_pem      = var.retired_ca_pem
+    pool_signers        = try(var.recovery_node.pool_signers, {})
   })
 }

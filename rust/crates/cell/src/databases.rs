@@ -14,7 +14,7 @@ use rtdb_cell_bridge::writer_ports::WriterPorts;
 use rtdb_maintenance::jobs::{DomainJobs, JobReply, JobRequest, JobWorkers, Renewals, request_job};
 use rtdb_writer::{DatabaseOpener, PoolPorts, WriterHandle};
 use rtdb_store::register::{Cell, Pool};
-use {rtdb_domain::storage_domain::StorageDomain, rtdb_keys::keyrings::LeaseClock};
+use {rtdb_domain::storage_domain::StorageDomain, rtdb_keys::keyrings::KeyLeaseTime};
 use rtdb_erasure::DomainCollection;
 use crate::maintenance::due_store::DueStore;
 use rtdb_cell_membership::membership::{Membership, WorkerPeer};
@@ -66,7 +66,7 @@ pub fn writer_databases(
 /// - they drop a segment that every keeper lost once the operator recorded the destroyed stores.
 pub fn pool_ports(
     registers: &DueStore, cell: &Cell, pool: &Pool, node: &rtdb_store::register::NodeId, domain: &StorageDomain,
-    lease: Arc<dyn LeaseClock>,
+    lease: Arc<dyn KeyLeaseTime>,
 ) -> PoolPorts {
     PoolPorts {
         due_reporter: Some(crate::maintenance::due_runner::CellDueReporter::new(registers.clone(), cell.clone(), pool.clone(), node.as_str())),
@@ -80,7 +80,6 @@ pub fn pool_ports(
         // The serving host injects the cell's grant-root observation (`rtdb_host::process::node_domain`).
         // The serving host injects the pool's recorder, which needs the pool's logs.
         equivocations: None,
-        destroyed_stores: Arc::new(crate::disposal::RecordedStores::new(registers.control_records(), cell.clone())),
     }
 }
 
@@ -139,14 +138,14 @@ impl WriterDatabases for DomainDatabases {
 pub struct MemberWorkers {
     dialer: MemberDialer<Job>,
     membership: Arc<Membership>,
-    wall: Arc<dyn logkeeper_effects::WallClock>,
+    wall: Arc<dyn bijection_effects::WallClock>,
 }
 
 impl MemberWorkers {
     pub fn new(
         dialer: MemberDialer<Job>,
         membership: Arc<Membership>,
-        wall: Arc<dyn logkeeper_effects::WallClock>,
+        wall: Arc<dyn bijection_effects::WallClock>,
     ) -> Self {
         Self { dialer, membership, wall }
     }

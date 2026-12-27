@@ -41,7 +41,7 @@
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
-        "the head binds its logical predecessor from its keeper seal and retains it across physical rolls": "(?s)pub fn epoch_predecessor.*?head_step::told_predecessor\\(matches!\\(&self\\.head\\.value,\\s*Head::Open\\s*\\{\\s*\\.\\.\\s*\\}\\),\\s*self\\.writer_epoch\\.0,\\s*held\\)[\\s\\S]*?Head::Open\\s*\\{\\s*genesis,\\s*\\.\\.\\s*\\}\\s*=>\\s*Some\\(genesis\\.predecessor\\.digest\\(\\)\\),\\s*Head::Sealed\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Head::Ended\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+None,\\s*\\};\\s*Self\\s*\\{\\s*epoch_predecessor:\\s*head_step::held_predecessor\\(opened,\\s*epoch\\),\\s*\\.\\.self\\s*\\}.*?let Some\\(epoch\\) = ownership::sealed_epoch\\(rolls, held_epoch, opened\\) else \\{.*?let birth = if rolls\\.is_some\\(\\) \\{ birth \\} else \\{ birth\\.after_seal\\(&next\\.head, epoch\\) \\};.*?let encoded = encode_with_birth\\(epoch, cut, &bytes, birth, next\\.version\\)\\?;"
+        "the head binds its logical predecessor from its keeper seal and retains it across physical rolls": "(?s)pub fn epoch_predecessor.*?head_step::told_predecessor\\(matches!\\(&self\\.head\\.value,\\s*Head::Open\\s*\\{\\s*\\.\\.\\s*\\}\\),\\s*self\\.writer_epoch\\.0,\\s*held\\)[\\s\\S]*?Head::Open\\s*\\{\\s*genesis,\\s*\\.\\.\\s*\\}\\s*=>\\s*Some\\(genesis\\.predecessor\\.digest\\(\\)\\),\\s*Head::Sealed\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Head::Ended\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+None,\\s*\\};\\s*Self\\s*\\{\\s*epoch_predecessor:\\s*head_step::held_predecessor\\(opened,\\s*epoch\\),\\s*\\.\\.self\\s*\\}"
       }
     },
     {
@@ -95,6 +95,14 @@
       ],
       "require": {
         "Founder records and trust history are nondeletable Control CAS families": "(?s)Self::FounderAuthority => RegisterFamily::new\\(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, \"founder-authority\", 3\\),\\s*Self::FounderTrust => RegisterFamily::new\\(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, \"founder-trust\", 1\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/scoped_head/register.rs"
+      ],
+      "require": {
+        "a roll keeps the stored predecessor of its epoch and every other seal records the one that it opens": "let\\s+rolls\\s+=\\s+said\\.roll\\.map\\(\\|segment\\|\\s+ownership::goes_on\\(segment\\.0,\\s+rolled\\(head,\\s+next\\)\\)\\);\\s+let\\s+epoch\\s+=\\s+ownership::sealed_epoch\\(rolls,\\s+\\*held,\\s+next\\.version\\.0\\)\\.ok_or\\(RegisterError::Lost\\)\\?;[\\s\\S]*?let\\s+birth\\s+=\\s+if\\s+rolls\\s+\\{\\s+birth\\s+\\}\\s+else\\s+\\{\\s+birth\\.after_seal\\(&next\\.head,\\s+epoch\\)\\s+\\};\\s+Ok\\(\\(encode_with_birth\\(epoch,\\s+cut,\\s+record,\\s+birth,\\s+next\\.version\\)\\?,\\s+wakes\\)\\)"
       }
     }
   ],

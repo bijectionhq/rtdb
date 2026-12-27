@@ -63,12 +63,6 @@ pub(crate) fn der_signature_allowed(is_p256: bool) -> bool {
     is_p256
 }
 
-/// A contextual signature verification requires a non-empty domain-separation context.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> len > 0))]
-pub(crate) fn signing_context_valid(len: usize) -> bool {
-    len > 0
-}
-
 /// The fixed-width signature of a COSE envelope, if there are as many bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures (out is Some) <==> (bytes@.len() == 64),

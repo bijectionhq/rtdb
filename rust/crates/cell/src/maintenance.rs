@@ -26,8 +26,6 @@ pub mod pacing;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod pass_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod route_step;
 pub mod selected_move;
 pub mod succession;

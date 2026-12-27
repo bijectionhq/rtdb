@@ -530,7 +530,7 @@ impl SessionPlacement {
         ).await
     }
 
-    async fn wait_for_admitted_reopen(&self, database: &str, deadline: logkeeper_effects::Tick) -> bool {
+    async fn wait_for_admitted_reopen(&self, database: &str, deadline: bijection_effects::Tick) -> bool {
         // The token came from the exact attachment this principal was admitted to at session open.
         // Only a same-writer roll can continue it, so its immutable birth, pool, and tenant facts still apply.
         let token = self.placement.token();
@@ -658,8 +658,8 @@ impl SessionPlacement {
 impl SessionPlacement {
     pub(crate) fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
     pub(crate) fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { self.node.execution_observer() }
-    pub(crate) fn entropy(&self) -> &Arc<dyn logkeeper_effects::Entropy> { self.node.entropy() }
-    pub(crate) fn monotonic(&self) -> Arc<dyn logkeeper_effects::Monotonic> { self.node.monotonic() }
+    pub(crate) fn entropy(&self) -> &Arc<dyn bijection_effects::Entropy> { self.node.entropy() }
+    pub(crate) fn monotonic(&self) -> Arc<dyn bijection_effects::Monotonic> { self.node.monotonic() }
     pub(crate) fn user(&self) -> Option<&str> { self.identity.user_id() }
     pub(crate) fn check_open(&self) -> Result<()> {
         self.node.ensure_open()?;

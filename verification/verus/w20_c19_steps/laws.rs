@@ -47,12 +47,6 @@ proof fn an_override_survives_inheritance(first: usize, second: usize)
 {
 }
 
-proof fn a_shorter_hold_still_fits(call: int, held: int, shorter: int, deadline: int)
-    requires 0 <= shorter <= held, tier_step::fits(call, held, deadline),
-    ensures tier_step::fits(call, shorter, deadline),
-{
-}
-
 proof fn the_type_reservation_covers_the_cache(bytes: int, count: usize)
     requires 0 <= bytes, bytes * 17 <= usize::MAX, sort_step::evicts(count),
     ensures

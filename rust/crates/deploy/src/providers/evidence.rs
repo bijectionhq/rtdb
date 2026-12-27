@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use logkeeper_contract::{Caller, ClusterId, IdentitySignature, EvidenceVerifier, IdentityVerifier, KeeperId, SignKind, Zone};
-use logkeeper_net::{CaEvidenceVerifier, CaIdentityVerifier, RetiredCa};
+use logkeeper_pki::{CaEvidenceVerifier, CaIdentityVerifier, RetiredCa};
 use rtdb_identity::{Trust, Usage};
 use rtdb_value::error::Result;
 
@@ -61,7 +61,7 @@ impl TrustedCas {
         let now_ms = now.duration_since(UNIX_EPOCH).ok().and_then(|elapsed| u64::try_from(elapsed.as_millis()).ok())
             .ok_or_else(|| invalid("The clock of this process is outside the range of a retirement"))?;
         let cas = retired.iter().map(|(former, retired_at)| retired_ca(former, *retired_at)).collect::<Result<Vec<_>>>()?;
-        let verifier = CaEvidenceVerifier::new(CaIdentityVerifier::new(logkeeper_net::TrustAnchors::from(&trust.root_store())), cas, now_ms)
+        let verifier = CaEvidenceVerifier::new(CaIdentityVerifier::new(logkeeper_pki::TrustAnchors::from(&trust.root_store().roots[..])), cas, now_ms)
             .map_err(|refusal| invalid(format!("retiredTrust: {refusal}")))?;
         let former = retired.into_iter()
             .map(|(trust, retired_at)| Former { trust, through_ms: retired_at.epoch_ms() })
@@ -81,12 +81,13 @@ impl TrustedCas {
     /// signature under a configured CA is another fault, and nothing is said of it here.
     fn name_missing_ca(&self, at_ms: u64, usage: Usage, signature: &IdentitySignature) {
         let at = UNIX_EPOCH + Duration::from_millis(at_ms);
-        let live = self.trust.certifies(signature.chain(), at, usage);
+        let logkeeper_contract::SignerCredential::CertChain(chain) = signature.credential() else { return };
+        let live = self.trust.certifies(chain, at, usage);
         let retired = !live && self.former.iter().any(|ca| {
-            evidence_step::covers(at_ms, ca.through_ms) && ca.trust.certifies(signature.chain(), at, usage)
+            evidence_step::covers(at_ms, ca.through_ms) && ca.trust.certifies(chain, at, usage)
         });
         if !evidence_step::issuer_missing(live, retired) { return; }
-        let Some(issuer) = rtdb_identity::stated_issuer(signature.chain()) else { return };
+        let Some(issuer) = rtdb_identity::stated_issuer(chain) else { return };
         let mut named = self.named.lock().unwrap_or_else(PoisonError::into_inner);
         if !evidence_step::report_issuer(named.len(), NAMED_ISSUERS, named.contains(&issuer)) { return; }
         named.insert(issuer.clone());

@@ -93,17 +93,6 @@ pub fn incident_stands(covers: bool, decision: bool, mark: bool) -> bool {
     covers && decision && mark
 }
 
-/// Whether the stored incident accounts for the range without asking the log. One that rests on a statement about a destroyed
-/// store does not, since the store may have come back.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (stands && stated != Some(true))))]
-pub fn accounted_before(stands: bool, stated: Option<bool>) -> bool {
-    let rests_on_statement = match stated {
-        Some(stated) => stated,
-        None => false,
-    };
-    stands && !rests_on_statement
-}
-
 /// Whether the log holds an erase that a living relative never got and that no record names.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (read && !flagged && holds)))]
 pub fn owes_erase(read: bool, flagged: bool, holds: bool) -> bool {
@@ -129,6 +118,6 @@ pub fn is_read(relatives: usize) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (!(objects > 0 || progress > 0 || ledger > 0))))]
-pub(super) fn inventory_empty(objects: usize, progress: usize, ledger: usize) -> bool {
+pub fn inventory_empty(objects: usize, progress: usize, ledger: usize) -> bool {
     objects == 0 && progress == 0 && ledger == 0
 }

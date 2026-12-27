@@ -21,9 +21,9 @@ use bytes::Bytes;
 use rtdb_register_schema::register::{RegisterFamily, RegisterKey, RegisterPrefix, WriteDiscipline, check_key_bounds, key_step, valid_component};
 #[cfg(test)]
 use rtdb_register_schema::register::{GrantClass, MAX_REGISTER_KEY_BYTES};
-use logkeeper_law::{settle_tagged_mutation, settled_tagged_write};
+use logkeeper_primitives::{settle_tagged_mutation, settled_tagged_write};
 /// The send-doubt latch and settlement verdicts every identified register mutation shares, whatever store carries it.
-pub use logkeeper_law::{Attempt, MutationSends, Sent, TaggedSettlement};
+pub use logkeeper_primitives::{Attempt, MutationSends, Sent, TaggedSettlement};
 use rtdb_value::{error::{Anomaly, Result}, page::{Page, PageSize}};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
@@ -274,7 +274,7 @@ impl<T> PreparedWrite<T> {
     pub const fn in_doubt(&self) -> bool { self.sends.in_doubt() }
 
     /// Classifies a fresh observation of this register against this prepared write by delegating
-    /// to [`logkeeper_law::settle_tagged_mutation`], preserving the observed [`Identified<T>`]
+    /// to [`logkeeper_primitives::settle_tagged_mutation`], preserving the observed [`Identified<T>`]
     /// payload.
     ///
     /// Settlement keys on [`WriteId`] (never payload equality), so a concurrent overwrite back to
@@ -293,7 +293,7 @@ impl<T> PreparedWrite<T> {
 }
 
 /// Settles one identified conditional mutation against a fresh read-back of its key by delegating to
-/// [`logkeeper_law::settle_tagged_mutation`].
+/// [`logkeeper_primitives::settle_tagged_mutation`].
 ///
 /// `write` is the mutation's own [`WriteId`], stored inside the bytes it schedules; `observed` is the provider tag and
 /// stored [`WriteId`] a read-back found, or `None` for an absent key. The verdict depends only on these identities,
@@ -366,10 +366,10 @@ impl<T> WriteSettlement<T> {
     }
 
     /// Projects this settlement to its verdict in Logkeeper's shared settlement order
-    /// ([`logkeeper_law::Verdict`] over [`logkeeper_law::CasDecision`]) via
+    /// ([`logkeeper_primitives::Verdict`] over [`logkeeper_primitives::CasDecision`]) via
     /// [`settled_tagged_write`]: `Applied` is `Decided(Won)`, `NotApplied` is `Decided(Lost)`, and
     /// both `Pending` and `Unknown` stay `Pending`.
-    pub fn law_outcome(&self) -> logkeeper_law::Verdict<logkeeper_law::CasDecision> {
+    pub fn law_outcome(&self) -> logkeeper_primitives::Verdict<logkeeper_primitives::CasDecision> {
         settled_tagged_write(self.tagged())
     }
 }
@@ -1182,7 +1182,7 @@ impl<T: DeserializeOwned> Register<T> {
     }
 
     /// Settles an ambiguous [`PreparedWrite`] by reading the register back and applying
-    /// [`logkeeper_law::settle_tagged_mutation`] via [`PreparedWrite::settle_observed`].
+    /// [`logkeeper_primitives::settle_tagged_mutation`] via [`PreparedWrite::settle_observed`].
     ///
     /// If `prepared.in_doubt()` is true and the read-back itself fails, the failure is converted
     /// into [`crate::errors::OUTCOME_UNKNOWN`] so an interrupted read-back never erases doubt.
@@ -1627,17 +1627,17 @@ mod tests {
         let applied = prepared_co.settle_observed(Some(ours.clone()));
         assert_eq!(applied, WriteSettlement::Applied(ours.clone()));
         assert_eq!(applied.tagged(), TaggedSettlement::Landed);
-        assert_eq!(applied.law_outcome(), logkeeper_law::Verdict::Decided(logkeeper_law::CasDecision::Won));
+        assert_eq!(applied.law_outcome(), logkeeper_primitives::Verdict::Decided(logkeeper_primitives::CasDecision::Won));
 
         let lost = prepared_co.settle_observed(Some(other.clone()));
         assert_eq!(lost, WriteSettlement::NotApplied(Some(other.clone())));
         assert_eq!(lost.tagged(), TaggedSettlement::Lost);
-        assert_eq!(lost.law_outcome(), logkeeper_law::Verdict::Decided(logkeeper_law::CasDecision::Lost));
+        assert_eq!(lost.law_outcome(), logkeeper_primitives::Verdict::Decided(logkeeper_primitives::CasDecision::Lost));
 
         let pending = prepared_co.settle_observed(None);
         assert_eq!(pending, WriteSettlement::Pending(None));
         assert_eq!(pending.tagged(), TaggedSettlement::Resend);
-        assert_eq!(pending.law_outcome(), logkeeper_law::Verdict::Pending);
+        assert_eq!(pending.law_outcome(), logkeeper_primitives::Verdict::Pending);
 
         let cas_reg: RemovableRegister<Counter> = store.removable(crate::removable_family!(TEST_FAMILY));
         let cas_key = cas_reg.key("pool-a", &["d"]).unwrap();
@@ -1656,7 +1656,7 @@ mod tests {
         let superseded = prepared_replace.settle_observed(Some(rival_same_payload.clone()));
         assert_eq!(superseded, WriteSettlement::Unknown(Some(rival_same_payload.clone())));
         assert_eq!(superseded.tagged(), TaggedSettlement::Superseded);
-        assert_eq!(superseded.law_outcome(), logkeeper_law::Verdict::Pending);
+        assert_eq!(superseded.law_outcome(), logkeeper_primitives::Verdict::Pending);
 
         // PreparedDelete keys on exact (tag, write), so a recreated object with a fresh WriteId
         // (even under an aliased tag) settles Superseded, never Pending/Resend.

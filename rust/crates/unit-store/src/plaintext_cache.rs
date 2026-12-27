@@ -612,14 +612,14 @@ fn matches_plaintext(plaintext: &Bytes, expected: Option<&ExpectedDigest<'_>>) -
 
 #[cfg(test)]
 mod tests {
-    use rtdb_keys::{keyrings::{L_KEY, LeaseClock, LeaseOwner}, memory::ManualLeaseClock};
+    use rtdb_keys::{keyrings::{L_KEY, KeyLeaseTime, LeaseOwner}, memory::ManualLeaseClock};
 
     use super::*;
 
     /// A keyring lease of [`L_KEY`] the test ends by dropping its owner or by moving its clock.
     fn lease() -> (LeaseOwner, RangeLease, Arc<ManualLeaseClock>) {
         let (owner, manual) = (LeaseOwner::default(), Arc::new(ManualLeaseClock::default()));
-        let clock: Arc<dyn LeaseClock> = manual.clone();
+        let clock: Arc<dyn KeyLeaseTime> = manual.clone();
         let lease = owner.lease(&clock, clock.now() + L_KEY);
         (owner, lease, manual)
     }

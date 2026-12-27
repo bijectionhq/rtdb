@@ -326,12 +326,12 @@ class ReclamationShellTests(ShellCase):
              "Remains { held, destroyed, read }", "Remains { held, destroyed: true, read }"),
             ("the word includes each open line and the settlement of each named relative",
              "open_elsewhere: open.elsewhere,", "open_elsewhere: false,"),
-            ("a settled lost log pairs the checked surviving end with its retired key deadline",
+            ("a settled lost log pairs the end that was given up with its retired key deadline",
              "step::unless_absent(read, absent)", "step::unless_absent(read, true)"),
-            ("a settled lost log pairs the checked surviving end with its retired key deadline",
-             "if !self.retire_lost_log(log, lost).await? { return Ok(None); }", ""),
-            ("a settled lost log pairs the checked surviving end with its retired key deadline",
-             "step::settled_end(lost.end(), deadline)", "step::settled_end(0, deadline)"),
+            ("a settled lost log pairs the end that was given up with its retired key deadline",
+             "self.retire_lost_log(log, lost).await?;\n        self.lost_log_unreadable", "self.lost_log_unreadable"),
+            ("a settled lost log pairs the end that was given up with its retired key deadline",
+             "step::settled_end(end.0, row.unreadable_from(end))", "step::settled_end(0, row.unreadable_from(end))"),
             ("nothing is concluded before the content is gone, and the record names what was missing then",
              "        if !word::may_judge(held, gone) { return Ok(Word::Wait); }\n", ""),
             ("nothing is concluded before the content is gone, and the record names what was missing then",
@@ -431,59 +431,23 @@ class ReclamationShellTests(ShellCase):
             record, ("", mark),
         )
 
-    def test_live_node_logs_retry_without_route_references_or_departure_holds(self):
-        law = "the live node retries each bound log independently through bounded local reconciliation"
-        for original in (
-            "self.progress.advance(&ledger, issued_through(self.effects)).await",
-            "self.log.node_log_databases()?.map(|database| NodeLogRounds",
-            "run_job(served, cancellation.cancelled()),",
-            "run_job(probe, cancellation.cancelled()),",
-        ):
-            self.check_rejected_replacements("route-journal", law, original, ("",))
-
     def test_every_change_of_a_keeper_or_a_key_has_one_hand(self):
         shell = "disposal-tombstone"
-        law = "the handle on the keepers sends one question and nothing else"
-        self.check_rejected_replacements(
-            shell, law, "    inspection: KeeperInspection,",
-            ("    pub(super) inspection: KeeperInspection,", "    inspection: Arc<dyn KeeperPort>,"),
-        )
-        self.check_rejected_replacements(
-            shell, law, "self.scope.cell == *cell && self.scope.pool == *pool",
-            ("self.scope.cell == *cell", "self.scope.pool == *pool"),
-        )
-        for same in ("log_address::names(log, &self.db)", "kept.db.same_database"):
-            self.check_rejected_replacements(
-                shell, "inspection and release match the immutable keeper scope before comparing the duty",
-                f"self.local_keepers(), {same}", (f"self.own_keepers.as_ref(), {same}",),
-            )
-        self.check_rejected_replacements(
-            shell, "inspection and release match the immutable keeper scope before comparing the duty",
-            "owner.serves(&self.db.cell, &self.db.pool)", ("true",),
-        )
-        question = "self.inspection.absence(member, segment, issued_by_ms, verifier.now(), monotonic.sleep(ABSENCE_PROBE_TIMEOUT)).await"
-        self.check_rejected_replacements(
-            shell, law, question,
-            ("self.inspection.call_member(member, SegRequest::Fence { segment }, progress).await",
-             question.replace("issued_by_ms", "0"),
-             question.replace("monotonic.sleep(ABSENCE_PROBE_TIMEOUT)", "std::future::pending()"),
-             "MemberAbsence::Silent", "MemberAbsence::Answered"),
-        )
         self.check_forbidden_replacements(
             shell, "no other module builds a request that changes a keeper",
-            "        self.view.maintenance.drop_segment_past(segment, basis.named(), unheld).await?;",
+            "        let disposed = self.view.maintenance.dispose_log(&log).await?;",
             ("        self.port.call_member(member, SegRequest::Drop { segment: segment.id }, progress).await?;",
              "        self.port.call_member(member, SegRequest::Fence { segment: segment.id }, progress).await?;"),
         )
         self.check_forbidden_replacements(
             shell, "no shipped line of the pool heads builds a request that changes a keeper",
-            "Err(Refusal::NotFound) => Ok(super::acts::LossSuccessorStatus::Superseded),",
-            ("Err(Refusal::NotFound) => { drop(SegRequest::Fence { segment }); Ok(super::acts::LossSuccessorStatus::Superseded) }",),
+            "Err(Cause::NotFound) => Ok(super::acts::LossSuccessorStatus::Superseded),",
+            ("Err(Cause::NotFound) => { drop(SegRequest::Fence { segment }); Ok(super::acts::LossSuccessorStatus::Superseded) }",),
         )
         self.check_forbidden_replacements(
-            shell, "a segment key is deleted only as the dead key that Logkeeper named",
-            "        self.delete_segment_key(&ended.dead_key(id)).await?;",
-            ("        self.segment_keys.delete(&ended.dead_key(id)).await?;",),
+            shell, "no RTDB crate deletes a segment key",
+            "        let disposed = self.view.maintenance.dispose_log(&log).await?;",
+            ("        self.segment_keys.delete(&key).await?;", "        self.view.segment_keys().delete(&key).await?;"),
         )
 
     def test_a_named_child_keeps_its_tombstone(self):
@@ -505,7 +469,7 @@ class ReclamationShellTests(ShellCase):
              "deleted += Box::pin(self.collect_after_head(parent, true, None, parent_log.as_ref())).await?.deleted;\n            if !lineage::lineage",
              "if !lineage::lineage"),
             ("the child retains the tombstone's parent through unlink and collection",
-             "{\n                return Ok((deleted, DisposalProgress::Remaining { until: self.next_disposal_pass() }));\n            }\n        }\n        if tombstone.ending()", "{}\n        }\n        if tombstone.ending()"),
+             "{\n                return Ok((deleted, DisposalProgress::Remaining { until: self.next_disposal_pass() }));\n            }\n        }\n        // The records that go below", "{}\n        }\n        // The records that go below"),
             ("a child tombstone stays while the parent names the child",
              " || lineage::exists(self.store, child).await?", ""),
             ("a parent hears of a child by its reference or its list entry, and the register of the child decides",
@@ -1162,11 +1126,10 @@ class ReclamationShellTests(ShellCase):
              "seal.last.0, index, birth.is_some(),", "seal.last.0, index, false,"),
             ("a birth can only occupy the first singleton of its segment",
              " || (birth && last != base)", ""),
-            ("the rolled segment archives evidence before its per-record punctures",
-             "writes.keep_segment_evidence(writer_epoch, log, &segment, end).await?;", ""),
-            ("the rolled segment archives evidence before its per-record punctures",
-             "writes.puncture_segment_records(log, &segment, end, basis, unheld).await",
-             ""),
+            ("each ended segment has its evidence archived before the log is given up through its end",
+             "writes.keep_segment_evidence(writer_epoch, log, ended, *end).await?;", ""),
+            ("each ended segment has its evidence archived before the log is given up through its end",
+             "if parked.is_none_or(|seal| seal.genesis().id() != ended.id) {", "if parked.is_none() {"),
             ("archive retirement applies to birth packs", retired,
              "manifest.packs[..manifest.seek(floor)].iter().filter(|pack| !pack.birth).map(|pack| self.key(pack.range))"),
             ("disposal sweeps the archive under the tombstone, after every leased swap claim of it is closed", "claims.iter().any(leased_swap_claim).then_some(key)",
@@ -1179,13 +1142,13 @@ class ReclamationShellTests(ShellCase):
             ("orphan collection uses the committed archive floor or disposal",
              "let evidence = if expired.contains(key) { &expired_claims } else { &claims };", "let evidence = &claims;"),
             ("the scoped birth proof is installed independently of the archive",
-             "if restore::marked(bytes) { return Err(Refusal::Busy); }", ""),
+             "if restore::marked(bytes) { return Err(Cause::Busy); }", ""),
             ("the scoped birth proof is installed independently of the archive",
              "BirthEvidence { birth: evidence, ..prior }", "prior"),
             ("the scoped birth proof is installed independently of the archive",
              "head_step::publication(prior.birth, evidence, opening)", "head_step::publication(&[], evidence, opening)"),
             ("the scoped birth proof is installed independently of the archive",
-             "head.feed_key == birth.witness.genesis.feed_key", "true"),
+             "head.log_ref == *db,", "true,"),
         ):
             self.check_rejected_replacements("reverse-birth", law, original, (replacement,))
 
@@ -1445,7 +1408,7 @@ class ReclamationShellTests(ShellCase):
             ("if !floors.keys().eq(self.keyrings.iter()) {", "if false {"),
             ("for pair in floors.chunks(2) {", "for pair in floors.chunks(2).take(1) {"),
             ("prioritize_review(&mut floors, turn);", ""),
-            ("logkeeper_effects::join_all(closes).await", "futures::future::try_join_all(closes).await?"),
+            ("bijection_effects::join_all(closes).await", "futures::future::try_join_all(closes).await?"),
             ("Ok(Some(closure)) => receipts.push(closure),", "Ok(Some(_)) => (),"),
             ("if !closing_step::closure_barrier(floors.len(), receipts.len(), failure)? { return Ok(false); }", ""),
             ("closing_step::closure_barrier(floors.len(), receipts.len(), failure)?", "closing_step::closure_barrier(floors.len(), floors.len(), failure)?"),
@@ -1562,7 +1525,7 @@ class ReclamationShellTests(ShellCase):
             "CollectionRecords::new(self.storage.store().as_ref()).witness_retirement(db, scopes, &self.time).await?;",
             ("",),
         )
-        opening = "    pub async fn segment_key_lease_deadline(&self) -> Result<crate::WitnessedDeadline> {\n"
+        opening = "    async fn dispose_log(&self) -> WriteResult<Disposed> {\n"
         self.check_forbidden_replacements(
             "keyring-lease", "no RTDB crate takes a segment key", opening,
             (opening + "        let _ = self.segment_keys.get(&self.db, SegmentId(0)).await;\n",))
@@ -2149,48 +2112,38 @@ class ReclamationShellTests(ShellCase):
         ):
             self.check_rejected_replacements("disposal-tombstone", cov_law, original, (replacement,))
         for law, original, replacement in (
-            ("a silent member is judged by the operator's statement about its own store",
-             "let statement = destroyed.statement(&member).await?;", "let statement = Some(String::new());"),
-            ("the proof includes every signed reply and the exact destroyed keeper and store",
-             "store: gone.member.store", "store: other.store"),
-            ("the proof includes every signed reply and the exact destroyed keeper and store",
-             "self.signed.into_iter().map(StoreGone::Signed)", "self.signed.into_iter().skip(1).map(StoreGone::Signed)"),
-            ("one inspection supplies the signed replies and the outstanding members of the same round",
-             "signed = inspected.signed;", "signed.clear();"),
-            ("one inspection supplies the signed replies and the outstanding members of the same round",
-             "nowhere::Owes { member, answered }", "nowhere::Owes { member, answered: false }"),
-            ("an answering member can only report a contradictory statement before judgment",
-             "nowhere::Told::Reported { member }\n                }",
-             "nowhere::Told::Stated { member, statement: None }\n                }"),
-            ("an answering member can only report a contradictory statement before judgment",
-             "let destroyed = judge(named, from, judged)?;", "let destroyed = Vec::new();"),
-            ("an unheld segment gets a fresh retirement probe only for its own database and identifier",
-             "self.retirement_after_description(segment.log_ref(), segment.id, Ok(Some(segment.clone())))", "self.retirement_after_description(&self.log_ref(), segment.id, Ok(None))"),
-            ("an empty roll still needs proof of absence from every named store",
-             "empty_restore(base.0, end.0)", "empty_restore(end.0, base.0)"),
-            ("an empty roll still needs proof of absence from every named store",
-             "self.probe_stored_nowhere(id, end, genesis, destroyed).await", "Ok(None)"),
-            ("an empty roll still needs proof of absence from every named store",
-             "heads.empty_genesis(&self.db, id).await?", "heads.empty_genesis(&self.db, other).await?"),
-            ("a described segment is given up only with a copy of its own genesis and the proof that no keeper stores it",
-             "if segment.id != id || !log_address::names(segment.log_ref(), &self.db)", "if !log_address::names(segment.log_ref(), &self.db)"),
-            ("a described segment is given up only with a copy of its own genesis and the proof that no keeper stores it",
-             "Ok(evidence) => Ok(evidence.prove(segment.genesis, self.verifier.now())),", "Ok(_) => Ok(None),"),
-            ("a described segment is given up only with a copy of its own genesis and the proof that no keeper stores it",
-             "Err(Stop::Failed(error)) => Err(crate::refusal::evidence_read_error(error)),", "Err(Stop::Failed(_)) => Ok(None),"),
+            ("a segment that the chain names and Logkeeper has no record of is given up only with the proof for all of it",
+             "evidence: vec![self.proven_unread(at, end.0).await?] })", "evidence: Vec::new() })"),
+            ("a segment that the chain names and Logkeeper has no record of is given up only with the proof for all of it",
+             "Some(segment) if segment.genesis.base != named.base => Err(log_error(Cause::Corrupted).into()),", ""),
             ("only a finished proof counts as a loss",
-             "Err(Stop::Undecided(_)) => Ok(false),", "Err(Stop::Undecided(_)) => Ok(true),"),
-            ("only the signed answer of the store that the genesis named settles its member",
-             "MemberAbsence::Empty(signed) => return Ok(signed),", "MemberAbsence::Empty(_) => release_step::Reply::Silent,"),
-            ("only the signed answer of the store that the genesis named settles its member",
-             "same_store: store == member.store", "same_store: false"),
+             "Err(Stop::Undecided(undecided)) => Ok(Accounting::Undecided(undecided)),", "Err(Stop::Undecided(_)) => Ok(Accounting::Whole(UncoveredHistory::default())),"),
             ("a segment that does not open is told as closed, and never as gone",
-             "Err(_) => Opened::Closed(kept),", "Err(_) => retired,"),
-            ("a closed segment is gone only by the proof of its keepers",
-             "extent_read::Told::Gone(self.stored_nowhere(&named, from, destroyed).await?)",
-             "extent_read::Told::Gone(UnreadableEvidence::KeyRetired { key: retired })"),
-            ("a segment that is told as released is given up only with its own gone key",
-             "Answer::Released => self.retired(named.log, named.id).await?,", "Answer::Released => Some(self.assumed(named.id)),"),
+             "return Ok(segment_read::Told::Closed);", "return self.proven_unread(at, last).await.map(segment_read::Told::Lost);"),
+            ("a closed segment is lost only by Logkeeper's proof for the same positions",
+             "return self.proven_unread(at, last).await.map(segment_read::Told::Lost),", "return self.proven_unread(at, at).await.map(segment_read::Told::Lost),"),
+            ("a closed segment is lost only by Logkeeper's proof for the same positions",
+             "self.certify_unreadable(Lsn(from), Lsn(through), &[])", "self.certify_unreadable(Lsn(through), Lsn(through), &[])"),
+            ("silence and a copy leave a range undecided, and no refusal proves that it is lost",
+             "Cause::Needed { .. } => UndecidedOn::Copy,", "Cause::Needed { .. } => UndecidedOn::Silence,"),
+            ("a declared loss gives up the replaced segment only by the proof for its own positions",
+             "if unread_step::is_below(from.0, header.base.0) { return Err(log_error(Cause::InvalidBasis)); }", ""),
+            ("a declared loss gives up the replaced segment only by the proof for its own positions",
+             "Stop::Undecided(undecided) => Ok(Err(undecided)),", "Stop::Undecided(_) => Err(log_error(Cause::Busy)),"),
+            ("an ended log loses a key or a copy only under its recorded end, with its children settled",
+             "self.require_ended_as(given_up, children).await?;", ""),
+            ("an ended log loses a key or a copy only under its recorded end, with its children settled",
+             "self.require_ended_as(given_up, children).await.map_err(crate::log_error)?;", ""),
+            ("an ended log loses a key or a copy only under its recorded end, with its children settled",
+             "children.settles(self.database(), &head)", "true"),
+            ("a live log is trimmed only under a basis and an account that both cover the cut",
+             "return Err(Cause::InvalidBasis.into());\n        }\n        let trimmed", "}\n        let trimmed"),
+            ("a live log is trimmed only under a basis and an account that both cover the cut",
+             "return Err(crate::log_error(Cause::InvalidBasis));\n        }\n        match", "}\n        match"),
+            ("a proof that records are unreadable covers the positions that were asked for",
+             "if !proof.covers(&log, from, through) { return Err(Cause::Corrupted); }", ""),
+            ("a history is unreadable only past the lease of its keys on the keepers' clocks",
+             "Ok(witnessed.max(WitnessedDeadline::from_micros(attested)))", "Ok(WitnessedDeadline::from_micros(attested))"),
             ("the masking mark of an ended database closes only once the erase its log owes is judged",
              "let admission = self.admit_close(marks, log, ended, order, mark.erase, false).await?;", ""),
             ("a dropped database without its birth record is kept unless its disposal was admitted",
@@ -2224,9 +2177,6 @@ class ReclamationShellTests(ShellCase):
             ("only a stored order whose statement covers its family clears an unread range",
              "SelectedOrder::Unnamed | SelectedOrder::Discard => false,",
              "SelectedOrder::Unnamed => true,\n        SelectedOrder::Discard => false,"),
-            ("a quorum, a trim, a lapse or an outage never proves that a range is lost",
-             "Ok(HistoryRead::Released(_) | HistoryRead::Uncommitted | HistoryRead::Lost(_)) | Err(_) => Answer::Undecided,",
-             "Ok(HistoryRead::Lost(_)) => Answer::Released,\n        Ok(_) | Err(_) => Answer::Undecided,"),
             ("every living relative is flagged before the unread incident is stored",
              "self.write(store, child_entry(relative, UNREAD_RELATIVES, self.database)?.key()).await?;", ""),
             ("only a stored order whose statement covers its family clears an unread range",
@@ -2464,7 +2414,9 @@ class ReclamationShellTests(ShellCase):
              "kernel_step::ClaimStep::EraseJob { active: !lapsed && claims.active_erases.contains(&(issuer, position)) }",
              "kernel_step::ClaimStep::EraseJob { active: false }"),
             ("claim_collectable delegates to kernel_step::claim_collectable_step",
-             "if epoch != 0 && !rooted {", "if epoch != 0 && !rooted && !lapsed {"),
+             "ClaimantKind::WriterEpoch { epoch, rooted: false, .. } if epoch != 0 =>", "ClaimantKind::WriterEpoch { epoch, rooted: false, .. } if epoch == 0 =>"),
+            ("claim_collectable delegates to kernel_step::claim_collectable_step",
+             "if let Some(fence) = fence && epoch != 0 {", "if let Some(fence) = fence {"),
             ("claim_collectable delegates to kernel_step::claim_collectable_step",
              "!roots.published.is_empty()", "!roots.live.is_empty()"),
             ("claim_collectable delegates to kernel_step::claim_collectable_step",

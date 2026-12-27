@@ -67,12 +67,6 @@ pub(super) fn is_erasure_work(command: bool, reserved: bool) -> bool {
     !command && reserved
 }
 
-/// Whether an accepted append says something about the clocks: a write of it had a ceiling, or none can be proposed any more.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> closed || bounded))]
-pub(super) fn tells_clocks(closed: bool, bounded: bool) -> bool {
-    closed || bounded
-}
-
 pub(super) enum Encoding<T> {
     Idle(T),
     Genesis,

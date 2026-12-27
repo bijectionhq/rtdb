@@ -41,11 +41,8 @@
     "proof::sign_step::payload_fits": "rust/crates/crypto/src/sign_step.rs",
     "proof::sign_step::detached_payload_fits": "rust/crates/crypto/src/sign_step.rs",
     "proof::sign_step::der_signature_allowed": "rust/crates/crypto/src/sign_step.rs",
-    "proof::sign_step::signing_context_valid": "rust/crates/crypto/src/sign_step.rs",
     "proof::sign_step::cose_signature": "rust/crates/crypto/src/sign_step.rs",
     "proof::feed_step::classify_head_step": "rust/crates/pool-feed/src/feed_step.rs",
-    "proof::feed_step::successors_header_valid": "rust/crates/pool-feed/src/feed_step.rs",
-    "proof::feed_step::successor_entry_valid": "rust/crates/pool-feed/src/feed_step.rs",
     "proof::feed_step::backoff_shift": "rust/crates/pool-feed/src/feed_step.rs",
     "proof::feed_step::page_disposition": "rust/crates/pool-feed/src/feed_step.rs",
     "proof::feed_step::head_binding_matches": "rust/crates/pool-feed/src/feed_step.rs",
@@ -521,23 +518,6 @@
         }
       ]
     },
-    "signing_context_valid_allows_empty": {
-      "defect": "Contextual signature verification accepts an empty context.",
-      "mutate": [
-        {
-          "file": "rust/crates/crypto/src/sign_step.rs",
-          "find": "pub(crate) fn signing_context_valid(len: usize) -> bool {\n    len > 0\n}",
-          "replace": "pub(crate) fn signing_context_valid(len: usize) -> bool {\n    let _ = len;\n    true\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/crypto/src/sign_step.rs",
-          "function": "signing_context_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "cose_signature_rejects_complete": {
       "defect": "Rejects a complete fixed-width signature.",
       "mutate": [
@@ -572,40 +552,6 @@
         }
       ]
     },
-    "successors_header_valid_allows_extra": {
-      "defect": "Successors header check allows mismatched lengths.",
-      "mutate": [
-        {
-          "file": "rust/crates/pool-feed/src/feed_step.rs",
-          "find": "    ranges_len == start_cursors_len\n}",
-          "replace": "    ranges_len <= start_cursors_len\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pool-feed/src/feed_step.rs",
-          "function": "successors_header_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "successor_entry_valid_ignores_cursor": {
-      "defect": "Successor entry check ignores start cursor equality.",
-      "mutate": [
-        {
-          "file": "rust/crates/pool-feed/src/feed_step.rs",
-          "find": "    same_range_id && same_start_cursor\n}",
-          "replace": "    same_range_id\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pool-feed/src/feed_step.rs",
-          "function": "successor_entry_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "backoff_shift_exceeds_cap": {
       "defect": "Backoff shift cap is raised above 16.",
       "mutate": [
@@ -619,23 +565,6 @@
         {
           "file": "rust/crates/pool-feed/src/feed_step.rs",
           "function": "backoff_shift",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "page_disposition_drops_horizon_advance": {
-      "defect": "Page disposition ignores a newly advanced horizon.",
-      "mutate": [
-        {
-          "file": "rust/crates/pool-feed/src/feed_step.rs",
-          "find": "tells: !changes_empty || is_reset || horizon_advanced,",
-          "replace": "tells: !changes_empty || is_reset,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pool-feed/src/feed_step.rs",
-          "function": "page_disposition",
           "category": "postcondition not satisfied"
         }
       ]
@@ -841,6 +770,23 @@
           "file": "verification/verus/small_crates_rules/laws.rs",
           "function": "pool_feed_classification_and_scan_windows_stay_bounded",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "page_disposition_keeps_a_stale_position": {
+      "defect": "A subscriber that needs the position is not told it.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "find": "tells: !changes_empty || stale,",
+          "replace": "tells: !changes_empty,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "function": "page_disposition",
+          "category": "postcondition not satisfied"
         }
       ]
     }

@@ -7,7 +7,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use logkeeper_contract::{ClockBounds, Lsn, PositionState, SafeLowerBound, SegmentId, SignedPosition, ZERO_NONCE};
+use {logkeeper_law::{ClockBounds, SafeLowerBound}, logkeeper_contract::{Lsn, PositionState, SegmentId, SignedPosition, ZERO_NONCE}};
 
 use super::idle::IdleRound;
 
@@ -513,7 +513,7 @@ pub(super) fn signed_bounds(floor: ClockBounds, rounds: &[IdleRound]) -> Option<
 
 #[cfg(test)]
 mod tests {
-    use logkeeper_contract::{IdentitySignature, KeeperId, Stamps, StoreIncarnation};
+    use {logkeeper_contract::{IdentitySignature, KeeperId, StoreIncarnation}, logkeeper_proto::Stamps};
 
     use super::*;
 
@@ -521,7 +521,7 @@ mod tests {
         SignedPosition {
             keeper: KeeperId(keeper), store: StoreIncarnation(keeper), state: PositionState::Open, accepted: Lsn(accepted),
             chain: [chain; 32], at_us: 1, clock_bounds: ClockBounds::EXACT, nonce: ZERO_NONCE,
-            signature: IdentitySignature::new(vec![vec![1]], 0x0403, vec![1]).unwrap(),
+            signature: IdentitySignature::new(logkeeper_contract::SignerCredential::CertChain(vec![vec![1]]), 0x0403, vec![1]).unwrap(),
         }
     }
 

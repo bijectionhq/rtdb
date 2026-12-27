@@ -2,7 +2,7 @@
 //!
 //! A relayed answer carries the origin's keeper witness on the wire ([`RelayWitness`]): the witness of a round that
 //! began after the origin received the request, and the delivery deadline capped from its floor. A hop samples its own
-//! clock before it sends the request (its anchor, `logkeeper_effects::RelayAnchor`). At any later instant it judges the
+//! clock before it sends the request (its anchor, `bijection_effects::RelayAnchor`). At any later instant it judges the
 //! witness carried forward by the true time its count since the anchor can stand for ([`elapsed_bound_us`], X-5),
 //! and may deliver only for a count within the true time left ([`hop_allowance`]). No host wall clock is an input:
 //! X-19 is not a premise of the hop's judgement, which rests on the wire carrying the origin's witness.
@@ -26,10 +26,7 @@ fn micros_up(counted: Duration) -> u64 {
     step::counted_us(counted.as_secs(), counted.subsec_nanos())
 }
 
-/// The slowest rate Premise ledger X-5 admits a host's monotonic clock, two thirds of true time, as Logkeeper's rate
-/// bound: `1_000_000 - 333_334 = 666_666` counted µs per true million, just under two thirds, so a count never stands
-/// for less true time than it may have taken.
-pub const HOST_SLOWEST_RATE_PPM: u32 = 333_334;
+pub use crate::lapse::HOST_SLOWEST_RATE_PPM;
 
 /// The true time, µs, that `counted` on this host's clock can stand for (X-5), rounded up; `None` past `u64` µs.
 pub fn elapsed_bound_us(counted: Duration) -> Option<u64> {

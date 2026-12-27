@@ -1,9 +1,8 @@
 {
-  "summary": "Pure decisions for keyed interests and lane guards, node admission budgets, keeper releases, Submit frames, seats and the local catalog.",
+  "summary": "Pure decisions for keyed interests and lane guards, node admission budgets, Submit frames, seats and the local catalog.",
   "caller_sources": [
     "rust/crates/adapter-api/src/typed/changes/keyed.rs",
     "rust/crates/cell/src/agent/admission.rs",
-    "rust/crates/reclaim-ledger/src/collection/keeper_release.rs",
     "rust/crates/tx/src/adapter/frame.rs",
     "rust/crates/cell/src/lifecycle/seats/wake.rs",
     "rust/crates/database/src/attached.rs"
@@ -25,11 +24,6 @@
     "proof::slots_step::passes_turn": "rust/crates/cell/src/agent/admission/slots_step.rs",
     "proof::slots_step::part_used": "rust/crates/cell/src/agent/admission/slots_step.rs",
     "proof::slots_step::memory_left": "rust/crates/cell/src/agent/admission/slots_step.rs",
-    "proof::owed_step::passes_for": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
-    "proof::owed_step::row_stands": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
-    "proof::owed_step::held_of": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
-    "proof::owed_step::heard_of": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
-    "proof::owed_step::is_outside": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
     "proof::frame_step::rises": "rust/crates/tx/src/adapter/frame/frame_step.rs",
     "proof::frame_step::is_effectless": "rust/crates/tx/src/adapter/frame/frame_step.rs",
     "proof::frame_step::needs_order": "rust/crates/tx/src/adapter/frame/frame_step.rs",
@@ -49,7 +43,6 @@
     "proof::catalog_step::finds": "rust/crates/database/src/attached/catalog_step.rs",
     "proof::catalog_step::supersedes": "rust/crates/database/src/attached/catalog_step.rs",
     "proof::laws::every_node_has_a_slot": "verification/verus/w18_c09_steps/laws.rs",
-    "proof::laws::a_segment_outside_a_journal_is_outside_its_parts": "verification/verus/w18_c09_steps/laws.rs",
     "proof::laws::dense_ordinals_rise_and_never_fall": "verification/verus/w18_c09_steps/laws.rs",
     "proof::laws::a_frame_gives_one_reason": "verification/verus/w18_c09_steps/laws.rs",
     "proof::laws::a_segment_continues_one_end": "verification/verus/w18_c09_steps/laws.rs",
@@ -205,91 +198,6 @@
         {
           "file": "rust/crates/cell/src/agent/admission/slots_step.rs",
           "function": "memory_left",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c09_owed_passes_for": {
-      "defect": "Leaves the last short pass out.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
-          "find": "        whole + 1\n",
-          "replace": "        whole\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
-          "function": "passes_for",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c09_owed_row_stands": {
-      "defect": "Takes a row that names no member.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
-          "find": "    format == expected && members != 0\n",
-          "replace": "    format == expected\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
-          "function": "row_stands",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c09_owed_held_of": {
-      "defect": "Writes over a row of another segment.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
-          "find": "        Some(false) => Held::Other,",
-          "replace": "        Some(false) => Held::Nothing,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
-          "function": "held_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c09_owed_heard_of": {
-      "defect": "Takes the answer of a member for a destroyed store.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
-          "find": "        Some(false) => Heard::Answer,",
-          "replace": "        Some(false) => Heard::Destroyed,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
-          "function": "heard_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c09_owed_is_outside": {
-      "defect": "Tells a segment of the journal as one outside it.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
-          "find": "        if journal[at] == segment {\n            return false;",
-          "replace": "        if journal[at] == segment {\n            return true;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
-          "function": "is_outside",
           "category": "postcondition not satisfied"
         }
       ]

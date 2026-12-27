@@ -15,18 +15,20 @@ use crate::timing::ForkTimeWitness;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod store_admission_step;
 
-/// How far past the keeper time of one observation of the record an append made under it may be accepted.
-/// Each append carries that instant as its keeper ceiling, so it bounds a process that pauses after its last check.
+/// How far past the keeper time of one observation of the record an append made under it may be acknowledged.
+/// The process judges that instant itself before each send and each acknowledgement. No keeper does.
 pub const STORE_ADMISSION_TERM_MICROS: i64 = TERM_MICROS as i64;
 const TERM_MICROS: u32 = 20_000_000;
 
-/// The builds admitted to write. A cell without a record is at generation 0, which admits every build.
+/// The builds admitted to write. Neither `floor` nor the time in it permits a deletion, a cutover or the answer that nothing more
+/// is written. Late writes of an excluded build end in a log only with the fence that the seal of an admitted successor places. A cell without a record is at generation 0, which admits every build.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StoreAdmissionRecord {
     pub generation: u64,
     pub revisions: RevisionSet,
-    /// Keepers accept no new append made under an observation of a generation below this one.
+    /// No append made under an observation of a generation below this one is acknowledged any more. One can still become durable
+    /// until the seal of an admitted successor has fenced its segment.
     pub floor: u64,
     /// The keeper instant after which `floor` may become `generation`. Absent until a keeper round begun after the
     /// generation was recorded has bounded it, and again once the floor is there.

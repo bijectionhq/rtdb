@@ -5,23 +5,12 @@ use vstd::prelude::*;
 
 verus! {
 
-/// One acknowledgement never speaks for two segments.
-proof fn an_acknowledgement_names_one_segment(same_database: bool, dropped: u128, one: u128, other: u128)
-    requires
-        database_scope_w31_step::acknowledged(same_database, dropped, one),
-        database_scope_w31_step::acknowledged(same_database, dropped, other),
-    ensures one == other,
-{
-}
-
 /// A handle that moved to a pool of its domain is kept as it is when it is routed there again.
 proof fn a_second_route_to_the_same_pool_moves_nothing(same_domain: bool)
     requires database_scope_w31_step::route(same_domain, false) is Moved,
     ensures database_scope_w31_step::route(same_domain, true) is Kept,
 {
 }
-
-
 
 /// A version that a later generation of the table still takes was taken by every earlier one.
 proof fn a_current_version_was_current_before(earlier: u64, generation: u64, written: Option<u64>)

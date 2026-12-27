@@ -57,6 +57,7 @@ signing_domains! {
         DatabaseEnd = "rtdb.cell.v1/database-end/v1",
     DatabaseBearer = "rtdb.db/bearer/v1",
         DatabaseCertificate = "rtdb/recovery/database-certificate/v7",
+        WriterTenure = "rtdb/recovery/writer-tenure/v1",
         DeclaredLossBirth = "rtdb/recovery/declared-loss-birth/v3",
         DestroyedRegion = "rtdb/recovery/destroyed-region/v4",
         RegionFailover = "rtdb/recovery/region-failover/v1",

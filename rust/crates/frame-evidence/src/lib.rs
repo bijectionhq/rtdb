@@ -27,3 +27,6 @@ pub mod retained;
 mod retained_step;
 pub mod unborn;
 pub mod writer_evidence;
+
+/// The position of an entry in a log, so that a caller of this crate names no Logkeeper crate.
+pub use logkeeper_contract::Lsn;

@@ -17,9 +17,10 @@ use crate::protocol::change_feed::{MAX_GRPC_MESSAGE_BYTES, feed_item_bytes_refus
 use crate::protocol::{decode::cell::PoolWatchSelection, seal_evidence::{decode, read_proof}};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_cell::head_access::Db;
-use rtdb_pool_feed::{Claim, Continuity, FeedChange, FeedChangeKind, FeedHorizons, FeedPageEnd, FeedPollError, FeedPosition,
-    HeadSweeps, PoolFeed, PoolFeedVerifier, SealStep, WatchTime};
-use logkeeper_effects::{Monotonic, WallClock};
+use rtdb_pool_feed::{
+    Claim, FeedChange, FeedChangeKind, FeedPageEnd, FeedPollError, FeedPosition, FeedSelection, HeadSweeps, PoolFeed, PoolFeedVerifier, SealStep, WatchTime,
+};
+use bijection_effects::{Monotonic, WallClock};
 use rtdb_log::{feed_key::FeedInterval, scoped_head::HeadProjection};
 use rtdb_frame_evidence::{frame_header::FrameCoordinates, writer_evidence::VerifiedSeal};
 use rtdb_trust::{
@@ -139,11 +140,9 @@ struct ReadPage {
 struct AppliedPage {
     changes: PageChanges,
     /// The position the read started after.
-    from: Option<FeedPosition>,
+    from: FeedPosition,
     position: FeedPosition,
-    continuity: Continuity,
     end: FeedPageEnd,
-    horizons: FeedHorizons,
 }
 
 /// What the birth of a database adds to its change.
@@ -212,7 +211,7 @@ impl PoolWatch {
             .access
             .pool_feed(&self.pool)
             .ok_or(Reason::Unavailable(Empty {}))?;
-        let feed_pos = feed.lookup(&request.intervals).await.map_err(feed_poll_refusal)?;
+        let feed_pos = feed.lookup().await.map_err(feed_poll_refusal)?;
         let encoded = feed_pos.encode().map_err(|error| refusal(&error))?;
         let position = proto::PoolWatchPosition {
             cell: node.access.cell().into(),
@@ -281,40 +280,26 @@ impl PoolWatch {
     /// last change is read again with a smaller limit, so the returned position never passes a
     /// change the page does not carry.
     async fn read_applied(&self, read: &FeedRead<'_>, start: Option<&FeedPosition>) -> Reply<AppliedPage> {
-        let sampled;
-        let start = if pool_feed::sample_tail(start.map(FeedPosition::is_empty)) {
-            sampled = read.feed.lookup(read.reader.ranges).await.map_err(feed_poll_refusal)?;
-            if !pool_feed::retain_sample(sampled.is_empty()) {
-                return Ok(AppliedPage {
-                    changes: PageChanges::default(), from: Some(sampled.clone()), position: sampled, continuity: Continuity::Continuous,
-                    end: FeedPageEnd::CaughtUp, horizons: FeedHorizons::new(),
-                });
-            }
-            Some(&sampled)
-        } else {
-            start
+        let from = match start {
+            Some(start) => start.clone(),
+            None => read.feed.lookup().await.map_err(feed_poll_refusal)?,
         };
-        self.read_sampled(read, start).await
-    }
-
-    async fn read_sampled(&self, read: &FeedRead<'_>, start: Option<&FeedPosition>) -> Reply<AppliedPage> {
-        let from = start.cloned();
+        let selection = read.database.map_or_else(
+            || FeedSelection::Intervals(read.reader.ranges.to_vec()), FeedSelection::Database,
+        );
         let mut limit = PER_SOURCE;
         loop {
-            let page = read.feed.read_page(read.reader.ranges, start, limit).await.map_err(feed_poll_refusal)?;
+            let page = read.feed.read_page(&selection, Some(&from), limit).await.map_err(feed_poll_refusal)?;
             let mut changes = PageChanges::default();
             let full_at = self.apply_page_changes(read, &page.changes, &mut changes).await?;
             let Some(index) = full_at else {
                 return Ok(AppliedPage {
                     changes,
                     from,
-                    horizons: page.horizons,
                     position: page.position,
-                    continuity: page.continuity,
                     end: page.end,
                 });
             };
-            debug_assert!(index > 0 && index < limit);
             limit = pool_watch_step::retry_limit(index, limit).ok_or_else(incomplete)?;
         }
     }
@@ -328,7 +313,7 @@ impl PoolWatch {
             if !pool_watch_step::includes_database(selected, change.db.db.as_u128()) {
                 continue;
             }
-            match self.apply_feed_change(&read.reader, change, None, read.cursors, changes).await? {
+            match self.apply_told(&read.reader, change, read.cursors, changes).await? {
                 Applied::Consumed => {}
                 Applied::AwaitingPredecessor => return Err(incomplete()),
                 Applied::PageFull => return Ok(Some(index)),
@@ -371,12 +356,11 @@ impl PoolWatch {
                 cursors,
             };
             let applied = self.read_applied(&read, prior_pos).await?;
-            if let Continuity::Reset { .. } = applied.continuity {
-                return Err(expired());
-            }
             let full = applied.end == FeedPageEnd::More;
             let mut changes = applied.changes;
             let encoded = applied.position.encode().map_err(|error| refusal(&error))?;
+            // One poll reads no head of its own, so it claims nothing.
+            let shard_horizons = wire_horizons(ranges, &HeadSweeps::new());
             let position = proto::PoolWatchPosition {
                 cell: node.access.cell().into(),
                 pool: self.pool.clone(),
@@ -391,9 +375,8 @@ impl PoolWatch {
                 position: Some(position),
                 pool_lifecycle: Vec::new(),
                 not_covered: Vec::new(),
-                // One poll reads no head of its own, so it has nothing to hold an owner's completeness against.
-                shard_horizons: wire_horizons(&applied.horizons, &HeadSweeps::new()),
-                from_feed_position: position_bytes(applied.from.as_ref())?,
+                shard_horizons,
+                from_feed_position: position_bytes(Some(&applied.from))?,
                 seal: Bytes::new(),
                 listed: None,
             }.counted();
@@ -470,10 +453,7 @@ impl PoolWatch {
         let mut line = None;
         let detail = if let Some(birth_bytes) = &change.birth {
             let birth = rtdb_log::sealed_frame::SealedBirth::decode(birth_bytes).map_err(|_| incomplete())?;
-            if !pool_watch_step::accepts_birth(
-                log_address::names(&birth.witness.genesis.log_ref, &change.db),
-                birth.witness.genesis.feed_key.as_bytes() == change.feed_key.as_ref(),
-            ) {
+            if !log_address::names(&birth.witness.genesis.log_ref, &change.db) {
                 return Err(incomplete());
             }
             line = Some(birth.version_line(node.frame_facts()).map_err(|_| incomplete())?);
@@ -514,7 +494,6 @@ impl PoolWatch {
                 committed_version,
                 cursor: Some(state),
                 lifecycle: vec![event],
-                replay_segment_id: None,
             },
             proto::refusal::feed_item_position::Cell {
                 database_id: Bytes::copy_from_slice(database.as_bytes()),
@@ -658,9 +637,6 @@ async fn advance_cursor(
 ) -> Reply<Option<proto::PoolWatchHead>> {
     let observed = observed_head(change);
     verifier.verify_head(&change.db, &observed).map_err(unverified)?;
-    if !opens_feed(&observed.head.value, &change.feed_key) {
-        return Err(incomplete());
-    }
     let end = match &change.kind {
         FeedChangeKind::Ended(end) => Some(end),
         _ => None,
@@ -690,11 +666,6 @@ fn observed_head(change: &FeedChange) -> HeadProjection {
     )
 }
 
-/// Whether an open head writes to the feed that the change came by.
-fn opens_feed(head: &Head, feed_key: &[u8]) -> bool {
-    !matches!(head, Head::Open { genesis, .. } if genesis.feed_key.as_bytes() != feed_key)
-}
-
 /// Moves the cursor to a head that was linked to it.
 fn take_head(state: &mut proto::PoolWatchDatabaseCursor, head: &proto::PoolWatchHead, lost: bool) -> Reply<()> {
     let prior = state.committed.as_ref().and_then(|cut| cut.position.map(|at| (at, cut.time_micros)));
@@ -715,7 +686,7 @@ async fn take_seal(
     state: &mut proto::PoolWatchDatabaseCursor,
 ) -> Reply<Option<()>> {
     let Some((genesis, seal)) = &change.seal else { return Ok(Some(())) };
-    let advance = match seal_step(verifier, state, &change.feed_key, genesis, seal).await? {
+    let advance = match seal_step(verifier, state, genesis, seal).await? {
         SealStep::Wait => return Ok(None),
         SealStep::Advance => true,
         SealStep::Duplicate => false,
@@ -773,7 +744,6 @@ fn links_head(
 pub(super) async fn seal_step(
     verifier: &PoolFeedVerifier,
     state: &proto::PoolWatchDatabaseCursor,
-    feed_key: &[u8],
     genesis: &Arc<SegmentGenesis>,
     seal: &BatchSeal,
 ) -> Reply<SealStep> {
@@ -782,13 +752,13 @@ pub(super) async fn seal_step(
     let step = match cursor_head(verifier, &db, state)? {
         // The follower was told what a declared loss gave up, so a verified seal of that log adds nothing.
         // The log's keepers are not asked, because they may be what was lost.
-        Some(HeldHead::Lost) => verifier.verify_seal(feed_key, genesis, seal).map(|_| SealStep::Duplicate),
-        Some(HeldHead::Stands(head)) => verifier.check_seal_step(Some(head), prior, feed_key, genesis, seal).await,
-        None => verifier.check_seal_step(None, prior, feed_key, genesis, seal).await,
+        Some(HeldHead::Lost) => verifier.verify_seal(genesis, seal).map(|_| SealStep::Duplicate),
+        Some(HeldHead::Stands(head)) => verifier.check_seal_step(Some(head), prior, genesis, seal).await,
+        None => verifier.check_seal_step(None, prior, genesis, seal).await,
     };
     step.map_err(|error| match pool_watch_step::seal_failure(
-        matches!(&error, rtdb_log::physical::Refusal::Corrupted),
-        matches!(&error, rtdb_log::physical::Refusal::Equivocated { .. }),
+        matches!(&error, rtdb_log::physical::Cause::Corrupted),
+        matches!(&error, rtdb_log::physical::Cause::Equivocated { .. }),
     ) {
         pool_watch_step::EvidenceFailure::Incomplete => incomplete(),
         pool_watch_step::EvidenceFailure::Forward => refusal(&rtdb_log::log_error(error)),
@@ -943,14 +913,11 @@ fn last_seal(
         .transpose()
 }
 
-/// The ranges of a page, each with what `sweeps` lets the page claim of it. The only place that claims completeness.
-fn wire_horizons(horizons: &FeedHorizons, sweeps: &HeadSweeps) -> Vec<proto::PoolFeedShardHorizon> {
-    horizons.iter().map(|(range, word)| (range, sweeps.claim(word))).map(|(range, claim)| proto::PoolFeedShardHorizon {
-        interval: Some(proto::FeedKeyInterval {
-            start: range.interval.start.clone().into(),
-            end: range.interval.end.clone().map(Into::into),
-        }),
-        birth_view: range.birth_view,
+/// The registered intervals, each with what `sweeps` lets a page claim of it. The only place that claims completeness.
+fn wire_horizons(intervals: &[FeedInterval], sweeps: &HeadSweeps) -> Vec<proto::PoolFeedShardHorizon> {
+    let claim = sweeps.claim();
+    intervals.iter().map(|interval| proto::PoolFeedShardHorizon {
+        interval: Some(subscription::store_interval(interval.clone())),
         complete_through_us: claim.as_ref().map(Claim::through_us),
         named_in_pages: claim.as_ref().map(Claim::pages),
     }).collect()
@@ -982,8 +949,8 @@ fn key_ranges(ranges: &[FeedInterval]) -> Reply<Vec<KeyRange>> {
 
 /// A head or segment that does not verify leaves the page incomplete. One of another replication policy is told
 /// as that: it is no damage, and a client that starts again would meet it again.
-fn unverified(refused: rtdb_log::physical::Refusal) -> Reason {
-    match pool_watch_step::genesis_failure(matches!(&refused, rtdb_log::physical::Refusal::OtherReplication { .. })) {
+fn unverified(refused: rtdb_log::physical::Cause) -> Reason {
+    match pool_watch_step::genesis_failure(matches!(&refused, rtdb_log::physical::Cause::OtherReplication { .. })) {
         pool_watch_step::EvidenceFailure::Forward => refusal(&rtdb_log::log_error(refused)),
         pool_watch_step::EvidenceFailure::Incomplete => incomplete(),
     }
@@ -993,25 +960,21 @@ fn incomplete() -> Reason {
     Reason::IncompleteHistory(Empty {})
 }
 
-fn expired() -> Reason {
-    Reason::CursorExpired(proto::refusal::CursorExpired::default())
-}
-
-fn keeper_fault(refused: &rtdb_log::physical::Refusal) -> FeedFault {
+fn keeper_fault(refused: &rtdb_log::physical::Cause) -> FeedFault {
     match refused {
-        rtdb_log::physical::Refusal::Corrupted => FeedFault::Corrupted,
-        rtdb_log::physical::Refusal::Malformed => FeedFault::Malformed,
-        rtdb_log::physical::Refusal::NotInScope => FeedFault::NotInScope,
+        rtdb_log::physical::Cause::Corrupted => FeedFault::Corrupted,
+        rtdb_log::physical::Cause::Malformed => FeedFault::Malformed,
+        rtdb_log::physical::Cause::NotInScope => FeedFault::NotInScope,
         _ => FeedFault::Keeper,
     }
 }
 
 fn feed_poll_refusal(error: FeedPollError) -> Reason {
-    let (fault, refused) = match error {
-        FeedPollError::MalformedFrame { .. } => (FeedFault::Corrupted, None),
-        FeedPollError::KeeperRefused(refused) => (keeper_fault(&refused), Some(refused)),
-    };
-    feed_reason(fault).unwrap_or_else(|| refused.map_or(Reason::Unavailable(Empty {}), |refused| refusal(&rtdb_log::log_error(refused))))
+    match error {
+        FeedPollError::Unread(error) => refusal(&error),
+        FeedPollError::KeeperRefused(refused) =>
+            feed_reason(keeper_fault(&refused)).unwrap_or_else(|| refusal(&rtdb_log::log_error(refused))),
+    }
 }
 
 /// What the caller of a feed is told of `fault`. `None` tells it the error of the keepers.
@@ -1043,7 +1006,7 @@ mod page_changes_tests {
 
     #[test]
     fn keeper_scope_denials_use_the_existing_forbidden_refusal() {
-        let scope = logkeeper_contract::Refusal::NotInScope;
+        let scope = logkeeper_proto::Cause::NotInScope;
         assert!(matches!(
             feed_poll_refusal(FeedPollError::KeeperRefused(scope)),
             Reason::Forbidden(_),
@@ -1053,14 +1016,14 @@ mod page_changes_tests {
     #[test]
     fn a_corrupt_keeper_reply_is_incomplete_history() {
         assert_eq!(
-            feed_poll_refusal(FeedPollError::KeeperRefused(logkeeper_contract::Refusal::Corrupted)),
+            feed_poll_refusal(FeedPollError::KeeperRefused(logkeeper_proto::Cause::Corrupted)),
             incomplete(),
         );
     }
 
     #[test]
     fn a_malformed_keeper_request_is_an_internal_refusal() {
-        let error = FeedPollError::KeeperRefused(logkeeper_contract::Refusal::Malformed);
+        let error = FeedPollError::KeeperRefused(logkeeper_proto::Cause::Malformed);
         assert_eq!(feed_poll_refusal(error), Reason::Internal(Empty {}));
     }
 

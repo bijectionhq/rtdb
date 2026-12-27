@@ -5,15 +5,6 @@
 #[path = "../../../rust/crates/reclaim/src/history.rs"]
 mod production;
 
-#[path = "../../../rust/crates/reclaim-ledger/src/collection/frontier.rs"]
-mod frontier;
-
-#[path = "../../../rust/crates/reclaim-ledger/src/collection/retirement.rs"]
-mod retirement;
-
-#[path = "../../../rust/crates/reclaim-ledger/src/collection/release.rs"]
-mod release;
-
 
 mod laws;
 mod provider_laws;

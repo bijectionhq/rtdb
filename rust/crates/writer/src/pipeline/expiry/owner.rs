@@ -1,6 +1,6 @@
 use std::{collections::BTreeSet, num::NonZeroUsize, time::Duration};
 
-use logkeeper_effects::Tick;
+use bijection_effects::Tick;
 use rtdb_fold_persisted::expiry_entries::{ExpiryDeadline, RowAddress, expiry_keys, shown_ends};
 use rtdb_typed_model::{
     erase::row_ends::ShownEnd, model::TableName, seek,

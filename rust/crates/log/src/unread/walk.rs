@@ -13,8 +13,7 @@ use {super::{accounting::within, asked::{covers, needs}}, rtdb_effects::plan::co
 use super::{accounting, asked::{Asked, split_asked}};
 use crate::ended::EndKind;
 
-/// The inclusive range `[from, through]`, which the segment that `evidence` names held, or could have held where no opened
-/// segment says which one did.
+/// The inclusive range `[from, through]`, of which `evidence` proves that no position can be read again.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct UnreadableRange<E> {
@@ -37,7 +36,7 @@ pub struct UncoveredHistory<E> {
 pub enum Extent<S, E> {
     /// The positions `[base, end]`.
     Segment { segment: S, base: u64, end: u64 },
-    /// Every segment that could hold the position is proven unreadable, one by one.
+    /// Each piece of evidence proves every position through `through` unreadable.
     Unreadable { through: u64, evidence: Vec<E> },
     /// The log's own history starts after `through`. An ancestor or an import holds what is below.
     BeforeOwn { through: u64 },
@@ -137,7 +136,7 @@ pub uninterp spec fn may_owe(position: int) -> bool;
 pub uninterp spec fn below_own(position: int) -> bool;
 /// The first position of the segment that holds the position.
 pub uninterp spec fn base_of(position: int) -> int;
-/// The evidence proves that the segment it names can never serve the position again.
+/// The evidence proves that the position can never be read again.
 pub uninterp spec fn lost<E>(evidence: E, position: int) -> bool;
 
 pub open spec fn holder_true<S, E>(at: u64, extent: Extent<S, E>) -> bool {

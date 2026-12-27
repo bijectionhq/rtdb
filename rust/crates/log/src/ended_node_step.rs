@@ -11,8 +11,6 @@ verus! {
 pub open spec fn can_settle(round: u8, limit: u8) -> bool {
     limit > round
 }
-
-pub open spec fn own_log(served: bool, probe: bool) -> bool { served || probe }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -20,13 +18,6 @@ pub open spec fn own_log(served: bool, probe: bool) -> bool { served || probe }
 ))]
 pub(crate) fn can_take_over(local: u128, ended: u128) -> bool {
     local != ended
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if is_served { served } else { probe },
-))]
-pub(crate) fn address<'a, T>(served: &'a T, probe: &'a T, is_served: bool) -> &'a T {
-    if is_served { served } else { probe }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -64,11 +55,4 @@ pub(crate) fn owns_head(writer: u128, local: u128) -> bool {
 ))]
 pub(crate) fn waited_once(waits: u8) -> u8 {
     waits + 1
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (own_log(served, probe)),
-))]
-pub(crate) fn is_own_log(served: bool, probe: bool) -> bool {
-    probe || served
 }

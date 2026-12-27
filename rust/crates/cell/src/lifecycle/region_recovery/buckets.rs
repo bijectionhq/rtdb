@@ -22,7 +22,7 @@
 use std::{convert::Infallible, num::NonZeroU64, sync::Arc, time::Duration};
 
 use futures::{StreamExt as _, stream};
-use logkeeper_contract::{Head, OnlineBounds};
+use {logkeeper_proto::Head, logkeeper_law::OnlineBounds};
 use rtdb_cell_registers::records::ControlRecords;
 use rtdb_effects::plan::drive;
 use rtdb_recovery_proof::{Bucket, Window, cell::LiveBucket};
@@ -80,7 +80,7 @@ pub struct RecoveryBuckets {
     databases: Arc<dyn WriterDatabases>,
     records: ControlRecords,
     clock: Arc<dyn KeeperClock>,
-    monotonic: Arc<dyn logkeeper_effects::Monotonic>,
+    monotonic: Arc<dyn bijection_effects::Monotonic>,
 }
 
 /// The witness and key-home half of a pass: given the Cell's census, it registers, raises and closes buckets.
@@ -103,7 +103,7 @@ impl RecoveryBuckets {
     pub fn new(
         witness: Arc<RecoveryWitness>, cell: Cell, schedule: BucketSchedule, generations: Arc<BucketGenerations>,
         period: Duration, shipper_period: Duration, logs: CellDatabaseLogs, databases: Arc<dyn WriterDatabases>,
-        records: ControlRecords, clock: Arc<dyn KeeperClock>, monotonic: Arc<dyn logkeeper_effects::Monotonic>,
+        records: ControlRecords, clock: Arc<dyn KeeperClock>, monotonic: Arc<dyn bijection_effects::Monotonic>,
     ) -> Result<Self> {
         check_cadence(schedule.window(), period, shipper_period)?;
         Ok(Self { ledger: BucketLedger { witness, cell, schedule, generations }, period, logs, databases, records, clock, monotonic })
@@ -112,7 +112,7 @@ impl RecoveryBuckets {
     pub async fn run(self, cancel: CancellationToken) {
         let this = &self;
         run_job(Ticked::new(this.period, || async move {
-            match logkeeper_effects::within(this.monotonic.as_ref(), this.period, this.pass()).await.ok_or(()) {
+            match bijection_effects::within(this.monotonic.as_ref(), this.period, this.pass()).await.ok_or(()) {
                 Ok(Ok(())) => {}
                 Ok(Err(error)) => tracing::warn!(cell = %this.ledger.cell.as_str(), code = %error.code.name, "recovery bucket pass did not settle"),
                 Err(_) => tracing::warn!(cell = %this.ledger.cell.as_str(), "recovery bucket pass exceeded its period"),
@@ -133,7 +133,7 @@ impl RecoveryBuckets {
     async fn settle(&self, live: &[LiveBucket], now: OnlineBounds) -> Result<()> {
         let databases = self.records.named_databases(&self.ledger.cell).await?;
         let mut heads = stream::iter(databases.into_iter().map(|db| async move {
-            let observed = logkeeper_effects::within(self.monotonic.as_ref(), self.period / HEAD_READS, self.observed(db)).await.ok_or(())
+            let observed = bijection_effects::within(self.monotonic.as_ref(), self.period / HEAD_READS, self.observed(db)).await.ok_or(())
                 .unwrap_or_else(|_| Err(fault("The head of a database gave no answer in time")));
             (db, observed)
         })).buffer_unordered(HEADS_AT_ONCE);

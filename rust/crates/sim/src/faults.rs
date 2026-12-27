@@ -11,17 +11,10 @@ verus! {
 // lean-link: sim_values = RTDB.Serve.SimValues.admissible
 pub open spec fn valid_chance(value: u32) -> bool { value <= 1000 }
 
-// lean-link: sim_values = RTDB.Serve.SimValues.delay
-pub open spec fn delay_micros(micros: u128) -> u64 {
-    if micros <= u64::MAX { micros as u64 } else { u64::MAX }
-}
-
 impl PerMille {
     pub closed spec fn amount(self) -> u32 { self.0 }
 }
 }
-
-use logkeeper_keeper::SimDiskFaults;
 
 /// A chance in thousandths.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -72,51 +65,30 @@ pub struct DiskFaults {
     pub crash_tears: PerMille,
     /// A crash keeps a later write and loses an earlier one, where neither was synced.
     pub crash_reorders: PerMille,
-    /// An operation takes up to `slow_by` longer.
-    pub slow: PerMille,
-    pub slow_by: Duration,
 }
 
 impl DiskFaults {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out.enabled == (self.failed_write.amount() != 0
-                || self.torn_write.amount() != 0
-                || self.failed_sync.amount() != 0
-                || self.failed_read.amount() != 0
-                || self.misdirected.amount() != 0
-                || self.power_loss.amount() != 0
-                || self.crash_tears.amount() != 0
-                || self.crash_reorders.amount() != 0
-                || self.slow.amount() != 0 || self.slow_by.0 != 0),
-            out.fail_before_write_ppm == self.failed_write.amount(),
-            out.fail_partial_write_ppm == self.torn_write.amount(),
-            out.fail_before_sync_ppm == self.failed_sync.amount(),
-            out.fail_on_read_ppm == self.failed_read.amount(),
-            out.misdirected_io_ppm == self.misdirected.amount(),
-            out.power_loss_ppm == self.power_loss.amount(),
-            out.crash_tear_tail_ppm == self.crash_tears.amount(),
-            out.crash_reorder_ppm == self.crash_reorders.amount(),
-            out.gray_slow_ppm == self.slow.amount(),
-            out.slow_delay_us == delay_micros(self.slow_by.0 / 1000),
-            out.read_max_delay_us == 50,
-            out.write_max_delay_us == 100,
-            out.sync_max_delay_us == 200,
+            out.failed_write == self.failed_write.amount(),
+            out.partial_write == self.torn_write.amount(),
+            out.failed_sync == self.failed_sync.amount(),
+            out.power_loss == self.power_loss.amount(),
+            out.failed_read == self.failed_read.amount(),
+            out.misdirected == self.misdirected.amount(),
+            out.torn_by_crash == self.crash_tears.amount(),
+            out.reordered_by_crash == self.crash_reorders.amount(),
     ))]
-    pub(crate) fn on_disk(self) -> SimDiskFaults {
-        SimDiskFaults {
-            enabled: self != FaultProfile::calm().disk,
-            fail_before_write_ppm: self.failed_write.0,
-            fail_partial_write_ppm: self.torn_write.0,
-            fail_before_sync_ppm: self.failed_sync.0,
-            fail_on_read_ppm: self.failed_read.0,
-            misdirected_io_ppm: self.misdirected.0,
-            power_loss_ppm: self.power_loss.0,
-            crash_tear_tail_ppm: self.crash_tears.0,
-            crash_reorder_ppm: self.crash_reorders.0,
-            gray_slow_ppm: self.slow.0,
-            slow_delay_us: u64::try_from(self.slow_by.as_micros()).unwrap_or(u64::MAX),
-            ..SimDiskFaults::calm()
+    pub(crate) fn on_disk(self) -> rtdb_embedded::DiskFaults {
+        rtdb_embedded::DiskFaults {
+            failed_write: self.failed_write.0,
+            partial_write: self.torn_write.0,
+            failed_sync: self.failed_sync.0,
+            power_loss: self.power_loss.0,
+            failed_read: self.failed_read.0,
+            misdirected: self.misdirected.0,
+            torn_by_crash: self.crash_tears.0,
+            reordered_by_crash: self.crash_reorders.0,
         }
     }
 }
@@ -159,8 +131,6 @@ impl FaultProfile {
             out.disk.power_loss.amount() == 0,
             out.disk.crash_tears.amount() == 0,
             out.disk.crash_reorders.amount() == 0,
-            out.disk.slow.amount() == 0,
-            out.disk.slow_by.0 == 0,
             out.link.lost_request.amount() == 0,
             out.link.lost_answer.amount() == 0,
             out.link.delayed.amount() == 0,
@@ -171,8 +141,7 @@ impl FaultProfile {
             disk: DiskFaults {
                 failed_write: PerMille::NEVER, torn_write: PerMille::NEVER, failed_sync: PerMille::NEVER,
                 failed_read: PerMille::NEVER, misdirected: PerMille::NEVER, power_loss: PerMille::NEVER,
-                crash_tears: PerMille::NEVER, crash_reorders: PerMille::NEVER, slow: PerMille::NEVER,
-                slow_by: Duration::ZERO,
+                crash_tears: PerMille::NEVER, crash_reorders: PerMille::NEVER,
             },
             link: LinkFaults {
                 lost_request: PerMille::NEVER, lost_answer: PerMille::NEVER, delayed: PerMille::NEVER, delay: Duration::ZERO,
@@ -191,8 +160,6 @@ impl FaultProfile {
             out.disk.power_loss.amount() == 4,
             out.disk.crash_tears.amount() == 450,
             out.disk.crash_reorders.amount() == 350,
-            out.disk.slow.amount() == 30,
-            out.disk.slow_by.0 == 15 * 1_000_000,
             out.link.lost_request.amount() == 20,
             out.link.lost_answer.amount() == 20,
             out.link.delayed.amount() == 100,
@@ -203,7 +170,6 @@ impl FaultProfile {
             disk: DiskFaults {
                 failed_write: PerMille(4), torn_write: PerMille(4), failed_sync: PerMille(4), failed_read: PerMille(4),
                 misdirected: PerMille::NEVER, power_loss: PerMille(4), crash_tears: PerMille(450), crash_reorders: PerMille(350),
-                slow: PerMille(30), slow_by: Duration::from_millis(15),
             },
             link: LinkFaults {
                 lost_request: PerMille(20), lost_answer: PerMille(20), delayed: PerMille(100), delay: Duration::from_millis(50),
@@ -219,9 +185,9 @@ mod tests {
     #[test]
     fn a_calm_disk_has_no_fault_and_a_chance_ends_at_a_thousand() {
         assert_eq!(FaultProfile::calm(), FaultProfile::default());
-        assert_eq!(DiskFaults::default().on_disk(), SimDiskFaults::calm());
+        assert_eq!(DiskFaults::default().on_disk(), rtdb_embedded::DiskFaults::NONE);
         assert_eq!(PerMille::new(1000), Some(PerMille::ALWAYS));
         assert_eq!(PerMille::new(1001), None);
-        assert!(FaultProfile::rough().disk.on_disk().enabled);
+        assert_ne!(FaultProfile::rough().disk.on_disk(), rtdb_embedded::DiskFaults::NONE);
     }
 }

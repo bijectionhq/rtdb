@@ -221,7 +221,7 @@ class NativeDecisions(ShellCase):
             ("the successor uses checked replay order",
              "replay_order::following(lsn.0)", "Some(lsn.0.wrapping_add(1))"),
             ("unknown settlement cannot publish prepared effects",
-             "seat.settle_prepared(&packets, &self.records, self.witness_ceiling)",
+             "seat.settle_prepared(&packets, &self.records)",
              "seat.settle_prepared(&packets, &self.records, None)"),
             ("the sending writer and packet authority survive application",
              "        self.still_owned(database)?;\n        // The served identity", "        // The served identity"),
@@ -340,8 +340,8 @@ class NativeDecisions(ShellCase):
             ("            write.entry.sections = sections;\n            writes.push(write);",))
         self.check_forbidden_replacements(
             "native-decisions", "a restore makes its record only from RecordSections",
-            "let mut entry = RecordSections::plain(sections)?.into_beacon(successor);\n                self.seal_restore_entry",
-            ("let mut entry = Entry { epoch: successor, record: Record::Beacon, sections };\n                self.seal_restore_entry",))
+            "let mut entry = RecordSections::plain(sections)?.into_beacon(successor);\n            return self.seal_restore_entry",
+            ("let mut entry = Entry { epoch: successor, record: Record::Beacon, sections };\n            return self.seal_restore_entry",))
         self.check_rejected_replacements(
             "native-decisions", "a record that names stored objects cannot be sealed without a writer",
             "    pub(super) fn files(", ("    pub(in crate::pipeline) fn files(",))

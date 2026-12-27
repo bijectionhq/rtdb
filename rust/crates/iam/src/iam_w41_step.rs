@@ -17,7 +17,6 @@ pub(super) enum CellSection {
     Bucket,
     LogBucket,
     Issuer,
-    Keeper,
     MemberNode,
     MemberWorker,
     MemberFollower,
@@ -33,10 +32,9 @@ pub(super) open spec fn place(section: CellSection) -> int {
         CellSection::Bucket => 1,
         CellSection::LogBucket => 2,
         CellSection::Issuer => 3,
-        CellSection::Keeper => 4,
-        CellSection::MemberNode => 5,
-        CellSection::MemberWorker => 6,
-        CellSection::MemberFollower => 7,
+        CellSection::MemberNode => 4,
+        CellSection::MemberWorker => 5,
+        CellSection::MemberFollower => 6,
     }
 }
 
@@ -48,7 +46,7 @@ pub(super) open spec fn resource_word(all_but: bool) -> Seq<char> {
 
 /// The section at `at` behind those of the roles. A pool root has none.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some <==> cell && at < 8,
+    out is Some <==> cell && at < 7,
     out matches Some(section) ==> place(section) == at,
 ))]
 pub(super) fn cell_section(cell: bool, at: usize) -> Option<CellSection> {
@@ -60,10 +58,9 @@ pub(super) fn cell_section(cell: bool, at: usize) -> Option<CellSection> {
         1 => Some(CellSection::Bucket),
         2 => Some(CellSection::LogBucket),
         3 => Some(CellSection::Issuer),
-        4 => Some(CellSection::Keeper),
-        5 => Some(CellSection::MemberNode),
-        6 => Some(CellSection::MemberWorker),
-        7 => Some(CellSection::MemberFollower),
+        4 => Some(CellSection::MemberNode),
+        5 => Some(CellSection::MemberWorker),
+        6 => Some(CellSection::MemberFollower),
         _ => None,
     }
 }

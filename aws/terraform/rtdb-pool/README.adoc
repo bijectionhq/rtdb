@@ -132,7 +132,7 @@ An OIDC grant is keyed by the verified subject of the configured issuer.
 
 == What a pool may do
 
-Each task role carries the cell's storage grants for its process role (`cell.grants`), which name the storage domain and never a pool, and the statements scoped to its own pool:
+Each task role carries the cell's storage grants for its process role (`cell.grants`), which name the storage domain and never a pool and include Logkeeper's own statements for a node or a follower, and the statements scoped to its own pool:
 
 * its registers, rendered by `rtdb iam-policy pool registers` into `registers-policy.generated.json.tftpl` over this pool: its own pool's self-owned, create-only and mutable registers, and reads of the cell's and every pool's registers through the wildcard pool scope;
 * the keys of its pool, rendered by `rtdb iam-policy pool key-home` into `key-home-policy.generated.json.tftpl`:

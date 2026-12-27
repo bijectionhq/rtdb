@@ -9,14 +9,6 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// The later of the time that a head witnessed and one that stands beside it.
-pub open spec fn later(witnessed: Option<i64>, beside: i64) -> i64 {
-    match witnessed {
-        Some(at) => if at > beside { at } else { beside },
-        None => beside,
-    }
-}
-
 /// A retirement hides a model from an erase only where it came after the erase.
 pub open spec fn after(retired_at: u64, erased_at: u64) -> bool {
     (retired_at as int) > (erased_at as int)
@@ -31,16 +23,6 @@ pub open spec fn after(retired_at: u64, erased_at: u64) -> bool {
 ))]
 pub(super) fn wakes_residency(needs_reseal: bool, needed_reseal: bool, moved: bool) -> bool {
     moved || (needs_reseal && !needed_reseal)
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == later(witnessed, beside),
-))]
-pub(super) fn later_witness(witnessed: Option<i64>, beside: i64) -> i64 {
-    match witnessed {
-        Some(at) if at > beside => at,
-        _ => beside,
-    }
 }
 
 /// The most records that one append takes under the limits of the log and of a seal.

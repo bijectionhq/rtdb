@@ -10,14 +10,14 @@ fn a_dropped_log_has_no_receipt_without_its_proof(end: u64, proof: Option<Comple
     requires proof matches Some(gone) ==> gone.end != end,
     ensures out is None,
 {
-    completion(DisposalEnd::Dropped { end }, unjournalled, proof, false, leases)
+    completion(DisposalEnd::Dropped { end }, unjournalled, proof, leases)
 }
 
-/// DISPOSAL-RECEIPT-2: an unborn database that has a segment on record waits for the same proof.
+/// DISPOSAL-RECEIPT-2: an unborn database that gave up something of a log waits for the same proof.
 fn a_recorded_segment_needs_its_proof(leases: Option<i64>) -> (out: Option<Completion>)
     ensures out is None,
 {
-    completion(DisposalEnd::Unborn, false, None, false, leases)
+    completion(DisposalEnd::Unborn, false, None, leases)
 }
 
 /// DISPOSAL-RECEIPT-3: what stands after a write covers what was asked and what stood before.
@@ -46,30 +46,22 @@ fn no_lease_outlasts_the_receipt(
         receipt matches Some(made) ==> made.end == end_of(ending)
             && (first matches Some(until) ==> until <= made.until) && (last matches Some(until) ==> until <= made.until),
 {
-    let Some(prepared) = completion(ending, unjournalled, proof, false, first) else { return None };
-    let Some(sealed) = prepared.joined(false, last) else { return None };
+    let Some(prepared) = completion(ending, unjournalled, proof, first) else { return None };
+    let sealed = prepared.joined(last);
     a_receipt_is_never_shortened(sealed, Some(prepared))
 }
 
-/// DISPOSAL-RECEIPT-7: A fresh read cannot lose a late lease between sealing and publication.
-fn the_final_read_covers_the_seal(prepared: Completion, pending: bool, leases: Option<i64>, fresh: Completion)
+/// DISPOSAL-RECEIPT-6: A fresh read cannot lose a late lease between sealing and publication.
+fn the_final_read_covers_the_seal(prepared: Completion, leases: Option<i64>, fresh: Completion)
     -> (publish: bool)
     ensures
-        publish ==> !pending && fresh.end == prepared.end && prepared.until <= fresh.until
+        publish ==> fresh.end == prepared.end && prepared.until <= fresh.until
             && (leases matches Some(last) ==> last <= fresh.until),
 {
-    let Some(bound) = prepared.joined(pending, leases) else { return false };
-    publishable(bound, fresh)
+    publishable(prepared.joined(leases), fresh)
 }
 
-/// DISPOSAL-RECEIPT-5: a segment key that nobody confirmed keeps the receipt away, also at the seal.
-fn an_unconfirmed_key_keeps_the_receipt_away(ending: DisposalEnd, proof: Option<Completion>, prepared: Completion, leases: Option<i64>) {
-    let first = completion(ending, true, proof, true, leases);
-    let sealed = prepared.joined(true, leases);
-    assert(first is None && sealed is None);
-}
-
-/// DISPOSAL-RECEIPT-6: a database whose records name two endings has none.
+/// DISPOSAL-RECEIPT-5: a database whose records name two endings has none.
 fn two_endings_are_none(endings: &[DisposalEnd])
     requires exists|i: int, j: int| 0 <= i < endings@.len() && 0 <= j < endings@.len() && #[trigger] endings@[i] != #[trigger] endings@[j],
 {

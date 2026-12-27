@@ -8,27 +8,38 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
-#[doc(hidden)]
-pub use fault_sites;
-pub use fault_sites::{Config as BuggifyConfig, Guard as BuggifyGuard, PPM as BUGGIFY_PPM_SCALE, Stats as BuggifyReport};
+#[cfg(any(test, feature = "deterministic", feature = "buggify"))]
 use std::sync::{Mutex, PoisonError};
 
-/// What the sites of many runs did. Several threads add to it.
+#[doc(hidden)]
+pub use fault_sites;
+#[cfg(any(test, feature = "deterministic", feature = "buggify"))]
+pub use fault_sites::{
+    Catalogue as BuggifyCatalogue, Config as BuggifyConfig, Guard as BuggifyGuard, PPM as BUGGIFY_PPM_SCALE,
+    Stats as BuggifyReport,
+};
+
+#[cfg(any(test, feature = "deterministic", feature = "buggify"))]
+/// Passive: the counts of a sweep, to which the threads of its seeds add.
 #[derive(Debug, Default)]
 pub struct BuggifySweepStats(Mutex<BuggifyReport>);
 
+#[cfg(any(test, feature = "deterministic", feature = "buggify"))]
 impl BuggifySweepStats {
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new() -> Self { Self::default() }
+
+    pub fn merge(&self, report: &BuggifyReport) {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).merge(report);
     }
 
-    pub fn merge(&self, run: &BuggifyReport) {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).merge(run);
-    }
-
-    /// The counts so far, with a zero for each site of the program that no run reached.
+    /// The counts so far, with a zero for each site that is linked into the program and that no run reached.
     pub fn stats(&self) -> BuggifyReport {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).clone().with_known()
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).clone().with_known(&BuggifyCatalogue::linked())
+    }
+
+    /// The counts so far, one line for each site that is linked into the program, reached or not.
+    pub fn summary(&self) -> String {
+        self.stats().summary(&BuggifyCatalogue::linked())
     }
 }
 
@@ -37,11 +48,10 @@ pub const fn is_compiled() -> bool {
     cfg!(feature = "buggify")
 }
 
+#[cfg(any(test, feature = "deterministic", feature = "buggify"))]
 /// Let the sites of the current run fire, or pause them.
 pub fn set_enabled(enabled: bool) {
-    if let Some(faults) = fault_sites::current() {
-        faults.pause(!enabled);
-    }
+    fault_sites::pause(!enabled);
 }
 
 /// Whether the named site fires, at a rate out of a million.
@@ -114,7 +124,20 @@ mod tests {
         let fired = (0..32).filter(|_| crate::buggify!("test.site") || crate::buggify!("test.rated", 500_000)).count();
         let report = guard.finish();
         assert_eq!((fired > 0, report.total_fires() > 0), (is_compiled(), is_compiled()));
-        assert_eq!(fault_sites::known().contains_key("test.site"), is_compiled());
+        assert_eq!(BuggifyCatalogue::linked().get("test.site").is_some(), is_compiled());
+    }
+
+    #[test]
+    fn a_sweep_adds_the_counts_of_its_seeds() {
+        let sweep = BuggifySweepStats::new();
+        for seed in [1, 2] {
+            let guard = BuggifyGuard::enter(seed, BuggifyConfig::always_active(BUGGIFY_PPM_SCALE));
+            assert_eq!(crate::buggify!("test.sweep"), is_compiled());
+            sweep.merge(&guard.finish());
+        }
+        let summary = sweep.summary();
+        assert!(summary.starts_with("BUGGIFY_STATS seeds=2 "), "{summary}");
+        assert_eq!(summary.contains("buggify test.sweep"), is_compiled());
     }
 }
 

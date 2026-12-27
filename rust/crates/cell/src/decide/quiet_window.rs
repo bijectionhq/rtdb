@@ -15,7 +15,7 @@ impl QuietWindow {
     /// (`loss_budget_fits`). It is judged when a deployment is read, not in the outage that needs the loss. Logkeeper waits at
     /// the largest rate any policy admits, so the wait counts at it.
     pub fn admit(quiet: Duration) -> Result<()> {
-        let wait = rtdb_domain::lapse::rate_inflated(quiet, logkeeper_contract::MAX_CLOCK_RATE_PPM);
+        let wait = rtdb_domain::lapse::rate_inflated(quiet, logkeeper_law::MAX_CLOCK_RATE_PPM);
         let call = rtdb_cell_registers::timing::ACT_TIMEOUT;
         if loss_budget_fits(wait.as_micros(), call.as_micros()) {
             return Ok(());

@@ -7,12 +7,13 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use logkeeper_contract::{
-    AcceptedPage, BatchSeal, BoxFuture, Checkpoint, Clock, EvidenceVerifier, FenceCertificate, Fresh, GroupRef, Head,
-    HeadReads, HeadVersion, Heads, KeyDigest, LogRef, Lsn, Maintenance, Member, Next, NodeId as LogNode, Query, ReadResult,
-    Refusal, SealEnvelope, Sealed, SegmentId, SegmentReads, SegmentRef, Versioned,
-    Witnessed, WriteError, WriteResult, Writer as LogWriter,
-};
+use {logkeeper_proto::{
+    AcceptedPage, BoxFuture, Clock, Fresh, Head, HeadReads, Heads, Maintenance, Next, Query, ReadResult, Cause, SealEnvelope,
+    Sealed, SegmentReads, SegmentRef, Versioned, Witnessed, WriteFailure, WriteResult, Writer as LogWriter,
+}, logkeeper_contract::{
+    BatchSeal, Checkpoint, EvidenceVerifier, FenceCertificate, GroupRef, HeadVersion, KeyDigest, LogRef, Lsn, Member,
+    NodeId as LogNode, SegmentId,
+}};
 use logkeeper_testkit::{LogCall, MemoryLog, MemoryLogWorld};
 use parking_lot::Mutex;
 use rtdb_budget::memory::MemoryBudget;
@@ -216,18 +217,18 @@ struct Hooks {
     after_seal: Mutex<Option<LogHook>>,
     after_head: Mutex<Option<LogHook>>,
     forge: Mutex<Option<Forge>>,
-    faults: Mutex<HashMap<LogCall, VecDeque<WriteError>>>,
+    faults: Mutex<HashMap<LogCall, VecDeque<WriteFailure>>>,
 }
 
 impl Hooks {
-    fn fault(&self, call: LogCall) -> Option<WriteError> {
+    fn fault(&self, call: LogCall) -> Option<WriteFailure> {
         self.faults.lock().get_mut(&call)?.pop_front()
     }
 
-    fn refusal(&self, call: LogCall) -> Option<Refusal> {
+    fn refusal(&self, call: LogCall) -> Option<Cause> {
         self.fault(call).map(|error| match error {
-            WriteError::Definite(refusal) => refusal,
-            WriteError::Unknown(_) => Refusal::Unreachable,
+            WriteFailure::Definite(refusal) => refusal,
+            WriteFailure::Unknown(_) => Cause::Unreachable,
         })
     }
 }
@@ -308,7 +309,7 @@ impl TestLog {
         *self.hooks.forge.lock() = Some(Arc::new(forge));
     }
 
-    pub fn inject(&self, call: LogCall, error: WriteError) {
+    pub fn inject(&self, call: LogCall, error: WriteFailure) {
         self.hooks.faults.lock().entry(call).or_default().push_back(error);
     }
 
@@ -323,13 +324,8 @@ impl TestLog {
             hooks: Arc::clone(&self.hooks),
         };
         let keys = self.world.world().segment_keys();
-        let identities = self.world.world().identities();
-        let keepers = rtdb_log::memory::BytelessKeepers::new(move |member| {
-            Box::new(identities.issue(member.keeper, member.zone.clone()))
-        });
         (
-            PoolLog::over(rtdb_effects::system::monotonic(), Arc::new(hooked), keys, self.world.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope(pool))
-                .with_own_keepers(Arc::new(keepers)),
+            PoolLog::over(rtdb_effects::system::monotonic(), Arc::new(hooked), keys, self.world.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope(pool)),
             handle,
         )
     }
@@ -347,7 +343,7 @@ impl logkeeper_contract::LogNode for Hooked {
 }
 
 impl Heads for Hooked {
-    fn birth<'a>(&'a self, log_ref: &'a LogRef, birth: logkeeper_contract::Birth) -> BoxFuture<'a, WriteResult<Versioned<Head>>> {
+    fn birth<'a>(&'a self, log_ref: &'a LogRef, birth: logkeeper_proto::Birth) -> BoxFuture<'a, WriteResult<Versioned<Head>>> {
         Box::pin(async move {
             if let Some(error) = self.hooks.fault(LogCall::Birth) {
                 return Err(error);
@@ -402,13 +398,13 @@ impl HeadReads for Hooked {
         HeadReads::fresh(&*self.inner, log_ref)
     }
 
-    fn feed<'a>(&'a self, log_ref: &'a LogRef, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<logkeeper_contract::Feed>> {
-        Box::pin(logkeeper_contract::feed_via(self, self, log_ref, from, max))
+    fn feed<'a>(&'a self, log_ref: &'a LogRef, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<logkeeper_proto::Feed>> {
+        Box::pin(logkeeper_proto::feed_via(self, self, log_ref, from, max))
     }
 }
 
 impl SegmentReads for Hooked {
-    fn stamp<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<logkeeper_contract::Stamps>> {
+    fn stamp<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<logkeeper_proto::Stamps>> {
         Box::pin(async move {
             if let Some(refusal) = self.hooks.refusal(LogCall::Witness) {
                 return Err(refusal);
@@ -418,7 +414,7 @@ impl SegmentReads for Hooked {
     }
     fn open_votes<'a>(
         &'a self, segment: &'a SegmentRef, max_links: usize,
-    ) -> BoxFuture<'a, ReadResult<Option<(Lsn, logkeeper_contract::HeldVotes)>>> {
+    ) -> BoxFuture<'a, ReadResult<Option<(Lsn, logkeeper_proto::HeldVotes)>>> {
         Box::pin(async move {
             if let Some(refusal) = self.hooks.refusal(LogCall::Witness) {
                 return Err(refusal);
@@ -432,7 +428,7 @@ impl SegmentReads for Hooked {
     fn read<'a>(&'a self, segment: &'a SegmentRef, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<AcceptedPage>> {
         SegmentReads::read(&*self.inner, segment, from, max)
     }
-    fn read_sealed<'a>(&'a self, segment: &'a SegmentRef, sealed: &'a logkeeper_contract::NamedCheckpoint, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<AcceptedPage>> {
+    fn read_sealed<'a>(&'a self, segment: &'a SegmentRef, sealed: &'a logkeeper_proto::NamedCheckpoint, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<AcceptedPage>> {
         SegmentReads::read_sealed(&*self.inner, segment, sealed, from, max)
     }
     fn predecessor<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Option<SegmentRef>>> {
@@ -441,13 +437,16 @@ impl SegmentReads for Hooked {
     fn genesis<'a>(&'a self, log_ref: &'a LogRef, segment: SegmentId, members: &'a [Member]) -> BoxFuture<'a, ReadResult<SegmentRef>> {
         SegmentReads::genesis(&*self.inner, log_ref, segment, members)
     }
+    fn recorded_genesis<'a>(&'a self, log_ref: &'a LogRef, segment: SegmentId) -> BoxFuture<'a, ReadResult<Option<SegmentRef>>> {
+        SegmentReads::recorded_genesis(&*self.inner, log_ref, segment)
+    }
     fn latest_seal<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Option<BatchSeal>>> {
         SegmentReads::latest_seal(&*self.inner, segment)
     }
     fn plain_batch<'a>(&'a self, segment: &'a SegmentRef, at: Lsn) -> BoxFuture<'a, ReadResult<logkeeper_contract::PlainBatch>> {
         SegmentReads::plain_batch(&*self.inner, segment, at)
     }
-    fn plain_batch_sealed<'a>(&'a self, segment: &'a SegmentRef, sealed: &'a logkeeper_contract::NamedCheckpoint, at: Lsn) -> BoxFuture<'a, ReadResult<logkeeper_contract::PlainBatch>> {
+    fn plain_batch_sealed<'a>(&'a self, segment: &'a SegmentRef, sealed: &'a logkeeper_proto::NamedCheckpoint, at: Lsn) -> BoxFuture<'a, ReadResult<logkeeper_contract::PlainBatch>> {
         SegmentReads::plain_batch_sealed(&*self.inner, segment, sealed, at)
     }
     fn seals_after<'a>(&'a self, segment: &'a SegmentRef, after: Lsn, through: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Vec<BatchSeal>>> {
@@ -460,7 +459,7 @@ impl SegmentReads for Hooked {
         SegmentReads::recovery_bound(&*self.inner, segment, held)
     }
     /// Faulted as [`LogCall::Query`], one round of every member, as Logkeeper's `FaultLog` faults it.
-    fn quorum_fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<logkeeper_contract::QuorumFenceOutcome>> {
+    fn quorum_fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<logkeeper_proto::QuorumFenceOutcome>> {
         Box::pin(async move {
             if let Some(refusal) = self.hooks.refusal(LogCall::Query) {
                 return Err(refusal);
@@ -479,23 +478,28 @@ impl Maintenance for Hooked {
             Maintenance::fence(&*self.inner, segment).await
         })
     }
-    fn drop_segment_past<'a>(
-        &'a self, segment: &'a SegmentRef, coverage: &'a logkeeper_contract::NamedCheckpoint,
-        unheld: &'a dyn logkeeper_contract::UnheldSource,
-    ) -> BoxFuture<'a, WriteResult<()>> {
-        Maintenance::drop_segment_past(&*self.inner, segment, coverage, unheld)
+    fn trim_through<'a>(
+        &'a self, log_ref: &'a LogRef, through: Lsn, coverage: &'a logkeeper_proto::NamedCheckpoint,
+    ) -> BoxFuture<'a, WriteResult<logkeeper_proto::Trimmed>> {
+        Maintenance::trim_through(&*self.inner, log_ref, through, coverage)
     }
-    fn drop_parked_orphan_key<'a>(
-        &'a self, log_ref: &'a LogRef, id: logkeeper_contract::SegmentId,
-        evidence: logkeeper_contract::ParkedEvidence<'a>,
-    ) -> BoxFuture<'a, WriteResult<()>> {
-        Maintenance::drop_parked_orphan_key(&*self.inner, log_ref, id, evidence)
+    fn dispose_log<'a>(&'a self, log_ref: &'a LogRef) -> BoxFuture<'a, WriteResult<logkeeper_proto::Disposed>> {
+        Maintenance::dispose_log(&*self.inner, log_ref)
     }
-    fn release<'a>(
-        &'a self, log_ref: &'a LogRef, segment: logkeeper_contract::SegmentId,
-        members: &'a [logkeeper_contract::Member],
-    ) -> BoxFuture<'a, ReadResult<logkeeper_contract::ReleaseAnswer>> {
-        Maintenance::release(&*self.inner, log_ref, segment, members)
+    fn attest_store_destroyed<'a>(&'a self, word: &'a logkeeper_proto::StoreDestroyed) -> BoxFuture<'a, WriteResult<()>> {
+        Maintenance::attest_store_destroyed(&*self.inner, word)
+    }
+    fn shred_through<'a>(&'a self, log_ref: &'a LogRef, through: Lsn) -> BoxFuture<'a, WriteResult<logkeeper_proto::ShredAttestation>> {
+        Maintenance::shred_through(&*self.inner, log_ref, through)
+    }
+    fn shred_ended<'a>(&'a self, log_ref: &'a LogRef) -> BoxFuture<'a, WriteResult<logkeeper_proto::ShredAttestation>> {
+        Maintenance::shred_ended(&*self.inner, log_ref)
+    }
+    fn certify_unreadable<'a>(
+        &'a self, log_ref: &'a LogRef, range: std::ops::RangeInclusive<Lsn>,
+        loss_attestations: &'a [logkeeper_proto::StoreDestroyed],
+    ) -> BoxFuture<'a, ReadResult<logkeeper_proto::UnreadableProof>> {
+        Maintenance::certify_unreadable(&*self.inner, log_ref, range, loss_attestations)
     }
 }
 
@@ -665,7 +669,7 @@ pub fn node(
         node: node_id.clone(),
         monotonic: Arc::clone(effects.monotonic()),
         wall: Arc::clone(effects.wall()),
-        config: DueRunnerConfig::standard(logkeeper_contract::ClockBounds::DEFAULT).unwrap(),
+        config: DueRunnerConfig::standard(logkeeper_law::ClockBounds::DEFAULT).unwrap(),
         registers: registers.clone(),
         executor,
         ownership: Arc::new(EveryShard),

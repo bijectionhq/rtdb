@@ -3,7 +3,7 @@
 use std::{fmt, ops::Deref, time::SystemTime};
 
 use logkeeper_contract::{ClusterId, OwnerGroup, ScopeId, Zone};
-use logkeeper_net::{CallerError, GroupSan, RoleSan, SAN_PREFIX, San, Sans};
+use logkeeper_pki::{CallerError, RoleSan, SAN_PREFIX, San, Sans};
 use rtdb_crypto::KeyDigest;
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::{AvailabilityZoneId, CellName, DomainName, NodeId, PoolName}};
@@ -216,6 +216,7 @@ impl From<Access> for RoleSan {
         match access {
             Access::Writer => Self::Writer,
             Access::Reader => Self::Reader,
+            Access::Keeper => Self::Keeper,
         }
     }
 }
@@ -225,6 +226,7 @@ impl From<RoleSan> for Access {
         match role {
             RoleSan::Writer => Self::Writer,
             RoleSan::Reader => Self::Reader,
+            RoleSan::Keeper => Self::Keeper,
         }
     }
 }
@@ -344,15 +346,13 @@ pub struct UrnSubjectCodec(());
 // (`names_step::Kind`).
 const ROLE_PREFIX: &str = "urn:rtdb:role:";
 
-/// The names of `subject` in Logkeeper's namespace, where the cell is a cluster, a pool an owner group and a storage domain a
-/// scope. Each name of RTDB's is one that Logkeeper takes. A name that it did not take
+/// The names of `subject` in Logkeeper's namespace, where the cell is a cluster, a data pool an owner group and a storage
+/// domain a scope. A keeper is of no group: its role says what it is. Each name of RTDB's is one that Logkeeper takes. A name that it did not take
 /// would be missing, and [`SubjectCodec::decode`] refuses a certificate without it.
 fn logkeeper_names(subject: &NodeSubject) -> impl Iterator<Item = San> {
     let group = match &subject.scope.pool {
-        NodePool::Keeper => Some(GroupSan::Keepers),
-        pool @ (NodePool::Control | NodePool::Ingress | NodePool::Data(_)) => {
-            OwnerGroup::new(pool.as_str()).map(GroupSan::Data)
-        }
+        NodePool::Keeper => None,
+        pool @ (NodePool::Control | NodePool::Ingress | NodePool::Data(_)) => OwnerGroup::new(pool.as_str()),
     };
     let placement = match &subject.placement {
         Some(CertificatePlacement::StorageDomain(domain)) => ScopeId::new(domain.as_str()).map(San::Scope),
@@ -391,17 +391,22 @@ impl SubjectCodec for UrnSubjectCodec {
             Unread::Repeated => "The certificate carries more than one URI beside Logkeeper's",
             Unread::Unknown | Unread::NotGranted => "The certificate carries a URI that names nothing of a process",
         }))?;
-        if !subject_step::decoded_core_uris_present(stated.node.is_some(), stated.cluster.is_some(), stated.group.is_some()) {
+        if !subject_step::decoded_core_uris_present(stated.node.is_some(), stated.cluster.is_some(), stated.group.is_some() || stated.role == Some(RoleSan::Keeper)) {
             return Err(invalid("The certificate lacks a node, cluster or group URI"));
         }
-        let Sans { node: Some(node), cluster: Some(cluster), group: Some(group), scope: domain, zone, role: access } = stated else {
+        let Sans { node: Some(node), cluster: Some(cluster), group, scope: domain, zone, role: access, writer_key } = stated else {
             return Err(invalid("The certificate lacks a node, cluster or group URI"));
         };
+        if writer_key.is_some() {
+            return Err(invalid("The certificate signs what a log keeps for another key, and no peer presents it"));
+        }
         let node = NodeId::new(Uuid::from_u128(node.0)).map_err(|_| invalid("A node URI needs a nonzero UUID"))?;
-        let scope = PoolAddress::new(cluster.as_str(), match &group {
-            GroupSan::Keepers => KEEPERS_POOL,
-            GroupSan::Data(name) => name.as_str(),
-        })?;
+        let pool = match (&group, access) {
+            (None, Some(RoleSan::Keeper)) => KEEPERS_POOL,
+            (Some(name), None | Some(RoleSan::Writer | RoleSan::Reader)) if name.as_str() != KEEPERS_POOL => name.as_str(),
+            _ => return Err(invalid("A keeper states its role and no group, and any other process the group of its pool")),
+        };
+        let scope = PoolAddress::new(cluster.as_str(), pool)?;
         let named = named.map(|value| names_step::reading_role(value)
             .ok_or_else(|| invalid("A role URI names a follower or an analytical reader"))).transpose()?;
         let role = pool_role::stated(scope.pool.kind(), named, access.map(Access::from))
@@ -652,10 +657,40 @@ mod tests {
         escalated.retain(|uri| uri != "urn:logkeeper:role:reader");
         escalated.push("urn:logkeeper:role:writer".into());
         assert!(codec.decode(&mut escalated.iter().map(String::as_str)).is_err());
-        for pool in [CONTROL_POOL, INGRESS_POOL, KEEPERS_POOL] {
+        for pool in [CONTROL_POOL, INGRESS_POOL] {
             let uris = codec.encode(&subject(pool));
             assert!(uris.iter().all(|uri| !uri.starts_with("urn:logkeeper:role:")), "{pool}");
         }
+    }
+
+    #[test]
+    fn a_keeper_is_known_by_its_role_and_never_by_a_group() {
+        let codec = UrnSubjectCodec::logkeeper();
+        let zone = AvailabilityZoneId::parse("euw1-az1").unwrap();
+        let keeper = NodeSubject::keeper(subject("orders").node, "cell-a", zone).unwrap();
+        let uris = codec.encode(&keeper);
+        assert!(uris.contains(&"urn:logkeeper:role:keeper".to_owned()));
+        assert!(uris.iter().all(|uri| !uri.starts_with("urn:logkeeper:group:")));
+        let stated = |names: Vec<String>| codec.decode(&mut names.iter().map(String::as_str));
+        assert_eq!(stated(uris.clone()).unwrap(), keeper);
+
+        for group in ["keepers", "orders"] {
+            let grouped = uris.iter().cloned().chain([format!("urn:logkeeper:group:{group}")]).collect();
+            assert!(stated(grouped).is_err(), "{group}");
+        }
+        let by_group = uris.iter().map(|uri| uri.replace("urn:logkeeper:role:keeper", "urn:logkeeper:group:keepers")).collect();
+        assert!(stated(by_group).is_err());
+        let member = codec.encode(&subject("orders"));
+        let as_keeper = member.iter().map(|uri| uri.replace("role:writer", "role:keeper")).collect();
+        assert!(stated(as_keeper).is_err());
+    }
+
+    #[test]
+    fn a_certificate_that_signs_for_another_key_names_no_peer() {
+        let codec = UrnSubjectCodec::logkeeper();
+        let mut uris = codec.encode(&subject("orders"));
+        uris.push(format!("urn:logkeeper:writer-key:{}", "0a".repeat(32)));
+        assert!(codec.decode(&mut uris.iter().map(String::as_str)).is_err());
     }
 
     #[test]
@@ -665,7 +700,7 @@ mod tests {
             let uris = codec.encode(&subject(pool));
             let stated = Sans::read(uris.iter().map(String::as_str)).unwrap();
             let name = OwnerGroup::new(pool).unwrap();
-            assert_eq!((stated.group, stated.role), (Some(GroupSan::Data(name)), None));
+            assert_eq!((stated.group, stated.role), (Some(name), None));
             assert_eq!((stated.scope, stated.zone), (None, None));
         }
     }

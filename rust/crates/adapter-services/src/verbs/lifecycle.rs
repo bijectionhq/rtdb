@@ -230,13 +230,12 @@ mod restore_tests {
     use super::*;
     use crate::protocol::decode::cell::{DecodedRestore, LifecycleDecodeError};
 
-    fn restore_genesis(signer: &logkeeper_contract::Signer, database: [u8; 16]) -> logkeeper_contract::SegmentGenesis {
+    fn restore_genesis(signer: &logkeeper_contract::Signer, database: [u8; 16]) -> logkeeper_proto::SegmentGenesis {
         use crate::protocol::seal_evidence::tests::{empty, genesis, seal};
-        use logkeeper_contract::{Checkpoint, CheckpointEvidence, ClusterId, FeedKey, LogId, Predecessor, chain_base};
+        use {logkeeper_contract::{Checkpoint, CheckpointEvidence, ClusterId, LogId, chain_base}, logkeeper_proto::Predecessor};
 
         let mut source = genesis(signer, 1, empty());
         source.log_ref.log = LogId(u128::from_be_bytes(database));
-        source.feed_key = FeedKey::for_log(source.log_ref.log);
         source.log_ref.owner = logkeeper_testkit::test_group("p");
         source.log_ref.cluster = ClusterId::new("c").unwrap();
         let source = logkeeper_testkit::bind_writer(source);
@@ -434,10 +433,9 @@ mod suspension_tests {
     /// The versions of the database lie this far above its log positions, as after an import.
     const DISTANCE: u64 = 100;
 
-    fn segment(writer: &Signer) -> logkeeper_contract::SegmentGenesis {
+    fn segment(writer: &Signer) -> logkeeper_proto::SegmentGenesis {
         let mut segment = genesis(writer, 1, empty());
         segment.log_ref.log = logkeeper_contract::LogId(u128::from_be_bytes(DATABASE));
-        segment.feed_key = logkeeper_contract::FeedKey::for_log(segment.log_ref.log);
         logkeeper_testkit::bind_writer(segment)
     }
 

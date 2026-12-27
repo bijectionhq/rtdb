@@ -10,7 +10,7 @@
   "caller_sources": [
     "rust/crates/cell-custody/src/logkeeper_logs/leaving.rs",
     "rust/crates/cell-registers/src/records/served_logs.rs",
-    "rust/crates/log/src/probe.rs"
+    "rust/crates/cell-registers/src/probe.rs"
   ],
   "required_functions": {
     "proof::give_up::begin": "rust/crates/cell-custody/src/logkeeper_logs/give_up.rs",
@@ -180,12 +180,12 @@
       ]
     },
     "a_failed_probe_is_repeated_at_once": {
-      "defect": "Each question after a failed probe rolls the probe log again.",
+      "defect": "Each question after a failed probe asks the keepers again.",
       "mutate": [
         {
           "file": "rust/crates/cell-registers/src/probe/pace.rs",
-          "find": "        Some(LastRoll { age, took }) if age < ROLL_EVERY_MILLIS =>",
-          "replace": "        Some(LastRoll { age, took }) if took && age < ROLL_EVERY_MILLIS =>"
+          "find": "        Some(LastProbe { age, answered }) if age < PROBE_EVERY_MILLIS =>",
+          "replace": "        Some(LastProbe { age, answered }) if answered && age < PROBE_EVERY_MILLIS =>"
         }
       ],
       "expect": [
@@ -214,12 +214,12 @@
       ]
     },
     "a_failed_probe_ends_the_service": {
-      "defect": "The probe rolls the log that the asked node serves from, so a failed one leaves that log without a writer.",
+      "defect": "A failed probe takes the asked node out of service.",
       "mutate": [
         {
           "file": "verification/verus/served_exit/laws.rs",
-          "find": "Reply::Roll => Asked { last:",
-          "replace": "Reply::Roll => Asked { serves: question.takes, last:"
+          "find": "Reply::Probe => Asked { last:",
+          "replace": "Reply::Probe => Asked { serves: question.answers, last:"
         }
       ],
       "expect": [

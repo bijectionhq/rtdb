@@ -16,7 +16,7 @@ use loss_step::SealRefusal;
 struct LossCase {
     current: HeadObservation,
     /// The hot segment that the loss gives up.
-    genesis: logkeeper_contract::SegmentGenesis,
+    genesis: logkeeper_proto::SegmentGenesis,
     /// The end of the durable point that survives.
     through: Lsn,
     /// The last masking record that the log is known to hold at its end.
@@ -33,7 +33,7 @@ struct LossCase {
 struct SealedLoss {
     head: Versioned<Head>,
     current: HeadObservation,
-    genesis: logkeeper_contract::SegmentGenesis,
+    genesis: logkeeper_proto::SegmentGenesis,
     given_up: Option<rtdb_log::lost_end::GivenUp>,
 }
 
@@ -50,7 +50,7 @@ async fn refuse_stored_end(store: &rtdb_unit_store::unit_store::UnitStore, db: D
     Ok(())
 }
 
-fn hot_genesis(head: &Head) -> Option<&logkeeper_contract::SegmentGenesis> {
+fn hot_genesis(head: &Head) -> Option<&logkeeper_proto::SegmentGenesis> {
     match head {
         Head::Open { genesis, .. } => Some(genesis),
         Head::Sealed { .. } | Head::Ended { .. } => None,
@@ -59,7 +59,7 @@ fn hot_genesis(head: &Head) -> Option<&logkeeper_contract::SegmentGenesis> {
 
 /// Why the search below the `hot` segment found no point that a loss can continue.
 fn point_refused(
-    db: Db, hot: Option<&logkeeper_contract::SegmentGenesis>, unfinished: point_run::Unfinished<RootImage, Checkpoint, Anomaly>,
+    db: Db, hot: Option<&logkeeper_proto::SegmentGenesis>, unfinished: point_run::Unfinished<RootImage, Checkpoint, Anomaly>,
 ) -> Anomaly {
     match unfinished {
         point_run::Unfinished::Short { durable, older } => {
@@ -72,8 +72,8 @@ fn point_refused(
 }
 
 /// What the refused seal of a loss tells its caller.
-fn loss_refused(db: Db, refusal: Refusal) -> Anomaly {
-    match loss_step::seal_refusal(matches!(refusal, Refusal::NotLost), matches!(refusal, Refusal::UnprovenLoss)) {
+fn loss_refused(db: Db, refusal: Cause) -> Anomaly {
+    match loss_step::seal_refusal(matches!(refusal, Cause::NotLost), matches!(refusal, Cause::UnprovenLoss)) {
         // A quorum answered the fence: nothing was lost, and nothing was written. The segment is fenced, and the
         // next wake fails it over as a takeover does.
         SealRefusal::NothingLost => decide::not_lost(&db.to_string(), db),
@@ -125,13 +125,13 @@ impl Seats {
     async fn judge_loss(&self, db: Db, version: u64, order: &crate::lifecycle::acts::LossOrder) -> Result<(LossCase, bool)> {
         let successor = order.successor;
         let current = self.admit_loss(db, version, successor, &order.evidence).await?;
-        rtdb_log::head_annex::HeadAnnex::decode(&current.head.annex).ok_or_else(|| log_error(Refusal::Corrupted))?;
+        rtdb_log::head_annex::HeadAnnex::decode(&current.head.annex).ok_or_else(|| log_error(Cause::Corrupted))?;
         let (durable, given_up) = self.loss_durable(db, &current).await?
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_registers::errors::LOSS_DURABLE, format!("{db} has a loss successor but no durable point")))?;
         let gives_up = given_up.is_some();
         let end = given_up.as_ref().map(|end| end.through);
         let given_up = given_up
-            .map(|end| rtdb_log::proven_root::RootedCheckpoint::rootless(end).ok_or_else(|| log_error(Refusal::InvalidBasis)))
+            .map(|end| rtdb_log::proven_root::RootedCheckpoint::rootless(end).ok_or_else(|| log_error(Cause::InvalidBasis)))
             .transpose()?;
         // The successor was born from its own read of the durable point. An End over another point would leave a
         // successor whose first seat always refuses, so nothing is declared. Its head and its root are read back here: the
@@ -180,8 +180,8 @@ impl Seats {
                 self.records.hold_pool_segments(&self.pool, db).await?;
                 Told::Held
             }
-            // A member can have come back since the birth, so all of them are asked again, right before the seal.
-            // The seal waits out the lost writer's lease, so the head register asks them once more right before its write.
+            // A member can have come back since the birth, so all of them are asked again for the order of the End. The
+            // register asks once more when the seal has waited out the lost writer's lease.
             Act::Account { mut case, .. } => {
                 let given_up = self.give_up_replaced(db, &case.current, &case.genesis, case.through, &order.evidence).await?;
                 case.given_up = Some(given_up);
@@ -226,6 +226,7 @@ impl Seats {
         let sealed = crate::lifecycle::pool_heads::seal_end(&self.log(db), db, current.head.version, ending, last_masking, envelope, None).await?;
         Ok(match sealed {
             Ok(head) => Told::Landed(Box::new(SealedLoss { head, current, genesis, given_up })),
+            Err(Cause::Needed { .. }) if given_up.is_some() => Told::Refused(decide::replaced_returned(db)),
             Err(refusal) => Told::Refused(loss_refused(db, refusal)),
         })
     }
@@ -284,7 +285,7 @@ impl Seats {
 
     /// Carries out one act of the search for the point below the `hot` segment.
     async fn point_act(
-        &self, db: Db, observed: &HeadObservation, hot: Option<&logkeeper_contract::SegmentGenesis>, act: point_run::Act,
+        &self, db: Db, observed: &HeadObservation, hot: Option<&logkeeper_proto::SegmentGenesis>, act: point_run::Act,
     ) -> Result<point_run::Told<RootImage, Anomaly>> {
         Ok(match act {
             point_run::Act::Read => {
@@ -318,10 +319,10 @@ impl Seats {
 
     /// Proves that nothing holds the records of the segment before the lost one above `surviving`, or refuses. The head, the
     /// object store and the key home must answer first, so an outage of one of them never reads as a loss. The store must
-    /// hold no root at the segment's end, not even one that nobody published. Then every member is asked
-    /// ([`rtdb_log::DatabaseLog::account_replaced`]).
+    /// hold no root at the segment's end, not even one that nobody published. Then every member is asked, and only the operator's
+    /// signed word on record stands in for a silent one ([`rtdb_log::DatabaseLog::account_replaced`]).
     async fn give_up_replaced(
-        &self, db: Db, observed: &HeadObservation, hot: &logkeeper_contract::SegmentGenesis, surviving: Lsn, evidence: &decide::LossEvidence,
+        &self, db: Db, observed: &HeadObservation, hot: &logkeeper_proto::SegmentGenesis, surviving: Lsn, evidence: &decide::LossEvidence,
     ) -> Result<rtdb_log::lost_end::GivenUp> {
         if !evidence.names_members_of(&hot.predecessor) { return Err(decide::replaced_misnamed(db, &hot.predecessor)); }
         let log = self.log(db);
@@ -337,8 +338,8 @@ impl Seats {
         }
         let buffers = self.databases.opener().buffers();
         refuse_stored_end(buffers.object_store().as_ref(), db, end.through).await?;
-        let from = loss_step::first_given_up(surviving.0).map(Lsn).ok_or_else(|| log_error(Refusal::Exhausted))?;
-        log.account_replaced(hot, from, evidence).await?.map_err(|waits| decide::replaced_stands(db, &waits))
+        let from = loss_step::first_given_up(surviving.0).map(Lsn).ok_or_else(|| log_error(Cause::Exhausted))?;
+        log.account_replaced(hot, from, &[]).await?.map_err(|waits| decide::replaced_stands(db, &waits))
     }
 
     /// Writerless recovery (Logkeeper SPEC §4 WB1–WB4): derives and publishes `db`'s boundary checkpoint at the end of

@@ -1,17 +1,19 @@
 //! The simulated machine: one disk, one clock, one link and at most one running database.
 use std::{fmt, io, sync::Arc, time::Duration};
 
-use logkeeper_effects::Entropy;
-use logkeeper_keeper::{SimDiskFaults, SimDiskStats};
+use bijection_effects::Entropy;
 use parking_lot::Mutex;
 use rtdb_effects::deterministic::{DEFAULT_EPOCH, Seed, SeededEntropy};
-use rtdb_embedded::{EmbeddedConfig, EmbeddedDatabase, Lifetime, LocalMemory, NodePorts, OpenError, Simulation, WhenAbsent};
-use {rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Kind, UnavailableKind}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
+use rtdb_embedded::{
+    DiskFaults, EmbeddedConfig, EmbeddedDatabase, FaultDisk, Lifetime, NodePorts, OpenError, SimDisk as _, Simulation, WhenAbsent,
+};
+use rtdb_domain::scope::ScopeFilter;
+use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Kind, UnavailableKind}, timestamp::Timestamp};
 use tokio::sync::watch;
 
 use crate::{
     clock::{SimClock, SimWall}, faults::{FaultProfile, PerMille}, handle::SimHandle,
-    trace::{Call, CallEnd, DiskActivity, Effect, EffectKind, EffectTrace},
+    trace::{Call, CallEnd, Effect, EffectKind, EffectTrace},
 };
 
 /// The streams that the seed is split into, so that a change to one draw leaves the others as they were.
@@ -104,6 +106,8 @@ pub(crate) struct Machine {
     call_time: Duration,
     clock: Arc<SimClock>,
     wall: Arc<SimWall>,
+    /// The disk of `simulation`, whose faults this machine sets.
+    disk: Arc<FaultDisk>,
     simulation: Simulation,
     link: SeededEntropy,
     caller: SeededEntropy,
@@ -123,18 +127,6 @@ struct State {
 impl Machine {
     fn record(&self, state: &mut State, kind: EffectKind) { state.trace.push(Effect { at: self.clock.elapsed(), kind }); }
 
-    fn activity(&self) -> DiskActivity {
-        let SimDiskStats {
-            reads, writes, syncs, dir_syncs, read_faults, write_faults, partial_write_faults, sync_faults, power_losses,
-            misdirected_reads, misdirected_writes, ..
-        } = self.simulation.memory().disk().stats();
-        DiskActivity {
-            reads, writes, syncs: syncs + dir_syncs,
-            faults: read_faults + write_faults + partial_write_faults + sync_faults + misdirected_reads + misdirected_writes,
-            power_losses,
-        }
-    }
-
     fn happens(&self, chance: PerMille) -> bool {
         // The stream of the seed never fails. A stream that did would inject nothing.
         chance > PerMille::NEVER && self.link.draw_u64().is_ok_and(|drawn| drawn % 1000 < u64::from(chance.get()))
@@ -145,20 +137,17 @@ impl Machine {
         Duration::from_micros(self.link.draw_u64().unwrap_or(0) % micros.saturating_add(1))
     }
 
-    /// Runs `work` on the database and takes what it did to the disk and the clock into account.
-    fn worked<T>(&self, state: &mut State, work: impl FnOnce(&EmbeddedDatabase) -> T) -> Result<(T, Option<u64>, DiskActivity), Lost> {
+    /// Runs `work` on the database, and tells the head after it.
+    fn worked<T>(&self, state: &mut State, work: impl FnOnce(&EmbeddedDatabase) -> T) -> Result<(T, Option<u64>), Lost> {
         let session = state.running.as_ref().ok_or(Lost::Unreachable)?;
-        let before = self.activity();
         let done = work(session);
-        let disk = self.activity().since(before);
-        self.clock.advance(self.simulation.memory().disk().take_io_delay());
         let version = session.head().ok().map(|cut| cut.basis.version().0);
-        Ok((done, version, disk))
+        Ok((done, version))
     }
 
     /// The machine stops with its disk.
     fn notice_power_loss(&self, state: &mut State) {
-        if state.running.is_some() && self.simulation.memory().disk().lost_power() {
+        if state.running.is_some() && self.disk.lost_power() {
             state.running = None;
             self.record(state, EffectKind::LostPower);
         }
@@ -171,7 +160,7 @@ impl Machine {
         self.clock.advance(self.call_time);
         let link = state.faults.link;
         if self.happens(link.delayed) { self.clock.advance(self.below(link.delay)); }
-        let ended = |end| EffectKind::Called { call, end, version: None, disk: DiskActivity::default() };
+        let ended = |end| EffectKind::Called { call, end, version: None };
         if state.cut || state.running.is_none() {
             self.record(state, ended(CallEnd::Unreachable));
             return Err(Lost::Unreachable);
@@ -181,9 +170,9 @@ impl Machine {
             self.record(state, ended(CallEnd::LostRequest));
             return Err(Lost::Unanswered);
         }
-        let (done, version, disk) = self.worked(state, work)?;
+        let (done, version) = self.worked(state, work)?;
         let end = if lost_answer { CallEnd::LostAnswer } else { CallEnd::Answered };
-        self.record(state, EffectKind::Called { call, end, version, disk });
+        self.record(state, EffectKind::Called { call, end, version });
         self.notice_power_loss(state);
         self.turned.send_replace(());
         match end {
@@ -212,9 +201,7 @@ impl Machine {
         let state = &mut *state;
         let session = state.running.as_ref().filter(|_| !state.cut).ok_or(Lost::Unreachable)?;
         let Some(found) = look(session) else { return Ok(None) };
-        self.record(state, EffectKind::Called {
-            call: Call::Changes, end: CallEnd::Answered, version: None, disk: DiskActivity::default(),
-        });
+        self.record(state, EffectKind::Called { call: Call::Changes, end: CallEnd::Answered, version: None });
         Ok(Some(found))
     }
 
@@ -222,8 +209,6 @@ impl Machine {
         let config = EmbeddedConfig { when_absent, ..self.config.clone() };
         Ok(EmbeddedDatabase::open_memory(&self.simulation, config, OWNER, ScopeFilter::Unrestricted)?)
     }
-
-    fn set_disk(&self, faults: SimDiskFaults) { self.simulation.memory().disk().set_faults(faults); }
 
     pub(crate) fn id(&self) -> DatabaseId { self.id }
 }
@@ -247,17 +232,16 @@ impl SimDatabase {
             monotonic: clock.clone(), entropy: Arc::new(SeededEntropy::new(seed.component(NODE))), wall: wall.clone(),
         };
         let idle = clock.clone();
-        let simulation = Simulation::stepped(
-            LocalMemory::new(seed.component(DISK).0, SimDiskFaults::calm()), Arc::new(move || idle.step()),
-        );
+        let disk = Arc::new(FaultDisk::new(seed.component(DISK).0, DiskFaults::NONE));
+        let simulation = Simulation::stepped(disk.clone(), Arc::new(move || idle.step()));
         let machine = Machine {
-            id: DatabaseId(id), config: embedded, call_time: config.call_time, clock, wall, simulation,
+            id: DatabaseId(id), config: embedded, call_time: config.call_time, clock, wall, disk, simulation,
             link: SeededEntropy::new(seed.component(LINK)), caller: SeededEntropy::new(seed.component(CALLER)),
             state: Mutex::new(State { running: None, faults: config.faults, cut: false, trace: EffectTrace::default() }),
             turned: watch::Sender::new(()),
         };
         let session = machine.open(WhenAbsent::Create)?;
-        machine.set_disk(config.faults.disk.on_disk());
+        machine.disk.set_faults(config.faults.disk.on_disk());
         {
             let mut state = machine.state.lock();
             state.running = Some(session);
@@ -288,8 +272,8 @@ impl SimDatabase {
         let machine = &*self.machine;
         let mut state = machine.state.lock();
         let state = &mut *state;
-        let (done, version, disk) = machine.worked(state, tended).map_err(|_| SimError::Down)?;
-        machine.record(state, EffectKind::Tended { version, disk });
+        let (done, version) = machine.worked(state, tended).map_err(|_| SimError::Down)?;
+        machine.record(state, EffectKind::Tended { version });
         machine.notice_power_loss(state);
         machine.turned.send_replace(());
         done
@@ -318,7 +302,7 @@ impl FaultController {
     pub fn set_profile(&self, faults: FaultProfile) {
         let mut state = self.machine.state.lock();
         state.faults = faults;
-        self.machine.set_disk(faults.disk.on_disk());
+        self.machine.disk.set_faults(faults.disk.on_disk());
         self.machine.record(&mut state, EffectKind::ProfileSet);
     }
 
@@ -343,10 +327,10 @@ impl FaultController {
         let mut state = machine.state.lock();
         let profile = state.faults.disk.on_disk();
         // The database would tidy up when it is dropped, and nothing that it does after the crash may last.
-        machine.set_disk(SimDiskFaults { enabled: true, power_loss_ppm: PerMille::ALWAYS.get(), ..profile });
+        machine.disk.set_faults(DiskFaults { power_loss: PerMille::ALWAYS.get(), ..profile });
         state.running = None;
-        machine.set_disk(profile);
-        machine.simulation.memory().disk().crash();
+        machine.disk.set_faults(profile);
+        machine.disk.crash();
         machine.record(&mut state, EffectKind::Crashed);
         machine.turned.send_replace(());
     }
@@ -358,11 +342,10 @@ impl FaultController {
         let machine = &*self.machine;
         let mut state = machine.state.lock();
         state.running = None;
-        let disk = machine.simulation.memory().disk();
-        if disk.lost_power() { disk.crash(); }
-        machine.set_disk(SimDiskFaults::calm());
+        if machine.disk.lost_power() { machine.disk.crash(); }
+        machine.disk.set_faults(DiskFaults::NONE);
         let opened = machine.open(WhenAbsent::Refuse);
-        machine.set_disk(state.faults.disk.on_disk());
+        machine.disk.set_faults(state.faults.disk.on_disk());
         state.running = Some(opened?);
         machine.record(&mut state, EffectKind::Restarted);
         machine.turned.send_replace(());
@@ -386,26 +369,12 @@ impl FaultController {
         self.note(EffectKind::ClockSkewed { micros });
     }
 
-    /// Every write that was not synced fails on the device, and no process hears of it.
-    pub fn fail_writeback(&self) {
-        self.machine.simulation.memory().disk().fail_writeback();
-        self.note(EffectKind::WritebackFailed);
-    }
-
-    /// Bounds what the disk can hold. `None` lifts the bound.
+    /// Bounds what the disk can hold. `None` lifts the bound. A database whose disk has too little space left for a segment of
+    /// its log does not open, so [`Self::restart`] fails until the bound is lifted.
     pub fn limit_disk(&self, bytes: Option<u64>) {
-        self.machine.simulation.memory().disk().set_capacity(bytes);
+        self.machine.disk.set_capacity(bytes);
         self.note(EffectKind::DiskLimited(bytes));
     }
-
-    /// Flips a bit in the log. False if it has no frame to break. No sound database survives this: it has to refuse.
-    pub fn corrupt_log(&self) -> bool {
-        let broken = self.machine.simulation.memory().disk().corrupt_wal_frame();
-        self.note(EffectKind::LogCorrupted);
-        broken
-    }
-
-    pub fn disk_activity(&self) -> DiskActivity { self.machine.activity() }
 
     /// The head of the running database, past the link and every fault.
     pub fn head(&self) -> Option<Version> {

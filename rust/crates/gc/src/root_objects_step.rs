@@ -59,6 +59,11 @@ pub fn below_cut(before: Option<u64>, at: Option<u64>) -> bool {
     }
 }
 
+/// Whether no record can still renew what the newest root shows to be over: the log is not open, so its fence refuses a late
+/// send, and the root covers everything that was recorded before.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !open && recorded <= root))]
+pub(crate) fn is_fenced(open: bool, recorded: u64, root: u64) -> bool { !open && recorded <= root }
+
 /// Whether the checkpoint at `held` is the root published at `through`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> held == through && same_root,

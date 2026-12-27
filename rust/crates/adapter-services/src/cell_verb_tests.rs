@@ -2,7 +2,7 @@ use crate::cell::heads::collaborators::CellHeadsCollaborators;
 use std::{collections::BTreeMap, sync::Arc};
 
 use bytes::Bytes;
-use logkeeper_contract::{Lsn, Next};
+use {logkeeper_contract::Lsn, logkeeper_proto::Next};
 use prost::Message as _;
 use crate::cell::heads::route::{refused, test_fixtures::{
     Fixture, address, configured_reader, evidence_record, evidence_record_at, footprint_query, footprint_reader,
@@ -274,7 +274,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     let db_address = address(db);
     let pool = Pool::new("pool");
 
-    let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&rtdb_log::log_address::log_ref(&db_address), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
+    let (hot, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&rtdb_log::log_address::log_ref(&db_address), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
         .await.unwrap().into_parts();
     let segment = hot.value.segment().unwrap();
     let writer = writer.unwrap();
@@ -417,7 +417,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     let db_address = address(db);
     let pool = Pool::new("pool");
 
-    let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&rtdb_log::log_address::log_ref(&db_address), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
+    let (hot, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&rtdb_log::log_address::log_ref(&db_address), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
         .await.unwrap().into_parts();
     let segment = hot.value.segment().unwrap();
     let writer = writer.unwrap();
@@ -616,7 +616,7 @@ async fn retained_floor_answers_the_live_floor_and_pending_collection() {
     let fixture = Fixture::new();
     let db = fixture.create("orders", 45).await;
     let address = address(db);
-    let (_, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&rtdb_log::log_address::log_ref(&address), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
+    let (_, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&rtdb_log::log_address::log_ref(&address), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
         .await.unwrap().into_parts();
     writer.as_ref().unwrap().send(Lsn(1), vec![evidence_record(writer.as_ref().unwrap().segment().id, b"at floor")]).unwrap().await.unwrap();
     let log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(db.0);
@@ -652,7 +652,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     let db_address = address(db);
     let pool = Pool::new("pool");
 
-    let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&rtdb_log::log_address::log_ref(&db_address), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
+    let (hot, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&rtdb_log::log_address::log_ref(&db_address), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
         .await.unwrap().into_parts();
     let segment = hot.value.segment().unwrap();
     let writer = writer.unwrap();

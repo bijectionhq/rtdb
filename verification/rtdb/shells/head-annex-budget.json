@@ -6,7 +6,8 @@
       ],
       "require": {
         "the annex has one layout behind one closed v11 tag": "const TAG: \\&\\[u8\\] = format_tag::named\\(b\"rtdb/head\\-annex/v11\\\\0\"\\);[\\s\\S]*?let input = \\&mut bytes\\.strip_prefix\\(TAG\\)\\?;[\\s\\S]*?let mut out = TAG\\.to_vec\\(\\);",
-        "the reader and the writer hold the annex to the limit of a head": "if bytes\\.len\\(\\) > MAX_HEAD_ANNEX \\{ return None; \\}[\\s\\S]*?let too_large = \\|\\| Refusal::TooLarge \\{ max: MAX_HEAD_ANNEX \\};[\\s\\S]*?if out\\.len\\(\\) > MAX_HEAD_ANNEX \\{ return Err\\(too_large\\(\\)\\); \\}\\s*Ok\\(out\\.into\\(\\)\\)"
+        "the reader and the writer hold the annex to the limit of a head": "if bytes\\.len\\(\\) > MAX_HEAD_ANNEX \\{ return None; \\}[\\s\\S]*?let too_large = \\|\\| Cause::TooLarge \\{ max: MAX_HEAD_ANNEX \\};[\\s\\S]*?if out\\.len\\(\\) > MAX_HEAD_ANNEX \\{ return Err\\(too_large\\(\\)\\); \\}\\s*Ok\\(out\\.into\\(\\)\\)",
+        "an annex whose sections disagree is neither read nor written": "\\(value\\.admissible\\(\\) \\&\\& value != Self::default\\(\\)\\)\\.then_some\\(value\\)[\\s\\S]*?Some\\(control\\) => control::valid_order\\(control\\.kind\\(\\), self\\.end_order\\.is_some\\(\\), self\\.row_deadlines\\.slots\\.is_some\\(\\)\\),[\\s\\S]*?ordered \\&\\& !default_standing \\&\\& self\\.succession\\.as_ref\\(\\)\\.is_none_or\\(\\|next\\| ending \\&\\& succession::admissible\\(next\\)\\)[\\s\\S]*?if !self\\.admissible\\(\\) \\{ return Err\\(Cause::InvalidBasis\\); \\}"
       }
     },
     {

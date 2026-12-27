@@ -11,13 +11,13 @@ verify = true
 
 [features]
 test-support = ["rtdb-catalog/test-support", "rtdb-reclaim-ledger/test-support"]
-verus = ["logkeeper-effects/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-dr-recovery/verus", "rtdb-fold-core/verus", "rtdb-format/verus", "rtdb-frame-evidence/verus", "rtdb-geometry/verus", "rtdb-history/verus", "rtdb-ipc/verus", "rtdb-reclaim/verus", "rtdb-schema-vocab/verus", "rtdb-tx-contract/verus", "rtdb-typed-model/verus", "rtdb-value/verus"]
+verus = ["bijection-effects/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-dr-recovery/verus", "rtdb-fold-core/verus", "rtdb-format/verus", "rtdb-frame-evidence/verus", "rtdb-geometry/verus", "rtdb-history/verus", "rtdb-ipc/verus", "rtdb-reclaim/verus", "rtdb-schema-vocab/verus", "rtdb-tx-contract/verus", "rtdb-typed-model/verus", "rtdb-value/verus"]
 
 [dependencies]
 rtdb-tx-contract.workspace = true
 async-lock = "3.5"
 rtdb-buggify.workspace = true
-logkeeper-effects.workspace = true
+bijection-effects.workspace = true
 rtdb-domain = { workspace = true, features = ["arrow"] }
 rtdb-dr-recovery.workspace = true
 rtdb-reclaim.workspace = true
@@ -74,6 +74,7 @@ protoc-bin-vendored.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]
+logkeeper-proto.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-recovery-proof.workspace = true
 rtdb-file-rewrite.workspace = true

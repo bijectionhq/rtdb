@@ -1,7 +1,7 @@
 //! Consequences of combining the decisions used by the six callers.
 
 use crate::exit_limit::{EXIT_EVERY_MILLIS, LastExit, exit};
-use crate::{lost_mark_step, records_step, replaced_members_step, root_size_step, root_sizes_step, roster_step};
+use crate::{lost_mark_step, records_step, root_size_step, root_sizes_step, roster_step};
 use vstd::prelude::*;
 
 verus! {
@@ -34,34 +34,9 @@ fn a_live_members_logs_cannot_be_given_up(
     assert(now < expiry ==> !(allowed && !held));
 }
 
-/// The rejection check and both possible drop orders use the same pair of handle identifiers.
-fn a_free_handle_survives_the_other_release(live: u64, candidate: u64) {
-    let free = replaced_members_step::keep_binding(live, candidate);
-    let survives = replaced_members_step::keep_binding(candidate, live);
-    let after_drop = replaced_members_step::keep_binding(candidate, candidate);
-    assert(free == survives && !after_drop);
-    let next = replaced_members_step::next_binding(candidate);
-    let past_collision = replaced_members_step::keep_binding(live, next);
-    assert(!free ==> past_collision);
-    assert(candidate == u64::MAX ==> next == 0);
-}
-
 proof fn suppressing_a_repeat_does_not_hide_silence(undecided: bool, repeated: bool, erase: u64)
     requires lost_mark_step::suppressed(undecided, repeated),
     ensures lost_mark_step::visible(undecided, Some(erase)) == Some(erase),
-{
-}
-
-proof fn different_databases_never_share_an_asker(cell: bool, domain: bool, pool: bool, a: u128, b: u128)
-    requires a != b,
-    ensures !replaced_members_step::can_ask_spec(cell, domain, pool, a, b),
-{
-}
-
-proof fn both_handle_counters_wrap_without_reusing_the_current_id(id: u64)
-    ensures
-        replaced_members_step::successor(id) == root_sizes_step::advanced(id),
-        root_sizes_step::advanced(id) != id,
 {
 }
 

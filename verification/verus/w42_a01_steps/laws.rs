@@ -2,7 +2,6 @@
 
 use crate::database_scope_w31_step::{hot_identity, names_segment};
 use crate::lib_w42_step as tags;
-use crate::scope_step::{Prefix, progress};
 use vstd::prelude::*;
 
 verus! {
@@ -33,16 +32,6 @@ fn another_segment_loses_both_checks(genesis: u128, current: u128, other: u128)
     let reserved = names_segment(Some(other), current);
     assert(accepted ==> !changed && !reserved);
 }
-
-/// Work carried across a page boundary prevents the next page from completing the sweep.
-proof fn carried_work_requires_another_pass(cursor: u128, prior: bool, saw: bool, last_saw: bool)
-    requires prior || saw,
-    ensures
-        progress(true, Some(cursor), prior, saw) == Prefix::Continue(cursor, true),
-        progress(true, None::<u128>, prior || saw, last_saw) == Prefix::<u128>::Restart,
-{
-}
-
 /// A single variant needs no wildcard on values but must reject every other tag byte.
 proof fn one_variant_leaves_unused_tags(count: usize)
     requires count > 0, !tags::another_variant(count),

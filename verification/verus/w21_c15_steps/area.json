@@ -1,9 +1,8 @@
 {
-  "summary": "Decimal spelling and IPC, change feed refusals, terminal evidence, family readings and requested dues.",
+  "summary": "Decimal spelling and IPC, change feed refusals, family readings and requested dues.",
   "caller_sources": [
     "rust/crates/value/src/decimal_text.rs",
     "rust/crates/adapter-services/src/protocol/change_feed.rs",
-    "rust/crates/log/src/database_scope/terminal_segments.rs",
     "rust/crates/reclaim/src/readings.rs",
     "rust/crates/cell/src/lifecycle/seats/asked_dues.rs",
     "rust/crates/ipc/src/decimal.rs"
@@ -38,14 +37,6 @@
     "proof::change_feed_step::control_reply": "rust/crates/adapter-services/src/protocol/change_feed_step.rs",
     "proof::change_feed_step::requires_release": "rust/crates/adapter-services/src/protocol/change_feed_step.rs",
     "proof::laws::observations_never_bypass_release": "verification/verus/w21_c15_steps/laws.rs",
-    "proof::terminal_segments_step::no_description": "rust/crates/log/src/database_scope/terminal_segments_step.rs",
-    "proof::terminal_segments_step::observed": "rust/crates/log/src/database_scope/terminal_segments_step.rs",
-    "proof::terminal_segments_step::named": "rust/crates/log/src/database_scope/terminal_segments_step.rs",
-    "proof::terminal_segments_step::identity": "rust/crates/log/src/database_scope/terminal_segments_step.rs",
-    "proof::terminal_segments_step::start": "rust/crates/log/src/database_scope/terminal_segments_step.rs",
-    "proof::terminal_segments_step::genesis": "rust/crates/log/src/database_scope/terminal_segments_step.rs",
-    "proof::terminal_segments_step::checked": "rust/crates/log/src/database_scope/terminal_segments_step.rs",
-    "proof::terminal_segments_step::fallback": "rust/crates/log/src/database_scope/terminal_segments_step.rs",
     "proof::readings_step::visited": "rust/crates/reclaim/src/readings_step.rs",
     "proof::readings_step::empty": "rust/crates/reclaim/src/readings_step.rs",
     "proof::readings_step::lookup": "rust/crates/reclaim/src/readings_step.rs",
@@ -78,7 +69,6 @@
     "proof::laws::ipc_width_is_an_integral_number_of_coefficient_bytes": "verification/verus/w21_c15_steps/laws.rs",
     "proof::laws::nesting_stops_at_the_first_excess_level": "verification/verus/w21_c15_steps/laws.rs",
     "proof::laws::a_released_page_never_projects_as_a_control": "verification/verus/w21_c15_steps/laws.rs",
-    "proof::laws::naming_preserves_extent_but_does_not_supply_genesis": "verification/verus/w21_c15_steps/laws.rs",
     "proof::laws::either_end_reports_the_same_birth": "verification/verus/w21_c15_steps/laws.rs",
     "proof::laws::replacing_a_reading_keeps_the_slot_visited": "verification/verus/w21_c15_steps/laws.rs",
     "proof::laws::remote_work_is_bounded_even_at_the_edges": "verification/verus/w21_c15_steps/laws.rs",
@@ -88,43 +78,139 @@
   "controls": {
     "decimal_depth_excludes_leaf": {
       "defect": "The deepest permitted leaf is refused.",
-      "mutate": [{"file": "rust/crates/ipc/src/decimal_step.rs", "find": "depth <= 64 }", "replace": "depth < 64 }"}],
-      "expect": [{"file": "rust/crates/ipc/src/decimal_step.rs", "function": "depth_allowed", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/ipc/src/decimal_step.rs",
+          "find": "depth <= 64 }",
+          "replace": "depth < 64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/ipc/src/decimal_step.rs",
+          "function": "depth_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "decimal_width_is_truncated": {
       "defect": "A large signed width with the low bits of a supported carrier is accepted.",
-      "mutate": [{"file": "rust/crates/ipc/src/decimal_step.rs", "find": "if supported_width(width) {", "replace": "if supported_width(width) || width == 65_568 {"}],
-      "expect": [{"file": "rust/crates/ipc/src/decimal_step.rs", "function": "wire_width", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/ipc/src/decimal_step.rs",
+          "find": "if supported_width(width) {",
+          "replace": "if supported_width(width) || width == 65_568 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/ipc/src/decimal_step.rs",
+          "function": "wire_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "decimal_first_patch_is_lost": {
       "defect": "A schema with one replacement is read without a copy.",
-      "mutate": [{"file": "rust/crates/ipc/src/decimal_step.rs", "find": "replacements != 0 }", "replace": "replacements > 1 }"}],
-      "expect": [{"file": "rust/crates/ipc/src/decimal_step.rs", "function": "needs_copy", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/ipc/src/decimal_step.rs",
+          "find": "replacements != 0 }",
+          "replace": "replacements > 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/ipc/src/decimal_step.rs",
+          "function": "needs_copy",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "decimal_one_parameter_remains": {
       "defect": "One extra decimal parameter passes validation.",
-      "mutate": [{"file": "rust/crates/ipc/src/decimal_step.rs", "find": "remaining == 0 }", "replace": "remaining <= 1 }"}],
-      "expect": [{"file": "rust/crates/ipc/src/decimal_step.rs", "function": "all_consumed", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/ipc/src/decimal_step.rs",
+          "find": "remaining == 0 }",
+          "replace": "remaining <= 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/ipc/src/decimal_step.rs",
+          "function": "all_consumed",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "decimal_short_root": {
       "defect": "The schema has no room for the last byte of the root offset.",
-      "mutate": [{"file": "rust/crates/ipc/src/decimal_step.rs", "find": "if size >= 4 { Some(4) }", "replace": "if size >= 3 { Some(4) }"}],
-      "expect": [{"file": "rust/crates/ipc/src/decimal_step.rs", "function": "root_size", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/ipc/src/decimal_step.rs",
+          "find": "if size >= 4 { Some(4) }",
+          "replace": "if size >= 3 { Some(4) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/ipc/src/decimal_step.rs",
+          "function": "root_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "decimal_padding_is_dropped": {
       "defect": "The leading fractional zeroes are omitted.",
-      "mutate": [{"file":"rust/crates/value/src/decimal_text_step.rs","find":"Layout::Leading((-point) as u8)","replace":"Layout::Leading(0)"}],
-      "expect": [{"file":"rust/crates/value/src/decimal_text_step.rs","function":"layout","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "find": "Layout::Leading((-point) as u8)",
+          "replace": "Layout::Leading(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "function": "layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "decimal_exponent_is_the_scale": {
       "defect": "The printed exponent forgets the coefficient length and uses the wrong sign.",
-      "mutate": [{"file":"rust/crates/value/src/decimal_text_step.rs","find":"return Layout::Scientific(power);","replace":"return Layout::Scientific(scale as i128);"}],
-      "expect": [{"file":"rust/crates/value/src/decimal_text_step.rs","function":"layout","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "find": "return Layout::Scientific(power);",
+          "replace": "return Layout::Scientific(scale as i128);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "function": "layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "decimal_point_is_one_digit_late": {
       "defect": "The last fractional digit can instead appear in the integer part.",
-      "mutate": [{"file":"rust/crates/value/src/decimal_text_step.rs","find":"let point = power + 1;","replace":"let point = power + 2;"}],
-      "expect": [{"file":"rust/crates/value/src/decimal_text_step.rs","function":"layout","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "find": "let point = power + 1;",
+          "replace": "let point = power + 2;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "function": "layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w21_c15_decimal_text_digit_at": {
       "defect": "Drops the last digit of each decimal block.",
@@ -298,13 +384,37 @@
     },
     "witness_invalidation_skips_release": {
       "defect": "A change in witness state enters the stream as an unguarded control.",
-      "mutate": [{"file":"rust/crates/adapter-services/src/protocol/change_feed_step.rs","find":"Event::Page | Event::WitnessInvalidated | Event::Restored","replace":"Event::WitnessInvalidated => false, Event::Page | Event::Restored"}],
-      "expect": [{"file":"rust/crates/adapter-services/src/protocol/change_feed_step.rs","function":"requires_release","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/change_feed_step.rs",
+          "find": "Event::Page | Event::WitnessInvalidated | Event::Restored",
+          "replace": "Event::WitnessInvalidated => false, Event::Page | Event::Restored"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/change_feed_step.rs",
+          "function": "requires_release",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "retained_floor_skips_release": {
       "defect": "The collection boundary is reported without the readers' joint release.",
-      "mutate": [{"file":"rust/crates/adapter-services/src/protocol/change_feed_step.rs","find":"| Event::FloorsAdvanced | Event::RetainedFloorAdvanced => true,","replace":"| Event::FloorsAdvanced => true, Event::RetainedFloorAdvanced => false,"}],
-      "expect": [{"file":"rust/crates/adapter-services/src/protocol/change_feed_step.rs","function":"requires_release","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/change_feed_step.rs",
+          "find": "| Event::FloorsAdvanced | Event::RetainedFloorAdvanced => true,",
+          "replace": "| Event::FloorsAdvanced => true, Event::RetainedFloorAdvanced => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/change_feed_step.rs",
+          "function": "requires_release",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w21_c15_change_feed_mebibytes": {
       "defect": "Counts kibibytes instead of mebibytes.",
@@ -438,142 +548,6 @@
         {
           "file": "rust/crates/adapter-services/src/protocol/change_feed_step.rs",
           "function": "control_reply",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c15_terminal_segments_no_description": {
-      "defect": "Ignores silence from keepers.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/terminal_segments_step.rs",
-          "find": "    absent || silent\n",
-          "replace": "    absent && silent\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/terminal_segments_step.rs",
-          "function": "no_description",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c15_terminal_segments_observed": {
-      "defect": "Discards an observed genesis.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/terminal_segments_step.rs",
-          "find": "    Evidence::Observed { segment, id, base }\n",
-          "replace": "    Evidence::Named { id, base }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/terminal_segments_step.rs",
-          "function": "observed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c15_terminal_segments_named": {
-      "defect": "Resets a named predecessor to the origin.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/terminal_segments_step.rs",
-          "find": "    Evidence::Named { id, base }\n",
-          "replace": "    Evidence::Named { id, base: 0 }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/terminal_segments_step.rs",
-          "function": "named",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c15_terminal_segments_identity": {
-      "defect": "Reports a different id for a named segment.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/terminal_segments_step.rs",
-          "find": "Evidence::Named { id, .. } => id,",
-          "replace": "Evidence::Named { id, .. } => 0,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/terminal_segments_step.rs",
-          "function": "identity",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c15_terminal_segments_start": {
-      "defect": "Forgets the observed base.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/terminal_segments_step.rs",
-          "find": "Evidence::Observed { base, .. } => base,",
-          "replace": "Evidence::Observed { base, .. } => 0,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/terminal_segments_step.rs",
-          "function": "start",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c15_terminal_segments_genesis": {
-      "defect": "Suppresses the keeper's genesis.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/terminal_segments_step.rs",
-          "find": "Evidence::Observed { segment, id: _, base: _ } => Some(segment),",
-          "replace": "Evidence::Observed { segment, id: _, base: _ } => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/terminal_segments_step.rs",
-          "function": "genesis",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c15_terminal_segments_checked": {
-      "defect": "Opens a mismatched genesis.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/terminal_segments_step.rs",
-          "find": "    if same_header { Some(segment) } else { None }\n",
-          "replace": "    if !same_header { Some(segment) } else { None }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/terminal_segments_step.rs",
-          "function": "checked",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c15_terminal_segments_fallback": {
-      "defect": "Treats a hard keeper error as missing metadata.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/terminal_segments_step.rs",
-          "find": "    if missing { Ok(()) } else { Err(error) }\n",
-          "replace": "    if !missing { Ok(()) } else { Err(error) }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/terminal_segments_step.rs",
-          "function": "fallback",
           "category": "postcondition not satisfied"
         }
       ]

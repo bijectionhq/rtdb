@@ -4,7 +4,7 @@
 mod cut_views_step;
 #[path = "../../../rust/crates/cell/src/databases_step.rs"]
 mod databases_step;
-#[path = "../../../rust/crates/log/src/probe_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/probe/probe_step.rs"]
 mod probe_step;
 #[path = "../../../rust/crates/log/src/restorable_floor_step.rs"]
 mod restorable_floor_step;

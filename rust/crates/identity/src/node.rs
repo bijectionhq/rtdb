@@ -9,7 +9,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use logkeeper_effects::WallTime;
+use bijection_effects::WallTime;
 use parking_lot::RwLock;
 use rtdb_crypto::{KeyDigest, Signer};
 use rtdb_value::error::{Anomaly, Result};
@@ -65,11 +65,11 @@ struct Inner {
 }
 
 #[cfg(feature = "sim")]
-pub(crate) struct SimulationTime(pub(crate) Arc<dyn logkeeper_effects::WallClock>);
+pub(crate) struct SimulationTime(pub(crate) Arc<dyn bijection_effects::WallClock>);
 
 #[cfg(feature = "sim")]
 pub fn simulation_time_provider(
-    wall: Arc<dyn logkeeper_effects::WallClock>,
+    wall: Arc<dyn bijection_effects::WallClock>,
 ) -> Arc<dyn rustls::time_provider::TimeProvider> {
     Arc::new(SimulationTime(wall))
 }
@@ -121,7 +121,7 @@ impl MemberCertificate {
 
 impl NodeIdentity {
     /// Generates the process key and obtains its first certificate.
-    pub async fn obtain(entropy: &dyn logkeeper_effects::Entropy, port: &dyn IdentityPort, trust: Trust, now: SystemTime) -> Result<Self> {
+    pub async fn obtain(entropy: &dyn bijection_effects::Entropy, port: &dyn IdentityPort, trust: Trust, now: SystemTime) -> Result<Self> {
         let key = NodeKey::generate(entropy)?;
         let certificate = port.obtain(&key).await?;
         Self::new(key, certificate, trust, now)
@@ -143,7 +143,7 @@ impl NodeIdentity {
 
     /// Validate peer certificates at the same virtual instant as local issuance and renewal.
     #[cfg(feature = "sim")]
-    pub fn with_simulation_clock(mut self, wall: Arc<dyn logkeeper_effects::WallClock>) -> Self {
+    pub fn with_simulation_clock(mut self, wall: Arc<dyn bijection_effects::WallClock>) -> Self {
         self.tls_time = Arc::new(SimulationTime(wall));
         self
     }

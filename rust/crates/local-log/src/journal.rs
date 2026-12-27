@@ -1,22 +1,41 @@
-//! The opaque journal of a family, installation or attachment, over Logkeeper's local journal.
-//! A standalone database keeps typed decisions instead, see [`crate::Directory`] and `log`.
-use std::{fs::File, io};
+//! The opaque journal of a family, installation or attachment: a [`rtdb_journal::Journal`] over the decision log of a
+//! standalone database. It adds to `log` what an opaque journal has more: objects larger than one append, a checkpoint of a
+//! prefix, and settlement by position and digest.
+//!
+//! A checkpoint retires the evidence of every decision that it covers. For the ones behind it, the journal keeps the digest of
+//! each held decision, which an opening computes again after it fixed the end of every earlier segment.
+use std::io;
 
-use logkeeper_effects::WallTime;
-use logkeeper_contract::Key32;
-use logkeeper_local::{Journal as LocalLog, PublicationError, simulation};
-pub use logkeeper_local::simulation::{Disk, File as SimFile};
-use rtdb_journal::{AnswerGuard, CommitError, Expectation, Held, Position, RekeyError, Settlement, Write};
-use rtdb_value::timestamp::Timestamp;
+use logkeeper::NodePorts;
+use logkeeper_primitives::Key32;
+use rtdb_journal::{
+    AnswerGuard, CommitError, Expectation, Held, Journal, JournalDirectory, Kind, Position, RekeyError, Replay, Settlement, Write,
+};
+use rtdb_frame_evidence::{
+    decision_log::{Decision, DecisionLog as _, ReplayLog as _, Settled, Tip},
+    frame_header::DecisionKind,
+};
+use rtdb_value::{coord::Version, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
-use rtdb_journal::{Journal, JournalDirectory, Kind, Replay};
-
-use crate::{Directory, site};
-use self::journal_step::{Registration, Standing};
+use crate::{
+    Directory,
+    client::Client,
+    log::{self, EmbeddedLog, Opened, Unfinished},
+    own_installation,
+    site::{self, Site},
+};
+use self::{
+    journal_step::{Registration, Standing},
+    object::{Assembly, Root, RootWriter},
+};
 
 mod journal_step;
 mod journal_w34_step;
+mod object;
+
+/// The largest decision and the largest image.
+const OBJECT_LIMIT: usize = 256 << 20;
 
 /// How the local log registers a journal of `kind`.
 fn registered(kind: Kind) -> Registration {
@@ -35,137 +54,186 @@ fn installation(registration: Registration, id: [u8; 16]) -> [u8; 16] {
     installation
 }
 
+fn digest(bytes: &[u8]) -> [u8; 32] { Sha256::digest(bytes).into() }
+
+fn refused(kind: io::ErrorKind, message: &'static str) -> Unfinished { Unfinished::Refused(io::Error::new(kind, message)) }
+
 struct BoundJournal {
-    log: Backend,
+    log: EmbeddedLog,
+    /// After the log, so that the log ends first.
+    client: Client,
     installation: [u8; 16],
-    // Excludes competing RTDB caches, including reads from a stale snapshot.
-    // Logkeeper's own writer fencing remains independent.
-    _cache: Option<File>,
+    root: Root,
+    /// Of every held decision behind the root, in order.
+    digests: Vec<[u8; 32]>,
 }
 
 impl JournalDirectory for Directory {
-    /// Only publish after Logkeeper holds the first image. An interrupted creation restarts under the same kind.
+    /// The directory is published once the log holds the first image. An interrupted creation restarts under the same kind.
     fn create(self, kind: Kind, id: [u8; 16], key: [u8; 32], image: &[u8]) -> io::Result<Box<dyn Journal>> {
-        if !journal_step::image_fits(image.len(), logkeeper_local::MAX_LOCAL_BYTES) {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-        let creation = site::Claim::journal(self.path(), kind)?;
-        let registration = registered(kind);
-        let installation = installation(registration, id);
-        let mut log = LocalLog::create(creation.directory(), installation, id, key)?;
-        log.checkpoint(0, image).map_err(io::Error::other)?;
-        let lock = creation.publish()?;
-        let cache = journal_step::excludes_caches(registration).then_some(lock);
-        Ok(Box::new(BoundJournal { log: Backend::Local(Box::new(log)), installation, _cache: cache }))
+        BoundJournal::create(kind, id, key, image, |exclusive| site::create_journal(self.path(), kind, exclusive))
     }
 
     fn open(self, kind: Kind, id: [u8; 16], key: [u8; 32]) -> io::Result<Box<dyn Journal>> {
-        let registration = registered(kind);
-        let (journal, cache) = site::open_journal(self.path(), kind, journal_step::excludes_caches(registration))?;
-        let installation = installation(registration, id);
-        let log = LocalLog::open(journal, installation, id, key)?;
-        Ok(Box::new(BoundJournal { log: Backend::Local(Box::new(log)), installation, _cache: cache }))
+        let exclusive = journal_step::excludes_caches(registered(kind));
+        BoundJournal::open(kind, id, key, site::open_journal(self.path(), kind, exclusive)?)
     }
 }
 
-enum Backend {
-    Local(Box<LocalLog>),
-    Simulation(simulation::Journal),
-}
-
-macro_rules! journal {
-    ($owner:expr, $method:ident($($arg:expr),*)) => {
-        match $owner {
-            Backend::Local(log) => log.$method($($arg),*),
-            Backend::Simulation(log) => log.$method($($arg),*),
-        }
-    };
-}
-
-/// Deterministic installation model under the simulator's exclusive lease.
-pub struct Simulated(pub Box<dyn Disk>);
-
-impl JournalDirectory for Simulated {
-    fn create(self, kind: Kind, id: [u8; 16], _: [u8; 32], image: &[u8]) -> io::Result<Box<dyn Journal>> {
-        if !matches!(kind, Kind::Installation) { return Err(io::ErrorKind::Unsupported.into()); }
-        let installation = installation(Registration::Simulation, id);
-        let log = Backend::Simulation(simulation::Journal::create(self.0, installation, image)?);
-        Ok(Box::new(BoundJournal { log, installation, _cache: None }))
+/// The same journal on a simulated disk. It goes by the host's clocks.
+#[cfg(feature = "sim")]
+impl JournalDirectory for crate::Simulation {
+    fn create(self, kind: Kind, id: [u8; 16], key: [u8; 32], image: &[u8]) -> io::Result<Box<dyn Journal>> {
+        BoundJournal::create(kind, id, key, image, |_| self.create_as(kind.into()))
     }
 
-    fn open(self, kind: Kind, id: [u8; 16], _: [u8; 32]) -> io::Result<Box<dyn Journal>> {
-        if !matches!(kind, Kind::Installation) { return Err(io::ErrorKind::Unsupported.into()); }
-        let installation = installation(Registration::Simulation, id);
-        let log = Backend::Simulation(simulation::Journal::open(self.0, installation)?);
-        Ok(Box::new(BoundJournal { log, installation, _cache: None }))
+    fn open(self, kind: Kind, id: [u8; 16], key: [u8; 32]) -> io::Result<Box<dyn Journal>> {
+        BoundJournal::open(kind, id, key, self.open_as(kind.into())?)
     }
-}
-
-fn unclocked() -> io::Error { io::Error::new(io::ErrorKind::Unsupported, "the simulated journal keeps no clock") }
-
-fn operation(expected: Expectation, ordinal: u64) -> [u8; 32] {
-    Sha256::new().chain_update(b"rtdb/local/decision/v3")
-        .chain_update(expected.installation).chain_update(expected.incarnation)
-        .chain_update(ordinal.to_be_bytes()).chain_update(expected.digest).finalize().into()
 }
 
 impl BoundJournal {
-    fn decision_standing(&self, expected: Expectation, at: u64) -> io::Result<Standing> {
-        if journal_step::is_covered(at, self.root().0) { return Ok(Standing::Retired); }
-        let identity = operation(expected, at);
-        Ok(journal_step::decision_standing(journal!(&self.log, receipt(at))? == Some((identity, expected.digest))))
+    fn create(
+        kind: Kind, id: [u8; 16], key: [u8; 32], image: &[u8], site: impl FnOnce(bool) -> io::Result<Site>,
+    ) -> io::Result<Box<dyn Journal>> {
+        if !journal_step::image_fits(image.len(), OBJECT_LIMIT) { return Err(io::ErrorKind::InvalidInput.into()); }
+        let registration = registered(kind);
+        let site = site(journal_step::excludes_caches(registration))?;
+        let installation = installation(registration, id);
+        let bytes = RootWriter::new(0, image).finish();
+        let Opened { log, client } = log::create(
+            site, installation, &key, own_installation(&installation)?, NodePorts::host(), Tip::birth(Version(0)), &bytes,
+        )?;
+        Ok(Box::new(Self { log, client, installation, root: Root::read(&bytes)?, digests: Vec::new() }))
+    }
+
+    fn open(kind: Kind, id: [u8; 16], key: [u8; 32], site: Site) -> io::Result<Box<dyn Journal>> {
+        let installation = installation(registered(kind), id);
+        let prepared = log::open(site, installation, &key, own_installation(&installation)?, NodePorts::host())?;
+        let client = prepared.client().clone();
+        let mut digests = Vec::new();
+        let root = {
+            let (_, bytes) = prepared.root();
+            Root::carried(bytes, &mut |decision| { digests.push(digest(decision)); Ok(()) })?;
+            Root::read(bytes)?
+        };
+        let mut assembly = Assembly::default();
+        let replayed = prepared.replay(&mut |record| {
+            digests.extend(assembly.take(record.body())?.map(|decision| digest(&decision)));
+            Ok(())
+        })?;
+        let (log, _) = replayed.finish()?;
+        Ok(Box::new(Self { log, client, installation, root, digests }))
+    }
+
+    /// The digest of the held decision at `at`, which no checkpoint covers.
+    fn held(&self, at: u64) -> Option<&[u8; 32]> {
+        let behind = at.checked_sub(self.root.through)?.checked_sub(1)?;
+        self.digests.get(usize::try_from(behind).ok()?)
+    }
+
+    /// A decision is held at once if the same one has the position already.
+    fn append(&mut self, at: u64, digest: [u8; 32], bytes: &[u8]) -> Result<(), Unfinished> {
+        if journal_step::is_covered(at, self.root.through) {
+            return Err(refused(io::ErrorKind::InvalidInput, "a checkpoint covers the position"));
+        }
+        if let Some(held) = self.held(at) {
+            if *held != digest { return Err(refused(io::ErrorKind::InvalidData, "another decision has the position")); }
+            return self.log.answer_guard().map(drop).map_err(Unfinished::Refused);
+        }
+        if !journal_step::follows(self.end(), at) {
+            return Err(refused(io::ErrorKind::InvalidInput, "the decision does not follow the last one"));
+        }
+        for record in object::records(bytes, self.log.append_limit()) { self.append_record(&record)?; }
+        self.digests.push(digest);
+        Ok(())
+    }
+
+    /// Until the last record of a decision is held, the decision is not.
+    fn append_record(&mut self, record: &[u8]) -> Result<(), Unfinished> {
+        let tip = self.log.tip();
+        let decision = tip.version.0.checked_add(1)
+            .and_then(|version| Decision::new(tip, DecisionKind::Submit, Version(version), record))
+            .ok_or_else(|| refused(io::ErrorKind::InvalidData, "the journal has no position left"))?;
+        self.log.append(decision).map_err(|refusal| Unfinished::Refused(io::Error::other(refusal)))?;
+        match self.log.barrier() {
+            Settled::Held(_) => Ok(()),
+            Settled::Refused(refusal) => Err(Unfinished::Refused(io::Error::other(refusal))),
+            Settled::Unknown(_) => Err(Unfinished::Unknown(io::Error::other("the outcome of the append is unknown"))),
+            Settled::DeclaredLoss(loss) => Err(Unfinished::Unknown(io::Error::other(loss))),
+        }
+    }
+
+    fn checkpoint(&mut self, through: u64, image: &[u8]) -> Result<(), Unfinished> {
+        if !(self.root.through..=self.end()).contains(&through) {
+            return Err(refused(io::ErrorKind::InvalidInput, "the checkpoint is outside of the held interval"));
+        }
+        let mut writer = RootWriter::new(through, image);
+        if through < self.end() {
+            self.replay(&mut |at, decision| {
+                if !journal_step::is_covered(at, through) { writer.carry(decision); }
+                Ok(())
+            }).map_err(Unfinished::Refused)?;
+        }
+        let replaced = self.log.replace_root(&writer.finish());
+        self.follow_root().map_err(Unfinished::Unknown)?;
+        replaced
+    }
+
+    /// Takes the root that the log has now. An erasure that failed leaves the new one in force.
+    fn follow_root(&mut self) -> io::Result<()> {
+        let root = Root::read(self.log.root().1)?;
+        let covered = usize::try_from(root.through.saturating_sub(self.root.through)).map_err(io::Error::other)?;
+        self.digests.drain(..covered.min(self.digests.len()));
+        self.root = root;
+        Ok(())
+    }
+
+    fn decision_standing(&self, expected: Expectation, at: u64) -> Standing {
+        if journal_step::is_covered(at, self.root.through) { return Standing::Retired; }
+        journal_step::decision_standing(self.held(at) == Some(&expected.digest))
     }
 
     fn checkpoint_standing(&self, expected: Expectation, at: u64) -> Standing {
         let (through, image) = self.root();
-        let same_image = journal_step::compares_image(at, through) && <[u8; 32]>::from(Sha256::digest(image)) == expected.digest;
+        let same_image = journal_step::compares_image(at, through) && digest(image) == expected.digest;
         journal_step::checkpoint_standing(at, through, same_image)
     }
 }
 
 impl Journal for BoundJournal {
-    fn incarnation(&self) -> [u8; 16] { journal!(&self.log, incarnation()) }
-    fn answer_guard(&self) -> io::Result<AnswerGuard> {
-        match &self.log {
-            Backend::Local(log) => log.answer_guard().map(AnswerGuard::new),
-            Backend::Simulation(log) => log.answer_guard().map(AnswerGuard::new),
-        }
-    }
-    fn object_limit(&self) -> usize { logkeeper_local::MAX_LOCAL_BYTES }
-    fn root(&self) -> (u64, &[u8]) { journal!(&self.log, root()) }
-    fn end(&self) -> u64 { journal!(&self.log, end()) }
+    fn incarnation(&self) -> [u8; 16] { self.log.incarnation() }
+    fn answer_guard(&self) -> io::Result<AnswerGuard> { self.log.answer_guard().map(AnswerGuard::new) }
+    fn object_limit(&self) -> usize { OBJECT_LIMIT }
+    fn root(&self) -> (u64, &[u8]) { (self.root.through, self.root.image(self.log.root().1)) }
+    fn end(&self) -> u64 { self.root.through + self.digests.len() as u64 }
 
     fn commit(&mut self, write: Write<'_>) -> Result<Held, CommitError> {
-        let digest = Sha256::digest(write.bytes).into();
+        if !journal_step::image_fits(write.bytes.len(), OBJECT_LIMIT) {
+            return Err(CommitError::Refused(io::ErrorKind::InvalidInput.into()));
+        }
         let expected = Expectation {
-            installation: self.installation, incarnation: journal!(&self.log, incarnation()),
-            position: write.position, digest,
+            installation: self.installation, incarnation: self.incarnation(), position: write.position, digest: digest(write.bytes),
         };
-        let result = match write.position {
-            Position::Decision(at) => {
-                let identity = operation(expected, at);
-                journal!(&mut self.log, append(at, identity, write.bytes)).map(Position::Decision)
-            }
-            Position::Checkpoint(through) => {
-                journal!(&mut self.log, checkpoint(through, write.bytes)).map(|()| write.position)
-            }
+        let written = match write.position {
+            Position::Decision(at) => self.append(at, expected.digest, write.bytes),
+            Position::Checkpoint(through) => self.checkpoint(through, write.bytes),
         };
-        match result {
-            Ok(held) if held == write.position => Ok(Held(expected)),
-            Ok(_) => Err(CommitError::Unknown(expected, io::ErrorKind::InvalidData.into())),
-            Err(PublicationError::Unknown(error)) => Err(CommitError::Unknown(expected, error)),
-            Err(PublicationError::Refused(error)) => Err(CommitError::Refused(error)),
+        match written {
+            Ok(()) => Ok(Held(expected)),
+            Err(Unfinished::Refused(error)) => Err(CommitError::Refused(error)),
+            Err(Unfinished::Unknown(error)) => Err(CommitError::Unknown(expected, error)),
         }
     }
 
     fn settle(&self, expected: Expectation) -> io::Result<Settlement> {
-        let same_incarnation = expected.incarnation == journal!(&self.log, incarnation());
+        let same_incarnation = expected.incarnation == self.incarnation();
         if !journal_step::names_store(expected.installation == self.installation, same_incarnation) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let _guard = self.answer_guard()?;
         let standing = match expected.position {
-            Position::Decision(at) => self.decision_standing(expected, at)?,
+            Position::Decision(at) => self.decision_standing(expected, at),
             Position::Checkpoint(at) => self.checkpoint_standing(expected, at),
         };
         Ok(match standing {
@@ -175,112 +243,41 @@ impl Journal for BoundJournal {
         })
     }
 
-    fn clock(&self) -> io::Result<Timestamp> {
-        match &self.log {
-            Backend::Local(log) => Ok(Timestamp(log.clock().as_micros())),
-            Backend::Simulation(_) => Err(unclocked()),
-        }
-    }
+    fn clock(&self) -> io::Result<Timestamp> { Ok(self.client.clock()?.now) }
 
-    fn withheld_clock(&self) -> io::Result<Option<Timestamp>> {
-        match &self.log {
-            Backend::Local(log) => Ok(log.withheld_clock().map(|at| Timestamp(at.as_micros()))),
-            Backend::Simulation(_) => Err(unclocked()),
-        }
-    }
+    fn withheld_clock(&self) -> io::Result<Option<Timestamp>> { Ok(self.client.clock()?.withheld) }
 
-    fn confirm_clock(&self, about: Timestamp) -> io::Result<bool> {
-        match &self.log {
-            Backend::Local(log) => log.confirm_clock(WallTime::from_micros(about.0)),
-            Backend::Simulation(_) => Err(unclocked()),
-        }
-    }
+    fn confirm_clock(&self, about: Timestamp) -> io::Result<bool> { self.client.confirm_clock(about) }
 
     fn rekey(&mut self, key: [u8; 32]) -> Result<(), RekeyError> {
-        match &mut self.log {
-            Backend::Local(log) => log.rekey(Key32::new(key)).map_err(|error| match error {
-                PublicationError::Refused(error) => RekeyError::Refused(error),
-                PublicationError::Unknown(error) => RekeyError::Unknown(error),
-            }),
-            Backend::Simulation(_) => {
-                Err(RekeyError::Refused(io::Error::new(io::ErrorKind::Unsupported, "the simulated journal has no key")))
-            }
-        }
+        self.log.rekey(Key32::new(key)).map_err(|unfinished| match unfinished {
+            Unfinished::Refused(error) => RekeyError::Refused(error),
+            Unfinished::Unknown(error) => RekeyError::Unknown(error),
+        })
     }
 
     fn replay(&self, apply: &mut Replay<'_>) -> io::Result<()> {
-        let mut previous = self.root().0;
-        journal!(&self.log, replay(|ordinal, bytes: &[u8]| {
-            if !journal_step::follows(previous, ordinal) { return Err(io::ErrorKind::InvalidData.into()); }
-            apply(ordinal, bytes)?;
+        let _guard = self.answer_guard()?;
+        let mut previous = self.root.through;
+        let mut deliver = |decision: &[u8]| -> io::Result<()> {
+            let ordinal = previous.checked_add(1).ok_or(io::ErrorKind::InvalidData)?;
+            apply(ordinal, decision)?;
             previous = ordinal;
             Ok(())
-        }))?;
+        };
+        Root::carried(self.log.root().1, &mut deliver)?;
+        let mut assembly = Assembly::default();
+        self.log.replay(&mut |record| assembly.take(record.body())?.map_or(Ok(()), |decision| deliver(&decision)))?;
         if !journal_w34_step::replays_whole(previous, self.end()) { return Err(io::ErrorKind::InvalidData.into()); }
         Ok(())
     }
 }
 
-#[cfg(feature = "test-support")]
-impl Directory {
-    /// Interrupt an unpublished keeper object. The simulation owns the
-    /// installation exclusively and supplies an already protected body.
-    /// No held object, register or acknowledged ordinal is edited.
-    pub fn tear_staged_write(&self, protected: &[u8], offset: u64) -> io::Result<u64> {
-        logkeeper_local::test_support::tear_staged_write(&self.path().join(site::JOURNAL), protected, offset)
-    }
-
-    pub fn staged_write_exists(&self) -> io::Result<bool> {
-        logkeeper_local::test_support::staged_write_exists(&self.path().join(site::JOURNAL))
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use std::{fs, io, path::Path, sync::{Arc, Mutex}};
+    use std::{fs, path::Path};
 
-    use super::{Disk, JournalDirectory, LocalLog, SimFile, Simulated, installation, registered};
-    use crate::{Directory, site};
-    use rtdb_journal::{CommitError, Held, Kind, Position, RekeyError, Settlement, Write};
-    use rtdb_value::timestamp::Timestamp;
-
-    #[derive(Default)]
-    struct Files {
-        root: Vec<u8>,
-        tail: Vec<u8>,
-        lose_reply: bool,
-    }
-
-    #[derive(Clone, Default)]
-    struct Medium(Arc<Mutex<Files>>);
-
-    impl Medium {
-        fn write(&self, apply: impl FnOnce(&mut Files)) -> io::Result<()> {
-            let mut files = self.0.lock().unwrap();
-            apply(&mut files);
-            if std::mem::take(&mut files.lose_reply) { return Err(io::ErrorKind::Interrupted.into()); }
-            Ok(())
-        }
-    }
-
-    impl Disk for Medium {
-        fn answer_guard(&self) -> io::Result<Arc<dyn Send + Sync>> { Ok(self.0.clone()) }
-        fn draw_incarnation(&self) -> io::Result<[u8; 16]> { Ok([7; 16]) }
-        fn sync_directory(&self) -> io::Result<()> { Ok(()) }
-        fn read(&self, file: SimFile) -> io::Result<Vec<u8>> {
-            let files = self.0.lock().unwrap();
-            Ok(match file { SimFile::Root => files.root.clone(), SimFile::Tail => files.tail.clone() })
-        }
-        fn replace(&self, file: SimFile, bytes: &[u8]) -> io::Result<()> {
-            self.write(|files| match file {
-                SimFile::Root => files.root = bytes.to_vec(),
-                SimFile::Tail => files.tail = bytes.to_vec(),
-            })
-        }
-        fn append_synced(&self, bytes: &[u8]) -> io::Result<()> {
-            self.write(|files| files.tail.extend_from_slice(bytes))
-        }
-    }
+    use super::*;
 
     const ID: [u8; 16] = [1; 16];
     const KEY: [u8; 32] = [2; 32];
@@ -295,19 +292,22 @@ mod tests {
 
     #[test]
     fn an_interrupted_creation_does_not_open_and_starts_again() {
+        let site = |path: &Path, kind| site::create_journal(path, kind, false).unwrap();
         // What is on the disk after a crash at each step of a creation.
-        let interruptions: [fn(&Path, Kind); 5] = [
-            |path, _| fs::create_dir(path).unwrap(),
-            |path, kind| drop(site::Claim::journal(path, kind).unwrap()),
-            |path, kind| fs::create_dir(site::Claim::journal(path, kind).unwrap().directory()).unwrap(),
-            |path, kind| {
-                let claim = site::Claim::journal(path, kind).unwrap();
-                drop(LocalLog::create(claim.directory(), installation(registered(kind), ID), ID, KEY).unwrap());
+        let interruptions: [&dyn Fn(&Path, Kind); 4] = [
+            &|path, _| fs::create_dir(path).unwrap(),
+            &|path, kind| drop(site(path, kind)),
+            &|path, kind| {
+                drop(site(path, kind));
+                fs::create_dir(path.join("log")).unwrap();
             },
-            |path, kind| {
-                let claim = site::Claim::journal(path, kind).unwrap();
-                let mut log = LocalLog::create(claim.directory(), installation(registered(kind), ID), ID, KEY).unwrap();
-                log.checkpoint(0, b"interrupted").unwrap();
+            &|path, kind| {
+                let site = site(path, kind);
+                let id = installation(registered(kind), ID);
+                let (name, ports) = (own_installation(&id).unwrap(), NodePorts::host());
+                let client = Client::open(&site.medium, Key32::new(KEY), name, ports, crate::client::Opening::Create).unwrap();
+                client.close();
+                site.files.put("birth.image", b"interrupted").unwrap();
             },
         ];
         for kind in [Kind::Family, Kind::Installation, Kind::Attachment] {
@@ -335,11 +335,11 @@ mod tests {
         for kind in [Kind::Family, Kind::Installation, Kind::Attachment] {
             let parent = tempfile::tempdir().unwrap();
             let path = parent.path().join("journal");
-            let first = site::Claim::journal(&path, kind).unwrap();
-            fs::create_dir(first.directory()).unwrap();
+            let first = site::create_journal(&path, kind, true).unwrap();
+            first.files.put("survivor", b"first").unwrap();
             assert_eq!(create(&path, kind, b"second").err().unwrap().kind(), io::ErrorKind::WouldBlock);
             assert_eq!(site::create(&path).err().unwrap().kind(), io::ErrorKind::ResourceBusy);
-            assert!(first.directory().is_dir());
+            assert_eq!(first.files.get("survivor").unwrap(), b"first");
             drop(first);
             assert_eq!(site::create(&path).err().unwrap().kind(), io::ErrorKind::AlreadyExists);
             assert_eq!(create(&path, kind, b"second").unwrap().root(), (0, b"second".as_slice()));
@@ -360,7 +360,7 @@ mod tests {
         for kind in kinds {
             assert_eq!(create(&path, kind, b"second").err().unwrap().kind(), io::ErrorKind::AlreadyExists);
         }
-        assert_eq!(fs::read(path.join(site::IMAGES).join("survivor"))?, b"first");
+        assert_eq!(fs::read(path.join("images").join("survivor"))?, b"first");
         let restarted = site::create(&path)?;
         assert!(restarted.files.names()?.is_empty());
         fs::create_dir(path.join("log"))?;
@@ -377,11 +377,11 @@ mod tests {
         let parent = tempfile::tempdir()?;
         let path = parent.path().join("journal");
         drop(create(&path, Kind::Attachment, b"birth")?);
-        fs::remove_dir_all(path.join(site::JOURNAL))?;
+        fs::remove_dir_all(path.join("log"))?;
         assert!(Directory::new(&path).present()?);
         assert_eq!(open(&path, Kind::Attachment).err().unwrap().kind(), io::ErrorKind::NotFound);
         assert_eq!(create(&path, Kind::Attachment, b"again").err().unwrap().kind(), io::ErrorKind::AlreadyExists);
-        assert!(!path.join(site::JOURNAL).try_exists()?);
+        assert!(!path.join("log").try_exists()?);
         Ok(())
     }
 
@@ -394,11 +394,10 @@ mod tests {
         ] {
             let parent = tempfile::tempdir()?;
             let path = parent.path().join("journal");
-            let claim = site::Claim::journal(&path, kind)?;
-            fs::create_dir(claim.directory())?;
-            let previous = claim.directory().join("survivor");
-            fs::write(&previous, b"first")?;
-            drop(claim);
+            let site = site::create_journal(&path, kind, true)?;
+            site.files.put("survivor", b"first")?;
+            let previous = path.join("images/survivor");
+            drop(site);
             assert_eq!(create(&path, other, b"foreign").err().unwrap().kind(), io::ErrorKind::AlreadyExists);
             assert_eq!(fs::read(&previous)?, b"first");
             drop(create(&path, kind, b"second")?);
@@ -440,34 +439,139 @@ mod tests {
         Ok(())
     }
 
+    fn replayed(journal: &dyn Journal) -> io::Result<Vec<(u64, Vec<u8>)>> {
+        let mut told = Vec::new();
+        journal.replay(&mut |at, bytes| { told.push((at, bytes.to_vec())); Ok(()) })?;
+        Ok(told)
+    }
+
+    fn held(journal: &mut dyn Journal, position: Position, bytes: &[u8]) -> io::Result<Expectation> {
+        let Held(expected) = journal.commit(Write { position, bytes }).map_err(io::Error::other)?;
+        Ok(expected)
+    }
+
     #[test]
-    fn a_simulated_journal_states_that_it_has_neither_clock_nor_key() -> io::Result<()> {
-        let mut journal = Simulated(Box::new(Medium::default())).create(Kind::Installation, [1; 16], [2; 32], b"birth")?;
-        let unsupported = io::ErrorKind::Unsupported;
-        assert_eq!(journal.clock().unwrap_err().kind(), unsupported);
-        assert_eq!(journal.withheld_clock().unwrap_err().kind(), unsupported);
-        assert_eq!(journal.confirm_clock(Timestamp(0)).unwrap_err().kind(), unsupported);
-        assert!(matches!(journal.rekey([3; 32]), Err(RekeyError::Refused(error)) if error.kind() == unsupported));
+    fn a_checkpoint_of_a_prefix_keeps_the_decisions_behind_it_and_their_receipts() -> io::Result<()> {
+        let parent = tempfile::tempdir()?;
+        let path = parent.path().join("journal");
+        let mut journal = create(&path, Kind::Installation, b"birth")?;
+        let one = held(journal.as_mut(), Position::Decision(1), b"one")?;
+        let two = held(journal.as_mut(), Position::Decision(2), b"two")?;
+        let root = held(journal.as_mut(), Position::Checkpoint(1), b"root")?;
+        let three = held(journal.as_mut(), Position::Decision(3), b"three")?;
+        let tail = [(2, b"two".to_vec()), (3, b"three".to_vec())];
+        for _ in 0..2 {
+            assert_eq!((journal.root(), journal.end()), ((1, b"root".as_slice()), 3));
+            assert_eq!(replayed(journal.as_ref())?, tail);
+            assert_eq!(journal.settle(one)?, Settlement::Retired);
+            for expected in [two, root, three] { assert_eq!(journal.settle(expected)?, Settlement::Held(Held(expected))); }
+            assert_eq!(held(journal.as_mut(), Position::Decision(2), b"two")?, two);
+            for position in [
+                Position::Decision(1), Position::Decision(2), Position::Decision(5), Position::Checkpoint(0), Position::Checkpoint(4),
+            ] {
+                assert!(matches!(journal.commit(Write { position, bytes: b"other" }), Err(CommitError::Refused(_))), "{position:?}");
+            }
+            for foreign in [Expectation { incarnation: [0; 16], ..three }, Expectation { installation: [0; 16], ..three }] {
+                assert_eq!(journal.settle(foreign).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+            }
+            drop(journal);
+            journal = open(&path, Kind::Installation)?;
+        }
+        held(journal.as_mut(), Position::Checkpoint(3), b"last")?;
+        assert_eq!((replayed(journal.as_ref())?, journal.settle(two)?), (Vec::new(), Settlement::Retired));
         Ok(())
     }
 
     #[test]
-    fn only_the_interrupted_publication_carries_a_settlement_expectation() -> io::Result<()> {
-        for position in [Position::Decision(1), Position::Checkpoint(0)] {
-            let disk = Medium::default();
-            let directory = || Simulated(Box::new(disk.clone()));
-            let mut journal = directory().create(Kind::Installation, [1; 16], [2; 32], b"birth")?;
-            disk.0.lock().unwrap().lose_reply = true;
-            let write = Write { position, bytes: b"first" };
-            let Err(CommitError::Unknown(expected, _)) = journal.commit(write) else {
-                return Err(io::ErrorKind::InvalidData.into());
-            };
-            assert_eq!(expected.position, position);
-            assert_eq!(expected.incarnation, [7; 16]);
-            assert!(matches!(journal.commit(Write { position, bytes: b"later" }), Err(CommitError::Refused(_))));
-            drop(journal);
-            let recovered = directory().open(Kind::Installation, [1; 16], [2; 32])?;
-            assert_eq!(recovered.settle(expected)?, Settlement::Held(Held(expected)));
+    fn a_decision_larger_than_an_append_is_one_decision() -> io::Result<()> {
+        let parent = tempfile::tempdir()?;
+        let path = parent.path().join("journal");
+        let mut journal = create(&path, Kind::Attachment, b"birth")?;
+        let large = vec![7; logkeeper_contract::MAX_APPEND_BYTES + 1];
+        let first = held(journal.as_mut(), Position::Decision(1), &large)?;
+        held(journal.as_mut(), Position::Decision(2), b"small")?;
+        drop(journal);
+        let journal = open(&path, Kind::Attachment)?;
+        assert_eq!(journal.end(), 2);
+        assert_eq!(journal.settle(first)?, Settlement::Held(Held(first)));
+        assert!(replayed(journal.as_ref())? == [(1, large), (2, b"small".to_vec())]);
+        Ok(())
+    }
+
+    #[test]
+    fn an_answer_excludes_a_checkpoint_and_a_rekey_which_change_nothing() -> io::Result<()> {
+        let parent = tempfile::tempdir()?;
+        let mut journal = create(&parent.path().join("journal"), Kind::Attachment, b"birth")?;
+        let answer = journal.answer_guard()?;
+        let write = Write { position: Position::Checkpoint(0), bytes: b"root" };
+        assert!(matches!(journal.commit(write), Err(CommitError::Refused(error)) if error.kind() == io::ErrorKind::ResourceBusy));
+        assert!(matches!(journal.rekey([3; 32]), Err(RekeyError::Refused(error)) if error.kind() == io::ErrorKind::ResourceBusy));
+        assert_eq!(journal.root(), (0, b"birth".as_slice()));
+        drop(answer);
+        journal.commit(write).map_err(io::Error::other)?;
+        journal.rekey([3; 32]).map_err(io::Error::other)?;
+        assert_eq!(journal.root(), (0, b"root".as_slice()));
+        Ok(())
+    }
+
+    #[test]
+    fn a_family_is_taken_over_and_the_other_kinds_are_not() -> io::Result<()> {
+        for kind in [Kind::Family, Kind::Installation, Kind::Attachment] {
+            let parent = tempfile::tempdir()?;
+            let path = parent.path().join("journal");
+            let mut first = create(&path, kind, b"birth")?;
+            held(first.as_mut(), Position::Decision(1), b"one")?;
+            if !matches!(kind, Kind::Family) {
+                assert_eq!(open(&path, kind).err().unwrap().kind(), io::ErrorKind::WouldBlock);
+                continue;
+            }
+            let mut second = open(&path, kind)?;
+            assert!(first.answer_guard().is_err());
+            for position in [Position::Decision(2), Position::Checkpoint(1)] {
+                assert!(matches!(first.commit(Write { position, bytes: b"stale" }), Err(CommitError::Refused(_))));
+            }
+            held(second.as_mut(), Position::Decision(2), b"two")?;
+            assert_eq!(replayed(second.as_ref())?, [(1, b"one".to_vec()), (2, b"two".to_vec())]);
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "sim")]
+    #[test]
+    fn a_lost_write_settles_as_the_reopened_journal_shows_it() -> io::Result<()> {
+        use std::sync::Arc;
+
+        use crate::{DiskFaults, FaultDisk, SimDisk as _, Simulation};
+
+        for seed in 0..4 {
+            for position in [Position::Decision(2), Position::Checkpoint(1)] {
+                let disk = Arc::new(FaultDisk::new(seed, DiskFaults::NONE));
+                let simulation = Simulation::over(disk.clone());
+                let mut journal = JournalDirectory::create(simulation.clone(), Kind::Installation, ID, KEY, b"birth")?;
+                let first = held(journal.as_mut(), Position::Decision(1), b"first")?;
+                disk.set_faults(DiskFaults { power_loss: 1_000, torn_by_crash: 500, reordered_by_crash: 500, ..DiskFaults::NONE });
+                let failure = journal.commit(Write { position, bytes: b"lost" }).unwrap_err();
+                assert!(matches!(journal.commit(Write { position, bytes: b"later" }), Err(CommitError::Refused(_))));
+                drop(journal);
+                disk.crash();
+                disk.set_faults(DiskFaults::NONE);
+
+                let journal = JournalDirectory::open(simulation, Kind::Installation, ID, KEY)?;
+                let shown = match position {
+                    Position::Decision(_) => journal.end() == 2,
+                    Position::Checkpoint(_) => journal.root() == (1, b"lost".as_slice()),
+                };
+                match failure {
+                    CommitError::Unknown(expected, _) => {
+                        let settled = journal.settle(expected)?;
+                        assert_eq!(settled == Settlement::Held(Held(expected)), shown, "seed {seed} {position:?}");
+                    }
+                    CommitError::Refused(_) => assert!(!shown, "seed {seed} {position:?}"),
+                }
+                let covered = matches!(position, Position::Checkpoint(_)) && shown;
+                let expected = if covered { Settlement::Retired } else { Settlement::Held(Held(first)) };
+                assert_eq!(journal.settle(first)?, expected, "seed {seed} {position:?}");
+            }
         }
         Ok(())
     }

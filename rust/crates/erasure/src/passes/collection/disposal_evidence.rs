@@ -4,8 +4,8 @@ use super::{Reclamation, lineage};
 use crate::passes::collector::{RuledDrop, RuledDrops};
 use rtdb_blob::key::ObjectKey;
 use rtdb_erase_ledger::masking_mark::ClosedMark;
-use rtdb_unit_store::{lineage::{fork_fence::{self, ForkFence}, owed_erase::OwedErase, unread::{DisposedUnread, StatedStore, UnreadableProof, UnreadableRange}}, birth_records};
-use rtdb_log::{DatabaseLog, ended::{EndKind, LogEnded}, lost_end::LostEnd, unread::{Accounting, Asked, DestroyedStores, UncoveredHistory, UndecidedOn, UndecidedSegment, UnreadableEvidence}};
+use rtdb_unit_store::{lineage::{fork_fence::{self, ForkFence}, owed_erase::OwedErase, unread::{DisposedUnread, UnreadableProof, UnreadableRange}}, birth_records};
+use rtdb_log::{DatabaseLog, ended::{EndKind, LogEnded}, lost_end::LostEnd, unread::{Accounting, Asked, UncoveredHistory, Undecided, UndecidedOn}};
 use rtdb_reclaim::{
     CheckedEnding, DisposalAdmission, DisposalEvidence, DisposalObservation, DisposalRead,
     Coverage, DisposalVerdict, DroppedOriginal, EndedBranch, FamilyReaders, HoldOrigin, StatementDigest, LaterHolds, LineageEvidence, OrderedHolds, RecordedEnding,
@@ -33,7 +33,6 @@ pub(in crate::passes) struct UnreadInquiry<'a> {
     pub(in crate::passes) holds: OrderedHolds,
     pub(in crate::passes) over_restore: bool,
     pub(in crate::passes) mark: Option<ClosedMark>,
-    pub(in crate::passes) destroyed: &'a dyn DestroyedStores,
     pub(in crate::passes) dropped: &'a dyn RuledDrops,
 }
 
@@ -64,7 +63,7 @@ pub enum UnreadWait {
     HoldInstance,
     /// The last segment opens, so what kept this pass from certifying it has passed.
     LastSegment,
-    Segment(UndecidedSegment),
+    Segment(Undecided),
     /// The dropped database left `holds` retention holds on `units` units, and somebody may have been told that they were placed.
     UnconfirmedHolds { holds: usize, units: usize },
     /// The record of the retention holds that the dropped database left can not be read, or takes no more, with `code`.
@@ -95,7 +94,7 @@ impl UnreadWait {
             Self::OwedErase { .. } => "The log may hold an erase that the living relatives never got, and publishing it was refused",
             Self::HoldInstance => "A fence instance that the database issued still stands, and the database has no masking mark that could be closed to settle it.",
             Self::LastSegment => "The last segment opens, but this pass could not certify it.",
-            Self::Segment(..) => "Segment",
+            Self::Segment(..) => "The records from position",
             Self::UnconfirmedHolds { .. } => "The dropped database left",
             Self::UnconfirmedHoldsUnread { .. } => "The record `lineage/<database>/unconfirmed-holds` of the retention holds that the dropped database left failed",
             Self::HoldRelease => "The ended database left legal holds, or the record of them failed, and the statement in the order of its drop is missing or may be older than one of them.",
@@ -163,28 +162,15 @@ impl std::fmt::Display for UnreadWait {
     }
 }
 
-fn fmt_segment(f: &mut std::fmt::Formatter<'_>, reason: &str, segment: &UndecidedSegment) -> std::fmt::Result {
-    let UndecidedSegment { segment, from, waits } = segment;
+fn fmt_segment(f: &mut std::fmt::Formatter<'_>, reason: &str, segment: &Undecided) -> std::fmt::Result {
+    let Undecided { from, through, waits } = segment;
     match waits {
-        UndecidedOn::OtherPool { pool } =>
-            write!(f, "{reason} {} from position {from} is on the keepers of pool {pool}, which this pool cannot ask. \
-                Pool {pool} cannot retire meanwhile. {CERTIFICATION}", hex(segment.0)),
-        UndecidedOn::Members { silent, answering } => {
-            write!(f, "{reason} {} from position {from} neither opens nor is proven lost.", hex(segment.0))?;
-            for member in answering {
-                write!(f, " Keeper {} with store {} answers and may still hold it: it must serve the segment or say that it stores nothing.",
-                    hex(member.keeper.0), hex(member.store.0))?;
-            }
-            if !answering.is_empty() {
-                write!(f, " While a keeper answers, no statement about its store ends the wait. If the segment is damaged on every keeper, \
-                    nothing in RTDB does, and a person must decide about the database.")?;
-            }
-            for member in silent {
-                write!(f, " Keeper {} with store {} does not answer: it must come back, or, only if that exact store no longer exists, \
-                    an operator records it with `rtdb destroyed-keeper-store`.", hex(member.keeper.0), hex(member.store.0))?;
-            }
-            write!(f, " The pool of these keepers cannot retire meanwhile.")
-        }
+        UndecidedOn::Silence => write!(f, "{reason} {from} through {through} neither open nor are proven lost, because a keeper \
+            that was chosen for them does not answer. It must come back, or, only if its exact store no longer exists, \
+            an operator records that with `rtdb destroyed-keeper-store`. {CERTIFICATION}"),
+        UndecidedOn::Copy => write!(f, "{reason} {from} through {through} did not open, and a keeper still has a copy and its key. \
+            The next pass reads them again. If the copy is damaged on every keeper, nothing in RTDB ends this wait, \
+            and a person must decide about the database. {CERTIFICATION}"),
     }
 }
 
@@ -202,7 +188,6 @@ fn fmt_loss_start(f: &mut std::fmt::Formatter<'_>, reason: &str, code: Option<&s
         successor serves all the same.")
 }
 
-fn hex(id: u128) -> Uuid { Uuid::from_u128(id) }
 
 /// What one reading of the evidence found beside the verdict.
 pub(in crate::passes) enum Finding {
@@ -485,16 +470,9 @@ pub(in crate::passes) async fn hold_ruling(store: &UnitStore, inquiry: &UnreadIn
 pub(in crate::passes) fn unreadable(history: &UncoveredHistory) -> Vec<UnreadableRange> {
     history.unreadable().iter().map(|range| UnreadableRange {
         from: range.from, through: range.through,
-        proof: match &range.evidence {
-            UnreadableEvidence::KeyRetired { key } => UnreadableProof::KeyRetired { segment: Uuid::from_u128(key.segment()) },
-            UnreadableEvidence::StoredNowhere { segment, destroyed } => UnreadableProof::StoredNowhere {
-                segment: Uuid::from_u128(segment.0),
-                destroyed: destroyed.iter().map(|gone| StatedStore {
-                    keeper: Uuid::from_u128(gone.member.keeper.0), store: Uuid::from_u128(gone.member.store.0),
-                    statement: gone.statement.clone(),
-                }).collect(),
-            },
-        },
+        // Logkeeper signs the proof once every copy or key is gone for good, and a statement about a destroyed store bars that
+        // store from the log for ever. So no keeper that comes back can contradict it.
+        proof: UnreadableProof::Attested { at_ms: range.evidence.at_ms() },
     }).collect()
 }
 
@@ -548,9 +526,7 @@ impl Reader<'_, '_> {
             recorded: stored.as_ref().is_some_and(|record| range.is_recorded(record)), holds: inquiry.holds.clone(), later_holds,
             mark_closed: true, readers: readers(&range.relatives), accounted: false,
         };
-        // A keeper whose store was stated to be destroyed may have come back since, so it is asked again.
-        evidence.accounted = step::accounted_before(evidence.recorded, stored.map(|record| record.rests_on_a_statement()))
-            || self.accounted_by_log(inquiry, range).await?;
+        evidence.accounted = evidence.recorded || self.accounted_by_log(inquiry, range).await?;
         Ok(evidence)
     }
 
@@ -560,7 +536,7 @@ impl Reader<'_, '_> {
         // One that the mark closed over is on record with every relative it still concerns.
         let (asked, owed) = if range.relatives.is_empty() { (Asked::LastSegment, false) } else { (Asked::Every, true) };
         let flagged = range.erase_is_flagged(self.reclamation.storage.store().as_ref()).await?;
-        let accounting = inquiry.log.account_uncovered(inquiry.ended, &range.ranges, asked, range.mark.erase(), inquiry.destroyed).await;
+        let accounting = inquiry.log.account_uncovered(inquiry.ended, &range.ranges, asked, range.mark.erase()).await;
         let wait = match accounting {
             Ok(Accounting::Whole(history)) if history.last_segment_opens() => UnreadWait::LastSegment,
             Ok(Accounting::Whole(history)) if step::owes_erase(owed, flagged, history.owes_erase()) =>
@@ -864,7 +840,7 @@ mod tests {
     use super::*;
     use crate::passes::collector::NoDrops;
     use bytes::Bytes;
-    use logkeeper_contract::{DurablePoint, EndCause, Head, HeadVersion, SealedCut, Versioned};
+    use {logkeeper_proto::{DurablePoint, EndCause, Head, SealedCut, Versioned}, logkeeper_contract::HeadVersion};
 
     #[test]
     fn each_residual_class_independently_blocks_a_grant() {

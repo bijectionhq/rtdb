@@ -2,7 +2,7 @@
 //! (`docs/endgame/SPEC-r4-authority.md` in Logkeeper) §3.3 and §5 write them.
 //!
 //! Who writes a database is decided only by its head register, `head/<scope>/<hh>/<log:032x>`, through Logkeeper's seal
-//! (`logkeeper_contract::Heads::seal`). Every lifecycle event here is one seal with a different `next`, plus the
+//! (`logkeeper_proto::Heads::seal`). Every lifecycle event here is one seal with a different `next`, plus the
 //! create-only and CAS writes on the registers of `rtdb_log::terminal_register` around it:
 //!
 //! | Event | Head | Around it |
@@ -47,7 +47,6 @@ pub mod damaged_receipts;
 pub mod databases;
 pub mod decide;
 mod disposal;
-pub use disposal::destroyed_store_answers;
 pub(crate) mod fresh;
 pub mod floor_evidence;
 pub mod seal_history;
@@ -59,6 +58,7 @@ pub mod seat;
 pub mod lifecycle;
 pub mod followers;
 mod passes;
+pub mod pool_holds;
 pub mod pool_reads;
 pub mod peer;
 pub mod residency;
@@ -67,7 +67,7 @@ pub mod zone_peers;
 
 use rtdb_value::error::Result;
 
-fn fresh_uuid(entropy: &dyn logkeeper_effects::Entropy) -> Result<uuid::Uuid> {
+fn fresh_uuid(entropy: &dyn bijection_effects::Entropy) -> Result<uuid::Uuid> {
     rtdb_effects::entropy::uuid_from(entropy).map(uuid::Uuid::from_bytes).map_err(|_| rtdb_value::errors::entropy_failed())
 }
 

@@ -39,6 +39,7 @@ mod retention;
 mod series;
 mod answer;
 mod join;
+pub mod place_reader;
 pub mod read_admission;
 macro_rules! spatial_relations {
     ($value:expr, $from:ident => $to:ident) => {

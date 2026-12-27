@@ -7,11 +7,14 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-buggify = []
-deterministic = []
+buggify = ["fault-sites/buggify"]
+deterministic = ["fault-sites/faults"]
 
 [dependencies]
 fault-sites.workspace = true
+
+[dev-dependencies]
+fault-sites = { workspace = true, features = ["faults"] }
 
 [lints]
 workspace = true

@@ -138,13 +138,4 @@ proof fn told_times_keep_their_order(one: int, other: int)
 {
 }
 
-/// A head never goes back behind the time beside its witness, nor behind the witness.
-proof fn a_head_keeps_both_times(witnessed: i64, beside: i64)
-    ensures
-        desk_step::later(Some(witnessed), beside) >= witnessed,
-        desk_step::later(Some(witnessed), beside) >= beside,
-        desk_step::later(None, beside) == beside,
-{
-}
-
 }

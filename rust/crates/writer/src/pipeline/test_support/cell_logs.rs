@@ -6,9 +6,7 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use std::{sync::Arc, time::Duration};
 
-use logkeeper_contract::{
-    Clock, Ending, Feed, Head, HeadVersion, Heads, EvidenceVerifier, KeyDigest, Lsn, Maintenance, Next, HeadReads, Record, Sealed, SegmentReads, Versioned,
-};
+use {logkeeper_proto::{Clock, Ending, Feed, Head, Heads, Maintenance, Next, HeadReads, Sealed, SegmentReads, Versioned}, logkeeper_contract::{HeadVersion, EvidenceVerifier, KeyDigest, Lsn, Record}};
 use rtdb_domain::placement::{DbRef, Scope};
 use rtdb_log::{CellLimits, DatabaseLog, RootBasis, RootedCheckpoint, checked_head, log_anomaly, memory::KeeperCell, no_writer, write_anomaly};
 use rtdb_value::error::{Anomaly, Result};
@@ -30,12 +28,12 @@ const QUIET: Duration = Duration::from_millis(100);
 
 /// Seals `log`'s head as `next`, as production does over a writer that stopped: a keeper that heard that writer too recently
 /// names the rest of its quiet interval, and the seal is sent again after it.
-pub(crate) async fn seal_after_quiet(log: &DatabaseLog, version: HeadVersion, next: Next) -> logkeeper_contract::WriteResult<Sealed> {
+pub(crate) async fn seal_after_quiet(log: &DatabaseLog, version: HeadVersion, next: Next) -> logkeeper_proto::WriteResult<Sealed> {
     let mut waits = 8;
     loop {
-        let sealed = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.log_ref(), version, next.clone())).await;
+        let sealed = log.heads().seal(logkeeper_proto::SealEnvelope::new(&log.log_ref(), version, next.clone())).await;
         match sealed {
-            Err(logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::NotSilent { remaining_ms })) if waits > 0 => {
+            Err(logkeeper_proto::WriteFailure::Definite(logkeeper_proto::Cause::NotSilent { remaining_ms })) if waits > 0 => {
                 waits -= 1;
                 tokio::time::sleep(Duration::from_millis(remaining_ms + 1)).await;
             }
@@ -95,6 +93,9 @@ impl CellLogs {
         self.keepers.replace_keepers(micros);
     }
 
+    /// Has the operator sign that the stores of the replaced keepers were destroyed.
+    pub async fn attest_replaced_stores(&self) { self.keepers.attest_replaced_stores().await; }
+
     #[cfg(test)]
     pub(crate) fn keepers(&self) -> &KeeperCell { &self.keepers }
 
@@ -103,7 +104,7 @@ impl CellLogs {
     }
 
     #[cfg(test)]
-    pub(crate) fn segment_keys(&self) -> Arc<dyn logkeeper_contract::SegmentKeys> {
+    pub(crate) fn segment_keys(&self) -> Arc<dyn logkeeper_proto::SegmentKeys> {
         self.keepers.segment_keys()
     }
 
@@ -147,7 +148,6 @@ impl CellLogs {
         let claims = self.keepers.claims(log.log_node());
         rtdb_log::PoolLog::over(rtdb_effects::system::monotonic(), log, self.keepers.segment_keys(), self.verifier(), self.limits, Self::scope())
             .with_claims(claims)
-            .with_own_keepers(self.keepers.own_keepers(OBSERVER))
     }
 
     pub(crate) fn observer(&self, db_id: Uuid) -> DatabaseLog {
@@ -228,14 +228,14 @@ impl CellLogs {
         if let Head::Sealed { cut, .. } = &current.value {
             let log = self.observer(db_id);
             let end = Next::End(Ending::Closed { expected_end: cut.through, memo: bytes::Bytes::new() });
-            current = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.log_ref(), current.version, end)).await.map_err(write_anomaly)?.into_head();
+            current = log.heads().seal(logkeeper_proto::SealEnvelope::new(&log.log_ref(), current.version, end)).await.map_err(write_anomaly)?.into_head();
         }
         rtdb_log::ended::LogEnded::checked(db_id, rtdb_log::ended::EndWitness::Drop(&current))
     }
 
     /// Seals a declared loss from an open head using the checkpoint its successor inherited, or none at its empty birth basis.
     pub async fn declare_loss(&self, lost: Uuid, successor: Uuid, at: u64) -> Result<rtdb_log::lost_end::LostEnd> {
-        use logkeeper_contract::LossEvidence;
+        use logkeeper_proto::LossEvidence;
 
         let image = rtdb_fold_persisted::durable_roots::newest_object_through(self.store.as_ref(), lost, Some(Lsn(at))).await?
             .filter(|image| image.through == Lsn(at)).expect("a durable loss point has a root object");

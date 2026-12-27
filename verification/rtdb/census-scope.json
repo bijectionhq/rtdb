@@ -220,6 +220,10 @@
       "model": "AdapterServerConcurrency",
       "test": "rust/crates/adapter-api/src/whole_stream_tests.rs::an_answer_that_is_its_status_alone_ends_with_its_head"
     },
+    "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs::await_commit": {
+      "model": "Following",
+      "test": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs::a_database_watch_reports_definite_keeper_wait_refusals"
+    },
     "rust/crates/adapter-services/src/admin/root_admin.rs::poll_flush": {
       "model": "AdapterServerConcurrency",
       "test": "rust/crates/adapter-services/src/admin/mod.rs::only_the_database_rpcs_are_admitted_on_the_pool_listener"
@@ -685,13 +689,17 @@
     "rust/crates/cell-registers/src/probe.rs::ask": {
       "test": "rust/crates/cell-custody/src/logkeeper_logs/tests.rs::a_probe_that_failed_answers_for_a_minute_and_leaves_the_node_serving"
     },
+    "rust/crates/log/src/scoped_head/register.rs::put_head": {
+      "model": "LogClientConcurrency",
+      "test": "rust/crates/log/src/scoped_head.rs::an_unacknowledged_head_write_wins_only_on_exact_readback"
+    },
     "rust/crates/cell/src/seat.rs::runtime": {
       "model": "CellConcurrency",
       "test": "rust/crates/cell/src/seat.rs::parking_the_seat_cancels_bound_tasks_before_awaiting_the_writer"
     },
     "rust/crates/cell/src/store_admission.rs::observe": {
       "model": "CellConcurrency",
-      "test": "rust/crates/cell/src/store_admission/tests.rs::an_observation_serves_no_check_past_its_life"
+      "test": "rust/crates/cell/src/store_admission/tests.rs::an_observation_serves_no_check_past_its_term_even_across_a_suspend"
     },
     "rust/crates/cli/src/main.rs::cancel_on_signal": {
       "model": "HostLifecycle",
@@ -1021,6 +1029,10 @@
       "model": "HostLifecycle",
       "test": "rust/crates/host/src/health/checks.rs::public_readiness_follows_the_listener_lifecycle"
     },
+    "rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs::join": {
+      "model": "Settling",
+      "test": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads/tests.rs::a_shared_read_dropped_at_any_await_leaves_the_flights"
+    },
     "rust/crates/cell-custody/src/logkeeper_logs.rs::run_keepers": {
       "model": "Settling",
       "test": "rust/crates/cell-custody/src/logkeeper_logs/tests.rs::a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_alone"
@@ -1297,30 +1309,6 @@
       "model": "LogClientConcurrency",
       "test": "rust/crates/log/src/held_votes.rs::the_latest_acknowledged_end_is_the_one_kept"
     },
-    "rust/crates/log/src/scoped_head.rs::decode_head_birth": {
-      "model": "LogClientConcurrency",
-      "test": "rust/crates/log/src/scoped_head.rs::a_reader_without_a_policy_takes_the_birth_of_a_single_keeper"
-    },
-    "rust/crates/log/src/scoped_head.rs::evidence": {
-      "model": "LogClientConcurrency",
-      "test": "rust/crates/log/src/scoped_head.rs::a_terminal_end_requires_the_exact_tag_and_selected_evidence"
-    },
-    "rust/crates/log/src/scoped_head.rs::open_segments": {
-      "model": "LogClientConcurrency",
-      "test": "rust/crates/log/src/scoped_head.rs::scoped_reopen_replays_served_records_without_opening_them_as_frames"
-    },
-    "rust/crates/log/src/scoped_head.rs::put_head": {
-      "model": "LogClientConcurrency",
-      "test": "rust/crates/log/src/scoped_head.rs::an_unacknowledged_head_write_wins_only_on_exact_readback"
-    },
-    "rust/crates/log/src/scoped_head.rs::recorded_tenure": {
-      "model": "LogClientConcurrency",
-      "test": "rust/crates/log/src/scoped_head.rs::a_write_that_judged_no_mark_keeps_the_public_tenure"
-    },
-    "rust/crates/log/src/scoped_head.rs::visible": {
-      "model": "LogClientConcurrency",
-      "test": "rust/crates/log/src/scoped_head.rs::a_census_reads_heads_of_a_single_keeper_and_names_a_damaged_one"
-    },
     "rust/crates/log/src/scoped_head.rs::write_head": {
       "model": "LogClientConcurrency",
       "test": "rust/crates/log/src/scoped_head.rs::direct_head_updates_require_the_exact_annex_successor"
@@ -1331,7 +1319,7 @@
     },
     "rust/crates/log/src/scoped_head/replaced.rs::leaves_tenure": {
       "model": "LogClientConcurrency",
-      "test": "rust/crates/log/src/keeper/tier/tests.rs::a_replaced_segment_is_given_up_only_when_each_silent_member_is_named_and_none_answers"
+      "test": "rust/crates/log/src/keeper/tier/tests.rs::a_replaced_segment_is_given_up_only_when_each_silent_store_is_signed_for_and_none_answers"
     },
     "rust/crates/log/src/scoped_head/replaced.rs::public": {
       "model": "LogClientConcurrency",
@@ -1372,10 +1360,6 @@
     "rust/crates/log/src/seat.rs::send_group_for_segment": {
       "model": "LogClientConcurrency",
       "test": "rust/crates/log/src/seat.rs::a_withdrawn_writer_hands_out_its_capability_once_and_then_appends_nothing"
-    },
-    "rust/crates/log/src/seat.rs::tenure": {
-      "model": "LogClientConcurrency",
-      "test": "rust/crates/log/src/seat.rs::seat_tenure_checks_keep_same_tenure_rolls_and_reject_same_node_reincarnation"
     },
     "rust/crates/log/src/segment_log.rs::changed": {
       "model": "LogClientConcurrency",
@@ -1534,6 +1518,10 @@
     "rust/crates/plan/src/physical.rs::with_inputs": {
       "model": "QueryAndMaintenanceConcurrency",
       "test": "rust/crates/plan/src/physical.rs::physical_lowering_plans_window_row_number_limit_and_presorted_input"
+    },
+    "rust/crates/pool-feed/src/commits.rs::await_commit": {
+      "model": "Following",
+      "test": "rust/crates/pool-feed/src/commits/tests.rs::cancellation_waits_for_a_delivery_before_it_ends_the_subscription"
     },
     "rust/crates/pool-feed/src/lib.rs::await_advance": {
       "model": "Following",
@@ -1768,7 +1756,7 @@
     },
     "rust/crates/writer/src/pipeline/writer.rs::reorder": {
       "model": "Turns",
-      "test": "rust/crates/writer/src/pipeline/writer/tests.rs::wall_ahead_redecides_with_a_stamp_then_uses_the_learned_offset"
+      "test": "rust/crates/writer/src/pipeline/writer/tests.rs::a_submission_deferred_again_and_again_ends_with_its_deferral_at_the_reordering_deadline"
     },
     "rust/crates/writer/src/pipeline/writer.rs::spawn": {
       "model": "Turns",
@@ -1820,7 +1808,7 @@
     },
     "rust/crates/writer/src/pipeline/writer/submission.rs::start_pending": {
       "model": "Handover",
-      "test": "rust/crates/writer/src/pipeline/writer/submission.rs::a_refused_group_redecides_in_order_and_keeps_joined_waiters"
+      "test": "rust/crates/writer/src/pipeline/writer/submission.rs::a_queued_group_replays_a_retained_receipt_after_the_basis_ends"
     }
   },
   "units": [

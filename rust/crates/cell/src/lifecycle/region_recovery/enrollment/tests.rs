@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use async_trait::async_trait;
-use logkeeper_effects::Pause;
+use bijection_effects::Pause;
 use rtdb_recovery_proof::{
     Bucket, ClosureLink, Generation, IssuerMark, RegionalKey, Window,
     cell::{AdmittedLoss, CellCertificate, CellManifest, CellRecoveryView, DatabaseCut, LiveBucket, ReaderGrant, RegionLoss, WriterFence},

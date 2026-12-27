@@ -8,7 +8,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_history::attachment::placement::AttachmentGeneration;
 use rtdb_session::serving::Attachment;
-use logkeeper_effects::{WallClock, WallTime};
+use bijection_effects::{WallClock, WallTime};
 use crate::fixtures::hosted_cell::HostedCell;
 use rtdb_pgwire::{ServerConfig, ServerDriver, ServerHandle};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};

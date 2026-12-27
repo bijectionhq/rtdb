@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use rtdb_format::log_record::RecordFacts;
-use logkeeper_contract::{BatchSeal, Lsn, SegmentRef};
+use {logkeeper_contract::{BatchSeal, Lsn}, logkeeper_proto::SegmentRef};
 use rtdb_value::{schema::Schema};
 use rtdb_tx::log_entry::OpenedBody;
 use rtdb_unit_store::birth_records;
@@ -228,10 +228,10 @@ mod tests {
 
     #[tokio::test]
     async fn restore_digest_mismatch_is_a_writer_fault_and_restored_frames_are_never_punctured() {
-        let primary: Arc<dyn logkeeper_proto::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
-        let secondary: Arc<dyn logkeeper_proto::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("secondary"));
+        let primary: Arc<dyn bijection_object_store::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
+        let secondary: Arc<dyn bijection_object_store::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("secondary"));
         let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary, secondary, keyhome::KeyRuntime::host()).await.unwrap();
-        let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap(), rtdb_effects::system::entropy()));
+        let kms = Arc::new(keyhome::MemoryKms::new(logkeeper_primitives::Key32::new([7; 32]), rtdb_effects::system::entropy()));
         let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms));
         let keyrings = Arc::new(rtdb_keys::keyrings::UnitKeyrings::new(lineages));
         let db = Uuid::from_u128(1);
@@ -282,15 +282,16 @@ mod tests {
 
     #[tokio::test]
     async fn non_restored_control_frame_carrying_restore_digest_is_quarantined_and_still_punctured() {
-        use logkeeper_contract::{
-            AcceptedPage, BatchSeal, CommitBound, FeedKey, Key32, KeeperId, LOG_FORMAT, Member,
-            NO_ROOT, NodeId, PositionState, Predecessor, Record as KeeperRecord, Replication, SealedRun, SegState,
-            SegmentGenesis, SegmentRef, Signer, StateRound, Zone, chain_base, chain_step, plain_root, seal_record_payload,
-        };
-        let primary: Arc<dyn logkeeper_proto::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
-        let secondary: Arc<dyn logkeeper_proto::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("secondary"));
+        use {logkeeper_proto::{
+    AcceptedPage, CommitBound, Predecessor, SealedRun, SegState, SegmentGenesis, SegmentRef, StateRound, seal_record_payload,
+}, logkeeper_contract::{
+    BatchSeal, KeeperId, LOG_FORMAT, Member, NO_ROOT, NodeId, PositionState, Record as KeeperRecord, Replication, Signer, Zone,
+    chain_base, chain_step, plain_root,
+}, logkeeper_primitives::Key32};
+        let primary: Arc<dyn bijection_object_store::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
+        let secondary: Arc<dyn bijection_object_store::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("secondary"));
         let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary, secondary, keyhome::KeyRuntime::host()).await.unwrap();
-        let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap(), rtdb_effects::system::entropy()));
+        let kms = Arc::new(keyhome::MemoryKms::new(logkeeper_primitives::Key32::new([7; 32]), rtdb_effects::system::entropy()));
         let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms));
         let keyrings = Arc::new(rtdb_keys::keyrings::UnitKeyrings::new(lineages));
         let db = Uuid::from_u128(1);
@@ -326,7 +327,6 @@ mod tests {
             writer_binding: logkeeper_testkit::unbound_writer(),
             format: LOG_FORMAT,
             admission: 0, quiet_ms: 0,
-            feed_key: FeedKey::for_log(log_ref.log),
             log_ref,
             writer: [1; 32],
             writer_node: NodeId(1),
@@ -395,14 +395,12 @@ mod tests {
 
     #[tokio::test]
     async fn both_votes_of_a_split_history_are_kept_and_counted() {
-        use logkeeper_contract::{
-            ClockBounds, IdentitySignature, KeeperId, PositionState, SegmentId, SignedPosition, StoreIncarnation, ZERO_NONCE,
-        };
+        use {logkeeper_law::ClockBounds, logkeeper_contract::{IdentitySignature, KeeperId, PositionState, SegmentId, SignedPosition, StoreIncarnation, ZERO_NONCE}};
 
-        let primary: Arc<dyn logkeeper_proto::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
-        let secondary: Arc<dyn logkeeper_proto::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("secondary"));
+        let primary: Arc<dyn bijection_object_store::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
+        let secondary: Arc<dyn bijection_object_store::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("secondary"));
         let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary, secondary, keyhome::KeyRuntime::host()).await.unwrap();
-        let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap(), rtdb_effects::system::entropy()));
+        let kms = Arc::new(keyhome::MemoryKms::new(logkeeper_primitives::Key32::new([7; 32]), rtdb_effects::system::entropy()));
         let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms));
         let db = Uuid::from_u128(1);
         let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
@@ -415,7 +413,7 @@ mod tests {
         let vote = |keeper: u128, chain: u8| SignedPosition {
             keeper: KeeperId(keeper), store: StoreIncarnation(keeper + 10), state: PositionState::Open, accepted: Lsn(5),
             chain: [chain; 32], at_us: 1, clock_bounds: ClockBounds::EXACT, nonce: ZERO_NONCE,
-            signature: IdentitySignature::new(vec![vec![1]], 0x0403, vec![1]).unwrap(),
+            signature: IdentitySignature::new(logkeeper_contract::SignerCredential::CertChain(vec![vec![1]]), 0x0403, vec![1]).unwrap(),
         };
         let found = rtdb_frame_evidence::frame_header::SplitHistory { segment: SegmentId(7), one: vote(1, 0xa), other: vote(2, 0xb) };
         protection.split_history(Lsn(9), &found).await;

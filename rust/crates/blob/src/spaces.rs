@@ -44,7 +44,7 @@ fn own_completion(prefix: &ObjectKey, token: &ObjectKey, meta: BlobMeta) -> Resu
 
 #[derive(Clone)]
 struct MountedSpace {
-    clock: Arc<dyn logkeeper_effects::Monotonic>,
+    clock: Arc<dyn bijection_effects::Monotonic>,
     store: Arc<dyn BlobStore>,
     prefix: ObjectKey,
 }
@@ -207,7 +207,7 @@ impl ForkTransfer {
 }
 
 impl UnitSpace {
-    pub(crate) fn new(clock: Arc<dyn logkeeper_effects::Monotonic>, store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
+    pub(crate) fn new(clock: Arc<dyn bijection_effects::Monotonic>, store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
         Ok(Self(MountedSpace { clock, store, prefix: root.space_key(FamilySpace::Unit, None)? }))
     }
 
@@ -465,7 +465,7 @@ pub struct ImmutableSpace(MountedSpace);
 impl ImmutableSpace {
     pub fn fork_uploads(&self) -> ForkSpace<'_> { ForkSpace(&self.0) }
 
-    pub(crate) fn new(clock: Arc<dyn logkeeper_effects::Monotonic>, store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
+    pub(crate) fn new(clock: Arc<dyn bijection_effects::Monotonic>, store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
         Ok(Self(MountedSpace { clock, store, prefix: root.space_key(FamilySpace::Immutable, None)? }))
     }
 
@@ -569,7 +569,7 @@ impl ImmutableSpace {
 pub struct LeaseSpace(MountedSpace);
 
 impl LeaseSpace {
-    pub(crate) fn new(clock: Arc<dyn logkeeper_effects::Monotonic>, store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
+    pub(crate) fn new(clock: Arc<dyn bijection_effects::Monotonic>, store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
         Ok(Self(MountedSpace { clock, store, prefix: root.space_key(FamilySpace::Lease, None)? }))
     }
 
@@ -666,7 +666,7 @@ impl LeaseSpace {
 pub struct RegisterSpace(MountedSpace);
 
 impl RegisterSpace {
-    pub fn monotonic(&self) -> &dyn logkeeper_effects::Monotonic { self.0.clock.as_ref() }
+    pub fn monotonic(&self) -> &dyn bijection_effects::Monotonic { self.0.clock.as_ref() }
 
     /// Keep a ready answer when both it and the register deadline are ready.
     pub async fn within<T>(&self, budget: std::time::Duration, work: impl std::future::Future<Output = T>) -> Option<T> {
@@ -677,7 +677,7 @@ impl RegisterSpace {
         }
     }
 
-    pub(crate) fn new(clock: Arc<dyn logkeeper_effects::Monotonic>, store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
+    pub(crate) fn new(clock: Arc<dyn bijection_effects::Monotonic>, store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
         Ok(Self(MountedSpace { clock, store, prefix: Self::physical_prefix(root)? }))
     }
 
@@ -863,7 +863,7 @@ impl OpenedProvider {
     /// handle for ephemeral custody on the same namespace: a barrier-free handle where the leaf barrier-syncs its durable
     /// writes (the filesystem), and the leaf itself where its one write carries no client barrier (object stores, memory).
     pub fn from_probed(
-        clock: Arc<dyn logkeeper_effects::Monotonic>,
+        clock: Arc<dyn bijection_effects::Monotonic>,
         profile: ProviderProfile,
         store: Arc<dyn BlobStore>,
         leases: Arc<dyn BlobStore>,

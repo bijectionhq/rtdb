@@ -1,11 +1,11 @@
 //! Reads of each followed database's own head, at a fixed period.
 //!
-//! The owner of a keeper range decides what a feed read of that range returns and when a wait on it ends. A follower that
-//! asked nobody else could be kept from an advance for good. The head register and a quorum of the segment's keepers
-//! answer here, so a hidden advance is delivered from the log, or the follower is told its history is incomplete.
+//! The feed names a database when a keeper reports a commit in it, or after a gap. A head that changed without a commit, as
+//! at a suspension or a drop, is named by neither, and a keeper can keep a commit to itself. The head register and a quorum of
+//! the segment's keepers answer here, so such an advance is delivered from the log, or the follower is told its history is
+//! incomplete.
 //!
-//! A database that no page ever named cannot be read this way unless the follower asked for it by id: that its range
-//! exists, and that it is in it, stays the owner's word.
+//! A database that no page ever named is not read this way unless the follower asked for it by id.
 
 use rtdb_pool_feed::{FeedPoint, HeadReads};
 
@@ -30,8 +30,28 @@ pub(super) fn held_point(state: Option<&proto::PoolWatchDatabaseCursor>, from: u
     }
 }
 
+/// What the head and the keeper quorum of `change` show.
+fn told_point(change: &FeedChange) -> FeedPoint {
+    FeedPoint {
+        version: change.head_version,
+        committed: head_progress(change.head.recorded().0, change.seal.as_ref().map(|(_, seal)| seal.last.0)),
+    }
+}
+
 impl PoolWatch {
-    /// Judges `change`, the head just read, against the follower's cursor and applies what the range owners left out.
+    /// Applies `change`, which the feed told, unless the follower holds all of it. A commit is named by each keeper that holds
+    /// it and once more after a gap, so one change comes several times.
+    pub(super) async fn apply_told(
+        &self, reader: &FeedReader<'_>, change: &FeedChange, cursors: &DatabaseCursors, changes: &mut PageChanges,
+    ) -> Reply<Applied> {
+        let state = changes.cursor(cursors, change.db.db.as_bytes()).filter(|state| state.head.is_some());
+        if state.is_some_and(|state| held_point(Some(state), 0, 0).covers(told_point(change))) {
+            return Ok(Applied::Consumed);
+        }
+        self.apply_head(reader, change, cursors, changes).await
+    }
+
+    /// Judges `change`, the head just read, against the follower's cursor and applies what the feed left out.
     /// `None` says the head could not be read now, or is no longer in this pool.
     ///
     /// Refuses `IncompleteHistory` when the advance seen by the previous read is still undelivered.
@@ -42,20 +62,14 @@ impl PoolWatch {
         let state = cursors.get(read.database.as_bytes().as_slice()).map(|held| &held.cursor);
         let overdue = seen.overdue(held_point(state, read.from, 0));
         let Some(change) = observe_head(overdue, change, incomplete())? else { return Ok(()) };
-        let committed = change.seal.as_ref().map(|(_, seal)| seal.last);
-        let recorded = change.head.recorded();
-        let point = FeedPoint {
-            version: change.head_version,
-            committed: head_progress(recorded.0, committed.map(|last| last.0)),
-        };
         // A live head the follower was never given says nothing it does not know. An ended one does.
         let unheld = unheld_version(read.by_id, matches!(change.head, Head::Ended { .. }), change.head_version);
-        if !seen.read(held_point(state, read.from, unheld), point) {
+        if !seen.read(held_point(state, read.from, unheld), told_point(&change)) {
             return Ok(());
         }
-        match self.apply_head(read, &change, committed, state, cursors, changes).await {
-            // The log could not supply it now. If no owner does either, the next read says so.
-            Ok(()) | Err(Reason::IncompleteHistory(_) | Reason::Unavailable(_) | Reason::ReplicationDiffers(_) | Reason::Busy(_)) => Ok(()),
+        match self.apply_head(&read.reader, &change, cursors, changes).await {
+            // The log could not supply it now. If the feed does not either, the next read says so.
+            Ok(_) | Err(Reason::IncompleteHistory(_) | Reason::Unavailable(_) | Reason::ReplicationDiffers(_) | Reason::Busy(_)) => Ok(()),
             Err(reason) => Err(reason),
         }
     }
@@ -63,17 +77,17 @@ impl PoolWatch {
     /// Applies the head as a feed entry, under the same continuity checks. When the writer moved to a new segment, the
     /// rest of the held one is delivered first.
     async fn apply_head(
-        &self, read: &HeadRead<'_>, change: &FeedChange, committed: Option<Lsn>,
-        state: Option<&proto::PoolWatchDatabaseCursor>, cursors: &DatabaseCursors, changes: &mut PageChanges,
-    ) -> Reply<()> {
-        let applied = self
-            .apply_feed_change(&read.reader, change, committed, cursors, changes)
-            .await?;
-        let Some(state) = predecessor(applied, state) else { return Ok(()) };
-        let Some(HeldHead::Stands(Head::Open { genesis, .. })) = cursor_head(read.reader.verifier, &change.db, state)? else { return Ok(()) };
-        let Some(seal) = read.reader.verifier.segment_end(&genesis).await.map_err(|error| refusal(&error))? else {
-            return Ok(());
+        &self, reader: &FeedReader<'_>, change: &FeedChange, cursors: &DatabaseCursors, changes: &mut PageChanges,
+    ) -> Reply<Applied> {
+        let committed = change.seal.as_ref().map(|(_, seal)| seal.last);
+        let applied = self.apply_feed_change(reader, change, committed, cursors, changes).await?;
+        let state = changes.cursor(cursors, change.db.db.as_bytes()).cloned();
+        let Some(state) = predecessor(applied, state) else { return Ok(applied) };
+        let Some(HeldHead::Stands(Head::Open { genesis, .. })) = cursor_head(reader.verifier, &change.db, &state)? else { return Ok(applied) };
+        let Some(seal) = reader.verifier.segment_end(&genesis).await.map_err(|error| refusal(&error))? else {
+            return Ok(applied);
         };
+        let last = seal.last;
         let rest = FeedChange {
             db: change.db.clone(),
             feed_key: change.feed_key.clone(),
@@ -85,13 +99,10 @@ impl PoolWatch {
             seal: Some((Arc::new(genesis), seal)),
             birth: None,
         };
-        let applied = self
-            .apply_feed_change(&read.reader, &rest, Some(seal.last), cursors, changes)
-            .await?;
+        let applied = self.apply_feed_change(reader, &rest, Some(last), cursors, changes).await?;
         if retry_head(applied) {
-            self.apply_feed_change(&read.reader, change, committed, cursors, changes)
-                .await?;
+            return self.apply_feed_change(reader, change, committed, cursors, changes).await;
         }
-        Ok(())
+        Ok(applied)
     }
 }

@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeSet, sync::Arc, time::{SystemTime, UNIX_EPOCH}};
 
-use logkeeper_effects::WallTime;
+use bijection_effects::WallTime;
 use rtdb_crypto::{KeyDigest, PublicKey};
 use rtdb_effects::certificate::certificate_cutoff;
 use rtdb_net::tls::validation::PeerChainVerifier;

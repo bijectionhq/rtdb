@@ -3,8 +3,8 @@
 
 use std::{sync::{Arc, atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering}}, time::Duration};
 
-use logkeeper_effects::WallClock;
-use logkeeper_contract::{OnlineBounds};
+use bijection_effects::WallClock;
+use logkeeper_law::OnlineBounds;
 use rtdb_value::timestamp::Timestamp;
 
 use crate::signed_time::witness_step::{self, Lag, Taken, Waited};
@@ -14,10 +14,9 @@ mod wall_gap_step;
 
 /// The most that a time may lie past the last known instant: the step that a keeper's own clock may take between two
 /// signatures, and that Logkeeper allows between the answers of one round.
-pub(crate) const TIME_LIMIT_US: u64 = logkeeper_contract::MAX_WITNESS_STEP.as_micros() as u64;
+pub(crate) const TIME_LIMIT_US: u64 = logkeeper_proto::MAX_WITNESS_STEP.as_micros() as u64;
 
-/// A round that may be older than this vouches for no time that this host proposes. So a process that writes asks the keepers
-/// at least once an hour, for all its databases together, and that one group of writes takes one more round trip.
+/// A round that may be older than this vouches for no time that this host proposes.
 const ROUND_AGE_US: u64 = 3_600_000_000;
 
 /// No round was measured yet.
@@ -49,8 +48,8 @@ impl Known {
     fn waited(self, now: Duration, rate_ppm: u32) -> Waited {
         let counted = wall_gap_step::counted_us(now.saturating_sub(self.since).as_micros());
         Waited {
-            least: wall_gap_step::least_passed(logkeeper_contract::rate_min_elapsed_us(counted, rate_ppm)),
-            most: wall_gap_step::most_passed(logkeeper_contract::rate_max_elapsed_us(counted, rate_ppm)),
+            least: wall_gap_step::least_passed(logkeeper_law::rate_min_elapsed_us(counted, rate_ppm)),
+            most: wall_gap_step::most_passed(logkeeper_law::rate_max_elapsed_us(counted, rate_ppm)),
         }
     }
 }
@@ -134,7 +133,7 @@ impl WallGap {
     /// How many rounds told a time beyond reach.
     pub fn beyond_reach(&self) -> u64 { self.beyond_reach.load(Ordering::Relaxed) }
 
-    /// How many rounds found this host's wall clock so far behind that its writes no longer take their time from it.
+    /// How many rounds found this host's wall clock so far behind that nothing here takes a time from it.
     pub fn clock_behind(&self) -> u64 { self.clock_behind.load(Ordering::Relaxed) }
 
     /// The wall reading to take before a round starts.
@@ -150,8 +149,7 @@ impl WallGap {
             self.clock_behind.fetch_add(1, Ordering::Relaxed);
             if lag == Lag::First {
                 tracing::error!(target: "rtdb::incident", code = "rtdb.clock/node-behind", behind_us = error.behind_us,
-                    "This node's clock is behind the keepers' time. Every write here asks the keepers for its time first, \
-                     so writes are slower until the clock is repaired");
+                    "This node's clock is behind the keepers' time. No time is taken from it until it is repaired");
             }
         }
         self.ahead_us.store(error.ahead_us, Ordering::Relaxed);
@@ -169,7 +167,7 @@ mod tests {
     use super::*;
 
     fn round(at_us: i64) -> OnlineBounds {
-        logkeeper_contract::quorum_online_bounds(&[at_us; 3], 1, 0, logkeeper_contract::ClockBounds::EXACT).unwrap()
+        logkeeper_law::quorum_online_bounds(&[at_us; 3], 1, 0, logkeeper_law::ClockBounds::EXACT).unwrap()
     }
 
     #[test]

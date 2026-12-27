@@ -1,11 +1,12 @@
 {
-  "summary": "Freshness of a followed database: a point one head read saw is delivered by the next, or the follower is told that its history is incomplete, whatever the keeper range owners answer between the two reads. A page claims completeness only up to the start of a sweep that read every followed head and found nothing missing, and only for the databases of that sweep.",
+  "summary": "Freshness of a followed database: a point one head read saw is delivered by the next, or the follower is told that its history is incomplete, whatever the keepers name between the two reads. A page claims completeness only up to the start of a sweep that read every followed head and found nothing missing, and only for the databases of that sweep.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
     "silent"
   ],
   "required_functions": {
+    "proof::head_read::FeedPoint::covers": "rust/crates/pool-feed/src/head_read.rs",
     "proof::head_read::covers": "rust/crates/pool-feed/src/head_read.rs",
     "proof::head_read::HeadReads::new": "rust/crates/pool-feed/src/head_read.rs",
     "proof::head_read::HeadReads::overdue": "rust/crates/pool-feed/src/head_read.rs",
@@ -22,32 +23,13 @@
     "proof::head_read::HeadSweeps::finish": "rust/crates/pool-feed/src/head_read.rs",
     "proof::head_read::HeadSweeps::claim": "rust/crates/pool-feed/src/head_read.rs",
     "proof::laws::a_sweep_proves_only_what_was_delivered": "verification/verus/feed_freshness/laws.rs",
-    "proof::laws::a_claim_needs_both": "verification/verus/feed_freshness/laws.rs",
     "proof::head_read::OwnerWord::new": "rust/crates/pool-feed/src/head_read.rs",
-    "proof::head_read::OwnerWord::is_given": "rust/crates/pool-feed/src/head_read.rs",
     "proof::head_read::Claim::through_us": "rust/crates/pool-feed/src/head_read.rs",
     "proof::head_read::Claim::pages": "rust/crates/pool-feed/src/head_read.rs",
     "proof::head_read::HeadSweeps::settled": "rust/crates/pool-feed/src/head_read.rs",
     "proof::laws::an_unread_head_proves_nothing": "verification/verus/feed_freshness/laws.rs"
   },
   "controls": {
-    "the_word_of_the_owner_is_dropped": {
-      "defect": "what the owner said is dropped",
-      "mutate": [
-        {
-          "file": "rust/crates/pool-feed/src/head_read.rs",
-          "find": "{ Self(through_us) }",
-          "replace": "{ let _ = through_us; Self(None) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pool-feed/src/head_read.rs",
-          "function": "new",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_sweep_runs_before_the_first": {
       "defect": "a sweep counts as running before the first one began",
       "mutate": [
@@ -172,8 +154,8 @@
       "mutate": [
         {
           "file": "rust/crates/pool-feed/src/head_read.rs",
-          "find": "ensures out == reaches(held, other)))]\nfn covers(held: FeedPoint, other: FeedPoint) -> bool {\n    other.version <= held.version && other.committed <= held.committed",
-          "replace": "ensures out == reaches(held, other)))]\nfn covers(held: FeedPoint, other: FeedPoint) -> bool {\n    other.committed <= held.committed"
+          "find": "other.version <= self.version && other.committed <= self.committed",
+          "replace": "other.committed <= self.committed"
         }
       ],
       "expect": [
@@ -240,7 +222,7 @@
       "mutate": [
         {
           "file": "rust/crates/pool-feed/src/head_read.rs",
-          "find": "Some(seen) => !covers(held, seen),",
+          "find": "Some(seen) => !held.covers(seen),",
           "replace": "Some(_) => false,"
         }
       ],
@@ -252,13 +234,13 @@
         }
       ]
     },
-    "an_owner_is_believed": {
-      "defect": "A page passes the range owner's word on without a sweep.",
+    "a_proved_sweep_claims_nothing": {
+      "defect": "A sweep that found nothing missing lets no page claim anything.",
       "mutate": [
         {
           "file": "rust/crates/pool-feed/src/head_read.rs",
-          "find": "through_us: if proved.through_us <= owner { proved.through_us } else { owner },",
-          "replace": "through_us: owner,"
+          "find": "pub fn claim(&self) -> Option<Claim> { self.proved }",
+          "replace": "pub fn claim(&self) -> Option<Claim> { None }"
         }
       ],
       "expect": [
@@ -316,23 +298,6 @@
         {
           "file": "rust/crates/pool-feed/src/head_read.rs",
           "function": "settled",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "ownerword_is_given_asks_is_none_for_is_some": {
-      "defect": "`is_given` calls `is_none` in place of `is_some` in `self.0.is_some()`.",
-      "mutate": [
-        {
-          "file": "rust/crates/pool-feed/src/head_read.rs",
-          "find": "pub(crate) fn is_given(&self) -> bool { self.0.is_some() }",
-          "replace": "pub(crate) fn is_given(&self) -> bool { self.0.is_none() }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pool-feed/src/head_read.rs",
-          "function": "is_given",
           "category": "postcondition not satisfied"
         }
       ]

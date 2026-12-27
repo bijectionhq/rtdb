@@ -12,7 +12,7 @@ use vstd::prelude::*;
 use rtdb_register_schema::register::creates_only;
 use rtdb_register_schema::register::{GrantClass, RegisterFamily, WriteDiscipline};
 
-use super::{OWNER, keeper_destruction_family};
+use super::OWNER;
 
 /// Scope for control-plane register families whose grant class is structurally create-only for
 /// pool nodes (`cell-create` or `pool-create`).
@@ -122,10 +122,8 @@ pub enum ControlFamily {
     RegionImport,
     /// The RTDB builds that may write in one cell, by generation.
     StoreAdmission,
-    /// Pool-scoped record that a moved database may still have segments on this pool's keepers.
+    /// Pool-scoped record that a moved database may still have segments on record that this pool wrote.
     PoolSegmentHold,
-    /// Cell-scoped operator statement that one keeper's store is destroyed.
-    DestroyedKeeperStore,
     /// Cell-scoped end of a database whose birth record disposal deleted.
     EndedDatabase,
     /// Cell-scoped trace of a birth that ended before its database was born.
@@ -235,8 +233,6 @@ pub open spec fn family_named(word: Seq<char>) -> Option<ControlFamily> {
         Some(ControlFamily::StoreAdmission)
     } else if word == "pool-segment-hold"@ {
         Some(ControlFamily::PoolSegmentHold)
-    } else if word == "destroyed-keeper-store"@ {
-        Some(ControlFamily::DestroyedKeeperStore)
     } else if word == "ended-database"@ {
         Some(ControlFamily::EndedDatabase)
     } else if word == "unborn-birth"@ {
@@ -353,7 +349,6 @@ impl ControlFamily {
             Self::RegionImport => RegisterFamily::new(GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "region-import", 2),
             Self::StoreAdmission => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "store-admission", 1),
             Self::PoolSegmentHold => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "pool-segment-hold", 1),
-            Self::DestroyedKeeperStore => keeper_destruction_family(),
             Self::EndedDatabase => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateOnly, "ended-database", 1),
             Self::UnbornBirth => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateOnly, "unborn-birth", 1),
             Self::PoolKekOrder => RegisterFamily::new(GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "pool-kek-order", 1),

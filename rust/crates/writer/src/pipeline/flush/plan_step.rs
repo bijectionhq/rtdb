@@ -75,34 +75,6 @@ pub(super) fn root_erasure_is_current(mark_matches: bool, sketch_drops_empty: bo
     mark_matches && sketch_drops_empty
 }
 
-/// Whether a segment-drop pass has work to run (a drop target, extra outstanding retirements, or a purged barrier).
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (has_through || has_extra_outstanding || check_purged_barrier),
-))]
-pub(super) fn drop_pass_needed(
-    has_through: bool, has_extra_outstanding: bool, check_purged_barrier: bool,
-) -> bool {
-    has_through || has_extra_outstanding || check_purged_barrier
-}
-
-/// Whether the seated writer still holds authority to advance a residual key sweep.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (same_epoch && same_segment && matches_observed),
-))]
-pub(super) fn sweep_seat_valid(same_epoch: bool, same_segment: bool, matches_observed: bool) -> bool {
-    same_epoch && same_segment && matches_observed
-}
-
-/// Whether the observed head, drop limit, root register, and checkpoint still match a residual sweep's scope.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (same_head_version && same_drop_limit && same_register && checkpoint_verified),
-))]
-pub(super) fn sweep_scope_valid(
-    same_head_version: bool, same_drop_limit: bool, same_register: bool, checkpoint_verified: bool,
-) -> bool {
-    same_head_version && same_drop_limit && same_register && checkpoint_verified
-}
-
 /// Whether a collection due report is still authorized under the same unfenced epoch.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (same_epoch && head_matches_epoch && !fence_seen),
@@ -141,19 +113,6 @@ pub(super) fn needs_deadline_trim(has_index: bool, retained_version: u64, has_pe
 ))]
 pub(super) fn same_table_cut(position: bool, tip: bool, metadata: bool) -> bool {
     position && tip && metadata
-}
-
-/// A permanent journal failure takes priority only when this sweep also failed.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        sweep is Ok ==> out == Ok(()),
-        sweep is Err ==> out == match permanent { Some(error) => Err(error), None => sweep },
-))]
-pub(super) fn sweep_result<E>(permanent: Option<E>, sweep: Result<(), E>) -> Result<(), E> {
-    match (permanent, sweep) {
-        (Some(error), Err(_)) => Err(error),
-        (_, result) => result,
-    }
 }
 
 /// A prepared retirement is local to both the observed segment and the published root.

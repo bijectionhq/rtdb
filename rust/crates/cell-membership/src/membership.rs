@@ -19,7 +19,7 @@ use std::time::Duration;
 use futures::{StreamExt, stream};
 use futures::future::{BoxFuture, FutureExt, Shared};
 use parking_lot::{Mutex, RwLock};
-use logkeeper_effects::{Monotonic, WallClock};
+use bijection_effects::{Monotonic, WallClock};
 use rtdb_effects::actor::drive;
 use rtdb_identity::network_caps::MemberAddress;
 use rtdb_history::admission::{AdmittedSchemas, SchemaInventory};
@@ -1476,7 +1476,7 @@ pub async fn run_pool(membership: &Membership, registers: &Registers, client: &M
 /// Keeps the views of every pool of the cell until cancelled, which drops a round where it stands.
 pub async fn run_cell(
     membership: &Membership, registers: &Registers, client: &MembershipClient, wall: &dyn WallClock,
-    entropy: &dyn logkeeper_effects::Entropy, cancellation: CancellationToken,
+    entropy: &dyn bijection_effects::Entropy, cancellation: CancellationToken,
 ) -> Result<()> {
     let reader = uuid::Uuid::from_bytes(rtdb_effects::entropy::uuid_from(entropy).map_err(|_| rtdb_value::errors::entropy_failed())?).to_string();
     let reader = CellReader { membership, registers, client, wall, reader, pools: Mutex::default() };

@@ -1,6 +1,6 @@
 [package]
 name = "rtdb-cell-custody"
-description = "RTDB pool log, key home and keeper release adapters"
+description = "RTDB pool log and key home adapters"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,11 +11,11 @@ publish.workspace = true
 verify = true
 
 [features]
-sim = []
-verus = [
+verus = ["bijection-object-store/verus",
     "rtdb-pool-feed/verus",
     "logkeeper-contract/verus",
-    "logkeeper-effects/verus",
+    "bijection-effects/verus",
+    "logkeeper-segment-keys/verus",
     "rtdb-blob/verus",
     "rtdb-budget/verus",
     "rtdb-cell-membership/verus",
@@ -28,13 +28,13 @@ verus = [
     "rtdb-frame-evidence/verus",
     "rtdb-identity/verus",
     "rtdb-log/verus",
-    "rtdb-reclaim-ledger/verus",
     "rtdb-store/verus",
     "rtdb-trust/verus",
     "rtdb-value/verus",
 ]
 
 [dependencies]
+bijection-object-store.workspace = true
 rtdb-pool-feed.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
@@ -42,8 +42,9 @@ futures.workspace = true
 keyhome.workspace = true
 logkeeper.workspace = true
 logkeeper-contract.workspace = true
-logkeeper-effects.workspace = true
+bijection-effects.workspace = true
 logkeeper-proto.workspace = true
+logkeeper-segment-keys.workspace = true
 parking_lot.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
@@ -60,13 +61,11 @@ rtdb-identity.workspace = true
 rtdb-keys.workspace = true
 rtdb-log = { workspace = true, features = ["stream"] }
 rtdb-observe.workspace = true
-rtdb-reclaim-ledger.workspace = true
 rtdb-served.workspace = true
 rtdb-store.workspace = true
 rtdb-trust.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-value.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
@@ -74,7 +73,9 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-logkeeper-net = { workspace = true, features = ["sim-wire"] }
+logkeeper-primitives.workspace = true
+logkeeper-pki.workspace = true
+logkeeper-net.workspace = true
 logkeeper-testkit.workspace = true
 rtdb-blob = { workspace = true, features = ["test-support"] }
 rtdb-cell-membership = { workspace = true, features = ["test-fixtures"] }
@@ -83,7 +84,6 @@ rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-history.workspace = true
 rtdb-keys = { workspace = true, features = ["test-support"] }
 rtdb-log = { workspace = true, features = ["test-fixtures", "sim"] }
-rtdb-reclaim-ledger = { workspace = true, features = ["test-support"] }
 rtdb-unit-store = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }
 

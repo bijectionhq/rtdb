@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use logkeeper_effects::Entropy;
+use bijection_effects::Entropy;
 use rtdb_auth::{Authenticator, ListenerAuth, Principal};
 use tonic::{Request, Status};
 use uuid::Uuid;
@@ -67,7 +67,7 @@ mod tests {
     struct Fixed(u8);
 
     impl Entropy for Fixed {
-        fn fill_bytes(&self, dest: &mut [u8]) -> Result<(), logkeeper_effects::EntropyFailed> { dest.fill(self.0); Ok(()) }
+        fn fill_bytes(&self, dest: &mut [u8]) -> Result<(), bijection_effects::EntropyFailed> { dest.fill(self.0); Ok(()) }
     }
 
     #[tokio::test]

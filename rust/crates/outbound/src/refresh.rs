@@ -7,7 +7,7 @@ mod refresh_step;
 
 use std::{future::Future, sync::Arc, time::Duration};
 
-use logkeeper_effects::{WallClock, WallTime};
+use bijection_effects::{WallClock, WallTime};
 use rtdb_value::error::{Kind, Result};
 use tokio::sync::Mutex;
 

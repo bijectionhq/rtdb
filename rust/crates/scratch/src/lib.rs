@@ -29,7 +29,7 @@ use std::{
     },
 };
 
-use logkeeper_effects::Entropy;
+use bijection_effects::Entropy;
 use rtdb_value::page_layout::{FIXED_PAGE_BYTES, PageLayout};
 use rtdb_seal::{
     Binding, Frames, KeyMaterial, KeySource, SINGLE_CHUNK_OVERHEAD, Sealed,
@@ -45,10 +45,10 @@ pub const SEALED_FULL_BLOCK_BYTES: u64 = SCRATCH_BLOCK_BYTES as u64 + SCRATCH_BL
 
 /// The submitted closure owns its files and reservations until the I/O finishes.
 pub async fn offload_blocking<T: Send + 'static>(
-    runtime: &dyn logkeeper_effects::Monotonic,
+    runtime: &dyn bijection_effects::Monotonic,
     work: impl FnOnce() -> RtdbResult<T> + Send + 'static,
 ) -> std::result::Result<RtdbResult<T>, &'static str> {
-    logkeeper_effects::run_offloaded(runtime, move || std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)))
+    bijection_effects::run_offloaded(runtime, move || std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)))
         .await.map_err(|_| "Scratch I/O task panicked")
 }
 
@@ -62,12 +62,12 @@ impl KeySource for EphemeralScratchKey {
 struct OsEntropy;
 
 impl Entropy for OsEntropy {
-    fn fill_bytes(&self, dest: &mut [u8]) -> Result<(), logkeeper_effects::EntropyFailed> {
+    fn fill_bytes(&self, dest: &mut [u8]) -> Result<(), bijection_effects::EntropyFailed> {
         rtdb_effects::entropy::fill_random_bytes(dest);
         Ok(())
     }
 
-    fn draw_u64(&self) -> Result<u64, logkeeper_effects::EntropyFailed> {
+    fn draw_u64(&self) -> Result<u64, bijection_effects::EntropyFailed> {
         let mut bytes = [0u8; 8];
         self.fill_bytes(&mut bytes)?;
         Ok(u64::from_le_bytes(bytes))

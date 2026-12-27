@@ -1,24 +1,31 @@
-//! The writer tenure a recovery certificate is signed under, from Logkeeper's writer-tenure contract.
+//! The writer tenure that a recovery certificate is signed under, stated by the pool that held it.
 //!
-//! - The source signs each database certificate with the Logkeeper segment writer key of the segment holding the
-//!   certified cut, lent as a `logkeeper_contract::TenureSigner` ([`WriterTenureSigner`]): a writer-tenure statement
-//!   (`logkeeper/tenure/v1\0`), which never verifies as a batch seal or a checkpoint.
-//! - Before it signs, the source records that segment's `TenureEvidence` (segment header, writer binding and members'
-//!   signed positions) in the recovery witness under the cut ([`KeeperTenures::record`]). The witness is the MRSC
-//!   table both regions read strongly consistent, so the evidence survives the loss of the serving region and of its
-//!   keepers.
-//! - Every reader, the partner region included, verifies that evidence offline under the source Cell's trust anchors
-//!   and accepts the key only for a tenure of the certified database whose keeper-authenticated interval holds the cut
-//!   ([`KeeperTenures`] as [`WriterTenures`]). The witness stores nothing it trusts: a forged or stale record proves
-//!   nothing.
-//! - [`KeeperTenures`] holds no writer and so signs nothing: the serving Cell's resident tenures lend the signer of a
-//!   seat they hold and record its evidence here first.
+//! - The key is the pool signer's. The nodes of the source pool hold it, and they sign the certificate and the
+//!   [`TenureStatement`] with it. No key of Logkeeper leaves the source Cell, and no reader needs its authorities.
+//! - A node states a tenure only from a checkpoint that its own trust anchors verified ([`TenureStatement::verified`]).
+//!   The statement names the generation of the hold and the positions from the first of its segment through the
+//!   checkpoint, and claims nothing of a later one.
+//! - Before it signs a certificate, the source records the statement in the recovery witness under the cut
+//!   ([`PoolTenures::record`]). The witness is the MRSC table that both regions read strongly consistent, so the
+//!   statement survives the loss of the serving region.
+//! - A reader learns the keys from its installation ([`PoolSignerKeys`]), and never from the witness or a certificate.
+//!   A forged or a stale record proves nothing.
+//! - A pool that takes a new key keeps the public half of the former one in that list while a certificate signed with it
+//!   can still be opened, which is until the last bucket of that time expired. Leaving the key out retires it: its
+//!   statements and its certificates then open for nobody. A key that became known to others is left out at once, and the
+//!   source ships its cuts again under the new one.
+//! - [`PoolTenures`] holds no private key and so signs nothing: the serving Cell lends its pool signer for the seats that
+//!   it holds.
 
 use std::{num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
-use logkeeper_contract::{EvidenceVerifier, Lsn, TenureEvidence, TenureSigner};
-use rtdb_crypto::{PublicKey, SignatureAlgorithm, Signer};
+use logkeeper_contract::{Checkpoint, CheckpointEvidence, EvidenceVerifier, Generation};
+use rtdb_crypto::{
+    PublicKey, Signer,
+    cbor::{Reader, Writer},
+    signed::{Signable, Signed, SigningDomain},
+};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -28,103 +35,190 @@ use rtdb_keys::errors::KEY_HOME;
 use crate::family_head::recovery::{Tenure, fault};
 use rtdb_recovery_proof::Bucket;
 
-/// The production [`WriterTenures`]: tenure evidence recorded in the recovery witness, verified under the source
-/// Cell's trust anchors on every read.
-pub struct KeeperTenures {
-    witness: Arc<RecoveryWitness>,
-    verifier: Arc<dyn EvidenceVerifier>,
+const STATEMENT_FIELDS: u64 = 7;
+
+/// One writer's hold of a database's log, as far as the source saw it committed.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TenureStatement {
+    domain: String,
+    database: Uuid,
+    epoch: NonZeroU64,
+    /// `logkeeper_contract::Generation::bytes`, which nobody but Logkeeper reads.
+    generation: [u8; 24],
+    base: u64,
+    through: u64,
+    /// The chain of the log at `through`, which commits to every record of the hold up to it.
+    commitment: [u8; 32],
 }
 
-impl KeeperTenures {
-    /// `verifier` holds the source Cell's trust anchors and its replication policy.
-    pub fn new(witness: Arc<RecoveryWitness>, verifier: Arc<dyn EvidenceVerifier>) -> Self {
-        Self { witness, verifier }
-    }
-
-    /// Record `evidence` for cut `through` of writer epoch `epoch` of `database`, only once it proves a tenure of that
-    /// database holding the cut. Evidence already recorded for the cut stands while it still proves one.
-    /// Fresh evidence: the stamps answer the round that the open segment's writer just asked. It shows no living
-    /// writer, and the caller checks that by itself. What is already recorded is kept evidence.
-    pub async fn record(
-        &self, domain: &StorageDomain, database: Uuid, epoch: NonZeroU64, through: u64, evidence: &TenureEvidence,
-    ) -> Result<()> {
-        self.named(domain.as_str(), database, through, evidence.verify_now(self.verifier.now()))?;
-        let keeps = |held: &[u8]| {
-            TenureEvidence::decode(held).is_some_and(|held| self.kept(domain.as_str(), database, through, &held).is_ok())
+impl TenureStatement {
+    /// The tenure that `checkpoint` shows for `generation`. It is refused unless the checkpoint verifies under `verifier`,
+    /// the trust anchors of this node's own Cell, as a committed one that the same hold wrote.
+    ///
+    /// `epoch` is the writer epoch at which the caller's seat holds `generation`. Nothing in the checkpoint tells it.
+    pub fn verified(
+        checkpoint: &Checkpoint, generation: &Generation, epoch: NonZeroU64, verifier: &dyn EvidenceVerifier,
+    ) -> Result<Self> {
+        checkpoint.verify_evidence(verifier)
+            .map_err(|_| fault("The checkpoint of a writer tenure does not verify under this Cell's trust anchors"))?;
+        let CheckpointEvidence::Committed { genesis, .. } = &checkpoint.evidence else {
+            return Err(fault("A writer tenure is stated from a checkpoint that its own writer committed"));
         };
-        self.witness.record_tenure(domain.as_str(), database, epoch, through, &evidence.bytes(), keeps).await
+        if !generation.is_of(genesis.id()) {
+            return Err(fault("The checkpoint of a writer tenure is of another hold"));
+        }
+        Ok(Self {
+            domain: genesis.log_ref.owner.scope.as_str().to_owned(),
+            database: Uuid::from_u128(genesis.log_ref.log.0),
+            epoch,
+            generation: generation.bytes(),
+            base: genesis.base.0,
+            through: checkpoint.through.0,
+            commitment: checkpoint.chain,
+        })
     }
 
-    /// The tenure that recorded `evidence` proves. Kept evidence.
-    fn kept(&self, domain: &str, database: Uuid, through: u64, evidence: &TenureEvidence) -> Result<logkeeper_contract::Tenure> {
-        self.named(domain, database, through, evidence.verify(self.verifier.as_ref()))
-    }
+    fn holds(&self, position: u64) -> bool { (self.base..=self.through).contains(&position) }
 
-    /// The tenure `proven` under the trust anchors, only if it is one of `database` in `domain` holding `through`.
-    fn named(
-        &self, domain: &str, database: Uuid, through: u64, proven: Option<logkeeper_contract::Tenure>,
-    ) -> Result<logkeeper_contract::Tenure> {
-        let tenure = proven
-            .ok_or_else(|| fault("Writer tenure evidence does not verify under the source Cell's trust anchors"))?;
+    /// Refuses a statement that is not about `through` of `epoch` of `database` in `domain`.
+    fn check(&self, domain: &str, database: Uuid, epoch: NonZeroU64, through: u64) -> Result<()> {
         match record_step::check_tenure(
-            tenure.log_ref.owner.scope.as_str() == domain, tenure.log_ref.log.0, database.as_u128(), tenure.holds(Lsn(through)),
+            self.domain == domain, self.database.as_u128(), database.as_u128(), self.epoch == epoch && self.holds(through),
         ) {
-            record_step::TenureCheck::Foreign => Err(fault("Writer tenure evidence names another database")),
-            record_step::TenureCheck::Outside => Err(fault("The certified cut lies outside the writer's keeper-authenticated tenure")),
-            record_step::TenureCheck::Covered => Ok(tenure),
+            record_step::TenureCheck::Foreign => Err(fault("The writer tenure names another database")),
+            record_step::TenureCheck::Outside => Err(fault("The certified cut lies outside the stated writer tenure")),
+            record_step::TenureCheck::Covered => Ok(()),
         }
     }
 }
 
+impl Signable for TenureStatement {
+    const DOMAIN: SigningDomain = SigningDomain::WriterTenure;
+    const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
+
+    fn encode_cbor(&self) -> Vec<u8> {
+        let mut out = Writer::new();
+        out.array(STATEMENT_FIELDS)
+            .str(&self.domain)
+            .bytes(self.database.as_bytes())
+            .u64(self.epoch.get())
+            .bytes(&self.generation)
+            .u64(self.base)
+            .u64(self.through)
+            .bytes(&self.commitment);
+        out.finish()
+    }
+
+    fn decode_cbor(bytes: &[u8]) -> Option<Self> {
+        let mut input = Reader::new(bytes);
+        if input.array()? != STATEMENT_FIELDS {
+            return None;
+        }
+        let statement = Self {
+            domain: input.str()?.to_owned(),
+            database: Uuid::from_bytes(input.bytes()?.try_into().ok()?),
+            epoch: NonZeroU64::new(input.u64()?)?,
+            generation: input.bytes()?.try_into().ok()?,
+            base: input.u64()?,
+            through: input.u64()?,
+            commitment: input.bytes()?.try_into().ok()?,
+        };
+        (input.finished() && statement.base <= statement.through).then_some(statement)
+    }
+}
+
+/// The public keys of one pool's signer that a reader accepts: the present one, and the former ones that it still needs.
+#[derive(Clone, Debug)]
+pub struct PoolSignerKeys(Vec<PublicKey>);
+
+impl PoolSignerKeys {
+    pub fn new(present: PublicKey, former: impl IntoIterator<Item = PublicKey>) -> Self {
+        Self(std::iter::once(present).chain(former).collect())
+    }
+
+    /// What `signed` states and the accepted key that signed it.
+    fn open(&self, signed: &[u8]) -> Option<(TenureStatement, &PublicKey)> {
+        let signed = Signed::<TenureStatement>::from_bytes(signed).ok()?;
+        self.0.iter().find_map(|key| Some((signed.verify(key).ok()?, key)))
+    }
+}
+
+/// The production [`WriterTenures`]: tenure statements recorded in the recovery witness, verified under the source pool's
+/// keys on every read.
+pub struct PoolTenures {
+    witness: Arc<RecoveryWitness>,
+    keys: PoolSignerKeys,
+}
+
+impl PoolTenures {
+    /// `keys` are the source pool's, from the installation of the reader.
+    pub fn new(witness: Arc<RecoveryWitness>, keys: PoolSignerKeys) -> Self {
+        Self { witness, keys }
+    }
+
+    /// Signs `statement` with the pool signer and records it for cut `through`, which it has to hold. A statement that the
+    /// same key gave for the cut stands, and so does one of a former key that is still accepted: certificates of the same
+    /// cut may be signed with either.
+    pub async fn record(&self, statement: &TenureStatement, through: u64, signer: &dyn Signer) -> Result<()> {
+        let TenureStatement { domain, database, epoch, .. } = statement;
+        statement.check(domain, *database, *epoch, through)?;
+        let signed = Signed::sign(statement, signer)?.into_bytes();
+        if self.keys.open(&signed).is_none() {
+            return Err(fault("The pool signer's key is not among those that the readers of its tenures accept"));
+        }
+        self.witness.record_tenure(domain, *database, *epoch, through, &signed, |held| {
+            self.kept(domain, *database, *epoch, through, held).ok().map(|(_, key)| key.digest())
+        }).await
+    }
+
+    /// What a recorded statement proves of the cut, and the accepted key that signed it.
+    fn kept(
+        &self, domain: &str, database: Uuid, epoch: NonZeroU64, through: u64, signed: &[u8],
+    ) -> Result<(TenureStatement, &PublicKey)> {
+        let (statement, key) = self.keys.open(signed)
+            .ok_or_else(|| fault("The recorded writer tenure is not signed by an accepted key of the source pool"))?;
+        statement.check(domain, database, epoch, through)?;
+        Ok((statement, key))
+    }
+}
+
 #[async_trait]
-impl WriterTenures for KeeperTenures {
+impl WriterTenures for PoolTenures {
     async fn signer(&self, _: &Bucket, _: NonZeroU64, _: u64) -> Result<Arc<dyn Signer>> {
-        Err(Anomaly::from_code(KEY_HOME, "A tenure reader holds no writer tenure to sign with"))
+        Err(Anomaly::from_code(KEY_HOME, "A tenure reader holds no pool signer"))
     }
 
-    /// Kept evidence.
     async fn tenure(&self, bucket: &Bucket, epoch: NonZeroU64, through: u64) -> Result<Tenure> {
-        let bytes = self.witness.tenure_evidence(&bucket.domain, bucket.database, epoch, through).await?
-            .ok_or_else(|| Anomaly::from_code(KEY_HOME, "No writer tenure is recorded for the certified cut"))?;
-        let evidence = TenureEvidence::decode(&bytes).ok_or_else(|| fault("Recorded writer tenure evidence does not decode"))?;
-        let proven = self.kept(&bucket.domain, bucket.database, through, &evidence)?;
-        let end = rtdb_value::counter::next_u64(proven.through.0, || fault("A writer tenure reaches no end"))?;
-        Ok(Tenure {
-            domain: StorageDomain::new(bucket.domain.as_str())?,
-            database: bucket.database,
-            epoch,
-            start: proven.base.0,
-            end,
-            signer: PublicKey::from_raw(SignatureAlgorithm::Ed25519, &proven.segment_key)?,
-        })
-    }
-}
-
-/// A Logkeeper segment writer key lent for writer-tenure statements, as the [`Signer`] a recovery certificate is
-/// signed with. It signs COSE statements only, each as `logkeeper/tenure/v1\0 || Sig_structure`, which
-/// `Signed::verify_in_context` checks.
-pub struct WriterTenureSigner {
-    tenure: TenureSigner,
-    public: PublicKey,
-}
-
-impl WriterTenureSigner {
-    pub fn new(tenure: TenureSigner) -> Result<Self> {
-        let public = PublicKey::from_raw(SignatureAlgorithm::Ed25519, &tenure.public_key())?;
-        Ok(Self { tenure, public })
-    }
-}
-
-impl Signer for WriterTenureSigner {
-    fn sign(&self, _: &[u8]) -> Result<Vec<u8>> {
-        Err(fault("A writer-tenure signer signs only COSE tenure statements"))
-    }
-
-    fn sign_cose(&self, message: &[u8]) -> Result<[u8; 64]> {
-        Ok(self.tenure.sign(message))
-    }
-
-    fn public_key(&self) -> &PublicKey {
-        &self.public
+        let recorded = self.witness.tenure_statements(&bucket.domain, bucket.database, epoch, through).await?;
+        if recorded.is_empty() {
+            return Err(Anomaly::from_code(KEY_HOME, "No writer tenure is recorded for the certified cut"));
+        }
+        let mut proven = None::<Tenure>;
+        let mut refused = None;
+        for signed in &recorded {
+            // A statement of a retired key stays beside the others and proves nothing.
+            let (statement, key) = match self.kept(&bucket.domain, bucket.database, epoch, through, signed) {
+                Ok(kept) => kept,
+                Err(error) => { refused = Some(error); continue; }
+            };
+            let end = rtdb_value::counter::next_u64(statement.through, || fault("A writer tenure reaches no end"))?;
+            match &mut proven {
+                // Every statement here holds the cut, so what they agree on holds it too.
+                Some(tenure) => {
+                    tenure.start = tenure.start.max(statement.base);
+                    tenure.end = tenure.end.min(end);
+                    tenure.signers.push(key.clone());
+                }
+                None => proven = Some(Tenure {
+                    domain: StorageDomain::new(bucket.domain.as_str())?,
+                    database: bucket.database,
+                    epoch,
+                    start: statement.base,
+                    end,
+                    signers: vec![key.clone()],
+                }),
+            }
+        }
+        proven.ok_or_else(|| refused.unwrap_or_else(|| fault("No recorded writer tenure proves the certified cut")))
     }
 }

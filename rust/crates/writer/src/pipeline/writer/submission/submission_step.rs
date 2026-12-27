@@ -44,19 +44,6 @@ pub fn abort_needs_abandon(
     !flight_empty || !unclaimed_empty || !pending_empty
 }
 
-/// Computes the parallel preparation chunk width after a wall-ahead rewind (`>= 1`).
-#[cfg_attr(verus_keep_ghost, verus_spec(width =>
-    requires
-        prepare_width >= 1,
-    ensures
-        width >= 1,
-        parallel ==> width == prepare_width,
-        !parallel ==> width == 1,
-))]
-pub fn rewound_prepare_width(parallel: bool, prepare_width: usize) -> usize {
-    if parallel { prepare_width } else { 1 }
-}
-
 /// Whether `SideRefresh` holds no active task, no pending repairs, and no held tail.
 #[cfg_attr(verus_keep_ghost, verus_spec(empty =>
     ensures
@@ -142,12 +129,4 @@ pub(super) enum Arrival { Barrier, Queue, CheckRefresh }
 ))]
 pub(super) fn arrival(batchable: bool, idle: bool) -> Arrival {
     if !batchable { Arrival::Barrier } else if idle { Arrival::Queue } else { Arrival::CheckRefresh }
-}
-
-/// Only a member-specific time ceiling can be repaired by restaging a wall-ahead refusal.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == if member_ceiling { Some(wall) } else { None },
-))]
-pub(super) fn retry_wall(wall: i64, member_ceiling: bool) -> Option<i64> {
-    if member_ceiling { Some(wall) } else { None }
 }

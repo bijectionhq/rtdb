@@ -5,7 +5,7 @@
 
 use std::{collections::VecDeque, sync::{Arc, Mutex}};
 
-use logkeeper_contract::{BatchSeal, Digest32, Lsn, PlainBatch, Record, Replication, SegmentGenesis};
+use {logkeeper_contract::{BatchSeal, Digest32, Lsn, PlainBatch, Record, Replication}, logkeeper_proto::SegmentGenesis};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_frame_evidence::frame_header::FrameOpening;
 use rtdb_log::{sealed_frame::{FrameProof, SealedFrame}, segment_log::commitment::StoredFrame, writer_seal::WriterSeal};

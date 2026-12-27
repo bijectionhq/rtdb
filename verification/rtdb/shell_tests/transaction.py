@@ -284,37 +284,14 @@ class TransactionShellTests(ShellCase):
              "self.charges.trim(removed);", "self.charges.trim(removed + 1);"),
             ("the admitted trust arm is decoded only after predecessor validation",
              "            admit_trust()?;", ""),
-            ("empty tail retries registered drops under the writer",
-             "if !records.retired_key_leases(self.database.options.database).await?.pending_segments.is_empty()", "if false"),
-            ("registration precedes the first arm poll",
-             "let registration = records.register_segment_lease(db, id, barrier, limit).await?;", ""),
             ("active trim keeps a published basis at the successor floor predecessor",
-             "reporter.arm_erase_collection(db).await", "Ok(())"),
+             "protected: protected.contains(&end.0) })", "protected: true })"),
             ("active trim keeps a published basis at the successor floor predecessor",
-             "let receipt = ledger.journal_listed(log, registration).await?;", ""),
-            ("discovery records the installed keepers for exactly the listed segment",
-             "log.installed_for_handover(Some(segment)).await.map_err(rtdb_log::log_error)? {\n            self.require_keeper_journal(kept).await?;",
-             "log.installed_for_handover(None).await.map_err(rtdb_log::log_error)? {\n            self.require_keeper_journal(kept).await?;"),
-            ("discovery records the installed keepers for exactly the listed segment",
-             "log.installed_for_handover(Some(segment)).await.map_err(rtdb_log::log_error)? {\n            self.require_keeper_journal(kept).await?;",
-             "log.installed_for_handover(Some(segment)).await.unwrap_or_default() {\n            self.require_keeper_journal(kept).await?;"),
-            ("discovery records the installed keepers for exactly the listed segment",
-             "            self.require_keeper_journal(kept).await?;", "let _ = self.require_keeper_journal(kept).await;"),
-            ("handover retains the keeper obligation for the exact segment",
-             "for kept in log.installed_for_handover(Some(segment)).await.map_err(rtdb_log::log_error)? {\n            self.take_over_segment(log, kept).await?;",
-             "for kept in log.installed_for_handover(None).await.map_err(rtdb_log::log_error)? {\n            self.take_over_segment(log, kept).await?;"),
-            ("an empty extent transfers its keepers after recovery and before settlement",
-             "if extent.base > extent.end { self.take_over_listed(log, segment).await?; }", ""),
-            ("recovery hands over each confirmed segment before retiring its lease",
-             "self.take_over_listed(log, SegmentId(id.as_u128())).await?;", ""),
+             "if stand.segment.id != segment ||", "if"),
             ("active trim keeps a published basis at the successor floor predecessor",
-             "protected: protected_bases.contains(&end)", "protected: true"),
-            ("active trim keeps a published basis at the successor floor predecessor",
-             "settle_segment_drops(&self.log,", "reconcile_segment_drops(&self.log,"),
-            ("active trim keeps a published basis at the successor floor predecessor",
-             "let same_segment = seat.segment().id == segment;", "let same_segment = true;"),
-            ("active trim keeps a published basis at the successor floor predecessor",
-             "published.published_cut(register)", "None"),
+             "published.published_cut(register).is_some()", "true"),
+            ("a writer without a rolled segment goes on with a give-up that its row still owes",
+             "if owes_retirement(row.is_owed(), covered_predecessor_end(&stand, &db)", "if owes_retirement(false, covered_predecessor_end(&stand, &db)"),
             ("publication pairs the catalog registration with the cut from the same image",
              "let root = (self.checkpoint.through.0, self.catalog);", "let root = (self.checkpoint.through.0, self.checkpoint.opaque_root_digest);"),
             ("publication pairs the catalog registration with the cut from the same image",
@@ -359,12 +336,6 @@ class TransactionShellTests(ShellCase):
              "r.publication((through, digest))", "r.publication((0, digest))"),
             ("loss selection uses the installed object's catalog even after the publication lookup",
              "if matches!(selector, RootNamed::Object(_)) && !catalog.names(&image)? {", "if false {"),
-            ("retirement checks exact publication or a parked predecessor before fetching",
-             "of_checkpoint: *cut == SealedCut {", "of_checkpoint: true || *cut == SealedCut {"),
-            ("retirement checks exact publication or a parked predecessor before fetching",
-             "in_chain: checkpoint_in_chain },", "in_chain: true },"),
-            ("retirement checks exact publication or a parked predecessor before fetching",
-             "unheld, self.verifier.as_ref(),\n        ).await {", "&[], self.verifier.as_ref(),\n        ).await {"),
         ):
             self.check_rejected_replacements("retained-trust-predecessor", law, original, (mutant,))
 
@@ -1953,9 +1924,6 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("erased-units", law, original, (mutant,))
 
-    def test_binding_premise_is_positive_and_invalidated_by_closure(self):
-        shell = "erased-units"
-
     def test_home_binding_at_the_selected_carrier(self):
         for law, original, mutant in (
             ("UB8 a missing Home binding reads the exact reference and carrier at the same predecessor",
@@ -2554,8 +2522,6 @@ class TransactionShellTests(ShellCase):
             ("a grant request carries the window of its own submission",
              "writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?",
              "writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::OPEN)?"),
-            ("the upper-bound shortcut needs an assigned instant inside the submitted window",
-             "provisional.time.assigned().is_ok() && provisional.fit", "provisional.fit"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

@@ -227,12 +227,12 @@ impl ReadCall {
     }
 
     /// Checks each interest under its own authority after taking the snapshot.
-    async fn check_interest_after_snapshot(&self, snapshot: logkeeper_effects::Tick) -> Outcome<()> {
+    async fn check_interest_after_snapshot(&self, snapshot: bijection_effects::Tick) -> Outcome<()> {
         self.interest_scope_after_snapshot(snapshot).await?;
         self.check_read_access().await
     }
 
-    async fn interest_scope_after_snapshot(&self, snapshot: logkeeper_effects::Tick) -> Outcome<()> {
+    async fn interest_scope_after_snapshot(&self, snapshot: bijection_effects::Tick) -> Outcome<()> {
         self.attachment().authorize_provisioned(self.principal.tenant_member()).map_err(|error| refusal_of(&error))?;
         self.bound_scope_after_snapshot(snapshot).await
     }

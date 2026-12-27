@@ -14,7 +14,6 @@ pub(super) enum Registration {
     Family,
     Installation,
     Attachment,
-    Simulation,
 }
 
 /// How an expected write stands in the generation that was recovered.
@@ -33,7 +32,6 @@ pub(super) open spec fn domain_of(registration: Registration) -> int {
         Registration::Family => 2,
         Registration::Installation => 3,
         Registration::Attachment => 4,
-        Registration::Simulation => 5,
     }
 }
 
@@ -57,18 +55,17 @@ pub(super) fn domain(registration: Registration) -> u8 {
         Registration::Family => 2,
         Registration::Installation => 3,
         Registration::Attachment => 4,
-        Registration::Simulation => 5,
     }
 }
 
 /// Whether a journal keeps competing caches of its installation out by a lock file.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !out <==> (registration is Family || registration is Simulation),
+    ensures !out <==> registration is Family,
 ))]
 pub(super) fn excludes_caches(registration: Registration) -> bool {
     match registration {
         Registration::Installation | Registration::Attachment => true,
-        Registration::Family | Registration::Simulation => false,
+        Registration::Family => false,
     }
 }
 

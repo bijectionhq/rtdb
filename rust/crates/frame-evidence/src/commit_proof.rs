@@ -16,7 +16,7 @@
 mod commit_proof_step;
 use commit_proof_step as step;
 
-use logkeeper_contract::{BatchSeal, HeldVotes, EvidenceVerifier, Lsn, Predecessor, SegmentGenesis, SegmentRef};
+use {logkeeper_contract::{BatchSeal, EvidenceVerifier, Lsn}, logkeeper_proto::{HeldVotes, Predecessor, SegmentGenesis, SegmentRef}};
 
 use crate::certificate::{Invalid, MAX_GENESIS_BYTES, verify_writer};
 use crate::writer_evidence::{BatchEnd, CommitEvidence, Continuation, VerifiedSeal, shown};

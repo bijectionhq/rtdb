@@ -12,7 +12,7 @@ use rtdb_blob::{
     key::ObjectKey, scoped::ScopedKey,
 };
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use logkeeper_effects::Monotonic;
+use bijection_effects::Monotonic;
 
 use rtdb_read_tiers::cache_step::{Brought, Erases, keeps};
 

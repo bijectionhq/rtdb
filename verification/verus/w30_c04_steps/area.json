@@ -1,8 +1,7 @@
 {
-  "summary": "Pure decisions for local writer reconstruction and withdrawn keeper installations.",
+  "summary": "Pure decisions for local writer reconstruction.",
   "caller_sources": [
-    "rust/crates/typed-engine/src/suspension/recovery.rs",
-    "rust/crates/log/src/scoped_head/installed_keepers.rs"
+    "rust/crates/typed-engine/src/suspension/recovery.rs"
   ],
   "flags": [
     "--edition",

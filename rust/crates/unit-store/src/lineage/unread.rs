@@ -11,28 +11,18 @@ use unread_step as step;
 
 use super::*;
 
-const RECORD_FORMAT: u8 = 3;
+const RECORD_FORMAT: u8 = 4;
 pub(super) const UNREAD_RELATIVES: &str = "unread-relatives";
 
-/// Why a range can never be read again, by the segment that proves it.
+/// Why a range can never be read again.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum UnreadableProof {
-    /// Both regions hold the permanent tombstone of the segment's key.
-    KeyRetired { segment: Uuid },
-    /// Every keeper of the segment said that it stores nothing of it, except the silent ones in `destroyed`.
-    StoredNowhere { segment: Uuid, destroyed: Vec<StatedStore> },
+    /// Logkeeper proved at this Unix time in milliseconds that no key or no copy is left of any segment there. The store of a
+    /// keeper that said nothing counts as gone only where the operator signed that it was destroyed.
+    Attested { at_ms: u64 },
     /// An operator declared the log lost, and `successor` continues what survived. No keeper says where the lost tail ended.
     DeclaredLost { successor: Uuid },
-}
-
-/// A keeper store that an operator stated to be destroyed, with the statement as it stood when the range was judged.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct StatedStore {
-    pub keeper: Uuid,
-    pub store: Uuid,
-    pub statement: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -75,11 +65,6 @@ impl DisposedUnread {
     pub fn covers(&self, end: u64, uncertified: &[(u64, u64)], relatives: &BTreeSet<Uuid>) -> bool {
         step::covers_pass(self.end, end, relatives.is_subset(&self.relatives))
             && uncertified.iter().all(|&(from, through)| self.uncertified.iter().any(|&(low, high)| step::covers_range(low, high, from, through)))
-    }
-
-    /// Whether a part of the proof is an operator's statement, which the keeper it names can still contradict.
-    pub fn rests_on_a_statement(&self) -> bool {
-        self.unreadable.iter().any(|range| matches!(&range.proof, UnreadableProof::StoredNowhere { destroyed, .. } if step::uses_statement(destroyed.len())))
     }
 
     /// `database`'s incident. It is stored only after every flag it promises.
@@ -156,10 +141,7 @@ mod tests {
     fn incident() -> DisposedUnread {
         DisposedUnread {
             database: Uuid::from_u128(1), end: 9, uncertified: vec![(3, 6)], not_asked: Vec::new(),
-            unreadable: vec![UnreadableRange { from: 3, through: 6, proof: UnreadableProof::StoredNowhere {
-                segment: Uuid::from_u128(7),
-                destroyed: vec![StatedStore { keeper: Uuid::from_u128(8), store: Uuid::from_u128(9), statement: "disk shredded".into() }],
-            } }],
+            unreadable: vec![UnreadableRange { from: 3, through: 6, proof: UnreadableProof::Attested { at_ms: 7 } }],
             holds: "none".into(), erased_through: Some(2), last_masking: 5, relatives: BTreeSet::from([Uuid::from_u128(2)]),
         }
     }

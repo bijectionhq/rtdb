@@ -3,10 +3,10 @@
 
 use std::{sync::Arc, time::Duration};
 
-use logkeeper_contract::{
-    BoxFuture, DeadKey, HeadVersion, Key32, ListedSegmentKey, ListedSegmentKeyPage, LogId, LogRef,
-    ObjectOperation, ScopeId, SegmentId, SegmentKey, SegmentKeyError, SegmentKeyObservationError, SegmentKeyRetirement, SegmentKeys,
-};
+use {logkeeper_proto::{
+    BoxFuture, DeadKey, ListedSegmentKey, ListedSegmentKeyPage, SegmentKey, SegmentKeyError, SegmentKeyObservationError,
+    SegmentKeyRetirement, SegmentKeys,
+}, logkeeper_contract::{HeadVersion, LogId, LogRef, ScopeId, SegmentId}, logkeeper_primitives::Key32, bijection_object_store::ObjectOperation};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_keys_step;
@@ -49,12 +49,12 @@ fn operation(asked: Withheld) -> ObjectOperation {
 
 fn denied<'a, T: Send + 'a>(asked: Withheld) -> BoxFuture<'a, Result<T, SegmentKeyError>> {
     let operation = operation(asked);
-    Box::pin(async move { Err(SegmentKeyError::Denied { operation, object: "segment keys".into() }) })
+    Box::pin(async move { Err(SegmentKeyError::Denied { access: logkeeper_proto::StorageAccess::of(operation.changes()), object: "segment keys".into() }) })
 }
 
 fn no_repair<'a, T: Send + 'a>(asked: Withheld) -> BoxFuture<'a, Result<T, SegmentKeyObservationError>> {
     let operation = operation(asked);
-    Box::pin(async move { Err(SegmentKeyObservationError::Denied { operation, object: "segment retirement".into() }) })
+    Box::pin(async move { Err(SegmentKeyObservationError::Denied { access: logkeeper_proto::StorageAccess::of(operation.changes()), object: "segment retirement".into() }) })
 }
 
 impl SegmentKeys for ReadKeys {

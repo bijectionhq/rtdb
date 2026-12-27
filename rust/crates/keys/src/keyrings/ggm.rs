@@ -24,7 +24,7 @@ mod ggm_step;
 
 use std::{collections::BTreeSet, sync::{Arc, OnceLock}};
 
-use keyhome::{Error, Key32, Result};
+use {keyhome::{Error, Result}, logkeeper_primitives::Key32};
 use rtdb_crypto::symmetric::HmacSha256;
 
 use apart::{Leaves, apart};

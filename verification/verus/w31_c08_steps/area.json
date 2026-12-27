@@ -1,8 +1,7 @@
 {
-  "summary": "Pure decisions for birth markers, private installation chains, sealed portable records, request arms and replay floors.",
+  "summary": "Pure decisions for birth markers, sealed portable records, request arms and replay floors.",
   "caller_sources": [
     "rust/crates/log/src/scoped_head/birth_gate.rs",
-    "rust/crates/log/src/scoped_head/installed_keepers.rs",
     "rust/crates/session/src/portable.rs",
     "rust/crates/tx/src/transact/decide.rs",
     "rust/crates/tx/src/replay.rs"
@@ -16,13 +15,6 @@
   ],
   "required_functions": {
     "proof::birth_step::marker_stands": "rust/crates/log/src/scoped_head/birth_gate/birth_step.rs",
-    "proof::installed_keepers_w31_step::link": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
-    "proof::installed_keepers_w31_step::resumes": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
-    "proof::installed_keepers_w31_step::is_due": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
-    "proof::installed_keepers_w31_step::names_version": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
-    "proof::installed_keepers_w31_step::closes": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
-    "proof::installed_keepers_w31_step::fences": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
-    "proof::installed_keepers_w31_step::head_protects": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
     "proof::portable_w31_step::is_active": "rust/crates/session/src/portable/portable_w31_step.rs",
     "proof::portable_w31_step::body_start": "rust/crates/session/src/portable/portable_w31_step.rs",
     "proof::decide_w31_step::deadline_fits": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
@@ -31,10 +23,7 @@
     "proof::decide_w31_step::is_undecided": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
     "proof::decide_w31_step::takes_then": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
     "proof::replay_w31_step::raises_floor": "rust/crates/tx/src/replay/replay_w31_step.rs",
-    "proof::replay_w31_step::inherits_base": "rust/crates/tx/src/replay/replay_w31_step.rs",
-    "proof::laws::a_followed_link_can_be_resumed": "verification/verus/w31_c08_steps/laws.rs",
-    "proof::laws::a_cursor_stays_on_its_chain": "verification/verus/w31_c08_steps/laws.rs",
-    "proof::laws::a_chain_ends_in_one_place": "verification/verus/w31_c08_steps/laws.rs"
+    "proof::replay_w31_step::inherits_base": "rust/crates/tx/src/replay/replay_w31_step.rs"
   },
   "controls": {
     "tx_deadline_fits": {
@@ -101,125 +90,6 @@
         {
           "file": "rust/crates/log/src/scoped_head/birth_gate/birth_step.rs",
           "function": "marker_stands",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w31_c08_attempt_link": {
-      "defect": "Ends the chain above its base.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
-          "find": "        Link::Before(version - 1)\n",
-          "replace": "        Link::Last\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
-          "function": "link",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w31_c08_attempt_resumes": {
-      "defect": "Lets the cursor of a tip wait at the tip itself.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
-          "find": "    expected >= base && expected < version\n",
-          "replace": "    expected >= base && expected <= version\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
-          "function": "resumes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w31_c08_attempt_is_due": {
-      "defect": "Lets a stale candidate wait for its age.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
-          "find": "        Some(stale) => stale || issued_by <= issued_through,\n",
-          "replace": "        Some(_) => issued_by <= issued_through,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
-          "function": "is_due",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w31_c08_attempt_names_version": {
-      "defect": "Takes an end at any version for the one that is asked for.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
-          "find": "        Some(held) => held == version,\n",
-          "replace": "        Some(_) => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
-          "function": "names_version",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w31_c08_attempt_closes": {
-      "defect": "Closes an entry with another roster.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
-          "find": "    } else if withdrawn && same_roster {\n",
-          "replace": "    } else if withdrawn {\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
-          "function": "closes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w31_c08_attempt_fences": {
-      "defect": "Closes a tag over another head than the admitted one.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
-          "find": "    } else if same_database && version == expected {\n",
-          "replace": "    } else if same_database {\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
-          "function": "fences",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w31_c08_attempt_head_protects": {
-      "defect": "Lets an attempt be excluded while the head stands on it.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
-          "find": "        Some(current) => ended || current == segment,\n",
-          "replace": "        Some(_) => ended,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
-          "function": "head_protects",
           "category": "postcondition not satisfied"
         }
       ]
@@ -322,23 +192,6 @@
         {
           "file": "rust/crates/tx/src/replay/replay_w31_step.rs",
           "function": "inherits_base",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "withdrawal_inverts_version_expected": {
-      "defect": "`withdrawal` compares `version == expected` with `!=` in place of `==`.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
-          "find": "Attempt::Preparing(version) if version == expected => Some(true),",
-          "replace": "Attempt::Preparing(version) if version != expected => Some(true),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
-          "function": "withdrawal",
           "category": "postcondition not satisfied"
         }
       ]

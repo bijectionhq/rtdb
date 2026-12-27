@@ -1,9 +1,8 @@
 {
-  "summary": "Pure decisions for the pages of a replica, the limits and failed groups of the single writer, and the listings of keeper releases.",
+  "summary": "Pure decisions for the pages of a replica.",
   "caller_sources": [
     "rust/crates/embedded/src/replica.rs",
-    "rust/crates/typed-memory/src/durable/writer.rs",
-    "rust/crates/cell-custody/src/keeper_releases.rs"
+    "rust/crates/typed-memory/src/durable/writer.rs"
   ],
   "flags": [
     "--edition",
@@ -18,19 +17,9 @@
     "proof::replica_step::is_defined": "rust/crates/embedded/src/replica/replica_step.rs",
     "proof::replica_step::position_of": "rust/crates/embedded/src/replica/replica_step.rs",
     "proof::replica_step::both": "rust/crates/embedded/src/replica/replica_step.rs",
-    "proof::keeper_releases_w32_step::issued_cutoff": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
-    "proof::keeper_releases_w32_step::counted": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
-    "proof::keeper_releases_w32_step::is_abandoned": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
-    "proof::keeper_releases_w32_step::starts_over": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
-    "proof::keeper_releases_w32_step::free_slots": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
-    "proof::keeper_releases_w32_step::carried_total": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
-    "proof::keeper_releases_w32_step::is_reported": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
     "proof::laws::only_the_first_page_defines_the_table": "verification/verus/w32_c10_steps/laws.rs",
     "proof::laws::a_page_from_elsewhere_is_never_installed": "verification/verus/w32_c10_steps/laws.rs",
-    "proof::laws::half_a_row_is_no_position": "verification/verus/w32_c10_steps/laws.rs",
-    "proof::laws::a_cutoff_follows_the_clock": "verification/verus/w32_c10_steps/laws.rs",
-    "proof::laws::a_place_is_given_up_at_the_third_failure": "verification/verus/w32_c10_steps/laws.rs",
-    "proof::laws::admitted_scans_stay_in_bounds": "verification/verus/w32_c10_steps/laws.rs"
+    "proof::laws::half_a_row_is_no_position": "verification/verus/w32_c10_steps/laws.rs"
   },
   "controls": {
     "w32_c10_replica_admission": {
@@ -114,125 +103,6 @@
         {
           "file": "rust/crates/embedded/src/replica/replica_step.rs",
           "function": "both",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c10_keeper_releases_issued_cutoff": {
-      "defect": "Reconciles installations that were issued just now.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
-          "find": "    if at > retry { at - retry } else { 0 }\n",
-          "replace": "    if at > retry { at } else { 0 }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
-          "function": "issued_cutoff",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c10_keeper_releases_counted": {
-      "defect": "Never counts a failure.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
-          "find": "{ failures } else { failures + 1 }\n}\n\n/// Whether a listing",
-          "replace": "{ failures } else { failures }\n}\n\n/// Whether a listing"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
-          "function": "counted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c10_keeper_releases_is_abandoned": {
-      "defect": "Allows one failure more than the limit.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
-          "find": "    failures >= limit\n",
-          "replace": "    failures > limit\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
-          "function": "is_abandoned",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c10_keeper_releases_starts_over": {
-      "defect": "Goes on in a listing that repeated itself.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
-          "find": "    !accepted || ended\n",
-          "replace": "    ended\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
-          "function": "starts_over",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c10_keeper_releases_free_slots": {
-      "defect": "Counts the scans under way as free.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
-          "find": "    if held < most { most - held } else { 0 }\n}\n\n/// What the count",
-          "replace": "    if held < most { most } else { 0 }\n}\n\n/// What the count"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
-          "function": "free_slots",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c10_keeper_releases_carried_total": {
-      "defect": "Counts the releases of the last traversal again in the next.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
-          "find": "    if last { 0 } else { unsettled }\n",
-          "replace": "    unsettled\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
-          "function": "carried_total",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c10_keeper_releases_is_reported": {
-      "defect": "Reports a traversal that settled everything.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
-          "find": "    last && unsettled > 0\n",
-          "replace": "    last\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs",
-          "function": "is_reported",
           "category": "postcondition not satisfied"
         }
       ]

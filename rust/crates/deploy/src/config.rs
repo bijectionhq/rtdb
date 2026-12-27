@@ -268,7 +268,7 @@ impl NodeSpec for NodeProcess<Runtime> {
         Ok(ProcessSpec { probe: self.probe, role: Role::Node(NodeSections {
             configuration, allocation_limit_bytes, memory,
             limits: CellLimits::from_quiet_ms(deployment.keepers().quiet_ms, self.quota_bytes, self.max_record_bytes)
-                .with_clock_bounds(clock_bounds),
+                .with_clock_bounds(clock_bounds).with_operator_key(deployment.keepers().resolved_operator_key()?),
             scale: self.scale()?,
             peer,
             client: SocketAddr::new(peer.ip(), chosen(self.client_port, NODE_CLIENT_PORT)),
@@ -323,7 +323,7 @@ impl FollowerSpec for FollowerProcess {
         Ok(ProcessSpec { probe: self.probe, role: Role::Follower(FollowerSections {
             configuration, allocation_limit_bytes, memory,
             limits: CellLimits::from_quiet_ms(deployment.keepers().quiet_ms, 0, 0)
-                .with_clock_bounds(clock_bounds),
+                .with_clock_bounds(clock_bounds).with_operator_key(deployment.keepers().resolved_operator_key()?),
             scale: self.scale()?,
             peer: self.peer,
             advertise_host: self.advertise_host.clone(),

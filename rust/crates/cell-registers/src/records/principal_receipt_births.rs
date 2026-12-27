@@ -367,7 +367,7 @@ fn after_page(
 }
 
 /// Rests after a lost attempt that another one follows.
-async fn rest_after(clock: &dyn logkeeper_effects::Monotonic, attempt: usize) {
+async fn rest_after(clock: &dyn bijection_effects::Monotonic, attempt: usize) {
     if step::tries_again(attempt, DEFAULT_CAS_BUDGET) {
         clock.sleep(std::time::Duration::from_micros(100 << attempt.min(6))).await;
     }
@@ -1812,7 +1812,7 @@ mod tests {
         let original = publish(&records, &cell, &pool, 1, "orders").await;
 
         let wide_bounds = ValidatedClockBounds::new(
-            logkeeper_contract::ClockBounds::new(120_000_000, 120_000_000, 500).unwrap(),
+            logkeeper_law::ClockBounds::new(120_000_000, 120_000_000, 500).unwrap(),
         )
         .unwrap();
         let wide_policy = TargetClockPolicy::CellWide(wide_bounds);

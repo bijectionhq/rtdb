@@ -113,8 +113,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
-          "find": "rewinds || (!resent && !stopped)\n}",
-          "replace": "rewinds || !stopped\n}"
+          "find": "    !resent && !stopped\n}",
+          "replace": "    !stopped\n}"
         }
       ],
       "expect": [

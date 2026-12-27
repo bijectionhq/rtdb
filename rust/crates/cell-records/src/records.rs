@@ -1,5 +1,4 @@
 //! Each register family owns one declaration and uses that declaration for all keys.
-use rtdb_cell_evidence::destruction_family::keeper_destruction_family;
 use rtdb_register_schema::register::{Owner, RegisterKey, RegisterPrefix};
 use rtdb_value::error::Result;
 
@@ -55,7 +54,6 @@ impl ControlFamily {
         Self::RegionImport,
         Self::StoreAdmission,
         Self::PoolSegmentHold,
-        Self::DestroyedKeeperStore,
         Self::EndedDatabase,
         Self::UnbornBirth,
         Self::PoolKekOrder,
@@ -79,8 +77,7 @@ fn every_control_family_has_unique_name_and_declaring_crate_owner() {
     let mut names = std::collections::BTreeSet::new();
     for family in ControlFamily::ALL {
         let decl = family.declaration();
-        let owner = if matches!(family, ControlFamily::DestroyedKeeperStore) { "rtdb-cell-evidence" } else { env!("CARGO_PKG_NAME") };
-        assert_eq!(decl.owner().as_str(), owner);
+        assert_eq!(decl.owner().as_str(), env!("CARGO_PKG_NAME"));
         assert!(names.insert(decl.family()), "duplicate family name {}", decl.family());
         let key = family.key("scope-1", &["item"]).unwrap();
         assert!(key.as_str().starts_with("rtdb/"));

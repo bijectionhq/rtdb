@@ -864,7 +864,7 @@ theorem fine : ∀ n, n < 41 → Fine n := by
 def callers : List (Option Call) :=
   List.replicate 5 (some .birth) ++ List.replicate 4 (some .append) ++
   List.replicate 11 (some (.replace .sealRoll)) ++ List.replicate 4 (some .append) ++
-  [some .deleteKey, some .dropSegment, some .append, some .append, none] ++
+  [some .trim, some .trim, some .append, some .append, none] ++
   List.replicate 10 (some (.replace .sealHotDecided)) ++ [none, none]
 
 def caller (n : Nat) : Option Call := callers.getD n none

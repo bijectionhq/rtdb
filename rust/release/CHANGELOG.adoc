@@ -47,7 +47,7 @@ A writer flushes a database that takes no more writes about a minute after its o
 If a database does not open after the step back, start a node of the new build again: its records are whole.
 Let that node open the database and flush it, and then go back. Do not declare a loss and do not drop the database.
 
-A deployment outside Terraform applies the output of `rtdb iam-policy cell` and `rtdb iam-policy pool` of the new build, each for `registers` and for `key-home`, before the first process of it starts, and then replaces the processes in the same order.
+A deployment outside Terraform applies the output of `rtdb iam-policy cell` and `rtdb iam-policy pool` of the new build, each for `registers` and for `key-home`, and that of `rtdb iam-policy cell log`, before the first process of it starts, and then replaces the processes in the same order.
 
 A process of an earlier build refuses these records with an error, and it deletes nothing because of them:
 
@@ -145,6 +145,18 @@ The versions of the catalog and of the erases are as they were.
 
 A caller that named a domain names each table of it. A caller that named the bucket of a value names the whole table, so a write of another row of that table also makes its expectation fail.
 Databases of an earlier build need a reset: the root format is 26 and the page format 38.
+
+=== Logkeeper is at log format 37, and the step is a reset
+
+This build links Logkeeper `a91569370`: log format 37, wire format 0xC9 and store version 22.
+It opens no log and no keeper store of an earlier build, so reset the cell as "A Logkeeper repin" in the release README describes.
+
+* *Keeper certificates name a role.* A keeper's certificate carries `urn:logkeeper:role:keeper` and its zone, and no `keepers` group. The issuer of this release writes it, and an earlier certificate connects to nobody.
+* *Keepers have no right in RTDB's registers bucket.* They read no pool binding, and `registers/rtdb/pool-domains/` has no reader among them. Remove the statement if you wrote the keeper role yourself.
+* *The log has a policy of its own.* `rtdb iam-policy cell log` prints the statements of a node and a follower on Logkeeper's heads, hints and key home. They are Logkeeper's own. The Terraform modules apply them.
+* *An outage of the recovery region stops no write and no start.* A new key is used once the serving region holds it, and the recovery region gets its copy later. An erase, a replaced key and a new recovery bucket still wait for both. If the serving region is lost before a copy arrived, what that key sealed is lost too.
+* *A recovery reader takes public keys and no CA.* `recoveryPartner.sourcePoolSigners` names the present and the former signing key of each pool of the source cell, in place of `sourceTrustPem` and `sourceRetiredTrust`. In Terraform it is `pool_signers` of `recovery_node`, and a partner gets it with `recovery_partner_source`. List a former key until its last bucket ended, and remove a compromised one at once.
+* *An operator signs with a key that a store is destroyed.* `rtdb destroyed-keeper-store` takes `--operator-key FILE`, the seed of an Ed25519 key, in place of `--statement`. The nodes count the word only if the deployment names the public key as `keepers.operatorKey`, in Terraform `keepers.operator_key`. Without it no word counts, and what a lost keeper stored stays owed. Run the command under the control role, which may now create and read `head-annex/<domain>/destroyed-stores/*` in Logkeeper's registers bucket. "A store that is gone for good" in the README of the cell module says how to make the key.
 
 === Every table goes back with its database
 
@@ -2162,7 +2174,9 @@ A node whose build is not listed stops writing, hands its databases to admitted 
 Until the first edit every build may write.
 
 Repeat the same `set` until `floor` equals `generation`, about half a minute later.
-From then on the keepers refuse every new append a node began under an older generation, even if the node was paused.
+From then on no node acknowledges an append it began under an older generation, even if the node was paused.
+Such an append can still become durable, unacknowledged, until an admitted node has taken the database over.
+So `floor` alone is no permission to delete anything or to change a format.
 `rtdb store-admission show` prints the record.
 Replace every node with a build that advertises `admission.current-revision` first: an older build ignores the record.
 

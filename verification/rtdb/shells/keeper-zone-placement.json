@@ -10,7 +10,7 @@
     {
       "paths": ["rust/crates/deploy/src/providers/keepers.rs"],
       "require": {
-        "the hosted directory reads the exact configured placement zone keys": "KeeperDirectory::new\\(\\s*wall, hints, cluster, zones\\.names\\(\\)\\.to_vec\\(\\), scale\\.node_buckets"
+        "the hosted directory reads the exact configured placement zone keys": "KeeperDirectory::new\\(\\s*Arc::clone\\(effects\\.wall\\(\\)\\), hints, cluster, zones\\.names\\(\\)\\.to_vec\\(\\), scale\\.node_buckets, \\[\\]"
       }
     }
   ]

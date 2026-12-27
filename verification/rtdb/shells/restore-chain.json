@@ -22,7 +22,7 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "a segment drop first checks the head holds the newest restore": "if\\s+seat\\.log\\.scoped_heads\\(\\)\\.is_some\\(\\)\\s+\\{\\s+let\\s+observed\\s+=\\s+seat\\.log\\.observe_head\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s+self\\.database\\.require_settled_restore\\(\\&observed\\)\\?;\\s+\\}[\\s\\S]*?let\\s+result:\\s+std::result::Result<\\(Pass, Option<ResidualSweep>\\),\\s+DropCoveredError>\\s+=\\s+\\{"
+        "a segment drop first checks the head holds the newest restore": "async\\s+fn\\s+give_up_covered\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+log\\.scoped_heads\\(\\)\\.is_some\\(\\)\\s+\\{\\s+let\\s+observed\\s+=\\s+log\\.observe_head\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s+self\\.database\\.require_settled_restore\\(&observed\\)\\?;\\s+\\}\\s+let\\s+decided\\s+=\\s+records\\.trim_basis\\((?:(?!\\n    \\}\\n)[\\s\\S])*?writes\\.give_up_through\\(log,\\s+&basis,\\s+through\\)\\.await\\?;"
       }
     },
     {
@@ -128,9 +128,7 @@
       }
     },
     {
-      "paths": [
-        "rust/crates/fold-persisted/src/history/restore.rs"
-      ],
+      "paths": ["rust/crates/fold-persisted/src/history/restore.rs"],
       "require": {
         "home's restore records its mark, evicts past MAX_RESTORES with the kept name, and names the kept fork": "(?s)pub\\(crate\\) fn restore\\(&mut self, restore: RestoreRecord\\) -> Result<\\(\\)> \\{.*?if let Some\\(undone\\) = self\\.undone_restore\\(position\\) \\{\\s*return Err\\(.*?if !restore\\.link\\(\\)\\.follows\\(self\\.restore_links\\(\\)\\.next\\(\\), restore\\.previous_marker\\) \\{\\s*return Err\\(.*?self\\.record_restore\\(restore\\);.*?pub\\(crate\\) fn record_restore\\(&mut self, restore: RestoreRecord\\) \\{\\s*let Restore \\{ position, cap, marker_commit, at, through, root, kept, scope_change, previous_marker \\} = restore;\\s*let next = Restore \\{ position, cap, marker_commit, at, through, root, kept: kept\\.as_ref\\(\\)\\.map\\(\\|kept\\| kept\\.child\\), scope_change, previous_marker \\};\\s*let evicted = chain::keep\\(&mut self\\.evicted_restore, &mut self\\.restores, next, EvictedRestore::of\\);\\s*if let Some\\(unpinned\\) = evicted\\.and_then\\(\\|whole\\| whole\\.kept\\) \\{ self\\.kept_names\\.remove\\(&unpinned\\); \\}\\s*if let Some\\(KeptFork \\{ child, name \\}\\) = kept \\{\\s*self\\.kept_names\\.insert\\(child, name\\);\\s*\\}",
         "an evicted restore keeps its link and names its predecessor": "fn of<K>\\(whole: &Restore<K>\\) -> Self \\{ Self \\{ link: whole\\.link\\(\\), previous_marker: whole\\.previous_marker \\} \\}",
@@ -176,11 +174,13 @@
       "paths": ["rust/crates/log/src/scoped_head.rs"],
       "require": {
         "the scoped restore lookup uses the authenticated marker and the requested version": "Ok\\(decode_restores\\(db,\\s+self\\.evidence\\(\\)\\.map_err\\(crate::log_error\\)\\?\\.restores,\\s+self\\.facts\\(\\),\\s+self\\.replication\\)\\?\\s+\\.and_then\\(\\|head\\|\\s+marks::undone\\(\\&head\\.prior,\\s+head\\.last\\.mark\\(\\),\\s+version\\.0\\)\\)\\)",
-        "both marker history directions use the signed predecessor and cap": "let\\s+\\(sealed_bytes,\\s+count,\\s+rest\\)\\s+=\\s+marks::unpack\\(bytes\\)\\.ok_or_else\\(corrupted\\)\\?;[\\s\\S]*?let\\s+previous\\s+=\\s+last\\.previous_marker\\(\\)\\.map_or\\(0,\\s+\\|marker\\|\\s+marker\\.0\\);\\s+let\\s+prior\\s+=\\s+marks::read\\(rest,\\s+count,\\s+previous,\\s+last\\.cap_position\\(\\)\\.0\\)\\.ok_or_else\\(corrupted\\)\\?;[\\s\\S]*?let\\s+named\\s+=\\s+next\\.previous_marker\\(\\)\\.map\\(\\|marker\\|\\s+marker\\.0\\);\\s+let\\s+link\\s+=\\s+next\\.opening\\.fields\\.link\\(\\);\\s+let\\s+held\\s+=\\s+existing\\.map\\(\\|head\\|\\s+\\(head\\.prior,\\s+head\\.last\\.opening\\.fields\\.link\\(\\),\\s+head\\.last\\.marker_position\\(\\)\\.0\\)\\);\\s+let\\s+prior\\s+=\\s+marks::advance\\(held,\\s+named,\\s+link,\\s+next\\.marker_position\\(\\)\\.0\\)\\s+\\.ok_or_else\\(\\|\\|\\s+crate::log_error\\(Refusal::Corrupted\\)\\)\\?;\\s+let\\s+reopened\\s+=\\s+SealedRestore::decode_with_replication\\(\\&sealed_bytes,\\s+facts,\\s+replication\\)\\.map_err\\(restore_read_error\\)\\?;\\s+if\\s+\\&reopened\\s+!=\\s+next\\s+\\{\\s+return\\s+Err\\(crate::log_error\\(Refusal::Corrupted\\)\\);\\s+\\}\\s+marks::pack\\(\\&sealed_bytes,\\s+\\&prior,\\s+named\\.unwrap_or\\(0\\),\\s+link\\.cap\\.0\\)\\s+\\.map\\(Some\\)\\.ok_or_else\\(\\|\\|\\s+crate::log_error\\(Refusal::Corrupted\\)\\)"
+        "both marker history directions use the signed predecessor and cap": "let\\s+\\(sealed_bytes,\\s+count,\\s+rest\\)\\s+=\\s+marks::unpack\\(bytes\\)\\.ok_or_else\\(corrupted\\)\\?;[\\s\\S]*?let\\s+previous\\s+=\\s+last\\.previous_marker\\(\\)\\.map_or\\(0,\\s+\\|marker\\|\\s+marker\\.0\\);\\s+let\\s+prior\\s+=\\s+marks::read\\(rest,\\s+count,\\s+previous,\\s+last\\.cap_position\\(\\)\\.0\\)\\.ok_or_else\\(corrupted\\)\\?;[\\s\\S]*?let\\s+named\\s+=\\s+next\\.previous_marker\\(\\)\\.map\\(\\|marker\\|\\s+marker\\.0\\);\\s+let\\s+link\\s+=\\s+next\\.opening\\.fields\\.link\\(\\);\\s+let\\s+held\\s+=\\s+existing\\.map\\(\\|head\\|\\s+\\(head\\.prior,\\s+head\\.last\\.opening\\.fields\\.link\\(\\),\\s+head\\.last\\.marker_position\\(\\)\\.0\\)\\);\\s+let\\s+prior\\s+=\\s+marks::advance\\(held,\\s+named,\\s+link,\\s+next\\.marker_position\\(\\)\\.0\\)\\s+\\.ok_or_else\\(\\|\\|\\s+crate::log_error\\(Cause::Corrupted\\)\\)\\?;\\s+let\\s+reopened\\s+=\\s+SealedRestore::decode_with_replication\\(\\&sealed_bytes,\\s+facts,\\s+replication\\)\\.map_err\\(restore_read_error\\)\\?;\\s+if\\s+\\&reopened\\s+!=\\s+next\\s+\\{\\s+return\\s+Err\\(crate::log_error\\(Cause::Corrupted\\)\\);\\s+\\}\\s+marks::pack\\(\\&sealed_bytes,\\s+\\&prior,\\s+named\\.unwrap_or\\(0\\),\\s+link\\.cap\\.0\\)\\s+\\.map\\(Some\\)\\.ok_or_else\\(\\|\\|\\s+crate::log_error\\(Cause::Corrupted\\)\\)"
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/history/restore.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/history/restore.rs"
+      ],
       "require": {
         "checkpoint admission compares every named compact and full restore": "(?s)fn named\\(&self\\) -> chain::Named \\{ \\(self\\.previous_marker, self\\.link\\(\\)\\) \\}.*?fn named\\(&self\\) -> chain::Named \\{ \\(self\\.previous_marker, self\\.link\\) \\}.*?fn validate_restore_chain\\(&self\\) -> Result<\\(\\)> \\{\\s*if !chain::valid\\(&self\\.evicted_restore, &self\\.restores, EvictedRestore::named, Restore::named\\) \\{\\s*return Err\\(super::snapshots::invalid\\(\"The retained restores do not form a complete history\"\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)"
       }

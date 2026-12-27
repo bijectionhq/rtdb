@@ -1,7 +1,9 @@
 //! `rtdb store-admission`: which RTDB builds may write in the cell, kept by Control.
 //!
-//! `set` records the next generation. Repeating it moves the floor: the generation every new append is held to by the
-//! keepers, even from a process that paused before it could observe the edit.
+//! `set` records the next generation. Repeating it moves the floor: no process acknowledges a write
+//! under a generation below it any more, not even one that paused before it could observe the edit. A write that such a process
+//! had checked before can still become durable, unacknowledged, until an admitted node takes its database over. So the floor
+//! alone permits no deletion and no change of a format.
 
 use rtdb_deploy::operator::{Reply, Request, RevisionSet, StoreAdmissionRecord};
 use rtdb_value::error::{Anomaly, Result};

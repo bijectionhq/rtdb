@@ -6,9 +6,7 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use std::{sync::Arc, time::Duration};
 
-use logkeeper_contract::{
-    Clock, Ending, EvidenceVerifier, Feed, Head, HeadReads, Heads, KeyDigest, Lsn, Maintenance, Next, Record, SealEnvelope, Sealed, SegmentReads, Versioned,
-};
+use {logkeeper_proto::{Clock, Ending, Feed, Head, HeadReads, Heads, Maintenance, Next, SealEnvelope, Sealed, SegmentReads, Versioned}, logkeeper_contract::{EvidenceVerifier, KeyDigest, Lsn, Record}};
 use rtdb_domain::placement::Scope;
 use rtdb_log::{CellLimits, DatabaseLog, RootBasis, checked_head, log_anomaly, memory::KeeperCell, no_writer, write_anomaly};
 use rtdb_value::error::{Anomaly, Result};
@@ -34,7 +32,7 @@ const QUIET: Duration = Duration::from_millis(100);
 #[derive(Clone)]
 pub struct CellLogs {
     keepers: KeeperCell,
-    monotonic: Arc<dyn logkeeper_effects::Monotonic>,
+    monotonic: Arc<dyn bijection_effects::Monotonic>,
     capacity: Option<Arc<rtdb_log::append_capacity::AppendCapacity>>,
     limits: CellLimits,
     storage: DatabaseOpener,
@@ -73,7 +71,7 @@ impl CellLogs {
         (self, faulty)
     }
 
-    pub fn with_append_capacity(mut self, clock: Arc<dyn logkeeper_effects::Monotonic>) -> Self {
+    pub fn with_append_capacity(mut self, clock: Arc<dyn bijection_effects::Monotonic>) -> Self {
         let config = logkeeper::LogConfig::new(QUIET);
         let depth = std::num::NonZeroUsize::new(config.pipeline_depth).expect("positive keeper pipeline depth");
         self.capacity = Some(Arc::new(rtdb_log::append_capacity::AppendCapacity::new(depth, clock)));
@@ -109,7 +107,7 @@ impl CellLogs {
         storage: DatabaseOpener,
         jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
         store: Arc<UnitStore>,
-        monotonic: Arc<dyn logkeeper_effects::Monotonic>,
+        monotonic: Arc<dyn bijection_effects::Monotonic>,
     ) -> Self {
         // A successor can choose another store in a failed keeper's zone.
         let keepers = KeeperCell::simulated_cluster(
@@ -193,7 +191,7 @@ impl CellLogs {
         let mut pool = rtdb_log::PoolLog::over(Arc::clone(&self.monotonic), log, self.keepers.segment_keys(), self.verifier(), self.limits, Self::scope())
             .with_claims(claims);
         if let Some(capacity) = &self.capacity { pool = pool.with_append_capacity(Arc::clone(capacity)); }
-        pool.with_own_keepers(self.keepers.own_keepers(OBSERVER)).database(db_id)
+        pool.database(db_id)
     }
 
     /// Uses the keeper-selected writer epoch when a head update changes only its annex.
@@ -227,12 +225,12 @@ impl CellLogs {
         self.keepers.set_interval(lower, upper);
     }
 
-    /// A [`rtdb_log::KeeperTime`] whose clock always returns `Refusal::Unreachable`.
+    /// A [`rtdb_log::KeeperTime`] whose clock always returns `Cause::Unreachable`.
     pub fn unwitnessed_keeper_time(&self, db_id: Uuid) -> rtdb_log::KeeperTime {
         struct UnreachableClock;
         impl Clock for UnreachableClock {
-            fn witness<'a>(&'a self, _group: &'a logkeeper_contract::GroupRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Witnessed>> {
-                Box::pin(async { Err(logkeeper_contract::Refusal::Unreachable) })
+            fn witness<'a>(&'a self, _group: &'a logkeeper_contract::GroupRef) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_proto::Witnessed>> {
+                Box::pin(async { Err(logkeeper_proto::Cause::Unreachable) })
             }
         }
         let mut log = self.observer(db_id);

@@ -55,13 +55,34 @@ impl RootSet {
     }
 }
 
+/// Evidence that no append of a writer epoch below `below` can still become durable.
+///
+/// The end of a lease is none: a writer that pauses between its check and its send can make a record durable after any
+/// deadline, and that record can name what it uploaded. Only the seal that a successor or a park puts on the log refuses
+/// such a send. A fence stays true once it stands, so it may be read before the claims it is judged with, and never after.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct WriterFence { below: u64 }
+
+impl WriterFence {
+    /// The head names the installed writer `epoch`, whose predecessor was sealed before that.
+    pub fn installed(epoch: u64) -> Self { Self { below: epoch } }
+
+    /// The head is sealed, and `epoch` was the last to write to it.
+    pub fn parked(epoch: u64) -> Self { Self { below: epoch.saturating_add(1) } }
+
+    /// The first writer epoch that may still append.
+    pub fn below(self) -> u64 { self.below }
+}
+
 /// Immutable claimant kind carried by a projected claim.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum ClaimantKind {
     /// `rooted` says that a published root of the database covers everything the upload can hold ([`upload_covered_step`]).
+    /// `fence` is what the log says of the epochs that can append no more, beside the root register. Without either the
+    /// upload stays, however old its lease is.
     ///
     /// [`upload_covered_step`]: crate::kernel_step::upload_covered_step
-    WriterEpoch { epoch: u64, lapsed: bool, rooted: bool },
+    WriterEpoch { epoch: u64, fence: Option<WriterFence>, rooted: bool },
     LogTail(u64),
     Rewrite(Uuid),
     EraseJob { issuer: Uuid, position: u64, lapsed: bool },

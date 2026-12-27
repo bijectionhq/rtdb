@@ -10,7 +10,7 @@
 //!   version above every version the lost home could have granted.
 //! - **Absent at N = 1.** A database of one shard has no home, so nothing raises its ceiling, and its annex states none.
 
-use logkeeper_contract::{Head, Refusal, SealSends, Versioned, WriteResult};
+use logkeeper_proto::{Head, Cause, SealSends, Versioned, WriteResult};
 use rtdb_value::coord::Version;
 
 use crate::{DatabaseLog, head_annex::HeadAnnex};
@@ -36,16 +36,16 @@ fn permits_ceiling_access(head: &Versioned<Head>, access: stride::Access) -> boo
 }
 
 /// The version ceiling `head` carries: `None` where no home ever raised one.
-pub fn version_ceiling(head: &Versioned<Head>) -> Result<Option<Version>, Refusal> {
-    Ok(HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?.version_ceiling)
+pub fn version_ceiling(head: &Versioned<Head>) -> Result<Option<Version>, Cause> {
+    Ok(HeadAnnex::decode(&head.annex).ok_or(Cause::Corrupted)?.version_ceiling)
 }
 
 /// The version ceiling of `head`, an ended head of a lost home's database (R60 RV2): its successor's first version F′ lies
 /// above it and above the highest version in any surviving shard stream. Only an ended head's ceiling is final, so any
-/// other head is refused [`Refusal::InvalidBasis`]: a ceiling read off an open head may still rise.
-pub fn ended_version_ceiling(head: &Versioned<Head>) -> Result<Option<Version>, Refusal> {
+/// other head is refused [`Cause::InvalidBasis`]: a ceiling read off an open head may still rise.
+pub fn ended_version_ceiling(head: &Versioned<Head>) -> Result<Option<Version>, Cause> {
     if !permits_ceiling_access(head, stride::Access::Successor) {
-        return Err(Refusal::InvalidBasis);
+        return Err(Cause::InvalidBasis);
     }
     version_ceiling(head)
 }
@@ -59,7 +59,7 @@ impl DatabaseLog {
 
     /// Raises the version ceiling on this database's head to `ceiling` by compare-and-set of its annex, keeping every other
     /// section, and returns the ceiling in force after it: at least `ceiling`. Monotone: a ceiling at or below the one in
-    /// force changes nothing. An ended head is refused [`Refusal::Ended`]: its ceiling is final. A competing annex write is
+    /// force changes nothing. An ended head is refused [`Cause::Ended`]: its ceiling is final. A competing annex write is
     /// retried over the head it left; an outcome left unknown is settled by reading the head back, since a raise repeated
     /// over its own landed write changes nothing. Once a send was unknown, a raise that stops without finding its ceiling
     /// answers `Unknown`, never a refusal: the raise may have landed before the head ended.
@@ -73,7 +73,7 @@ impl DatabaseLog {
         for _ in 0..crate::database_scope::MAX_ANNEX_RETRY {
             let head = self.observe_head().await?.into_head();
             if !permits_ceiling_access(&head, stride::Access::Raise) {
-                return Err(Refusal::Ended { current: Box::new(head) }.into());
+                return Err(Cause::Ended { current: Box::new(head) }.into());
             }
             let mut open = self.open_annex(head).await?;
             let annex = open.value_mut();
@@ -82,10 +82,10 @@ impl DatabaseLog {
                 stride::Change::Write(next) => annex.version_ceiling = Some(Version(next)),
             }
             if let Some(committed) = self.resend_annex(sends, open).await? {
-                return reaches(version_ceiling(&committed)?, ceiling).ok_or_else(|| Refusal::Corrupted.into());
+                return reaches(version_ceiling(&committed)?, ceiling).ok_or_else(|| Cause::Corrupted.into());
             }
         }
-        Err(Refusal::Busy.into())
+        Err(Cause::Busy.into())
     }
 }
 

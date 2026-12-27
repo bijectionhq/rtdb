@@ -154,7 +154,7 @@ impl ConnectionDriver {
                 _ = self.cancellation.cancelled() => break Ok(()),
                 _ = async {
                     match held_until {
-                        Some(deadline) => monotonic.sleep_until(logkeeper_effects::Tick::from_std(deadline.into_std())).await,
+                        Some(deadline) => monotonic.sleep_until(bijection_effects::Tick::from_std(deadline.into_std())).await,
                         None => std::future::pending::<()>().await,
                     }
                 } => {

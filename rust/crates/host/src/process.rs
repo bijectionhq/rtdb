@@ -413,7 +413,7 @@ struct NodeSettings {
     logs: rtdb_cell_registers::pool_logs::LifecycleLogs<rtdb_fold_persisted::durable_roots::ParentRoots>,
     /// The process's Logkeeper client, whose counts the node exports.
     log_client: Arc<logkeeper::Log>,
-    /// Reaches the own logs of nodes of the pool that ended.
+    /// Reaches the served logs of nodes of the pool that ended.
     node_logs: Arc<LogkeeperLogs>,
     /// Watches this node's served log. `None` in a process that keeps none.
     served_watch: Option<Arc<rtdb_cell_custody::logkeeper_logs::ServedLogWatch>>,
@@ -471,8 +471,8 @@ struct PoolAdapter {
     agent: std::sync::OnceLock<std::sync::Weak<Agent>>,
     /// The client bounded reads this node routes: its share of its pool's read demand.
     demand: Arc<PoolReadDemand>,
-    monotonic: Arc<dyn logkeeper_effects::Monotonic>,
-    wall: Arc<dyn logkeeper_effects::WallClock>,
+    monotonic: Arc<dyn bijection_effects::Monotonic>,
+    wall: Arc<dyn bijection_effects::WallClock>,
 }
 
 #[cfg(feature = "servers")]
@@ -602,7 +602,7 @@ impl rtdb_adapter_services::data::adapter::ReadIndexRouting for PoolAdapter {
     }
 
     fn count_certified(
-        &self, database: rtdb_value::coord::DatabaseId, now: logkeeper_effects::Tick,
+        &self, database: rtdb_value::coord::DatabaseId, now: bijection_effects::Tick,
     ) -> rtdb_adapter_services::data::adapter::FollowerFanout {
         self.demand.place_certified(database, now)
     }
@@ -804,12 +804,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
             ));
         }
     } else {
-        // Followers and stateless readers share the log constructor but
-        // never own regional key repair.
-        let (handle, mut driver) = node(settings, domain, supervision).await?;
-        let retiring = Arc::clone(&logs);
-        driver.spawn(async move { retiring.start_retirements() });
-        (handle, driver)
+        node(settings, domain, supervision).await?
     };
     let cancellation = driver.cancellation();
     let admission_cancellation = cancellation.clone();
@@ -988,7 +983,6 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     }).transpose()?,
                     rtdb_cell_custody::logkeeper_logs::register_writer_key(metrics, Arc::clone(&settings.log_client))?,
                     settings.served_watch.as_ref().map(|watch| watch.register(metrics, Arc::clone(metrics.memory()))).transpose()?,
-                    crate::meters::register_destroyed_store_answers(metrics)?,
                     crate::meters::register_root_sizes(metrics, Arc::clone(opener.root_sizes()))?,
                     own_log.wall_gap().map(|gap| crate::meters::register_wall_gap(metrics, Arc::clone(gap))).transpose()?,
                 );
@@ -1089,6 +1083,8 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     let Supervision { mut driver, commands, lifecycle: host_lifecycle } = supervision;
     driver.register_probe(&server)?;
     let cancellation = driver.cancellation();
+    // The pool signer of this node, as the roots that the follower keeps fresh admit it.
+    let pool_signer = recovery_shipping.as_ref().map(|_| roots.freshness());
     {
         let cancellation = cancellation.clone();
         driver.spawn(async move { roots.follow(cancellation).await; Ok(()) });
@@ -1101,14 +1097,12 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         driver.spawn(async move { routes.run(clock, cancellation).await; Ok(()) });
     }
     {
-        let releases = rtdb_cell_custody::keeper_releases::KeeperReleases::new(
-            rtdb_store::register::Cell::new(settings.own_log.scope.cell.as_str()), pool.clone(), settings.own_log.clone(),
-            Arc::clone(databases.opener().store()), settings.registers.control_records(),
+        let holds = rtdb_cell::pool_holds::PoolHolds::new(
+            pool.clone(), settings.own_log.clone(), Arc::clone(databases.opener().store()), settings.registers.control_records(),
         );
         let (effects, cancellation) = (effects.clone(), cancellation.clone());
-        driver.spawn(async move { releases.run(effects, cancellation).await; Ok(()) });
+        driver.spawn(async move { holds.run(effects, cancellation).await; Ok(()) });
     }
-    let unit_store = Arc::clone(databases.opener().store());
     let recovery_databases = recovery_shipping.as_ref().map(|_| Arc::clone(&databases));
     let recovery_pools = Arc::clone(&settings.logs.pools);
     // The disk cache's lifetime orders this node in `rank`, and the zone's peers read its cache over mTLS.
@@ -1223,18 +1217,17 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     // Every node of a shipping Cell ships the databases whose writer seat it holds, under that seat's writer tenure,
     // when the Cell's one designated recovery node asks. The designated node coordinates the passes and owns the
     // recovery buckets, and, in a partner Cell, serves its Control the declared-loss opening and replacement births.
-    let (images, partner) = match (recovery_shipping, recovery_databases) {
-        (Some(shipping), Some(databases)) => {
+    let (images, partner) = match (recovery_shipping, recovery_databases, pool_signer) {
+        (Some(shipping), Some(databases), Some(pool_signer)) => {
             use rtdb_cell::lifecycle::region_recovery::{
                 assembly::{ShippingRecoveryPorts, ShippingRole, SourceRecovery}, barrier::CellDatabaseLogs,
-                source::ResidentTenures,
             };
             use rtdb_cell::peer::image_holders::PeerImageHolders;
             let ShippingRecoveryPorts { source, role } = shipping;
             let cell = rtdb_store::register::Cell::new(settings.identity.scope().cell.to_string());
-            let tenures = Arc::new(ResidentTenures::new(Arc::clone(&source.keeper), Arc::clone(agent.residency().table())));
             let images = Arc::new(source.held_images(
-                effects.entropy().clone(), tenures, cell.clone(), settings.own_log.clone(), Arc::clone(&databases), registers.control_records(),
+                effects.entropy().clone(), Arc::clone(agent.residency().table()), pool_signer, cell.clone(), settings.own_log.clone(),
+                Arc::clone(&databases), registers.control_records(),
             )?);
             agent.seats().install_park_recovery(images.clone());
             let partner = match role {
@@ -1296,7 +1289,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     }
     {
         let ended = rtdb_cell_custody::logkeeper_logs::EndedNodes {
-            logs: Arc::clone(&settings.node_logs), own_log: settings.own_log.clone(), store: unit_store,
+            logs: Arc::clone(&settings.node_logs), own_log: settings.own_log.clone(),
             records: registers.control_records(), membership: Arc::clone(&membership),
             cell: agent.seats().cell().clone(), pool: pool.clone(), node: rtdb_store::register::NodeId::new(agent.node_id()),
             wall: Arc::clone(effects.wall()), clock: Arc::clone(effects.monotonic()),
@@ -1409,8 +1402,8 @@ struct PoolStatelessAnalyticalPort {
     pool: rtdb_domain::names::PoolName,
     views: rtdb_cell::cut_views::CutViews,
     reads: Arc<std::sync::OnceLock<rtdb_cell::pool_reads::PoolReads>>,
-    monotonic: Arc<dyn logkeeper_effects::Monotonic>,
-    wall: Arc<dyn logkeeper_effects::WallClock>,
+    monotonic: Arc<dyn bijection_effects::Monotonic>,
+    wall: Arc<dyn bijection_effects::WallClock>,
 }
 
 #[cfg(feature = "servers")]
@@ -1894,7 +1887,7 @@ pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressP
 /// What one process brings to its zone's peer cache.
 pub(crate) struct PeerCache<'a> {
     pub(crate) network: Arc<dyn Network>,
-    pub(crate) wall: Arc<dyn logkeeper_effects::WallClock>,
+    pub(crate) wall: Arc<dyn bijection_effects::WallClock>,
     pub(crate) identity: &'a NodeIdentity,
     pub(crate) registers: DueStore,
     pub(crate) membership: Option<Arc<rtdb_cell_membership::membership::Membership>>,
@@ -1990,7 +1983,7 @@ mod tests {
                 home_account: None,
                 assignment_root: None,
                 genesis_databases: Vec::new(),
-                clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
+                clock_bounds: logkeeper_law::ClockBounds::DEFAULT,
                 legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
                 modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
             }),

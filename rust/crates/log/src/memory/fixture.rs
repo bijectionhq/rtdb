@@ -3,9 +3,9 @@
 use std::collections::BTreeMap;
 use super::*;
 use bytes::Bytes;
-use logkeeper::Objects;
+use bijection_object_store::Objects;
 use parking_lot::Mutex;
-use logkeeper_contract::{LogId, SegmentKeyRetirement, SegmentKeys};
+use {logkeeper_contract::LogId, logkeeper_proto::{SegmentKeyRetirement, SegmentKeys}};
 use rtdb_domain::placement::{DbRef, Scope};
 
 /// The data pool `pool` of `cell`, in the one storage domain of the tests.
@@ -20,29 +20,29 @@ pub fn named(cell: &str, pool: &str) -> Scope {
 /// Registers whose writes of the armed key all fail before they land, as if the process ended there.
 #[derive(Default)]
 pub struct CutBeforeWrite {
-    inner: logkeeper::MemoryRegisters,
+    inner: logkeeper_testkit::MemoryRegisters,
     pub armed: std::sync::Mutex<Option<String>>,
 }
 
 impl Objects for CutBeforeWrite {
     fn get<'a>(&'a self, key: &'a str)
-        -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<(Bytes, logkeeper::Tag)>, logkeeper::RegisterError>>
+        -> logkeeper_proto::BoxFuture<'a, std::result::Result<Option<(Bytes, bijection_object_store::Tag)>, bijection_object_store::RegisterError>>
     {
         Objects::get(&self.inner, key)
     }
 
-    fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: logkeeper::Condition)
-        -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper::Tag, logkeeper::RegisterError>>
+    fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: bijection_object_store::Condition)
+        -> logkeeper_proto::BoxFuture<'a, std::result::Result<bijection_object_store::Tag, bijection_object_store::RegisterError>>
     {
         if self.armed.lock().unwrap().as_deref() == Some(key) {
-            return Box::pin(std::future::ready(Err(logkeeper::RegisterError::Failed("the process ended here".into()))));
+            return Box::pin(std::future::ready(Err(bijection_object_store::RegisterError::Failed("the process ended here".into()))));
         }
         Objects::put_if(&self.inner, key, bytes, condition)
     }
 }
 
 /// How far a [`KeeperCell`] keeper's reading may move on before the cell restarts it, so that its next signature is an
-/// incarnation's first and may jump: within an incarnation, [`logkeeper_contract::MAX_WITNESS_STEP`] bounds a step.
+/// incarnation's first and may jump: within an incarnation, [`logkeeper_proto::MAX_WITNESS_STEP`] bounds a step.
 const RESTART_STEP: i64 = 5 * 60 * 1_000_000;
 
 /// The default keeper count of a [`KeeperCell`], one per zone.
@@ -80,14 +80,19 @@ struct CellShared {
     wall: Arc<std::sync::atomic::AtomicI64>,
     /// The witnessed interval last set, and each keeper's skew under it.
     clocks: Mutex<CellClocks>,
-    registers: Arc<logkeeper::MemoryRegisters>,
+    registers: Arc<logkeeper_testkit::MemoryRegisters>,
     segment_keys: Arc<dyn SegmentKeys>,
     partitions: Partitions,
     /// Segments whose writer's calls no longer reach the keepers, by the writer's key.
     silenced: Arc<Mutex<BTreeMap<logkeeper_contract::SegmentId, KeyDigest>>>,
     /// Who keeps the claims of each node that serves, one per node as a process has one.
     claims: Mutex<BTreeMap<NodeId, crate::served::ClaimKeeper>>,
+    /// The members whose media are gone, as the segments that they stored name them.
+    replaced: Mutex<Vec<Member>>,
 }
+
+/// The key with which the operator of every keeper cell signs that a store was destroyed.
+fn operator() -> logkeeper_contract::Signer { logkeeper_contract::Signer::from_seed(&[42; 32]) }
 
 struct CellClocks {
     lower: i64,
@@ -119,7 +124,7 @@ struct FileCopy(PathBuf);
 
 impl KeyCopy for FileCopy {
     fn note<'a>(&'a self, object: &'a str) -> BoxFuture<'a, std::result::Result<KeyNote, Unread>> {
-        let Some(file) = logkeeper_proto::local_segment_file(object) else {
+        let Some(file) = logkeeper_objects_fs::object_file(logkeeper_proto::SEGMENT_TREE, object) else {
             return Box::pin(std::future::ready(Err(Unread::Denied)));
         };
         let held = fs::read(self.0.join(file));
@@ -147,7 +152,7 @@ impl KeyCopy for HomeCopy {
             let (log, segment) = self.named(object).ok_or(Unread::Denied)?;
             match self.keys.observe_retirement(&self.scope, log, segment).await {
                 Ok(SegmentKeyRetirement::Retired) => {
-                    Ok(KeyNote::new(logkeeper_law::KEY_TOMBSTONE_LEN, Some(object.to_owned())))
+                    Ok(KeyNote::new(logkeeper_objects::KEY_TOMBSTONE_LEN, Some(object.to_owned())))
                 }
                 Ok(_) => Ok(KeyNote::new(0, None)),
                 Err(_) => Err(Unread::Unavailable),
@@ -220,8 +225,8 @@ impl KeeperCell {
     pub fn simulated(
         quiet: std::time::Duration,
         segment_keys: Arc<dyn SegmentKeys>,
-        monotonic: Arc<dyn logkeeper_effects::Monotonic>,
-        entropy: Arc<dyn logkeeper_effects::Entropy>,
+        monotonic: Arc<dyn bijection_effects::Monotonic>,
+        entropy: Arc<dyn bijection_effects::Entropy>,
     ) -> Result<Self> {
         Self::simulated_cluster(CELL_KEEPERS, CELL_KEEPERS, quiet, segment_keys, monotonic, entropy)
     }
@@ -232,14 +237,14 @@ impl KeeperCell {
         zones: usize,
         quiet: std::time::Duration,
         segment_keys: Arc<dyn SegmentKeys>,
-        monotonic: Arc<dyn logkeeper_effects::Monotonic>,
-        entropy: Arc<dyn logkeeper_effects::Entropy>,
+        monotonic: Arc<dyn bijection_effects::Monotonic>,
+        entropy: Arc<dyn bijection_effects::Entropy>,
     ) -> Result<Self> {
         let wall = Arc::new(std::sync::atomic::AtomicI64::new(0));
         let ports = logkeeper::NodePorts { monotonic, entropy, wall: rtdb_effects::manual::SharedWall::over(wall.clone()) };
         let scope = named("cell", "pool");
         let sim = SimulatedKeepers::open(
-            scope.cell.clone(), keeper_count, zones, quiet_ms(quiet), logkeeper_contract::ClockBounds::DEFAULT,
+            scope.cell.clone(), keeper_count, zones, quiet_ms(quiet), logkeeper_law::ClockBounds::DEFAULT,
             ports.monotonic.clone(), ports.wall.clone(), super::keeper_time::KeeperTime::Set, ports.entropy.clone(), seeded_signer,
         )?;
         let keepers = KeeperSet { backend: KeeperBackend::Simulated(Arc::clone(&sim)) };
@@ -253,7 +258,7 @@ impl KeeperCell {
         let ports = logkeeper::NodePorts { wall: rtdb_effects::manual::SharedWall::over(wall.clone()), ..logkeeper::NodePorts::host() };
         let scope = named("cell", "pool");
         let (keepers, boundary) = open_keepers(
-            scratch_parent, scope.cell.clone(), CELL_KEEPERS, CELL_KEEPERS, quiet_ms(quiet), logkeeper_contract::ClockBounds::DEFAULT,
+            scratch_parent, scope.cell.clone(), CELL_KEEPERS, CELL_KEEPERS, quiet_ms(quiet), logkeeper_law::ClockBounds::DEFAULT,
             ports.wall.clone(), ports.monotonic.clone(), ports.entropy.clone(), seeded_signer,
         )?;
         Ok(Self::over(keepers, boundary, scope, quiet, segment_keys, ports, wall))
@@ -274,11 +279,12 @@ impl KeeperCell {
                 quiet,
                 wall,
                 clocks: Mutex::new(CellClocks { lower: 0, upper: 0, keepers: clocks }),
-                registers: Arc::new(logkeeper::MemoryRegisters::new()),
+                registers: Arc::new(logkeeper_testkit::MemoryRegisters::new()),
                 segment_keys,
                 partitions: Arc::default(),
                 silenced: Arc::default(),
                 claims: Mutex::default(),
+                replaced: Mutex::default(),
             }),
         }
     }
@@ -305,8 +311,8 @@ impl KeeperCell {
 
     /// The stored bytes of the head register of `db`, as a copy of the registers holds them.
     pub async fn head_bytes(&self, db: &DbRef) -> Option<bytes::Bytes> {
-        let key = logkeeper::locator::head_key(&log_address::log_ref(db));
-        logkeeper::Objects::get(self.shared.registers.as_ref(), &key).await.expect("registers in memory answer").map(|(bytes, _)| bytes)
+        let key = logkeeper_proto::locator::head_key(&log_address::log_ref(db));
+        bijection_object_store::Objects::get(self.shared.registers.as_ref(), &key).await.expect("registers in memory answer").map(|(bytes, _)| bytes)
     }
 
     pub fn segment_keys(&self) -> Arc<dyn SegmentKeys> {
@@ -325,7 +331,7 @@ impl KeeperCell {
             let log = Arc::new(self.handle(u8::try_from(node.0).expect("a cell's nodes are numbered in a byte")));
             let served = crate::served::node_served_log(self.shared.scope.cell.clone(), self.shared.scope.pool.clone(), node);
             crate::served::ClaimKeeper::Own(Arc::new(rtdb_served::served::Revocations::<crate::served::LogDomain>::over(
-                log.clone(), log.clone(), served, self.verifier(), log.monotonic().clone(), logkeeper_contract::ClockBounds::DEFAULT,
+                log.clone(), log.clone(), served, self.verifier(), log.monotonic().clone(), logkeeper_law::ClockBounds::DEFAULT,
             )))
         }).clone()
     }
@@ -334,15 +340,15 @@ impl KeeperCell {
         let registers = Arc::new(crate::scoped_head::ScopedHeadRegisters::new(self.shared.registers.clone()));
         let log = Arc::new(self.handle_on(node, registers.clone()));
         registers.bind_log(&log, self.scope(), crate::scoped_head::LogRecords::Frames).unwrap();
+        let cell = self.clone();
+        registers.bind_staging(Box::new(move |staged| {
+            let log = Arc::new(cell.handle_on(node, staged).without_maintenance());
+            Box::pin(std::future::ready(Ok(log)))
+        })).unwrap();
         (log, registers)
     }
 
-    /// The keepers as a node of this cell's pool asks them to release dropped segments.
-    pub fn own_keepers(&self, node: u8) -> Arc<dyn KeeperPort> {
-        self.shared.ports.boundary(Self::key(node), NodeId(u128::from(node)), self.shared.scope.pool.clone()).port()
-    }
-
-    fn handle_on(&self, node: u8, registers: Arc<dyn logkeeper::HeadRegister>) -> logkeeper::Log {
+    fn handle_on(&self, node: u8, registers: Arc<dyn bijection_object_store::Objects>) -> logkeeper::Log {
         let key = Self::key(node);
         let crate::keeper::KeeperBoundary::Standard { port, .. } =
             self.shared.ports.boundary(key, NodeId(u128::from(node)), self.shared.scope.pool.clone()) else {
@@ -353,7 +359,8 @@ impl KeeperCell {
             partitions: Arc::clone(&self.shared.partitions),
             silenced: Arc::clone(&self.shared.silenced),
         });
-        let config = logkeeper::LogConfig::new(self.shared.quiet);
+        let mut config = logkeeper::LogConfig::new(self.shared.quiet);
+        config.operator_key = Some(operator().public_key());
         logkeeper::Log::new(
             port,
             registers,
@@ -450,6 +457,7 @@ impl KeeperCell {
     pub fn replace_keeper(&self, keeper: KeeperId, micros: i64) {
         let mut clocks = self.shared.clocks.lock();
         let offset = micros - clocks.lower;
+        self.shared.replaced.lock().extend(self.shared.keepers.members().into_iter().filter(|member| member.keeper == keeper));
         self.restart(keeper, KeeperMedia::Fresh, offset);
         clocks.keepers.insert(keeper, KeeperClock { offset, started: micros });
     }
@@ -459,6 +467,18 @@ impl KeeperCell {
     pub fn replace_keepers(&self, micros: i64) {
         for member in self.shared.keepers.members() {
             self.replace_keeper(member.keeper, micros);
+        }
+    }
+
+    /// Has the operator sign that every store which a replacement took over from was destroyed, and keeps each word for the
+    /// logs of the cell. Until then Logkeeper takes none of them for gone.
+    pub async fn attest_replaced_stores(&self) {
+        let cluster = log_address::cluster(&self.shared.scope.cell);
+        let replaced = self.shared.replaced.lock().clone();
+        let log = self.handle(u8::MAX);
+        for member in replaced {
+            let word = logkeeper_proto::StoreDestroyed::sign(cluster.clone(), member.keeper, member.store, &operator());
+            log.attest_store_destroyed(&word).await.expect("registers in memory keep a word of the cell's operator");
         }
     }
 
@@ -531,7 +551,7 @@ impl KeeperPort for Silenceable {
         self.inner.call(keeper, request)
     }
 
-    fn call_member<'a>(&'a self, member: &Member, request: SegRequest, progress: &'a logkeeper::ReplyProgress) -> BoxFuture<'a, std::result::Result<SegReply, PortError>> {
+    fn call_member<'a>(&'a self, member: &Member, request: SegRequest, progress: &'a logkeeper_proto::ReplyProgress) -> BoxFuture<'a, std::result::Result<SegReply, PortError>> {
         if self.silences(member.keeper, &request) {
             return Box::pin(async { Err(PortError::Unreachable) });
         }
@@ -543,7 +563,7 @@ impl KeeperPort for Silenceable {
 mod keeper_cell_tests {
     use std::time::Duration;
 
-    use logkeeper_contract::{Birth, Clock, Head, Heads, LogRef, Next};
+    use {logkeeper_proto::{Birth, Clock, Head, Heads, Next}, logkeeper_contract::LogRef};
 
     use super::*;
 
@@ -566,7 +586,7 @@ mod keeper_cell_tests {
 
     #[test]
     fn only_the_target_batch_can_spend_a_lost_sync_completion() {
-        use logkeeper_contract::{Lsn, Record, SealEnvelope};
+        use {logkeeper_contract::{Lsn, Record}, logkeeper_proto::SealEnvelope};
         use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
 
         let det = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
@@ -629,7 +649,7 @@ mod keeper_cell_tests {
             cell.set_time(micros);
             let db = log_named(&cell, database);
             let born = log.birth(&db, Birth::empty(db.log, [1; 32])).await.unwrap();
-            let head = log.seal(logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_head();
+            let head = log.seal(logkeeper_proto::SealEnvelope::new(&db, born.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_head();
             let Head::Open { genesis, .. } = head.value else { panic!("expected an open head") };
             assert_eq!(genesis.issued_ms(), issued_ms);
             assert_eq!(genesis.header().issued_ms(), issued_ms);
@@ -673,7 +693,7 @@ mod keeper_cell_tests {
     async fn a_silenced_writer_loses_its_segment_while_the_wall_stands_still() {
         let cell = cell();
         let db = log_named(&cell, 1);
-        let hot = |version| logkeeper_contract::SealEnvelope::new(&db, version, Next::Open { checkpoint: None, last_allowed: None });
+        let hot = |version| logkeeper_proto::SealEnvelope::new(&db, version, Next::Open { checkpoint: None, last_allowed: None });
         let first = cell.handle(1);
         let born = first.birth(&db, Birth::empty(db.log, [1; 32])).await.unwrap();
         let (mut head, mut writer) = first.seal(hot(born.version)).await.unwrap().into_parts();

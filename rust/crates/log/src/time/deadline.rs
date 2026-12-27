@@ -3,7 +3,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use logkeeper_contract::DeadlineVerdict;
+use logkeeper_law::DeadlineVerdict;
 use rtdb_value::timestamp::Timestamp;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -59,6 +59,6 @@ impl WitnessedDeadline {
         (out is Undetermined) == (lower.0 < self.instant().0 <= upper.0),
     ))]
     pub(super) fn judge_interval(self, lower: Timestamp, upper: Timestamp) -> DeadlineVerdict {
-        logkeeper_contract::judge_witness(Some(lower.0), Some(upper.0), self.0.0)
+        logkeeper_law::judge_witness(Some(lower.0), Some(upper.0), self.0.0)
     }
 }

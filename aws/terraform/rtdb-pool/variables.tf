@@ -19,10 +19,9 @@ variable "cell" {
     storage = object({
       domain            = string
       registers_arn     = string
-      log_registers_arn = string
       key_buckets       = list(string)
       recovery_pool     = optional(string)
-      grants            = object({ node = string, node_keys = string, worker = string, follower = string, node_disposal = string, recovery_node = optional(string, "[]") })
+      grants            = object({ node = string, node_keys = string, node_log = string, worker = string, follower = string, node_disposal = string, recovery_node = optional(string, "[]") })
       domain_storage    = string
     })
     process = object({

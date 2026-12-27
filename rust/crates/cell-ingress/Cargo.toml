@@ -12,7 +12,7 @@ verify = true
 
 [features]
 verus = [
-    "logkeeper-effects/verus",
+    "bijection-effects/verus",
     "rtdb-cell-records/verus",
     "rtdb-crypto/verus",
     "rtdb-domain/verus",
@@ -22,7 +22,7 @@ verus = [
 
 [dependencies]
 futures.workspace = true
-logkeeper-effects.workspace = true
+bijection-effects.workspace = true
 parking_lot.workspace = true
 rtdb-cell-records.workspace = true
 rtdb-crypto.workspace = true

@@ -5,7 +5,7 @@ mod witnesses_step;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_adapter_feeds::read_progress::{FeedActivity, FeedTouch, FeedWatch, WatchChange};
-use logkeeper_effects::WallTime;
+use bijection_effects::WallTime;
 use rtdb_typed_engine::interest::WitnessInterest;
 use rtdb_value::{
     id::{Iid, TableRef},

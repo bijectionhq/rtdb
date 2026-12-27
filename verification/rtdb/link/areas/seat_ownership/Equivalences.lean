@@ -125,10 +125,6 @@ theorem link_restored_past (last : Option Nat) (marker : Nat) :
 
 #print axioms link_restored_past
 
-theorem link_checks_seal (ending : Option Bool) (observed expected : Nat) :
-    checks_seal ending observed expected ↔ RTDB.System.PrivateRestore.checksSeal ending observed expected := by
-  simp [checks_seal, RTDB.System.PrivateRestore.checksSeal]
-
 theorem link_selected_image (held retry : Vector UInt8 32) (working expected : Nat)
     (samePool sameHead sameAnnex : Bool) :
     selected_image held retry working expected samePool sameHead sameAnnex ↔
@@ -349,7 +345,6 @@ theorem link_move_refusal (ended retired quarantined : Bool) (selected : Option 
 #print axioms link_sealed_epoch
 #print axioms link_unsealed
 #print axioms link_next_writer
-#print axioms link_checks_seal
 #print axioms link_selected_image
 #print axioms link_cancels
 #print axioms link_binds_spec

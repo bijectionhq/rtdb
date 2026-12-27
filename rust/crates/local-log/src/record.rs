@@ -4,7 +4,7 @@
 //! what kind of decision stands at which version, and learns nothing of the body.
 use std::io;
 
-use logkeeper_effects::Entropy;
+use bijection_effects::Entropy;
 use bytes::Bytes;
 use logkeeper_contract::{Lsn, Record, SegmentId};
 use rtdb_frame_evidence::{decision_log::{Decision, Tip}, frame_header::{FrameHeader, FrameOpening, LocalHeader, LocalPlace, hiding_digest, record_leaf, verify_record_opening}};

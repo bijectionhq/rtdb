@@ -17,8 +17,8 @@ use enrollment_step as step;
 
 use std::{collections::BTreeMap, num::NonZeroU64, sync::Arc, time::Duration};
 
-use logkeeper_effects::{Monotonic, RelayAnchor, Tick};
-use logkeeper_contract::{BoxFuture, ReadResult, Refusal};
+use bijection_effects::{Monotonic, RelayAnchor, Tick};
+use logkeeper_proto::{BoxFuture, ReadResult, Cause};
 use parking_lot::Mutex;
 use rtdb_domain::names::CellName;
 use rtdb_dr_recovery::family_head::recovery::{RecoveryActivation, cell::WriterJournal};
@@ -103,8 +103,8 @@ impl rtdb_log::database_scope::CellWriteFence for CellWriterEnrollment {
             };
             match step::write_answer(matches, serving) {
                 step::Answer::Allow => Ok(()),
-                step::Answer::Fenced => Err(Refusal::Fenced),
-                step::Answer::Unreachable => Err(Refusal::Unreachable),
+                step::Answer::Fenced => Err(Cause::Fenced),
+                step::Answer::Unreachable => Err(Cause::Unreachable),
             }
         })
     }

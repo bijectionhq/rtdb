@@ -1,6 +1,4 @@
-use logkeeper_contract::{
-    Checkpoint, FeedKey, FenceCertificate, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, SegmentRef, SignedPosition, Signer, chain_base,
-};
+use {logkeeper_contract::{Checkpoint, FenceCertificate, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, SignedPosition, Signer, chain_base}, logkeeper_proto::SegmentRef};
 use logkeeper_testkit::TestIdentities;
 use uuid::Uuid;
 
@@ -24,7 +22,6 @@ impl Roll {
             writer_binding: logkeeper_testkit::unbound_writer(),
             format: LOG_FORMAT,
             admission: 0, quiet_ms: 0,
-            feed_key: FeedKey::for_log(log_ref.log),
             log_ref,
             writer: [1; 32],
             writer_node: NodeId(1),
@@ -103,7 +100,7 @@ fn genesis_authenticates_the_domain_and_refuses_prior_formats() {
 
 fn fence(identities: &TestIdentities, prior: &SegmentGenesis, end: BatchEnd) -> FenceCertificate {
     let replies = prior.members.iter().take(2).map(|member| {
-        SignedPosition::sign(&identities.issue(member.keeper, member.zone.clone()), member.store, end.segment, logkeeper_contract::PositionState::Fenced, end.last, end.chain, 1_000, logkeeper_contract::ClockBounds::DEFAULT, [0; 32]).unwrap()
+        SignedPosition::sign(&identities.issue(member.keeper, member.zone.clone()), member.store, end.segment, logkeeper_contract::PositionState::Fenced, end.last, end.chain, 1_000, logkeeper_law::ClockBounds::DEFAULT, [0; 32]).unwrap()
     }).collect();
     FenceCertificate { replies }
 }
@@ -234,7 +231,7 @@ fn segment_continuity_does_not_count_a_fence_reply_certified_in_another_zone() {
     let zone = logkeeper_contract::Zone::new("euw1-az9").unwrap();
     let signer = roll.identities.renew(member.keeper, zone.clone(), 1);
     let reply = &mut fence.replies[0];
-    *reply = SignedPosition::sign(&signer, logkeeper_contract::StoreIncarnation::volatile_for(&signer), roll.prior.id(), logkeeper_contract::PositionState::Fenced, reply.accepted, reply.chain, 1_000, logkeeper_contract::ClockBounds::DEFAULT, [0; 32]).unwrap();
+    *reply = SignedPosition::sign(&signer, logkeeper_contract::StoreIncarnation::volatile_for(&signer), roll.prior.id(), logkeeper_contract::PositionState::Fenced, reply.accepted, reply.chain, 1_000, logkeeper_law::ClockBounds::DEFAULT, [0; 32]).unwrap();
     assert_eq!(reply.certified(roll.prior.id(), &roll.identities), Some(zone));
     assert_eq!(roll.check(), Err(ContinuityRefusal::Unfenced));
 }

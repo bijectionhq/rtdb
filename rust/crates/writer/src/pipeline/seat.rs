@@ -7,10 +7,7 @@ use rtdb_dr_recovery::family_head::recovery::image::AppliedClosure;
 use crate::recovery::{Withdrawn, Won, walk_for_read, walk_recorded, walk_through_for_read};
 use std::sync::Arc;
 
-use logkeeper_contract::{
-    Head, HeadVersion, Lsn, Predecessor, Refusal, TenureEvidence, TenureSigner, Unknown,
-    UnknownCause, Versioned, WriteError,
-};
+use {logkeeper_contract::{Generation, HeadVersion, Lsn}, logkeeper_proto::{Head, Predecessor, Cause, Unknown, UnknownCause, Versioned, WriteFailure}};
 use rtdb_log::{DatabaseLog, RootBasis, checked_head, log_anomaly, write_anomaly, seat::{RecoveryError, Seat}, segment_log::SeatedLog};
 use rtdb_value::{error::{Anomaly, Result}, coord::{Version, WriterEpoch}};
 use rtdb_value::timestamp::Timestamp;
@@ -426,19 +423,20 @@ impl WriterCore {
 }
 
 impl SeatStatus<'_> {
-    pub(super) async fn tenure(&self, epoch: WriterEpoch) -> Result<(TenureSigner, TenureEvidence)> {
+    /// The hold on the log that this writer has at `epoch`, read against the head.
+    pub(super) async fn generation(&self, epoch: WriterEpoch) -> Result<Generation> {
         if self.database.authority()?.epoch != epoch {
-            return Err(rtdb_log::log_error(Refusal::Fenced));
+            return Err(rtdb_log::log_error(Cause::Fenced));
         }
         let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         if seat.epoch != epoch {
-            return Err(rtdb_log::log_error(Refusal::Fenced));
+            return Err(rtdb_log::log_error(Cause::Fenced));
         }
         let observed = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
         if !seat.matches_observed(&observed) {
-            return Err(rtdb_log::log_error(Refusal::Fenced));
+            return Err(rtdb_log::log_error(Cause::Fenced));
         }
-        seat.writer.tenure().await.map_err(rtdb_log::log_error)
+        seat.writer.generation().await.map_err(rtdb_log::log_error)
     }
 
     /// The writer tick's head observation, needed only while the seat has no current lease.
@@ -630,7 +628,7 @@ impl SeatLifecycle<'_> {
             Head::Sealed { cut, .. } => (parked.ok_or_else(rtdb_log::no_writer)?, cut.through),
             Head::Open { segment: id, writer, genesis } => {
                 if writer != genesis.writer { return Err(rtdb_log::no_writer()); }
-                let segment = logkeeper_contract::SegmentRef { id, genesis };
+                let segment = logkeeper_proto::SegmentRef { id, genesis };
                 let (root, tail) = match read_head {
                     ReadHead::Recorded => walk_recorded(&log, store, &segment).await?,
                     ReadHead::Latest => walk_for_read(&log, store, &segment).await?,
@@ -677,7 +675,7 @@ impl SeatLifecycle<'_> {
             Head::Open { segment: id, writer, genesis } => {
                 if writer != genesis.writer { return Err(rtdb_log::no_writer()); }
                 let below = genesis.predecessor_end();
-                let segment = logkeeper_contract::SegmentRef { id, genesis };
+                let segment = logkeeper_proto::SegmentRef { id, genesis };
                 let looked = crate::recovery::look(&log, database.store.as_ref(), version, &segment).await?;
                 let monotonic = Arc::clone(&database.options.monotonic);
                 database.db_log = database.db_log.seated(SeatedLog {
@@ -865,7 +863,6 @@ impl SeatLifecycle<'_> {
         // Changing the birth set afterwards would invalidate the merged masks.
         self.database.hold_birth_erases(cold)?;
         let log = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log.clone();
-        let mut parked_checked: Option<Option<rtdb_log::SegmentRetirementProbe>> = None;
         let census_fence = census_fence(
             self.database.options.census_fence_reader.clone(),
             rtdb_store::register::Cell::new(log.db.cell.as_str()), rtdb_store::register::Db(self.database.options.database),
@@ -882,12 +879,6 @@ impl SeatLifecycle<'_> {
             let preload_own_ledgers = seat_step::preload_own_ledgers_eligible(cold.depth(), cold.lost().is_some());
             let store = Arc::clone(&self.database.store);
             let erasure_reader = Arc::clone(&self.database.erasure_reader);
-            let stand = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.stand();
-            let parked_checkpoint = match &stand.segment.genesis.predecessor {
-                Predecessor::Checkpoint(checkpoint) => Some(checkpoint.clone()),
-                _ => None,
-            };
-
             let state_fut = async {
                 match looked {
                     Some(mut state) => {
@@ -901,7 +892,7 @@ impl SeatLifecycle<'_> {
                 }
             };
             let claim_fut = claim_head(&self.database.db_log, writer_epoch.epoch);
-            let policy_fut = logkeeper_effects::join2(
+            let policy_fut = bijection_effects::join2(
                 async {
                     match reservation_reader {
                         Some(reader) => reader.read(&cell, db_reg).await.map(Some),
@@ -924,25 +915,15 @@ impl SeatLifecycle<'_> {
                     Err(error) => Err(error),
                 }
             };
-            let parked_fut = async {
-                match &parked_checkpoint {
-                    Some(checkpoint) => super::cut_evidence::probe_parked_segment(&log, store.as_ref(), &self.database.options, checkpoint)
-                        .await.map_err(log_anomaly),
-                    None => Ok(None),
-                }
-            };
-
             // Every load runs to its end; the first failure in this order is the one reported.
-            let ((state, claim, (limits, census_fence)), (ledgers_preloaded, parked)) = logkeeper_effects::join2(
-                logkeeper_effects::join3(state_fut, claim_fut, policy_fut),
-                logkeeper_effects::join2(ledger_fut, parked_fut),
+            let ((state, claim, (limits, census_fence)), ledgers_preloaded) = bijection_effects::join2(
+                bijection_effects::join3(state_fut, claim_fut, policy_fut), ledger_fut,
             ).await;
             let (state, claim, limits, census_fence) = (state?, claim?.ok_or_else(fenced_claim)?, limits?, census_fence?);
-            let (ledgers_preloaded, parked) = (ledgers_preloaded?, parked?);
+            let ledgers_preloaded = ledgers_preloaded?;
             if let Some(limits) = limits {
                 self.database.options.reservation_policy = crate::ReservationPolicy::Fixed(limits);
             }
-            parked_checked = Some(parked);
             (state, claim, ledgers_preloaded, census_fence)
         } else {
             if let crate::ReservationPolicy::Controlled(reader) = &self.database.options.reservation_policy {
@@ -951,7 +932,7 @@ impl SeatLifecycle<'_> {
                 let limits = reader.read(&cell, database).await?;
                 self.database.options.reservation_policy = crate::ReservationPolicy::Fixed(limits);
             }
-            let (claim, census_fence) = logkeeper_effects::join2(
+            let (claim, census_fence) = bijection_effects::join2(
                 claim_head(&self.database.db_log, writer_epoch.epoch), census_fence,
             ).await;
             let (claim, census_fence) = (claim?.ok_or_else(fenced_claim)?, census_fence?);
@@ -1045,72 +1026,7 @@ impl SeatLifecycle<'_> {
         let birth_at = is_birth.then(|| rtdb_log::segment_log::next(opened)).transpose()?;
         // A wake continues a checkpoint, so its parked segment is outside the rolled tail.
         // Finish the park after the claim checks and before installing append authority.
-        let stand = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.stand();
-        if let Predecessor::Checkpoint(checkpoint) = &stand.tail.first().unwrap_or(&stand.segment).genesis.predecessor {
-            let parked = match parked_checked {
-                Some(parked) => parked,
-                None => super::cut_evidence::probe_parked_segment(&log, self.database.store.as_ref(), &self.database.options, checkpoint)
-                    .await.map_err(log_anomaly)?,
-            };
-            let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
-            match parked {
-                None => {}
-                Some(rtdb_log::SegmentRetirementProbe::Tombstoned { opened: None }) => {
-                    let header = checkpoint.genesis();
-                    let extent = rtdb_reclaim_ledger::collection::SegmentExtent {
-                        base: header.base.0,
-                        end: checkpoint.through.0,
-                        begins_log: false, predecessor: None,
-                    };
-                    records.record_outstanding_segment_drop(log.database(), Uuid::from_u128(header.id().0), extent).await?;
-                    let _ = records.settle_observed_tombstone(&log, header.id(), extent).await;
-                }
-                Some(rtdb_log::SegmentRetirementProbe::Tombstoned { opened: Some(segment) }) => {
-                    let extent = rtdb_reclaim_ledger::collection::SegmentExtent::fenced(&segment.genesis, checkpoint.through);
-                    records.record_outstanding_segment_drop(log.database(), Uuid::from_u128(segment.id.0), extent).await?;
-                    let _ = records.settle_observed_tombstone(&log, segment.id, extent).await;
-                    crate::recovery::walk_covered_predecessors(&log, self.database.store.as_ref(), &segment, None).await?;
-                }
-                Some(rtdb_log::SegmentRetirementProbe::Undropped { segment, key: rtdb_log::SegmentKeyState::Live }) => {
-                    let walked_unretired = crate::recovery::walk_covered_predecessors(
-                        &log, self.database.store.as_ref(), &segment, None,
-                    ).await?;
-                    let older_outstanding = records.outstanding_segment_drops(log.database()).await?
-                        .into_iter()
-                        .any(|(_, record)| record.extent.end < segment.genesis.base.0);
-                    let (mut seal_selected, mut has_archive) = (false, false);
-                    if !walked_unretired && !older_outstanding {
-                        // A park that stopped between its seal and its register write left this root pending.
-                        self.database.flush_read().register_roots(writer_epoch, None).await?;
-                        seal_selected = records.read_root_register(log.database()).await?.is_some_and(|register| register.selects_seal(checkpoint));
-                        has_archive = seal_selected && self.database.write_view().archive_account(&log, &segment, checkpoint.through).await?.is_some();
-                    }
-                    if !seat_step::parked_drop_is_current(walked_unretired, older_outstanding, seal_selected, has_archive) {
-                        // An older segment goes first. Once the register has moved past the park's own seal, the segment
-                        // goes under the newest root in this writer's own drop pass, so it never keeps a successor out. Nor does a
-                        // record that the archive lacks: the segment then stays and the drop pass reports it.
-                        let extent = rtdb_reclaim_ledger::collection::SegmentExtent::fenced(&segment.genesis, checkpoint.through);
-                        records.record_outstanding_segment_drop(log.database(), Uuid::from_u128(segment.id.0), extent).await?;
-                    } else {
-                        self.database.write_view().drop_parked_history(&log, &segment, checkpoint).await?;
-                    }
-                }
-                Some(rtdb_log::SegmentRetirementProbe::Undropped { segment, .. }) => {
-                    crate::recovery::walk_covered_predecessors(&log, self.database.store.as_ref(), &segment, None).await?;
-                    let extent = rtdb_reclaim_ledger::collection::SegmentExtent::fenced(&segment.genesis, checkpoint.through);
-                    records.record_outstanding_segment_drop(log.database(), Uuid::from_u128(segment.id.0), extent).await?;
-                }
-                Some(rtdb_log::SegmentRetirementProbe::Unresolved { .. }) => {
-                    let header = checkpoint.genesis();
-                    let extent = rtdb_reclaim_ledger::collection::SegmentExtent {
-                        base: header.base.0,
-                        end: checkpoint.through.0,
-                        begins_log: false, predecessor: None,
-                    };
-                    records.record_outstanding_segment_drop(log.database(), Uuid::from_u128(header.id().0), extent).await?;
-                }
-            }
-        }
+        self.database.flush_writer().give_up_parked(writer_epoch).await?;
         // The replay ran through the claimed head and nothing was appended since. Any other end refuses the open.
         let serving = self.database.require_prefix()?.replayed()
             .and_then(|replayed| claim.opens(start)?.serving(replayed))
@@ -1198,8 +1114,8 @@ impl SeatLifecycle<'_> {
         seat: &SeatedLog, segment_id: logkeeper_contract::SegmentId, error: RecoveryError,
     ) -> std::result::Result<Option<rtdb_log::seat::Recovered>, RecoveryError> {
         match error {
-            error @ RecoveryError::Write(WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { .. } })) => Err(error),
-            RecoveryError::Write(WriteError::Unknown(_)) if seat.stand().unknown_seen() => {
+            error @ RecoveryError::Write(WriteFailure::Unknown(Unknown { cause: UnknownCause::Equivocated { .. } })) => Err(error),
+            RecoveryError::Write(WriteFailure::Unknown(_)) if seat.stand().unknown_seen() => {
                 seat.writer.recover_append(&seat.log, segment_id, seat.epoch.0).await
             }
             error => Err(error),
@@ -1211,14 +1127,14 @@ impl SeatLifecycle<'_> {
         cause: RollCause,
         writer_epoch: AppendAuthority,
         seat: &SeatedLog,
-        segment: &logkeeper_contract::SegmentRef,
+        segment: &logkeeper_proto::SegmentRef,
     ) -> Result<Roll> {
         let rolled = if seat.stand().unknown_seen() {
             seat.writer.recover_append(&seat.log, segment.id, seat.epoch.0).await
         } else {
             match seat.writer.unfenced(seat.log.segments().as_ref()).await {
                 Ok(true) => {}
-                Err(refusal @ (Refusal::Unreachable | Refusal::Busy)) => return Err(rtdb_log::log_error(refusal)),
+                Err(refusal @ (Cause::Unreachable | Cause::Busy)) => return Err(rtdb_log::log_error(refusal)),
                 Ok(false) | Err(_) => return Ok(Roll::Fenced),
             }
             let handover = crate::recovery::newest_rooted(self.database.store.as_ref(), self.database.options.database, segment.id).await?;
@@ -1235,7 +1151,7 @@ impl SeatLifecycle<'_> {
         cause: RollCause,
         writer_epoch: AppendAuthority,
         seat: &SeatedLog,
-        segment: &logkeeper_contract::SegmentRef,
+        segment: &logkeeper_proto::SegmentRef,
         rolled: std::result::Result<Option<rtdb_log::seat::Recovered>, RecoveryError>,
     ) -> Result<Roll> {
         match rolled {
@@ -1257,7 +1173,7 @@ impl SeatLifecycle<'_> {
         cause: RollCause,
         writer_epoch: AppendAuthority,
         seat: &SeatedLog,
-        segment: &logkeeper_contract::SegmentRef,
+        segment: &logkeeper_proto::SegmentRef,
         end: Lsn,
     ) -> Result<Roll> {
         let opened = async {
@@ -1275,15 +1191,15 @@ impl SeatLifecycle<'_> {
         }
     }
 
-    async fn handle_roll_error(&mut self, seat: &SeatedLog, error: WriteError) -> Result<Roll> {
-        if let WriteError::Definite(Refusal::Equivocated { held, sent })
-            | WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { held, sent } }) = error
+    async fn handle_roll_error(&mut self, seat: &SeatedLog, error: WriteFailure) -> Result<Roll> {
+        if let WriteFailure::Definite(Cause::Equivocated { held, sent })
+            | WriteFailure::Unknown(Unknown { cause: UnknownCause::Equivocated { held, sent } }) = error
         {
             return Err(self.database.writes().equivocated(held.map(|held| *held), *sent).await);
         }
         let quarantined = rtdb_log::refusal::refused_by_quarantine(&error);
         // A fencer's seal won the head, or a call drained after the check was answered `Fenced` or `Unknown`.
-        let overtaken = matches!(error, WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Fenced));
+        let overtaken = matches!(error, WriteFailure::Definite(Cause::HeadMoved { .. } | Cause::Fenced));
         match after_failure(seat.writer.holds().await, quarantined, overtaken) {
             AfterFailure::Lost => Ok(Roll::Lost),
             AfterFailure::Withdraw => { self.database.writes().withdraw_writer(); Ok(Roll::Lost) }
@@ -1575,7 +1491,7 @@ async fn prewarm_requires_the_applied_publication_and_cannot_infer_birth_debt() 
 #[cfg(test)]
 #[tokio::test]
 async fn prewarmed_reader_promotes_to_writer_replaying_only_cutover_delta() {
-    use logkeeper_contract::{Next, SealEnvelope, Sealed};
+    use logkeeper_proto::{Next, SealEnvelope, Sealed};
     use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
     use rtdb_value::{id::{EntityId, TableRef}, value::Value};
     use super::test_support::{Cell, DATABASE};
@@ -1668,8 +1584,8 @@ async fn prewarmed_reader_promotes_to_writer_replaying_only_cutover_delta() {
 
 #[cfg(test)]
 #[tokio::test]
-async fn a_superseded_writer_refuses_tenure_signing_and_restore() {
-    use logkeeper_contract::Next;
+async fn a_superseded_writer_names_no_hold_and_refuses_restore() {
+    use logkeeper_proto::Next;
     use rtdb_value::error::{ConflictKind, Kind};
     use super::test_support::{Cell, DATABASE};
 
@@ -1687,8 +1603,8 @@ async fn a_superseded_writer_refuses_tenure_signing_and_restore() {
         .await
         .unwrap();
 
-    let tenure_err = writer_a.seat_status().tenure(epoch_a).await.err().expect("superseded tenure must refuse signing");
-    assert!(tenure_err.is(&Kind::Conflict(ConflictKind::Fenced)));
+    let refused = writer_a.seat_status().generation(epoch_a).await.err().expect("a superseded writer names no hold");
+    assert!(refused.is(&Kind::Conflict(ConflictKind::Fenced)));
     assert!(writer_a.forks().restore_to(Timestamp(10)).await.is_err());
 }
 
@@ -1746,12 +1662,12 @@ async fn prewarmed_reader_rejects_changed_branch_and_rehydrates_from_new_cold_ro
     let mut target_b = branch_2.reader(DATABASE).await;
     let fenced_2 = writer_2.fence_for_move(crate::MoveBasis::Settled).await.unwrap().confirmed().unwrap();
     let log_b = branch_2.logs.database_log(Arc::new(branch_2.logs.handle(2)), DATABASE);
-    let logkeeper_contract::Sealed::Hot { head, writer } = log_b
+    let logkeeper_proto::Sealed::Hot { head, writer } = log_b
         .heads()
-        .seal(logkeeper_contract::SealEnvelope::new(
+        .seal(logkeeper_proto::SealEnvelope::new(
             &log_b.log_ref(),
             fenced_2.version(),
-            logkeeper_contract::Next::Open { checkpoint: None, last_allowed: None },
+            logkeeper_proto::Next::Open { checkpoint: None, last_allowed: None },
         ))
         .await
         .unwrap()
@@ -1776,7 +1692,7 @@ async fn prewarmed_reader_rejects_changed_branch_and_rehydrates_from_new_cold_ro
 #[tokio::test]
 async fn superseded_writer_refuses_stale_park_due_report_and_staged_payload_retirement() {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use logkeeper_contract::Next;
+    use logkeeper_proto::Next;
     use super::test_support::{Cell, DATABASE};
 
     #[derive(Default)]

@@ -1,10 +1,7 @@
 //! What a head, or the lineage below it, says of the end of a segment that a reader served from, and
 //! what that settles for the reader's claim.
 
-use logkeeper_contract::{
-    Lsn, Member, SegmentId,
-    Checkpoint, CheckpointEvidence, DurablePoint, EndCause, Head, LossCertificate, Predecessor, SegmentGenesis, SegmentHeader,
-};
+use {logkeeper_contract::{Lsn, Member, SegmentId, Checkpoint, CheckpointEvidence, SegmentHeader}, logkeeper_proto::{DurablePoint, EndCause, Head, LossCertificate, Predecessor, SegmentGenesis}};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -26,7 +23,7 @@ pub enum TailEnd {
     /// survives.
     Survives,
     /// A declared loss of the segment, whose durable point holds the log
-    /// through `frontier` ([`logkeeper_contract::DurablePoint::through`]).
+    /// through `frontier` ([`logkeeper_proto::DurablePoint::through`]).
     Lost { frontier: Lsn },
     /// The segment's end lies further back on the lineage: read the genesis
     /// of `segment` (over `members`) and judge its predecessor with
@@ -231,7 +228,7 @@ impl TailEnd {
 
     /// The end of `segment` as a declared loss records it.
     ///
-    /// - A certificate naming `segment`: the loss's frontier, over which [`logkeeper_contract::LostClaim::covered`] is
+    /// - A certificate naming `segment`: the loss's frontier, over which [`logkeeper_proto::LostClaim::covered`] is
     ///   computed too.
     /// - Another one, over a `Sealed` checkpoint of `segment`: its recorded end. The lost segment had replaced it, and its
     ///   keepers may all be gone.

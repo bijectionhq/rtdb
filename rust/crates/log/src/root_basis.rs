@@ -5,7 +5,7 @@
 mod root_basis_step;
 use root_basis_step::{self as step, Origin};
 
-use logkeeper_contract::{Checkpoint, Digest32, DurablePoint, EMPTY_CHAIN, LossCertificate, Lsn};
+use {logkeeper_contract::{Checkpoint, Digest32, EMPTY_CHAIN, Lsn}, logkeeper_proto::{DurablePoint, LossCertificate}};
 
 /// The origin of a root. The root object holds it beside the root's reference bytes.
 ///

@@ -5,9 +5,10 @@ RTDB and Logkeeper release on their own. What joins them is the contract version
 that its records, its wire and its stores share and that it moves with every break. Two revisions with one contract
 version interoperate, whatever else differs between them.
 
-`tools/crate-graph/logkeeper-persisted.json` states the contract version of the revision that RTDB links.
-`rust/release/logkeeper-contract.json` holds what RTDB decides about other revisions:
+`rust/release/logkeeper-contract.json` is the one place that states contract versions:
 
+* `linked`: the revision that `Cargo.toml` pins, and its contract version. A test of `rtdb-deploy` compares the version with
+  the `LOG_FORMAT` that the linked crate has, and a statement about another revision than the pinned one is refused.
 * `keepers_behind`: how many versions a keeper may be behind the linked contract, 0 or 1. The accepted keepers are those
   at N, and at N-1 where it is 1. It is 0 while Logkeeper replaces its formats without a negotiation.
 * `revisions`: the contract version of each Logkeeper commit beside the linked one that this release names.
@@ -42,14 +43,12 @@ from release_support import REPOSITORY
 OWNER = "https://github.com/bijectionhq/logkeeper.git"
 NAMESPACE = "logkeeper-contract"
 CONTRACT = "rust/release/logkeeper-contract.json"
-PERSISTED = "tools/crate-graph/logkeeper-persisted.json"
 LEAVES = "verification/verus/foreign_contracts/leaves.json"
 AREAS = "verification/verus"
 RELIANCE = "rust/release/logkeeper-reliance.json"
 SOURCES = "rust/crates/*/src/**/*.rs"
 # A path or a use declaration that starts at a Logkeeper crate, up to the end of its names.
 KEEPER_PATH = re.compile(r"\blogkeeper_\w+::([\w:]*(?:\{[^;]*)?)")
-LOG_FORMAT = re.compile(r"logkeeper LOG_FORMAT=([1-9][0-9]*)")
 MAX_ATTESTATION_BYTES = 64 * 1024
 REVISION = re.compile(r"[0-9a-f]{40}")
 FUNCTION = re.compile(r"[a-z_][a-z0-9_]*")
@@ -74,20 +73,31 @@ def is_version(value):
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
+def stated(repository):
+    """What `logkeeper-contract.json` states, with a well-formed `linked`."""
+    statement = decoded((repository / CONTRACT).read_bytes())
+    if not isinstance(statement, dict) or set(statement) != {"linked", "keepers_behind", "revisions", "attesters"}:
+        raise ValueError(f"{CONTRACT}: must state linked, keepers_behind, revisions and attesters")
+    linked = statement["linked"]
+    if (not isinstance(linked, dict) or set(linked) != {"revision", "version"} or not isinstance(linked["revision"], str)
+            or not REVISION.fullmatch(linked["revision"]) or not is_version(linked["version"])):
+        raise ValueError(f"{CONTRACT}: linked is one full commit and its contract version")
+    return statement
+
+
+def linked_contract_ref(repository):
+    """The revision whose contract version `logkeeper-contract.json` states as the linked one."""
+    return stated(repository)["linked"]["revision"]
+
+
 class Contract:
     """The contract version that RTDB links, and what `logkeeper-contract.json` decides about other revisions."""
 
     def __init__(self, repository, linked):
-        ledger = decoded((repository / PERSISTED).read_bytes())
-        if ledger["revision"] != linked:
-            raise ValueError(f"{PERSISTED}: describes another Logkeeper revision than the linked {linked}")
-        versions = [match[1] for name in ledger["names"]["wire.literal"] if (match := LOG_FORMAT.fullmatch(name))]
-        if len(versions) != 1:
-            raise ValueError(f"{PERSISTED}: must state one LOG_FORMAT")
-        self.version = int(versions[0])
-        decided = decoded((repository / CONTRACT).read_bytes())
-        if not isinstance(decided, dict) or set(decided) != {"keepers_behind", "revisions", "attesters"}:
-            raise ValueError(f"{CONTRACT}: must state keepers_behind, revisions and attesters")
+        decided = stated(repository)
+        if decided["linked"]["revision"] != linked:
+            raise ValueError(f"{CONTRACT}: states the contract of another Logkeeper revision than the linked {linked}")
+        self.version = decided["linked"]["version"]
         behind, revisions, attesters = decided["keepers_behind"], decided["revisions"], decided["attesters"]
         if isinstance(behind, bool) or behind not in (0, 1):
             raise ValueError(f"{CONTRACT}: a keeper is at most one contract version behind")
@@ -97,8 +107,8 @@ class Contract:
         if not isinstance(attesters, dict) or not all(
                 ATTESTER.fullmatch(name) and isinstance(key, str) and PUBLIC_KEY.fullmatch(key) for name, key in attesters.items()):
             raise ValueError(f"{CONTRACT}: attesters maps a name to one SSH public key")
-        if revisions.get(linked, self.version) != self.version:
-            raise ValueError(f"{CONTRACT}: gives the linked revision another contract version than {PERSISTED}")
+        if linked in revisions:
+            raise ValueError(f"{CONTRACT}: gives the linked revision a second contract version")
         self.oldest_keeper = max(1, self.version - behind)
         self.revisions = {**revisions, linked: self.version}
         self.attesters = attesters
@@ -147,23 +157,23 @@ def attestation(contract, path):
     """The attestation in `path`, once its signature, its contract version and its outcome are checked."""
     path = Path(path)
     document, signature = bounded(path), bounded(path.with_name(path.name + ".sig"))
-    stated = decoded(document)
-    if (not isinstance(stated, dict) or set(stated) != {"schema", "contract", "revision", "outcome", "attester"}
-            or isinstance(stated["schema"], bool) or stated["schema"] != 1 or not is_version(stated["contract"])
-            or not isinstance(stated["revision"], str) or not REVISION.fullmatch(stated["revision"])
-            or stated["outcome"] not in ("passed", "failed") or not isinstance(stated["attester"], str)):
+    claimed = decoded(document)
+    if (not isinstance(claimed, dict) or set(claimed) != {"schema", "contract", "revision", "outcome", "attester"}
+            or isinstance(claimed["schema"], bool) or claimed["schema"] != 1 or not is_version(claimed["contract"])
+            or not isinstance(claimed["revision"], str) or not REVISION.fullmatch(claimed["revision"])
+            or claimed["outcome"] not in ("passed", "failed") or not isinstance(claimed["attester"], str)):
         raise ValueError(f"{path.name}: is no Logkeeper contract attestation")
-    attester = stated["attester"]
+    attester = claimed["attester"]
     if attester not in contract.attesters:
         raise ValueError(f"{path.name}: {CONTRACT} trusts no attester {attester!r}")
     if not signed_by(document, signature, attester, contract.attesters[attester]):
         raise ValueError(f"{path.name}: the signature is not one of {attester}")
-    if stated["contract"] != contract.of(stated["revision"]):
-        raise ValueError(f"{path.name}: attests contract {stated['contract']} for Logkeeper {stated['revision']}, "
-                         f"and RTDB takes it for {contract.of(stated['revision'])}")
-    if stated["outcome"] != "passed":
-        raise ValueError(f"{path.name}: {attester} attests that Logkeeper {stated['revision']} does not meet its contract")
-    return {"revision": stated["revision"], "attester": attester, "sha256": hashlib.sha256(document).hexdigest()}
+    if claimed["contract"] != contract.of(claimed["revision"]):
+        raise ValueError(f"{path.name}: attests contract {claimed['contract']} for Logkeeper {claimed['revision']}, "
+                         f"and RTDB takes it for {contract.of(claimed['revision'])}")
+    if claimed["outcome"] != "passed":
+        raise ValueError(f"{path.name}: {attester} attests that Logkeeper {claimed['revision']} does not meet its contract")
+    return {"revision": claimed["revision"], "attester": attester, "sha256": hashlib.sha256(document).hexdigest()}
 
 
 def conformance(contract, revisions, paths=()):

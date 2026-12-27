@@ -8,17 +8,20 @@
 //!
 //! A cell deploys as one module that runs a pool module for each pool, so the statements split by [`Root`]: the cell
 //! module also renders the ingress and control role policies, the control role's break-glass statement, the bucket
-//! policies and what the issuer and the keepers read. The resource and identity grants use the same declarations, with either the pool tag or a concrete name.
+//! policies and what the issuer reads. The resource and identity grants use the same declarations, with either the pool tag or a concrete name.
 //! Cell-wide reads use a wildcard pool prefix.
-//! Head reads and conditional writes are confined to the registered storage domain. They name Logkeeper's own registers
-//! bucket, which holds no RTDB register. In RTDB's a keeper only finds and reads the pools' domains.
+//! Logkeeper's own registers bucket holds no RTDB register, so no keeper holds a right on RTDB's.
+//! What a node and a follower may do there and in the log's key home, Logkeeper says itself ([`log_clients`]), within the
+//! registered storage domain. The control process alone reads every head, and an operator under its role keeps the words about
+//! destroyed stores ([`destroyed_stores`]).
 //! What RTDB writes beside a head, the [`KEEPER_SIDECARS`], lies in RTDB's own bucket.
 //!
-//! The key homes have a [`Policy`] of their own ([`key_home`]): who reads, creates, replaces and unwraps which key.
+//! Each root has more than one [`Policy`]: `registers`, `key-home` ([`key_home`]: who reads, creates, replaces and unwraps
+//! which key of RTDB's own key home) and, for the cell alone, `log`.
 //!
-//! [`terraform_template`] is one policy of a root as a Terraform template over the deployment's facts, the fields of [`Facts`];
-//! `aws/terraform/rtdb-cell` and `aws/terraform/rtdb-pool` render theirs with `templatefile`, and
-//! `rtdb iam-policy cell|pool registers|key-home` prints them.
+//! [`terraform_template`] is one policy of a root as a Terraform template over the deployment's facts: the fields of [`Facts`],
+//! and for `log` the names of the log's stores. `aws/terraform/rtdb-cell` and `aws/terraform/rtdb-pool` render theirs with
+//! `templatefile`, and `rtdb iam-policy <root> <policy>` prints them.
 
 //!
 //! Everything here is a value over the names that other crates declare. It opens no provider, reads no environment and knows no process.
@@ -32,8 +35,8 @@ pub mod acts;
 pub mod storage_rights;
 
 use rtdb_blob::{RegisterSpace, StorageRoot};
-use logkeeper_proto::locator::{Part, cluster_prefixes, scope_prefixes};
-use logkeeper_contract::{ClusterId, ScopeId};
+use logkeeper_proto::locator::{HEAD_ROOT, Part, scope_prefixes};
+use logkeeper_contract::ScopeId;
 use rtdb_register_schema::register::{GrantClass, RegisterNamespace, ScopeKind};
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::{CellName, DomainName, PoolName}};
@@ -44,10 +47,12 @@ mod iam_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod iam_w41_step;
 mod key_home;
+mod log_clients;
 mod register_access;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod right_step;
 pub use key_home::KeyHomeFacts;
+pub use log_clients::{LogKeyCopy, LogStores};
 pub use right_step::{Grant, Principal, Reach, Write, grant};
 use iam_step::{self as step, HeadRight, PutTag, SectionPool, WriteForm};
 use iam_w41_step::{CellSection, cell_section, takes_control};
@@ -166,16 +171,21 @@ fn keeper_sidecars_path(below: &str) -> String {
     format!("{}/{}/{KEEPER_SIDECARS}/{below}", managed_register_prefix(), RegisterNamespace::ROOT)
 }
 
-/// The objects under a storage domain's `head-annex/` prefix, where Logkeeper records how far the upkeep of the logs has got.
-/// The second stands for `<log>/retirement-after` and `<log>/orphan-after`, since IAM limits the length of a policy.
-const MAINTENANCE_CURSORS: [&str; 2] = ["retirement-directory", "*/*-after"];
+/// The pattern of every head of the cell's logs, of whatever domain.
+fn every_head() -> String { format!("{HEAD_ROOT}*") }
+
+/// The pattern of the operator's words that a keeper's store was destroyed, which the nodes of `domain` read
+/// (`logkeeper::destroyed_store_key`).
+fn destroyed_stores(domain: Part<'_, ScopeId>) -> String {
+    format!("{}destroyed-stores/*", scope_prefixes(domain).head_annexes)
+}
 
 /// A bucket of registers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Store {
     /// RTDB's own.
     Registers,
-    /// Logkeeper's own: the heads, the pools' directories and the hints.
+    /// Logkeeper's own: the heads, their annexes and the hints.
     Log,
 }
 
@@ -208,12 +218,8 @@ enum Resource {
     Register(RegisterLocator),
     /// Every object in the physical Logkeeper head namespace.
     AllHeadObjects,
-    /// Logkeeper heads in the node's registered storage domain.
-    DomainHeads,
-    /// The [`MAINTENANCE_CURSORS`] of that domain.
-    DomainMaintenanceCursors,
-    /// Logkeeper's keeper hints `hint/<cell>/*`.
-    Hints,
+    /// The [`destroyed_stores`] of the cell's storage domain.
+    DestroyedStores,
     /// The [`KEEPER_SIDECARS`] of the node's registered storage domain.
     DomainKeeperSidecars,
     /// The evidence of every database, each object named by the digest of its bytes.
@@ -243,8 +249,6 @@ enum Condition {
     OutsideControl,
     /// A listing under these prefixes.
     Prefixes(Vec<Resource>),
-    /// The same, one path segment at a time: `s3:delimiter = "/"`.
-    Segments(Vec<Resource>),
     /// The wrapped key is of this kind.
     Wraps(key_home::Wrapping),
     /// Any of these callers.
@@ -359,11 +363,7 @@ fn role_statements(principal: Principal) -> Vec<Statement> {
     let mut statements = CLASSES.into_iter().flat_map(|class| class_statements(principal, class)).collect::<Vec<_>>();
     statements.push(bucket_profile(principal));
     let heads = step::head_right(principal == Principal::Node, principal == Principal::Follower);
-    let writes_heads = matches!(heads, HeadRight::Write);
     let prefixes = if step::reads_heads(heads) {
-        let mut read = vec![Resource::DomainHeads, Resource::Hints];
-        if writes_heads { read.push(Resource::DomainMaintenanceCursors); }
-        statements.push(Statement::allow(format!("{}KeeperHeadsAndHints", principal.sid()), vec!["s3:GetObject"], read, None));
         statements.push(Statement::allow(
             format!("{}KeeperSidecarsRead", principal.sid()), vec!["s3:GetObject"], vec![Resource::DomainKeeperSidecars], None,
         ));
@@ -378,8 +378,7 @@ fn role_statements(principal: Principal) -> Vec<Statement> {
         ));
     }
     if principal == Principal::Worker { statements.push(register_access::worker()); }
-    if writes_heads {
-        statements.extend([head_create(), head_swap()]);
+    if matches!(heads, HeadRight::Write) {
         // The bucket's own policy refuses a put without a condition, and any that would replace evidence.
         statements.push(Statement::allow("NodeKeeperSidecarsWrite".into(), vec!["s3:PutObject"], vec![Resource::DomainKeeperSidecars], None));
     }
@@ -392,18 +391,6 @@ fn bucket_profile(principal: Principal) -> Statement {
         vec!["s3:GetBucketVersioning", "s3:GetBucketObjectLockConfiguration", "s3:GetLifecycleConfiguration"],
         vec![Resource::Bucket(Store::Registers)],
         None,
-    )
-}
-
-fn head_create() -> Statement {
-    Statement::allow(
-        "NodeKeeperHeadCreate".into(), vec!["s3:PutObject"], vec![Resource::DomainHeads, Resource::DomainMaintenanceCursors], Some(Condition::CreateOnly),
-    )
-}
-
-fn head_swap() -> Statement {
-    Statement::allow(
-        "NodeKeeperHeadSwap".into(), vec!["s3:PutObject"], vec![Resource::DomainHeads, Resource::DomainMaintenanceCursors], Some(Condition::CompareAndSwap),
     )
 }
 
@@ -422,7 +409,7 @@ fn deny_insecure_transport(store: Store) -> Statement {
     Statement::deny("DenyInsecureTransport", vec!["s3:*"], vec![Resource::Bucket(store), Resource::Root(store, "*")], Condition::InsecureTransport)
 }
 
-/// The own policy of Logkeeper's registers bucket. Each of its objects, a head, a directory or a hint, is created or replaces
+/// The own policy of Logkeeper's registers bucket. Each of its objects, a head, an annex or a hint, is created or replaces
 /// the version read.
 fn log_bucket_statements() -> Vec<Statement> {
     vec![
@@ -475,7 +462,7 @@ impl Root {
         }
     }
 
-    /// The module directory, from the repository root, that holds this root's template.
+    /// The module directory, from the repository root, that holds this root's templates.
     pub const fn module(self) -> &'static str {
         match self {
             Self::Cell => "aws/terraform/rtdb-cell",
@@ -484,55 +471,72 @@ impl Root {
     }
 }
 
-/// What a template covers.
+/// What a template covers, and the root whose module renders it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Policy {
-    /// RTDB's registers bucket and Logkeeper's.
-    Registers,
-    /// The two key homes, each with its two buckets and its KMS key.
-    KeyHome,
+    /// RTDB's registers bucket, and what the control process and the bucket's own policy say of Logkeeper's.
+    Registers(Root),
+    /// RTDB's key home, and what a role of RTDB asks or refuses beside Logkeeper's rights in the log's.
+    KeyHome(Root),
+    /// What a node and a follower of any pool may do with the stores of the log, in Logkeeper's own words. The cell renders it
+    /// once for all of its pools.
+    Log,
 }
 
 impl Policy {
-    pub const ALL: [Self; 2] = [Self::Registers, Self::KeyHome];
+    pub const ALL: [Self; 5] = [
+        Self::Registers(Root::Cell), Self::KeyHome(Root::Cell), Self::Log, Self::Registers(Root::Pool), Self::KeyHome(Root::Pool),
+    ];
 
-    /// The name `rtdb iam-policy` takes.
+    /// The name `rtdb iam-policy` takes after the root's.
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Registers => "registers",
-            Self::KeyHome => "key-home",
+            Self::Registers(_) => "registers",
+            Self::KeyHome(_) => "key-home",
+            Self::Log => "log",
         }
     }
 
-    pub fn parse(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|policy| policy.as_str() == name)
+    /// The policy that `root` renders under `name`.
+    pub fn parse(root: Root, name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|policy| policy.root() == root && policy.as_str() == name)
     }
 
-    /// The template's name in each root's module.
+    pub const fn root(self) -> Root {
+        match self {
+            Self::Registers(root) | Self::KeyHome(root) => root,
+            Self::Log => Root::Cell,
+        }
+    }
+
+    /// The template's name in its root's module.
     pub const fn template_file(self) -> &'static str {
         match self {
-            Self::Registers => "registers-policy.generated.json.tftpl",
-            Self::KeyHome => "key-home-policy.generated.json.tftpl",
+            Self::Registers(_) => "registers-policy.generated.json.tftpl",
+            Self::KeyHome(_) => "key-home-policy.generated.json.tftpl",
+            Self::Log => "log-policy.generated.json.tftpl",
         }
     }
 }
 
-fn sections(root: Root, policy: Policy) -> Vec<(&'static str, Vec<Statement>)> {
+/// The sections of a policy that this module states. None for the log's, which are Logkeeper's ([`log_clients`]).
+fn sections(policy: Policy) -> Option<Vec<(&'static str, Vec<Statement>)>> {
     match policy {
-        Policy::Registers => register_sections(root),
-        Policy::KeyHome => key_home::sections(root),
+        Policy::Registers(root) => Some(register_sections(root)),
+        Policy::KeyHome(root) => Some(key_home::sections(root)),
+        Policy::Log => None,
     }
 }
 
 /// The sections `root` renders for the registers, in order: each of its roles' statements, then, for the cell, the control
 /// role's break-glass statement and the policies of both buckets.
 fn register_sections(root: Root) -> Vec<(&'static str, Vec<Statement>)> {
-    let cell = root == Root::Cell;
+    let pool_root = root == Root::Pool;
     let mut sections = Principal::ALL.into_iter()
-        .filter(|principal| step::hosts_role(root == Root::Pool, Root::of(*principal) == Root::Pool))
-        .map(|principal| (principal.role(), hosted_statements(cell, principal)))
+        .filter(|principal| step::hosts_role(pool_root, Root::of(*principal) == Root::Pool))
+        .map(|principal| (principal.role(), hosted_statements(!pool_root, principal)))
         .collect::<Vec<_>>();
-    sections.extend((0..).map_while(|at| cell_section(cell, at)).map(cell_statements));
+    sections.extend((0..).map_while(|at| cell_section(!pool_root, at)).map(cell_statements));
     sections
 }
 
@@ -549,7 +553,6 @@ fn cell_statements(section: CellSection) -> (&'static str, Vec<Statement>) {
         CellSection::Bucket => ("bucket", bucket_statements()),
         CellSection::LogBucket => ("log_bucket", log_bucket_statements()),
         CellSection::Issuer => ("issuer", register_access::issuer()),
-        CellSection::Keeper => ("keeper", register_access::keeper()),
         CellSection::MemberNode => ("member_node", role_statements(Principal::Node)),
         CellSection::MemberWorker => ("member_worker", role_statements(Principal::Worker)),
         CellSection::MemberFollower => ("member_follower", role_statements(Principal::Follower)),
@@ -566,6 +569,8 @@ pub struct Facts {
     pub registers: String,
     /// The ARN of Logkeeper's registers bucket.
     pub log_registers: String,
+    /// The stores of the log, by name.
+    pub log: LogStores,
     pub cell: CellName,
     pub domain: DomainName,
     /// The pool whose root renders the statements; `None` for the cell root.
@@ -600,30 +605,8 @@ impl Resource {
             }
             Self::DomainKeeperSidecars => vec![keeper_sidecars_path(&format!("{}/*", facts.domain.as_str()))],
             Self::AllKeeperEvidence => vec![keeper_sidecars_path("*/evidence/*")],
-            Self::AllHeadObjects | Self::DomainMaintenanceCursors | Self::DomainHeads | Self::Hints => {
-                #[allow(clippy::expect_used, reason = "`CellName` and `DomainName` admit only names that `ClusterId` and `ScopeId` admit.")]
-                let (cluster, scope) = (
-                    ClusterId::new(facts.cell.as_str()).expect("validated cell name"),
-                    ScopeId::new(facts.domain.as_str()).expect("validated domain name"),
-                );
-                self.keeper_paths(Part::Id(&cluster), Part::Id(&scope))
-            }
-        }
-    }
-
-    /// The paths of Logkeeper's objects that this names. RTDB's cell is Logkeeper's cluster, and its storage domain a scope.
-    /// The bucket and RTDB's own registers hold none.
-    fn keeper_paths(&self, cluster: Part<'_, ClusterId>, scope: Part<'_, ScopeId>) -> Vec<String> {
-        match self {
-            Self::AllHeadObjects => vec![cluster_prefixes(cluster).heads.pattern()],
-            Self::DomainMaintenanceCursors => {
-                let prefix = scope_prefixes(cluster, scope).head_annexes;
-                MAINTENANCE_CURSORS.iter().map(|cursor| format!("{}{cursor}", prefix.as_str())).collect()
-            }
-            Self::DomainHeads => vec![scope_prefixes(cluster, scope).heads.pattern()],
-            Self::Hints => vec![cluster_prefixes(cluster).hints.pattern()],
-            Self::Bucket(_) | Self::Root(..) | Self::TypedRegisters | Self::Register(_) | Self::DomainKeeperSidecars
-                | Self::AllKeeperEvidence | Self::KeyHome(_) => Vec::new(),
+            Self::AllHeadObjects => vec![every_head()],
+            Self::DestroyedStores => vec![destroyed_stores(Part::Id(&log_clients::log_scope(facts)))],
         }
     }
 
@@ -632,7 +615,7 @@ impl Resource {
         match self {
             Self::Bucket(store) | Self::Root(store, _) => Ok(*store),
             Self::TypedRegisters | Self::Register(_) | Self::DomainKeeperSidecars | Self::AllKeeperEvidence => Ok(Store::Registers),
-            Self::AllHeadObjects | Self::DomainMaintenanceCursors | Self::DomainHeads | Self::Hints => Ok(Store::Log),
+            Self::AllHeadObjects | Self::DestroyedStores => Ok(Store::Log),
             Self::KeyHome(place) => Err(*place),
         }
     }
@@ -703,7 +686,7 @@ impl Condition {
             Self::OutsideControl => Some(("ArnNotEquals", Callers::Control)),
             Self::From(callers) | Self::WrapsFrom(_, callers) => Some(("ArnLike", *callers)),
             Self::CreateOnly | Self::CompareAndSwap | Self::TaggedDelete | Self::InsecureTransport | Self::Unconditional
-                | Self::Prefixes(_) | Self::Segments(_) | Self::Wraps(_) => None,
+                | Self::Prefixes(_) | Self::Wraps(_) => None,
         }
     }
 
@@ -712,7 +695,7 @@ impl Condition {
     }
 
     fn prefixes(&self) -> Option<&[Resource]> {
-        if let Self::Prefixes(prefixes) | Self::Segments(prefixes) = self { Some(prefixes) } else { None }
+        if let Self::Prefixes(prefixes) = self { Some(prefixes) } else { None }
     }
 
     fn request(&self) -> &'static [RequestTest] {
@@ -722,7 +705,6 @@ impl Condition {
             Self::TaggedDelete => &[("Null", &[("s3:if-match", "false")]), ("StringNotEquals", &[("s3:if-match", "*")])],
             Self::InsecureTransport => &[("Bool", &[("aws:SecureTransport", "false")])],
             Self::Unconditional => &[("Null", &[("s3:if-none-match", "true"), ("s3:if-match", "true")])],
-            Self::Segments(_) => &[("StringEquals", &[("s3:delimiter", "/")])],
             Self::Node | Self::OutsideControl | Self::Prefixes(_) | Self::Wraps(_) | Self::From(_) | Self::WrapsFrom(..) => &[],
         }
     }
@@ -831,17 +813,10 @@ fn resource_expression(resource: &Resource, arn: bool) -> String {
             let binding = template_binding(locator.scope);
             one(locator.path(binding, literal))
         }
-        Resource::DomainKeeperSidecars | Resource::AllKeeperEvidence | Resource::AllHeadObjects
-        | Resource::DomainMaintenanceCursors | Resource::DomainHeads | Resource::Hints => keeper_expression(resource, list),
-    }
-}
-
-/// The expression for what a keeper writes: the objects of Logkeeper and the sidecars beside them.
-fn keeper_expression(resource: &Resource, list: impl Fn(&[String]) -> String) -> String {
-    match resource {
-        Resource::DomainKeeperSidecars => list(&[keeper_sidecars_path("${domain}/*")]),
-        Resource::AllKeeperEvidence => list(&[keeper_sidecars_path("*/evidence/*")]),
-        _ => list(&resource.keeper_paths(Part::Symbol("${cell}"), Part::Symbol("${domain}"))),
+        Resource::DomainKeeperSidecars => one(keeper_sidecars_path("${domain}/*")),
+        Resource::AllKeeperEvidence => one(keeper_sidecars_path("*/evidence/*")),
+        Resource::AllHeadObjects => one(every_head()),
+        Resource::DestroyedStores => one(destroyed_stores(Part::Symbol("${domain}"))),
     }
 }
 
@@ -850,10 +825,11 @@ fn list_expression(resources: &[Resource], arn: bool) -> String {
     if step::stands_alone(resources.len()) { expressions } else { format!("concat({expressions})") }
 }
 
-/// One policy of `root` as a Terraform template over the fields of [`Facts`] that its statements name. Renders a JSON object
-/// of statement lists keyed by section.
-pub fn terraform_template(root: Root, policy: Policy) -> String {
-    let sections = sections(root, policy).into_iter()
+/// `policy` as a Terraform template over the facts that its statements name. Renders a JSON object of statement lists keyed by
+/// section.
+pub fn terraform_template(policy: Policy) -> String {
+    let Some(sections) = sections(policy) else { return log_clients::terraform_template() };
+    let sections = sections.into_iter()
         .map(|(name, statements)| {
             let statements = statements.iter().map(|statement| format!("    {}", statement.template())).collect::<Vec<_>>().join(",\n");
             format!("  \"{name}\": [\n{statements}\n  ]")
@@ -863,12 +839,13 @@ pub fn terraform_template(root: Root, policy: Policy) -> String {
     format!("{{\n{sections}\n}}\n")
 }
 
-/// One policy of `root` over one deployment's facts, as the JSON object its template renders to.
-pub fn concrete(root: Root, policy: Policy, facts: &Facts) -> Result<Value> {
-    if step::lacks_pool(root == Root::Pool, facts.pool.is_some()) {
+/// `policy` over one deployment's facts, as the JSON object its template renders to.
+pub fn concrete(policy: Policy, facts: &Facts) -> Result<Value> {
+    if step::lacks_pool(policy.root() == Root::Pool, facts.pool.is_some()) {
         return Err(Anomaly::from_code(rtdb_value::errors::INVALID_POOL_NAME, "A pool policy requires a bound pool"));
     }
-    Ok(Value::Object(sections(root, policy).into_iter()
+    let Some(sections) = sections(policy) else { return Ok(log_clients::concrete(facts)) };
+    Ok(Value::Object(sections.into_iter()
         .map(|(name, statements)| {
             let pool = match step::section_pool(name.starts_with("member_")) {
                 SectionPool::Caller => Some(MEMBER_POOL),

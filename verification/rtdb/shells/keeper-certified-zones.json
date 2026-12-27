@@ -42,7 +42,7 @@
       ],
       "require": {
         "the issuer receives a signed CSR for the IMDSv2 AZ ID": "(?s)X-aws-ec2-metadata-token-ttl-seconds: 60.*?X-aws-ec2-metadata-token: \\$token.*?zone=\\$\\(imds placement/availability-zone-id\\).*?credentials=\\$\\(imds \\\"iam/security-credentials/\\$role\\\"\\).*?--cacert \\\"\\$ca\\\".*?--aws-sigv4 \\\"aws:amz:\\$region:lambda\\\".*?openssl req -new -key \\\"\\$key\\\".*?-addext \\\"subjectAltName=URI:urn:logkeeper:zone:\\$zone\\\"",
-        "the received chain must certify the local key and exactly the four SANs": "(?s)-purpose sslserver .*?-purpose sslclient .*?\\[\\[ \\$issued_key == \\\"\\$local_key\\\" \\]\\].*?expected=\\$\\(printf.*?urn:logkeeper:node:\\$id.*?urn:logkeeper:cluster:\\$cluster.*?urn:logkeeper:group:keepers.*?urn:logkeeper:zone:\\$zone.*?\\[\\[ \\$actual == \\\"\\$expected\\\" \\]\\]"
+        "the received chain must certify the local key and exactly the four SANs": "(?s)-purpose sslserver .*?-purpose sslclient .*?\\[\\[ \\$issued_key == \\\"\\$local_key\\\" \\]\\].*?expected=\\$\\(printf.*?urn:logkeeper:node:\\$id.*?urn:logkeeper:cluster:\\$cluster.*?urn:logkeeper:role:keeper.*?urn:logkeeper:zone:\\$zone.*?\\[\\[ \\$actual == \\\"\\$expected\\\" \\]\\]"
       }
     },
     {

@@ -14,11 +14,10 @@
     "silent"
   ],
   "required_functions": {
-    "proof::position_step::end_tag": "rust/crates/pool-feed/src/position_step.rs",
-    "proof::position_step::end_follows": "rust/crates/pool-feed/src/position_step.rs",
     "proof::position_step::spread_us": "rust/crates/pool-feed/src/position_step.rs",
+    "proof::position_step::presence_tag": "rust/crates/pool-feed/src/position_step.rs",
+    "proof::position_step::is_present": "rust/crates/pool-feed/src/position_step.rs",
     "proof::position_step::first_seal": "rust/crates/pool-feed/src/position_step.rs",
-    "proof::position_step::advances_horizon": "rust/crates/pool-feed/src/position_step.rs",
     "proof::position_step::scan_floor": "rust/crates/pool-feed/src/position_step.rs",
     "proof::position_step::read_whole_span": "rust/crates/pool-feed/src/position_step.rs",
     "proof::position_step::holds_record": "rust/crates/pool-feed/src/position_step.rs",
@@ -43,23 +42,6 @@
     "proof::laws::a_gather_is_bounded": "verification/verus/w26_c03_steps/laws.rs"
   },
   "controls": {
-    "w26_c03_position_end_tag": {
-      "defect": "Writes a cursor with an end key as one without.",
-      "mutate": [
-        {
-          "file": "rust/crates/pool-feed/src/position_step.rs",
-          "find": "    if present { 1 } else { 0 }\n}\n\n/// Whether an end key",
-          "replace": "    if present { 0 } else { 0 }\n}\n\n/// Whether an end key"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pool-feed/src/position_step.rs",
-          "function": "end_tag",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w26_c03_position_end_follows": {
       "defect": "Reads any other byte as a cursor with an end key.",
       "mutate": [
@@ -94,6 +76,40 @@
         }
       ]
     },
+    "w26_c03_position_presence_tag": {
+      "defect": "Writes every value as absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "find": "    if present { 1 } else { 0 }\n}\n\n/// Whether a value follows the tag",
+          "replace": "    0\n}\n\n/// Whether a value follows the tag"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "function": "presence_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c03_position_is_present": {
+      "defect": "Accepts a tag that no writer writes.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "find": "        Some(true)\n    } else {\n        None\n    }",
+          "replace": "        Some(true)\n    } else {\n        Some(true)\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "function": "is_present",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w26_c03_position_first_seal": {
       "defect": "Takes a seal of another chain as the first one.",
       "mutate": [
@@ -107,23 +123,6 @@
         {
           "file": "rust/crates/pool-feed/src/position_step.rs",
           "function": "first_seal",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c03_position_advances_horizon": {
-      "defect": "Tells a page whose completeness is the one delivered last.",
-      "mutate": [
-        {
-          "file": "rust/crates/pool-feed/src/position_step.rs",
-          "find": "    !same && given\n}",
-          "replace": "    given\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pool-feed/src/position_step.rs",
-          "function": "advances_horizon",
           "category": "postcondition not satisfied"
         }
       ]

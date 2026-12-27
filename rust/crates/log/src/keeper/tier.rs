@@ -17,14 +17,12 @@ use std::{
     time::Duration,
 };
 
-use logkeeper::{
-    CALL_TIMEOUT, KeeperPort, KeeperSet, Log, LogConfig, NODE_BUCKETS, NodePorts, Objects,
-};
-use logkeeper_contract::{EvidenceVerifier, KeyDigest, MAX_ADVANCE_HOLD_MS, Member, Replication, SegmentKeys, Zone};
+use {bijection_object_store::Objects, logkeeper::{KeeperPort, KeeperSet, Log, LogConfig, NODE_BUCKETS, NodePorts}};
+use {logkeeper_contract::{EvidenceVerifier, KeyDigest, Member, Replication, Zone}, logkeeper_proto::SegmentKeys};
 use rtdb_domain::{names::CellName, placement::{PoolId, Scope}};
 
 #[cfg(any(test, feature = "stream"))]
-use {logkeeper::KeeperDirectory, logkeeper_contract::{LocalSingleKeeperVerifier, Refusal}, crate::scoped_head::read_error};
+use {logkeeper::KeeperDirectory, logkeeper_proto::{LocalSingleKeeperVerifier, Cause}, crate::scoped_head::read_error};
 
 use crate::log_address;
 use crate::scoped_head::{LogRecords, ScopedHeadRegisters};
@@ -52,42 +50,23 @@ impl Default for Scale {
     }
 }
 
-/// `LogConfig::store_timeout`: the longest one head read or one read of a writer's key takes. The key home asks its
-/// second bucket after 5 s without an answer of the first, so this leaves the second 10 s.
-pub const STORE_TIMEOUT: Duration = Duration::from_secs(tier_step::store_seconds(5, 10));
-
-/// `LogConfig::lane_bytes`: how far one keeper may be behind a writer's appends before the writer waits for it, and then
-/// goes on without it.
-pub const LANE_BYTES: u64 = tier_step::mebibytes(64);
-
-/// `LogConfig::append_memory`: the appends that all writers of a process hold. A node, a worker and a follower each open
-/// one [`LogTier`] and so one client. The real memory is at most four times this with three keepers, thus 1 GiB. That is
-/// the quarter of a node's 4 GiB task that its `memoryLimitBytes` leaves free (`aws/terraform/rtdb-pool/main.tf`).
-pub const APPEND_MEMORY: u64 = tier_step::append_budget(4096);
+/// `LogConfig::memory`: all bytes that one Logkeeper client holds, the encoded copy for each keeper included. A node, a
+/// worker and a follower each open one [`LogTier`] and so one client. This is the quarter of a node's 4 GiB task that its
+/// `memoryLimitBytes` leaves free (`aws/terraform/rtdb-pool/main.tf`).
+pub const LOG_MEMORY: u64 = 1 << 30;
 
 impl Scale {
     /// Append-pipeline policy for the clients that share this directory.
     pub fn log_config(&self, mut config: LogConfig) -> LogConfig {
-        config.store_timeout = STORE_TIMEOUT;
-        config.lane_bytes = LANE_BYTES;
-        config.append_memory = APPEND_MEMORY;
+        config.memory = LOG_MEMORY;
         config.pipeline_depth = tier_step::pipeline_depth(self.pipeline_depth.map(NonZeroUsize::get), config.pipeline_depth);
         config
     }
 }
 
 /// The longest [`LogConfig::call_timeout`] a tier accepts: 5 s, Logkeeper's own bound, because an operator who changes
-/// the keeper admission waits that long for a call in flight. It also keeps a held read inside the transport's deadline:
-/// Logkeeper's client gives a held advance read up to
-/// [`MAX_ADVANCE_HOLD_MS`] of hold and then `call_timeout` (`KeeperIo::call_within`), and the keeper transport ends any
-/// call after [`CALL_TIMEOUT`]; past this bound a held read the keeper answers late would end as a transport
-/// timeout rather than as the keeper's answer.
+/// the keeper admission waits that long for a call in flight.
 pub const MAX_CALL_TIMEOUT: Duration = Duration::from_secs(logkeeper_law::LONGEST_CALL_SECS as u64);
-
-const _: () = assert!(
-    tier_step::transport_covers(MAX_CALL_TIMEOUT.as_millis(), MAX_ADVANCE_HOLD_MS as u128, CALL_TIMEOUT.as_millis()),
-    "a held read and its call end before the keeper transport ends them",
-);
 
 /// Why [`LogTier::new`] refuses its configuration.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -151,7 +130,7 @@ pub enum KeeperBoundary {
     Reader(super::read_only::Reader),
     Standard { port: Arc<dyn KeeperPort>, placement: Placement },
     #[cfg(any(test, feature = "stream"))]
-    LocalSingleKeeper { identity: logkeeper_net::NodeIdentity, directory: Arc<KeeperDirectory> },
+    LocalSingleKeeper { identity: logkeeper_net::NodeIdentity, directory: Arc<KeeperDirectory>, runtime: Arc<dyn Monotonic> },
 }
 
 impl KeeperBoundary {
@@ -165,8 +144,9 @@ impl KeeperBoundary {
             Self::Reader(reader) => Arc::clone(&reader.port),
             Self::Standard { port, .. } => Arc::clone(port),
             #[cfg(any(test, feature = "stream"))]
-            Self::LocalSingleKeeper { identity, directory } => Arc::new(logkeeper::TransportPort::new(
-                logkeeper_net::connect_loopback(identity.clone(), directory.discovery().clone()),
+            Self::LocalSingleKeeper { identity, directory, runtime } => Arc::new(logkeeper::TransportPort::new(
+                logkeeper_net::connect_loopback(identity.clone(), directory.discovery().clone(), Arc::clone(runtime)),
+                Arc::new(identity.clone()),
             )),
         }
     }
@@ -213,20 +193,79 @@ impl KeeperBoundary {
     }
 }
 
-/// Passive: one authenticated client and its scoped head-register adapter.
-pub struct LogTier {
-    keepers: KeeperBoundary,
-    inspection: Option<logkeeper::KeeperInspection>,
-    registers: Arc<ScopedHeadRegisters>,
-    records: LogRecords,
+/// What makes a Logkeeper client of this node over a head register: the keepers, the keys and the settings, which every client
+/// of the node shares.
+#[derive(Clone)]
+struct ClientParts {
+    keepers: Arc<KeeperBoundary>,
+    /// Where every pool's log client keeps each segment's data key `K_S`, wrapped under the pool's KEK (IDEAL §0.1).
+    segment_keys: Arc<dyn SegmentKeys>,
     cell: CellName,
     pool: PoolId,
     config: LogConfig,
     verifier: Arc<dyn EvidenceVerifier>,
-    /// Where every pool's log client keeps each segment's data key `K_S`, wrapped under the pool's KEK (IDEAL §0.1).
-    segment_keys: Arc<dyn SegmentKeys>,
     /// The effects every client of this tier is constructed with.
     ports: NodePorts,
+}
+
+impl ClientParts {
+    /// A client over `register`. With keepers from hints it can place no segment until [`Self::refresh`] read them.
+    fn client(&self, register: Arc<dyn Objects>) -> Result<Log, String> {
+        let (cluster, group) = (log_address::cluster(&self.cell), log_address::group_id(&self.pool));
+        let standard = |port: &Arc<dyn KeeperPort>, placement: &Placement| {
+            let keepers = KeeperSet::new(tier_step::initial_members(match placement {
+                Placement::Static(members) => Some(members.clone()),
+                Placement::Hints(_) => None,
+            }));
+            Log::new(
+                Arc::clone(port), Arc::clone(&register), Arc::clone(&self.segment_keys), keepers, cluster.clone(), group.clone(),
+                self.config.clone(), Arc::clone(&self.verifier), self.ports.clone(),
+            )
+        };
+        match self.keepers.as_ref() {
+            KeeperBoundary::Reader(reader) => match &reader.local {
+                None => standard(&reader.port, &reader.placement),
+                Some(local) => Log::new_in_process(
+                    Arc::clone(&reader.port), Arc::clone(&register), Arc::clone(&self.segment_keys), KeeperSet::new(Vec::new()),
+                    cluster.clone(), group.clone(), self.config.clone(), Arc::clone(&local.verifier), self.ports.clone(),
+                ),
+            }.map(Log::without_maintenance),
+            KeeperBoundary::Standard { port, placement } => standard(port, placement),
+            KeeperBoundary::LocalSingleKeeper { identity, directory, .. } => Log::new_local_single_keeper(
+                identity.clone(), directory.discovery().clone(), Arc::clone(&register), Arc::clone(&self.segment_keys),
+                KeeperSet::new(Vec::new()), self.config.clone(), self.ports.clone(),
+            ),
+        }
+    }
+
+    /// The hints that name the keepers of these clients, or none for a configured set.
+    fn directory(&self) -> Option<&Arc<KeeperDirectory>> {
+        match self.keepers.as_ref() {
+            KeeperBoundary::Reader(super::read_only::Reader { placement: Placement::Hints(directory), .. })
+            | KeeperBoundary::Standard { placement: Placement::Hints(directory), .. }
+            | KeeperBoundary::LocalSingleKeeper { directory, .. } => Some(directory),
+            KeeperBoundary::Reader(super::read_only::Reader { placement: Placement::Static(_), .. })
+            | KeeperBoundary::Standard { placement: Placement::Static(_), .. } => None,
+        }
+    }
+
+    /// The client of one restore over its staged head. It asks the hints for its keepers first, because it is new, and it
+    /// retires nothing: the live log does that.
+    async fn staged(self, register: Arc<dyn Objects>) -> Result<Arc<Log>, Cause> {
+        let log = self.client(register).map_err(|_| Cause::InvalidBasis)?.without_maintenance();
+        if let Some(directory) = self.directory() {
+            directory.refresh(&log).await.map_err(read_error)?;
+        }
+        Ok(Arc::new(log))
+    }
+}
+
+/// Passive: one authenticated client and its scoped head-register adapter.
+pub struct LogTier {
+    parts: ClientParts,
+    inspection: Option<logkeeper::KeeperInspection>,
+    registers: Arc<ScopedHeadRegisters>,
+    records: LogRecords,
     client: Mutex<Option<Arc<Log>>>,
     pub(crate) clocks: Arc<crate::database_scope::PoolClocks>,
 }
@@ -277,24 +316,16 @@ impl LogTier {
         registers.replication = replication;
         Ok(Self {
             inspection,
-            keepers, registers: Arc::new(registers), cell, pool, config, verifier, segment_keys,
-            records: LogRecords::Untracked, ports, client: Mutex::default(), clocks: Arc::default(),
+            parts: ClientParts { keepers: Arc::new(keepers), segment_keys, cell, pool, config, verifier, ports },
+            registers: Arc::new(registers), records: LogRecords::Untracked, client: Mutex::default(), clocks: Arc::default(),
         })
     }
 
     /// Refreshes the client's keeper placement and the shared discovery from its zone hints.
     #[cfg(any(test, feature = "stream"))]
-    pub async fn refresh_keepers(&self) -> Result<usize, Refusal> {
-        let directory = tier_step::refresh_source(match &self.keepers {
-            KeeperBoundary::Reader(reader) => match &reader.placement {
-                Placement::Hints(directory) => Some(directory),
-                Placement::Static(_) => None,
-            },
-            KeeperBoundary::Standard { placement: Placement::Hints(directory), .. }
-            | KeeperBoundary::LocalSingleKeeper { directory, .. } => Some(directory),
-            KeeperBoundary::Standard { placement: Placement::Static(_), .. } => None,
-        }).map_err(|()| Refusal::InvalidBasis)?;
-        let log = self.log().map_err(|_| Refusal::Corrupted)?;
+    pub async fn refresh_keepers(&self) -> Result<usize, Cause> {
+        let directory = tier_step::refresh_source(self.parts.directory()).map_err(|()| Cause::InvalidBasis)?;
+        let log = self.log().map_err(|_| Cause::Corrupted)?;
         directory.refresh(&log).await.map_err(read_error)
     }
 
@@ -310,23 +341,18 @@ impl LogTier {
         self
     }
 
-    #[allow(clippy::expect_used, reason = "It runs while the node is built, before a log or a head read shares the registers.")]
-    pub fn with_feed_key_lookup(mut self, lookup: Arc<dyn crate::scoped_head::FeedKeyLookup>) -> Self {
-        Arc::get_mut(&mut self.registers).expect("the tier has not opened a log").feed_keys = Some(lookup);
-        self
-    }
-
     pub(crate) fn keeper_inspection(&self, scope: &Scope) -> Option<logkeeper::KeeperInspection> {
         let inspection = self.inspection.as_ref()?;
-        tier_w33_step::is_own_scope(self.cell == scope.cell, self.pool == scope.pool).then(|| inspection.clone())
+        tier_w33_step::is_own_scope(self.parts.cell == scope.cell, self.parts.pool == scope.pool).then(|| inspection.clone())
     }
 
-    pub fn shared_monotonic(&self) -> Arc<dyn logkeeper_effects::Monotonic> { Arc::clone(&self.ports.monotonic) }
+    pub fn shared_monotonic(&self) -> Arc<dyn bijection_effects::Monotonic> { Arc::clone(&self.parts.ports.monotonic) }
 
     /// Host jobs over this tier use the same timeline as its client.
-    pub fn monotonic(&self) -> &dyn logkeeper_effects::Monotonic { self.ports.monotonic.as_ref() }
 
-    pub(crate) fn quiet(&self) -> Duration { self.config.quiet }
+    pub fn monotonic(&self) -> &dyn bijection_effects::Monotonic { self.parts.ports.monotonic.as_ref() }
+
+    pub(crate) fn quiet(&self) -> Duration { self.parts.config.quiet }
 
     pub fn scoped_heads(&self) -> Arc<ScopedHeadRegisters> { Arc::clone(&self.registers) }
 
@@ -337,42 +363,18 @@ impl LogTier {
         if let Some(log) = stored.as_ref() {
             return Ok(Arc::clone(log));
         }
-        let client = Arc::new(self.new_client()?);
-        self.registers.bind_log(&client, Scope { cell: self.cell.clone(), pool: self.pool.clone() }, self.records)
+        let client = self.parts.client(self.registers.clone())
+            .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
+        let client = Arc::new(client);
+        self.registers.bind_log(&client, Scope { cell: self.parts.cell.clone(), pool: self.parts.pool.clone() }, self.records)
             .map_err(|_| io::Error::other("the head register is already bound"))?;
+        if !matches!(self.parts.keepers.as_ref(), KeeperBoundary::Reader(_)) {
+            let parts = self.parts.clone();
+            self.registers.bind_staging(Box::new(move |register| Box::pin(parts.clone().staged(register))))
+                .map_err(|_| io::Error::other("the staging of restores is already bound"))?;
+        }
         *stored = Some(Arc::clone(&client));
         Ok(client)
-    }
-
-    /// A client over the keepers of this tier. One that only reads maintains nothing.
-    fn new_client(&self) -> io::Result<Log> {
-        let standard = |port: &Arc<dyn KeeperPort>, placement: &Placement| {
-            let keepers = KeeperSet::new(tier_step::initial_members(match placement {
-                Placement::Static(members) => Some(members.clone()),
-                #[cfg(any(test, feature = "stream"))]
-                Placement::Hints(_) => None,
-            }));
-            Log::new(
-                Arc::clone(port), self.registers.clone(), Arc::clone(&self.segment_keys), keepers, log_address::cluster(&self.cell),
-                log_address::group_id(&self.pool), self.config.clone(), Arc::clone(&self.verifier), self.ports.clone(),
-            )
-        };
-        match &self.keepers {
-            KeeperBoundary::Reader(reader) => match &reader.local {
-                None => standard(&reader.port, &reader.placement),
-                Some(local) => Log::new_in_process(
-                    Arc::clone(&reader.port), self.registers.clone(), Arc::clone(&self.segment_keys),
-                    KeeperSet::new(Vec::new()), log_address::cluster(&self.cell), log_address::group_id(&self.pool),
-                    self.config.clone(), Arc::clone(&local.verifier), self.ports.clone(),
-                ),
-            }.map(Log::without_maintenance),
-            KeeperBoundary::Standard { port, placement } => standard(port, placement),
-            #[cfg(any(test, feature = "stream"))]
-            KeeperBoundary::LocalSingleKeeper { identity, directory } => Log::new_local_single_keeper(
-                identity.clone(), directory.discovery().clone(), self.registers.clone(), Arc::clone(&self.segment_keys),
-                KeeperSet::new(Vec::new()), self.config.clone(), self.ports.clone(),
-            ),
-        }.map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))
     }
 }
 

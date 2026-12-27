@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use logkeeper_effects::WallTime;
+use bijection_effects::WallTime;
 
 #[path = "certificate_end_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

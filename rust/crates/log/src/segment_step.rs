@@ -208,14 +208,13 @@ pub fn idle_seal_valid(same_last: bool, seal_verified: bool) -> bool {
     same_last && seal_verified
 }
 
-/// Normalized refusal tag for mapping `logkeeper_contract::Refusal` into `SegmentLogError`.
+/// Normalized refusal tag for mapping `logkeeper_proto::Cause` into `SegmentLogError`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RefusalTag {
     Fenced,
     Expired,
-    WallAhead,
     Gap,
     NotWriter,
     NotInScope,
@@ -228,7 +227,6 @@ pub enum RefusalTag {
     Full,
     PastEnd,
     Malformed,
-    JudgeRefused,
     Corrupted,
     DamagedHead,
     OtherReplication,
@@ -244,7 +242,6 @@ pub enum RefusalTag {
 pub enum ErrorRowClass {
     Fenced,
     Expired,
-    WallAhead,
     Conflict,
     Unauthorized,
     NotInScope,
@@ -257,7 +254,6 @@ pub enum ErrorRowClass {
     Full,
     PastEnd,
     Malformed,
-    JudgeRefused,
     Corrupted,
     DamagedHead,
     OtherReplication,
@@ -270,7 +266,6 @@ pub enum ErrorRowClass {
     ensures
         out is Fenced <==> tag is Fenced,
         out is Expired <==> tag is Expired,
-        out is WallAhead <==> tag is WallAhead,
         out is Conflict <==> tag is Gap,
         out is Unauthorized <==> tag is NotWriter,
         out is NotInScope <==> tag is NotInScope,
@@ -283,7 +278,6 @@ pub enum ErrorRowClass {
         out is Full <==> tag is Full,
         out is PastEnd <==> tag is PastEnd,
         out is Malformed <==> tag is Malformed,
-        out is JudgeRefused <==> tag is JudgeRefused,
         out is Corrupted <==> tag is Corrupted,
         out is DamagedHead <==> tag is DamagedHead,
         out is OtherReplication <==> tag is OtherReplication,
@@ -295,7 +289,6 @@ pub fn map_refusal_tag(tag: RefusalTag) -> ErrorRowClass {
     match tag {
         RefusalTag::Fenced => ErrorRowClass::Fenced,
         RefusalTag::Expired => ErrorRowClass::Expired,
-        RefusalTag::WallAhead => ErrorRowClass::WallAhead,
         RefusalTag::Gap => ErrorRowClass::Conflict,
         RefusalTag::NotWriter => ErrorRowClass::Unauthorized,
         RefusalTag::NotInScope => ErrorRowClass::NotInScope,
@@ -308,7 +301,6 @@ pub fn map_refusal_tag(tag: RefusalTag) -> ErrorRowClass {
         RefusalTag::Full => ErrorRowClass::Full,
         RefusalTag::PastEnd => ErrorRowClass::PastEnd,
         RefusalTag::Malformed => ErrorRowClass::Malformed,
-        RefusalTag::JudgeRefused => ErrorRowClass::JudgeRefused,
         RefusalTag::Corrupted => ErrorRowClass::Corrupted,
         RefusalTag::DamagedHead => ErrorRowClass::DamagedHead,
         RefusalTag::OtherReplication => ErrorRowClass::OtherReplication,
@@ -325,7 +317,6 @@ pub fn map_refusal_tag(tag: RefusalTag) -> ErrorRowClass {
 pub enum SegmentErrorTag {
     FencedOrUnauthorized,
     NotInScope,
-    WallAhead,
     PastEnd,
     Expired,
     Refused,
@@ -350,7 +341,6 @@ pub enum SegmentErrorTag {
 pub enum SegmentCodeClass {
     WriterFenced,
     LogScope,
-    AppendOverdue,
     RefusedConflict,
     SegmentExpired,
     AppendRefused,
@@ -372,7 +362,6 @@ pub enum SegmentCodeClass {
     ensures
         out is WriterFenced <==> tag is FencedOrUnauthorized,
         out is LogScope <==> tag is NotInScope,
-        out is AppendOverdue <==> tag is WallAhead,
         out is RefusedConflict <==> tag is PastEnd,
         out is SegmentExpired <==> tag is Expired,
         out is AppendRefused <==> tag is Refused,
@@ -393,7 +382,6 @@ pub fn segment_error_code_class(tag: SegmentErrorTag) -> SegmentCodeClass {
     match tag {
         SegmentErrorTag::FencedOrUnauthorized => SegmentCodeClass::WriterFenced,
         SegmentErrorTag::NotInScope => SegmentCodeClass::LogScope,
-        SegmentErrorTag::WallAhead => SegmentCodeClass::AppendOverdue,
         SegmentErrorTag::PastEnd => SegmentCodeClass::RefusedConflict,
         SegmentErrorTag::Expired => SegmentCodeClass::SegmentExpired,
         SegmentErrorTag::Refused => SegmentCodeClass::AppendRefused,

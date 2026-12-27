@@ -12,7 +12,7 @@ fn history_needs_the_watch_at_release(watch: u64, last: u64, through: u64) {
     let after = page_step::history_access(true, None::<u64>);
     assert(before == HistoryAccess::Confirm(watch));
     assert(after is Unavailable);
-    let opens = page_step::history_opens(Some(last), through, true, true);
+    let opens = page_step::history_opens(Some(last), through, true);
     let more = page_step::history_goes_on(Some(last), through);
     assert((opens && !more) == (last == through));
     assert(more ==> opens);

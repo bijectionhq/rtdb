@@ -1,5 +1,5 @@
 # Copied from the Logkeeper repository: deploy/prometheus/logkeeper-alerts.yml
-# at revision e23eef9cca6d08275183978c546b99b1952fb451.
+# at revision a91569370e859a48411dfc0d224df68cd89cdb99.
 # Change the rules there, then copy the file and update this revision. Everything
 # below the next line is that file, byte for byte.
 # ---
@@ -8,16 +8,17 @@
 # Gauges:
 #   logkeeper_up             1 once the keeper serves, 0 while its start waits
 #   logkeeper_start_waits    1 for what that start waits for, by `reason`
-#   logkeeper_segments_live  live segments the keeper holds
+#   logkeeper_segments_live, logkeeper_segments_capacity  live segments the keeper holds,
+#                            and the most that it takes
 #   logkeeper_space_left_bytes, logkeeper_space_step_bytes  disk and memory left once
 #                            everything admitted is written, and the unit of its limits
 #   logkeeper_space_level    3 all, 2 no new segment, 1 no append, 0 no repair
+#   logkeeper_scopes_short_of_space, logkeeper_scopes_without_appends  scopes at these limits
 #   logkeeper_groups_short_of_space, logkeeper_groups_without_appends  owner groups at these limits
 #   logkeeper_volume_free_bytes, logkeeper_volume_reserve_held  each volume by `volume`
 #   logkeeper_start_time_seconds  when the process started
 #   logkeeper_last_exit_status  the exit status of the process before, if the supervisor told it
 #   logkeeper_connections_active  active TCP connections held by the keeper
-#   logkeeper_owner_pending_handoffs  owner handoffs awaiting acknowledgement
 #   logkeeper_entry_remaining_seconds, logkeeper_entry_lifetime_seconds  how long the
 #                            last entry in the hint bucket still lets the keeper answer
 #                            (0 while it is silent, and while a start does not reach
@@ -36,10 +37,8 @@
 #   logkeeper_connections_accepted_total       connections accepted by the keeper
 #   logkeeper_connections_refused_total        connections refused by reason
 #   logkeeper_wal_sync_failures_total          failed syncs of the segment WAL
-#   logkeeper_key_reads_total                  answers of the key buckets before a drop, by bucket and result
+#   logkeeper_key_reads_total                  answers of the key buckets before a drop, by scope, bucket and result
 #   logkeeper_empty_key_reads_total            the same answers to the questions of empty segments
-#   logkeeper_forwarding_failures_total        unsuccessful forwarding work by lane
-#   logkeeper_keeper_directory_failures_total  failed directory refreshes and proposals by reason
 # Scrape keepers as job="logkeeper" with a `zone` label (README: Monitor).
 #
 # Unit tests: promtool test rules deploy/prometheus/logkeeper-alerts.test.yml
@@ -66,6 +65,27 @@ groups:
           summary: "Keepers are down in {{ $value }} zones"
           description: "A segment has one member in each of three zones. With keepers down in two zones, segments with members on both have lost their majority: their writers cannot commit until a keeper returns. Restore the keepers before anything else."
 
+      - alert: LogkeeperKeeperMissing
+        # A host that is gone from discovery has no `up` series, so nothing of it
+        # equals 0. Its zone then has fewer keepers than an hour ago. The second
+        # term keeps a zone that has none left.
+        expr: count by (zone) (up{job="logkeeper"} offset 1h) - (count by (zone) (up{job="logkeeper"}) or 0 * count by (zone) (up{job="logkeeper"} offset 1h)) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Zone {{ $labels.zone }} lost {{ $value }} keepers from the scrapes"
+          description: "The scrapes named {{ $value }} more keepers there an hour ago. Their hosts are gone, or no longer discovered or labelled, so no other alert can fire for them. A replaced host comes back under a new instance and ends this. If keepers were removed on purpose, it ends by itself an hour later. Otherwise check the Auto Scaling group of the zone, then the scrape discovery."
+
+      - alert: LogkeeperNoKeeperScraped
+        expr: absent(up{job="logkeeper"})
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No keeper is scraped at all"
+          description: "Nothing with job=logkeeper is scraped, so no other keeper alert can fire. Check the scrape configuration and the scraper first, then the hosts."
+
       - alert: LogkeeperHintBucketOutage
         # A keeper answers only for one lifetime after its last entry in the
         # bucket, and one that starts not before its first. Two zones without
@@ -87,9 +107,8 @@ groups:
           description: "Its last entry lets it answer for {{ $value }} more seconds. At 0 it answers nobody until it reaches {{ $labels.bucket }} again, and then goes on by itself. Check the bucket, the network path from this host and the keeper role."
 
       - alert: LogkeeperNearCapacity
-        # 0.9 × the module's `timings.capacity` (default 1048576). Past it a
-        # keeper refuses new segments (`Full`).
-        expr: logkeeper_segments_live{job="logkeeper"} > 0.9 * 1048576
+        # Past its capacity a keeper refuses new segments (`Full`).
+        expr: logkeeper_segments_live{job="logkeeper"} > 0.9 * logkeeper_segments_capacity{job="logkeeper"}
         for: 15m
         labels:
           severity: warning
@@ -140,31 +159,6 @@ groups:
         annotations:
           summary: "Keepers in {{ $value }} zones sign no time, because their clocks are not within their bounds"
           description: "Segments with members in these zones get no quorum of signed times, so deadlines, pins and leases of the cluster stop advancing. Nothing is lost. Look for one common cause first: the time source of the hosts, or an image that was rolled out."
-
-      - alert: LogkeeperOwnerHandoffsStuck
-        expr: logkeeper_owner_pending_handoffs{job="logkeeper"} > 0
-        for: 15m
-        labels:
-          severity: warning
-        annotations:
-          summary: "Keeper {{ $labels.instance }} has pending owner handoffs"
-          description: "Owner handoffs have been pending for at least 15 minutes. The predecessor view is retained while handoffs await acknowledgement."
-
-      - alert: LogkeeperForwardingFailures
-        expr: increase(logkeeper_forwarding_failures_total{job="logkeeper"}[10m]) > 0
-        labels:
-          severity: warning
-        annotations:
-          summary: "Keeper {{ $labels.instance }} reports forwarding failures in lane {{ $labels.lane }}"
-          description: "Forwarding work in this lane failed during the last 10 minutes."
-
-      - alert: LogkeeperDirectoryFailures
-        expr: increase(logkeeper_keeper_directory_failures_total{job="logkeeper"}[10m]) > 0
-        labels:
-          severity: warning
-        annotations:
-          summary: "Keeper {{ $labels.instance }} reports directory failures with reason {{ $labels.reason }}"
-          description: "A directory refresh or proposal failed with this reason during the last 10 minutes."
 
       - alert: LogkeeperConnectionsRefused
         expr: increase(logkeeper_connections_refused_total{job="logkeeper"}[10m]) > 0
@@ -221,6 +215,15 @@ groups:
           summary: "Keeper {{ $labels.instance }} refuses appends for want of space"
           description: "It still serves reads, fences and drops. Segments that a published flush covers can still be dropped. A log whose quorum is refused can publish no flush, so nothing else is released without more keepers or disk."
 
+      - alert: LogkeeperScopeOutOfSpace
+        expr: logkeeper_scopes_without_appends{job="logkeeper"} > 0 and on (instance, zone) logkeeper_space_level{job="logkeeper"} >= 2
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Keeper {{ $labels.instance }} refuses the appends of {{ $value }} scopes"
+          description: "Each holds its whole quota of the keeper's disk or memory, over all its owner groups. Other scopes are not affected. Release log of the scope, add keepers, or raise quotas.scope_percent."
+
       - alert: LogkeeperGroupOutOfSpace
         expr: logkeeper_groups_without_appends{job="logkeeper"} > 0 and on (instance, zone) logkeeper_space_level{job="logkeeper"} >= 2
         for: 1m
@@ -228,7 +231,7 @@ groups:
           severity: critical
         annotations:
           summary: "Keeper {{ $labels.instance }} refuses the appends of {{ $value }} owner groups"
-          description: "Each holds its whole share of the keeper, three quarters of its disk or memory. Other groups are not affected. Release log of the group or add keepers."
+          description: "Each holds its whole quota of the keeper's disk or memory. Other groups of its scope are not affected. Release log of the group, add keepers, or raise quotas.group_percent."
 
       - alert: LogkeeperReserveMissing
         expr: logkeeper_volume_reserve_held{job="logkeeper"} == 0
@@ -237,16 +240,7 @@ groups:
           severity: warning
         annotations:
           summary: "Keeper {{ $labels.instance }} has no reserve on volume {{ $labels.volume }}"
-          description: "If the volume is full at the next start, the keeper does not start. Do not restart it before space is free. It allocates the reserve again by itself, on a source volume when it next opens a log there."
-
-      - alert: LogkeeperSourceVolumeLow
-        expr: logkeeper_volume_free_bytes{job="logkeeper", volume!="data"} < 1073741824
-        for: 10m
-        labels:
-          severity: warning
-        annotations:
-          summary: "Source volume {{ $labels.volume }} of keeper {{ $labels.instance }} has less than 1 GiB free"
-          description: "No admission limit covers this volume. Once it is full, forwarding from the streams on it fails. Free or add space."
+          description: "If the volume is full at the next start, the keeper does not start. Do not restart it before space is free. It allocates the reserve again by itself."
 
       - alert: LogkeeperWalSyncFailed
         # Not increase(): the store stops at the failure, so few scrapes can

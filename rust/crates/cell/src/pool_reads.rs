@@ -153,12 +153,12 @@ impl PoolReads {
     }
 
     async fn head_seen(&self, db: Db) -> Result<HeadSeen> {
-        use logkeeper_contract::{Head, Refusal};
+        use logkeeper_proto::{Head, Cause};
 
         match self.log.database(db.0).head().await {
             Ok(head) if matches!(head.value, Head::Ended { .. }) => Ok(HeadSeen::Ended),
             Ok(_) => Ok(HeadSeen::Live),
-            Err(Refusal::NotFound) => Ok(HeadSeen::Absent),
+            Err(Cause::NotFound) => Ok(HeadSeen::Absent),
             Err(refusal) if rtdb_log::refusal::is_retired_unborn(&refusal) => Ok(HeadSeen::Ended),
             Err(error) => Err(log_error(error)),
         }
@@ -297,8 +297,8 @@ async fn caught_up(handle: &DatabaseHandle) -> Result<Option<UnopenedHead>> {
 }
 
 /// What the head register and the quorum round after the capture named together.
-fn found(head: logkeeper_contract::Head, fresh: FreshCut) -> Found {
-    use logkeeper_contract::Head;
+fn found(head: logkeeper_proto::Head, fresh: FreshCut) -> Found {
+    use logkeeper_proto::Head;
 
     match (head, fresh) {
         (Head::Open { segment, .. }, FreshCut::Hot { segment: confirmed, .. }) => Found::Awake { answered: segment == confirmed },
@@ -333,11 +333,11 @@ pub struct HomeRoute {
     pool: Pool,
     log: PoolLog,
     records: rtdb_cell_registers::records::ControlRecords,
-    wall: Arc<dyn logkeeper_effects::WallClock>,
+    wall: Arc<dyn bijection_effects::WallClock>,
 }
 
 impl HomeRoute {
-    pub fn new(pool: Pool, log: PoolLog, records: rtdb_cell_registers::records::ControlRecords, wall: Arc<dyn logkeeper_effects::WallClock>) -> Self {
+    pub fn new(pool: Pool, log: PoolLog, records: rtdb_cell_registers::records::ControlRecords, wall: Arc<dyn bijection_effects::WallClock>) -> Self {
         Self { pool, log, records, wall }
     }
 
@@ -358,7 +358,7 @@ impl HomeRoute {
         let open = async {
             let (pool, log) = self.address_of(db_id).await?;
             let head = log.database(db_id.uuid()).head().await.map_err(log_error)?;
-            let logkeeper_contract::Head::Open { writer, .. } = head.value else { return Ok(HomeWriter::Unknown) };
+            let logkeeper_proto::Head::Open { writer, .. } = head.value else { return Ok(HomeWriter::Unknown) };
             let cell = Cell::new(log.scope.cell.as_str());
             Membership::resolve_home_writer(&self.records, &cell, &self.pool, &pool, writer, self.wall.as_ref(), budget).await
         };

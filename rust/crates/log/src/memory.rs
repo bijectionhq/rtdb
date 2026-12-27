@@ -10,18 +10,17 @@ use std::{
 };
 
 use logkeeper::{KeeperPort, PortError};
-use logkeeper_contract::{
-    BoxFuture, Caller, ClockBounds, ClusterId, DropState, ED25519, IdentitySignature, IdentitySigner, EvidenceVerifier, IdentityVerifier,
-    GroupId, KeeperId, KeyDigest, Member, NodeId, OwnerGroup, Role, ScopeId, SegmentId, SignKind, SignedDrop, Signer, StoreIncarnation,
-    Zone, verify_signature,
-};
+use {logkeeper_proto::{BoxFuture, DropState, SignedDrop}, logkeeper_contract::{
+    Caller, ClusterId, ED25519, IdentitySignature, IdentitySigner, EvidenceVerifier, IdentityVerifier, GroupId, KeeperId,
+    KeyDigest, Member, NodeId, OwnerGroup, Role, ScopeId, SegmentId, SignKind, Signer, StoreIncarnation, Zone, verify_signature,
+}, logkeeper_law::ClockBounds};
 use logkeeper_keeper::{
     Held, KeeperIdentity, KeeperStore, KeyCopies, KeyCopy, KeyNote, RetiredKey, SegmentKeyName, StoreMint,
     StoreSettings, Unread,
 };
-use logkeeper_proto::{Bucket, RegisterError, SegRefusal, SegReply, SegRequest};
+use {bijection_object_store::{Bucket, RegisterError}, logkeeper_proto::{SegRefusal, SegReply, SegRequest}};
 use parking_lot::RwLock;
-use logkeeper_effects::{Entropy, Monotonic, Skew, Skewed, WallClock};
+use bijection_effects::{Entropy, Monotonic, Skew, Skewed, WallClock};
 use rtdb_domain::{names::CellName, placement::PoolId};
 use rtdb_effects::Effects;
 use rtdb_scratch::LocalDirectory;
@@ -59,7 +58,7 @@ impl KeeperPort for BytelessKeepers {
         Box::pin(async { Ok(SegReply::Refused(SegRefusal::NotFound)) })
     }
 
-    fn call_member<'a>(&'a self, member: &Member, request: SegRequest, _progress: &'a logkeeper::ReplyProgress) -> BoxFuture<'a, std::result::Result<SegReply, PortError>> {
+    fn call_member<'a>(&'a self, member: &Member, request: SegRequest, _progress: &'a logkeeper_proto::ReplyProgress) -> BoxFuture<'a, std::result::Result<SegReply, PortError>> {
         let (SegRequest::Drop { segment } | SegRequest::Absence { segment }) = request else {
             return self.call(member.keeper, request);
         };
@@ -110,7 +109,7 @@ impl IdentitySigner for KeeperSigningKey {
 
     fn sign(&self, kind: SignKind, bytes: &[u8]) -> io::Result<IdentitySignature> {
         IdentitySignature::new(
-            vec![self.signer.public_key().to_vec()], ED25519, self.signer.sign(kind, bytes).to_vec(),
+            logkeeper_contract::SignerCredential::RawPublicKey(self.signer.public_key()), ED25519, self.signer.sign(kind, bytes).to_vec(),
         )
     }
 }
@@ -152,7 +151,8 @@ fn scoped_message(identity: &[u8], bytes: &[u8]) -> Vec<u8> {
 
 impl IdentityVerifier for KeeperPublicKeys {
     fn verify_caller(&self, _: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature) -> Option<Caller> {
-        let [identity] = signature.chain() else { return None; };
+        let logkeeper_contract::SignerCredential::CertChain(chain) = signature.credential() else { return None };
+        let [identity] = chain.as_slice() else { return None; };
         let value = <&[u8; 64]>::try_from(signature.signature()).ok()?;
         if signature.scheme != ED25519 || !verify_signature(
             &self.writer_authority, kind, &scoped_message(identity, bytes), value,
@@ -170,7 +170,7 @@ impl IdentityVerifier for KeeperPublicKeys {
 
     fn verify_identity(&self, keeper: KeeperId, _at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature) -> Option<Zone> {
         let (expected, zone) = self.keepers.get(&keeper)?;
-        let [key] = signature.chain() else { return None; };
+        let logkeeper_contract::SignerCredential::RawPublicKey(key) = signature.credential() else { return None; };
         let value = <&[u8; 64]>::try_from(signature.signature()).ok()?;
         (signature.scheme == ED25519 && key.as_slice() == expected.as_slice()
             && verify_signature(expected, kind, bytes, value)).then(|| zone.clone())
@@ -209,7 +209,7 @@ struct SharedKeepers {
     root: PathBuf,
     cluster: ClusterId,
     quiet_ms: u64,
-    clock_bounds: logkeeper_contract::ClockBounds,
+    clock_bounds: logkeeper_law::ClockBounds,
     /// Each keeper with the store it runs now: a keeper started over `Fresh` media is a new store
     /// (STORE-INCARNATION) and replaces its entry.
     members: RwLock<Vec<Member>>,
@@ -254,7 +254,7 @@ impl SharedKeepers {
         let mut settings = StoreSettings::new(identity, self.quiet_ms, self.monotonic.clone(), self.entropy.clone()).with_mint(StoreMint::Given(next));
         settings.clock_bounds = self.clock_bounds;
         let clock = Skewed::new(Arc::clone(&self.wall), skew);
-        let store = KeeperStore::open(&dir, settings, logkeeper_keeper::StoreClock::Fixed(Arc::new(move || clock.now().as_micros())), None).map_err(|err| {
+        let store = KeeperStore::open(&dir, settings, logkeeper_keeper::StoreClock::Fixed(Arc::new(move || clock.now().as_micros()))).map_err(|err| {
             Anomaly::from_code(crate::errors::KEEPER_OPEN, format!("Could not open in-process keeper {}: {err}", member.keeper.0))
         })?;
         let incarnation = store.segments.incarnation();
@@ -272,13 +272,13 @@ mod keeper_time;
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable, clippy::indexing_slicing, reason = "Only simulations and tests link it.")]
 mod simulated;
 #[cfg(any(test, feature = "sim"))]
-pub use logkeeper_keeper::{SimDiskFaults, SimDiskStats};
+pub use logkeeper_keeper::sim_internals::{SimDiskFaults, SimDiskStats};
 #[cfg(any(test, feature = "sim"))]
 use simulated::SimulatedKeepers;
 #[cfg(any(test, feature = "sim"))]
 pub use simulated::AppendCut;
 #[cfg(any(test, feature = "sim"))]
-pub use logkeeper_keeper::SimWalCut;
+pub use logkeeper_keeper::sim_internals::SimWalCut;
 
 #[derive(Clone)]
 enum KeeperBackend {
@@ -323,15 +323,12 @@ impl KeeperSet {
         }
     }
 
-    /// Stops `keeper`, dropping its running store while keeping its media directory intact. Its held reads decide
-    /// again at once, as a stopping keeper ends them, and find it stopped. Returns `true` if `keeper` was running.
+    /// Stops `keeper`, dropping its running store while keeping its media directory intact. Returns `true` if `keeper` was running.
     pub fn stop(&self, keeper: KeeperId) -> bool {
         match &self.backend {
             KeeperBackend::Disk(shared) => {
                 let Some(slot) = shared.slots.get(&keeper) else { return false };
-                let mut current = slot.write();
-                let stopped = current.take();
-                stopped.inspect(|store| store.owners.end_holds()).is_some()
+                slot.write().take().is_some()
             }
             #[cfg(any(test, feature = "sim"))]
             KeeperBackend::Simulated(sim) => sim.stop(keeper),
@@ -520,14 +517,14 @@ impl KeeperPort for InProcessKeeperPort {
             group: group.group.as_str().to_owned(),
         }).map_err(io::Error::other)?;
         let signature = self.shared.writer_authority.sign(kind, &scoped_message(&identity, bytes));
-        IdentitySignature::new(vec![identity], ED25519, signature.to_vec())
+        IdentitySignature::new(logkeeper_contract::SignerCredential::CertChain(vec![identity]), ED25519, signature.to_vec())
     }
 
     fn call_member<'a>(
         &'a self,
         member: &Member,
         request: SegRequest,
-        _progress: &'a logkeeper::ReplyProgress,
+        _progress: &'a logkeeper_proto::ReplyProgress,
     ) -> BoxFuture<'a, std::result::Result<SegReply, PortError>> {
         // The keeper and its certified zone route the call; the keeper itself judges the store a request names.
         if !self.shared.verifier.routes(member) {
@@ -536,9 +533,7 @@ impl KeeperPort for InProcessKeeperPort {
         self.call(member.keeper, request)
     }
 
-    /// A held request ([`SegRequest::hold_bound`]) is held as a keeper connection holds it: decided, then
-    /// decided again on each of the store's wake-ups until its bound runs out, when it is decided without waiting.
-    /// Nothing polls, and dropping the call drops the wake-up.
+    /// The answer of `keeper` to `request`. A keeper that is stopped can't be reached.
     fn call(
         &self,
         keeper: KeeperId,
@@ -546,41 +541,19 @@ impl KeeperPort for InProcessKeeperPort {
     ) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
         Box::pin(async move {
             let call = KeeperCall::admit(&self.shared, keeper)?;
-            let Some(bound) = request.hold_bound() else {
-                let caller = self.caller.clone();
-                return match request {
-                    SegRequest::Witness { .. } | SegRequest::Query { .. } | SegRequest::Read { .. }
-                    | SegRequest::Describe { .. } | SegRequest::PlainBatch { .. } => {
-                        call.decide(|store| store.step(&caller, request))
-                    }
-                    SegRequest::Append { .. } | SegRequest::Beacon { .. } | SegRequest::Stamp { .. }
-                    | SegRequest::Fence { .. } | SegRequest::Repair { .. } | SegRequest::Genesis { .. }
-                    | SegRequest::Drop { .. } | SegRequest::Absence { .. } | SegRequest::Owner(_) => {
-                        call.blocking(move |store| store.step(&caller, request)).await
-                    }
-                };
-            };
-            if let SegRequest::Drop { segment } = request {
-                return self.drop_segment(call, segment).await;
-            }
-            let clock = self.shared.monotonic.as_ref();
-            let deadline = clock.now().saturating_add(bound);
-            while clock.now() < deadline {
-                let asked = request.clone();
-                match call.decide(|store| store.hold(&self.caller, asked))? {
-                    Held::Answer(reply) => return Ok(reply),
-                    // Only a drop waits for a key, and `drop_segment` answered every drop.
-                    Held::Key(_) => return Err(PortError::Unreachable),
-                    Held::Wait(wake) => {
-                        tokio::select! {
-                            biased;
-                            () = clock.sleep_until(deadline) => break,
-                            _ = wake => {}
-                        }
-                    }
+            let caller = self.caller.clone();
+            match request {
+                SegRequest::Drop { segment } => self.drop_segment(call, segment).await,
+                SegRequest::Witness { .. } | SegRequest::Query { .. } | SegRequest::Read { .. }
+                | SegRequest::Describe { .. } | SegRequest::PlainBatch { .. } => {
+                    call.decide(|store| store.step(&caller, request))
+                }
+                SegRequest::Append { .. } | SegRequest::Beacon { .. } | SegRequest::Stamp { .. }
+                | SegRequest::Fence { .. } | SegRequest::Repair { .. } | SegRequest::Genesis { .. }
+                | SegRequest::Absence { .. } | SegRequest::Commits { .. } => {
+                    call.blocking(move |store| store.step(&caller, request)).await
                 }
             }
-            call.decide(|store| store.step(&self.caller, request))
         })
     }
 }
@@ -607,8 +580,6 @@ impl InProcessKeeperPort {
         let name = match call.clone().blocking(move |store| store.hold(&caller, request)).await? {
             Held::Answer(reply) => return Ok(reply),
             Held::Key(name) => name,
-            // A drop waits for nothing but its key.
-            Held::Wait(_) => return Err(PortError::Unreachable),
         };
         let Some(key) = self.shared.keys.retired(name).await else {
             return Ok(SegReply::Refused(SegRefusal::KeyNotRetired));
@@ -644,7 +615,7 @@ impl KeeperCall {
         self, decision: impl FnOnce(&KeeperStore) -> io::Result<T> + Send + 'static,
     ) -> std::result::Result<T, PortError> {
         let runtime = Arc::clone(&self.shared.monotonic);
-        logkeeper_effects::run_offloaded(runtime.as_ref(), move || {
+        bijection_effects::run_offloaded(runtime.as_ref(), move || {
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.decide(decision)))
         }).await.map_err(|_| PortError::Unreachable)?
     }
@@ -665,19 +636,19 @@ pub fn in_process(
         keeper_count,
         zone_count,
         quiet_ms,
-        logkeeper_contract::ClockBounds::DEFAULT,
+        logkeeper_law::ClockBounds::DEFAULT,
         effects,
     )
 }
 
-/// [`in_process`] with explicit X-7 [`logkeeper_contract::ClockBounds`] on every in-process keeper.
+/// [`in_process`] with explicit X-7 [`logkeeper_law::ClockBounds`] on every in-process keeper.
 pub fn in_process_with_clock_bounds(
     scratch_parent: &std::path::Path,
     cell: CellName,
     keeper_count: usize,
     zone_count: usize,
     quiet_ms: u64,
-    clock_bounds: logkeeper_contract::ClockBounds,
+    clock_bounds: logkeeper_law::ClockBounds,
     effects: &Effects,
 ) -> Result<(KeeperSet, KeeperPorts)> {
     open_keepers(scratch_parent, cell, keeper_count, zone_count, quiet_ms, clock_bounds, Arc::clone(effects.wall()), Arc::clone(effects.monotonic()), effects.entropy().clone(), |_| {
@@ -691,15 +662,15 @@ pub fn in_process_with_clock_bounds(
 
 #[cfg(any(test, feature = "sim"))]
 /// Opens a pure virtual-clock, zero-thread, single-task deterministic in-process keeper set
-/// over Logkeeper's production keeper store ([`logkeeper_keeper::SimKeeperStore`]) on one calm
-/// [`logkeeper_keeper::SimDisk`] per keeper, driven
+/// over Logkeeper's production keeper store ([`logkeeper_keeper::sim_internals::SimKeeperStore`]) on one calm
+/// [`logkeeper_keeper::sim_internals::SimDisk`] per keeper, driven
 /// solely by `effects`'s monotonic clock, wall clock, and seeded entropy.
 pub fn in_process_simulated(
     cell: CellName,
     keeper_count: usize,
     zone_count: usize,
     quiet_ms: u64,
-    clock_bounds: logkeeper_contract::ClockBounds,
+    clock_bounds: logkeeper_law::ClockBounds,
     effects: &Effects,
 ) -> Result<(KeeperSet, KeeperPorts)> {
     let sim = SimulatedKeepers::open_with_effects(
@@ -726,7 +697,7 @@ fn open_keepers(
     keeper_count: usize,
     zone_count: usize,
     quiet_ms: u64,
-    clock_bounds: logkeeper_contract::ClockBounds,
+    clock_bounds: logkeeper_law::ClockBounds,
     wall: Arc<dyn WallClock>,
     monotonic: Arc<dyn Monotonic>,
     entropy: Arc<dyn Entropy>,
@@ -800,11 +771,9 @@ mod fixture;
 pub use fixture::{CutBeforeWrite, KeeperCell, WalSample, WalSyncTotals, file_key_copies, named};
 
 #[cfg(test)]
-mod held_read_tests {
+mod keeper_call_tests {
     use std::time::Duration;
 
-    use logkeeper_contract::{AdvanceStream, FeedKey, FeedKeyRange, MAX_ADVANCE_HOLD_MS};
-    use logkeeper_proto::{OwnerHold, OwnerRequest, SegRefusal};
     use rtdb_domain::placement::Scope;
 
     use super::*;
@@ -875,7 +844,7 @@ mod held_read_tests {
         let cell = named("cell", "pool").cell;
         use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
         let det = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
-        let (keepers, _) = in_process_simulated(cell, 1, 1, 1_000, logkeeper_contract::ClockBounds::DEFAULT, &det.effects())
+        let (keepers, _) = in_process_simulated(cell, 1, 1, 1_000, logkeeper_law::ClockBounds::DEFAULT, &det.effects())
             .unwrap();
         let first = keepers.members().remove(0);
         let (idle, hit) = keepers.checkpoint_turn(&first, SimWalCut::AfterDirectorySync).unwrap();
@@ -925,54 +894,32 @@ mod held_read_tests {
         };
         let member = keepers.members().remove(0);
         let request = SegRequest::Witness { cluster: log_address::cluster(&cell), nonce: [1; 32] };
-        assert!(port.call_member(&member, request.clone(), &logkeeper::ReplyProgress::default()).await.is_ok());
+        assert!(port.call_member(&member, request.clone(), &logkeeper_proto::ReplyProgress::default()).await.is_ok());
         let legacy = Member { zone: Zone::new("eu-west-1a").unwrap(), ..member };
-        assert!(matches!(port.call_member(&legacy, request, &logkeeper::ReplyProgress::default()).await, Err(PortError::Unreachable)));
+        assert!(matches!(port.call_member(&legacy, request, &logkeeper_proto::ReplyProgress::default()).await, Err(PortError::Unreachable)));
     }
 
-    fn held_position(scope: &Scope) -> SegRequest {
-        let stream = AdvanceStream {
-            group_ref: log_address::group_ref(scope),
-            range: FeedKeyRange { start: FeedKey::new(vec![0]).unwrap(), end: None },
-            birth: 1,
-        };
-        SegRequest::Owner(OwnerRequest::Tail {
-            stream, epoch: 1, hold: Some(OwnerHold { generation: 1, seq: 0, bound_ms: MAX_ADVANCE_HOLD_MS }),
-        })
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_held_read_the_keeper_cannot_hold_is_answered_at_once_not_at_its_bound() {
-        let scope = named("cell", "pool");
-        let (keepers, ports) = in_process(&std::env::temp_dir(), scope.cell.clone(), 3, 3, 1_000, &rtdb_effects::system::effects()).unwrap();
-        let keeper = keepers.members()[0].keeper;
-        let KeeperBoundary::Standard { port, .. } = ports.boundary([1; 32], NodeId(1), scope.pool.clone()) else {
-            panic!("expected an in-process keeper port");
-        };
-        let started = tokio::time::Instant::now();
-        let reply = port.call(keeper, held_position(&scope)).await.unwrap();
-        assert!(matches!(reply, SegReply::Refused(SegRefusal::Busy | SegRefusal::NotFound | SegRefusal::NotInScope)), "{reply:?}");
-        assert!(started.elapsed() < Duration::from_millis(u64::from(MAX_ADVANCE_HOLD_MS)), "an unowned stream is not held");
+    fn commits(scope: &Scope) -> SegRequest {
+        SegRequest::Commits { group_ref: log_address::group_ref(scope), since_wal_seq: 0, max: 1 }
     }
 
     #[test]
-    fn simulated_owner_reads_distinguish_missing_view_from_foreign_scope() {
+    fn a_simulated_keeper_tells_its_commits_to_its_own_pool_alone_and_a_fresh_store_is_another_member() {
         use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
 
         let det = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
         det.block_on(async {
         let scope = named("cell", "pool");
         let (keepers, ports) = in_process_simulated(
-            scope.cell.clone(), 3, 3, 1_000, logkeeper_contract::ClockBounds::DEFAULT, &det.effects(),
+            scope.cell.clone(), 3, 3, 1_000, logkeeper_law::ClockBounds::DEFAULT, &det.effects(),
         ).unwrap();
         let member = keepers.members().remove(0);
         let KeeperBoundary::Standard { port, .. } = ports.boundary([1; 32], NodeId(1), scope.pool.clone()) else {
             panic!("expected an in-process keeper port");
         };
-        for (scope, refusal) in [(&scope, SegRefusal::Busy), (&named("foreign", "pool"), SegRefusal::NotInScope)] {
-            let reply = port.call_member(&member, held_position(scope), &logkeeper::ReplyProgress::default()).await.unwrap();
-            assert_eq!(reply, SegReply::Refused(refusal));
-        }
+        let ask = |scope| port.call_member(&member, commits(scope), &logkeeper_proto::ReplyProgress::default());
+        assert!(matches!(ask(&scope).await.unwrap(), SegReply::Commits(_)));
+        assert_eq!(ask(&named("foreign", "pool")).await.unwrap(), SegReply::Refused(SegRefusal::NotInScope));
         assert!(keepers.stop(member.keeper));
         keepers.start(member.keeper, KeeperMedia::Fresh, Skew::NONE).unwrap();
         assert!(keepers.checkpoint_turn(&member, SimWalCut::AfterDirectorySync).is_none());
@@ -980,7 +927,7 @@ mod held_read_tests {
     }
 
     #[tokio::test]
-    async fn a_held_read_on_a_stopped_keeper_is_unreachable() {
+    async fn a_call_to_a_stopped_keeper_is_unreachable() {
         let scope = named("cell", "pool");
         let (keepers, ports) = in_process(&std::env::temp_dir(), scope.cell.clone(), 3, 3, 1_000, &rtdb_effects::system::effects()).unwrap();
         let keeper = keepers.members()[0].keeper;
@@ -988,6 +935,6 @@ mod held_read_tests {
             panic!("expected an in-process keeper port");
         };
         assert!(keepers.stop(keeper));
-        assert_eq!(port.call(keeper, held_position(&scope)).await, Err(PortError::Unreachable));
+        assert_eq!(port.call(keeper, commits(&scope)).await, Err(PortError::Unreachable));
     }
 }

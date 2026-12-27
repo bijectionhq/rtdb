@@ -1,4 +1,4 @@
-//! Which frames of a sealed batch a read looks at, where a recorded segment ends, and which release asks for its key.
+//! Which frames of a sealed batch a read looks at, and whether a segment holds a position.
 //!
 //! `verification/verus/w16_c08_steps` mounts this file.
 
@@ -7,17 +7,6 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-
-/// Why the chain says that a segment is released.
-#[derive(Clone, Copy)]
-pub(super) enum Release {
-    /// The position lies below a boundary that the chain verified.
-    BeforeChain,
-    /// Keepers trimmed the position under a covering checkpoint.
-    Trimmed,
-    /// The keepers and the key home hold tombstones.
-    Dropped,
-}
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -55,30 +44,10 @@ pub(super) fn frames_read(fits: bool, frames: usize) -> usize { if fits { frames
 ))]
 pub(super) fn still_owes(owed: bool, asked: bool, may_owe: bool) -> bool { owed || (asked && may_owe) }
 
-/// Where a fenced segment ends: at its last seal, or where its predecessor ends when it sealed nothing.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        sealed is Some ==> sealed == Some(out),
-        sealed is None ==> out == predecessor_end,
-))]
-pub(super) fn recorded_end(sealed: Option<u64>, predecessor_end: u64) -> u64 {
-    match sealed { Some(last) => last, None => predecessor_end }
-}
-
 /// Whether `from` lies below the first segment position, `base`. The members of a segment say nothing about an older one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> base <= from))]
 pub(super) fn is_below(from: u64, base: u64) -> bool { from < base }
 
-/// Whether the segment that a keeper described is the one that was asked for.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> described != named))]
-pub(super) fn same_segment(described: u128, named: u128) -> bool { described == named }
-
-/// Whether the key of the predecessor decides about its release. A trim says nothing about a key. A boundary of the successor
-/// covers an empty predecessor, whose key can still be live.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> release is Trimmed))]
-pub(super) fn asks_key(release: Release) -> bool {
-    match release {
-        Release::BeforeChain | Release::Dropped => true,
-        Release::Trimmed => false,
-    }
-}
+/// Whether the segment from `base` through `end` holds the position `at`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (base <= at <= end)))]
+pub(super) fn is_held(at: u64, base: u64, end: u64) -> bool { base <= at && at <= end }

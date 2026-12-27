@@ -239,7 +239,7 @@ fn from_copy(error: &Error) -> FromCopy {
         | Error::KeyHomeUnsettled { .. } | Error::KeyHomeConflict { .. } => FromCopy::Refused,
         // The key home can deny a name that no keyring has, and a damaged header can give such a name.
         Error::KeyPunctured { .. } | Error::UnitKeyMissing { .. } | Error::ForeignKeyring { .. } | Error::PermissionDenied { .. }
-        | Error::KeyHomeDamaged { .. } | Error::KeyHomeInvalid { .. } | Error::KeyHomeRefused { .. } => FromCopy::NoKey,
+        | Error::KeyHomeDamaged { .. } | Error::KeyHomeInvalid { .. } => FromCopy::NoKey,
         _ => FromCopy::Broken,
     }
 }
@@ -2034,7 +2034,6 @@ impl rtdb_blob::BlobStore for UnitInnerBlob {
 mod tests {
     use rtdb_budget::memory::MemoryBudget;
 
-    use logkeeper_proto::{Bucket as _, Objects as _};
     use rtdb_keys::names::LineageId;
 
     use super::*;
@@ -2104,7 +2103,7 @@ mod tests {
 
     #[tokio::test]
     async fn refused_entropy_leaves_the_publication_unallocated() {
-        use logkeeper_effects::{Entropy, EntropyFailed};
+        use bijection_effects::{Entropy, EntropyFailed};
         struct Refuse;
         impl Entropy for Refuse {
             fn fill_bytes(&self, _: &mut [u8]) -> std::result::Result<(), EntropyFailed> { Err(EntropyFailed) }
@@ -2118,7 +2117,7 @@ mod tests {
             Arc::new(keyhome::MemoryKeyBucket::new("replica")),
             key_runtime(&effects),
         ).await.unwrap();
-        let kms = keyhome::MemoryKms::new(keyhome::Key32::new([7; 32]), effects.entropy().clone());
+        let kms = keyhome::MemoryKms::new(logkeeper_primitives::Key32::new([7; 32]), effects.entropy().clone());
         let keys = Arc::new(UnitKeyrings::new(Arc::new(LineageSecrets::new(Arc::new(home), Arc::new(kms)))));
         let (_, refusing) = open_at_root(keys.clone(), PlaintextTier::Off);
         assert!(refusing.object_allocator().is_err());
@@ -2663,13 +2662,13 @@ mod tests {
 
     #[tokio::test]
     async fn the_recovery_copy_stops_opening_under_its_replica_keyring_after_a_puncture() {
-        use logkeeper_proto::Bucket;
+        use bijection_object_store::Bucket;
         use rtdb_keys::keyrings::{LineageSecrets, PublicationKeyHome};
 
         let primary: Arc<dyn Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
         let replica_keys: Arc<dyn Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("replica"));
         let home = PublicationKeyHome::open("test", primary, replica_keys.clone(), keyhome::KeyRuntime::host()).await.unwrap();
-        let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap(), rtdb_effects::system::entropy()));
+        let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::MemoryKms::new(logkeeper_primitives::Key32::new([7; 32]), rtdb_effects::system::entropy()));
         let clock = Arc::new(ManualLeaseClock::default());
         let keys = Arc::new(UnitKeyrings::with_clock(
             Arc::new(LineageSecrets::with_clock(Arc::new(home), kms.clone(), clock.clone())), clock.clone(),
@@ -3085,7 +3084,7 @@ mod tests {
         let sealed = raw.read_object(&key, ObjectRead::Whole).await.unwrap().slice(physical.start as usize..physical.end as usize);
         let stalled = reader.read_at(0..4, async {
             puncture_elsewhere(&store, &raw, &key, &clock).await;
-            clock.advance(keyhome::L_KEY);
+            clock.advance(logkeeper_primitives::L_KEY);
             Ok(sealed.clone())
         });
         assert!(matches!(stalled.await, Err(Error::KeyPunctured { .. })));
@@ -3103,7 +3102,7 @@ mod tests {
         assert_eq!(&store.read_object(&unit, ObjectRead::Whole).await.unwrap()[..], b"forgettable");
         puncture_elsewhere(&store, &raw, &unit, &clock).await;
         assert_eq!(&store.read_object(&unit, ObjectRead::Whole).await.unwrap()[..], b"forgettable", "a leased keyring serves until its lease ends");
-        clock.advance(keyhome::L_KEY);
+        clock.advance(logkeeper_primitives::L_KEY);
         let erased = store.read_object(&unit, ObjectRead::Whole).await.unwrap_err();
         assert!(matches!(&erased, Error::KeyPunctured { .. }));
         assert_eq!(rtdb_value::error::Anomaly::from(erased).code.name, "rtdb/unit-unreadable");
@@ -3180,7 +3179,7 @@ mod tests {
         for _ in 0..3 {
             assert_eq!(&store.read_object(&unit, ObjectRead::Whole).await.unwrap()[..], b"hot page", "served without reading or opening the unit again");
         }
-        clock.advance(keyhome::L_KEY);
+        clock.advance(logkeeper_primitives::L_KEY);
         assert!(store.read_object(&unit, ObjectRead::Whole).await.is_err(), "past the lease the cached plaintext is not served");
         raw.put(&unit, sealed).await.unwrap();
         assert_eq!(&store.read_object(&unit, ObjectRead::Whole).await.unwrap()[..], b"hot page");
@@ -3212,7 +3211,7 @@ mod tests {
 
         puncture_elsewhere(&store, &raw, &unit, &clock).await;
         assert_eq!(&store.read_object(&unit, ObjectRead::Whole).await.unwrap()[..], b"forgettable", "another node's puncture reaches the cache with the lease");
-        clock.advance(keyhome::L_KEY);
+        clock.advance(logkeeper_primitives::L_KEY);
         for _ in 0..2 {
             assert_eq!(rtdb_value::error::Anomaly::from(store.read_object(&unit, ObjectRead::Whole).await.unwrap_err()).code.name, "rtdb/unit-unreadable");
         }
@@ -3233,7 +3232,7 @@ mod tests {
         lease.publish(&pool, &unit, || panic!("an invalidated fill was published"));
 
         puncture_elsewhere(&store, &raw, &unit, &clock).await;
-        clock.advance(keyhome::L_KEY);
+        clock.advance(logkeeper_primitives::L_KEY);
         assert!(!lease.admits(&pool, &unit));
         let refused = pool.get(&unit).await.err().unwrap();
         assert_eq!(rtdb_value::error::Anomaly::from(refused).code.name, "rtdb/unit-unreadable");
@@ -3335,7 +3334,7 @@ mod tests {
             third_store.put_unit(&name(&unit), &rtdb_value::page_layout::FIXED, plaintext.clone()).await,
             Err(Error::KeyPunctured { .. })
         ));
-        clock.advance(keyhome::L_KEY);
+        clock.advance(logkeeper_primitives::L_KEY);
         assert!(
             third_store
                 .put_unit(&name(&unit), &rtdb_value::page_layout::FIXED, plaintext)

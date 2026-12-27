@@ -1,16 +1,19 @@
 //! The same database over a disk that loses power.
 
+use std::sync::Arc;
+
 use super::{common::*, test_data::texts};
-use logkeeper_keeper::SimDiskFaults;
-use crate::{EmbeddedConfig, Standalone, LocalMemory, OpenError, Simulation, SubmitError, WhenAbsent};
+use crate::{DiskFaults, EmbeddedConfig, FaultDisk, OpenError, SimDisk as _, Simulation, Standalone, SubmitError, WhenAbsent};
 use rtdb_frame_evidence::decision_log::Settled;
 use rtdb_domain::scope::DecisionScope;
 
-fn failing() -> SimDiskFaults {
-    SimDiskFaults {
-        enabled: true, power_loss_ppm: 1_000_000, crash_tear_tail_ppm: 500_000, crash_reorder_ppm: 500_000,
-        ..SimDiskFaults::calm()
-    }
+fn failing() -> DiskFaults {
+    DiskFaults { power_loss: 1_000, torn_by_crash: 500, reordered_by_crash: 500, ..DiskFaults::NONE }
+}
+
+fn on(seed: u64) -> (Arc<FaultDisk>, Simulation) {
+    let disk = Arc::new(FaultDisk::new(seed, DiskFaults::NONE));
+    (disk.clone(), Simulation::over(disk))
 }
 
 fn reopen(simulation: &Simulation) -> Standalone {
@@ -20,20 +23,20 @@ fn reopen(simulation: &Simulation) -> Standalone {
 #[test]
 fn a_power_loss_keeps_what_was_decided_and_settles_what_was_not() {
     for seed in 0..3 {
-        let simulation = Simulation::over(LocalMemory::new(seed, SimDiskFaults::calm()));
+        let (disk, simulation) = on(seed);
         let everyone = DecisionScope::unrestricted();
         let mut database = Standalone::open_memory(&simulation, config()).unwrap();
         assert!(matches!(Standalone::open_memory(&simulation, config()), Err(OpenError::AlreadyOpen)));
         assert!(database.submit(&request(1, vec![define(), put(1, "a")]), PRINCIPAL, &everyone).unwrap().applied());
         let before = database.cut().unwrap();
 
-        simulation.memory().disk().set_faults(failing());
+        disk.set_faults(failing());
         let lost = request(2, vec![put(2, "b")]);
         let failure = database.submit(&lost, PRINCIPAL, &everyone).unwrap_err();
-        assert!(simulation.memory().disk().lost_power(), "seed {seed}");
+        assert!(disk.lost_power(), "seed {seed}");
         drop(database);
-        simulation.memory().disk().crash();
-        simulation.memory().disk().set_faults(SimDiskFaults::calm());
+        disk.crash();
+        disk.set_faults(DiskFaults::NONE);
 
         let mut database = reopen(&simulation);
         let changed = database.cut().unwrap() != before;
@@ -63,7 +66,7 @@ fn a_power_loss_keeps_what_was_decided_and_settles_what_was_not() {
         drop(database);
 
         // A crash of an idle disk loses nothing.
-        simulation.memory().disk().crash();
+        disk.crash();
         assert_eq!(reopen(&simulation).cut().unwrap(), after, "seed {seed}");
     }
 }
@@ -71,19 +74,19 @@ fn a_power_loss_keeps_what_was_decided_and_settles_what_was_not() {
 #[test]
 fn the_same_handle_goes_on_after_the_disk_comes_back() {
     for seed in 0..3 {
-        let simulation = Simulation::over(LocalMemory::new(seed, SimDiskFaults::calm()));
+        let (disk, simulation) = on(seed);
         let everyone = DecisionScope::unrestricted();
         let mut database = Standalone::open_memory(&simulation, config()).unwrap();
         assert!(database.submit(&request(1, vec![define(), put(1, "a")]), PRINCIPAL, &everyone).unwrap().applied());
         let before = database.cut().unwrap();
 
-        simulation.memory().disk().set_faults(failing());
+        disk.set_faults(failing());
         let lost = request(2, vec![put(2, "b")]);
         database.submit(&lost, PRINCIPAL, &everyone).unwrap_err();
         // The disk is still gone, so each call tries again and fails.
         assert!(database.submit(&lost, PRINCIPAL, &everyone).is_err(), "seed {seed}");
-        simulation.memory().disk().crash();
-        simulation.memory().disk().set_faults(SimDiskFaults::calm());
+        disk.crash();
+        disk.set_faults(DiskFaults::NONE);
 
         assert!(database.submit(&lost, PRINCIPAL, &everyone).unwrap().applied(), "seed {seed}");
         assert_eq!(texts(&database), ["a", "b"], "seed {seed}");
@@ -95,16 +98,16 @@ fn the_same_handle_goes_on_after_the_disk_comes_back() {
 #[test]
 fn an_erase_that_loses_power_ends_at_the_next_opening() {
     for seed in 0..3 {
-        let simulation = Simulation::over(LocalMemory::new(seed, SimDiskFaults::calm()));
+        let (disk, simulation) = on(seed);
         let everyone = DecisionScope::unrestricted();
         let mut database = Standalone::open_memory(&simulation, config()).unwrap();
         let rows = vec![define(), put(1, "kept"), put_of(2, "a secret", b"unit/ada")];
         assert!(database.submit(&request(1, rows), PRINCIPAL, &everyone).unwrap().applied());
-        simulation.memory().disk().set_faults(failing());
+        disk.set_faults(failing());
         let _ = database.checkpoint();
         drop(database);
-        simulation.memory().disk().crash();
-        simulation.memory().disk().set_faults(SimDiskFaults::calm());
+        disk.crash();
+        disk.set_faults(DiskFaults::NONE);
 
         let mut database = reopen(&simulation);
         assert_eq!(texts(&database), ["kept", "a secret"], "seed {seed}");
@@ -117,7 +120,7 @@ fn an_erase_that_loses_power_ends_at_the_next_opening() {
 
 #[test]
 fn simulated_keeper_outlives_the_runtime_that_created_the_config() {
-    let simulation = Simulation::over(LocalMemory::new(1, SimDiskFaults::calm()));
+    let (_disk, simulation) = on(1);
     let outer = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
     let config = outer.block_on(async { EmbeddedConfig::new([1; 16], [2; 32]) });
     assert!(config.effects.monotonic.parallel());

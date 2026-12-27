@@ -3,7 +3,7 @@
 //! Nothing else is in this module, so nothing else makes one of them. Destruction spends the first by value, and neither is
 //! `Clone`.
 
-use logkeeper_contract::{DeadlineVerdict, IrreversibleDeadline, OnlineBounds};
+use logkeeper_law::{DeadlineVerdict, IrreversibleDeadline, OnlineBounds};
 use rtdb_value::error::Result;
 
 use rtdb_recovery_proof::{Bucket, cell::LiveBucket};

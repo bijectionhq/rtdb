@@ -5,7 +5,7 @@
 mod home_archive_step;
 use home_archive_step as step;
 
-use logkeeper_contract::{Head, Lsn};
+use {logkeeper_proto::Head, logkeeper_contract::Lsn};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_frame_evidence::{certificate::{self, ClientState, Invalid, ReadKind, Selection, SingleLogTimeWitness, VerifiedOwnerPage}, errors::CERTIFICATE_REQUIRED, frame_facts::{AlignedFacts, FrameClock, FrameFacts}};
 use rtdb_log::{DatabaseLog, log_anomaly, restorable_floor::RetainedHistory, sealed_frame::SealedFrame};
@@ -239,10 +239,7 @@ mod tests {
 
     #[test]
     fn archive_evidence_refuses_an_authenticated_retired_frame() {
-        use logkeeper_contract::{
-            BatchSeal, FeedKey, KeeperId, LOG_FORMAT, Member, NO_ROOT, NodeId, Predecessor,
-            SegmentGenesis, Signer, Zone, chain_base, plain_root,
-        };
+        use {logkeeper_contract::{BatchSeal, KeeperId, LOG_FORMAT, Member, NO_ROOT, NodeId, Signer, Zone, chain_base, plain_root}, logkeeper_proto::{Predecessor, SegmentGenesis}};
         use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening};
         use rtdb_log::{sealed_frame::SealedFrames, writer_seal::WriterSeal};
 
@@ -251,7 +248,7 @@ mod tests {
         let log_ref = rtdb_log::log_address::log_ref(&rtdb_log::memory::named("cell", "pool").db(uuid::Uuid::from_u128(1)));
         let genesis = logkeeper_testkit::bind_writer(SegmentGenesis {
             writer_binding: logkeeper_testkit::unbound_writer(),
-            format: LOG_FORMAT, admission: 0, quiet_ms: 0, feed_key: FeedKey::for_log(log_ref.log), log_ref, writer: [1; 32],
+            format: LOG_FORMAT, admission: 0, quiet_ms: 0, log_ref, writer: [1; 32],
             writer_node: NodeId(1), segment_key: signer.public_key(), base: at, predecessor: Predecessor::Empty { opaque_root_digest: NO_ROOT },
             members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(id)) }).collect(),
             nonce: 1, last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),

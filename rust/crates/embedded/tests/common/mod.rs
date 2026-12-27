@@ -2,7 +2,7 @@
 #![allow(dead_code, reason = "each test binary uses its own part")]
 use std::{future::Future, pin::pin, sync::{Arc, atomic::{AtomicI64, Ordering}}, task::{Context, Poll, Waker}};
 
-use logkeeper_effects::{WallClock, WallTime};
+use bijection_effects::{WallClock, WallTime};
 use super::EmbeddedConfig;
 use rtdb_typed_model::{
     model::{ColumnDef, ColumnType, TableDef, TableName, Value},

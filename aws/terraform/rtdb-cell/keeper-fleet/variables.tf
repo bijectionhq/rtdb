@@ -88,21 +88,6 @@ variable "peer_ipv6_cidrs" {
   }
 }
 
-variable "pool_bindings" {
-  description = <<-EOT
-    Where RTDB's registers bucket `bucket` holds each pool's storage domain, `<prefix><pool><suffix>`, and the IAM policy
-    by which the keepers' role finds and reads those registers. The caller owns that bucket, its layout and the policy.
-  EOT
-  type        = object({ bucket = string, prefix = string, suffix = string, policy = string })
-
-  validation {
-    condition = alltrue([for statement in jsondecode(var.pool_bindings.policy).Statement :
-      statement.Effect == "Allow" && length(setsubtract(flatten([statement.Action]), ["s3:GetObject", "s3:ListBucket"])) == 0
-    ])
-    error_message = "The keepers only list and read the pools' bindings."
-  }
-}
-
 variable "instance_type" {
   description = "Qualified arm64 or x86_64 Nitro EC2 type with exactly one local NVMe SSD."
   type        = string
@@ -227,7 +212,7 @@ variable "timings" {
 # ---------------------------------------------------------------------------
 # The RTDB cell makes this bucket for Logkeeper alone. It holds no register of RTDB.
 variable "registers_bucket_name" {
-  description = "The log_registers.bucket_name output of RTDB's rtdb-cell module: the heads, the hints and the directories of the owner groups."
+  description = "The log_registers.bucket_name output of RTDB's rtdb-cell module: the heads and the hints."
   type        = string
   nullable    = false
 }
@@ -235,25 +220,44 @@ variable "registers_bucket_name" {
 # The RTDB cell makes these buckets for the segment keys and their KEKs alone. Before a keeper drops a segment, it
 # asks both whether they hold the permanent retirement marker of the segment's key.
 variable "key_buckets" {
-  description = "The two buckets of the log's key home and the scopes whose segments these keepers hold: RTDB's storage domains. They also scope the owner-feed directories and select the pools by their bindings. A keeper reads the metadata of a segment key object only, so it needs no KMS permission."
-  type = object({
+  description = "The two buckets of the log's key home for each scope whose segments these keepers hold, by the scope's name, which is an RTDB storage domain. A keeper reads the metadata of a segment key object only, so it needs no KMS permission."
+  type = map(object({
     primary          = string
     secondary        = string
     secondary_region = string
-    scopes           = set(string)
-  })
+  }))
   nullable = false
 
   validation {
-    condition     = var.key_buckets.primary != var.key_buckets.secondary
-    error_message = "Name two different key buckets."
+    condition = (
+      length(var.key_buckets) > 0 &&
+      alltrue([for scope, home in var.key_buckets :
+        home.primary != home.secondary && can(regex("^[a-z0-9-]{1,63}$", scope))
+      ])
+    )
+    error_message = "Name at least one scope, each a storage domain of one to 63 lowercase letters, digits or hyphens, and two different key buckets for each."
   }
+}
+
+variable "quotas" {
+  description = "How a keeper's connections, wire memory, segments, record memory and disk are divided, in percent. keeper_percent is the keepers' own lane of the connections and of the wire memory. scope_percent is the most that one scope has of the rest, over all its owner groups: a cell has one storage domain, so that is all of it. group_percent is the most that one owner group, a pool, has inside its scope, and null leaves it to the scope."
+  type = object({
+    keeper_percent = optional(number, 10)
+    scope_percent  = optional(number, 100)
+    group_percent  = optional(number, 75)
+  })
+  default  = {}
+  nullable = false
+
   validation {
     condition = (
-      length(var.key_buckets.scopes) > 0 &&
-      alltrue([for scope in var.key_buckets.scopes : can(regex("^[a-z0-9-]{1,63}$", scope))])
+      alltrue([for percent in [var.quotas.keeper_percent, var.quotas.scope_percent, coalesce(var.quotas.group_percent, 1)] :
+        floor(percent) == percent && percent >= 1
+      ]) &&
+      var.quotas.keeper_percent <= 50 && var.quotas.scope_percent <= 100 &&
+      coalesce(var.quotas.group_percent, 1) <= var.quotas.scope_percent
     )
-    error_message = "Name at least one scope, each a storage domain of one to 63 lowercase letters, digits or hyphens."
+    error_message = "Use whole percents: keeper_percent of 1 to 50, scope_percent of 1 to 100, and group_percent of 1 to scope_percent."
   }
 }
 

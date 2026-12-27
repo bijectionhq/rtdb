@@ -4,11 +4,11 @@ mod disposal_step;
 use rtdb_value::error::public;
 use std::{collections::BTreeMap, sync::Arc};
 
-use logkeeper_contract::{Checkpoint, Head, Refusal, Versioned};
+use {logkeeper_contract::Checkpoint, logkeeper_proto::{Head, Cause, Versioned}};
 use rtdb_log::{DeadlineVerdict, KeeperTime, LastHead, PoolLog, WitnessedDeadline, log_error};
 use rtdb_log::{ended::{HeadEnd, LogEnded}, log_address, refusal::is_retired_unborn};
 use rtdb_store::register::{Cell, Db, Millis, NodeId, Pool};
-use {logkeeper_effects::WallClock, rtdb_value::{error::Result, timestamp::Timestamp}};
+use {bijection_effects::WallClock, rtdb_value::{error::Result, timestamp::Timestamp}};
 use rtdb_cell_registers::records::{ControlRecords, DatabaseEnd, DropBasis, DropRecord, EndedAt, DropCoverage, DropStatement};
 use rtdb_cell_registers::registers_step::{HeadProof, RegistersNext, registers_next};
 use rtdb_erasure::{DisposalStep, DropOrder, RuledDrop};
@@ -29,48 +29,11 @@ pub(crate) struct DisposalRunner {
     deferred: parking_lot::Mutex<BTreeMap<uuid::Uuid, u32>>,
 }
 
-/// Answers of keeper stores that the operator recorded as destroyed, since this process started.
-static DESTROYED_STORE_ANSWERS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// How often a keeper store answered here although the operator recorded it as destroyed. A loss can have been declared
-/// on that record.
-pub fn destroyed_store_answers() -> u64 {
-    DESTROYED_STORE_ANSWERS.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-/// Raises the alarm for `member`, which answered although the operator's `statement` says that its store no longer exists.
-pub(crate) fn destroyed_store_answered(member: &logkeeper_contract::Member, statement: &str) {
-    DESTROYED_STORE_ANSWERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    tracing::error!(?member, statement, "A keeper store that is recorded as destroyed answered");
-}
-
-/// The operator's records of destroyed keeper stores, as the passes and the writers of one cell read them.
-pub(crate) struct RecordedStores {
-    records: ControlRecords,
-    cell: Cell,
-}
-
-impl RecordedStores {
-    pub(crate) fn new(records: ControlRecords, cell: Cell) -> Self { Self { records, cell } }
-}
-
-impl rtdb_log::unread::DestroyedStores for RecordedStores {
-    fn statement<'a>(&'a self, member: &'a logkeeper_contract::Member) -> logkeeper_contract::BoxFuture<'a, Result<Option<String>>> {
-        Box::pin(async move {
-            Ok(self.records.destroyed_keeper_store(&self.cell, member).await?.map(|record| record.into_statement()))
-        })
-    }
-
-    fn answered(&self, member: &logkeeper_contract::Member, statement: &str) {
-        destroyed_store_answered(member, statement);
-    }
-}
-
 /// Publishes what an ended log owes, through the databases of this node.
 struct EndedPublisher(Arc<dyn WriterDatabases>);
 
 impl rtdb_erasure::OwedErases for EndedPublisher {
-    fn publish<'a>(&'a self, log: &'a rtdb_log::DatabaseLog, ended: LogEnded) -> logkeeper_contract::BoxFuture<'a, Result<()>> {
+    fn publish<'a>(&'a self, log: &'a rtdb_log::DatabaseLog, ended: LogEnded) -> logkeeper_proto::BoxFuture<'a, Result<()>> {
         Box::pin(async move {
             let head = log.head().await.map_err(log_error)?;
             if !disposal_step::selected_end(matches!(&head.value, Head::Ended { .. }), head.value.recorded().0, ended.end().0) {
@@ -166,7 +129,7 @@ impl PoolDrops<'_> {
 }
 
 impl rtdb_erasure::RuledDrops for PoolDrops<'_> {
-    fn of<'a>(&'a self, database: uuid::Uuid) -> logkeeper_contract::BoxFuture<'a, Option<RuledDrop>> {
+    fn of<'a>(&'a self, database: uuid::Uuid) -> logkeeper_proto::BoxFuture<'a, Option<RuledDrop>> {
         Box::pin(async move {
             self.read(Db(database)).await.unwrap_or_else(|error| {
                 tracing::warn!(db = %database, code = %error.code.name, "The drop of a branch's original is unread, which settles nothing for the branch");
@@ -357,10 +320,9 @@ impl DisposalRunner {
                 OrderedHolds::Unknown
             }
         };
-        let dropped = PoolDrops { log: &self.log, records: records.clone(), pool: &self.pool };
-        let destroyed = RecordedStores::new(records, self.cell.clone());
+        let dropped = PoolDrops { log: &self.log, records, pool: &self.pool };
         let owed = EndedPublisher(Arc::clone(&self.databases));
-        let order = DropOrder { holds, over_restore, destroyed: &destroyed, owed: &owed, dropped: &dropped };
+        let order = DropOrder { holds, over_restore, owed: &owed, dropped: &dropped };
         let step = self.databases.collection().dispose(&self.databases.opener().domain_floor(), &self.log, ended, order).await?;
         let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         // It has more to delete and waits for nothing, so it is no deferral.
@@ -634,7 +596,7 @@ impl DatabaseHeads for HeadRegisters {
         let head = match self.heads.read(&address).await {
             Ok(observed) => observed.into_head(),
             Err(refusal) => return disposal_step::refused_head(
-                matches!(refusal, Refusal::NotFound), is_retired_unborn(&refusal), ObservedHead::RetiredUnborn, refusal,
+                matches!(refusal, Cause::NotFound), is_retired_unborn(&refusal), ObservedHead::RetiredUnborn, refusal,
             ).map_err(log_error),
         };
         if head.owner != log_address::group_id(&address.pool) { return Ok(None); }
@@ -960,7 +922,7 @@ pub(super) fn drop_end() -> Head { closed_end(bytes::Bytes::new()) }
 
 #[cfg(test)]
 fn closed_end(memo: bytes::Bytes) -> Head {
-    use logkeeper_contract::{DurablePoint, EndCause, Lsn, SealedCut};
+    use {logkeeper_proto::{DurablePoint, EndCause, SealedCut}, logkeeper_contract::Lsn};
     Head::Ended {
         cut: SealedCut { through: Lsn(5), ..SealedCut::empty(logkeeper_contract::NO_ROOT) },
         cause: EndCause::Closed { proof: DurablePoint::Empty, last: None, held: None, memo },
@@ -1166,7 +1128,7 @@ async fn register_disposal_refuses_a_database_whose_head_does_not_prove_its_drop
     let requester = DisposalRequester { pool: &pool, node: &node };
     let key = claimed(&registers, &disposal, &node).await.marker.key();
     let moved = Head::Sealed {
-        cut: logkeeper_contract::SealedCut::empty(logkeeper_contract::NO_ROOT), proof: logkeeper_contract::DurablePoint::Empty,
+        cut: logkeeper_proto::SealedCut::empty(logkeeper_contract::NO_ROOT), proof: logkeeper_proto::DurablePoint::Empty,
     };
     for heads in [Every(None), Every(Some(moved))] {
         let refused = RegisterDisposer(&registers).fire_register_disposal(&cell, &requester, &EveryOwner, &heads, 0, &key).await;

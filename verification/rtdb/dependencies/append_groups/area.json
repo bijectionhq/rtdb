@@ -1,5 +1,5 @@
 {
-  "summary": "The production split checks the first bad record and minimizes the number of ordered contiguous sends under both caps. Every selected group yields the same claim from copied descriptors or from the original positioned rows, including the plaintext root and ceiling. Settlement reconstructs those groups, checks count and adjacency, refines each claim and recomputes its input digest. Only success yields the last receipt position, equal to the final prepared position. Payload length, descriptor cloning, adjacency, field projections, deterministic digest primitives and asynchronous execution remain external.",
+  "summary": "The production split checks the first bad record and minimizes the number of ordered contiguous sends under both caps. Every selected group yields the same claim from copied descriptors or from the original positioned rows, including the plaintext root. Settlement reconstructs those groups, checks count and adjacency, refines each claim and recomputes its input digest. Only success yields the last receipt position, equal to the final prepared position. Payload length, descriptor cloning, adjacency, field projections, deterministic digest primitives and asynchronous execution remain external.",
   "flags": [
     "--edition",
     "2024",
@@ -82,8 +82,8 @@
       "mutate": [
         {
           "file": "verification/rtdb/dependencies/append_groups/positioned.rs",
-          "find": "            }\n            assert(explains(segment, group@, ceiling, result.unwrap(), *leaf, *node));\n            determined(segment, group@, ceiling, *leaf, *node, result.unwrap());\n        }\n    }\n    result\n}",
-          "replace": "            }\n            assert(explains(segment, group@, ceiling, result.unwrap(), *leaf, *node));\n            determined(segment, group@, ceiling, *leaf, *node, result.unwrap());\n        }\n    }\n    { let _ = result; None }\n}"
+          "find": "            }\n            assert(explains(segment, group@, result.unwrap(), *leaf, *node));\n            determined(segment, group@, *leaf, *node, result.unwrap());\n        }\n    }\n    result\n}",
+          "replace": "            }\n            assert(explains(segment, group@, result.unwrap(), *leaf, *node));\n            determined(segment, group@, *leaf, *node, result.unwrap());\n        }\n    }\n    { let _ = result; None }\n}"
         }
       ],
       "expect": [
@@ -99,8 +99,8 @@
       "mutate": [
         {
           "file": "verification/rtdb/dependencies/append_groups/positioned.rs",
-          "find": "        if result is Some {\n            assert(explains(segment, group@, ceiling, result.unwrap(), *leaf, *node));\n            determined(segment, group@, ceiling, *leaf, *node, result.unwrap());\n        }\n    }\n    result\n}",
-          "replace": "        if result is Some {\n            assert(explains(segment, group@, ceiling, result.unwrap(), *leaf, *node));\n            determined(segment, group@, ceiling, *leaf, *node, result.unwrap());\n        }\n    }\n    { let _ = result; None }\n}"
+          "find": "        if result is Some {\n            assert(explains(segment, group@, result.unwrap(), *leaf, *node));\n            determined(segment, group@, *leaf, *node, result.unwrap());\n        }\n    }\n    result\n}",
+          "replace": "        if result is Some {\n            assert(explains(segment, group@, result.unwrap(), *leaf, *node));\n            determined(segment, group@, *leaf, *node, result.unwrap());\n        }\n    }\n    { let _ = result; None }\n}"
         }
       ],
       "expect": [
@@ -128,30 +128,13 @@
         }
       ]
     },
-    "changed_ceiling": {
-      "defect": "The caller discards the original wall ceiling.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/append_groups/positioned.rs",
-          "find": "let first = sent(segment, selected, ceiling, copy,",
-          "replace": "let first = sent(segment, selected, None, copy,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/append_groups/positioned.rs",
-          "function": "packet",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "empty_claim": {
       "defect": "A nonempty group is offered as a zero-length claim.",
       "mutate": [
         {
           "file": "verification/rtdb/dependencies/append_groups/positioned.rs",
-          "find": "let first = sent(segment, selected, ceiling, copy,",
-          "replace": "let first = sent(segment, &[], ceiling, copy,"
+          "find": "let first = sent(segment, selected, copy,",
+          "replace": "let first = sent(segment, &[], copy,"
         }
       ],
       "expect": [
@@ -193,23 +176,6 @@
           "file": "rust/crates/log/src/segment_log/groups.rs",
           "function": "claim_rows",
           "category": "assertion failed"
-        }
-      ]
-    },
-    "discard_limit": {
-      "defect": "The receiver forgets the ceiling of the group being settled.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/append_groups/positioned.rs",
-          "find": "received(segment, group, limit, &leaf, &node)",
-          "replace": "received(segment, group, None, &leaf, &node)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/append_groups/positioned.rs",
-          "function": "submission",
-          "category": "unable to prove post-condition of closure"
         }
       ]
     },

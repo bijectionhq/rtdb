@@ -31,7 +31,6 @@
     "proof::resolution_step::rebase_locally": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
     "proof::resolution_step::erase_room": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
     "proof::resolution_step::complete_attempt": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
-    "proof::publication_step::check_register": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
     "proof::publication_step::retained_cut": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
     "proof::publication_step::same_predecessor": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
     "proof::publication_step::must_reprepare": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
@@ -409,23 +408,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
           "function": "complete_attempt",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "writer_burst_check_register": {
-      "defect": "Accept a changed register limit.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
-          "find": "    same_head && same_limit\n}",
-          "replace": "    same_head\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
-          "function": "check_register",
           "category": "postcondition not satisfied"
         }
       ]

@@ -4,13 +4,10 @@ Spec: [log.allium](../../spec/log.allium) · Lean namespace: `RTDB.Log` · Crate
 
 ## Scope and invariants
 
-A seat proposes an inclusive append ceiling from the local wall clock plus a learned nonnegative offset and a two-millisecond margin.
-The offset survives an in-place roll and rises to cover observed keeper lead, with an extra margin after a definite `WallAhead`.
+No append carries a bound in keeper time, and no keeper refuses one for its time.
 Neither the host clock nor a refusal establishes witnessed time.
-`SegmentLog::send_shared_with_ceiling` passes the same ceiling through every immediate, deferred and rolling send.
 Logkeeper verifies the signed positions and RTDB checks quorum size, chain coverage and the greatest signed time for every physical group.
-An empty or over-ceiling quorum gives `Unknown(Corrupted)`.
-Only a wholly refused batch can report definite `WallAhead` with the greatest reported keeper time.
+An empty quorum gives `Unknown(Corrupted)`.
 Possible acceptance or a committed prefix keeps the outcome unknown.
 
 A keeper can replay a complete change after a lost reply.
@@ -121,13 +118,8 @@ An ended-node settlement retains the original refusal through the plan.
 A permanent refusal stops even a give-up plan and reports an incident immediately.
 The worker keeps the row and waits for a new assignment turn or a changed operator decision before trying that node again.
 A timeout or retryable failure leaves cleanup pending, and a live writer can finish without raising an incident.
-The ordinary branch of `start_node` calls `LogkeeperLogs::start_retirements` on the cached tier client at every startup.
-Followers and stateless analytical readers share construction without starting this service.
-The worker reconstructs database identities from bounded primary key names, including when a provisioned cursor is unreadable.
-The passive `ScopedHeadRegisters` adapter checks the bound domain and routes the 16-byte discovery position directly to the conditional object store under the existing domain annex grant.
-This position can exist before any head, independently of per-database sweep cursors.
-A matching advance follows a bounded turn for the discovered database or an empty suffix, so successive owners can rotate even when earlier wakes would otherwise consume every tenure.
-Repeated loss before installation can still starve later databases, and a timed-out turn can leave all key work outstanding.
+No node runs a retirement worker, because Logkeeper records every segment in the inventory of its log before it creates the key.
+RTDB asks for an erase with `trim_through` or `dispose_log`, and asks again while the receipt says that something is owed.
 A segment retirement follows the original primary tombstone even after a split.
 The host cannot start a live deletion through this operation.
 The [database log](../../rust/crates/log/src/database_scope.rs) takes bounded two-region inventory from the same domain-bound segment keys that delete, observe and follow.
@@ -229,18 +221,15 @@ After exposure, the closed claim can have no further private readback.
 Its retirement cutoff is the exposed version, preserving any preparations for a new public seal at that version.
 A failed cleanup can retain old preparations until a later seal advances the cutoff.
 The census lists the head prefix of Logkeeper's registers bucket.
-Preparations, the members of installed segments, held votes and retained content-addressed evidence are RTDB's, and live below `registers/rtdb/keepers/<domain>/<database>/` in RTDB's registers bucket.
+Preparations, held votes and retained content-addressed evidence are RTDB's, and live below `registers/rtdb/keepers/<domain>/<database>/` in RTDB's registers bucket.
 Evidence is create-only: the bucket refuses its replacement.
-The [production pool handle](../../rust/crates/log/src/database_scope.rs) constructs head writes and installation reads from the same bound Logkeeper tier.
+The [production pool handle](../../rust/crates/log/src/database_scope.rs) constructs head writes and head reads from the same bound Logkeeper tier.
 Pool and sibling conversions carry the restore turn with the bound ports. Returning to the claimed database restores the same private view, including its refusal of public maintenance.
-Only fixtures can omit this register. A missing provisioned directory stops recovery.
-Logkeeper reserves each exact genesis roster under the current head tag and version before creating its key or asking any keeper to store it.
-After validating the successor, RTDB admits only that reservation to a public or private head swap.
-Recovery can instead withdraw it under the same directory comparison. An absent, withdrawn or closed reservation cannot cross admission.
-Logkeeper reopens the exact withdrawal before retiring even a missing key, so a delayed create meets a tombstone.
-Only the regional retirement receipt can close the withdrawal for journal handover.
+Only fixtures can omit this register.
+Logkeeper records each segment of a log, with its genesis and members, before its key is made, and forgets it only when the key and every store of it are settled ([`segments_on_record`](../../rust/crates/log/src/scoped_head/register.rs)).
+RTDB keeps no list of installed keepers beside that and reserves, withdraws or excludes no attempt.
 
-[Birth](../../rust/crates/log/src/scoped_head/birth_gate.rs) wins a create-only comparison on the head key before touching its two permanent slots, the seal preparations and the installed keepers.
+[Birth](../../rust/crates/log/src/scoped_head/birth_gate.rs) wins a create-only comparison on the head key before touching its permanent slot, the seal preparations.
 The gate contains the exact initial head. A scoped read or census returns that head from the gate and writes nothing.
 The next write over the head, the read that starts its seal, a losing birth or a recovery finishes interrupted provisioning.
 A denial or a busy answer on the way is reported as itself, although the head may already be readable from its gate.
@@ -248,32 +237,6 @@ A helper creates unusable markers with a generation it won, rereads the gate and
 Only then does it publish the initial head under the gate tag. A duplicate birth cannot recreate a missing directory on a live database.
 The maintenance cursors have no markers: an unwritten cursor reads as absent and its first write is create-only, as Logkeeper expects.
 
-A public admission keeps the expected version and head tag until a seal protects the current Hot winner before replacing it.
-A journaled attempt absent from the current public head can be excluded once its tag is stale.
-If the tag still matches, the worker competes with the delayed swap by advancing just the physical head revision.
-On a Cold head selecting Resume, this comparison reopens the selected control and the exact prepared wake.
-It writes the same object bytes under the observed tag, leaving Resume selected for another wake.
-Move and private restore remain fenced, as do ordinary edits and withdrawal of an unmarked restore under Resume.
-It then compares the original row and membership before recording exclusion. A winning swap or a protected predecessor prevents exclusion.
-
-The [v8 installation directory](../../rust/crates/log/src/scoped_head/installed_keepers/pages.rs) holds roots for two [B+ trees](../../rust/crates/log/src/scoped_head/installed_keepers/pages/tree.rs), a free list head and pending replacements.
-One tree orders rosters by segment. The other counts installations by pool.
-Each v4 slot holds at most 32 entries. Non-root nodes have at least 16, bounding depth to 16 with 64-bit slot numbers.
-Point reads and edits follow the affected paths. A handover publishes at most 32 removals, including pool count changes.
-One tagged directory write publishes all replacement pages together.
-Readers use pending pages immediately and any writer can finish installing them before another edit.
-A cleared slot can be reused because conditional writes compare the old slot tag and each new occupant carries a higher revision.
-A reader that encounters a later revision reopens the directory.
-A departure releases the register image before checking any private turn.
-It retains only the last segment name and the number of names left from the initial count.
-Entries in other pools count against that limit, so destination writes cannot extend a traversal indefinitely.
-The final inventory after a move or End reads the departing pool’s count and advances its revision under the same tag.
-A late registration using the earlier tag fails even when a pass resumed in the middle.
-The [keeper journal](reclamation.md) hands the log a `KeeperJournaled<SegmentKeepers>` receipt only after storing or matching the exact roster and indexing any outstanding work.
-The constructor stays in `rtdb_log::release_evidence`, alongside the archive and disposal statements.
-The register removes a batch of accepted entries in one tagged write, comparing the database, pool, segment, genesis issue time and ordered membership on every attempt.
-An already removed entry needs no further change.
-A mismatch discards the entire draft, and an interrupted handover leaves the installation available for retry.
 The passive scoped register binds once to the tier client and keeps its served database as the source of cell and pool.
 The host checks that client and certificate node before sharing its address with the routed revocation ledger.
 The served exception compares full placement, including the pool name omitted from a head key.
@@ -305,23 +268,22 @@ The plan is in `cell-custody/src/logkeeper_logs/settle_node.rs`. It opens the se
 While a claim is on a segment that is still written, the log stays open and the node looks again every minute.
 When no claim is open, it ends the log at the last position that it replayed, so an End never comes before the telling.
 A log that was never born is made impossible, because its birth can still be on its way. The register takes an end only for an ended node's log, and no birth for one.
-Then the node hands the keepers of the ended log to the collection ledger, deletes the segment keys, does the same with the probe log, and deletes the row `served-log/<node>` last.
-If the work gets nowhere for an hour, an incident names the node and the databases. An operator can then give up what the logs still held with `rtdb ended-node-logs` (row `served-log-given-up`), which says what may be missing. RTDB never gives it up by itself.
+Then Logkeeper destroys the ended log, its keys first and then the copies on every keeper, and the node deletes the row `served-log/<node>` once nothing of the log is owed.
+If the work gets nowhere for an hour, an incident names the node and the databases. An operator can then give up what the log still held with `rtdb ended-node-logs` (row `served-log-given-up`), which says what may be missing. RTDB never gives it up by itself.
 Known limits: a pool without a running node settles nothing. A claim can't be judged once the segments of its lineage are gone, and needs the statement. A log that was given up without its End leaves its segments on the keepers.
 An open or an append of the served log that began and has not succeeded is a break (`Revocations::broken`).
 The settler opens the log again while a break stands, also when no settlement is owed.
 After a minute the node logs an incident with its node ID and the served segment, and `rtdb_served_log_failing_seconds` alerts.
-A node has a second log of its own, the probe log (`rtdb_log::probe`), which shows that the pool's keepers take a new segment.
-A seal fences the old segment before it places the next one, so a node never probes with the served log.
-Each segment of the probe log ends before its first position, and the register takes no other for it (`own_log::admits`), so no keeper takes a record of it.
+A node asks Logkeeper's health probe whether a new segment would find what it needs (`rtdb_cell::probe`): keepers in a quorum of zones, the head store and every copy of the key home.
+The probe writes nothing, places no segment and holds no lease, so it does not prove that the next write succeeds.
 No loss can be declared for a served log, so one that lost its keepers for good ends only with its ECS task.
 A node whose break lasted for a minute therefore tries once a minute to end itself (`cell-custody/src/logkeeper_logs/give_up.rs`).
 It asks up to three other nodes of its pool whether the keepers take a new segment (`ProbeKeepers`), and counts only a probe that began after its own break.
-An asked node answers only while its own served log works. It rolls its probe log at most once a minute and gives everybody the same answer with its age, so a failed probe leaves it serving.
+An asked node answers only while its own served log works. It probes at most once a minute and gives everybody the same answer with its age, so a failed probe leaves it serving.
 Then the node has to win the row `served-exit` of its pool, which one node gets in ten minutes, by its own clock. If nobody knows who won, it stays.
 If its log is still broken, it logs an incident, hands its databases over as in a normal stop, and ends. ECS starts a task with a new node ID, and so with a new served log.
 The only node of a pool never ends itself, and neither does one whose pool can't show that the keepers work.
-Before the first of a node's two own logs is born, the register row `served-log/<node>` is written (`log/src/node_heads.rs`). It stays when the node ends, until another node has settled and ended both logs.
+Before a node's own log is born, the register row `served-log/<node>` is written (`log/src/node_heads.rs`). It stays when the node ends, until another node has settled and ended the log.
 Both rows are in the grant class `pool-mutable`, which a pool's nodes may write already, so no AWS policy changes.
 Such a process starts only after a node of its pool opened its served log for it (`OpenServedClaims`), and refuses to start after 60 seconds without one.
 Such a process starts no retirement worker.
@@ -347,11 +309,9 @@ Logkeeper still orders the requests in each writer lane, decides when a reply is
 Genesis, append, beacon and prefix trim require the authenticated owning pool.
 Segment queries, reads, descriptions, plaintext commitments, fences, repairs and covered drops may cross pools in the same cell and storage domain.
 After a covered drop deletes the segment key, Logkeeper attempts to fence any keeper that returns `NotFenced` and retries that keeper's ciphertext drop once if fencing succeeds.
-Logkeeper owner keepers extend pool-feed read, tail, held tail, replay, replay cursor and route admission to data pools in the same cell and storage domain.
-An owner compares the domain in the authenticated data pool's identity with the domain in the stream scope.
-The client checks the genesis pool domain of every advance page entry.
-Every owner-feed RPC preserves typed keeper refusals.
-An owner-feed `Malformed` is a definite, non-retryable refusal of the request, surfaced by RTDB as `rtdb/log-malformed-request`.
+A keeper answers a data pool of its own cell and storage domain with the commits that its write-ahead log holds of that pool (`read_keeper_commits`), and refuses any other with `NotInScope`.
+That answer is the unsigned word of one keeper, so RTDB takes from it only which database to read.
+A keeper's `Malformed` on this read is a definite, non-retryable refusal of the request, surfaced by RTDB as `rtdb/log-malformed-request`.
 A keeper's `Malformed` on quorum and segment paths counts as unavailable.
 The client uses `Corrupted` for invalid evidence, invalid order, an unexpected reply shape, or an invalid expiry floor.
 A move switches pools on one existing register in the same storage domain.
@@ -719,7 +679,7 @@ It places no lower bound on the number of bytes needed by a different encoding.
 
 RTDB's sole fence between writers of one database is `SeatWriter` over pass C's per-database `WriterEpoch` and `handoff`: at most one writer epoch appends at any order point.
 `CellWriteFence` judges the process instead: whether its build, and in a cell with regional recovery its enrollment, may still write in the cell.
-It can also bound an append in keeper time, and `DatabaseLog::bounded_append` tightens every append's ceiling to that instant, the private restore append included.
+A seat asks it before each send and again after the quorum answered, and withholds an acknowledgement that it no longer admits. The private restore append is judged the same way.
 Keeper equivocation withdraws the writer, fences its seat, and durably quarantines the database until resolved through a verified held seal chain or explicit drop.
 Logkeeper's `NotInScope` maps to the typed `rtdb/log-scope` permission denial, and the writer withdraws its seat when an append returns that refusal.
 The writer captures each continuing frame’s position, coordinates, segment stand and outstanding witnesses in log order.
@@ -892,31 +852,17 @@ RTDB writes the archive's 16-record objects and publishes their v2 manifest last
 A previous manifest cannot acknowledge an export under this rule.
 The same extent partition selects the objects to tombstone on retirement.
 
-[Keeper release](../../rust/crates/log/src/database_scope/keeper_release.rs) uses the same read-only API to ask whether a store holds a segment.
-Logkeeper checks fresh signatures, store identity and the time after which an absence is final.
-RTDB retains the signed answer from that inspection and supplies the recorded destruction of each eligible missing store.
-Logkeeper checks the complete set against the stored genesis before issuing an `UnheldSegment`.
-For an empty predecessor, the scoped register retains the genesis by segment id because no frame pack exists.
-Logkeeper's `SegmentGenesis::verify_kept` verifies the writer binding and the carried evidence, including the predecessor's fence and signed tip or empty chain.
-The pool feed and recovery use this same decision. RTDB compares the independently observed predecessor, feed and any held seal.
-The issuance time comes from Logkeeper's genesis or the exact predecessor header retained by its successor.
-A refusal or unverified reply, including a malformed response, counts as an answer and leaves the duty open.
-An authenticated replacement can identify its own store only.
-RTDB supplies the read-only absence probe deadline and decides whether an operator's destruction record covers an original store that did not answer.
-Logkeeper distinguishes silence from a reply that began before the deadline and stalled.
-Both the hot fence and the last predecessor probe count that incomplete reply as an answer.
-The covered drop retires only the key.
-[RTDB's durable release ledger](reclamation.md) selects the outstanding members for every physical release, including the first.
-RTDB checks the database, pool and requested membership.
-Logkeeper alone checks both key tombstones for release admission and reports each member's outcome over the drop, any required fence and the retried drop.
-An unadmitted request supplies no evidence and leaves the ledger unchanged.
-For a physical release, `ControlRecords::destroyed_keeper_store` passes only a `RecordedStoreDestruction` through the ledger.
-Its constructor takes a register observation, checks the full key and family against the cell and the stored identifiers, and requires a nonblank audit statement within the operator's byte limit.
-`DatabaseLog::release_members` matches it to its own cell and the requested keeper and store incarnation.
-Regional reconciliation still resolves uncertain key retirement for the journal.
-A final signed release clears the debt.
-Otherwise, an answer anywhere in that exchange blocks an operator override unless Logkeeper can attribute every reply to a replacement store.
-RTDB uses the exchange itself, so a second probe cannot overwrite an answer with silence.
+RTDB asks no keeper what it holds, and it keeps no list of members.
+[Retirement](../../rust/crates/log/src/database_scope/retirement.rs) names a position or an ended log, and Logkeeper finds the segments and the attempts.
+Logkeeper retires each key in both regions, fences each keeper, and takes a copy as gone on that store's signed statement.
+A receipt names what is still owed, so RTDB repeats the call until the retirement is complete.
+An operator's signed word that a store was destroyed settles that store only while it gives no answer.
+[RTDB's row of each log](reclamation.md) records what was given up before the first key goes.
+`DatabaseLog::certify_unreadable` asks Logkeeper to prove that no record of a range can be read again, and it changes nothing.
+The issuance time of a segment comes from Logkeeper's genesis or the exact predecessor header retained by its successor.
+`SegmentGenesis::verify_kept` verifies the writer binding and the carried evidence, including the predecessor's fence and signed tip or empty chain.
+The pool feed and recovery use this same decision.
+RTDB compares the independently observed predecessor and any held seal.
 
 ## Whole packet observations
 

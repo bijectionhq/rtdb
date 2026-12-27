@@ -46,10 +46,6 @@ locals {
   repository      = "${local.registry}/${var.image_repository_name}"
   registry_arn    = "arn:${local.partition}:ecr:${local.region}:${local.account}:repository/${var.image_repository_name}"
   keeper_image    = "${local.repository}@${var.image_digest}"
-  # The keepers' certificate group: the reserved group `keepers` is what makes
-  # a certificate a keeper's (IDEAL L7). Keepers serve every owner group of
-  # their cluster; no log lives in `keepers`.
-  keeper_group = "keepers"
   # The input of keeper.sh's `render_metrics_config`.
   metrics = var.metrics == null ? null : {
     image  = "${local.registry}/${var.metrics.image_repository_name}@${var.metrics.image_digest}"
@@ -171,29 +167,27 @@ locals {
     port = local.port
     # IPv6 only (R128): one IPv6-only socket (IPV6_V6ONLY on); metrics on
     # IPv6 loopback.
-    listen               = "[::]:${local.port}"
-    metrics_listen       = "[::1]:${local.metrics_port}"
-    cluster              = var.cluster
-    group                = local.keeper_group
-    registers_bucket     = var.registers_bucket_name
-    scopes               = sort(tolist(var.key_buckets.scopes))
-    pool_bindings_bucket = var.pool_bindings.bucket
-    pool_register_prefix = var.pool_bindings.prefix
-    pool_binding_suffix  = var.pool_bindings.suffix
-    log_group            = aws_cloudwatch_log_group.keeper.name
-    group_prefix         = "${var.name}-keepers-"
-    drain_hook           = local.drain_hook
-    launch_hook          = local.launch_hook
-    leave_max_segments   = var.leave_max_segments
-    quiet_ms             = var.timings.quiet_ms
-    segment_expiry_secs  = var.timings.segment_expiry_secs
-    hint_ttl_secs        = var.timings.hint_ttl_secs
-    capacity             = var.timings.capacity
+    listen              = "[::]:${local.port}"
+    metrics_listen      = "[::1]:${local.metrics_port}"
+    cluster             = var.cluster
+    registers_bucket    = var.registers_bucket_name
+    log_group           = aws_cloudwatch_log_group.keeper.name
+    group_prefix        = "${var.name}-keepers-"
+    drain_hook          = local.drain_hook
+    launch_hook         = local.launch_hook
+    leave_max_segments  = var.leave_max_segments
+    quiet_ms            = var.timings.quiet_ms
+    segment_expiry_secs = var.timings.segment_expiry_secs
+    hint_ttl_secs       = var.timings.hint_ttl_secs
+    capacity            = var.timings.capacity
     key_buckets = {
-      primary          = "s3://${var.key_buckets.primary}"
-      secondary        = "s3://${var.key_buckets.secondary}"
-      secondary_region = var.key_buckets.secondary_region
+      scopes = { for scope, home in var.key_buckets : scope => {
+        primary          = "s3://${home.primary}"
+        secondary        = "s3://${home.secondary}"
+        secondary_region = home.secondary_region
+      } }
     }
+    quotas  = var.quotas
     metrics = local.metrics
   }
 }
@@ -308,7 +302,7 @@ resource "aws_launch_template" "keeper" {
 # scale-in, so a smaller size terminates nothing until an operator chooses
 # which keeper goes.
 resource "aws_autoscaling_group" "keeper" {
-  depends_on                       = [aws_iam_role_policy.keeper, aws_iam_role_policy.keeper_registers, aws_iam_role_policy.keeper_pool_bindings, aws_iam_role_policy.keeper_keys, aws_iam_role_policy.keeper_metrics]
+  depends_on                       = [aws_iam_role_policy.keeper, aws_iam_role_policy.keeper_registers, aws_iam_role_policy.keeper_keys, aws_iam_role_policy.keeper_metrics]
   for_each                         = local.zones
   name                             = "${var.name}-keepers-${each.key}"
   vpc_zone_identifier              = [each.value]

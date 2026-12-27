@@ -78,7 +78,6 @@
     "proof::disposal_evidence_step::stopped": "rust/crates/gc/src/disposal_evidence_step.rs",
     "proof::disposal_evidence_step::of_end": "rust/crates/gc/src/disposal_evidence_step.rs",
     "proof::disposal_evidence_step::incident_stands": "rust/crates/gc/src/disposal_evidence_step.rs",
-    "proof::disposal_evidence_step::accounted_before": "rust/crates/gc/src/disposal_evidence_step.rs",
     "proof::disposal_evidence_step::owes_erase": "rust/crates/gc/src/disposal_evidence_step.rs",
     "proof::disposal_evidence_step::declared_lost": "rust/crates/gc/src/disposal_evidence_step.rs",
     "proof::disposal_evidence_step::ending_differs": "rust/crates/gc/src/disposal_evidence_step.rs",
@@ -1171,23 +1170,6 @@
         {
           "file": "rust/crates/gc/src/disposal_evidence_step.rs",
           "function": "incident_stands",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w16_c09_disposal_accounted_before": {
-      "defect": "Trusts a statement about a store that may be back.",
-      "mutate": [
-        {
-          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
-          "find": "    stands && !rests_on_statement\n",
-          "replace": "    stands\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
-          "function": "accounted_before",
           "category": "postcondition not satisfied"
         }
       ]

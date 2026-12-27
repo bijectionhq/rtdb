@@ -165,25 +165,22 @@ pub fn claim_collectable(
     claims: &Claims,
     ended: bool,
 ) -> bool {
+    // Only a writer that was seated on the log registers its epoch, so a registered epoch fences every earlier one.
+    let mut fenced_below = roots.registered_epoch;
     let claimant = match claim.claimant {
-        ClaimantKind::WriterEpoch { epoch, lapsed, rooted } => {
-            if epoch != 0 && !rooted {
-                // It can be the only copy of commits that the log lost, and nobody has declared the loss yet.
-                kernel_step::ClaimStep::Held
-            } else if lapsed && epoch != 0 {
-                // A keeper-witnessed lapsed upload attempt in a live writer epoch reconciles against
-                // reachability and unrooted log-tail records without waiting for the writer epoch to end.
-                kernel_step::ClaimStep::EraseJob { active: false }
-            } else {
-                kernel_step::ClaimStep::WriterEpoch(epoch)
-            }
+        // It can be the only copy of commits that the log lost, and nobody has declared the loss yet.
+        ClaimantKind::WriterEpoch { epoch, rooted: false, .. } if epoch != 0 => kernel_step::ClaimStep::Held,
+        ClaimantKind::WriterEpoch { epoch, fence, .. } => {
+            // The birth of a fork, epoch zero, waits for a root of the child itself.
+            if let Some(fence) = fence && epoch != 0 { fenced_below = fenced_below.max(fence.below()); }
+            kernel_step::ClaimStep::WriterEpoch(epoch)
         }
         ClaimantKind::EraseJob { issuer, position, lapsed } => {
             kernel_step::ClaimStep::EraseJob { active: !lapsed && claims.active_erases.contains(&(issuer, position)) }
         }
         ClaimantKind::LogTail(_) | ClaimantKind::Rewrite(_) => kernel_step::ClaimStep::Held,
     };
-    kernel_step::claim_collectable_step(ended, claimant, roots.registered_epoch, !roots.published.is_empty())
+    kernel_step::claim_collectable_step(ended, claimant, fenced_below, !roots.published.is_empty())
 }
 
 /// Evidence for ranking a database's listed root objects under `db/<db>/roots/`.
@@ -338,6 +335,7 @@ impl Superseded {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::evidence::WriterFence;
     use crate::fixtures::{dated, listed, member};
 
     const DB: Uuid = Uuid::from_u128(7);
@@ -1042,25 +1040,28 @@ mod tests {
     }
 
     #[test]
-    fn live_writer_epoch_claim_becomes_collectable_once_upload_lease_lapses() {
+    fn an_upload_stays_until_its_writer_epoch_is_fenced() {
         let object = ObjectKey::new("~objects/ab/0000000000000002").unwrap();
         let roots = RootSet { registered_epoch: 5, published: BTreeSet::from([(7, [1; 32])]), ..RootSet::default() };
         let claims = Claims::default();
-        let claim_of = |epoch, lapsed, rooted| ClaimEvidence {
+        let claim_of = |epoch, fence, rooted| ClaimEvidence {
             database: DB,
-            claimant: ClaimantKind::WriterEpoch { epoch, lapsed, rooted },
+            claimant: ClaimantKind::WriterEpoch { epoch, fence, rooted },
             object: object.clone(),
         };
-        let claim = |epoch, lapsed| claim_of(epoch, lapsed, true);
-        assert!(!claim_collectable(&claim_of(5, true, false), &roots, &claims, false), "a lapsed upload that no root covers holds");
-        assert!(!claim_collectable(&claim_of(4, false, false), &roots, &claims, false), "so does one of an ended epoch");
-        assert!(claim_collectable(&claim_of(5, true, false), &roots, &claims, true), "the end of the database releases it");
-        assert!(!claim_collectable(&claim(5, false), &roots, &claims, false), "active live-epoch upload holds");
-        assert!(claim_collectable(&claim(5, true), &roots, &claims, false), "lapsed live-epoch upload reconciles");
-        assert!(claim_collectable(&claim(4, false), &roots, &claims, false), "ended writer epoch is collectable");
-        assert!(claim_collectable(&claim(0, false), &roots, &claims, false));
+        let claim = |epoch, fence| claim_of(epoch, fence, true);
+        let parked = Some(WriterFence::parked(5));
+        assert!(!claim_collectable(&claim_of(5, parked, false), &roots, &claims, false), "a fenced upload that no root covers holds");
+        assert!(!claim_collectable(&claim_of(4, None, false), &roots, &claims, false), "so does one of a superseded epoch");
+        assert!(claim_collectable(&claim_of(5, None, false), &roots, &claims, true), "the end of the database releases it");
+        assert!(!claim_collectable(&claim(5, None), &roots, &claims, false), "nothing says that the registered writer is fenced");
+        assert!(!claim_collectable(&claim(5, Some(WriterFence::installed(5))), &roots, &claims, false), "it is the installed one");
+        assert!(claim_collectable(&claim(5, Some(WriterFence::installed(6))), &roots, &claims, false), "a successor is installed");
+        assert!(claim_collectable(&claim(5, parked), &roots, &claims, false), "its log is sealed");
+        assert!(claim_collectable(&claim(4, None), &roots, &claims, false), "a later writer registered its roots");
+        assert!(claim_collectable(&claim(0, None), &roots, &claims, false));
         let unrooted_fork = RootSet { registered_epoch: 1, live: BTreeSet::from([(DB, 7, [1; 32])]), ..RootSet::default() };
-        assert!(!claim_collectable(&claim(0, true), &unrooted_fork, &claims, false), "unrooted fork genesis never lapses");
+        assert!(!claim_collectable(&claim(0, parked), &unrooted_fork, &claims, false), "no fence frees the genesis of an unrooted fork");
     }
 
     /// The installed first image through 3, the third writer's boundary root through 5, the second image through D

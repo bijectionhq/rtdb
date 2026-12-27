@@ -13,7 +13,7 @@ impl WriterHandle {
             assert!(request.claims().next().is_none());
             let work = Work {
                 request, origin, claims: VerifiedClaims::default(), prefetched: None,
-                timing: Some(submission_time::WriteTime::Queued(self.monotonic.now())), force_stamped: false, preparation: Preparation::Pinned,
+                timing: Some(submission_time::WriteTime::Queued(self.monotonic.now())), preparation: Preparation::Pinned,
             };
             assert!(work.batchable());
             assert!(self.input.try_send(Submission::Write(work)).is_ok(), "the fixture writes fit in the actor's queue");
@@ -23,32 +23,33 @@ impl WriterHandle {
 
 fn pinned_input<'a>(request: &'a GuardedWrite, claims: &'a VerifiedClaims, prefetched: &'a mut Option<Prefetched>) -> decisions::DecisionInput<'a> {
     decisions::DecisionInput {
-        append_witness: false,
         request, prefetched, order: TransactionOrder::Local, premises: rtdb_tx_contract::premises::FreshPremises::NONE, preparation: Preparation::Pinned, claims,
     }
 }
 
+/// The wall clock of this host is minutes behind the keepers.
 #[tokio::test]
-async fn open_write_uses_only_append_stamps_and_advances_keeper_time() {
+async fn an_open_write_takes_its_time_from_a_round_of_its_own() {
     use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
 
+    const ELEVEN_MINUTES: i64 = 660_000_000;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let database = cell.writer(DATABASE, 1).await;
     let seat = database.db_log.seat().unwrap().clone();
     let clock = database.seat.phase.writer().unwrap().keeper_time.clone();
     let writer = WriterHandle::new(database);
-    cell.at(10_000);
-    let rounds = seat.stamp_rounds();
-    let before = clock.lower();
-    let receipt = writer.transact(put(1, 1, "plain")).await.unwrap();
-    let witness = seat.witnessed.latest().unwrap();
-    let raw = witness.online_raw().expect("live append retains raw witness");
-    assert_eq!(seat.stamp_rounds(), rounds);
-    assert_eq!(raw.lo, 10_000);
+    cell.at(1_000);
+    cell.set_keeper_interval(ELEVEN_MINUTES, ELEVEN_MINUTES);
+    let (rounds, before) = (seat.stamp_rounds(), clock.lower());
+    let first = writer.transact(put(1, 1, "first")).await.unwrap();
+    let after_first = seat.stamp_rounds();
+    assert!(after_first > rounds);
+    assert!(first.system_time >= Timestamp(ELEVEN_MINUTES));
     assert!(clock.lower() > before);
-    assert_eq!(clock.lower(), Timestamp(witness.safe_lower().as_micros()));
-    assert!(receipt.system_time >= Timestamp(raw.hi));
+    let second = writer.transact(put(2, 2, "second")).await.unwrap();
+    assert!(seat.stamp_rounds() > after_first);
+    assert!(second.system_time > first.system_time);
 }
 
 /// The first keeper group of a batch takes the last room, so the second waits after the first landed. A command that ends the
@@ -77,58 +78,6 @@ async fn a_batch_that_waits_for_room_behind_its_first_group_hears_that_the_write
         .expect("the batch hears that the writer leaves");
     let refused = ended.unwrap_err();
     assert_ne!(refused.kind, rtdb_value::error::Kind::Interrupted(rtdb_value::error::InterruptedKind::Withdrawn), "the first group landed");
-}
-
-#[tokio::test]
-async fn wall_ahead_redecides_with_a_stamp_then_uses_the_learned_offset() {
-    use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let database = cell.writer(DATABASE, 1).await;
-    let seat = database.db_log.seat().unwrap().clone();
-    let writer = WriterHandle::new(database);
-    cell.at(1_000);
-    cell.set_keeper_interval(500_000, 500_000);
-    assert!(seat.writer.propose_witness_ceiling(1_000).unwrap() < 500_000);
-    let before = seat.stamp_rounds();
-    let first = writer.transact(put(1, 1, "retry")).await.unwrap();
-    assert!(first.system_time >= Timestamp(500_000));
-    assert!(seat.writer.propose_witness_ceiling(1_000).unwrap() > 500_000);
-    let rounds = seat.stamp_rounds();
-    assert!(rounds > before);
-    cell.set_keeper_interval(501_000, 501_000);
-    let next = writer.transact(put(2, 2, "learned")).await.unwrap();
-    assert_eq!(seat.stamp_rounds(), rounds);
-    assert!(next.system_time > first.system_time);
-    assert!(next.system_time >= Timestamp(501_000));
-}
-
-#[tokio::test]
-async fn a_node_far_behind_asks_for_its_time_until_the_clocks_meet() {
-    use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
-
-    const ELEVEN_MINUTES: i64 = 660_000_000;
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let database = cell.writer(DATABASE, 1).await;
-    let seat = database.db_log.seat().unwrap().clone();
-    let writer = WriterHandle::new(database);
-    cell.at(1_000);
-    cell.set_keeper_interval(ELEVEN_MINUTES, ELEVEN_MINUTES);
-    let first = writer.transact(put(1, 1, "refused")).await.unwrap();
-    assert!(first.system_time >= Timestamp(ELEVEN_MINUTES));
-    assert_eq!(seat.writer.propose_witness_ceiling(1_000), None, "the clock here is too far behind to propose a time");
-    let rounds = seat.stamp_rounds();
-    writer.transact(put(2, 2, "stamped")).await.unwrap();
-    assert!(seat.stamp_rounds() > rounds);
-
-    cell.at(ELEVEN_MINUTES + 1_000);
-    writer.transact(put(3, 3, "stamped still")).await.unwrap();
-    assert!(seat.writer.propose_witness_ceiling(ELEVEN_MINUTES).is_some(), "an accepted append opens the path again");
-    let rounds = seat.stamp_rounds();
-    writer.transact(put(4, 4, "append")).await.unwrap();
-    assert_eq!(seat.stamp_rounds(), rounds);
 }
 
 /// The wall clock of the host jumps two years ahead while a turn is live.
@@ -178,7 +127,7 @@ async fn a_wall_years_ahead_ends_no_live_turn() {
 }
 
 #[tokio::test]
-async fn bounded_writes_still_stamp_before_append() {
+async fn each_bounded_write_takes_one_round() {
     use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
 
     let cell = Cell::new();
@@ -199,7 +148,7 @@ async fn bounded_writes_still_stamp_before_append() {
     let mut bounded = put(3, 3, "horizon");
     bounded.key = rtdb_domain::retry_identity::RetryIdentity::bounded(Timestamp(30_000_000), bounded.key.as_bytes()).unwrap();
     let receipt = writer.transact(bounded.clone()).await.unwrap();
-    assert_eq!(seat.stamp_rounds(), rounds + 2, "a horizon well past the ceiling commits in 1 RTT");
+    assert_eq!(seat.stamp_rounds(), rounds + 3);
     assert_eq!(receipt.key, bounded.key);
 }
 
@@ -271,7 +220,7 @@ async fn confirm_cut_accepts_a_segment_this_writer_rolled_off_in_place() {
 
 #[test]
 fn binding_park_honors_the_shorter_caller_deadline_without_extending_it() {
-    use logkeeper_effects::Tick;
+    use bijection_effects::Tick;
     use rtdb_typed_model::submit::{HistoryWindow, SubmitGrant};
     use std::time::{Duration, Instant};
 
@@ -1866,7 +1815,7 @@ async fn a_retry_and_conflicting_body_wait_for_the_original_receipt() {
     let mut writer = cell.writer(DATABASE, 1).await;
     let work = |request| {
         let (reply, answer) = oneshot::channel();
-        (Work { request, claims: VerifiedClaims::default(), origin: Origin::Local(reply), prefetched: None, timing: None, force_stamped: false, preparation: Preparation::Pinned }, answer)
+        (Work { request, claims: VerifiedClaims::default(), origin: Origin::Local(reply), prefetched: None, timing: None, preparation: Preparation::Pinned }, answer)
     };
     let (original, mut original_answer) = work(put(1, 1, "original"));
     let (retry, mut retry_answer) = work(put(1, 1, "original"));
@@ -1927,7 +1876,7 @@ async fn retained_and_joined_conflicts_expose_only_the_callers_projected_receipt
     };
     let work = |request| {
         let (reply, answer) = oneshot::channel();
-        (Work { request, claims: VerifiedClaims::default(), origin: Origin::Scoped(scope(), reply), prefetched: None, timing: None, force_stamped: false, preparation: Preparation::Pinned }, answer)
+        (Work { request, claims: VerifiedClaims::default(), origin: Origin::Scoped(scope(), reply), prefetched: None, timing: None, preparation: Preparation::Pinned }, answer)
     };
     let visible = labelled(3, 2, 1, "visible");
     let different = labelled(3, 2, 1, "different");

@@ -1,13 +1,14 @@
-//! The client of one local log, on a runtime of its own.
+//! The client of one local log, on the runtime that drives it.
 //!
-//! The caller's thread waits for each call, also inside another runtime. The log's own tasks never run there, so a caller that
-//! blocks its runtime cannot stop them.
+//! The log needs no runtime around its calls, but its writers, its timers and its keeper are tasks that somebody drives. This
+//! crate is synchronous, so it owns that runtime. The caller's thread waits for each call and never polls it: inside another
+//! runtime a yield there would wake only once the caller returned. So a caller that blocks its runtime stops nothing here.
 use std::{future::Future, io, sync::{Arc, mpsc}};
 
-use logkeeper_effects::{Monotonic, Pause, Spawned, Task, Tick, WallTime, Work};
+use bijection_effects::{Monotonic, Pause, Spawned, Task, Tick, WallTime, Work};
 use logkeeper::NodePorts;
-use logkeeper_contract::{Clock as _, ClusterId, GroupId, GroupRef, Key32, OwnerGroup, ScopeId};
-use logkeeper_local::{InstallationId, LocalConfig, LocalLog};
+use {logkeeper_proto::Clock as _, logkeeper_contract::{ClusterId, GroupId, GroupRef, OwnerGroup, ScopeId}, logkeeper_primitives::Key32};
+use logkeeper_local::{InstallationId, LocalConfig, LocalError, LocalLog};
 use rtdb_frame_evidence::frame_header::LOCAL_CELL;
 use rtdb_value::timestamp::Timestamp;
 use tokio::runtime::{Builder, Runtime};
@@ -179,7 +180,7 @@ impl Client {
                 })?
             }
         };
-        Ok(Self { worker, log: log.map_err(io::Error::other)?, monotonic })
+        Ok(Self { worker, log: log.map_err(unopened)?, monotonic })
     }
 
     /// Runs one call of the log and waits for it.
@@ -219,6 +220,12 @@ impl Client {
     }
 }
 
+/// A full disk keeps its kind, as the host can free space and open again.
+fn unopened(error: LocalError) -> io::Error {
+    let kind = if matches!(error, LocalError::NoSpace { .. }) { io::ErrorKind::StorageFull } else { io::ErrorKind::Other };
+    io::Error::new(kind, error)
+}
+
 /// The log of every embedded database is in the one cluster that no hosted database may name.
 fn group() -> io::Result<GroupRef> {
     let named = || {
@@ -246,6 +253,14 @@ mod tests {
             done.send(tokio::runtime::Handle::current().id()).unwrap();
         })).ok().unwrap();
         assert_eq!(answer.recv().unwrap(), worker.runtime.as_ref().unwrap().handle().id());
+    }
+
+    #[test]
+    fn only_a_full_disk_is_told_as_one() {
+        let full = unopened(LocalError::NoSpace { required: 2, available: 1 });
+        assert_eq!(full.kind(), io::ErrorKind::StorageFull);
+        assert!(full.to_string().contains("1 too few"), "{full}");
+        assert_eq!(unopened(LocalError::KeeperHeld).kind(), io::ErrorKind::Other);
     }
 
     #[test]

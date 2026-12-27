@@ -1,9 +1,12 @@
 //! The uploads of a writer that no published root covers yet.
 //!
 //! A log can lose its tail while its head still names a writer, long before somebody declares the loss. Until then an upload
-//! that ended can be the only copy of commits that a legal hold covers. So the end of its lease or of its writer epoch frees
-//! it only once a published root holds everything that it can hold. The keepers are not asked: a quorum that answers now can
-//! be lost before the deletion.
+//! that ended can be the only copy of commits that a legal hold covers. So the fence of its writer epoch frees it only once a
+//! published root holds everything that it can hold. The keepers are not asked: a quorum that answers now can be lost before
+//! the deletion.
+//!
+//! The end of its lease alone frees nothing. A paused writer can still send a record that names the upload, and only the seal
+//! of a successor or of a park refuses that record ([`WriterFence`]). So an upload of the seated writer stays while it writes.
 //!
 //! The next root that is published ends the wait, or the end of the database, which releases every claim. A database that
 //! nobody writes to or opens keeps the upload, and after [`UNROOTED_MARGIN`] each pass tells the operator. An erase that is owed
@@ -11,7 +14,7 @@
 //! upload.
 
 use super::*;
-use rtdb_reclaim::kernel_step::{RootReach, TenuresEnded, UploadContent, UploadStep, upload_covered_step};
+use rtdb_reclaim::{WriterFence, kernel_step::{RootReach, TenuresEnded, UploadContent, UploadStep, upload_covered_step}};
 use rtdb_domain::lapse::{WitnessedLower, lapsed};
 use rtdb_gc::unrooted_step;
 
@@ -24,6 +27,7 @@ pub(super) struct RootCover {
     registered_epoch: u64,
     newest: Option<RootReach>,
     ended: Option<TenuresEnded>,
+    fence: Option<WriterFence>,
 }
 
 impl RootCover {
@@ -35,7 +39,15 @@ impl RootCover {
         upload_covered_step(UploadStep { epoch: epoch.0, content, expires }, self.newest, self.ended)
     }
 
-    /// The end of the lease of `claim`, where only the missing root still holds it. The birth of a fork has its own rule.
+    /// What the head of the log says of the writer epochs that can append no more. None where it was not read.
+    pub(super) fn fence(&self) -> Option<WriterFence> { self.fence }
+
+    /// Whether only the head of the log can tell that the writer of `claim` is fenced. A later registered writer tells it too.
+    fn asks_fence(&self, claim: &Claim) -> bool {
+        matches!(claim.claimant, Claimant::WriterEpoch { epoch, .. } if unrooted_step::asks_fence(epoch.0, self.registered_epoch))
+    }
+
+    /// The end of the lease of `claim`, where the missing root holds it. The birth of a fork has its own rule.
     fn waits(&self, claim: &Claim, lower: Option<WitnessedLower>) -> Option<Timestamp> {
         let Claimant::WriterEpoch { epoch, expires, .. } = claim.claimant else { return None };
         let expires = Timestamp(unrooted_step::lease_end(expires));
@@ -45,12 +57,18 @@ impl RootCover {
 }
 
 impl Reclamation<'_> {
-    /// Reads what the newest published root of `roots` covers, only as far as an ended upload among `tags` needs it. A
-    /// reading that fails leaves the upload where it is, and the rest of the pass goes on.
+    /// Reads which writers are fenced and what the newest published root of `roots` covers, only as far as an upload among
+    /// `tags` needs it. A reading that fails leaves the upload where it is, and the rest of the pass goes on.
     pub(super) async fn root_cover(
         &self, db: Uuid, log: Option<&DatabaseLog>, roots: &RootSet, tags: &ClaimsAfter,
     ) -> RootCover {
-        let mut cover = RootCover { registered_epoch: roots.registered_epoch, newest: None, ended: None };
+        let mut cover = RootCover { registered_epoch: roots.registered_epoch, newest: None, ended: None, fence: None };
+        // Both parts come from one reading of the head.
+        if let Some(log) = log && tags.values().flatten().any(|claim| cover.asks_fence(claim) || cover.waits(claim, tags.lower()).is_some())
+            && let Some((fence, ended)) = read_cover(db, "tenure", tenures_ended(log).await)
+        {
+            (cover.fence, cover.ended) = (Some(fence), Some(ended));
+        }
         let Some(&(at, digest)) = roots.published.last() else { return cover };
         let mut reach = RootReach { at, version: None, witnessed: None };
         cover.newest = Some(reach);
@@ -58,8 +76,6 @@ impl Reclamation<'_> {
         if !waits(&cover) { return cover; }
         reach.version = read_cover(db, "version", self.version_at(db, at).await);
         cover.newest = Some(reach);
-        if !waits(&cover) { return cover; }
-        if let Some(log) = log { cover.ended = read_cover(db, "tenure", tenures_ended(log).await); }
         if !waits(&cover) { return cover; }
         reach.witnessed = read_cover(db, "time", self.witnessed_through(db, at, digest).await);
         cover.newest = Some(reach);
@@ -117,13 +133,13 @@ fn read_cover<T>(db: Uuid, what: &str, read: Result<Option<T>>) -> Option<T> {
 /// Which writer epochs of the log can append no more, and where their last record can lie. The segment that a head names
 /// begins after every record of an earlier epoch, and a parked head covers its own epoch too. An old answer stays true.
 /// A register that records no epoch answers nothing: a roll moves its version within one tenure.
-async fn tenures_ended(log: &DatabaseLog) -> Result<Option<TenuresEnded>> {
+async fn tenures_ended(log: &DatabaseLog) -> Result<Option<(WriterFence, TenuresEnded)>> {
     if log.scoped_heads().is_none() { return Ok(None); }
     let seen = log.observe_head().await.map_err(rtdb_log::log_error)?;
-    let below = match &seen.head.value {
-        Head::Open { .. } => seen.writer_epoch.0,
-        Head::Sealed { .. } => seen.writer_epoch.0.saturating_add(1),
+    let fence = match &seen.head.value {
+        Head::Open { .. } => WriterFence::installed(seen.writer_epoch.0),
+        Head::Sealed { .. } => WriterFence::parked(seen.writer_epoch.0),
         Head::Ended { .. } => return Ok(None),
     };
-    Ok(Some(TenuresEnded { below, through: seen.head.value.recorded().0 }))
+    Ok(Some((fence, TenuresEnded { below: fence.below(), through: seen.head.value.recorded().0 })))
 }

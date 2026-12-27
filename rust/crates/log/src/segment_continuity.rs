@@ -1,6 +1,4 @@
-use logkeeper_contract::{
-    BatchSeal, CheckpointEvidence, EvidenceVerifier, KeptGenesisError, Lsn, Predecessor, SegmentGenesis,
-};
+use {logkeeper_contract::{BatchSeal, CheckpointEvidence, EvidenceVerifier, Lsn}, logkeeper_proto::{KeptGenesisError, Predecessor, SegmentGenesis}};
 use rtdb_frame_evidence::writer_evidence::{BatchEnd, SealVerificationError, VerifiedSeal};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

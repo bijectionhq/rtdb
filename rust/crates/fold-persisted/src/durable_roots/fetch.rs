@@ -23,12 +23,12 @@ use std::{
 use futures::future::BoxFuture;
 use rtdb_budget::lru::Lru;
 use rtdb_domain::placement::DbRef;
-use rtdb_log::physical::{Checkpoint, EvidenceVerifier, Head, Refusal, SealedCut, Versioned};
+use rtdb_log::physical::{Checkpoint, EvidenceVerifier, Head, Cause, SealedCut, Versioned};
 use rtdb_log::{head_annex::HeadAnnex, log_address, log_error, proven_root::{RootReadBack, StoredRoot}};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::{Anomaly, Result, Retry};
 use async_lock::Semaphore;
-use logkeeper_effects::Monotonic;
+use bijection_effects::Monotonic;
 use uuid::Uuid;
 
 use super::root_evidence::reads_again;
@@ -127,7 +127,7 @@ impl ParentRoots {
         if let Some(verifier) = &self.verifier
             && let Some(checkpoint) = image.as_ref().and_then(|image| image.basis.own_checkpoint().or(image.basis.parent()))
         {
-            checkpoint.verify(verifier.as_ref()).map_err(|error| log_error(Refusal::from(error)))?;
+            checkpoint.verify(verifier.as_ref()).map_err(|error| log_error(Cause::from(error)))?;
         }
         Ok(image)
     }
@@ -155,7 +155,7 @@ fn read_delay(made: u32, error: &Anomaly) -> Option<Duration> {
 }
 
 impl RootReadBack for ParentRoots {
-    fn read_back<'a>(&'a self, db: &'a DbRef, cut: &'a SealedCut) -> BoxFuture<'a, std::result::Result<Option<StoredRoot>, Refusal>> {
+    fn read_back<'a>(&'a self, db: &'a DbRef, cut: &'a SealedCut) -> BoxFuture<'a, std::result::Result<Option<StoredRoot>, Cause>> {
         Box::pin(async move { proof(db.db, self.read(db.db, cut).await) })
     }
 }
@@ -178,7 +178,7 @@ impl StoredRoots<'_> {
 }
 
 impl RootReadBack for StoredRoots<'_> {
-    fn read_back<'a>(&'a self, db: &'a DbRef, cut: &'a SealedCut) -> BoxFuture<'a, std::result::Result<Option<StoredRoot>, Refusal>> {
+    fn read_back<'a>(&'a self, db: &'a DbRef, cut: &'a SealedCut) -> BoxFuture<'a, std::result::Result<Option<StoredRoot>, Cause>> {
         Box::pin(async move { proof(db.db, self.image(db, cut).await) })
     }
 }
@@ -204,20 +204,20 @@ async fn stored(store: &UnitStore, db: Uuid, cut: &SealedCut) -> Result<Option<C
 }
 
 /// What `read` proves of a checkpoint of `db`. A birth root is the root of another history, or of none.
-fn proof(db: Uuid, read: Result<Option<ColdImage>>) -> std::result::Result<Option<StoredRoot>, Refusal> {
+fn proof(db: Uuid, read: Result<Option<ColdImage>>) -> std::result::Result<Option<StoredRoot>, Cause> {
     let Some(image) = read.map_err(refusal)? else { return Ok(None) };
-    if !fetch_w39_step::confirms(image.basis.own_checkpoint().is_some(), image.is_owned_by(db)) { return Err(Refusal::Corrupted); }
+    if !fetch_w39_step::confirms(image.basis.own_checkpoint().is_some(), image.is_owned_by(db)) { return Err(Cause::Corrupted); }
     Ok(Some(StoredRoot { through: image.through, chain: image.chain(), reference: image.root }))
 }
 
-fn refusal(error: Anomaly) -> Refusal {
+fn refusal(error: Anomaly) -> Cause {
     let damaged = [crate::errors::ROOT_MALFORMED, crate::errors::ROOT_MISMATCH].contains(&error.code);
     // Another build may read it.
     let foreign = [crate::errors::ROOT_FORMAT, crate::errors::FOLD_ENCODER].contains(&error.code);
     match fetch_w39_step::fault(damaged, foreign) {
-        Fault::Corrupted => Refusal::Corrupted,
-        Fault::Unsupported => Refusal::FormatUnsupported,
-        Fault::Unreachable => Refusal::Unreachable,
+        Fault::Corrupted => Cause::Corrupted,
+        Fault::Unsupported => Cause::FormatUnsupported,
+        Fault::Unreachable => Cause::Unreachable,
     }
 }
 
@@ -246,7 +246,7 @@ mod tests {
         });
     }
 
-    async fn refused(roots: &dyn RootReadBack, db: &DbRef, cut: SealedCut) -> Refusal {
+    async fn refused(roots: &dyn RootReadBack, db: &DbRef, cut: SealedCut) -> Cause {
         ProvenRoot::read_back(roots, db, cut).await.unwrap_err()
     }
 
@@ -266,10 +266,10 @@ mod tests {
                 SealedCut { through: Lsn(6), ..cut },
                 SealedCut { through: Lsn(8), ..cut },
             ] {
-                assert!(matches!(refused(roots, &db, wrong).await, Refusal::NotFound), "{wrong:?}");
+                assert!(matches!(refused(roots, &db, wrong).await, Cause::NotFound), "{wrong:?}");
             }
             let other = DbRef { db: Uuid::from_u128(99), ..db.clone() };
-            assert!(matches!(refused(roots, &other, cut).await, Refusal::NotFound));
+            assert!(matches!(refused(roots, &other, cut).await, Cause::NotFound));
         }
         assert_eq!(cut, checkpoint_cut(image.basis.own_checkpoint().unwrap()));
     }
@@ -283,7 +283,7 @@ mod tests {
         put_birth_root(store.as_ref(), db.db, &birth, None).await.unwrap();
         let roots = StoredRoots(store.as_ref());
         assert_eq!(roots.image(&db, &birth.cut()).await.unwrap(), Some(birth.clone()));
-        assert!(matches!(refused(&roots, &db, birth.cut()).await, Refusal::Corrupted));
+        assert!(matches!(refused(&roots, &db, birth.cut()).await, Cause::Corrupted));
 
         let owner = log_address::log_ref(&db).owner;
         let head = Head::Sealed { cut: birth.cut(), proof: DurablePoint::Empty };
@@ -303,7 +303,7 @@ mod tests {
         assert_eq!(roots.image(&db, &image.cut()).await.unwrap(), Some(image.clone()));
         for key in object_keys_at(store.as_ref(), db.db, image.through).await.unwrap() { units.retire(&key).await.unwrap(); }
         assert_eq!(roots.image(&db, &image.cut()).await.unwrap(), Some(image.clone()));
-        assert!(matches!(refused(&roots, &db, image.cut()).await, Refusal::NotFound));
+        assert!(matches!(refused(&roots, &db, image.cut()).await, Cause::NotFound));
     }
 
     #[tokio::test]

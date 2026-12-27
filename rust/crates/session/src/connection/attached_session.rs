@@ -2,7 +2,7 @@ use std::{future::Future, sync::{Arc, Weak}, time::Duration};
 
 use parking_lot::Mutex;
 use rtdb_value::error::Result;
-use logkeeper_effects::{Monotonic, Tick};
+use bijection_effects::{Monotonic, Tick};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod attached_session_step;

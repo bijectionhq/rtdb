@@ -1,7 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/local-log/src/sim_fs/sim_fs_step.rs"]
-mod sim_fs_step;
 #[path = "../../../rust/crates/blob/src/upload/upload_step.rs"]
 mod upload_step;
 

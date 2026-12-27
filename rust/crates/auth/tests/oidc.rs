@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use rtdb_auth::*;
 use rtdb_outbound::{HttpExchange, HttpRequest, HttpResponse, HttpMethod};
 use rtdb_budget::memory::MemoryBudget;
-use logkeeper_effects::{Monotonic, Pause, Tick, WallClock, WallTime};
+use bijection_effects::{Monotonic, Pause, Tick, WallClock, WallTime};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, Semaphore};
@@ -417,7 +417,7 @@ async fn client_credentials_refresh_requires_expiry_and_uses_its_own_client() {
 #[tokio::test]
 async fn login_outcomes_and_account_capabilities_keep_the_oidc_proof() {
     use rtdb_crypto::ConnectionProof;
-    use logkeeper_effects::WallTime;
+    use bijection_effects::WallTime;
     use rtdb_trust::{
         capability::{PoolRoots, PoolSigner, RootSet},
         trust_roots::TrustRootFreshness,

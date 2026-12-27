@@ -1,20 +1,9 @@
 //! Composition laws for registered retirements, bound parameters, shared attachments and projected floors.
 
-use crate::{argument_step, attached_session_step, listed_retirement_step, pg_type_step::PgType, retention_w36_step};
+use crate::{argument_step, attached_session_step, pg_type_step::PgType, retention_w36_step};
 use vstd::prelude::*;
 
 verus! {
-
-/// One registration covers one retirement, so it can never stand for two that differ.
-proof fn a_registration_covers_one_retirement(
-    registered: listed_retirement_step::Bounds, one: listed_retirement_step::Bounds, other: listed_retirement_step::Bounds,
-)
-    requires
-        listed_retirement_step::same_retirement(true, registered, one),
-        listed_retirement_step::same_retirement(true, registered, other),
-    ensures one == other,
-{
-}
 
 /// A value of fixed width has a column of its own type, whichever format it comes in.
 proof fn a_fixed_value_keeps_its_type(ty: PgType, text: bool)

@@ -19,10 +19,11 @@
 //!   leaves no readable copy (`A-destroy`). The tombstone keeps the generation
 //!   destroyed: a later `create` of the same id refuses.
 //! - Opening reads the posture of both media and refuses drift. Nothing reads it
-//!   again while the service runs; the bucket policies deny a change to it.
-//!   `qualification()` reports what that read found.
-//!   `create` and `destroy` refuse while it shows drift; `unwrap` keeps
-//!   serving, because reading a key cannot weaken erasure.
+//!   again once both showed none; the bucket policies deny a change to it.
+//!   A recovery region that does not answer does not stop the open: the service
+//!   then serves `unwrap`, because reading a key cannot weaken erasure, and
+//!   `qualification()` guarantees nothing. `create` and `destroy` read the
+//!   posture again first, and refuse until both media show no drift.
 //!
 //! Every write here is create-only or a tombstone replace; nothing else in
 //! RTDB writes a key bucket.
@@ -30,11 +31,12 @@
 use std::{collections::BTreeMap, convert::Infallible, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
+use bijection_effects::Monotonic;
 use parking_lot::Mutex;
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_effects::plan::{drive, lent};
 use rtdb_seal::{Binding, KeySource};
-use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, ordered_hex::hex_bytes};
+use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result, Retry}, ordered_hex::hex_bytes};
 
 use crate::{key_state::KeyState, keystore::{KeyPosture, Keystore, WrapContext}, keyrings::leases::{Held, KeyReads, LeaseUse, Leases, UNLEASED}, lease_run};
 
@@ -102,15 +104,38 @@ impl BucketPosture {
     }
 }
 
+/// What keeps the primary bucket from forgetting a destroyed key, whatever the replica shows.
+pub(crate) fn alone_drift(primary: &BucketPosture) -> Option<String> {
+    media_step::drift(primary.settings(), primary.settings(), false).primary.then(|| kept_copies("primary"))
+}
+
+fn kept_copies(role: &str) -> String { format!("{role} key bucket is versioned, replicated or locked") }
+
+fn key_drift(role: &str, key: &KeyPosture, bucket: &BucketPosture) -> Vec<String> {
+    let mut drift = Vec::new();
+    if !media_step::wraps(media_step::WrappingKey {
+        multi_region: key.multi_region, enabled: key.enabled, symmetric: key.symmetric,
+    }) {
+        drift.push(format!("{role} domain key is not an enabled symmetric multi-Region key"));
+    }
+    if key.region != bucket.region {
+        drift.push(format!("{role} domain key and bucket are in different regions"));
+    }
+    drift
+}
+
+fn settled(drift: Vec<String>) -> std::result::Result<(), Unfit> {
+    if drift.is_empty() { return Ok(()); }
+    Err(Unfit::Refused(Anomaly::from_code(crate::errors::KEY_MEDIA_DRIFT, drift.join("; "))))
+}
+
 /// What keeps two buckets from forgetting a destroyed key in two regions. Empty when nothing does.
 pub(crate) fn pair_drift(primary: &BucketPosture, replica: &BucketPosture) -> Vec<String> {
     let found = media_step::drift(primary.settings(), replica.settings(), primary.region == replica.region);
     let mut drift = Vec::new();
     for (role, drifted) in [("primary", found.primary), ("replica", found.replica)] {
         if drifted {
-            drift.push(format!(
-                "{role} key bucket is versioned, replicated or locked"
-            ));
+            drift.push(kept_copies(role));
         }
     }
     if found.one_region {
@@ -138,15 +163,50 @@ pub struct Medium {
     pub keystore: Arc<dyn Keystore>,
 }
 
+/// How long the settings of the recovery region are waited for. It is then out of reach, as after a refusal that a retry may end.
+const RECOVERY_LIMIT: Duration = Duration::from_secs(5);
+
+/// Why the settings of the media do not admit a change of a key.
+pub(crate) enum Unfit {
+    /// The recovery region did not answer, which says nothing of its settings.
+    Unanswered(Anomaly),
+    /// A drift, or a refusal that a retry does not end.
+    Refused(Anomaly),
+}
+
+impl From<Unfit> for Anomaly {
+    fn from(unfit: Unfit) -> Self {
+        match unfit {
+            Unfit::Unanswered(error) | Unfit::Refused(error) => error,
+        }
+    }
+}
+
+/// `read` of the recovery region's settings, for at most [`RECOVERY_LIMIT`].
+pub(crate) async fn of_recovery<T>(clock: &dyn Monotonic, read: impl Future<Output = Result<T>>) -> std::result::Result<T, Unfit> {
+    tokio::select! {
+        biased;
+        read = read => read.map_err(|error| match error.retry() {
+            Retry::Never => Unfit::Refused(error),
+            Retry::Now | Retry::Later | Retry::ResolveFirst => Unfit::Unanswered(error),
+        }),
+        () = clock.sleep(RECOVERY_LIMIT) => Err(Unfit::Unanswered(Anomaly::from_code(
+            Kind::Busy(BusyKind::Busy).code(), "The recovery region does not answer for its key bucket",
+        ))),
+    }
+}
+
 /// `KeyService` for one storage domain on a primary and a replica key bucket.
 pub struct BucketKeyService {
-    entropy: Arc<dyn logkeeper_effects::Entropy>,
+    entropy: Arc<dyn bijection_effects::Entropy>,
+    monotonic: Arc<dyn Monotonic>,
     service_id: ServiceId,
     domain: StorageDomain,
     primary: Medium,
     replica: Medium,
     /// What these media can guarantee while they show no drift.
     ceiling: Qualification,
+    /// Both media were not yet read without drift.
     drifted: Mutex<bool>,
     masters: Leases<ServiceGeneration, DataKey>,
 }
@@ -157,8 +217,8 @@ impl BucketKeyService {
         KeyRetirement::for_service(self)
     }
 
-    /// Reads both media and refuses to open on drift. In the recovery region
-    /// the caller passes the recovery bucket as `primary`.
+    /// Reads both media and refuses to open on drift. A replica out of reach opens a service that creates and destroys
+    /// nothing until it answers. In the recovery region the caller passes the recovery bucket as `primary`.
     pub async fn open(domain: StorageDomain, primary: Medium, replica: Medium, effects: &rtdb_effects::Effects) -> Result<Self> {
         Self::open_with_ceiling(
             domain,
@@ -180,62 +240,51 @@ impl BucketKeyService {
         let service = Self {
             service_id: ServiceId::new(),
             entropy: effects.entropy().clone(),
+            monotonic: effects.monotonic().clone(),
             domain,
             primary,
             replica,
             ceiling,
             drifted: Mutex::new(true),
-            masters: Leases::new(crate::keyrings::key_runtime(effects).lease_clock(), effects.monotonic().clone()),
+            masters: Leases::new(crate::keyrings::key_lease_time(&crate::keyrings::key_runtime(effects)), effects.monotonic().clone()),
         };
-        service.requalify().await?;
-        Ok(service)
+        match service.requalify().await {
+            Ok(()) | Err(Unfit::Unanswered(_)) => Ok(service),
+            Err(Unfit::Refused(error)) => Err(error),
+        }
     }
 
     pub fn domain(&self) -> &StorageDomain {
         &self.domain
     }
 
-    /// Re-reads both media. On drift the service stops creating and
-    /// destroying until a later check passes, and the drift is returned.
-    pub(crate) async fn requalify(&self) -> Result<Qualification> {
+    /// Reads both media, and holds what they show until the next read.
+    async fn requalify(&self) -> std::result::Result<(), Unfit> {
         let checked = self.check().await;
         *self.drifted.lock() = checked.is_err();
-        checked.map(|()| self.ceiling)
+        checked
     }
 
-    async fn check(&self) -> Result<()> {
-        let (primary, replica) = (
-            self.primary.bucket.posture().await?,
-            self.replica.bucket.posture().await?,
-        );
-        let (primary_key, replica_key) = (
-            self.primary.keystore.posture().await?,
-            self.replica.keystore.posture().await?,
-        );
+    /// A service that opened while the recovery region was out of reach reads the media again before it changes a key.
+    async fn admit_change(&self) -> Result<()> {
+        if *self.drifted.lock() { self.requalify().await?; }
+        Ok(())
+    }
+
+    /// The primary is judged first and alone, so an outage of the recovery region hides no drift of it.
+    async fn check(&self) -> std::result::Result<(), Unfit> {
+        let serving = async { Ok::<_, Anomaly>((self.primary.bucket.posture().await?, self.primary.keystore.posture().await?)) };
+        let (primary, primary_key) = serving.await.map_err(Unfit::Refused)?;
+        settled(alone_drift(&primary).into_iter().chain(key_drift("primary", &primary_key, &primary)).collect())?;
+        let (replica, replica_key) = of_recovery(self.monotonic.as_ref(), async {
+            Ok::<_, Anomaly>((self.replica.bucket.posture().await?, self.replica.keystore.posture().await?))
+        }).await?;
         let mut drift = pair_drift(&primary, &replica);
-        for (role, key, bucket) in [
-            ("primary", &primary_key, &primary),
-            ("replica", &replica_key, &replica),
-        ] {
-            if !media_step::wraps(media_step::WrappingKey {
-                multi_region: key.multi_region, enabled: key.enabled, symmetric: key.symmetric,
-            }) {
-                drift.push(format!(
-                    "{role} domain key is not an enabled symmetric multi-Region key"
-                ));
-            }
-            if key.region != bucket.region {
-                drift.push(format!("{role} domain key and bucket are in different regions"));
-            }
-        }
+        drift.extend(key_drift("replica", &replica_key, &replica));
         if primary_key.key_id != replica_key.key_id {
             drift.push("the two domain keys are not replicas of one multi-Region key".to_owned());
         }
-        if drift.is_empty() {
-            Ok(())
-        } else {
-            Err(Anomaly::from_code(crate::errors::KEY_MEDIA_DRIFT, drift.join("; ")))
-        }
+        settled(drift)
     }
 
     fn medium(&self, region: Region) -> &Medium {
@@ -333,7 +382,7 @@ fn unordered() -> Anomaly {
 }
 
 /// `generation`'s master as `medium` holds it, unwrapped under `medium`'s domain key and leased for at most
-/// [`keyhome::L_KEY`] from the start of the bucket read, with the end of that lease.
+/// [`logkeeper_primitives::L_KEY`] from the start of the bucket read, with the end of that lease.
 async fn unwrap_master(
     masters: &Leases<ServiceGeneration, DataKey>, medium: &Medium, domain: &StorageDomain, generation: ServiceGeneration,
     purpose: LeaseUse,
@@ -415,7 +464,7 @@ pub struct RegionalGenerations {
 
 impl RegionalGenerations {
     pub fn open(domain: StorageDomain, medium: Medium, effects: &rtdb_effects::Effects) -> Self {
-        Self { domain, medium, masters: Leases::new(crate::keyrings::key_runtime(effects).lease_clock(), effects.monotonic().clone()) }
+        Self { domain, medium, masters: Leases::new(crate::keyrings::key_lease_time(&crate::keyrings::key_runtime(effects)), effects.monotonic().clone()) }
     }
 
     pub fn domain(&self) -> &StorageDomain {
@@ -432,7 +481,7 @@ impl RegionalGenerations {
 
 #[async_trait]
 impl KeyService for BucketKeyService {
-    fn entropy(&self) -> &dyn logkeeper_effects::Entropy { self.entropy.as_ref() }
+    fn entropy(&self) -> &dyn bijection_effects::Entropy { self.entropy.as_ref() }
 
     fn service_id(&self) -> ServiceId {
         self.service_id
@@ -447,6 +496,7 @@ impl KeyService for BucketKeyService {
     }
 
     async fn create(&self, generation: ServiceGeneration) -> Result<()> {
+        self.admit_change().await?;
         let port = MakePort { service: self, generation, name: self.object(generation), kept: Vec::new() };
         let drifted = *self.drifted.lock();
         let Ok((end, _)) = drive(lent(make_run::begin(drifted), port), |(ask, mut port)| async move {
@@ -518,6 +568,7 @@ impl KeyService for BucketKeyService {
 #[async_trait]
 impl RetirementBackend for BucketKeyService {
     async fn destroy_key(&self, generation: ServiceGeneration) -> Result<()> {
+        self.admit_change().await?;
         let slot = self.masters.slot(generation);
         let _guard = slot.lock().await;
         slot.clear();
@@ -540,7 +591,7 @@ impl RetirementBackend for BucketKeyService {
 #[cfg(test)]
 mod tests {
     use rtdb_value::error::public;
-    use keyhome::L_KEY;
+    use logkeeper_primitives::L_KEY;
     use rtdb_value::{coord::SpaceId, error::UnavailableKind};
 
     use super::{memory::ReplaceFault, *};
@@ -548,7 +599,7 @@ mod tests {
 
     #[tokio::test]
     async fn generation_creation_refuses_before_writing_when_the_provider_cannot_draw() {
-        use logkeeper_effects::{Entropy, EntropyFailed};
+        use bijection_effects::{Entropy, EntropyFailed};
         struct Refuse;
         impl Entropy for Refuse {
             fn fill_bytes(&self, _: &mut [u8]) -> std::result::Result<(), EntropyFailed> { Err(EntropyFailed) }
@@ -615,6 +666,52 @@ mod tests {
                 Err(error) => assert!(!admitted && error.code == crate::errors::KEY_MEDIA_DRIFT, "{bucket_posture:?} {key_posture:?}"),
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_silent_recovery_region_does_not_stop_the_open_and_no_key_changes_until_it_answers() {
+        let effects = rtdb_effects::system::effects();
+        let (primary_key, replica_key) = MemoryKeystore::pair("k", "eu-north-1", "eu-west-1", effects.entropy().clone()).unwrap();
+        let (primary, replica) = (Arc::new(MemoryBucket::new("eu-north-1")), Arc::new(MemoryBucket::new("eu-west-1")));
+        let (primary_key, replica_key) = (Arc::new(primary_key), Arc::new(replica_key));
+        let open = || BucketKeyService::open(
+            StorageDomain::new("d").unwrap(),
+            Medium { bucket: primary.clone(), keystore: primary_key.clone() },
+            Medium { bucket: replica.clone(), keystore: replica_key.clone() },
+            &effects,
+        );
+        open().await.unwrap().create(GENERATION).await.unwrap();
+
+        replica.lose_posture(true);
+        let service = open().await.unwrap();
+        assert_eq!(service.qualification(), Qualification::DRIFTED);
+        service.derived_key(GENERATION, b"purpose", b"binding").await.unwrap();
+        let next = ServiceGeneration { generation: 2, ..GENERATION };
+        assert_ne!(service.create(next).await.unwrap_err().retry(), Retry::Never);
+        assert_ne!(service.destroy_key(GENERATION).await.unwrap_err().retry(), Retry::Never);
+        assert_eq!(service.state(next).await.unwrap(), GenerationState::Absent);
+        assert_eq!(service.state(GENERATION).await.unwrap(), GenerationState::Live, "no tombstone stands in one region alone");
+
+        replica.lose_posture(false);
+        service.create(next).await.unwrap();
+        service.destroy_key(GENERATION).await.unwrap();
+        assert_eq!(service.state(GENERATION).await.unwrap(), GenerationState::Destroyed);
+        assert!(service.qualification().replica_in_step);
+    }
+
+    #[tokio::test]
+    async fn a_drifted_primary_is_refused_while_the_recovery_region_is_out_of_reach() {
+        let (primary_key, replica_key) = MemoryKeystore::pair("k", "eu-north-1", "eu-west-1", rtdb_effects::system::entropy()).unwrap();
+        let (primary, replica) = (Arc::new(MemoryBucket::new("eu-north-1")), Arc::new(MemoryBucket::new("eu-west-1")));
+        let posture = primary.posture().await.unwrap();
+        primary.set_posture(BucketPosture { versioning_never_enabled: false, ..posture });
+        replica.lose_posture(true);
+        let refused = BucketKeyService::open(
+            StorageDomain::new("d").unwrap(),
+            Medium { bucket: primary, keystore: Arc::new(primary_key) }, Medium { bucket: replica, keystore: Arc::new(replica_key) },
+            &rtdb_effects::system::effects(),
+        ).await.err().unwrap();
+        assert_eq!(refused.code, crate::errors::KEY_MEDIA_DRIFT);
     }
 
     #[tokio::test]

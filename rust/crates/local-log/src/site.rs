@@ -10,8 +10,8 @@
 //! | `log/` | Logkeeper's local log |
 //! | `images/` | the checkpoint images and their roots, all sealed |
 //!
-//! An opaque journal uses `journal/` in place of `images/` and `log/`. It keeps `cache.lock` instead of the standalone
-//! session and image locks if the journal excludes competing caches.
+//! An opaque journal has the same log, images and image lock. It has no `session.lock`: it keeps `cache.lock` for as long as
+//! it is open if it excludes competing caches, and a family leaves takeover to the head register.
 //!
 //! The session lock keeps two processes from one database, and says so at once. Who may write is decided by the head register
 //! of the log alone. A lock that the system lost costs an answer, never a decision.
@@ -25,17 +25,15 @@ use rtdb_journal::Kind;
 mod site_step;
 use site_step::Part;
 mod site_w40_step;
-use site_w40_step::{Claiming, Layout, Mark, Opening, Profile, Sighting};
+use site_w40_step::{Claiming, Layout, Mark, Opening, Sighting};
+pub(crate) use site_w40_step::Profile;
 
 const LOCK: &str = "session.lock";
 const IMAGE_LOCK: &str = "images.lock";
-#[cfg(feature = "sim")]
-pub(crate) const CREATING: &str = "creating";
 const LOG: &str = "log";
-pub(crate) const IMAGES: &str = "images";
+const IMAGES: &str = "images";
 const STAGED: &str = ".tmp";
 const CACHE_LOCK: &str = "cache.lock";
-pub(crate) const JOURNAL: &str = "journal";
 
 impl From<Kind> for Profile {
     fn from(kind: Kind) -> Self {
@@ -48,19 +46,13 @@ impl From<Kind> for Profile {
 }
 
 impl Profile {
-    fn markers(self) -> (&'static str, &'static str) {
+    /// The marker of an unfinished creation, and that of a published site.
+    pub(crate) fn markers(self) -> (&'static str, &'static str) {
         match self {
             Self::Standalone => ("creating.standalone", "ready.standalone"),
             Self::Family => ("creating.family", "ready.family"),
             Self::Installation => ("creating.installation", "ready.installation"),
             Self::Attachment => ("creating.attachment", "ready.attachment"),
-        }
-    }
-
-    fn parts(self) -> &'static [&'static str] {
-        match self {
-            Self::Standalone => &[LOG, IMAGES],
-            Self::Family | Self::Installation | Self::Attachment => &[JOURNAL],
         }
     }
 }
@@ -153,8 +145,7 @@ fn marker(name: &str) -> Option<Mark> {
 
 fn directory_named(name: &str) -> Sighting {
     match name {
-        LOG | IMAGES => Sighting::Standalone,
-        JOURNAL => Sighting::Journal,
+        LOG | IMAGES => Sighting::Contents,
         _ => Sighting::Foreign,
     }
 }
@@ -162,7 +153,8 @@ fn directory_named(name: &str) -> Sighting {
 fn file_named(name: &str) -> Sighting {
     match name {
         CACHE_LOCK => Sighting::Shared,
-        LOCK | IMAGE_LOCK => Sighting::Standalone,
+        LOCK => Sighting::Standalone,
+        IMAGE_LOCK => Sighting::Contents,
         _ => marker(name).map_or(Sighting::Foreign, Sighting::Marker),
     }
 }
@@ -175,6 +167,9 @@ fn sighted(entry: &DirEntry) -> io::Result<Sighting> {
     if !kind.is_file() || entry.metadata()?.len() != 0 { return Ok(Sighting::Foreign); }
     Ok(file_named(&name))
 }
+
+#[cfg(feature = "sim")]
+pub(crate) fn is_unfinished(name: &str) -> bool { matches!(marker(name), Some(Mark::Creating(_))) }
 
 fn layout(path: &Path) -> io::Result<Layout> {
     let entries = match fs::read_dir(path) {
@@ -239,7 +234,7 @@ fn unless(expected: io::ErrorKind, done: io::Result<()>) -> io::Result<()> {
 }
 
 /// Creation is passive. Only this exclusive holder may restart or publish the marked profile.
-pub(crate) struct Claim {
+struct Claim {
     path: PathBuf,
     profile: Profile,
     cache: File,
@@ -267,7 +262,7 @@ impl Claim {
     }
 
     fn clear(&self) -> io::Result<()> {
-        for name in self.profile.parts() {
+        for name in [LOG, IMAGES] {
             unless(io::ErrorKind::NotFound, fs::remove_dir_all(self.path.join(name)))?;
         }
         Ok(())
@@ -281,41 +276,24 @@ impl Claim {
         fs::rename(self.path.join(creating), self.path.join(ready))?;
         sync_directory(&self.path, SyncPolicy::Full)
     }
-
-    pub(crate) fn journal(path: &Path, kind: Kind) -> io::Result<Self> {
-        let claim = Self::acquire(path, kind.into())?;
-        claim.clear()?;
-        Ok(claim)
-    }
-
-    pub(crate) fn directory(&self) -> PathBuf { self.path.join(JOURNAL) }
-
-    pub(crate) fn publish(self) -> io::Result<File> {
-        self.finish()?;
-        Ok(self.cache)
-    }
-}
-
-/// Family opens exclude creators only through the directory barrier. Logkeeper owns takeover.
-pub(crate) fn open_journal(path: &Path, kind: Kind, exclusive: bool) -> io::Result<(PathBuf, Option<File>)> {
-    let path = path.canonicalize()?;
-    require_ready(&path, kind.into())?;
-    let cache = OpenOptions::new().read(true).write(true).open(path.join(CACHE_LOCK))?;
-    let locked = if exclusive { cache.try_lock() } else { cache.try_lock_shared() };
-    locked.map_err(io::Error::from)?;
-    require_ready(&path, kind.into())?;
-    let journal = path.join(JOURNAL);
-    if !journal.is_dir() { return Err(io::ErrorKind::NotFound.into()); }
-    // A previous rename may have been visible when its directory sync failed.
-    sync_directory(&path, SyncPolicy::Full)?;
-    Ok((journal, exclusive.then_some(cache)))
 }
 
 /// Makes an empty site under an existing parent, or empties one whose creation was interrupted.
 pub fn create(path: &Path) -> io::Result<Site> {
     let claim = Claim::acquire(path, Profile::Standalone)?;
+    let session = lock(&claim.path.join(LOCK))?;
+    begin(claim, session)
+}
+
+/// The same for an opaque journal. An `exclusive` one keeps the lock of its creation for as long as it is open.
+pub(crate) fn create_journal(path: &Path, kind: Kind, exclusive: bool) -> io::Result<Site> {
+    let claim = Claim::acquire(path, kind.into())?;
+    let session: Session = if exclusive { Arc::new(claim.cache.try_clone()?) } else { Arc::new(()) };
+    begin(claim, session)
+}
+
+fn begin(claim: Claim, session: Session) -> io::Result<Site> {
     let path = claim.path.clone();
-    let session = lock(&path.join(LOCK))?;
     let image_turn = lock(&path.join(IMAGE_LOCK))?;
     claim.clear()?;
     private_dir(&path.join(IMAGES))?;
@@ -325,16 +303,36 @@ pub fn create(path: &Path) -> io::Result<Site> {
 
 /// Holds the published site for one session.
 pub fn open(path: &Path) -> io::Result<Site> {
+    let path = published(path, Profile::Standalone)?;
+    let session = lock(&path.join(LOCK))?;
+    take(path, Profile::Standalone, session)
+}
+
+/// Family opens exclude creators only while they open. The head register of the log decides their takeover.
+pub(crate) fn open_journal(path: &Path, kind: Kind, exclusive: bool) -> io::Result<Site> {
+    let path = published(path, kind.into())?;
+    let cache = OpenOptions::new().read(true).write(true).open(path.join(CACHE_LOCK))?;
+    let locked = if exclusive { cache.try_lock() } else { cache.try_lock_shared() };
+    locked.map_err(io::Error::from)?;
+    let cache = Arc::new(cache);
+    let session: Session = if exclusive { cache.clone() } else { Arc::new(()) };
+    take(path, kind.into(), session)
+}
+
+/// The host checks both parts of the site. Logkeeper validates the log's contents.
+fn published(path: &Path, profile: Profile) -> io::Result<PathBuf> {
     let path = path.canonicalize()?;
-    require_ready(&path, Profile::Standalone)?;
-    // The host checks both parts of the site. Logkeeper validates the log's contents.
+    require_ready(&path, profile)?;
     if let Some(part) = site_step::missing_part(path.join(LOG).is_dir(), path.join(IMAGES).is_dir()) {
         let name = match part { Part::Log => LOG, Part::Images => IMAGES };
         return Err(io::Error::new(io::ErrorKind::NotFound, format!("the database has no {name} directory")));
     }
-    let session = lock(&path.join(LOCK))?;
+    Ok(path)
+}
+
+fn take(path: PathBuf, profile: Profile, session: Session) -> io::Result<Site> {
     let image_turn = lock(&path.join(IMAGE_LOCK))?;
-    require_ready(&path, Profile::Standalone)?;
+    require_ready(&path, profile)?;
     // Neither an interrupted creation nor a retired root may return after this opening.
     sync_directory(&path, SyncPolicy::Full)?;
     sync_directory(&path.join(IMAGES), SyncPolicy::Full)?;

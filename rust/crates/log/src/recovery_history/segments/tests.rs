@@ -1,11 +1,11 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use logkeeper::{MemoryRegisters, Objects, PortError};
-use logkeeper_contract::{
-    BatchSeal, BoxFuture, FeedKey, FenceCertificate, KeeperId, KeyDigest, LOG_FORMAT,
-    Member, NodeId, PositionState, Record, SegmentGenesis, SignedPosition, Signer, Zone, chain_base, chain_fold, plain_root,
-};
-use logkeeper_proto::{Bucket, Condition, RegisterError, SegReply, SegRequest, SegState, Tag, Versioning};
+use {logkeeper_testkit::MemoryRegisters, bijection_object_store::Objects, logkeeper::PortError};
+use {logkeeper_contract::{
+    BatchSeal, FenceCertificate, KeeperId, KeyDigest, LOG_FORMAT, Member, NodeId, PositionState, Record, SignedPosition, Signer,
+    Zone, chain_base, chain_fold, plain_root,
+}, logkeeper_proto::{BoxFuture, SegmentGenesis}};
+use {bijection_object_store::{Bucket, Condition, RegisterError, Tag, Versioning}, logkeeper_proto::{SegReply, SegRequest, SegState}};
 use logkeeper_testkit::{MemorySegmentKeys, TestIdentities};
 use uuid::Uuid;
 
@@ -77,7 +77,7 @@ impl Bucket for Archive {
         Box::pin(async { Ok(Versioning::Unversioned) })
     }
 
-    fn list<'a>(&'a self, _: &'a str) -> BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
+    fn list<'a>(&'a self, _: &'a str) -> BoxFuture<'a, std::result::Result<bijection_object_store::BucketEntries, RegisterError>> {
         panic!("segment shipping opens exact names")
     }
 }
@@ -164,7 +164,7 @@ impl ClosedFixture {
         let log_ref = log_ref(&named("cell", "pool").db(Uuid::from_u128(1)));
         let genesis = logkeeper_testkit::bind_writer(SegmentGenesis {
             writer_binding: logkeeper_testkit::unbound_writer(),
-            format: LOG_FORMAT, admission: 0, quiet_ms: 0, feed_key: FeedKey::for_log(log_ref.log), log_ref,
+            format: LOG_FORMAT, admission: 0, quiet_ms: 0, log_ref,
             writer: [1; 32], writer_node: NodeId(1), segment_key: writer.public_key(), base: Lsn(1),
             predecessor: Predecessor::Empty { opaque_root_digest: [9; 32] },
             members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(id)) }).collect(),
@@ -181,7 +181,7 @@ impl ClosedFixture {
         let identities = TestIdentities::new();
         let fence = FenceCertificate {
             replies: genesis.members.iter().take(2).map(|member| {
-                SignedPosition::sign(&identities.issue(member.keeper, member.zone.clone()), member.store, segment.id, PositionState::Fenced, end, chain, 1_000, logkeeper_contract::ClockBounds::DEFAULT, [0; 32]).unwrap()
+                SignedPosition::sign(&identities.issue(member.keeper, member.zone.clone()), member.store, segment.id, PositionState::Fenced, end, chain, 1_000, logkeeper_law::ClockBounds::DEFAULT, [0; 32]).unwrap()
             }).collect(),
         };
         let predecessor = Predecessor::Segment {
@@ -321,10 +321,9 @@ async fn retirement_reopens_at_the_first_unfinished_window_of_the_exact_extent()
 }
 
 #[tokio::test]
-async fn recovery_slots_retire_only_for_the_acknowledged_segment_and_database() {
+async fn a_shipped_copy_retires_for_its_own_database_alone() {
     let fixture = ClosedFixture::new();
-    let home = Arc::new(MemorySegmentKeys::new());
-    let keeper = KeeperCell::new(std::time::Duration::from_millis(100), home.clone()).unwrap();
+    let keeper = KeeperCell::new(std::time::Duration::from_millis(100), Arc::new(MemorySegmentKeys::new())).unwrap();
     let archive = Arc::new(Archive(MemoryRegisters::new()));
     let shipper = fixture.shipper(archive.clone(), fixture.records.clone());
     shipper.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.unwrap();
@@ -339,30 +338,16 @@ async fn recovery_slots_retire_only_for_the_acknowledged_segment_and_database() 
     let manifest = keys.manifest().unwrap();
     let unrelated = SegmentKeys::new(other.log_ref().log, segment).manifest().unwrap();
 
-    assert!(other.reconcile_segment_drop(segment).await.unwrap().is_none());
-    assert!(log.reconcile_segment_drop(segment).await.unwrap().is_none());
-    home.mark_unsettled_retirement(&log.log_ref(), segment);
-    assert!(log.confirm_tombstoned_segment_drop(segment).await.unwrap().is_none());
-    let denied = logkeeper_contract::SegmentKeyObservationError::Denied {
-        operation: logkeeper_contract::ObjectOperation::Get,
-        object: "secondary".into(),
-    };
-    home.set_observe_override(log.log_ref().log, segment, Some(Err(denied.clone())));
-    let error = log.reconcile_segment_drop(segment).await.err().unwrap();
-    assert_eq!(error, crate::log_error(denied.into()));
-    home.set_observe_override(log.log_ref().log, segment, None);
-    let acknowledgement = log.reconcile_segment_drop(segment).await.unwrap().unwrap();
-    let refusal = other.retire_segment_recovery(acknowledgement, base, end).await.unwrap_err();
-    assert_eq!(refusal.code, crate::log_error(Refusal::InvalidBasis).code);
-    assert!(archive.get(unrelated.as_str()).await.unwrap().is_none());
+    let span = crate::SegmentSpan { segment: Uuid::from_u128(segment.0), base: base.0, end: end.0 };
+    assert!(other.retire_shipped(span).await.unwrap());
+    assert!(archive.get(unrelated.as_str()).await.unwrap().unwrap().0.is_empty());
     assert!(!archive.get(manifest.as_str()).await.unwrap().unwrap().0.is_empty());
 
-    let acknowledgement = log.reconcile_segment_drop(segment).await.unwrap().unwrap();
-    assert_eq!(log.retire_segment_recovery(acknowledgement, base, end).await.unwrap(), Some(segment));
+    assert!(log.retire_shipped(span).await.unwrap());
+    assert!(log.retire_shipped(span).await.unwrap(), "a lost answer is asked for again");
     for key in [manifest, keys.chunk(base).unwrap(), keys.chunk(end).unwrap()] {
         assert!(archive.get(key.as_str()).await.unwrap().unwrap().0.is_empty());
     }
-    assert!(archive.get(unrelated.as_str()).await.unwrap().is_none());
 }
 
 struct RefusingKeeperPort {
@@ -397,7 +382,7 @@ async fn segment_shipping_classifies_trimmed_corrupted_and_missing_replies_witho
     let fixture = ClosedFixture::new();
     let archive = Arc::new(Archive(MemoryRegisters::new()));
 
-    for (third, expected) in [(None, Refusal::Unreachable), (Some(SegRefusal::Busy), Refusal::Busy)] {
+    for (third, expected) in [(None, Cause::Unreachable), (Some(SegRefusal::Busy), Cause::Busy)] {
         let mut replies = std::collections::HashMap::from([
             (KeeperId(1), SegRefusal::Fenced), (KeeperId(2), SegRefusal::Fenced),
         ]);
@@ -418,7 +403,7 @@ async fn segment_shipping_classifies_trimmed_corrupted_and_missing_replies_witho
     });
     let trimmed = SegmentShipper::new(trimmed_port, RecoveryHistory::new(archive.clone()));
     let error = trimmed.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.unwrap_err();
-    assert_eq!(error.code, crate::log_error(Refusal::Trimmed { base: Lsn(3) }).code);
+    assert_eq!(error.code, crate::log_error(Cause::Trimmed { base: Lsn(3) }).code);
 
     // One member's trim base is no floor, whichever member reports it.
     for keeper in 1..=3 {
@@ -427,13 +412,13 @@ async fn segment_shipping_classifies_trimmed_corrupted_and_missing_replies_witho
         });
         let shipper = SegmentShipper::new(port, RecoveryHistory::new(archive.clone()));
         let error = shipper.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.unwrap_err();
-        assert_eq!(error.code, crate::log_error(Refusal::Unreachable).code);
+        assert_eq!(error.code, crate::log_error(Cause::Unreachable).code);
     }
 
     // A quorum of failed checks condemns the segment. One member's does not.
     let Predecessor::Segment { seal: Some(batch_seal), .. } = &fixture.successor.genesis.predecessor else { unreachable!() };
     for vote in [SegRefusal::Forged, SegRefusal::WriterUnbound, SegRefusal::PlainRootMismatch { seal: *batch_seal }] {
-        for (members, expected) in [(1, Refusal::Unreachable), (2, Refusal::Corrupted)] {
+        for (members, expected) in [(1, Cause::Unreachable), (2, Cause::Corrupted)] {
             let mismatch_port = Arc::new(RefusingKeeperPort {
                 replies: (1..=members).map(|keeper| (KeeperId(keeper), vote.clone())).collect(),
             });
@@ -452,5 +437,5 @@ async fn segment_shipping_classifies_trimmed_corrupted_and_missing_replies_witho
     });
     let out_of_scope = SegmentShipper::new(scope_port, RecoveryHistory::new(archive));
     let error = out_of_scope.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.unwrap_err();
-    assert_eq!(error.code, crate::log_error(Refusal::NotInScope).code);
+    assert_eq!(error.code, crate::log_error(Cause::NotInScope).code);
 }

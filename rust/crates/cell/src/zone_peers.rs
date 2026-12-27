@@ -22,7 +22,7 @@ use rtdb_cell_membership::membership::Membership;
 
 /// The zone's peer-cache addresses from the pool's current membership version.
 pub struct RosterPeers {
-    wall: Arc<dyn logkeeper_effects::WallClock>,
+    wall: Arc<dyn bijection_effects::WallClock>,
     membership: Arc<Membership>,
     cell: Cell,
     pool: Pool,
@@ -31,7 +31,7 @@ pub struct RosterPeers {
 
 impl RosterPeers {
     pub fn new(
-        membership: Arc<Membership>, cell: Cell, pool: Pool, zone: String, wall: Arc<dyn logkeeper_effects::WallClock>,
+        membership: Arc<Membership>, cell: Cell, pool: Pool, zone: String, wall: Arc<dyn bijection_effects::WallClock>,
     ) -> Arc<Self> {
         Arc::new(Self { membership, cell, pool, zone, wall })
     }

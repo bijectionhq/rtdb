@@ -5,30 +5,30 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Logkeeper observations with the payloads needed to report a denial or a judgement.
-pub(super) enum Cause<J, D> {
-    Ended(bool), Judge(bool, J), Denied(D),
+/// Logkeeper's causes, with the payload needed to report a denial. `Ended` says whether a split ended the database.
+pub(super) enum Observed<D> {
+    Ended(bool), RetiredUnborn, Denied(D),
     InvalidFence, TailBeyondRoot, RootBeyondTail, HeadMoved, ChainMismatch, EndMismatch,
     NotLost, Exists, Needed, Conflict, Gap, Busy, Full, NoWriter, Scope,
-    CursorExpired, Trimmed, Punctured, NotFound, UnprovenLoss, TooLarge, Incorrect,
+    Trimmed, Punctured, NotFound, UnprovenLoss, TooLarge, Incorrect,
     Malformed, Corrupted, FormatUnsupported, DamagedHead, OtherReplication,
     Equivocated, Exhausted, EndUnrecorded, Unavailable, Unreachable,
 }
 
 pub(super) enum RequestCode {
-    Conflict, Busy, Ended, CursorExpired, NotFound, Scope, Forbidden, Incorrect,
+    Conflict, Busy, Ended, RetiredUnborn, NotFound, Scope, Forbidden, Incorrect,
 }
 
 pub(super) enum EvidenceCode {
     Malformed, Format, DamagedHead, Replication, Fault, Exhausted, Unavailable,
 }
 
-pub(super) enum Detail<J> {
-    Split, Fence, Judge(J),
+pub(super) enum Detail {
+    Split, Fence,
 }
 
-pub(super) enum Definite<J, D> {
-    Detail(Detail<J>), Unsettled, Denied(D), Corrupted, EndUnrecorded,
+pub(super) enum Definite<D> {
+    Detail(Detail), Unsettled, Denied(D), Corrupted, EndUnrecorded,
     Request(RequestCode), Evidence(EvidenceCode),
 }
 
@@ -37,141 +37,135 @@ pub(super) enum HeadReport {
 }
 
 pub(super) enum SegmentReport {
-    Equivocated, Exhausted, Corrupted, FormatUnsupported, Needed, Trimmed, Punctured, CursorExpired,
+    Equivocated, Exhausted, Corrupted, FormatUnsupported, Needed, Trimmed, Punctured,
 }
 
 pub(super) enum Gone {
     Ended, RetiredUnborn,
 }
 
-pub(super) enum Writer<J> {
-    Log, Detail(Detail<J>), Gone(Gone), NoWriter, Busy, Unavailable,
+pub(super) enum Writer {
+    Log, Detail(Detail), Gone(Gone), NoWriter, Busy, Unavailable,
     Head(HeadReport), Segment(SegmentReport),
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(super) open spec fn log_report<J, D>(cause: Cause<J, D>) -> Definite<J, D> {
+pub(super) open spec fn log_report<D>(cause: Observed<D>) -> Definite<D> {
     match cause {
-        Cause::Ended(true) => Definite::Detail(Detail::Split),
-        Cause::InvalidFence => Definite::Detail(Detail::Fence),
-        Cause::TailBeyondRoot | Cause::RootBeyondTail => Definite::Unsettled,
-        Cause::Judge(false, judge) => Definite::Detail(Detail::Judge(judge)),
-        Cause::Denied(denial) => Definite::Denied(denial),
-        Cause::Corrupted => Definite::Corrupted,
-        Cause::EndUnrecorded => Definite::EndUnrecorded,
-        Cause::Conflict | Cause::HeadMoved | Cause::Exists | Cause::Gap
-        | Cause::Needed | Cause::NotLost | Cause::EndMismatch => Definite::Request(RequestCode::Conflict),
-        Cause::Busy | Cause::Full => Definite::Request(RequestCode::Busy),
-        Cause::Ended(false) | Cause::Judge(true, _) => Definite::Request(RequestCode::Ended),
-        Cause::CursorExpired => Definite::Request(RequestCode::CursorExpired),
-        Cause::NotFound | Cause::Trimmed | Cause::Punctured => Definite::Request(RequestCode::NotFound),
-        Cause::Scope => Definite::Request(RequestCode::Scope),
-        Cause::NoWriter => Definite::Request(RequestCode::Forbidden),
-        Cause::UnprovenLoss | Cause::TooLarge | Cause::Incorrect => Definite::Request(RequestCode::Incorrect),
-        Cause::Malformed => Definite::Evidence(EvidenceCode::Malformed),
-        Cause::FormatUnsupported => Definite::Evidence(EvidenceCode::Format),
-        Cause::DamagedHead => Definite::Evidence(EvidenceCode::DamagedHead),
-        Cause::OtherReplication => Definite::Evidence(EvidenceCode::Replication),
-        Cause::ChainMismatch | Cause::Equivocated => Definite::Evidence(EvidenceCode::Fault),
-        Cause::Exhausted => Definite::Evidence(EvidenceCode::Exhausted),
-        Cause::Unavailable | Cause::Unreachable => Definite::Evidence(EvidenceCode::Unavailable),
+        Observed::Ended(true) => Definite::Detail(Detail::Split),
+        Observed::InvalidFence => Definite::Detail(Detail::Fence),
+        Observed::TailBeyondRoot | Observed::RootBeyondTail => Definite::Unsettled,
+        Observed::Denied(denial) => Definite::Denied(denial),
+        Observed::Corrupted => Definite::Corrupted,
+        Observed::EndUnrecorded => Definite::EndUnrecorded,
+        Observed::Conflict | Observed::HeadMoved | Observed::Exists | Observed::Gap
+        | Observed::Needed | Observed::NotLost | Observed::EndMismatch => Definite::Request(RequestCode::Conflict),
+        Observed::Busy | Observed::Full => Definite::Request(RequestCode::Busy),
+        Observed::Ended(false) => Definite::Request(RequestCode::Ended),
+        Observed::RetiredUnborn => Definite::Request(RequestCode::RetiredUnborn),
+        Observed::NotFound | Observed::Trimmed | Observed::Punctured => Definite::Request(RequestCode::NotFound),
+        Observed::Scope => Definite::Request(RequestCode::Scope),
+        Observed::NoWriter => Definite::Request(RequestCode::Forbidden),
+        Observed::UnprovenLoss | Observed::TooLarge | Observed::Incorrect => Definite::Request(RequestCode::Incorrect),
+        Observed::Malformed => Definite::Evidence(EvidenceCode::Malformed),
+        Observed::FormatUnsupported => Definite::Evidence(EvidenceCode::Format),
+        Observed::DamagedHead => Definite::Evidence(EvidenceCode::DamagedHead),
+        Observed::OtherReplication => Definite::Evidence(EvidenceCode::Replication),
+        Observed::ChainMismatch | Observed::Equivocated => Definite::Evidence(EvidenceCode::Fault),
+        Observed::Exhausted => Definite::Evidence(EvidenceCode::Exhausted),
+        Observed::Unavailable | Observed::Unreachable => Definite::Evidence(EvidenceCode::Unavailable),
     }
 }
 
-pub(super) open spec fn writer_report<J, D>(cause: Cause<J, D>) -> Writer<J> {
+pub(super) open spec fn writer_report<D>(cause: Observed<D>) -> Writer {
     match cause {
-        Cause::Denied(_) | Cause::Conflict | Cause::DamagedHead | Cause::OtherReplication
-        | Cause::Scope | Cause::Malformed | Cause::NotFound | Cause::Incorrect | Cause::EndUnrecorded | Cause::Unavailable =>
+        Observed::Denied(_) | Observed::Conflict | Observed::DamagedHead | Observed::OtherReplication
+        | Observed::Scope | Observed::Malformed | Observed::NotFound | Observed::Incorrect | Observed::EndUnrecorded | Observed::Unavailable =>
             Writer::Log,
-        Cause::Gap | Cause::Full | Cause::TooLarge | Cause::Unreachable => Writer::Unavailable,
-        Cause::InvalidFence => Writer::Detail(Detail::Fence),
-        Cause::Judge(false, judge) => Writer::Detail(Detail::Judge(judge)),
-        Cause::Ended(true) => Writer::Detail(Detail::Split),
-        Cause::Ended(false) => Writer::Gone(Gone::Ended),
-        Cause::Judge(true, _) => Writer::Gone(Gone::RetiredUnborn),
-        Cause::NoWriter => Writer::NoWriter,
-        Cause::Busy => Writer::Busy,
-        Cause::HeadMoved => Writer::Head(HeadReport::Moved),
-        Cause::TailBeyondRoot => Writer::Head(HeadReport::TailBeyondRoot),
-        Cause::RootBeyondTail => Writer::Head(HeadReport::RootBeyondTail),
-        Cause::ChainMismatch => Writer::Head(HeadReport::ChainMismatch),
-        Cause::EndMismatch => Writer::Head(HeadReport::EndMismatch),
-        Cause::NotLost => Writer::Head(HeadReport::NotLost),
-        Cause::UnprovenLoss => Writer::Head(HeadReport::UnprovenLoss),
-        Cause::Exists => Writer::Head(HeadReport::Exists),
-        Cause::Equivocated => Writer::Segment(SegmentReport::Equivocated),
-        Cause::Exhausted => Writer::Segment(SegmentReport::Exhausted),
-        Cause::Corrupted => Writer::Segment(SegmentReport::Corrupted),
-        Cause::FormatUnsupported => Writer::Segment(SegmentReport::FormatUnsupported),
-        Cause::Needed => Writer::Segment(SegmentReport::Needed),
-        Cause::Trimmed => Writer::Segment(SegmentReport::Trimmed),
-        Cause::Punctured => Writer::Segment(SegmentReport::Punctured),
-        Cause::CursorExpired => Writer::Segment(SegmentReport::CursorExpired),
+        Observed::Gap | Observed::Full | Observed::TooLarge | Observed::Unreachable => Writer::Unavailable,
+        Observed::InvalidFence => Writer::Detail(Detail::Fence),
+        Observed::Ended(true) => Writer::Detail(Detail::Split),
+        Observed::Ended(false) => Writer::Gone(Gone::Ended),
+        Observed::RetiredUnborn => Writer::Gone(Gone::RetiredUnborn),
+        Observed::NoWriter => Writer::NoWriter,
+        Observed::Busy => Writer::Busy,
+        Observed::HeadMoved => Writer::Head(HeadReport::Moved),
+        Observed::TailBeyondRoot => Writer::Head(HeadReport::TailBeyondRoot),
+        Observed::RootBeyondTail => Writer::Head(HeadReport::RootBeyondTail),
+        Observed::ChainMismatch => Writer::Head(HeadReport::ChainMismatch),
+        Observed::EndMismatch => Writer::Head(HeadReport::EndMismatch),
+        Observed::NotLost => Writer::Head(HeadReport::NotLost),
+        Observed::UnprovenLoss => Writer::Head(HeadReport::UnprovenLoss),
+        Observed::Exists => Writer::Head(HeadReport::Exists),
+        Observed::Equivocated => Writer::Segment(SegmentReport::Equivocated),
+        Observed::Exhausted => Writer::Segment(SegmentReport::Exhausted),
+        Observed::Corrupted => Writer::Segment(SegmentReport::Corrupted),
+        Observed::FormatUnsupported => Writer::Segment(SegmentReport::FormatUnsupported),
+        Observed::Needed => Writer::Segment(SegmentReport::Needed),
+        Observed::Trimmed => Writer::Segment(SegmentReport::Trimmed),
+        Observed::Punctured => Writer::Segment(SegmentReport::Punctured),
     }
 }
 
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == log_report(cause)))]
-pub(super) fn definite<J, D>(cause: Cause<J, D>) -> Definite<J, D> {
+pub(super) fn definite<D>(cause: Observed<D>) -> Definite<D> {
     match cause {
-        Cause::EndUnrecorded => Definite::EndUnrecorded,
-        Cause::Ended(true) => Definite::Detail(Detail::Split),
-        Cause::InvalidFence => Definite::Detail(Detail::Fence),
-        Cause::TailBeyondRoot | Cause::RootBeyondTail => Definite::Unsettled,
-        Cause::Judge(false, judge) => Definite::Detail(Detail::Judge(judge)),
-        Cause::Denied(denial) => Definite::Denied(denial),
-        Cause::Corrupted => Definite::Corrupted,
-        Cause::Conflict | Cause::HeadMoved | Cause::Exists | Cause::Gap
-        | Cause::Needed | Cause::NotLost | Cause::EndMismatch => Definite::Request(RequestCode::Conflict),
-        Cause::Busy | Cause::Full => Definite::Request(RequestCode::Busy),
-        Cause::Ended(false) | Cause::Judge(true, _) => Definite::Request(RequestCode::Ended),
-        Cause::CursorExpired => Definite::Request(RequestCode::CursorExpired),
-        Cause::NotFound | Cause::Trimmed | Cause::Punctured => Definite::Request(RequestCode::NotFound),
-        Cause::Scope => Definite::Request(RequestCode::Scope),
-        Cause::NoWriter => Definite::Request(RequestCode::Forbidden),
-        Cause::UnprovenLoss | Cause::TooLarge | Cause::Incorrect => Definite::Request(RequestCode::Incorrect),
-        Cause::Malformed => Definite::Evidence(EvidenceCode::Malformed),
-        Cause::FormatUnsupported => Definite::Evidence(EvidenceCode::Format),
-        Cause::DamagedHead => Definite::Evidence(EvidenceCode::DamagedHead),
-        Cause::OtherReplication => Definite::Evidence(EvidenceCode::Replication),
-        Cause::ChainMismatch | Cause::Equivocated => Definite::Evidence(EvidenceCode::Fault),
-        Cause::Exhausted => Definite::Evidence(EvidenceCode::Exhausted),
-        Cause::Unavailable | Cause::Unreachable => Definite::Evidence(EvidenceCode::Unavailable),
+        Observed::EndUnrecorded => Definite::EndUnrecorded,
+        Observed::Ended(true) => Definite::Detail(Detail::Split),
+        Observed::InvalidFence => Definite::Detail(Detail::Fence),
+        Observed::TailBeyondRoot | Observed::RootBeyondTail => Definite::Unsettled,
+        Observed::Denied(denial) => Definite::Denied(denial),
+        Observed::Corrupted => Definite::Corrupted,
+        Observed::Conflict | Observed::HeadMoved | Observed::Exists | Observed::Gap
+        | Observed::Needed | Observed::NotLost | Observed::EndMismatch => Definite::Request(RequestCode::Conflict),
+        Observed::Busy | Observed::Full => Definite::Request(RequestCode::Busy),
+        Observed::Ended(false) => Definite::Request(RequestCode::Ended),
+        Observed::RetiredUnborn => Definite::Request(RequestCode::RetiredUnborn),
+        Observed::NotFound | Observed::Trimmed | Observed::Punctured => Definite::Request(RequestCode::NotFound),
+        Observed::Scope => Definite::Request(RequestCode::Scope),
+        Observed::NoWriter => Definite::Request(RequestCode::Forbidden),
+        Observed::UnprovenLoss | Observed::TooLarge | Observed::Incorrect => Definite::Request(RequestCode::Incorrect),
+        Observed::Malformed => Definite::Evidence(EvidenceCode::Malformed),
+        Observed::FormatUnsupported => Definite::Evidence(EvidenceCode::Format),
+        Observed::DamagedHead => Definite::Evidence(EvidenceCode::DamagedHead),
+        Observed::OtherReplication => Definite::Evidence(EvidenceCode::Replication),
+        Observed::ChainMismatch | Observed::Equivocated => Definite::Evidence(EvidenceCode::Fault),
+        Observed::Exhausted => Definite::Evidence(EvidenceCode::Exhausted),
+        Observed::Unavailable | Observed::Unreachable => Definite::Evidence(EvidenceCode::Unavailable),
     }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == writer_report(cause)))]
-pub(super) fn writer<J, D>(cause: Cause<J, D>) -> Writer<J> {
+pub(super) fn writer<D>(cause: Observed<D>) -> Writer {
     match cause {
-        Cause::Punctured => Writer::Segment(SegmentReport::Punctured),
-        Cause::Denied(_) | Cause::Conflict | Cause::DamagedHead | Cause::OtherReplication
-        | Cause::Scope | Cause::Malformed | Cause::NotFound | Cause::Incorrect | Cause::EndUnrecorded | Cause::Unavailable =>
+        Observed::Punctured => Writer::Segment(SegmentReport::Punctured),
+        Observed::Denied(_) | Observed::Conflict | Observed::DamagedHead | Observed::OtherReplication
+        | Observed::Scope | Observed::Malformed | Observed::NotFound | Observed::Incorrect | Observed::EndUnrecorded | Observed::Unavailable =>
             Writer::Log,
-        Cause::Gap | Cause::Full | Cause::TooLarge | Cause::Unreachable => Writer::Unavailable,
-        Cause::InvalidFence => Writer::Detail(Detail::Fence),
-        Cause::Judge(false, judge) => Writer::Detail(Detail::Judge(judge)),
-        Cause::Ended(true) => Writer::Detail(Detail::Split),
-        Cause::Ended(false) => Writer::Gone(Gone::Ended),
-        Cause::Judge(true, _) => Writer::Gone(Gone::RetiredUnborn),
-        Cause::NoWriter => Writer::NoWriter,
-        Cause::Busy => Writer::Busy,
-        Cause::HeadMoved => Writer::Head(HeadReport::Moved),
-        Cause::TailBeyondRoot => Writer::Head(HeadReport::TailBeyondRoot),
-        Cause::RootBeyondTail => Writer::Head(HeadReport::RootBeyondTail),
-        Cause::ChainMismatch => Writer::Head(HeadReport::ChainMismatch),
-        Cause::EndMismatch => Writer::Head(HeadReport::EndMismatch),
-        Cause::NotLost => Writer::Head(HeadReport::NotLost),
-        Cause::UnprovenLoss => Writer::Head(HeadReport::UnprovenLoss),
-        Cause::Exists => Writer::Head(HeadReport::Exists),
-        Cause::Equivocated => Writer::Segment(SegmentReport::Equivocated),
-        Cause::Exhausted => Writer::Segment(SegmentReport::Exhausted),
-        Cause::Corrupted => Writer::Segment(SegmentReport::Corrupted),
-        Cause::FormatUnsupported => Writer::Segment(SegmentReport::FormatUnsupported),
-        Cause::Needed => Writer::Segment(SegmentReport::Needed),
-        Cause::Trimmed => Writer::Segment(SegmentReport::Trimmed),
-        Cause::CursorExpired => Writer::Segment(SegmentReport::CursorExpired),
+        Observed::Gap | Observed::Full | Observed::TooLarge | Observed::Unreachable => Writer::Unavailable,
+        Observed::InvalidFence => Writer::Detail(Detail::Fence),
+        Observed::Ended(true) => Writer::Detail(Detail::Split),
+        Observed::Ended(false) => Writer::Gone(Gone::Ended),
+        Observed::RetiredUnborn => Writer::Gone(Gone::RetiredUnborn),
+        Observed::NoWriter => Writer::NoWriter,
+        Observed::Busy => Writer::Busy,
+        Observed::HeadMoved => Writer::Head(HeadReport::Moved),
+        Observed::TailBeyondRoot => Writer::Head(HeadReport::TailBeyondRoot),
+        Observed::RootBeyondTail => Writer::Head(HeadReport::RootBeyondTail),
+        Observed::ChainMismatch => Writer::Head(HeadReport::ChainMismatch),
+        Observed::EndMismatch => Writer::Head(HeadReport::EndMismatch),
+        Observed::NotLost => Writer::Head(HeadReport::NotLost),
+        Observed::UnprovenLoss => Writer::Head(HeadReport::UnprovenLoss),
+        Observed::Exists => Writer::Head(HeadReport::Exists),
+        Observed::Equivocated => Writer::Segment(SegmentReport::Equivocated),
+        Observed::Exhausted => Writer::Segment(SegmentReport::Exhausted),
+        Observed::Corrupted => Writer::Segment(SegmentReport::Corrupted),
+        Observed::FormatUnsupported => Writer::Segment(SegmentReport::FormatUnsupported),
+        Observed::Needed => Writer::Segment(SegmentReport::Needed),
+        Observed::Trimmed => Writer::Segment(SegmentReport::Trimmed),
     }
 }

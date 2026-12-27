@@ -7,8 +7,8 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use futures::{StreamExt, stream};
-use logkeeper_effects::WallTime;
-use rtdb_log::physical::Refusal;
+use bijection_effects::WallTime;
+use rtdb_log::physical::Cause;
 use crate::protocol::proto::{self, Empty, head_evidence::Head as Kind, refusal::{GoneCause, Reason}};
 use crate::protocol::{Outcome as Reply, Verb, gone, seal_evidence::seal_evidence, status::RefusalVerbExt as _};
 use rtdb_adapter_api::evidence::recovery_certificate::{Observation, seal_regional_head};
@@ -235,7 +235,7 @@ impl NodeHeads {
     /// and otherwise the answer of an unknown database. The birth has to admit the caller, also after disposal, and then only
     /// a grant that names this id and the key it was born with is told. That key is no secret and admits nobody by itself.
     async fn end_or_unknown(
-        &self, principal: &Principal, capability: &DatabaseSession, db: uuid::Uuid, now: logkeeper_effects::WallTime,
+        &self, principal: &Principal, capability: &DatabaseSession, db: uuid::Uuid, now: bijection_effects::WallTime,
     ) -> Reason {
         let named_key = match &capability.leaf().coverage {
             rtdb_trust::capability::Coverage::Database { id, birth_key, .. } if id == db.as_bytes() => match reads(capability, db, birth_key, now) {
@@ -585,14 +585,14 @@ impl BoundHeads {
 
 /// Whether `capability` may read `db`, born with `birth_key`.
 fn reads(
-    capability: &DatabaseSession, db: uuid::Uuid, birth_key: &[u8], now: logkeeper_effects::WallTime,
+    capability: &DatabaseSession, db: uuid::Uuid, birth_key: &[u8], now: bijection_effects::WallTime,
 ) -> Result<bool> {
     holds(capability, db, birth_key, Right::Read, now)
 }
 
 /// Whether `capability` holds `right` on all rows of `db`, born with `birth_key`.
 fn holds(
-    capability: &DatabaseSession, db: uuid::Uuid, birth_key: &[u8], right: Right, now: logkeeper_effects::WallTime,
+    capability: &DatabaseSession, db: uuid::Uuid, birth_key: &[u8], right: Right, now: bijection_effects::WallTime,
 ) -> Result<bool> {
     let target = AccessTarget::Database { id: *db.as_bytes(), birth_key, labels: &LabelCoverage::All };
     Ok(capability.rights_on(target, now)?.contains(right))
@@ -601,14 +601,14 @@ fn holds(
 /// Whether `capability` may read `db`, born with a key, in a pool. It is asked before every answer that says something of `db`,
 /// also before one that says to ask again. An uncovered database answers as an unknown one.
 fn covers(
-    capability: &DatabaseSession, db: uuid::Uuid, now: logkeeper_effects::WallTime,
+    capability: &DatabaseSession, db: uuid::Uuid, now: bijection_effects::WallTime,
 ) -> impl Fn(&Pool, &[u8]) -> Result<bool> {
     move |pool, birth_key| Ok(in_ceiling(capability, pool.as_str()) && reads(capability, db, birth_key, now)?)
 }
 
 /// As [`covers`], for an answer that leaves out a pool outside the ceiling by itself.
 fn covers_key(
-    capability: &DatabaseSession, db: uuid::Uuid, now: logkeeper_effects::WallTime,
+    capability: &DatabaseSession, db: uuid::Uuid, now: bijection_effects::WallTime,
 ) -> impl Fn(&Pool, &[u8]) -> Result<bool> {
     move |_, birth_key| reads(capability, db, birth_key, now)
 }

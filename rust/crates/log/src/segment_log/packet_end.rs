@@ -5,7 +5,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use logkeeper_contract::{AppendExpectation, BatchSeal, Digest32, Lsn, SegmentId, digest_eq};
+use {logkeeper_proto::AppendExpectation, logkeeper_contract::{BatchSeal, Digest32, Lsn, SegmentId}, logkeeper_primitives::digest_eq};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

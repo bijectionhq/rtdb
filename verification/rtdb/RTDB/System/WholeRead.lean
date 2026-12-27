@@ -71,7 +71,7 @@ theorem a_committed_page {undo : Rec → Option Nat} {writes : Rec → List (RTD
     (asymmetric : ∀ a b, before a b → ¬ before b a) (ordered : whole.Pairwise before) :
     rows = whole.filter fun r => !start r && stop r := by
   obtain ⟨served, selected, asked, same, shows, reach, holds⟩ := page.made
-  refine Logkeeper.PageCursor.same_rows asymmetric _ _ page.sorted (List.Pairwise.filter _ ordered) fun r => ?_
+  refine RTDB.Read.PageCursor.same_rows asymmetric _ _ page.sorted (List.Pairwise.filter _ ordered) fun r => ?_
   have agree : matching r.1 r.2.1 → (!start r && stop r) = true →
       told served hide r.1 r.2.1 = says undo writes f hide cut r.1 r.2.1 := by
     intro matched between

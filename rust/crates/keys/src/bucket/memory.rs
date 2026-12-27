@@ -34,6 +34,8 @@ pub struct MemoryBucket {
     objects: Mutex<BTreeMap<String, Vec<u8>>>,
     #[cfg(test)]
     replace_fault: Mutex<Option<ReplaceFault>>,
+    #[cfg(test)]
+    posture_lost: std::sync::atomic::AtomicBool,
 }
 
 impl MemoryBucket {
@@ -50,12 +52,20 @@ impl MemoryBucket {
             objects: Mutex::new(BTreeMap::new()),
             #[cfg(test)]
             replace_fault: Mutex::new(None),
+            #[cfg(test)]
+            posture_lost: Default::default(),
         }
     }
 
     #[cfg(test)]
     pub(crate) fn set_posture(&self, posture: BucketPosture) {
         *self.posture.lock() = posture;
+    }
+
+    /// Whether its region is out of reach for whoever asks for its settings.
+    #[cfg(test)]
+    pub(crate) fn lose_posture(&self, lost: bool) {
+        self.posture_lost.store(lost, std::sync::atomic::Ordering::SeqCst);
     }
 
     #[cfg(test)]
@@ -72,6 +82,10 @@ impl MemoryBucket {
 #[async_trait]
 impl KeyBucket for MemoryBucket {
     async fn posture(&self) -> Result<BucketPosture> {
+        #[cfg(test)]
+        if self.posture_lost.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), "The key bucket is out of reach"));
+        }
         Ok(self.posture.lock().clone())
     }
 
@@ -115,7 +129,7 @@ const MEMORY_KMS: &str = "rtdb/memory-kms/v1";
 /// A keystore that holds one region's replica of a multi-Region domain key. Replicas made by
 /// `pair` share key material, as KMS multi-Region keys do.
 pub struct MemoryKeystore {
-    entropy: Arc<dyn logkeeper_effects::Entropy>,
+    entropy: Arc<dyn bijection_effects::Entropy>,
     posture: Mutex<KeyPosture>,
     material: Arc<KeyMaterial<DomainMaterial>>,
 }
@@ -125,7 +139,7 @@ impl MemoryKeystore {
         key_id: impl Into<String>,
         primary_region: impl Into<String>,
         replica_region: impl Into<String>,
-        entropy: Arc<dyn logkeeper_effects::Entropy>,
+        entropy: Arc<dyn bijection_effects::Entropy>,
     ) -> Result<(Self, Self)> {
         let material = Arc::new(KeyMaterial::from_secret(random_key(entropy.as_ref())?));
         let key_id = key_id.into();

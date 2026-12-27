@@ -26,10 +26,9 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use logkeeper_contract::{
-    AppendExpectation, Birth, EvidenceVerifier, Feed, Head, HeadReads, Heads, LogRef, Lsn, MAX_APPEND_RECORDS, Next,
-    Record, Refusal, SealEnvelope, VerifiedAppendError, WriteError, Writer, root_digest,
-};
+use {logkeeper_proto::{
+    AppendExpectation, Birth, Feed, Head, HeadReads, Heads, Next, Cause, SealEnvelope, VerifiedAppendError, WriteFailure, Writer,
+}, logkeeper_contract::{EvidenceVerifier, LogRef, Lsn, MAX_APPEND_RECORDS, Record, root_digest}};
 use sha2::{Digest, Sha256};
 
 use super::ledger::{ServedLedger, ServedRecord};
@@ -59,8 +58,8 @@ const REPLAY_PAGE: usize = 1024;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ServedLogError {
     /// The head register or the keepers refused or did not answer.
-    Write(WriteError),
-    Read(Refusal),
+    Write(WriteFailure),
+    Read(Cause),
     /// A record of the served log is not a [`ServedRecord`] of this format.
     Undecodable { at: Lsn },
     /// The lineage answered from history: the served log is never parked.
@@ -122,7 +121,7 @@ impl ServedLog {
             None => match heads.birth(&log, Birth::empty(log.log, root_digest(SERVED_ROOT))).await {
                 Ok(head) => head,
                 Err(error) if is_raced(error.definite()) => {
-                    reads.head(&log).await.map_err(ServedLogError::Read)?.ok_or(ServedLogError::Read(Refusal::Busy))?
+                    reads.head(&log).await.map_err(ServedLogError::Read)?.ok_or(ServedLogError::Read(Cause::Busy))?
                 }
                 Err(error) => return Err(ServedLogError::Write(error)),
             },
@@ -134,7 +133,7 @@ impl ServedLog {
         let (installed, writer) = sealed.into_parts();
         let writer = writer.ok_or(ServedLogError::NoWriter)?;
         if !takes_writer(installed_for(writer.as_ref(), &log), writer.installed_head(), &installed, PartialEq::eq) {
-            return Err(ServedLogError::Read(Refusal::Corrupted));
+            return Err(ServedLogError::Read(Cause::Corrupted));
         }
         let base = writer.segment().genesis.base;
         let ledger = replay(reads, &log, base).await?;
@@ -144,8 +143,8 @@ impl ServedLog {
     fn next_cursor(next: Lsn, count: usize) -> Result<u64, ServedLogError> {
         match room(next.0, count as u64, MAX_APPEND_RECORDS as u64) {
             Room::Next(next) => Ok(next),
-            Room::TooMany => Err(ServedLogError::Write(Refusal::TooLarge { max: MAX_APPEND_RECORDS }.into())),
-            Room::Exhausted => Err(ServedLogError::Write(Refusal::Exhausted.into())),
+            Room::TooMany => Err(ServedLogError::Write(Cause::TooLarge { max: MAX_APPEND_RECORDS }.into())),
+            Room::Exhausted => Err(ServedLogError::Write(Cause::Exhausted.into())),
         }
     }
 
@@ -179,8 +178,8 @@ impl ServedLog {
         let batch: Vec<_> = records.iter().map(record).collect();
         let segment = seat.writer.segment();
         // Bind the ordered plaintext commitments before the writer sees the batch.
-        let expected = AppendExpectation::for_records(segment.id, seat.next, &batch, None)
-            .ok_or(ServedLogError::Write(Refusal::Corrupted.into()))?;
+        let expected = AppendExpectation::for_records(segment.id, seat.next, &batch)
+            .ok_or(ServedLogError::Write(Cause::Corrupted.into()))?;
         // An idle writer reads its data key again here.
         seat.writer.ready().await;
         let sent = match seat.writer.send(seat.next, batch) {
@@ -207,14 +206,14 @@ fn commitment(bytes: &[u8]) -> [u8; 32] {
 /// Keep the journal on disk. A failed or cancelled walk drops its private
 /// fold, including any incidents raised before the missing record.
 async fn replay(reads: &dyn HeadReads, log: &LogRef, base: Lsn) -> Result<ServedLedger, ServedLogError> {
-    let mut prefix = Replay::start(base).ok_or(ServedLogError::Read(Refusal::Corrupted))?;
+    let mut prefix = Replay::start(base).ok_or(ServedLogError::Read(Cause::Corrupted))?;
     while let Some(from) = prefix.needed() {
         match reads.feed(log, from, journal_step::rows_taken(REPLAY_PAGE, prefix.remaining())).await.map_err(ServedLogError::Read)? {
             Feed::History { through } => return Err(ServedLogError::Parked { through }),
             Feed::Records { records, .. } => prefix = fold_page(prefix, records)?,
         }
     }
-    prefix.finish().ok_or(ServedLogError::Read(Refusal::Corrupted))
+    prefix.finish().ok_or(ServedLogError::Read(Cause::Corrupted))
 }
 
 fn fold_page(prefix: Replay, page: Vec<(Lsn, Record)>) -> Result<Replay, ServedLogError> {
@@ -222,7 +221,7 @@ fn fold_page(prefix: Replay, page: Vec<(Lsn, Record)>) -> Result<Replay, ServedL
     let mut rows = Vec::with_capacity(taken);
     for (at, stored) in page.iter().take(taken) {
         if commitment(&stored.bytes) != stored.plain_commit {
-            return Err(ServedLogError::Read(Refusal::Corrupted));
+            return Err(ServedLogError::Read(Cause::Corrupted));
         }
         rows.push((*at, stored.bytes.as_ref()));
     }
@@ -231,12 +230,12 @@ fn fold_page(prefix: Replay, page: Vec<(Lsn, Record)>) -> Result<Replay, ServedL
 
 #[cfg(test)]
 mod tests {
-    use logkeeper_contract::{EvidenceVerifier, LogId, NodeId, SegmentId, UnknownCause};
+    use {logkeeper_contract::{EvidenceVerifier, LogId, NodeId, SegmentId}, logkeeper_proto::UnknownCause};
     use logkeeper_testkit::MemoryLog;
 
     use crate::served::{ClaimDomain, tests::{Memory, named}};
 
-    use super::{Arc, Bytes, HeadReads, Heads, LogRef, Lsn, Record, Refusal, Replay, ServedLedger, ServedLog, ServedLogError, ServedRecord, WriteError, commitment, fold_page, record};
+    use super::{Arc, Bytes, HeadReads, Heads, LogRef, Lsn, Record, Cause, Replay, ServedLedger, ServedLog, ServedLogError, ServedRecord, WriteFailure, commitment, fold_page, record};
 
     const QUIET: std::time::Duration = std::time::Duration::from_millis(50);
 
@@ -290,7 +289,7 @@ mod tests {
         let (heads, reads, db) = handle(&world);
         let untrusted = Arc::new(logkeeper_testkit::TestIdentities::new());
         let (mut log, _) = ServedLog::open(heads.as_ref(), reads.as_ref(), db, untrusted).await.unwrap();
-        assert_eq!(log.append(&[claim]).await, Err(ServedLogError::Write(WriteError::unknown(UnknownCause::Append))));
+        assert_eq!(log.append(&[claim]).await, Err(ServedLogError::Write(WriteFailure::unknown(UnknownCause::Append))));
         assert_eq!(log.append(&[claim]).await, Err(ServedLogError::NoWriter));
         drop(log);
         silence().await;
@@ -331,15 +330,15 @@ mod tests {
         for wrong in [1, 3] {
             let private = Replay::start(Lsn(3)).unwrap();
             let page = vec![(Lsn(1), record(&claim)), (Lsn(wrong), record(&loss))];
-            assert!(matches!(fold_page(private, page), Err(ServedLogError::Read(Refusal::Corrupted))));
+            assert!(matches!(fold_page(private, page), Err(ServedLogError::Read(Cause::Corrupted))));
         }
         assert!(Replay::start(Lsn(0)).is_none());
         let start = || Replay::start(Lsn(2)).unwrap();
         assert!(start().finish().is_none());
-        assert!(matches!(fold_page(start(), vec![]), Err(ServedLogError::Read(Refusal::Busy))));
+        assert!(matches!(fold_page(start(), vec![]), Err(ServedLogError::Read(Cause::Busy))));
         let mut wrong = record(&claim);
         wrong.plain_commit = commitment(&loss.encode());
-        assert!(matches!(fold_page(start(), vec![(Lsn(1), wrong)]), Err(ServedLogError::Read(Refusal::Corrupted))));
+        assert!(matches!(fold_page(start(), vec![(Lsn(1), wrong)]), Err(ServedLogError::Read(Cause::Corrupted))));
         let malformed = vec![(Lsn(1), Record::new(Bytes::new(), commitment(&[])))];
         assert!(matches!(fold_page(start(), malformed), Err(ServedLogError::Undecodable { at: Lsn(1) })));
         let page = vec![(Lsn(1), record(&claim)), (Lsn(2), Record::new(Bytes::new(), [0; 32]))];

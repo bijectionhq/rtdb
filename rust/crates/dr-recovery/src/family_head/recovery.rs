@@ -4,7 +4,7 @@ use rtdb_value::error::public;
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
-use logkeeper_contract::OnlineBounds;
+use logkeeper_law::OnlineBounds;
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed};
 use rtdb_crypto::{PublicKey, Signer, signed::Signed};
 use rtdb_value::{
@@ -65,18 +65,16 @@ pub fn activation_for_test() -> RecoveryActivation {
     RecoveryActivation(())
 }
 
-/// A keeper-authenticated writer signing key at its position interval: the Logkeeper segment writer key of the
-/// writer tenure that wrote the certified cut, lent for writer-tenure statements only
-/// ([`logkeeper_contract::SignKind::Tenure`]), with the positions a quorum of its keepers signed it holds.
-/// One writer epoch spans every segment its writer rolled onto, each under a fresh key, so a tenure is one segment's
-/// interval within the epoch.
+/// The keys under which a pool signs the certificates of one writer's hold, at the positions that it stated
+/// ([`witness::tenure::TenureStatement`]). One writer epoch spans every segment onto which its writer rolled, so a tenure is
+/// one segment's interval within the epoch. Several keys stand while the pool signer is being replaced.
 pub struct Tenure {
     pub domain: StorageDomain,
     pub database: Uuid,
     pub epoch: NonZeroU64,
     pub start: u64,
     pub end: u64,
-    pub signer: PublicKey,
+    pub signers: Vec<PublicKey>,
 }
 
 impl Tenure {
@@ -119,8 +117,8 @@ pub async fn prepare_shipment<'a, B: RecoveryImageBuilder>(
     let tenure = authority.tenure(&body.bucket, body.writer_epoch, body.through).await?;
     let chain = RegionalFamilyRead::new(family.family.clone(), family.witness.clone(), family.serving.clone())
         .recovery_chain(body.certified).await?;
-    if !tenure.covers(&body) || tenure.signer.digest() != writer.key_digest() {
-        return Err(fault("The recovery signing key is outside its keeper tenure"));
+    if !tenure.covers(&body) || !tenure.signers.iter().any(|key| key.digest() == writer.key_digest()) {
+        return Err(fault("The recovery signing key is not one of the writer's stated tenure"));
     }
     let inventory = verify_shipment_inventory(&body, locator, objects)?;
     register_and_ship_shipment(active, family, body, writer, custody, authority, locator, chain, inventory, builder).await
@@ -184,8 +182,9 @@ fn open_certificate(
 ) -> Result<(CertificateBody, Vec<u8>)> {
     let opened = open_bucket_record(expected, locator, live.key(), sealed)?;
     let body = Signed::<CertificateBody>::from_bytes(&opened)
-        .and_then(|signed| signed.verify_in_context(&tenure.signer, logkeeper_contract::SignKind::Tenure.context()))
-        .map_err(|_| fault("Recovery certificate signature does not check"))?;
+        .ok()
+        .and_then(|signed| tenure.signers.iter().find_map(|key| signed.verify(key).ok()))
+        .ok_or_else(|| fault("Recovery certificate signature does not check"))?;
     if body.bucket != *expected || !tenure.covers(&body) {
         return Err(fault("Recovery certificate does not authenticate its exact bucket and writer cut"));
     }

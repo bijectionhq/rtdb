@@ -7,7 +7,7 @@ use placed_caller_step as step;
 
 use std::sync::Arc;
 
-use logkeeper_effects::{Monotonic, WallClock};
+use bijection_effects::{Monotonic, WallClock};
 use rtdb_cell_registers::{
     grant_roots::GrantRoots, name::DatabaseName, records::{Db, NamedRecord, Pool}, standing::ReceiptKey,
 };

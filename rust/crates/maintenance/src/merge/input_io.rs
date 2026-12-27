@@ -21,7 +21,7 @@ use rtdb_scratch::{ScratchFile as SpilledFile, ScratchRegion as SpillRegion};
 use rtdb_store::{ExpectedObject, ObjectRead};
 use rtdb_unit_store::{artefact_io::{download_to, read_input_bytes, try_reserve_input_read}, unit_store::UnitStore};
 use rtdb_value::error::Result;
-use logkeeper_effects::{Monotonic, Task};
+use bijection_effects::{Monotonic, Task};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_file_rewrite::HeldUnits;

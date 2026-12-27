@@ -26,46 +26,11 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/agent.rs"
-      ],
-      "require": {
-        "ordinary node startup revisits lease pages without a writer": "(?s)self\\.restore_collections\\(cancellation\\.clone\\(\\)\\),.*?async fn restore_collections.*?Ticked::new\\(BUCKET_REVIEW_EVERY, .*?restore_segment_collections\\(\\s*records, seats\\.registers\\(\\), seats\\.cell\\(\\), seats\\.pool\\(\\),.*?timeout\\(3 \\* BUCKET_REVIEW_EVERY, pass\\).*?run_job\\(restore, stopped_by\\(&cancellation, &self\\.exit\\)\\)\\.await;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/reclaim-ledger/src/collection.rs"
-      ],
-      "require": {
-        "lease discovery pages the register family": "(?s)pub async fn segment_lease_page.*?let page = self\\.store\\.list_page\\(&directory, after, 16\\)\\.await\\?;.*?walk\\.advance\\(page\\.next\\.clone\\(\\),\\s*Some\\(&directory\\)\\)\\?;[\\s\\S]*?Some\\(\\(CollectionKind::SegmentDemand,\\s*database,\\s*None\\)\\)\\s*=>\\s*Ok\\(database\\),[\\s\\S]*?Ok\\(\\(databases,\\s*page\\.next\\)\\)",
-        "first demand is advertised under a fresh identity before lease publication": "(?s)async fn advertise_segment_demand.*?WriteId::fresh\\(\\).*?self\\.store\\.replace\\(&key, &tag, bytes\\).*?async fn lease_edit_act.*?self\\.tagged_lease_row\\(key\\)[\\s\\S]*?let\\s*first\\s*=\\s*current\\.pending_segments\\.is_empty\\(\\)\\s*&&\\s*!next\\.pending_segments\\.is_empty\\(\\);\\s*Told::Changed\\s*\\{\\s*first,\\s*row:\\s*\\(next,\\s*tag\\)\\s*\\}[\\s\\S]*?Act::Hint\\(row\\)\\s*=>\\s*if\\s*self\\.advertise_segment_demand\\(database\\)\\.await\\?\\s*\\{\\s*Told::Hinted\\(row\\)\\s*\\}\\s*else\\s*\\{\\s*Told::Moved\\s*\\},[\\s\\S]*?if\\s*self\\.publish_lease_row\\(key,\\s*tag\\.as_ref\\(\\),\\s*LeaseRow::Open\\(next\\)\\)\\.await\\?\\s*\\{\\s*Told::Stored\\s*\\}\\s*else\\s*\\{\\s*Told::Moved\\s*\\}",
-        "cleanup fences the empty lease before deleting just the sampled marker": "(?s)pub async fn segment_collection_due.*?drive\\(demand_run::begin\\(\\), port\\)\\.await;.*?Act::ReadRow => match self\\.tagged_lease_row\\(&key\\)\\.await\\? \\{\\s*\\(LeaseRow::Sealed, _\\) => Told::Sealed,\\s*\\(LeaseRow::Open\\(leases\\), tag\\) => demand_run::open_row\\(leases\\.pending_segments\\.len\\(\\), \\(leases, tag\\)\\),\\s*\\},\\s*Act::ReadHint => demand_run::hint_step\\(self\\.store\\.get_tagged\\(\\&hint\\)\\.await\\?\\.map\\(\\|\\(_, tag\\)\\| tag\\)\\),.*?Act::Fence\\(\\(leases, tag\\), observed\\) => \\{\\s*let installed = self\\.publish_lease_row\\(&key, tag\\.as_ref\\(\\), LeaseRow::Open\\(leases\\)\\)\\.await\\?;\\s*demand_run::fence_result\\(installed, observed\\)\\s*\\}\\s*.*?Act::Unhint\\(observed\\) => \\{\\s*let _ = self\\.store\\.delete_tagged\\(&hint, &observed\\)\\.await\\?;\\s*Told::Unhinted\\s*\\}.*?async\\s*fn\\s*publish_lease_row.*?encode_envelope\\(LEASE_FORMAT,\\s*&row\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/maintenance/due_queue.rs"
-      ],
-      "require": {
-        "demand traversal retries a failed continuation and compares the original pool tag": "(?s)pub async fn collection_pass.*?ControlFamily::DueBuckets\\.key\\(pool\\.as_str\\(\\), &\\[\"segment-demand\"\\]\\).*?pub async fn finish_collection_pass.*?let\\s+position\\s+=\\s+match\\s+\\(place_after\\(place,\\s+answer\\),\\s+next,\\s+token\\)\\s+\\{.*?\\(Some\\(Place::Retry\\),\\s+_,\\s+Some\\(token\\)\\)\\s+=>\\s+CollectionPosition::Retry\\(token\\),.*?cas_env\\(self\\.store, Expected::at\\(&pass\\.key, pass\\.tag\\.as_ref\\(\\)\\)\\?, &position, COLLECTION_PASS_FORMAT\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/node_dues.rs"
-      ],
-      "require": {
-        "restore reads the lease before a bounded routed arm": "(?s)timers\\.collection_pass\\(pool\\)\\.await\\?;.*?records\\.segment_lease_page\\(pass\\.after\\(\\)\\).*?futures::future::join_all\\(databases\\.into_iter\\(\\)\\.map\\(\\|database\\|\\s+\\{\\s+restore_segment_demand\\(clock,\\s+records,\\s+registers,\\s+cell,\\s+pool,\\s+database\\)\\s+\\}\\)\\)\\.await;\\s+timers\\.finish_collection_pass\\(pass,\\s+Ok\\(next\\)\\)\\.await.*?async fn restore_segment_demand\\(.*?let due\\s+=\\s+records\\.segment_collection_due\\(db\\.0\\)\\.await\\?;\\s+let elsewhere\\s+=\\s+due\\s+&&\\s+member_pool\\(registers,\\s+cell,\\s+pool,\\s+db\\)\\.await\\?\\.is_some\\(\\);\\s+if node_dues_step::restore_collection\\(due,\\s+elsewhere\\)\\s+\\{\\s+arm_member_drops\\(registers,\\s+cell,\\s+pool,\\s+db,\\s+db,\\s+&\\[DueKind::Collect\\]\\)\\.await\\?;\\s+\\}\\s+Ok::<\\(\\),\\s+Anomaly>\\(\\(\\)\\).*?logkeeper_effects::within\\(clock,\\s+BUCKET_REVIEW_EVERY,\\s+restore\\)\\.await",
-        "live pending names request a writer pass": "(?s)for id in records\\.retired_key_leases\\(db\\.0\\)\\.await\\?\\.pending_segments \\{.*?log\\.segment_key_state\\(&log\\.db, segment\\)\\.await, rtdb_log::SegmentKeyState::Live\\) \\{.*?arm_member_drops\\(&self\\.registers, &self\\.cell, &self\\.pool, db, db, &\\[DueKind::Maintenance\\]\\)\\.await\\?;\\s*break;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "missing head still reopens registered decisions": "(?s)pub async fn collect_db.*?Err\\(rtdb_log::physical::Refusal::NotFound\\) => \\{\\s*(?://[^\\n]*\\s*)*CollectionRecords::new\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\)\\)\\.recover_segment_leases\\(log\\)\\.await\\?;\\s*return self\\.collect_after_head",
-        "idle collection counts the remaining segment names after recovery": "(?s)let mut collected = reclamation\\.collect_db\\(&log\\)\\.await\\?;.*?collected\\.pending \\+= records\\.retired_key_leases\\(db\\)\\.await\\?\\.pending_segments\\.len\\(\\);"
+        "a missing head still counts what the log owes": "(?s)pub async fn collect_db.*?Err\\(rtdb_log::physical::Cause::NotFound\\) => \\{\\s*(?://[^\\n]*\\s*)*let mut collected = self\\.collect_after_head\\(log\\.database\\(\\), false, None, Some\\(log\\)\\)\\.await\\?;\\s*let row = CollectionRecords::new\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\)\\)\\.log_retirement\\(log\\.database\\(\\)\\)\\.await\\?;\\s*collected\\.pending \\+= usize::from\\(row\\.is_owed\\(\\)\\);\\s*return Ok\\(collected\\);",
+        "idle collection counts what the log still owes": "(?s)async fn collect_standing.*?let pending_keys = usize::from\\(self\\.retire_parked_log\\(log, head\\)\\.await\\?\\);.*?self\\.certify_collected\\(log, head, lost, pending_keys, &mut collected\\)\\.await\\?;.*?async fn certify_collected.*?collected\\.pending \\+= pending_keys;"
       }
     },
     {
@@ -74,6 +39,7 @@
       ],
       "require": {
         "a pass that a damaged relative stops arms the collection of that relative": "let damaged = matches!\\(&done, Err\\(error\\) if error\\.code == rtdb_erasure::errors::ROOT_DAMAGED\\);\\s*if damaged && let Err\\(error\\) = self\\.arm_damaged\\(asker, db\\)\\.await \\{[\\s\\S]*?async fn arm_damaged[\\s\\S]*?damaged_members\\(&self\\.databases\\.opener\\(\\)\\.domain_floor\\(\\), db\\.0\\)\\.await\\?[\\s\\S]*?arm_member_drops\\(&self\\.registers, &self\\.cell, &self\\.pool, Db\\(member\\), asker, &\\[DueKind::Collect\\]\\)\\.await\\?;[\\s\\S]*?run_erasures\\([^\\n]*\\n\\s*self\\.arming_damaged\\(db, db, erased\\)\\.await[\\s\\S]*?let reviewed = review\\(\\)\\.await;\\s*let \\(frames, images, regions\\) = self\\.arming_damaged\\(issuer, member, reviewed\\)\\.await\\?;",
+        "outstanding collection is never told as done": "let collected = self\\.work\\.collect\\(db\\)\\.await\\?;\\s*let now = [^\\n]*\\n\\s*Ok\\(match collected\\.revisit\\.map\\([^\\n]*\\) \\{\\s*_ if collected\\.pending != 0 => FireOutcome::NotYet,\\s*None => FireOutcome::Done,",
         "a keeper wake cannot settle outstanding collection": "(?s)let wake = self\\.log\\.wake_retirements\\(db\\.0\\);\\s*let collected = collection\\.collect_parked\\(&opener\\.domain_floor\\(\\), &self\\.log, db\\.0\\)\\.await;\\s*let collected = self\\.arming_damaged\\(db, db, collected\\)\\.await\\?;\\s*wake\\?;.*?let collected = self\\.work\\.collect\\(db\\)\\.await\\?;\\s*let now = [^\\n]*\\n\\s*Ok\\(match collected\\.revisit\\.map\\([^\\n]*\\) \\{\\s*_ if collected\\.pending != 0 => FireOutcome::NotYet,\\s*None => FireOutcome::Done,"
       }
     },

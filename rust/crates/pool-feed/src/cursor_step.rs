@@ -18,38 +18,10 @@ pub open spec fn covered(recorded: u64, floor: Option<u64>) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (live == 0 && pending == 0),
-))]
-pub(crate) fn position_empty(live: usize, pending: usize) -> bool {
-    live == 0 && pending == 0
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> remaining == 0,
 ))]
 pub(crate) fn body_complete(remaining: usize) -> bool {
     remaining == 0
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == high * 256 + low,
-))]
-pub(crate) fn join_u16(high: u8, low: u8) -> u16 {
-    (high as u16) * 256 + low as u16
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == high * 65536 + low,
-))]
-pub(crate) fn join_u32(high: u16, low: u16) -> u32 {
-    (high as u32) * 65536 + low as u32
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == high * 4294967296 + low,
-))]
-pub(crate) fn join_u64(high: u32, low: u32) -> u64 {
-    (high as u64) * 4294967296 + low as u64
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -36,7 +36,6 @@
     "proof::appender_step::drain_outcome": "rust/crates/cell-registers/src/records/routes/appender_step.rs",
     "proof::unread_step::covers_pass": "rust/crates/unit-store/src/lineage/unread_step.rs",
     "proof::unread_step::covers_range": "rust/crates/unit-store/src/lineage/unread_step.rs",
-    "proof::unread_step::uses_statement": "rust/crates/unit-store/src/lineage/unread_step.rs",
     "proof::unread_step::names_database": "rust/crates/unit-store/src/lineage/unread_step.rs",
     "proof::unread_step::is_ancestor": "rust/crates/unit-store/src/lineage/unread_step.rs",
     "proof::unread_step::carries_loss": "rust/crates/unit-store/src/lineage/unread_step.rs",
@@ -413,23 +412,6 @@
         {
           "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
           "function": "covers_range",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c13_unread_uses_statement": {
-      "defect": "Misses a single destroyed store.",
-      "mutate": [
-        {
-          "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
-          "find": "    destroyed != 0\n",
-          "replace": "    destroyed > 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
-          "function": "uses_statement",
           "category": "postcondition not satisfied"
         }
       ]

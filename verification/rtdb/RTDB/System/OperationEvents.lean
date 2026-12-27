@@ -23,13 +23,12 @@ The first column is Logkeeper's CONTRACT 9.5, read at the pinned revision.
 | `birth` | `Heads::birth` | none. An execution starts at the birth of its database, and a second birth finds the slot taken (`Condition::Absent`) | `birth_is_silent` |
 | `annex` | `Heads::set_annex` | `annex` | `Event.act`. At most one: `lands_once` |
 | `fence` | `Maintenance::fence`, `FenceRound::recover` | `ask`, `look`, `fence`, `repair` | `FenceCalls` |
-| `release` | `Maintenance::release` | `fence`, `bytes` | `FenceCalls.Shut`, `DropCalls.Released` |
 | `read` | `Log::fresh`, `SegmentReads::read`, a settlement | `ask`, `look`, `answer`, `count` | `FenceCalls`, `FreshCalls.Answer`, `AppendCalls.Raised` |
 | `append` | `Writer::append` | `ask`, `look`, `batch`, `packet`, `note`, `count` | `AppendCalls.Sent` and `Raised`, `LogCalls.PacketTaken`, `Event.act` for a note |
-| `deleteKey` | `SegmentKeys::delete` with a `DeadKey` of `admit_covered_keys` or `admit_ended_keys` | `covered`, `ended` | `covered_act` over `DropCalls.Delete` and `Admitted`, `Event.act` for `ended` |
-| `dropSegment` | `Maintenance::drop_segment_past` | `ask`, `look`, `fence`, `covered`, `bytes` | as `fence`, `deleteKey` and `release` |
+| `shred` | `Maintenance::shred_through`, `Maintenance::shred_ended` | `covered`, `ended`, `sweep` | `covered_act` over `DropCalls.Delete` and `Admitted`, `Event.act` for `ended` and `sweep` |
+| `trim` | `Maintenance::trim_through` | `ask`, `look`, `fence`, `covered`, `sweep`, `bytes` | as `fence` and `shred`, then `FenceCalls.Shut` and `DropCalls.Released` |
+| `dispose` | `Maintenance::dispose_log` | `ask`, `look`, `fence`, `ended`, `sweep`, `bytes` | as `trim` |
 | `probe` | `Log::probe_keys` | `key`, `sweep` | `Event.act` |
-| `maintain` | the worker of each node (`log/maintenance/idle.rs`), which `Log::wake_retirements` only hurries | `sweep`, `fence`, `bytes` | `Event.act`, and as `release` |
 | `seal` | `Log::seal`, `Writer::reseal` | those of `fence`; `declare`, `create`, `key`; then one of `close`, `wake`, `endParked`, `movePool`, `lose`; `sweep` | `SealCalls.Put` for `close`, `SealCalls.woke` for `wake`, `Event.act` for the rest |
 
 ## What this proves, and what it does not
@@ -137,13 +136,12 @@ def kinds : Operation → List Kind
   | .birth => []
   | .annex => [.annex]
   | .fence => [.ask, .look, .fence, .repair]
-  | .release => [.fence, .bytes]
   | .read => [.ask, .look, .answer, .count]
   | .append => [.ask, .look, .batch, .packet, .note, .count]
-  | .deleteKey => [.covered, .ended]
-  | .dropSegment => [.ask, .look, .fence, .covered, .bytes]
+  | .shred => [.covered, .ended, .sweep]
+  | .trim => [.ask, .look, .fence, .covered, .sweep, .bytes]
+  | .dispose => [.ask, .look, .fence, .ended, .sweep, .bytes]
   | .probe => [.key, .sweep]
-  | .maintain => [.sweep, .fence, .bytes]
   | .seal => [.ask, .look, .fence, .repair, .declare, .create, .key, .close, .wake, .endParked, .movePool, .lose, .sweep]
 
 /-! ## One event -/

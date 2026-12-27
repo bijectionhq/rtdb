@@ -50,8 +50,8 @@ pub struct PassResources {
     pub cache_bytes: u64,
     pub memory: Arc<MemoryBudget>,
     pub buffer_bytes: usize,
-    pub monotonic: Arc<dyn logkeeper_effects::Monotonic>,
-    pub wall: Arc<dyn logkeeper_effects::WallClock>,
+    pub monotonic: Arc<dyn bijection_effects::Monotonic>,
+    pub wall: Arc<dyn bijection_effects::WallClock>,
     pub lineage_secrets: Arc<dyn LineageSecrets>,
 }
 

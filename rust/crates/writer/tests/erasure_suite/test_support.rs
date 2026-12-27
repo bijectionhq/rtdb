@@ -2,7 +2,7 @@
 
 use std::{sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
 
-use logkeeper_effects::{Monotonic, Pause, Tick};
+use bijection_effects::{Monotonic, Pause, Tick};
 use logkeeper_contract::{Lsn};
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_catalog::Limits;
@@ -26,7 +26,7 @@ impl rtdb_erasure::ParkedFloorReader for TestParkedFloor {
     async fn retention_floor(
         &self,
         log: &rtdb_log::DatabaseLog,
-        head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
+        head: &logkeeper_proto::Versioned<logkeeper_proto::Head>,
         witnessed: rtdb_domain::lapse::WitnessedLower,
     ) -> rtdb_value::error::Result<rtdb_log::restorable_floor::RestorableFloor> {
         self.0.retention_floor(log, head, witnessed).await
@@ -98,7 +98,7 @@ impl DomainReclaim for TestCollection {
 
     async fn collect(
         &self, floor: &Arc<dyn DomainFloor>, log: &rtdb_log::DatabaseLog,
-        head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
+        head: &logkeeper_proto::Versioned<logkeeper_proto::Head>,
     ) -> Result<()> {
         self.domain.collect(floor, log, head).await
     }
@@ -272,6 +272,8 @@ impl MovedClock {
 
 impl Monotonic for MovedClock {
     fn now(&self) -> Tick { self.system.now().saturating_add(self.moved()) }
+
+    fn through_suspend(&self) -> Option<Duration> { Some(self.system.through_suspend()? + self.moved()) }
 
     fn sleep_until(&self, deadline: Tick) -> Pause<'_> {
         let left = deadline.into_std().saturating_duration_since(self.now().into_std());

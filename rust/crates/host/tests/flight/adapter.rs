@@ -892,7 +892,7 @@ impl AdapterIngress for CertifiedRoute {
 impl ReadIndexRouting for CertifiedRoute {
     fn has_read_followers(&self) -> bool { self.follower.is_some() }
 
-    fn count_certified(&self, _: DatabaseId, _: logkeeper_effects::Tick) -> FollowerFanout {
+    fn count_certified(&self, _: DatabaseId, _: bijection_effects::Tick) -> FollowerFanout {
         let ticket = self.counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         FollowerFanout { width: std::num::NonZeroU32::MIN, ticket: u64::from(ticket) }
     }
@@ -1287,7 +1287,7 @@ mod pool_desk {
 
     /// The sealed birth of `database`, created at writer epoch 1 in the pool `p` of the cell `c`.
     fn created_birth(database: uuid::Uuid) -> Vec<u8> {
-        use logkeeper_contract::{BatchSeal, ClusterId, FeedKey, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn, Member, NodeId, Predecessor, SegmentGenesis, Signer, Zone, chain_base, plain_root};
+        use {logkeeper_contract::{BatchSeal, ClusterId, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn, Member, NodeId, Signer, Zone, chain_base, plain_root}, logkeeper_proto::{Predecessor, SegmentGenesis}};
         use rtdb_history::lineage::Birth;
         use rtdb_value::coord::WriterEpoch;
         use rtdb_frame_evidence::frame_header::{FrameHeader, FrameOpening};
@@ -1300,7 +1300,6 @@ mod pool_desk {
             format: LOG_FORMAT,
             admission: 0, quiet_ms: 0,
             log_ref: LogRef { cluster: ClusterId::new("c").unwrap(), owner: logkeeper_testkit::test_group("p"), log },
-            feed_key: FeedKey::for_log(log),
             writer: [1; 32],
             writer_node: NodeId(1),
             segment_key: signer.public_key(),
@@ -2128,7 +2127,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
     #[tokio::test]
     async fn database_erase_status_stays_pending_with_coverage_while_a_regional_keyring_lags() {
         use std::{collections::BTreeSet, sync::{Mutex, atomic::{AtomicBool, Ordering}}};
-        use logkeeper_proto::{Bucket, Condition, Objects, RegisterError, Tag, Versioning};
+        use bijection_object_store::{Bucket, RegisterError, Condition, BucketEntries, Objects, BucketListPage, Tag, Versioning};
         use rtdb_erasure::progress::EraseProgressRecords;
         use rtdb_keys::{keyrings::{KeyringRegions, UnitKeyrings}, memory::ManualLeaseClock};
         use rtdb_typed_model::purge::ErasureState;
@@ -2168,8 +2167,14 @@ use rtdb_adapter_services::data::service::DataRoutes;
                 self.bucket.versioning()
             }
 
-            fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
+            fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<BucketEntries, RegisterError>> {
                 self.bucket.list(prefix)
+            }
+
+            fn list_page<'a>(&'a self, prefix: &'a str, after: Option<&'a str>, limit: usize)
+                -> futures::future::BoxFuture<'a, std::result::Result<BucketListPage, RegisterError>>
+            {
+                self.bucket.list_page(prefix, after, limit)
             }
         }
 
@@ -2181,7 +2186,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
         let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", Arc::new(keyhome::MemoryKeyBucket::new("serving")), recovery.clone(), keyhome::KeyRuntime::host())
             .await.unwrap();
         let lease = Arc::new(ManualLeaseClock::default());
-        let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([41; 32]), rtdb_effects::system::entropy()));
+        let kms = Arc::new(keyhome::MemoryKms::new(logkeeper_primitives::Key32::new([41; 32]), rtdb_effects::system::entropy()));
         let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::with_clock(Arc::new(home), kms, lease.clone()));
         let keyrings = Arc::new(UnitKeyrings::with_clock(lineages, lease.clone()));
         let cell = HostedCell::with_keyrings(Arc::new(|| Timestamp(10)), lease, Arc::clone(&keyrings));

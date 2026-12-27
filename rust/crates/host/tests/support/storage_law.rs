@@ -16,10 +16,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use logkeeper_contract::{
-    DeadlineVerdict, Observed, Stamp, Verdict as Settled, arm_deadline, claim_survives_loss, judge_witness, meet_ceiling,
-    meet_floor, lease_holds_us, observe_verdict, rate_max_elapsed_us, stamp, witness_before, witness_passed,
-};
+use {logkeeper_law::{
+    DeadlineVerdict, Stamp, arm_deadline, claim_survives_loss, judge_witness, meet_ceiling, meet_floor, lease_holds_us,
+    rate_max_elapsed_us, stamp, witness_before, witness_passed,
+}, logkeeper_primitives::{Observed, Verdict as Settled, observe_verdict}};
 
 /// One law a storage oracle checks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,7 +66,7 @@ impl Law {
             Self::PublicationNamesOnlyWhatItSealed => "RTDB.Erase.KeyringProvenance.publication_names_only_what_it_sealed",
             Self::RetiredKeyringStaysRetired => "RTDB.Erase.KeyringProvenance.retired_keyring_stays_retired",
             Self::Settlement => {
-                "RTDB.System.Sim.settlementWatch (Logkeeper.Settlement.Writer.lines_mono, Writer.incident_once; logkeeper_law::observe_verdict)"
+                "RTDB.System.Sim.settlementWatch (Logkeeper.Settlement.Writer.lines_mono, Writer.incident_once; logkeeper_primitives::observe_verdict)"
             }
             Self::SplitReads => "RTDB.System.Sim.splitReads (RTDB.System.Sim.split_invariant, Logkeeper.Fold.Fold.read_split, offload_preserves)",
             Self::WitnessedTime => {
@@ -335,7 +335,7 @@ impl KeyringWatch {
 }
 
 /// `RTDB.System.Sim.settlementWatch`: every observation of a settled claim's line (a purge receipt, a hold, a served
-/// claim, a lease end) goes through the one retraction rule `logkeeper_law::observe_verdict` (Lean
+/// claim, a lease end) goes through the one retraction rule `logkeeper_primitives::observe_verdict` (Lean
 /// `Settlement.Verdict.observe`) as a reader of the line: it must rise in the information order
 /// `pending < decided < revoked` (`Observed::line_accepts`, `Verdict.line_accepts_iff`), so no observation retracts a
 /// decision (`Settlement.Writer.lines_mono`); a decided claim raised to `revoked` (`Observed::Revoked`) owes exactly one
@@ -414,7 +414,7 @@ pub struct RaisedIncident {
 /// One incident per revocation (history 4, Phase 19 F15 item 2): `RTDB.System.Sim.settlementWatch` over the tails a
 /// process was seen to serve and the incidents it raised, the Fold of its served log (Lean `RTDB.Log.Served`). Each served tail is a decided line, named
 /// by its database and the loss that judges it; a declared loss reads it again, revoked exactly when the claim is above
-/// the frontier (`logkeeper_contract::claim_survives_loss`, Lean `Settlement.Frontier.survives_iff`); and every raised
+/// the frontier (`logkeeper_law::claim_survives_loss`, Lean `Settlement.Frontier.survives_iff`); and every raised
 /// incident must be owed by one such revocation, once (`Settlement.Frontier.served_settles`, `Served.served_run_once`).
 /// Zero incidents for a revoked tail and two for one are both violations, and so is an incident for a tail the loss kept.
 /// A second incident for the same loss at another claim (a tail served again after its revocation, 09 G9) is a second
@@ -578,7 +578,7 @@ pub const PROBE_DELAYS_US: [u64; 4] = [0, 50_000, 500_000, 5_000_000];
 
 /// The deadlines `delays` after the stamp `stamp_at` assigns under the witness `[floor, ceiling]` whose span began at
 /// `begun`, each with its origin; none when the stamp is refused or a deadline would pass `i64` (refused, never
-/// saturated). `stamp_at` is the stamping rule under judgement: production passes `logkeeper_contract::stamp`.
+/// saturated). `stamp_at` is the stamping rule under judgement: production passes `logkeeper_law::stamp`.
 pub fn armed_from_stamp(
     floor: i64, ceiling: i64, begun: i64, delays: &[u64], stamp_at: impl Fn(Option<i64>, i64) -> Option<Stamp>,
 ) -> Vec<(i64, (i64, u64))> {
@@ -767,7 +767,7 @@ pub struct LeaseProbe {
 
 /// The head lease's holder rule over the contract's parts (`logkeeper_law::head_lease_holds`: the count inflated by the
 /// rate, `rate_max_elapsed_us` = `Lease.inflate`, plus the timer precision, judged `lease_holds_us` against the quiet
-/// window). The contract's `LeaseClock::holds` itself takes the bounds a `VerifiedAppend` signed, which no probe has;
+/// window). The contract's `KeyLeaseTime::holds` itself takes the bounds a `VerifiedAppend` signed, which no probe has;
 /// this copy goes once the scalar rule is re-exported (08-to-05).
 pub fn head_lease_rule(count_us: u64, quiet_us: u64, rate_ppm: u32) -> bool {
     rate_max_elapsed_us(count_us, rate_ppm)
@@ -836,7 +836,7 @@ impl LeaseProbe {
     ) -> Verdict {
         let fence = match self.fences.get(lease) {
             Some(fence) => *fence,
-            None => match logkeeper_contract::Lease::<()>::grant(Some(ceiling), PROBE_LEASE_US) {
+            None => match logkeeper_law::Lease::<()>::grant(Some(ceiling), PROBE_LEASE_US) {
                 Some(granted) => {
                     self.fences.insert(lease, granted.fence);
                     granted.fence

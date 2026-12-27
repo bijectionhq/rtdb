@@ -10,7 +10,7 @@ pub const PEER_CACHE: Code = Code::new("rtdb.multi/peer-cache", Kind::Unavailabl
 
 impl DiskCache {
     /// Recover or publish this cache's placement identity while its directory lock is held.
-    pub fn lifetime(&self, entropy: &dyn logkeeper_effects::Entropy) -> Result<NodeId> {
+    pub fn lifetime(&self, entropy: &dyn bijection_effects::Entropy) -> Result<NodeId> {
         cache_lifetime(&self.root, entropy)
     }
 }
@@ -25,7 +25,7 @@ const CACHE_LIFETIME: &str = ".rtdb-cache-id";
 /// outlives the process whenever the cache directory does, and `rank` orders members by it, so a restart that keeps
 /// its NVMe cache keeps its place in every placement and peer order. Call it only with the cache open: the cache's
 /// exclusive lock on `root` keeps a second process from advertising the same id.
-fn cache_lifetime(root: &Path, entropy: &dyn logkeeper_effects::Entropy) -> Result<NodeId> {
+fn cache_lifetime(root: &Path, entropy: &dyn bijection_effects::Entropy) -> Result<NodeId> {
     let path = root.join(CACHE_LIFETIME);
     let record = match std::fs::read_to_string(&path) {
         Ok(text) => {

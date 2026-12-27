@@ -16,7 +16,7 @@ use std::{
     time::Duration,
 };
 
-use logkeeper_effects::Monotonic;
+use bijection_effects::Monotonic;
 
 #[path = "act_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

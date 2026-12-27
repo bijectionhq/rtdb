@@ -1,7 +1,7 @@
 use std::collections::{BTreeSet, VecDeque};
 
 use async_trait::async_trait;
-use logkeeper_effects::{Entropy, EntropyFailed};
+use bijection_effects::{Entropy, EntropyFailed};
 use futures::{FutureExt, StreamExt, channel::mpsc, join, poll};
 use rtdb_client_api::{
     COMMANDS_IN_FLIGHT, ChangeEvent, ChangePage, Decision, Feed, Follow, InterestEvent, InterestPage, JoinRequest, JoinedPage,

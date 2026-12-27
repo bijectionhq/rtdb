@@ -8,7 +8,7 @@
 //! This file reads the ends out of Logkeeper's evidence. [`packet_end`](super::packet_end) says under contract what an
 //! end is and compares two of them.
 
-use logkeeper_contract::{AcceptedPage, BatchSeal, Checkpoint, Digest32, Lsn, PlainBatch, Predecessor, SegmentId, SegmentRef, Tail};
+use {logkeeper_proto::{AcceptedPage, Predecessor, SegmentRef, Tail}, logkeeper_contract::{BatchSeal, Checkpoint, Digest32, Lsn, PlainBatch, SegmentId}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod consumed_w36_step;

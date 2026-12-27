@@ -1116,18 +1116,66 @@ dependencies = [
 [[package]]
 name = "bijection-effects"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e23eef9cca6d08275183978c546b99b1952fb451#e23eef9cca6d08275183978c546b99b1952fb451"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=a91569370e859a48411dfc0d224df68cd89cdb99#a91569370e859a48411dfc0d224df68cd89cdb99"
 dependencies = [
- "bijection-primitives",
+ "bytes",
  "getrandom 0.4.4",
  "libc",
+ "logkeeper-primitives",
+ "ring",
  "tokio",
 ]
 
 [[package]]
-name = "bijection-primitives"
+name = "bijection-object-store"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e23eef9cca6d08275183978c546b99b1952fb451#e23eef9cca6d08275183978c546b99b1952fb451"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=a91569370e859a48411dfc0d224df68cd89cdb99#a91569370e859a48411dfc0d224df68cd89cdb99"
+dependencies = [
+ "aws-sdk-s3",
+ "base64-simd",
+ "bijection-effects",
+ "bijection-outbound",
+ "bytes",
+ "fault-sites",
+ "futures",
+ "http",
+ "logkeeper-primitives",
+ "quick-xml",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "url",
+ "xmlparser",
+ "zeroize",
+]
+
+[[package]]
+name = "bijection-outbound"
+version = "0.1.0"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=a91569370e859a48411dfc0d224df68cd89cdb99#a91569370e859a48411dfc0d224df68cd89cdb99"
+dependencies = [
+ "aws-credential-types",
+ "aws-sigv4",
+ "aws-smithy-runtime-api",
+ "aws-smithy-types",
+ "base64-simd",
+ "bijection-effects",
+ "bytes",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "ring",
+ "rustls-native-certs",
+ "sha2 0.10.9",
+ "time",
+ "tokio",
+ "tokio-rustls",
+ "tonic",
+ "tower-service",
+ "url",
+]
 
 [[package]]
 name = "bincode"
@@ -1376,6 +1424,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "core-foundation"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b2a6cd9ae233e7f62ba4e9353e81a88df7fc8a5987b8d445b4d90c879bd156f6"
+dependencies = [
+ "core-foundation-sys",
+ "libc",
+]
+
+[[package]]
 name = "core-foundation-sys"
 version = "0.8.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1607,7 +1665,7 @@ dependencies = [
 [[package]]
 name = "dst-engine"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e23eef9cca6d08275183978c546b99b1952fb451#e23eef9cca6d08275183978c546b99b1952fb451"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=a91569370e859a48411dfc0d224df68cd89cdb99#a91569370e859a48411dfc0d224df68cd89cdb99"
 dependencies = [
  "fault-sites",
  "libc",
@@ -1739,7 +1797,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 [[package]]
 name = "fault-sites"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e23eef9cca6d08275183978c546b99b1952fb451#e23eef9cca6d08275183978c546b99b1952fb451"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=a91569370e859a48411dfc0d224df68cd89cdb99#a91569370e859a48411dfc0d224df68cd89cdb99"
 
 [[package]]
 name = "ff"
@@ -2405,17 +2463,17 @@ dependencies = [
 [[package]]
 name = "keyhome"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e23eef9cca6d08275183978c546b99b1952fb451#e23eef9cca6d08275183978c546b99b1952fb451"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=a91569370e859a48411dfc0d224df68cd89cdb99#a91569370e859a48411dfc0d224df68cd89cdb99"
 dependencies = [
  "aws-sdk-kms",
  "bijection-effects",
- "bijection-primitives",
+ "bijection-object-store",
  "bytes",
+ "fault-sites",
  "futures",
- "logkeeper-contract",
  "logkeeper-durable",
- "logkeeper-law",
- "logkeeper-proto",
+ "logkeeper-objects",
+ "logkeeper-primitives",
  "parking_lot",
  "ring",
  "tokio",
@@ -2546,34 +2604,34 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "logkeeper"
 version = "0.2.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e23eef9cca6d08275183978c546b99b1952fb451#e23eef9cca6d08275183978c546b99b1952fb451"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=a91569370e859a48411dfc0d224df68cd89cdb99#a91569370e859a48411dfc0d224df68cd89cdb99"
 dependencies = [
  "bijection-effects",
- "bijection-primitives",
+ "bijection-object-store",
  "bytes",
+ "fault-sites",
  "futures",
  "logkeeper-contract",
  "logkeeper-law",
  "logkeeper-net",
+ "logkeeper-primitives",
  "logkeeper-proto",
  "parking_lot",
- "serde_json",
- "sha2 0.10.9",
  "tokio",
  "tokio-util",
+ "tracing",
 ]
 
 [[package]]
 name = "logkeeper-contract"
 version = "0.24.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e23eef9cca6d08275183978c546b99b1952fb451#e23eef9cca6d08275183978c546b99b1952fb451"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=a91569370e859a48411dfc0d224df68cd89cdb99#a91569370e859a48411dfc0d224df68cd89cdb99"
 dependencies = [
  "bijection-effects",
- "bijection-primitives",
  "bytes",
  "ed25519-dalek",
- "fault-sites",
  "logkeeper-law",
+ "logkeeper-primitives",
  "ring",
  "serde",
  "sha2 0.10.9",
@@ -2583,20 +2641,62 @@ dependencies = [
 [[package]]
 name = "logkeeper-durable"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e23eef9cca6d08275183978c546b99b1952fb451#e23eef9cca6d08275183978c546b99b1952fb451"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=a91569370e859a48411dfc0d224df68cd89cdb99#a91569370e859a48411dfc0d224df68cd89cdb99"
+dependencies = [
+ "libc",
+]
+
+[[package]]
+name = "logkeeper-fixtures"
+version = "0.1.0"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=a91569370e859a48411dfc0d224df68cd89cdb99#a91569370e859a48411dfc0d224df68cd89cdb99"
+dependencies = [
+ "bijection-effects",
+ "bytes",
+ "logkeeper-contract",
+ "logkeeper-law",
+ "logkeeper-primitives",
+ "logkeeper-proto",
+ "parking_lot",
+ "tokio",
+]
 
 [[package]]
 name = "logkeeper-keeper"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e23eef9cca6d08275183978c546b99b1952fb451#e23eef9cca6d08275183978c546b99b1952fb451"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=a91569370e859a48411dfc0d224df68cd89cdb99#a91569370e859a48411dfc0d224df68cd89cdb99"
 dependencies = [
  "bijection-effects",
- "bijection-primitives",
+ "bijection-object-store",
+ "bytes",
  "crc32fast",
+ "fault-sites",
  "libc",
  "logkeeper-contract",
  "logkeeper-durable",
  "logkeeper-law",
+ "logkeeper-objects",
+ "logkeeper-primitives",
+ "logkeeper-proto",
+ "parking_lot",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "logkeeper-keeper-sim"
+version = "0.1.0"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=a91569370e859a48411dfc0d224df68cd89cdb99#a91569370e859a48411dfc0d224df68cd89cdb99"
+dependencies = [
+ "bijection-effects",
+ "bijection-object-store",
+ "bytes",
+ "logkeeper-contract",
+ "logkeeper-fixtures",
+ "logkeeper-keeper",
+ "logkeeper-law",
+ "logkeeper-objects",
+ "logkeeper-primitives",
  "logkeeper-proto",
  "parking_lot",
  "tokio",
@@ -2605,28 +2705,32 @@ dependencies = [
 [[package]]
 name = "logkeeper-law"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e23eef9cca6d08275183978c546b99b1952fb451#e23eef9cca6d08275183978c546b99b1952fb451"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=a91569370e859a48411dfc0d224df68cd89cdb99#a91569370e859a48411dfc0d224df68cd89cdb99"
 dependencies = [
- "bijection-primitives",
+ "logkeeper-primitives",
 ]
 
 [[package]]
 name = "logkeeper-local"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e23eef9cca6d08275183978c546b99b1952fb451#e23eef9cca6d08275183978c546b99b1952fb451"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=a91569370e859a48411dfc0d224df68cd89cdb99#a91569370e859a48411dfc0d224df68cd89cdb99"
 dependencies = [
  "bijection-effects",
+ "bijection-object-store",
  "bytes",
  "keyhome",
  "logkeeper",
  "logkeeper-contract",
  "logkeeper-durable",
  "logkeeper-keeper",
+ "logkeeper-law",
+ "logkeeper-objects",
+ "logkeeper-objects-fs",
+ "logkeeper-primitives",
  "logkeeper-proto",
+ "logkeeper-segment-keys",
  "parking_lot",
- "serde",
- "serde_json",
- "sha2 0.10.9",
+ "ring",
  "tokio",
  "zeroize",
 ]
@@ -2634,52 +2738,132 @@ dependencies = [
 [[package]]
 name = "logkeeper-net"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e23eef9cca6d08275183978c546b99b1952fb451#e23eef9cca6d08275183978c546b99b1952fb451"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=a91569370e859a48411dfc0d224df68cd89cdb99#a91569370e859a48411dfc0d224df68cd89cdb99"
 dependencies = [
- "aws-sdk-s3",
  "bijection-effects",
- "bijection-primitives",
  "bytes",
+ "fault-sites",
  "futures",
  "h2",
  "http",
  "logkeeper-contract",
+ "logkeeper-law",
+ "logkeeper-pki",
+ "logkeeper-primitives",
  "logkeeper-proto",
  "parking_lot",
  "rustls-pki-types",
- "rustls-webpki",
- "sha2 0.10.9",
  "tokio",
  "tokio-rustls",
+ "tracing",
+]
+
+[[package]]
+name = "logkeeper-objects"
+version = "0.1.0"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=a91569370e859a48411dfc0d224df68cd89cdb99#a91569370e859a48411dfc0d224df68cd89cdb99"
+dependencies = [
+ "bijection-object-store",
+ "bytes",
+ "futures",
+]
+
+[[package]]
+name = "logkeeper-objects-fs"
+version = "0.1.0"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=a91569370e859a48411dfc0d224df68cd89cdb99#a91569370e859a48411dfc0d224df68cd89cdb99"
+dependencies = [
+ "bijection-effects",
+ "bijection-object-store",
+ "bytes",
+ "fault-sites",
+ "futures",
+ "logkeeper-durable",
+ "logkeeper-primitives",
+ "parking_lot",
+ "sha2 0.10.9",
+ "tokio",
+]
+
+[[package]]
+name = "logkeeper-pki"
+version = "0.1.0"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=a91569370e859a48411dfc0d224df68cd89cdb99#a91569370e859a48411dfc0d224df68cd89cdb99"
+dependencies = [
+ "logkeeper-contract",
+ "logkeeper-primitives",
+ "rustls-pki-types",
+ "rustls-webpki",
  "uuid",
  "x509-parser",
- "xmlparser",
+]
+
+[[package]]
+name = "logkeeper-primitives"
+version = "0.1.0"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=a91569370e859a48411dfc0d224df68cd89cdb99#a91569370e859a48411dfc0d224df68cd89cdb99"
+dependencies = [
  "zeroize",
 ]
 
 [[package]]
 name = "logkeeper-proto"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e23eef9cca6d08275183978c546b99b1952fb451#e23eef9cca6d08275183978c546b99b1952fb451"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=a91569370e859a48411dfc0d224df68cd89cdb99#a91569370e859a48411dfc0d224df68cd89cdb99"
 dependencies = [
- "bijection-primitives",
+ "bijection-effects",
+ "bijection-object-store",
  "bytes",
  "logkeeper-contract",
  "logkeeper-law",
+ "logkeeper-primitives",
+ "ring",
+ "serde",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "logkeeper-segment-keys"
+version = "0.1.0"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=a91569370e859a48411dfc0d224df68cd89cdb99#a91569370e859a48411dfc0d224df68cd89cdb99"
+dependencies = [
+ "bijection-object-store",
+ "bytes",
+ "futures",
+ "keyhome",
+ "logkeeper-contract",
+ "logkeeper-primitives",
+ "logkeeper-proto",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
 name = "logkeeper-testkit"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e23eef9cca6d08275183978c546b99b1952fb451#e23eef9cca6d08275183978c546b99b1952fb451"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=a91569370e859a48411dfc0d224df68cd89cdb99#a91569370e859a48411dfc0d224df68cd89cdb99"
 dependencies = [
  "bijection-effects",
+ "bijection-object-store",
  "bytes",
+ "fault-sites",
  "logkeeper",
  "logkeeper-contract",
+ "logkeeper-fixtures",
  "logkeeper-keeper",
+ "logkeeper-keeper-sim",
  "logkeeper-law",
+ "logkeeper-primitives",
  "logkeeper-proto",
+ "parking_lot",
+ "tokio",
+]
+
+[[package]]
+name = "logkeeper-wire-sim"
+version = "0.1.0"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=a91569370e859a48411dfc0d224df68cd89cdb99#a91569370e859a48411dfc0d224df68cd89cdb99"
+dependencies = [
  "parking_lot",
  "tokio",
 ]
@@ -2915,6 +3099,12 @@ name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
+
+[[package]]
+name = "openssl-probe"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 
 [[package]]
 name = "outref"
@@ -3201,7 +3391,7 @@ dependencies = [
 [[package]]
 name = "properties"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e23eef9cca6d08275183978c546b99b1952fb451#e23eef9cca6d08275183978c546b99b1952fb451"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=a91569370e859a48411dfc0d224df68cd89cdb99#a91569370e859a48411dfc0d224df68cd89cdb99"
 dependencies = [
  "serde",
 ]
@@ -3627,6 +3817,7 @@ dependencies = [
  "async-stream",
  "async-trait",
  "bijection-effects",
+ "bijection-object-store",
  "bytes",
  "futures",
  "http",
@@ -3634,6 +3825,8 @@ dependencies = [
  "hyper-util",
  "logkeeper",
  "logkeeper-contract",
+ "logkeeper-law",
+ "logkeeper-proto",
  "logkeeper-testkit",
  "parking_lot",
  "prost",
@@ -3773,25 +3966,15 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "bijection-effects",
+ "bijection-object-store",
+ "bijection-outbound",
  "bytes",
- "chrono",
  "http",
- "quick-xml",
  "rtdb-blob",
- "rtdb-blob-http",
- "rtdb-budget",
- "rtdb-crypto",
- "rtdb-effects",
- "rtdb-net",
  "rtdb-outbound",
  "rtdb-value",
  "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "tokio",
  "url",
- "uuid",
  "zeroize",
 ]
 
@@ -3801,8 +3984,10 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bijection-effects",
+ "bijection-object-store",
  "bytes",
  "futures",
+ "logkeeper-primitives",
  "logkeeper-proto",
  "parking_lot",
  "rtdb-budget",
@@ -3889,11 +4074,13 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "bijection-effects",
+ "bijection-object-store",
  "bytes",
  "futures",
  "logkeeper",
  "logkeeper-contract",
- "logkeeper-net",
+ "logkeeper-law",
+ "logkeeper-primitives",
  "logkeeper-proto",
  "logkeeper-testkit",
  "parking_lot",
@@ -3983,13 +4170,17 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bijection-effects",
+ "bijection-object-store",
  "bytes",
  "futures",
  "keyhome",
  "logkeeper",
  "logkeeper-contract",
  "logkeeper-net",
+ "logkeeper-pki",
+ "logkeeper-primitives",
  "logkeeper-proto",
+ "logkeeper-segment-keys",
  "logkeeper-testkit",
  "parking_lot",
  "rtdb-blob",
@@ -4009,27 +4200,15 @@ dependencies = [
  "rtdb-log",
  "rtdb-observe",
  "rtdb-pool-feed",
- "rtdb-reclaim-ledger",
  "rtdb-served",
  "rtdb-store",
  "rtdb-trust",
  "rtdb-unit-store",
  "rtdb-value",
- "serde",
  "serde_json",
  "tokio",
  "tokio-util",
  "tracing",
- "uuid",
-]
-
-[[package]]
-name = "rtdb-cell-evidence"
-version = "0.1.0"
-dependencies = [
- "rtdb-register-schema",
- "rtdb-value",
- "serde",
  "uuid",
 ]
 
@@ -4090,7 +4269,6 @@ name = "rtdb-cell-records"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "rtdb-cell-evidence",
  "rtdb-domain",
  "rtdb-register-schema",
  "rtdb-value",
@@ -4108,13 +4286,13 @@ dependencies = [
  "bytes",
  "futures",
  "logkeeper-contract",
+ "logkeeper-law",
  "logkeeper-proto",
  "parking_lot",
  "prost",
  "prost-build",
  "protoc-bin-vendored",
  "rtdb-blob",
- "rtdb-cell-evidence",
  "rtdb-cell-records",
  "rtdb-crypto",
  "rtdb-domain",
@@ -4147,7 +4325,6 @@ version = "0.1.0"
 dependencies = [
  "mimalloc",
  "rtdb-adapter-api",
- "rtdb-cell-evidence",
  "rtdb-deploy",
  "rtdb-deploy-config",
  "rtdb-effects",
@@ -4358,13 +4535,22 @@ dependencies = [
  "aws-sdk-s3",
  "aws-sdk-sts",
  "aws-smithy-runtime-api",
+ "base64 0.22.1",
  "bijection-effects",
+ "bijection-object-store",
  "bytes",
  "keyhome",
  "logkeeper",
  "logkeeper-contract",
+ "logkeeper-durable",
+ "logkeeper-law",
  "logkeeper-net",
+ "logkeeper-objects-fs",
+ "logkeeper-pki",
+ "logkeeper-primitives",
  "logkeeper-proto",
+ "logkeeper-segment-keys",
+ "logkeeper-testkit",
  "rtdb-adapter-services",
  "rtdb-auth",
  "rtdb-aws-dr",
@@ -4373,10 +4559,10 @@ dependencies = [
  "rtdb-budget",
  "rtdb-cell",
  "rtdb-cell-custody",
- "rtdb-cell-evidence",
  "rtdb-cell-ingress",
  "rtdb-cell-records",
  "rtdb-cell-registers",
+ "rtdb-crypto",
  "rtdb-deploy-config",
  "rtdb-domain",
  "rtdb-dr-recovery",
@@ -4422,6 +4608,7 @@ name = "rtdb-domain"
 version = "0.1.0"
 dependencies = [
  "logkeeper-law",
+ "logkeeper-primitives",
  "parking_lot",
  "rtdb-value",
  "serde",
@@ -4457,10 +4644,13 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bijection-effects",
+ "bijection-object-store",
  "bytes",
  "futures",
  "keyhome",
  "logkeeper-contract",
+ "logkeeper-law",
+ "logkeeper-primitives",
  "logkeeper-proto",
  "logkeeper-testkit",
  "parking_lot",
@@ -4502,7 +4692,7 @@ dependencies = [
  "bijection-effects",
  "futures",
  "logkeeper-contract",
- "logkeeper-keeper",
+ "logkeeper-proto",
  "parking_lot",
  "rtdb-client-api",
  "rtdb-conformance",
@@ -4552,10 +4742,15 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bijection-effects",
+ "bijection-object-store",
  "futures",
  "keyhome",
  "logkeeper",
  "logkeeper-contract",
+ "logkeeper-law",
+ "logkeeper-primitives",
+ "logkeeper-proto",
+ "logkeeper-segment-keys",
  "parking_lot",
  "rtdb-blob",
  "rtdb-budget",
@@ -4603,6 +4798,7 @@ dependencies = [
  "ciborium",
  "futures",
  "logkeeper-contract",
+ "logkeeper-proto",
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-buggify",
@@ -4634,11 +4830,14 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bijection-effects",
+ "bijection-object-store",
  "bytes",
  "ciborium",
  "futures",
  "keyhome",
  "logkeeper-contract",
+ "logkeeper-law",
+ "logkeeper-primitives",
  "logkeeper-proto",
  "logkeeper-testkit",
  "rtdb-blob",
@@ -4881,6 +5080,7 @@ dependencies = [
  "futures",
  "imbl",
  "logkeeper-contract",
+ "logkeeper-proto",
  "logkeeper-testkit",
  "parking_lot",
  "prost",
@@ -4970,6 +5170,8 @@ name = "rtdb-frame-evidence"
 version = "0.1.0"
 dependencies = [
  "logkeeper-contract",
+ "logkeeper-law",
+ "logkeeper-proto",
  "rtdb-domain",
  "rtdb-history",
  "rtdb-value",
@@ -5003,21 +5205,15 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bijection-effects",
+ "bijection-object-store",
+ "bijection-outbound",
  "bytes",
- "chrono",
  "http",
  "rtdb-blob",
- "rtdb-blob-http",
- "rtdb-budget",
- "rtdb-effects",
- "rtdb-net",
  "rtdb-outbound",
  "rtdb-value",
  "serde",
  "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "tokio",
  "url",
  "zeroize",
 ]
@@ -5047,7 +5243,7 @@ dependencies = [
  "http",
  "http-body",
  "hyper-util",
- "logkeeper-net",
+ "logkeeper-wire-sim",
  "prost",
  "rtdb-auth",
  "rtdb-budget",
@@ -5101,9 +5297,11 @@ dependencies = [
 name = "rtdb-head-look"
 version = "0.1.0"
 dependencies = [
+ "bijection-object-store",
  "bytes",
  "logkeeper",
  "logkeeper-contract",
+ "logkeeper-proto",
  "rtdb-domain",
  "rtdb-frame-evidence",
  "rtdb-log",
@@ -5144,6 +5342,7 @@ dependencies = [
  "base64 0.22.1",
  "bcrypt",
  "bijection-effects",
+ "bijection-object-store",
  "bytes",
  "chrono",
  "fs2",
@@ -5156,9 +5355,13 @@ dependencies = [
  "libc",
  "logkeeper",
  "logkeeper-contract",
- "logkeeper-net",
+ "logkeeper-law",
+ "logkeeper-objects-fs",
+ "logkeeper-primitives",
  "logkeeper-proto",
+ "logkeeper-segment-keys",
  "logkeeper-testkit",
+ "logkeeper-wire-sim",
  "mimalloc",
  "parking_lot",
  "prost",
@@ -5266,6 +5469,7 @@ dependencies = [
 name = "rtdb-iam"
 version = "0.1.0"
 dependencies = [
+ "logkeeper",
  "logkeeper-contract",
  "logkeeper-proto",
  "rtdb-blob",
@@ -5288,6 +5492,7 @@ dependencies = [
  "bijection-effects",
  "logkeeper-contract",
  "logkeeper-net",
+ "logkeeper-pki",
  "parking_lot",
  "rcgen",
  "rtdb-budget",
@@ -5426,12 +5631,15 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bijection-effects",
+ "bijection-object-store",
  "bytes",
  "futures",
  "keyhome",
  "logkeeper-contract",
  "logkeeper-durable",
+ "logkeeper-primitives",
  "logkeeper-proto",
+ "logkeeper-segment-keys",
  "logkeeper-testkit",
  "parking_lot",
  "rtdb-blob",
@@ -5496,8 +5704,9 @@ dependencies = [
  "logkeeper",
  "logkeeper-contract",
  "logkeeper-durable",
- "logkeeper-keeper",
  "logkeeper-local",
+ "logkeeper-primitives",
+ "logkeeper-proto",
  "parking_lot",
  "rtdb-effects",
  "rtdb-frame-evidence",
@@ -5515,6 +5724,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bijection-effects",
+ "bijection-object-store",
  "bytes",
  "futures",
  "logkeeper",
@@ -5522,12 +5732,14 @@ dependencies = [
  "logkeeper-keeper",
  "logkeeper-law",
  "logkeeper-net",
+ "logkeeper-objects",
+ "logkeeper-objects-fs",
+ "logkeeper-primitives",
  "logkeeper-proto",
  "logkeeper-testkit",
  "parking_lot",
  "rtdb-blob",
  "rtdb-buggify",
- "rtdb-cell-evidence",
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-format",
@@ -5645,6 +5857,7 @@ dependencies = [
  "base64 0.22.1",
  "bijection-effects",
  "logkeeper-net",
+ "logkeeper-wire-sim",
  "parking_lot",
  "rcgen",
  "rtdb-buggify",
@@ -5680,8 +5893,8 @@ dependencies = [
  "aws-smithy-types",
  "base64 0.22.1",
  "bijection-effects",
+ "bijection-outbound",
  "bytes",
- "futures",
  "http",
  "http-body-util",
  "hyper",
@@ -5799,8 +6012,6 @@ dependencies = [
  "rtdb-frame-evidence",
  "rtdb-log",
  "rtdb-value",
- "serde",
- "serde_json",
  "tokio",
  "tokio-util",
  "uuid",
@@ -5984,6 +6195,8 @@ dependencies = [
  "futures",
  "logkeeper-contract",
  "logkeeper-law",
+ "logkeeper-primitives",
+ "logkeeper-proto",
  "logkeeper-testkit",
  "rtdb-blob",
  "rtdb-buggify",
@@ -6014,6 +6227,7 @@ dependencies = [
  "bijection-effects",
  "bytes",
  "logkeeper-contract",
+ "logkeeper-proto",
  "lz4_flex 0.13.1",
  "parking_lot",
  "rtdb-blob",
@@ -6099,22 +6313,15 @@ dependencies = [
  "aws-credential-types",
  "aws-sdk-s3",
  "aws-smithy-runtime-api",
- "base64 0.22.1",
  "bijection-effects",
+ "bijection-object-store",
  "bytes",
- "logkeeper-net",
- "logkeeper-proto",
  "rtdb-blob",
- "rtdb-budget",
  "rtdb-effects",
  "rtdb-identity",
- "rtdb-log",
- "rtdb-net",
  "rtdb-outbound",
  "rtdb-value",
  "serde",
- "serde_json",
- "sha2 0.10.9",
  "tokio",
  "url",
  "zeroize",
@@ -6179,6 +6386,8 @@ dependencies = [
  "futures",
  "logkeeper-contract",
  "logkeeper-law",
+ "logkeeper-primitives",
+ "logkeeper-proto",
  "logkeeper-testkit",
  "parking_lot",
  "rtdb-domain",
@@ -6248,7 +6457,7 @@ dependencies = [
  "bijection-effects",
  "dst-engine",
  "logkeeper-contract",
- "logkeeper-keeper",
+ "logkeeper-law",
  "mimalloc",
  "parking_lot",
  "rtdb-auth",
@@ -6351,6 +6560,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "logkeeper-law",
+ "logkeeper-primitives",
  "parking_lot",
  "rtdb-blob",
  "rtdb-buggify",
@@ -6422,6 +6632,7 @@ dependencies = [
  "base64 0.22.1",
  "bijection-effects",
  "logkeeper-contract",
+ "logkeeper-law",
  "rtdb-auth",
  "rtdb-cell-registers",
  "rtdb-client",
@@ -6518,6 +6729,8 @@ dependencies = [
  "bytes",
  "futures",
  "logkeeper-contract",
+ "logkeeper-law",
+ "logkeeper-proto",
  "prost",
  "rtdb-budget",
  "rtdb-buggify",
@@ -6668,12 +6881,13 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "bijection-effects",
+ "bijection-object-store",
  "bytes",
  "futures",
  "keyhome",
  "libc",
  "logkeeper-contract",
- "logkeeper-proto",
+ "logkeeper-primitives",
  "memmap2",
  "parking_lot",
  "rtdb-blob",
@@ -6717,12 +6931,12 @@ dependencies = [
  "arrow-schema",
  "base64 0.22.1",
  "bigdecimal",
- "bijection-primitives",
  "bincode",
  "ciborium",
  "half",
  "imbl",
  "indexmap",
+ "logkeeper-primitives",
  "num-bigint 0.4.8",
  "num-rational",
  "num-traits",
@@ -6769,12 +6983,15 @@ dependencies = [
  "arrow-array",
  "async-trait",
  "bijection-effects",
+ "bijection-object-store",
  "bytes",
  "ciborium",
  "futures",
  "keyhome",
  "logkeeper",
  "logkeeper-contract",
+ "logkeeper-law",
+ "logkeeper-primitives",
  "logkeeper-proto",
  "logkeeper-testkit",
  "lz4_flex 0.13.1",
@@ -6966,6 +7183,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustls-native-certs"
+version = "0.8.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a073f5dc7469f984c52ad2752b63b0807745133b6de880b7b64c1ac4c48aec4"
+dependencies = [
+ "openssl-probe",
+ "rustls-pki-types",
+ "schannel",
+ "security-framework",
+]
+
+[[package]]
 name = "rustls-pki-types"
 version = "1.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7008,6 +7237,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "schannel"
+version = "0.1.30"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9cb23c424d8ee841bb4d813677ca237e2a610067d594fec130f87d6093495ab5"
+dependencies = [
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7025,6 +7263,29 @@ dependencies = [
  "hybrid-array",
  "subtle",
  "zeroize",
+]
+
+[[package]]
+name = "security-framework"
+version = "3.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b7f4bc775c73d9a02cde8bf7b2ec4c9d12743edf609006c7facc23998404cd1d"
+dependencies = [
+ "bitflags",
+ "core-foundation",
+ "core-foundation-sys",
+ "libc",
+ "security-framework-sys",
+]
+
+[[package]]
+name = "security-framework-sys"
+version = "2.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6ce2691df843ecc5d231c0b14ece2acc3efb62c0a398c7e1d875f3983ce020e3"
+dependencies = [
+ "core-foundation-sys",
+ "libc",
 ]
 
 [[package]]

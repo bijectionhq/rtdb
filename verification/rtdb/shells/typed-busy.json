@@ -22,7 +22,7 @@
     {
       "paths": ["rust/crates/log/src/refusal.rs"],
       "require": {
-        "only the reader of the head register says that a database has no head": "Refusal::NotFound \\| Refusal::Trimmed \\{ \\.\\. \\} \\| Refusal::Punctured => crate::errors::REFUSED_NOT_FOUND,[\\s\\S]*?pub fn no_head\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::UNKNOWN_DATABASE,[\\s\\S]*?Refusal::NotFound => crate::log_error\\(error\\),"
+        "only the reader of the head register says that a database has no head": "Cause::NotFound \\| Cause::Trimmed \\{ \\.\\. \\} \\| Cause::Punctured => crate::errors::REFUSED_NOT_FOUND,[\\s\\S]*?pub fn no_head\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::UNKNOWN_DATABASE,[\\s\\S]*?Cause::NotFound => crate::log_error\\(error\\),"
       }
     },
     {

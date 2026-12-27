@@ -1,11 +1,13 @@
 //! Adapts the shared conditional bucket to companion generation custody.
 
+use std::sync::Arc;
+
 use rtdb_value::error::public;
 use async_trait::async_trait;
 use aws_sdk_s3::error::{ProvideErrorMetadata, SdkError};
 use bytes::Bytes;
-use logkeeper_net::S3Objects;
-use logkeeper_proto::{Bucket, Condition, Objects, RegisterError, Versioning};
+use bijection_object_store::s3::S3Objects;
+use bijection_object_store::{Bucket, Condition, Objects, RegisterError, Versioning};
 use rtdb_keys::bucket::{BucketPosture, KeyBucket};
 use rtdb_s3::acts;
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
@@ -21,9 +23,9 @@ pub(super) struct CompanionBucket {
 }
 
 impl CompanionBucket {
-    pub(super) fn new(client: aws_sdk_s3::Client, bucket: &str) -> Self {
+    pub(super) fn new(client: aws_sdk_s3::Client, bucket: &str, clock: Arc<dyn bijection_effects::Monotonic>) -> Self {
         let client = rtdb_s3::registers::bounded(&client);
-        Self { objects: S3Objects::new(client.clone(), bucket), client }
+        Self { objects: S3Objects::new(client.clone(), bucket, clock), client }
     }
 
     async fn replication(&self) -> Result<bool> {
@@ -51,7 +53,7 @@ impl CompanionBucket {
     fn setting_error<E: ProvideErrorMetadata>(&self, error: &SdkError<E>) -> Anomaly {
         if denied(error) {
             return object_error(RegisterError::Denied {
-                operation: logkeeper_contract::ObjectOperation::Versioning, object: self.objects.name().to_owned(),
+                operation: bijection_object_store::ObjectOperation::Versioning, object: self.objects.name().to_owned(),
             });
         }
         posture_error(error)
@@ -59,7 +61,7 @@ impl CompanionBucket {
 }
 
 fn denied<E: ProvideErrorMetadata>(error: &SdkError<E>) -> bool {
-    logkeeper_net::s3_denied(
+    bijection_object_store::s3_denied(
         error.raw_response().map(|response| response.status().as_u16()),
         error.as_service_error().and_then(ProvideErrorMetadata::code),
     )
@@ -85,11 +87,10 @@ fn object_error(error: RegisterError) -> Anomaly {
             "The key bucket write has an unknown outcome",
         ),
         RegisterError::Denied { operation, object } => rtdb_log::log_error(
-            logkeeper_contract::Refusal::StorageDenied { operation, object },
+            logkeeper_proto::Cause::StorageDenied { access: logkeeper_proto::StorageAccess::of(operation.changes()), object },
         ),
         RegisterError::Unprovisioned { object } => posture_error(format!("Required key bucket object {object} is missing")),
         RegisterError::Failed(message) => posture_error(message),
-        RegisterError::Refused { code, detail } => posture_error(format!("{code}: {detail}")),
     }
 }
 
@@ -171,7 +172,7 @@ mod tests {
     #[test]
     fn a_denied_bucket_setting_is_a_definite_denial_and_never_an_absent_setting() {
         let config = aws_sdk_s3::Config::builder().behavior_version(BehaviorVersion::latest()).region(Region::new("us-east-1")).build();
-        let bucket = CompanionBucket::new(aws_sdk_s3::Client::from_conf(config), "keys");
+        let bucket = CompanionBucket::new(aws_sdk_s3::Client::from_conf(config), "keys", rtdb_effects::system::monotonic());
         for (status, code) in [(401, "Unauthorized"), (403, "AccessDenied"), (403, MISSING), (400, "ExpiredToken"), (400, "InvalidToken")] {
             let error = failed(status, code);
             assert!(!names_missing(&error, MISSING), "{status} {code}");

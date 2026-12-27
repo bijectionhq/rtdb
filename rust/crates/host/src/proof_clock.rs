@@ -1,7 +1,7 @@
 //! The clock by which this node judges capabilities, raised to the time of the keepers.
 use std::sync::Arc;
 
-use logkeeper_effects::Monotonic;
+use bijection_effects::Monotonic;
 use rtdb_log::wall_gap::WallGap;
 use rtdb_trust::trust_roots::{CredentialClock, WitnessedFloor};
 use rtdb_value::timestamp::Timestamp;

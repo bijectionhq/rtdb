@@ -2,12 +2,14 @@
 //! mTLS presenting the node's certificate.
 
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
+use std::time::UNIX_EPOCH;
 
-use logkeeper::{KeeperDirectory, KeeperPort, Objects, TransportPort};
-use logkeeper_effects::WallClock;
-use logkeeper_contract::{ClusterId, EvidenceVerifier, Replication};
+use {logkeeper::{KeeperDirectory, KeeperPort, TransportPort}, bijection_object_store::Objects};
+use bijection_effects::WallClock;
+use logkeeper_contract::{ClusterId, EvidenceVerifier, IdentitySignature, IdentitySigner, NodeId, Replication, SignKind};
 use logkeeper_net::Transport;
+use rtdb_effects::Effects;
 use rtdb_identity::{NodeIdentity, Trust};
 use rtdb_log::keeper::{KeeperBoundary, Placement, Scale, Zones};
 use rtdb_value::error::{Anomaly, Result};
@@ -38,15 +40,55 @@ pub fn keeper_zones(zones: impl IntoIterator<Item = String>) -> Result<Zones> {
     step::required(Zones::new(zones), step::Missing::Zones).map_err(missing)
 }
 
-/// The node's mTLS transport to the cell's keepers, which a certificate renewal re-keys in place.
-pub struct KeeperTransport(Arc<dyn Transport>);
+/// Passive: signs what the logs keep, segment geneses and seals, with the node's certificate as it stands. It signs
+/// nothing outside the certificate's validity, because no reader would accept it.
+struct NodeSigner {
+    current: RwLock<logkeeper_net::NodeIdentity>,
+    wall: Arc<dyn WallClock>,
+}
+
+impl NodeSigner {
+    fn new(identity: logkeeper_net::NodeIdentity, wall: Arc<dyn WallClock>) -> Self {
+        Self { current: RwLock::new(identity), wall }
+    }
+
+    fn renew(&self, identity: logkeeper_net::NodeIdentity) {
+        *self.current.write().unwrap_or_else(PoisonError::into_inner) = identity;
+    }
+}
+
+impl IdentitySigner for NodeSigner {
+    fn node(&self) -> NodeId { self.current.read().unwrap_or_else(PoisonError::into_inner).node() }
+
+    fn sign(&self, kind: SignKind, bytes: &[u8]) -> io::Result<IdentitySignature> {
+        let current = self.current.read().unwrap_or_else(PoisonError::into_inner);
+        let now = self.wall.now().to_system_time()
+            .and_then(|now| now.duration_since(UNIX_EPOCH).ok())
+            .and_then(|now| u64::try_from(now.as_millis()).ok());
+        if !now.is_some_and(|now| current.validity().contains(now)) {
+            return Err(io::Error::other("the node's certificate is not valid now"));
+        }
+        current.sign(kind, bytes)
+    }
+}
+
+/// The node's mTLS transport to the cell's keepers and the signer of what its logs keep. A certificate renewal reaches
+/// both in place.
+pub struct KeeperTransport {
+    transport: Arc<dyn Transport>,
+    signer: Arc<NodeSigner>,
+}
 
 impl KeeperTransport {
     /// SPEC P6: installs a renewed certificate over the same key into the keepers' transport, for
     /// `Renewal::on_renew`. Calls in flight finish on their connections; new connections present the renewed chain.
     /// Writer state is untouched, because the key digest, node and scope keepers derive are unchanged.
     pub fn renew(&self, identity: &NodeIdentity) -> Result<()> {
-        self.0.renew(transport_identity(identity).map_err(tier_error)?).map_err(tier_error)
+        let renewed = transport_identity(identity).map_err(tier_error)?;
+        // The transport refuses a certificate of another caller, and then the signer keeps its own too.
+        self.transport.renew(renewed.clone()).map_err(tier_error)?;
+        self.signer.renew(renewed);
+        Ok(())
     }
 }
 
@@ -55,7 +97,7 @@ impl KeeperTransport {
 /// key and `{cell, domain, pool}` from it.
 pub(super) fn open(
     identity: &NodeIdentity, domain: &StorageDomain, hints: Arc<dyn Objects>, scale: Scale, zones: Zones, replication: Replication,
-    wall: Arc<dyn WallClock>,
+    effects: &Effects,
 ) -> Result<(KeeperBoundary, Option<KeeperTransport>)> {
     let certified = identity.certified();
     let cert = certified.domain().map(|name| name.as_str().as_bytes());
@@ -66,7 +108,7 @@ pub(super) fn open(
     let cluster = step::required(ClusterId::new(identity.scope().cell), step::Missing::Cell).map_err(missing)?;
     // Construction checks zone configuration. Hint reads happen on refresh.
     let directory = Arc::new(KeeperDirectory::new(
-        wall, hints, cluster, zones.names().to_vec(), scale.node_buckets, [],
+        Arc::clone(effects.wall()), hints, cluster, zones.names().to_vec(), scale.node_buckets, [],
     ).map_err(|_| missing(step::Missing::Zones))?);
     let standard = match replication {
         Replication::Standard => true,
@@ -74,11 +116,18 @@ pub(super) fn open(
     };
     Ok(match step::transport_plan(standard, transport_identity) {
         step::Plan::Connect(transport_identity) => {
-            let transport = logkeeper_net::connect(transport_identity, directory.discovery().clone());
-            let port: Arc<dyn KeeperPort> = Arc::new(TransportPort::new(Arc::clone(&transport)));
-            step::renewable(KeeperBoundary::Standard { port, placement: Placement::Hints(directory) }, KeeperTransport(transport))
+            let signer = Arc::new(NodeSigner::new(transport_identity.clone(), Arc::clone(effects.wall())));
+            let transport = logkeeper_net::connect(
+                transport_identity, directory.discovery().clone(), Arc::clone(effects.monotonic()),
+            );
+            let port: Arc<dyn KeeperPort> = Arc::new(TransportPort::new(Arc::clone(&transport), signer.clone()));
+            step::renewable(
+                KeeperBoundary::Standard { port, placement: Placement::Hints(directory) }, KeeperTransport { transport, signer },
+            )
         }
-        step::Plan::Local(transport_identity) => (KeeperBoundary::LocalSingleKeeper { identity: transport_identity, directory }, None),
+        step::Plan::Local(transport_identity) => (KeeperBoundary::LocalSingleKeeper {
+            identity: transport_identity, directory, runtime: Arc::clone(effects.monotonic()),
+        }, None),
     })
 }
 
@@ -108,6 +157,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_stated_contract_version_is_the_log_format_that_is_linked() {
+        let stated: serde_json::Value = serde_json::from_str(include_str!("../../../../release/logkeeper-contract.json")).unwrap();
+        assert_eq!(stated["linked"]["version"], u64::from(logkeeper_contract::LOG_FORMAT));
+    }
+
+    #[test]
     fn a_node_on_keeper_hints_without_its_cells_zones_is_refused() {
         let refused = |names: &[&str]| keeper_zones(names.iter().map(|name| (*name).to_owned())).unwrap_err().code;
         assert_eq!(refused(&[]), crate::errors::NO_KEEPER_ZONES);
@@ -132,30 +187,30 @@ mod tests {
             rtdb_identity::PoolAddress::new("cell", "pool").unwrap(),
         ).unwrap().with_domain(DomainName::try_from("bound".to_owned()).unwrap()).unwrap();
         let identity = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap();
-        let hints: Arc<dyn Objects> = Arc::new(logkeeper::MemoryRegisters::new());
+        let hints: Arc<dyn Objects> = Arc::new(logkeeper_testkit::MemoryRegisters::new());
         let zones = keeper_zones(["euw1-az1", "euw1-az2", "euw1-az3"].map(str::to_owned)).unwrap();
         let wrong_domain = StorageDomain::new("other").unwrap();
-        let wall = rtdb_effects::system::wall();
+        let effects = rtdb_effects::system::effects();
         let refusal = open(
-            &identity, &wrong_domain, Arc::clone(&hints), Scale::default(), zones.clone(), Replication::Standard, wall.clone(),
+            &identity, &wrong_domain, Arc::clone(&hints), Scale::default(), zones.clone(), Replication::Standard, &effects,
         ).err().unwrap();
         assert_eq!(refusal.code, rtdb_log::errors::LOG_SCOPE);
         let domain = StorageDomain::new("bound").unwrap();
         let (local, local_transport) = open(
             &identity, &domain, Arc::clone(&hints), Scale::default(), keeper_zones(["euw1-az1".to_owned()]).unwrap(),
-            Replication::LocalSingleKeeper, wall.clone(),
+            Replication::LocalSingleKeeper, &effects,
         ).unwrap();
         assert!(local_transport.is_none());
         let evidence = || ca_verifier(identity.trust(), &[], rtdb_effects::system::wall().as_ref()).unwrap();
         let local_verifier = local.verifier(evidence());
         assert_eq!(local_verifier.now().replication(), Replication::LocalSingleKeeper);
-        let (boundary, transport) = open(&identity, &domain, hints, Scale::default(), zones, Replication::Standard, wall).unwrap();
+        let (boundary, transport) = open(&identity, &domain, hints, Scale::default(), zones, Replication::Standard, &effects).unwrap();
         assert!(matches!(boundary, KeeperBoundary::Standard { placement: Placement::Hints(_), .. }));
         let transport = transport.unwrap();
         transport.renew(&identity).unwrap();
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
         let kind = logkeeper_contract::SignKind::WriterBinding;
-        let signature = transport.0.sign(kind, b"binding").unwrap();
+        let signature = transport.signer.sign(kind, b"binding").unwrap();
         let verifier = boundary.verifier(evidence());
         assert_eq!(verifier.now().replication(), Replication::Standard);
         let caller = verifier.now().verify_caller(now, kind, b"binding", &signature).unwrap();
@@ -164,5 +219,29 @@ mod tests {
         for verifier in [verifier, local_verifier] {
             assert_eq!(verifier.now().verify_caller(now, kind, b"other binding", &signature), None);
         }
+    }
+
+    #[tokio::test]
+    async fn a_node_signs_nothing_outside_the_validity_of_its_certificate() {
+        use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+        use rtdb_identity::{NodeSubject, UrnSubjectCodec};
+
+        let authority = rtdb_identity::local::LocalAuthority::new(
+            rtdb_effects::system::wall(), std::time::Duration::from_secs(3600), UrnSubjectCodec::logkeeper(),
+        ).unwrap();
+        let subject = NodeSubject::follower(
+            rtdb_domain::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
+            rtdb_identity::PoolAddress::new("cell", "pool").unwrap(),
+        ).unwrap();
+        let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap();
+        let certified = transport_identity(&identity).unwrap();
+        let sign = |wall| NodeSigner::new(certified.clone(), wall).sign(SignKind::WriterBinding, b"binding");
+        assert!(sign(rtdb_effects::system::wall()).is_ok());
+        // The virtual clock starts long before the certificate does.
+        let past = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
+        assert!(!certified.validity().contains(
+            u64::try_from(past.effects().wall().now().to_system_time().unwrap().duration_since(UNIX_EPOCH).unwrap().as_millis()).unwrap(),
+        ));
+        assert!(sign(Arc::clone(past.effects().wall())).is_err());
     }
 }

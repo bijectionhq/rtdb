@@ -18,7 +18,7 @@ mod fresh_step;
 use std::sync::{Arc, Mutex, Weak};
 
 use futures::future::{BoxFuture, FutureExt, Shared, WeakShared};
-use logkeeper_contract::{Fresh, Head, Lsn, Refusal, SegmentId};
+use {logkeeper_proto::{Fresh, Head, Cause}, logkeeper_contract::{Lsn, SegmentId}};
 use crate::DatabaseLog;
 use uuid::Uuid;
 use rtdb_value::error::{Anomaly, Result};
@@ -47,7 +47,7 @@ impl FreshCut {
     }
 }
 
-type RoundRead = BoxFuture<'static, std::result::Result<Fresh, Refusal>>;
+type RoundRead = BoxFuture<'static, std::result::Result<Fresh, Cause>>;
 type Round = Shared<RoundRead>;
 
 struct RegisteredRound {
@@ -185,11 +185,8 @@ mod tests {
     use std::{sync::Arc, time::Duration};
 
     use bytes::Bytes;
-    use logkeeper::{KeeperPort, Log, LogConfig, MemoryRegisters};
-    use logkeeper_contract::{
-        BoxFuture, Feed, Fresh, Head, HeadVersion, Heads, EvidenceVerifier, LogRef, Lsn, Next, NodeId,
-        ReadResult, HeadReads, Record, Sealed, Versioned, Writer, chain_base,
-    };
+    use {logkeeper::{KeeperPort, Log, LogConfig}, logkeeper_testkit::MemoryRegisters};
+    use {logkeeper_proto::{BoxFuture, Feed, Fresh, Head, Heads, Next, ReadResult, HeadReads, Sealed, Versioned, Writer}, logkeeper_contract::{HeadVersion, EvidenceVerifier, LogRef, Lsn, NodeId, Record, chain_base}};
     use logkeeper_testkit::MemorySegmentKeys;
     use rtdb_effects::deterministic::{
         CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed,
@@ -222,7 +219,7 @@ mod tests {
 
     fn keepers(det: &DeterministicEffects) -> Keepers {
         let scope = scope();
-        let (keepers, ports) = in_process_simulated(scope.cell.clone(), 3, 3, QUIET_MS, logkeeper_contract::ClockBounds::DEFAULT, &det.effects()).unwrap();
+        let (keepers, ports) = in_process_simulated(scope.cell.clone(), 3, 3, QUIET_MS, logkeeper_law::ClockBounds::DEFAULT, &det.effects()).unwrap();
         let crate::keeper::KeeperBoundary::Standard { port, placement } = ports.boundary(KEY, NodeId(1), scope.pool.clone()) else {
             panic!("expected an in-process keeper port");
         };
@@ -268,8 +265,8 @@ mod tests {
     }
 
     async fn awake(log: &DatabaseLog) -> (Box<dyn Writer>, HeadVersion) {
-        let born = log.heads().birth(&log.db, logkeeper_contract::Birth::empty(log_id(log.db.db), [1; 32])).await.unwrap();
-        match log.heads().seal(logkeeper_contract::SealEnvelope::new(&log_ref(&log.db), born.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap() {
+        let born = log.heads().birth(&log.db, logkeeper_proto::Birth::empty(log_id(log.db.db), [1; 32])).await.unwrap();
+        match log.heads().seal(logkeeper_proto::SealEnvelope::new(&log_ref(&log.db), born.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap() {
             Sealed::Hot { head, writer } => (writer, head.version),
             Sealed::Settled(head) => panic!("a wake installs an open head, not {head:?}"),
         }

@@ -1,13 +1,13 @@
-import Logkeeper.PublicReads
 import RTDB.Log.RecordedEpochs
+import RTDB.System.PublicView
 
 set_option autoImplicit false
 
 /-!
 # What the head object shows from a restore's claim to its publication
 
-Logkeeper's `PublicReads` proves that no public read goes back around a restore that publishes. Its structure `Published`
-asks RTDB for two facts: no public head write lands between the claim and the publication, and the head that is published
+`PublicView` proves that no public read goes back around a restore that publishes. Its structure `Published`
+asks for two facts: no public head write lands between the claim and the publication, and the head that is published
 is the working head of the view. Both are derived here from the writes of `log/src/scoped_head.rs`.
 
 The object at the head's key holds one head, or the parked base, the working head and the turn of one restore
@@ -32,7 +32,7 @@ its public head does not change (`unjudged_keeps`, link area `seat_ownership`).
   store's premise.
 * `History.fresh`: a turn names one reservation. It holds the revision of the parked base (`restore::issue`), and each
   claim is over a new one.
-* `Restored.outside` and `inside`: what the two executions of `PublicReads` have as their register. They define the two.
+* `Restored.outside` and `inside`: what the two executions of `PublicView` have as their register. They define the two.
 * `Restored.before`: before the claim nothing was private, so both have the same events.
 * That these are all the writers of the head's key is read from the code, and that no other principal writes there is the
   deployment's (X-27).
@@ -40,7 +40,7 @@ its public head does not change (`unjudged_keeps`, link area `seat_ownership`).
 An ordinary read of a pending object gets no answer from RTDB: it is refused as `Busy`. `observe_restore_basis` gets the
 parked base.
 
-`published` gives Logkeeper's `Published` from these premises, and `public_reads_in_order` applies `reads_in_order` to it.
+`published` gives `PublicView.Published` from these premises, and `public_reads_in_order` applies `reads_in_order` to it.
 That the two traces are executions of Logkeeper's model (`Native`, `Built`) stays its premise. The example below does not
 meet it.
 
@@ -189,7 +189,7 @@ structure Restored (o v : Trace K W R X) (obj : Nat → Object (Head R)) (claim 
 section
 variable {Final : Head R → Prop} {o v : Trace K W R X} {obj : Nat → Object (Head R)} {claim pub turn through : Nat} {root : Nat → R}
 
-/-- **The fields of Logkeeper's `PublicReads.Published`.** -/
+/-- **The fields of `PublicView.Published`.** -/
 theorem published_premises (h : History Final obj) (r : Restored o v obj claim pub turn through root) :
     claim ≤ pub ∧ (∀ i, claim ≤ i → i ≤ pub → (o.state i).head = .cold through root) ∧
       (v.state claim).head = .cold through root ∧ ∀ i, i < claim → v.event i = o.event i := by
@@ -201,21 +201,21 @@ theorem published_premises (h : History Final obj) (r : Restored o v obj claim p
     exact (r.outside i low high).trans (kept.trans (congrArg Object.shown r.taken))
   · exact (r.inside claim (Nat.le_refl _) r.order).trans (congrArg Object.working r.taken)
 
-/-- Logkeeper's premise about a restore that publishes. -/
+/-- The premise of `PublicView` about a restore that publishes. -/
 theorem published [DecidableEq K] (h : History Final obj) (r : Restored o v obj claim pub turn through root) :
-    _root_.Logkeeper.PublicReads.Published o v claim pub through root := by
+    PublicView.Published o v claim pub through root := by
   obtain ⟨order, base, parked, before⟩ := published_premises h r
   exact ⟨order, base, parked, before⟩
 
 /-- **No public read goes back around a restore that publishes.** The second read begins after the first one answered.
-RTDB's part is `published`. The rest is Logkeeper's `reads_in_order`. -/
+The rule of the object gives `published`, and `reads_in_order` does the rest. -/
 theorem public_reads_in_order [DecidableEq K] {D : Type} {H : ChainHash D R} {d0 : D} {A G : Nat → Ledger K R X}
     {m n : Nat} (h : History Final obj) (r : Restored o v obj claim pub turn through root) (hash : ChainInjective H)
     (public_ : Native H d0 o) (view : Native H d0 v) (bo : Built H d0 o m A) (bv : Built H d0 v n G)
     (lo : m ≤ o.length) (lv : n ≤ v.length) (reaches : pub ≤ m) {a₁ e₁ q₁ x₁ a₂ e₂ q₂ x₂ : Nat}
-    (one : _root_.Logkeeper.PublicReads.Read o v pub a₁ e₁ q₁ x₁)
-    (two : _root_.Logkeeper.PublicReads.Read o v pub a₂ e₂ q₂ x₂) (after : e₁ < a₂) (last : e₂ < n) : x₁ ≤ x₂ :=
-  _root_.Logkeeper.PublicReads.reads_in_order (published h r) hash public_ view bo bv lo lv reaches one two after last
+    (one : PublicView.Read o v pub a₁ e₁ q₁ x₁)
+    (two : PublicView.Read o v pub a₂ e₂ q₂ x₂) (after : e₁ < a₂) (last : e₂ < n) : x₁ ≤ x₂ :=
+  PublicView.reads_in_order (published h r) hash public_ view bo bv lo lv reaches one two after last
 
 /-- **The published head is the working head of the view.** The restore ended with `head` public. If that is not the
 parked base again and no End, it is what the view had at that instant. -/

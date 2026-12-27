@@ -28,7 +28,7 @@ struct ProcessKey {
 
 impl NodeKey {
     /// One fresh P-256 process key from the entropy source of this deployment.
-    pub fn generate(entropy: &dyn logkeeper_effects::Entropy) -> Result<Self> {
+    pub fn generate(entropy: &dyn bijection_effects::Entropy) -> Result<Self> {
         let der = SigningKey::generate_p256_pkcs8(entropy)?;
         Self::from_pkcs8(der.as_slice())
     }

@@ -16,8 +16,8 @@ mod look_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod told_end;
 
-use logkeeper::{Objects, RegisterError, locator::head_key};
-use logkeeper_contract::{Head, ReadResult, Refusal, Versioned};
+use {bijection_object_store::{Objects, RegisterError}, logkeeper_proto::locator::head_key};
+use logkeeper_proto::{Head, ReadResult, Versioned};
 use rtdb_domain::{names::{CellName, DomainName, PoolName}, placement::{DbRef, PoolId, Scope}};
 use rtdb_log::ended::{HeadEnd, head_end};
 use rtdb_log::head_annex::HeadAnnex;
@@ -168,7 +168,8 @@ fn decode_birth_step(asked: &AskedHead, bytes: &[u8]) -> (Option<SealedBirth>, O
         Ok(Some(birth)) => (Some(birth), None, BirthDecode::SignedOwn),
         Ok(None) => (None, None, BirthDecode::Absent),
         // It is whole, and this build can't read it.
-        Err(Refusal::JudgeRefused { code, detail }) => (None, Some(format!("{code}: {detail}")), BirthDecode::JudgeRefused),
+        Err(HeadRefusal::Ruled(Ruling::Unread(why))) =>
+            (None, Some(format!("{}: {}", why.code.name, why.message.as_deref().unwrap_or_default())), BirthDecode::Unread),
         Err(_) => (None, None, BirthDecode::OtherError),
     }
 }
@@ -176,7 +177,7 @@ fn decode_birth_step(asked: &AskedHead, bytes: &[u8]) -> (Option<SealedBirth>, O
 fn finish_immediate_birth(decision: BirthResolution, birth: Option<SealedBirth>, refusal: Option<String>) -> BirthLook {
     match (decision, birth, refusal) {
         (BirthResolution::ReturnSigned, Some(birth), _) => BirthLook::Signed(Box::new(birth)),
-        (BirthResolution::ReturnJudgeRefused, _, Some(because)) => BirthLook::Unreadable { because },
+        (BirthResolution::ReturnUnread, _, Some(because)) => BirthLook::Unreadable { because },
         _ => BirthLook::Unreadable { because: "The birth on the head is damaged or is that of another database".to_owned() },
     }
 }
@@ -191,7 +192,7 @@ fn finish_fallback_birth(decision: BirthResolution, head_read: std::result::Resu
             Err(because) => BirthLook::Unreadable { because },
             Ok(_) => BirthLook::Unreadable { because: "There is no head".to_owned() },
         },
-        BirthResolution::ReturnSigned | BirthResolution::ReturnJudgeRefused =>
+        BirthResolution::ReturnSigned | BirthResolution::ReturnUnread =>
             BirthLook::Unreadable { because: "The birth on the head is damaged or is that of another database".to_owned() },
     }
 }
@@ -223,7 +224,7 @@ fn unread(error: &RegisterError) -> String {
             "The store refused the read. Without the right to list it refuses a missing object in the same way".to_owned(),
         RegisterError::Busy | RegisterError::Ambiguous => "The store did not answer. Try again".to_owned(),
         // The text of the store names its own requests and hosts, and is no answer to print.
-        RegisterError::Lost | RegisterError::Failed(_) | RegisterError::Refused { .. } | RegisterError::Unprovisioned { .. } =>
+        RegisterError::Lost | RegisterError::Failed(_) | RegisterError::Unprovisioned { .. } =>
             "The store answered with an error that says nothing about the object. Check the bucket, the region and the endpoint"
                 .to_owned(),
     }
@@ -325,8 +326,8 @@ fn report(found: std::result::Result<Found, String>, named: NamedPlace) -> Looke
 #[cfg(test)]
 mod tests {
     use bytes::Bytes;
-    use logkeeper_contract::{DurablePoint, EndCause, FeedKey, HeadVersion, Lsn, SealedCut};
-    use rtdb_log::{EvidenceDigest, head_annex::Control, succession::{Succession, Successor}};
+    use {logkeeper_proto::{DurablePoint, EndCause, SealedCut}, logkeeper_contract::{HeadVersion, Lsn}};
+    use rtdb_log::{EvidenceDigest, feed_key::FeedKey, head_annex::Control, succession::{Succession, Successor}};
 
     use super::*;
 

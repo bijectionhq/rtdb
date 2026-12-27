@@ -1,7 +1,6 @@
-//! Laws over the decisions of orders, rights, service groups, refusals, cyclic listings and custodian pages.
+//! Laws over the decisions of orders, rights, service groups, refusals and custodian pages.
 
 use crate::caller_w40_step::{ToldOrder, ToldRight, order_number, right_number};
-use crate::collection_w40_step::{Lap, Turn, turned};
 use crate::log_address_w40_step::{ServicePool, service_name};
 use crate::messages_w40_step::accounted;
 use crate::observation_w40_step::paged;
@@ -62,24 +61,6 @@ proof fn an_undone_head_has_one_end(named: bool)
 proof fn a_higher_floor_leaves_no_time_in(low: i64, high: i64, at: Option<i64>)
     requires low <= high, below(Some(low), at),
     ensures below(Some(high), at),
-{
-}
-
-/// A token that came before ends the scan, whatever its age.
-proof fn a_circle_is_refused(lap: Lap)
-    ensures turned(Some(lap), true) is Refused,
-{
-}
-
-/// A scan that goes on is one step older, and still within the interval of its checkpoint. So the checkpoint moves in the end.
-proof fn a_scan_stays_within_its_interval(lap: Lap, repeats: bool)
-    ensures turned(Some(lap), repeats) matches Turn::Further { age } ==> age == lap.age + 1 && age < lap.interval,
-{
-}
-
-/// The next checkpoint lasts twice as long, and never less than one step. So a circle of any length fits in the end.
-proof fn a_checkpoint_lasts_twice_as_long(lap: Lap, repeats: bool)
-    ensures turned(Some(lap), repeats) matches Turn::Checkpoint { interval } ==> interval == 2 * lap.interval && 0 < interval,
 {
 }
 

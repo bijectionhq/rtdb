@@ -10,8 +10,6 @@ mod log_address_w40_step;
 mod submit_stream_w40_step;
 #[path = "../../../rust/crates/typed-memory/src/memory/reads/reads_w40_step.rs"]
 mod reads_w40_step;
-#[path = "../../../rust/crates/reclaim-ledger/src/collection/collection_w40_step.rs"]
-mod collection_w40_step;
 #[path = "../../../rust/crates/typed-model/src/replication/observation/observation_w40_step.rs"]
 mod observation_w40_step;
 

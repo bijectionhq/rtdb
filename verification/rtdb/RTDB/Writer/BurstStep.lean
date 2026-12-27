@@ -41,9 +41,9 @@ def holdsNone (ends : List Ended) : Bool := ends.all fun e => !e.held
 
 def everyAbsent (ends : List Ended) : Bool := ends.all fun e => decide (e = .absent)
 
-/-- The failed group and every group behind it go again. -/
-def sendsAgain (ends : List Ended) (rewinds resent stopped : Bool) : Bool :=
-  everyAbsent ends && (rewinds || (!resent && !stopped))
+/-- The failed group and every group behind it go again: once in a burst, and not after a later preparation failed. -/
+def sendsAgain (ends : List Ended) (resent stopped : Bool) : Bool :=
+  everyAbsent ends && !resent && !stopped
 
 theorem holdsNone_iff (ends : List Ended) : holdsNone ends = true ↔ ∀ e ∈ ends, e ≠ .mayHold := by
   unfold holdsNone
@@ -65,12 +65,12 @@ theorem everyAbsent_iff (ends : List Ended) : everyAbsent ends = true ↔ ∀ e 
   exact ⟨fun every e there => of_decide_eq_true (every e there), fun every e there => decide_eq_true (every e there)⟩
 
 /-- A row of groups that goes again is held nowhere, so sending it puts no write into the log twice. -/
-theorem sent_again_is_held_nowhere {ends : List Ended} {rewinds resent stopped : Bool}
-    (again : sendsAgain ends rewinds resent stopped = true) : holdsNone ends = true := by
+theorem sent_again_is_held_nowhere {ends : List Ended} {resent stopped : Bool}
+    (again : sendsAgain ends resent stopped = true) : holdsNone ends = true := by
   unfold sendsAgain at again
-  rw [Bool.and_eq_true] at again
+  rw [Bool.and_eq_true, Bool.and_eq_true] at again
   refine (holdsNone_iff ends).mpr fun e there same => ?_
-  have gone := (everyAbsent_iff ends).mp again.1 e there
+  have gone := (everyAbsent_iff ends).mp again.1.1 e there
   rw [same] at gone
   cases gone
 

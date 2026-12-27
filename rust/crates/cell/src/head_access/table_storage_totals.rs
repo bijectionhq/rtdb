@@ -235,7 +235,7 @@ async fn unknown_totals(
 impl HeadAccess {
     /// Refuses a read of `db` in `here` whose head ended: `Moved{pool, generation}` from the route when it moved pools,
     /// `Gone` otherwise.
-    pub(super) async fn ended_or_moved(&self, here: &Pool, db: Db, head: &logkeeper_contract::Versioned<Head>) -> Result<()> {
+    pub(super) async fn ended_or_moved(&self, here: &Pool, db: Db, head: &logkeeper_proto::Versioned<Head>) -> Result<()> {
         let log = self.logs.of(here).await?.database(db.0);
         log.require_not_moving(head).await.map_err(rtdb_log::log_error)?;
         let ended = match &head.value {

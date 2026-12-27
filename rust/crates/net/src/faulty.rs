@@ -1,14 +1,14 @@
 //! Passive stream fault decorator over any [`Network`], constructible only from
 //! [`Consultation`] (Pass O §3.2, N10(b)). Its streams run over the one deterministic pipe
-//! (`logkeeper_net::SimWire`) with the consultation as the pipe's fault source.
+//! (`logkeeper_wire_sim::SimWire`) with the consultation as the pipe's fault source.
 
 use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use logkeeper_net::{SharedFaults, SimWire, WireFaults, WireOp, WireStep};
+use logkeeper_wire_sim::{SharedFaults, SimWire, WireFaults, WireOp, WireStep};
 use parking_lot::Mutex;
 use rtdb_effects::deterministic::{Consultation, ProcessIdentity, StreamDecision, StreamSite};
-use logkeeper_effects::Monotonic;
+use bijection_effects::Monotonic;
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::{BoundListener, NetAddress, NetStream, Network};

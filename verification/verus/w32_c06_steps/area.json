@@ -22,8 +22,6 @@
     "proof::judge_w32_step::series_label_strays": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
     "proof::judge_w32_step::undeclared_end": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
     "proof::judge_w32_step::born_over": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
-    "proof::seat_w32_step::clamped_sum": "rust/crates/log/src/seat/seat_w32_step.rs",
-    "proof::seat_w32_step::witness_ceiling": "rust/crates/log/src/seat/seat_w32_step.rs",
     "proof::seat_w32_step::retains_claim": "rust/crates/log/src/seat/seat_w32_step.rs",
     "proof::seat_w32_step::counted_submits": "rust/crates/log/src/seat/seat_w32_step.rs",
     "proof::seat_w32_step::claimed_bytes": "rust/crates/log/src/seat/seat_w32_step.rs",
@@ -31,7 +29,6 @@
     "proof::seat_w32_step::roll_concluded": "rust/crates/log/src/seat/seat_w32_step.rs",
     "proof::seat_w32_step::same_opener": "rust/crates/log/src/seat/seat_w32_step.rs",
     "proof::seat_w32_step::seal_unsettled": "rust/crates/log/src/seat/seat_w32_step.rs",
-    "proof::scoped_head_w32_step::turn_length": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
     "proof::scoped_head_w32_step::is_publishable": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
     "proof::scoped_head_w32_step::serves_scope": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
     "proof::scoped_head_w32_step::moves_from": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
@@ -41,8 +38,6 @@
     "proof::scoped_head_w32_step::control_refusal": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
     "proof::scoped_head_w32_step::closes_segment": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
     "proof::scoped_head_w32_step::certifies_cut": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
-    "proof::laws::a_ceiling_covers_the_local_clock": "verification/verus/w32_c06_steps/laws.rs",
-    "proof::laws::a_later_clock_lowers_no_ceiling": "verification/verus/w32_c06_steps/laws.rs",
     "proof::laws::a_point_that_is_over_stays_over": "verification/verus/w32_c06_steps/laws.rs",
     "proof::laws::a_turn_is_of_one_kind": "verification/verus/w32_c06_steps/laws.rs"
   },
@@ -183,40 +178,6 @@
         }
       ]
     },
-    "w32_c06_seat_clamped_sum": {
-      "defect": "Forgets a shift into the past.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/seat/seat_w32_step.rs",
-          "find": "        time + shift\n",
-          "replace": "        time\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/seat/seat_w32_step.rs",
-          "function": "clamped_sum",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c06_seat_witness_ceiling": {
-      "defect": "Proposes a ceiling without its margin.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/seat/seat_w32_step.rs",
-          "find": "Some(clamped_sum(clamped_sum(local, offset), margin))",
-          "replace": "Some(clamped_sum(local, offset))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/seat/seat_w32_step.rs",
-          "function": "witness_ceiling",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w32_c06_seat_retains_claim": {
       "defect": "Retains a claim of no record.",
       "mutate": [
@@ -332,23 +293,6 @@
         {
           "file": "rust/crates/log/src/seat/seat_w32_step.rs",
           "function": "seal_unsettled",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c06_scoped_head_turn_length": {
-      "defect": "Refuses the turn that ends a database.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
-          "find": "    length == serving || length == ending\n",
-          "replace": "    length == serving\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
-          "function": "turn_length",
           "category": "postcondition not satisfied"
         }
       ]
@@ -519,23 +463,6 @@
         {
           "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
           "function": "source_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "judge_move_over_stale_version": {
-      "defect": "Judges a move using a stale version.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
-          "find": "moving && held == expected\n}",
-          "replace": "moving\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
-          "function": "judges_move",
           "category": "postcondition not satisfied"
         }
       ]

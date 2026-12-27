@@ -29,8 +29,6 @@ The shell `format-tags` binds each reader below to its tag.
 | Head slot of a database retired before its birth | `rtdb/unborn-head/v1` | `history` `UnbornFenceReceipt::decode` | malformed register |
 | Unpublished head | `rtdb/birth-gate/v1` | `log` `birth_gate::open_gate` | malformed register |
 | Inactive annex slot | `rtdb/birth-slot/v1` | `log` `birth_gate::finish_birth` | malformed register |
-| Installed keeper directory | `rtdb/installed-keepers/v8` | `log` `installed_keepers::pages` directory | malformed register |
-| Installed keeper page | `rtdb/installed-keepers-page/v4` | `log` `installed_keepers::pages::tree::Directory::load` | malformed register |
 | Object admission register | `rtdb/object-admission/v1` | `unit-store` `Admission::read` | `ConflictingObject`. A pass does not read a register of the settled size, so a later version whose tag has the same length must give no other state a body of one byte |
 | Held-answer fence | `rtdb/witness-fence/v1` | `unit-store` `WitnessFence::decode` | `CorruptUnit` |
 | Erase entry and its pages | `rtdb/erase-entry/v1`, `rtdb/erase-page/v1` | `erase-ledger` `decode_entry`, `open_page` | `ERASE_LEDGER` |
@@ -56,7 +54,7 @@ A database's own position in that layout is never read or replaced, so each proc
 
 | Object | Version | Crate and check |
 | --- | --- | --- |
-| Head | `rtdb/head-current/v3`, `rtdb/head-pending/v2` | `log` `scoped_head/evidence.rs`, `scoped_head/restore.rs` |
+| Head, and with `head-pending` the mark and the staging manifest of a restore | `rtdb/head-current/v3`, `rtdb/head-pending/v2` | `log` `scoped_head/evidence.rs`, `scoped_head/restore.rs` |
 | Head annex | `rtdb/head-annex/v11`, at most 4096 bytes; every other tag refused; no bytes is the empty annex | `log` `head_annex.rs` |
 | Standing, held votes | `rtdb/standing/v5`, `rtdb/held-votes/v1` | `log` `standing.rs`, `held_votes.rs` |
 | Recovery segment | `rtdb/recovery-segment/v2` | `log` `recovery_history/segments.rs` |
@@ -79,7 +77,7 @@ A database's own position in that layout is never read or replaced, so each proc
 | Fence slot, fence lease, lost mark, owed erase, disposal | 5, 2, 1, 4, 3 | `lineage` |
 | Family birth, replaced region, destroyed region | 3, 2, 2 | `lineage` `birth_records.rs` |
 | Root register | 7 | `reclaim-ledger` `collection.rs`, before the codec runs |
-| Retirement, segment retirement, keeper release, lease | 1, 5, 2, 1 | `reclaim-ledger` `collection` |
+| Retirement, log retirement, lost cut, lease | 1 | `reclaim-ledger` `collection` |
 | Staged payload custody | 3, checked before any field, otherwise `rtdb/staged-payload-format` | `reclaim-ledger` `staged_payload.rs` |
 | Control-plane registers | `format` of the register envelope, checked before the value | `store` `decode_envelope`, `decode_value` |
 | Purge receipts, masking marks | the same envelope, 1 | `log` `terminal_register::read` |
@@ -93,7 +91,7 @@ A database's own position in that layout is never read or replaced, so each proc
 | Local read cache | `RDC2` | `read-tiers` `disk_cache.rs` |
 | Aligned rows | `RTDBAF01` | `value` `aligned.rs` |
 
-A segment retirement and a keeper release are JSON objects whose `format` is compared after the parse, which refuses unknown fields, and before any other field is used.
+A log retirement is a JSON object whose `format` is compared after the parse, which refuses unknown fields, and before any other field is used.
 A page directory and a run index accept each listed version by its own magic.
 
 ## Values inside a versioned object
@@ -105,7 +103,6 @@ These bytes have no version of their own. The object that holds them has one, an
 | Catalog page bodies | root object |
 | Sealed birth, sealed frame, record payload | head, log record |
 | Fork wire, staging parts | root object, log record |
-| Keeper cursor token (`cell` `logkeeper_logs.rs`) | pool feed position |
 
 ## Connections
 
@@ -115,4 +112,4 @@ These bytes have no version of their own. The object that holds them has one, an
 | Gossip | `rtdb.peer.gossip.v4`, compared before the frame is decoded |
 | TLS services | ALPN `rtdb-maintenance/1`, `rtdb-adapter/1`, `rtdb-pool-http2/1`, `rtdb-idle-owner/1`, `rtdb-membership/4`, `rtdb-jobs/1`, `rtdb-cache/1` |
 | gRPC | the package in the method path: `rtdb.data.v1`, `rtdb.cell.v1`, `rtdb.peer.v1` and the others in `rust/proto` |
-| Pool feed position | `rtdb/pool-feed-pos/v1`, `rtdb/pool-feed-pos/v2` |
+| Pool feed position | `rtdb/pool-feed-pos/v3` |

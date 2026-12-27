@@ -108,28 +108,29 @@ message PoolWatchPage {
   // Check it with rtdb_adapter_api::evidence::cut::pool_page.
   //
   // It holds the serving node to its words and does not prove that nothing was
-  // left out: which advances lie in the range is the word of the keeper range
-  // owners that node asked, and no quorum signs it.
+  // left out: which databases to read, that node learns from the commits that the
+  // pool's keepers name, and no quorum signs that list.
   bytes seal = 13;
   // How many entries the lists of this page have together. Required, zero too: a list that got lost would read as
   // an empty one, and the reader would take a change or a gap for nothing to do.
   optional uint64 listed = 16;
 }
 
-// A keeper feed shard is identified by its feed-key interval and birth view.
-// For a selection, completeness is the minimum over its intersecting shards.
-// If an intersecting shard has no certified timestamp, completeness is unknown.
+// How far one registered interval is complete. A page has one for each interval
+// that its feed registered, and all of them make the same claim.
+// Without complete_through_us, completeness is unknown.
 message PoolFeedShardHorizon {
   rtdb.data.v1.FeedKeyInterval interval = 1;
-  uint64 birth_view = 2;
-  // The feed has delivered every change of the shard that was acknowledged by
+  reserved 2;
+  reserved "birth_view";
+  // The feed has delivered every change of the interval that was acknowledged by
   // this time, in Unix microseconds, for the databases that named_in_pages
   // covers. A later page can still carry a change with an earlier commit time:
   // it was acknowledged after this time. Nothing a later page says corrects it.
   optional int64 complete_through_us = 3;
   // Which databases complete_through_us speaks for: those the request resumed,
   // and those named by the first named_in_pages pages of this subscription. It
-  // does not cover any other database, also not one that lies in the shard.
+  // does not cover any other database, also not one that lies in the interval.
   // Present exactly when complete_through_us is.
   optional uint64 named_in_pages = 4;
 }
@@ -144,9 +145,8 @@ message PoolWatchChange {
   rtdb.data.v1.Cut committed = 7;
   PoolWatchDatabaseCursor cursor = 8;
   repeated PoolWatchLifecycle lifecycle = 9;
-  reserved 10 to 13;
-  // The writer segment to reconcile through committed, for a keeper replay selection.
-  optional bytes replay_segment_id = 14;
+  reserved 10 to 14;
+  reserved "replay_segment_id";
   // The version of committed, which is what a read or a subscription takes as its cut. It is another number than the log
   // position on a database restored from another region. Absent until the database's head names its birth.
   optional uint64 committed_version = 15;

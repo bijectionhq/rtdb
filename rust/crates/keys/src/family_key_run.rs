@@ -3,6 +3,10 @@
 //! A key is made once under its name. Where one stands it is kept, and where the tombstone stands nothing is made again. A
 //! caller that brings its own key, such as a Cell that takes over a family, is told that it stands only after the stored one
 //! was compared with it. `verification/verus/family_key_run` mounts this file.
+//!
+//! "Both regions" is short for what the key home settled. Both hold it, or the serving region does and owes the recovery
+//! region the new key. A tombstone may stand in the serving region alone: that is enough to make no key, and it is no evidence
+//! of destruction.
 
 #![allow(unexpected_cfgs)]
 

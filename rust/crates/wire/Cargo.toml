@@ -30,5 +30,8 @@ prost-build.workspace = true
 protoc-bin-vendored.workspace = true
 rtdb-wire-build.workspace = true
 
+[dev-dependencies]
+rtdb-buggify = { workspace = true, features = ["deterministic"] }
+
 [lints]
 workspace = true

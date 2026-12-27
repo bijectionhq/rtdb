@@ -6,10 +6,10 @@ use vstd::prelude::*;
 
 verus! {
 
-/// A pattern lies in the log's home exactly where its area says so, unless it covers a whole home.
-proof fn an_area_lies_in_one_home(keys: key_home_w40_step::Keys)
-    requires !(keys is All),
-    ensures key_home_w40_step::of_log(keys) <==> key_home_w40_step::area(keys) is Log,
+/// Only a pattern that covers the whole home lies in the log's.
+proof fn the_logs_home_is_named_whole(keys: key_home_w40_step::Keys)
+    requires key_home_w40_step::of_log(keys),
+    ensures key_home_w40_step::area(keys) is Whole,
 {
 }
 

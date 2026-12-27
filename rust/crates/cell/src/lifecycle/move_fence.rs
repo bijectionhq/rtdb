@@ -1,7 +1,7 @@
 //! Evidence selected by the keeper head while a pool Move is in flight.
 
 use bytes::Bytes;
-use logkeeper_contract::{Head, Refusal};
+use logkeeper_proto::{Head, Cause};
 use rtdb_log::{DatabaseLog, log_error, scoped_head::HeadObservation};
 use rtdb_store::register::{Db, Pool};
 use rtdb_value::counter::follows;
@@ -97,7 +97,7 @@ impl MoveFence {
     }
 
     /// The digest of the first control of this move, which `head` selected.
-    pub fn selected_digest(&self, head: &logkeeper_contract::Versioned<Head>) -> Result<[u8; 32]> {
+    pub fn selected_digest(&self, head: &logkeeper_proto::Versioned<Head>) -> Result<[u8; 32]> {
         self.original_digest.or_else(|| {
             rtdb_log::head_annex::HeadAnnex::decode(&head.annex)?
                 .selected_control(rtdb_log::head_annex::ControlKind::Move).map(rtdb_log::head_annex::Control::digest)
@@ -114,7 +114,7 @@ impl MoveFence {
     }
 }
 
-fn corrupted() -> Anomaly { log_error(Refusal::Corrupted) }
+fn corrupted() -> Anomaly { log_error(Cause::Corrupted) }
 
 fn codec(error: serde_json::Error) -> Anomaly {
     Anomaly::from_code(rtdb_store::errors::CODEC, error.to_string())

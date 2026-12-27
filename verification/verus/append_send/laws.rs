@@ -23,4 +23,13 @@ fn a_late_group_stays_late(lower: i64, later: i64, admit_before: Option<i64>, se
     assert(second is Goes ==> first is Goes);
 }
 
+/// **A claim that holds covers the true time.** `truth` is at or before the end of the round and what passed since it. So no
+/// collector may take the objects of the group yet.
+fn a_claim_that_holds_covers_the_true_time(upper: i64, passed: u64, end: i64, Ghost(truth): Ghost<int>)
+    requires truth <= upper + passed,
+{
+    let holds = claim_holds(upper, passed, end);
+    assert(holds ==> truth < end);
+}
+
 }

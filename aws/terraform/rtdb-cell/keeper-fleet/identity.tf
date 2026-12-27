@@ -101,15 +101,7 @@ resource "aws_iam_role_policy" "keeper" {
   })
 }
 
-# The reads of the pools' bindings in RTDB's own registers bucket, which the caller states. A host whose first boot is ahead of
-# this policy asks again.
-resource "aws_iam_role_policy" "keeper_pool_bindings" {
-  name   = "rtdb-pool-bindings"
-  role   = aws_iam_role.keeper.name
-  policy = var.pool_bindings.policy
-}
-
-# Keepers maintain their hints and the owner-feed directories of every owner group in their scopes.
+# Keepers read and conditionally write their hints. They hold no right in RTDB's own registers bucket.
 resource "aws_iam_role_policy" "keeper_registers" {
   name = "logkeeper-registers"
   role = aws_iam_role.keeper.name
@@ -130,13 +122,6 @@ resource "aws_iam_role_policy" "keeper_registers" {
         Resource  = "${local.registers_arn}/*"
         Condition = { Null = { "s3:if-none-match" = "true", "s3:if-match" = "true" } }
       },
-      {
-        Sid      = "KeeperAdvanceDirectory"
-        Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:PutObject"]
-        # An owner group is its scope and name: dir/<cluster>/<scope>/<group>.
-        Resource = [for scope in var.key_buckets.scopes : "${local.registers_arn}/dir/${var.cluster}/${scope}/*"]
-      },
     ]
   })
 }
@@ -156,9 +141,10 @@ resource "aws_iam_role_policy" "keeper_keys" {
       Sid    = "KeeperSegmentKeys"
       Effect = "Allow"
       Action = "s3:GetObject"
-      Resource = [for object in setproduct([var.key_buckets.primary, var.key_buckets.secondary], var.key_buckets.scopes) :
-        "arn:${local.partition}:s3:::${object[0]}/keys/${object[1]}/log/*/seg/*"
-      ]
+      # Each scope's objects in its own two buckets, and in no other scope's.
+      Resource = flatten([for scope, home in var.key_buckets : [for bucket in [home.primary, home.secondary] :
+        "arn:${local.partition}:s3:::${bucket}/keys/${scope}/log/*/seg/*"
+      ]])
     }]
   })
 }

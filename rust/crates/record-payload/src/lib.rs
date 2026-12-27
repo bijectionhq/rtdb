@@ -28,7 +28,7 @@ const EXTRA_CHUNK_BUDGET: usize = 32;
 pub struct RecordPayload(Zeroizing<Vec<u8>>);
 
 impl RecordPayload {
-    fn new(plaintext: &[u8], entropy: &dyn logkeeper_effects::Entropy) -> Result<Self> {
+    fn new(plaintext: &[u8], entropy: &dyn bijection_effects::Entropy) -> Result<Self> {
         let mut salt = Zeroizing::new([0; 32]);
         entropy.fill_bytes(&mut *salt).map_err(|_| rtdb_value::errors::entropy_failed())?;
         Ok(Self::with_salt(&salt, plaintext))
@@ -275,9 +275,9 @@ mod tests {
     #[test]
     fn a_payload_is_refused_where_no_salt_can_be_drawn() {
         struct Refuse;
-        impl logkeeper_effects::Entropy for Refuse {
-            fn fill_bytes(&self, _: &mut [u8]) -> std::result::Result<(), logkeeper_effects::EntropyFailed> {
-                Err(logkeeper_effects::EntropyFailed)
+        impl bijection_effects::Entropy for Refuse {
+            fn fill_bytes(&self, _: &mut [u8]) -> std::result::Result<(), bijection_effects::EntropyFailed> {
+                Err(bijection_effects::EntropyFailed)
             }
         }
         assert!(RecordPayload::new(b"body", &Refuse).is_err());

@@ -27,7 +27,7 @@ use certificate_w32_step::{self as page_step, EmbeddedCut, Turn};
 
 pub use logkeeper_contract::EvidenceVerifier;
 
-use logkeeper_contract::{BatchSeal, Lsn, PlainCommitmentPath, SegmentGenesis, SegmentId};
+use {logkeeper_contract::{BatchSeal, Lsn, PlainCommitmentPath, SegmentId}, logkeeper_proto::SegmentGenesis};
 use rtdb_value::{coord::{HOME_OWNER, Lsn as HomeLsn, Version}, error::Anomaly, timestamp::Timestamp};
 use rtdb_domain::{cell::CellRange};
 #[cfg(verus_keep_ghost)]
@@ -303,7 +303,7 @@ impl SealedFrame {
         }
         if !step::predecessor_allowed(
             matches!(birth, rtdb_history::lineage::Birth::Created { .. }),
-            matches!(self.genesis.predecessor, logkeeper_contract::Predecessor::Empty { .. }),
+            matches!(self.genesis.predecessor, logkeeper_proto::Predecessor::Empty { .. }),
         ) {
             return Err(Invalid::Seal);
         }
@@ -313,7 +313,7 @@ impl SealedFrame {
     /// The digest of the root that the database was born on, if the frame's segment is the first of its log.
     pub fn genesis_root(&self) -> Option<[u8; 32]> {
         match &self.genesis.predecessor {
-            logkeeper_contract::Predecessor::Empty { opaque_root_digest } => Some(*opaque_root_digest),
+            logkeeper_proto::Predecessor::Empty { opaque_root_digest } => Some(*opaque_root_digest),
             _ => None,
         }
     }
@@ -593,13 +593,12 @@ fn verify_single_log_time_witness(
 mod tests {
     use std::collections::BTreeMap;
 
-    use logkeeper_contract::{
-        BatchSeal, Caller, Checkpoint, CheckpointEvidence, ClusterId, ClockBounds, FenceCertificate, LogId, LogRef, ScopeId, ED25519, FeedKey,
-        IdentitySignature, IdentitySigner, EvidenceVerifier, IdentityVerifier, KeeperId, LOG_FORMAT, Lsn, Member,
-        NodeId, PlainCommitmentPath, GroupId, OwnerGroup, PositionState, Predecessor, Replication,
-        SegmentGenesis, SegmentHeader, SegmentId, SignKind, SignedPosition, Signer,
-        Stamps, ZERO_NONCE, Zone, plain_root, verify_signature,
-    };
+    use {logkeeper_contract::{
+    BatchSeal, Caller, Checkpoint, CheckpointEvidence, ClusterId, FenceCertificate, LogId, LogRef, ScopeId, ED25519,
+    IdentitySignature, IdentitySigner, EvidenceVerifier, IdentityVerifier, KeeperId, LOG_FORMAT, Lsn, Member, NodeId,
+    PlainCommitmentPath, GroupId, OwnerGroup, PositionState, Replication, SegmentHeader, SegmentId, SignKind, SignedPosition,
+    Signer, ZERO_NONCE, Zone, plain_root, verify_signature,
+}, logkeeper_law::ClockBounds, logkeeper_proto::{Predecessor, SegmentGenesis, Stamps}};
     use rtdb_domain::cell::CellRange;
     use rtdb_value::{
         coord::{HOME_OWNER, Lsn as HomeLsn, Version},
@@ -630,7 +629,7 @@ mod tests {
 
         fn sign(&self, kind: SignKind, bytes: &[u8]) -> std::io::Result<IdentitySignature> {
             IdentitySignature::new(
-                vec![self.signer.public_key().to_vec()],
+                logkeeper_contract::SignerCredential::RawPublicKey(self.signer.public_key()),
                 ED25519,
                 self.signer.sign(kind, bytes).to_vec(),
             )
@@ -798,7 +797,7 @@ mod tests {
             }))
         };
         let writer_binding = IdentitySignature::new(
-            vec![segment_signer.public_key().to_vec()],
+            logkeeper_contract::SignerCredential::RawPublicKey(segment_signer.public_key()),
             ED25519,
             vec![0u8; 64],
         )
@@ -806,7 +805,6 @@ mod tests {
         SegmentGenesis {
             format: LOG_FORMAT,
             admission: 0, quiet_ms: 0,
-            feed_key: FeedKey::for_log(log_ref.log),
             log_ref,
             writer: [0x33; 32],
             writer_node: NodeId(42),

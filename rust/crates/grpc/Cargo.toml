@@ -11,7 +11,7 @@ verify = true
 
 [features]
 verus = [
-    "logkeeper-effects/verus",
+    "bijection-effects/verus",
     "rtdb-auth/verus",
     "rtdb-budget/verus",
     "rtdb-crypto/verus",
@@ -25,7 +25,7 @@ verus = [
 [dependencies]
 rtdb-reclaim.workspace = true
 rtdb-buggify.workspace = true
-logkeeper-effects.workspace = true
+bijection-effects.workspace = true
 rtdb-domain.workspace = true
 base64.workspace = true
 bytes.workspace = true
@@ -49,8 +49,8 @@ rtdb-wire = { workspace = true, features = ["grpc"] }
 tonic = "=0.14.5"
 
 [dev-dependencies]
+logkeeper-wire-sim.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
-logkeeper-net = { workspace = true, features = ["sim-wire"] }
 tonic-prost = "=0.14.5"
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-auth = { workspace = true, features = ["test-support"] }

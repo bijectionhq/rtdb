@@ -1,6 +1,6 @@
 //! The look at one head with the caller's own AWS credentials.
 
-use logkeeper_net::S3Objects;
+use bijection_object_store::s3::S3Objects;
 use rtdb_head_look::{AskedHead, BirthLook, Looked, look, look_at_birth, told_end::NamedPlace};
 use rtdb_effects::Effects;
 use rtdb_identity_aws::network::{AwsService, AwsSettings, sdk_config};
@@ -37,5 +37,5 @@ async fn registers(target: step::Target<'_>, environment: &Environment, effects:
     let (settings, target) = step::decoded(settings, target)?;
     let (aws, target) = step::bound(super::bind_aws(&settings, effects).await, target)?;
     let (scope, bucket) = step::scoped(aws.scope(AwsService::S3 { bucket: target.bucket }, target.region), target)?;
-    Ok(S3Objects::new(aws_sdk_s3::Client::new(&sdk_config(&scope)), bucket))
+    Ok(S3Objects::new(aws_sdk_s3::Client::new(&sdk_config(&scope)), bucket, std::sync::Arc::clone(effects.monotonic())))
 }

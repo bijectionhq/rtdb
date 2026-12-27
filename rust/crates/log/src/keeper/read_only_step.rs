@@ -11,10 +11,6 @@ verus! {
 pub open spec fn conditional<K, T>(key: K, known: Option<T>) -> (K, Option<T>) {
     (key, known)
 }
-
-pub open spec fn signature<K>(kind: K, bytes: Seq<u8>) -> (K, Seq<u8>) {
-    (kind, bytes)
-}
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -29,20 +25,6 @@ pub(super) fn keeper_key(digest: [u8; 32]) -> [u8; 32] {
 ))]
 pub(super) fn keeper_node(id: u128) -> u128 {
     id
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out@ == bytes@,
-))]
-pub(super) fn signing_bytes(bytes: &[u8]) -> &[u8] {
-    bytes
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures (out.0, out.1@) == signature(kind, bytes@),
-))]
-pub(super) fn signing_request<K>(kind: K, bytes: &[u8]) -> (K, &[u8]) {
-    (kind, signing_bytes(bytes))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -5,7 +5,6 @@
 # Each role carries the cell's storage grants for its process role (rtdb-cell grants.tf, passed in `cell.grants`),
 # which name the storage domain and never a pool, and the statements scoped to this pool: its registers
 # and its keys (`rtdb iam-policy pool registers|key-home`, each rendered over this pool).
-# A node also swaps heads within its storage domain under an ETag.
 
 locals {
   # The inline policies of each role. IAM limits their sum, without white space, and `jsonencode` writes none.
@@ -27,11 +26,10 @@ locals {
   }
   inline_policy_bytes = { for role, policies in local.inline_policies : role => sum(concat([0], [for policy in policies : length(policy)])) }
   registers_policy = jsondecode(templatefile("${path.module}/registers-policy.generated.json.tftpl", {
-    registers     = var.cell.storage.registers_arn
-    log_registers = var.cell.storage.log_registers_arn
-    cell          = local.cell
-    domain        = var.cell.storage.domain
-    pool          = var.pool
+    registers = var.cell.storage.registers_arn
+    cell      = local.cell
+    domain    = var.cell.storage.domain
+    pool      = var.pool
   }))
   # The pool's own keys: its due signing keys, which Control creates, and its session-state key, which the first node of the
   # pool stages and every node and follower opens.
@@ -96,11 +94,12 @@ resource "aws_iam_role_policy" "storage" {
   policy   = jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.storage.grants[each.key]) })
 }
 
-# IAM accepts 10,240 characters of inline policy for one role, and a node's statements together are longer. Its key home
-# and its registers are therefore managed policies, each with a limit of its own.
+# IAM accepts 10,240 characters of inline policy for one role, and a node's statements together are longer. Its key home,
+# the stores of its log and its registers are therefore managed policies, each with a limit of its own.
 resource "aws_iam_policy" "node" {
   for_each = {
     keys      = jsondecode(var.cell.storage.grants.node_keys)
+    log       = jsondecode(var.cell.storage.grants.node_log)
     registers = local.registers_policy.node
   }
   name   = "${local.units.node.role_name}-${each.key}"

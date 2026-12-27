@@ -1,7 +1,7 @@
 //! The route a client learns for one database, shared by every caller of its handle.
 use std::{future::Future, time::Duration};
 
-use logkeeper_effects::Entropy;
+use bijection_effects::Entropy;
 use parking_lot::Mutex;
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, OutcomeEffect}};
 use rtdb_wire::grpc::pool::DatabaseTarget;
@@ -88,7 +88,7 @@ mod tests {
     use rtdb_value::error::public;
     use std::{collections::VecDeque, future::ready};
 
-    use logkeeper_effects::EntropyFailed;
+    use bijection_effects::EntropyFailed;
 
     use super::*;
 

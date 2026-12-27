@@ -15,11 +15,7 @@
     "silent"
   ],
   "required_functions": {
-    "proof::cursor_step::position_empty": "rust/crates/pool-feed/src/cursor_step.rs",
     "proof::cursor_step::body_complete": "rust/crates/pool-feed/src/cursor_step.rs",
-    "proof::cursor_step::join_u16": "rust/crates/pool-feed/src/cursor_step.rs",
-    "proof::cursor_step::join_u32": "rust/crates/pool-feed/src/cursor_step.rs",
-    "proof::cursor_step::join_u64": "rust/crates/pool-feed/src/cursor_step.rs",
     "proof::cursor_step::seal_bound": "rust/crates/pool-feed/src/cursor_step.rs",
     "proof::cursor_step::covers_bound": "rust/crates/pool-feed/src/cursor_step.rs",
     "proof::cursor_step::recorded_seal": "rust/crates/pool-feed/src/cursor_step.rs",
@@ -67,23 +63,6 @@
     "proof::laws::a_borrowed_second_preserves_the_negated_duration": "verification/verus/w27_c19_steps/laws.rs"
   },
   "controls": {
-    "w27_c19_cursor_position_empty": {
-      "defect": "Discards a pending merge when no cursor is live.",
-      "mutate": [
-        {
-          "file": "rust/crates/pool-feed/src/cursor_step.rs",
-          "find": "    live == 0 && pending == 0\n",
-          "replace": "    live == 0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pool-feed/src/cursor_step.rs",
-          "function": "position_empty",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w27_c19_cursor_body_complete": {
       "defect": "Accepts a trailing byte.",
       "mutate": [
@@ -97,57 +76,6 @@
         {
           "file": "rust/crates/pool-feed/src/cursor_step.rs",
           "function": "body_complete",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c19_cursor_join_u16": {
-      "defect": "Reverses the two halves of a big-endian u16.",
-      "mutate": [
-        {
-          "file": "rust/crates/pool-feed/src/cursor_step.rs",
-          "find": "    (high as u16) * 256 + low as u16\n",
-          "replace": "    (low as u16) * 256 + high as u16\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pool-feed/src/cursor_step.rs",
-          "function": "join_u16",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c19_cursor_join_u32": {
-      "defect": "Reverses the two halves of a big-endian u32.",
-      "mutate": [
-        {
-          "file": "rust/crates/pool-feed/src/cursor_step.rs",
-          "find": "    (high as u32) * 65536 + low as u32\n",
-          "replace": "    (low as u32) * 65536 + high as u32\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pool-feed/src/cursor_step.rs",
-          "function": "join_u32",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c19_cursor_join_u64": {
-      "defect": "Reverses the two halves of a big-endian u64.",
-      "mutate": [
-        {
-          "file": "rust/crates/pool-feed/src/cursor_step.rs",
-          "find": "    (high as u64) * 4294967296 + low as u64\n",
-          "replace": "    (low as u64) * 4294967296 + high as u64\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pool-feed/src/cursor_step.rs",
-          "function": "join_u64",
           "category": "postcondition not satisfied"
         }
       ]

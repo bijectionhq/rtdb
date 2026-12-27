@@ -12,7 +12,7 @@ use std::{sync::Arc, time::Duration};
 
 use rtdb_log::physical::{Head, Versioned};
 use rtdb_budget::memory::MemoryBudget;
-use logkeeper_effects::{Monotonic, WallClock};
+use bijection_effects::{Monotonic, WallClock};
 use rtdb_erase_ledger::erase_ledger::{ErasureReader, MaskingMarks};
 use rtdb_fold_persisted::{
     catalog::{PageCache, roots::Catalogs},

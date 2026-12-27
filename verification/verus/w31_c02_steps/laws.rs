@@ -1,7 +1,6 @@
 //! Composition laws for writer registers, departing pools and ranked seed pages.
 
-use crate::{keeper_release_w31_step, ranked_state_w31_step, register_w31_step};
-use keeper_release_w31_step::PageEnd;
+use crate::{ranked_state_w31_step, register_w31_step};
 use ranked_state_w31_step::PageEvidence;
 use vstd::prelude::*;
 
@@ -37,25 +36,6 @@ proof fn the_next_epoch_is_unique(held: u64, one: u64, other: u64)
         register_w31_step::succeeds(true, held, one),
         register_w31_step::succeeds(true, held, other),
     ensures one == other,
-{
-}
-
-/// A local pass never reaches the fence, so it can never release a hold.
-proof fn a_local_pass_never_fences(more: bool, blocked: bool, needs_prefix: bool)
-    ensures !(keeper_release_w31_step::end_of(more, blocked, needs_prefix, true) is Fence),
-{
-}
-
-/// The fence comes only after the last page, with nothing that blocks the pool.
-proof fn a_fence_follows_a_clear_traversal(more: bool, blocked: bool, needs_prefix: bool, local: bool)
-    requires keeper_release_w31_step::end_of(more, blocked, needs_prefix, local) is Fence,
-    ensures !more && !blocked && !local,
-{
-}
-
-/// The traversal under a prefix proof asks for no other one, so a pass cannot alternate between the two.
-proof fn a_covered_traversal_seeks_no_prefix(more: bool, blocked: bool, local: bool)
-    ensures !(keeper_release_w31_step::end_of(more, blocked, false, local) is SeekPrefix),
 {
 }
 

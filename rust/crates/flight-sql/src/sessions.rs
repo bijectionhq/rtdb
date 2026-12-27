@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
-use logkeeper_effects::Entropy;
+use bijection_effects::Entropy;
 use rtdb_auth::Principal;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_crypto::{keyed_message::{Keyed as _, Running as _}, symmetric::HmacSha256};

@@ -210,8 +210,8 @@ The provider still has to list the entire requested range.
 ## Home and serving accounts
 
 The cell home account owns one domain's registers, data objects, key buckets and KMS keys.
-Logkeeper has media of its own beside RTDB's (`deployment.cloud.log`): a registers bucket for its heads, hints and pool directories, and a key home of two buckets under a multi-Region KMS key for segment keys and the pool KEKs that wrap them.
-A keeper writes only in Logkeeper's registers bucket. In RTDB's it reads the domain bindings of the pools and nothing else.
+Logkeeper has media of its own beside RTDB's (`deployment.cloud.log`): a registers bucket for its heads, their annexes and its hints, and a key home of two buckets under a multi-Region KMS key for segment keys and the pool KEKs that wrap them.
+A keeper writes only in Logkeeper's registers bucket, and holds no right in RTDB's.
 Workers and the control process hold no right on the log's key home.
 Logkeeper's registers bucket is encrypted under S3's own key, so a keeper needs no right on any KMS key, and it refuses every put without a precondition.
 What RTDB keeps beside a head, under `registers/rtdb/keepers/`, lies in RTDB's registers bucket under RTDB's KMS key, in every deployment.
@@ -249,16 +249,18 @@ This changes every live KeyHome key, including segment and wrapping keys.
 Start with a fresh key domain.
 RKX1 retirement is terminal.
 RTDB writes and destroys both copies itself: keyhome writes the primary first and then follows the secondary, and `BucketKeyService` writes and tombstones both buckets.
-A keyhome operation succeeds only once the secondary holds the primary's revision of what it changed, or found already changed, so a retried puncture or retirement finishes a follow an earlier attempt left undone; RTDB writes no keyring into either bucket directly (`PoolLineageKms` writes the pool KEKs it wraps lineage keys under into both buckets itself).
-So a healthy cell stops writing soon after its recovery region is out of reach.
-No new key is confirmed then, and a writer needs one after 4,096 log records of a database, for each new segment (at its start and after 24 hours) and for each flush.
-Records under the keys it already has go on, and so do reads on running nodes.
-A node that restarts does not start until the recovery region answers, because opening the key home asks both buckets how they are set up.
-`rtdb_key_home_secondary_silent_seconds` shows it, and `RtdbKeyHomeSecondarySilent` pages.
+A replaced, retired or kept key succeeds only once the secondary holds the primary's revision, so a retried puncture or retirement finishes a follow that an earlier attempt left undone.
+A new key succeeds as soon as the primary holds it while the secondary does not answer (`ReplicaPolicy::DeferredFollow`). The secondary is then owed the key, and a task of the key home copies what the primary holds when it answers again.
+RTDB writes no keyring into either bucket directly.
+So an outage of the recovery region stops neither the writers of a cell nor the start of a node.
+Each key made meanwhile has its one copy in the serving region and is lost if that region is lost first.
+Every erase, retired key, replaced keyring and new bucket generation waits until the recovery region answers.
+A node that starts gives the secondary five seconds to show how it is set up. Without an answer it starts, and the bucket is asked before the first put to it.
+`rtdb_key_home_secondary_silent_seconds` shows the outage, and `RtdbKeyHomeSecondarySilent` pages.
 [second-region-outage-proposal.md](second-region-outage-proposal.md) compares other choices.
 Each pool has numbered generations of the KEK that wraps its log segments' data keys: the first at `kek/<pool>` and later ones at `kek/<pool>/g<generation>`.
 A node seals under the newest one, and an operator creates the next with `rotate_pool_kek` ([control plane](control-plane.md)).
-A node that cached the old generation seals under it for up to `L_KEY` (30 s) more.
+A node that cached the old generation seals under it for up to `KEY_LEASE` (30 s) more.
 A rotation protects only segments whose keys are created after it.
 No older segment key is wrapped again and no older KEK is retired, so whoever holds an old KEK and reads the key bucket still opens the older segments.
 The lineage KEK of a pool (`lineage-kek/<cell>/<pool>`) has no generations and no rotation.
@@ -274,7 +276,8 @@ An absence at the secondary is confirmed at the primary before it is reported as
 Both key buckets are unversioned, and their policies deny versioning, Object Lock and replication, so a tombstone or a puncture leaves no readable copy behind it.
 The deployment decides which key service a process may open, and no setting waives it.
 A cloud deployment opens `BucketKeyService::open`, which reads the posture of both buckets and both keystores before it makes any key, and refuses `rtdb.crypt/key-media-drift` on a bucket that keeps versions, replicates, locks objects or shares the other's region, and on keys that are not enabled replicas of one multi-Region key.
-The posture is read at open only; the bucket policies keep it from changing afterwards.
+A second bucket that does not answer leaves the open standing, and no generation is made or destroyed until it showed its posture.
+A posture that was shown is not read again; the bucket policies keep it from changing afterwards.
 Nobody is denied `s3:PutBucketPolicy` or `s3:DeleteBucketPolicy` on a key bucket, and either right can remove those denials.
 Premise X-9 therefore covers every principal that holds one of them, not only the role that applies the module.
 A local deployment opens `BucketKeyService::files` on one disk, and its processes listen on loopback only.
@@ -412,22 +415,10 @@ Ordinary commits can advance during replication lag, while effects with causes a
 
 ### Erasure across regions
 
-Each segment has one [retirement row](reclamation.md#pending-segment-attempts) binding sender authority and settlement to its fenced extent.
-Format 5 stores the predecessor as Logkeeper’s unsigned 128-bit identity.
-A sole sender and its withdrawal carry a 128-bit generation computed by the journal decision.
-A row can name a beginning, identify a predecessor, or leave ancestry unknown.
-Only an exact range match can strengthen that evidence.
-A retry that loses a race to withdrawal, terminal work or disposal cannot recreate authority from an earlier read.
-The [segment journal](../../rust/crates/reclaim-ledger/src/collection.rs) reports the first physical location whose key retirement remains unproved.
-The index rejects duplicate identities and competing links, including competing beginnings.
-It maps each observed parent to a journal position and the walk checks the observed header before following a link.
-A live drop requires settlement of the linked predecessor prefix, even when several empty segments share a position.
-A whole-log journal decision uses one walk to bind the final segment to both its identity and its recorded end.
-Every observed key contributes its own settlement deadline.
-Once the terminal identity and position agree, the greatest settlement deadline preserves all future expiry answers for that tile.
-A single typed row supplies both the segment link and its settlement state.
-A collection receipt requires an expired settlement on every overlapping copy, even when that copy contributes no link.
-The [reclamation frontier](reclamation.md#pending-segment-attempts) accounts for rival keys even when they are outside the authenticated segment chain.
+One row for each database says how far its log is given up and what of that is owed ([The retirement of a log](reclamation.md#the-retirement-of-a-log)).
+The keys of its segments go in both regions before any copy does. A copy in the recovery history goes only after its key.
+A record counts as collected once the newest lease on its key has passed and no copy that reaches down to it is left.
+Logkeeper keeps the record of each segment until its key and every store of it are settled, also of an attempt that lost its compare-and-set.
 
 An erase is purged only when every copy in every region is gone (spec/erasure.allium, `PurgedOnlyOnceEveryRegionCovered`).
 A pass records every target keyring before its first swap and settles the entire registered cohort before audit.
@@ -792,9 +783,9 @@ The E4 erase seal would commit the published issuer ledger's family erase by uni
 `FamilyHeads` is the family-head owner over the recovery witness: it founds a family at revision one with the genesis state and advances it by closures and retirements, staging the state in both regions before the compare.
 `MaterialEvidence` is the production `CommittedEvidence`: committed state and closure intervals from its own region's material, so the partner reads them alone, and writer tenure from the `WriterTenures` port that the Logkeeper segment signer supplies.
 A writer tenure is one Logkeeper segment, not one writer epoch: a roll, in place or by a fenced writer's self-seal, keeps the epoch (the head version the seal that began the tenure won) and opens a segment under a fresh segment key, so both halves of `WriterTenures` name the certified cut.
-The source signs each certificate with the segment key Logkeeper lends as its `TenureSigner` (`Writer::tenure_signer`), a `logkeeper/tenure/v1` statement that never verifies as a batch seal or checkpoint, and certificates verify with `Signed::verify_in_context` under that context.
-Before signing, `ResidentTenures` (`rtdb-cell` `region_recovery/source.rs`) checks that this node holds the database's seat at exactly the certified epoch, takes the seat's `TenureEvidence` (segment header, writer binding and the members' signed positions, `Seat::tenure`) and records it in the recovery witness under the cut (`KeeperTenures::record`, `rtdb-keys` `witness/tenure.rs`).
-`KeeperTenures` is the reading half: it verifies the recorded evidence under the source Cell's trust anchors and replication policy on every read and returns the segment's key with the interval from its base to the highest position a quorum of its members signed, so a partner checks the certificate from its surviving witness replica alone.
+The source signs each certificate with its pool signer, and records a `TenureStatement` of the writer's hold under the same key in the witness (`witness/tenure.rs`). It states a hold only from a committed checkpoint that its own trust anchors verified. A reader takes the pool's public keys from its installation, the former ones included until their last bucket expired, and needs no authority of Logkeeper.
+Before signing, `ResidentTenures` (`rtdb-cell` `region_recovery/source.rs`) checks that this node holds the database's seat at exactly the certified epoch. It takes a committed checkpoint of that hold from the writer (`WriterHandle::committed_tenure`), and `StatedTenures` states and records it in the witness under the cut (`PoolTenures::record`).
+`PoolTenures` is also the reading half: on every read it verifies the recorded statement under the source pool's public keys and checks that it holds the certified cut, so a partner checks the certificate from its surviving witness replica alone.
 A cut whose writer already rolled to a later segment gets no signer; the next barrier certifies a cut of the current segment.
 Bucketed recovery prepares a certificate from the exact family revision, checked base and ordered suffix.
 The image format has one owner, `rtdb-dr-recovery` `family_head/recovery/image.rs`: a base of the plaintext catalog closure at one applied keeper position, with its logical cut and reflected retirement effects, and suffix objects of committed batches over contiguous keeper positions, all canonical CBOR under the bucket's outer AEAD.
@@ -825,10 +816,10 @@ The lifecycle runs more often than once per width, and its construction refuses 
 `WitnessBarriers` (`region_recovery/barrier.rs`) is the production `BarrierReservation` and the witness's only `reserve_barrier` caller.
 Its census is every database with a birth record in the Cell (`ControlRecords::named_databases`), whatever pool serves it, so the Cell catalog's root database in the Cell pool is certified beside the installation databases; a database whose head has ended leaves the census.
 A birth record without a route stays out of the census only when a read of its create-only head slot, in the pool of the birth, finds it empty or fenced. Then nothing was born under it.
-Any other database with a birth record and no route refuses the census by name with `rtdb/uncertified-coverage`, since the birth record alone proves neither an empty committed history nor a keeper-authenticated writer tenure.
+Any other database with a birth record and no route refuses the census by name with `rtdb/uncertified-coverage`, since the birth record alone proves neither an empty committed history nor a stated writer tenure.
 An enrolled routed database parks by stopping admission, settling and flushing its writer, and cutting the exact final root while the writer still holds its tenure.
 The park exports that root's durable catalog closure as a complete base with an empty suffix.
-It records the keeper's tenure evidence and signs, seals and publishes that base in both regions before fencing.
+It records the statement of the writer's tenure and signs, seals and publishes that base in both regions before fencing.
 A certification failure before the fence leaves the writer available to retry the park.
 The witness binds the publication to the database, sealed segment, exact root digest and physical position, and keeps the family head that its certificate names.
 A candidate from an interrupted park is selectable only when a checked Cold checkpoint matches those coordinates.
@@ -848,14 +839,14 @@ After the Cell manifest commits, the shipper records each database's cut as its 
 `RegionalCustody` (`rtdb-dr-recovery` `family_head/recovery/custody.rs`) is the production `RecoveryCustody`: one create-only medium per region, the serving region's in the deployment's `recoveryShipping.servingBucket` and the recovery region's in the history bucket, with each shipment registered in both before any copy.
 The witness capture binding opens the founder's family head, the live bucket and the committed marks and retirements at that revision.
 A serving capture uses the census time of its barrier for bucket selection and borrows its signer through `ResidentTenures`.
-A park capture receives the current keeper tenure directly from the writer's park operation.
+A park capture receives the writer's generation and its final checkpoint directly from the park operation (`ParkImage`).
 Each Cell has one designated recovery node: the one node of the pool that terraform names `recovery_node.pool`, pinned to exactly one task that stops before its successor starts.
 Every process's cloud document names `recoveryShipping`, whose `pool` names that pool, and every node role of the Cell reaches the serving-region recovery bucket, since each holder seals its own databases there.
 `SourceRecovery` (`region_recovery/assembly.rs`) assembles the coordinating shipper and the bucket lifecycle; deploy opens its ports on that node alone (`ShippingRole::Designated`), only behind an open `RecoveryActivation`, and the host spawns it beside the node's databases.
 Every node, the designated one included, assembles its `HeldImages` over its own pool log, databases and writer tenures.
-Their writer tenures are `ResidentTenures`: `KeeperTenures` reads the keepers' tenure evidence from the witness under this Cell's keeper trust anchors, and the host lends a signer only for a seat this node's `Residency` holds at the certified epoch.
+Their writer tenures are `ResidentTenures`: `PoolTenures` reads the tenure statements from the witness under this pool's signer keys, and the host lends the pool signer only for a seat this node's `Residency` holds at the certified epoch.
 In a partner Cell the same node holds `PartnerRecovery` (`region_recovery/partner.rs`), the storage half of a regional import.
-Deploy opens its declared-loss source over the source Cell's media in this region alone: the source witness replica, `KeeperTenures` under the source Cell's trust anchors (`recoveryPartner.sourceTrustPem`, which keeps the source's former CAs), its family material in its history bucket, and `ReplicaRecoveryKeys` over its key-home replica bucket and the source domain key's replica, which Logkeeper's `AwsKms` opens on that one key ARN.
+Deploy opens its declared-loss source over the source Cell's media in this region alone: the source witness replica, `PoolTenures` under the present and former signer keys of the source Cell's pools (`recoveryPartner.sourcePoolSigners`), its family material in its history bucket, and `ReplicaRecoveryKeys` over its key-home replica bucket and the source domain key's replica, which Logkeeper's `AwsKms` opens on that one key ARN.
 The host adds this Cell's unit store, fork families' key home and `ImportedRoots`, the pool's replacement storage plane.
 Control dials the node over the authenticated peer channel (`peer::Request::PartnerRecovery`), which a node admits only from its own Cell's Control: the node reads and verifies the surviving certificate and returns its report, and bears a replacement by opening the source, admitting the restore and running `ReplacementPlane` (lineage adoption, `inherit_birth`, `ReplacementRoot::bear`).
 Control keeps what only it may write: the loss fence, the `RegionImports` claims, the `ImportedHistory` birth record and inherited founder entry, the signed birth receipt and the admission.
@@ -869,7 +860,7 @@ A retirement at any checked revision requires coverage in the original certified
 Each listed object has create-only readback in both registered regions, each opening under its own region's generation to the inventoried plaintext, and the certificate is written last.
 The signer reopens eligibility after the covered object readbacks.
 After the partner reads back the certificate, the publisher reopens the live bucket against the destruction journal, fixed expiry and signed restorable floor before reporting the cut.
-The writer key must match a keeper-authenticated tenure containing the certified cut.
+The signer key must be an accepted key of the source pool, and the statement under it must hold the certified cut.
 Before restore exposure, the recovery protocol opens the certified revision from the witness, confirms a fresh quorum tip and checks every closure chain against committed state.
 Exposure compares that same family revision and the live bucket authority.
 
@@ -1231,10 +1222,9 @@ and birth. A checkpoint or takeover preserves that identity. A copied memory
 image cannot supply it. `LocalFamily::observe_source`
 holds a shared guard over the admitted member until publication returns.
 
-The [simulated journal medium](../../rust/crates/local-log/src/sim_fs.rs) owns
-inodes, torn WAL tails, rename and directory barriers and handle revocation.
-A host can supply a writer lease and deterministic incarnation source to
-the same journal used by standalone RTDB. Snapshot recording is test support.
+The [opaque journal](../../rust/crates/local-log/src/journal.rs) runs over the segment log of a standalone database.
+A [simulated journal](../../rust/crates/local-log/src/simulation.rs) runs the same code on one simulated disk, which the log and its images share.
+That disk owns power loss, torn and reordered writes, and failed syncs.
 
 ## Opaque committed images
 

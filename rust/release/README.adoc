@@ -80,7 +80,7 @@ A descendant probe carries no client metadata, and the requirement does not reac
 |===
 | Feature | What it attests
 
-| `admission.current-revision` | A node whose compiled commit is not in the cell's recorded store admission writes nothing more, whatever a caller accepts, and once `floor` reaches a generation the keepers refuse every new append such a node began under an older one.
+| `admission.current-revision` | A node whose compiled commit is not in the cell's recorded store admission writes nothing more, whatever a caller accepts, and once `floor` reaches a generation no node acknowledges an append it began under an older one. Such an append can still become durable, unacknowledged, until an admitted node has fenced the segment, so `floor` alone permits nothing.
 | `cell.composed-pools` | One `aws/terraform/rtdb-cell` module deploys the whole cell. It runs every pool that its `pools` and `member_accounts` name, and takes a pool away only for its receipt in `retired_pools`.
 | `cell.database-end` | `rtdb.cell.v1.Cell/DatabaseEnd` states how a database ended under the signature of the pool that answers. It is no permission to delete: the caller also reads the End on the head itself.
 | `cell.pool-agnostic-policy` | No cell-wide bucket policy, role policy or resource policy enumerates pools, so the cell's policies keep one size whatever the pool count.
@@ -118,9 +118,11 @@ RTDB and Logkeeper release on their own.
 What joins them is the contract version, which is Logkeeper's `LOG_FORMAT`: the one number of its records, wire and stores, which moves with every break.
 Two revisions with one contract version work together, and no rule compares their commits.
 
-link:../../tools/crate-graph/logkeeper-persisted.json[The persisted-name declaration] states the version of the linked revision.
-link:logkeeper-contract.json[`logkeeper-contract.json`] states the rest:
+link:logkeeper-contract.json[`logkeeper-contract.json`] is the one place that states contract versions:
 
+* `linked`: the revision that `Cargo.toml` pins, and its contract version. Change both with the pin.
+`dev/check-logkeeper-pin.py` and the assembly refuse a statement about another revision, and a test of `rtdb-deploy` compares the version with the `LOG_FORMAT` of the linked crate.
+`tools/crate-graph/persisted.py` records the version as a persisted name, so a pin that moves it needs a stated reason.
 * `keepers_behind`: how many versions a keeper may be behind the linked contract, 0 or 1.
 It is 0, so a keeper has to be at N. Logkeeper replaces its formats and negotiates none.
 Set it to 1 in the commit that links the first Logkeeper that works with keepers at N-1. From then on the pools and the keepers of a cell can be released apart from each other.
@@ -132,14 +134,14 @@ The assembly refuses:
 
 * a keeper module or a keeper image whose contract is outside `logkeeper.accepted`;
 * a Lean package that declares or resolves another contract version than the linked Rust. RTDB's proofs and its code target one contract, so no manifest exists where they differ;
-* a node image, `Cargo.lock` or persisted-name declaration of another revision than `Cargo.toml` pins, because these describe the linked code itself;
+* a node image, `Cargo.lock` or `linked` statement of another revision than `Cargo.toml` pins, because these describe the linked code itself;
 * an attestation that says that a revision fails its contract, whose signature is wrong, or that is about a revision which the manifest does not name.
 
 An attestation is one JSON document about one Logkeeper commit, with its `ssh-keygen -Y sign` signature under the namespace `logkeeper-contract` in `<file>.sig`:
 
 [source,json]
 ----
-{"schema": 1, "contract": 34, "revision": "<commit>", "outcome": "passed", "attester": "<name>"}
+{"schema": 1, "contract": 36, "revision": "<commit>", "outcome": "passed", "attester": "<name>"}
 ----
 
 `manifest.py --logkeeper-attestation FILE` takes it, once for each revision.
@@ -225,18 +227,16 @@ Each variable is optional, and a flag given on the command line overrides the on
 The image entry point supplies `--trust` from `RTDB_TRUST` for ingress, which holds no private key and splices client TLS unchanged.
 A node presents its own identity to clients, following its renewals: a data pool's certificate also names `<pool>.<client domain>` when the issuance function runs with `RTDB_ISSUER_CLIENT_DOMAIN`, and a fixed certificate must name it itself; there is no separate client certificate or key.
 Use the Logkeeper keeper and reconcile images that the release manifest names, or others of a contract version that it accepts, for the log: Logkeeper places segments and extends logs by itself, so RTDB never chooses keepers.
-The link:../../tools/crate-graph/logkeeper-persisted.json[persisted-name declaration] records the selected Logkeeper revision and its log, segment, keeper store and hint bucket formats.
-Every keeper store file starts with its seven-byte kind (the owner WAL's is `LKAOWL:`) followed by the store version byte.
-The pinned keeper requires those wire and file identities, and decodes no earlier one.
+link:logkeeper-contract.json[`logkeeper-contract.json`] states the linked Logkeeper revision and its log format.
+The pinned Logkeeper has log format 37, wire format 0xC9 and store version 22, and decodes no earlier one.
 
 A Logkeeper repin that changes the log format or the keeper store version is a reset of the cell, not a rolling release.
-Heads, geneses, roots and segment ids of an earlier log format are refused, not decoded (Logkeeper `docs/endgame/CONTRACT.md`): format 30 names the keeper build admission generation in every genesis, format 29 binds every member, signed position and witness to its keeper's store incarnation, and format 28 recorded a declared loss's `LossCertificate` in `RootBasis::Lost` under basis tag 5.
-Deploy such a release in one change: stop the cell's pools, replace every keeper with fresh media at the new image, delete every log head, directory head and segment the cell's registers and keepers hold, delete the cell's keeper hints and its `hint/<cell>/_admission` record, delete the databases' stored data in the storage domain, recreate the cell's databases (genesis databases are recommissioned from the unchanged Terraform state), and start the pools on the release whose manifest accepts that contract version.
+Heads, geneses, checkpoints and segment ids of an earlier log format are refused, not decoded (Logkeeper `docs/endgame/CONTRACT.md`).
+Format 36 names a log alone, without a feed key, and format 35 binds a checkpoint to an opaque root digest and has no masking key.
+Deploy such a release in one change: stop the cell's pools, replace every keeper with fresh media at the new image, delete every log head and segment the cell's registers and keepers hold, delete the cell's keeper hints and its `hint/<cell>/_admission` record, delete the databases' stored data in the storage domain, recreate the cell's databases (genesis databases are recommissioned from the unchanged Terraform state), and start the pools on the release whose manifest accepts that contract version.
 Nothing of the earlier format is migrated or carried over.
-Store version 19 holds no trim record and opens no earlier store, so the first release that pins it needs this reset even where the log format stays 30.
-Segment wire 0xCE names only the segment in a drop.
-A keeper answers it after it reads both retired copies of the segment's key, and signs the answer for its own store once none of that store's files holds a record of the segment.
-Pools and keepers must run contract versions that fit each other (<<_the_logkeeper_contract>>), and the segment WAL kind `LKSGW5` opens no earlier keeper store.
+A keeper answers a drop after it reads both retired copies of the segment's key, and signs the answer for its own store once none of that store's files holds a record of the segment.
+Pools and keepers must run contract versions that fit each other (<<_the_logkeeper_contract>>).
 Every envelope that `keyhome` seals has a new form (segment keys, pool lineage keys and lineage custody keys), and none of an earlier form opens, so the reset takes the domain's key home with it.
 The first new keeper writes `_admission` again at generation 0, which admits every keeper build, so state the keeper build policy again with `logkeeper admission` after the reset.
 Key generations live in the storage domain's primary and replica key buckets under its multi-Region KMS key (`domainStorage.keyService`); there is no key vault to mount.

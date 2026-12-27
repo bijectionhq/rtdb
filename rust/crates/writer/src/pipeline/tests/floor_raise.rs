@@ -274,7 +274,7 @@ async fn a_raise_is_clamped_by_a_live_hold() {
 
 #[tokio::test]
 async fn a_release_stands_when_the_floor_can_not_advance_past_it() {
-    use logkeeper_contract::{Refusal, WriteError};
+    use logkeeper_proto::{Cause, WriteFailure};
     use logkeeper_testkit::{FaultLog, LogCall};
 
     let cell = Cell::new();
@@ -290,7 +290,7 @@ async fn a_release_stands_when_the_floor_can_not_advance_past_it() {
     let before = floor().await;
     assert!(before <= held);
 
-    faults.inject(LogCall::SetAnnex, WriteError::Definite(Refusal::Busy));
+    faults.inject(LogCall::SetAnnex, WriteFailure::Definite(Cause::Busy));
     writer.forks().release_pin("feed").await.unwrap();
     assert_eq!(faults.pending(LogCall::SetAnnex), 0, "the advance was refused");
     assert!(writer.head().meta.pin("feed").is_none());
@@ -488,66 +488,7 @@ async fn parking_preserves_the_due_for_an_unpruned_raise() {
     let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     let log = cell.logs.observer(DATABASE);
     let collector = rtdb_erasure::ByReachability::without_retirement();
-    assert_eq!(collector.history_writer_needed(&cell.passes, &log, &cold, &rtdb_log::unread::NoneDestroyed).await.unwrap(), rtdb_erasure::HistoryWriter::Prune);
-}
-
-#[tokio::test]
-async fn a_retired_park_without_a_journal_tile_still_needs_the_history_writer() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let receipts = four_rooted_writes(&cell, &mut writer).await;
-    writer.raise_floor(receipts[2].basis.position()).await.unwrap();
-    drop(writer);
-    let mut successor = cell.writer(DATABASE, 2).await;
-    cell.logs.compact_all(DATABASE, &mut successor).await.unwrap();
-    let active = successor.db_log.seat().unwrap().segment();
-    let parked = successor.seat_lifecycle().park_cold().await.unwrap();
-    let cold = successor.seat_lifecycle().seal_parked(parked).await.unwrap();
-    let log = cell.logs.observer(DATABASE);
-    let checkpoint = cold.value.checkpoint().unwrap();
-    // A direct admitted Logkeeper drop supplies no RTDB journal entry.
-    let roots = cell.storage.parent_roots();
-    let root = rtdb_log::ProvenRoot::of_checkpoint(roots.as_ref(), checkpoint).await.unwrap();
-    let named = log.name_checkpoint(checkpoint, &root).await.unwrap();
-    log.drop_segment_fixture(&active, &named).await.unwrap();
-    log.release_fixture(&active).await.unwrap();
-    assert!(matches!(log.probe_parked_retirement(checkpoint, Some(&root)).await.unwrap(),
-        Some(rtdb_log::SegmentRetirementProbe::Tombstoned { opened: None })));
-    let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref());
-    let rows = records.segment_retirements(DATABASE).await.unwrap();
-    assert!(!rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
-        &rows, uuid::Uuid::from_u128(active.id.0), active.genesis.base.0, checkpoint.through.0,
-    ));
-    let collector = rtdb_erasure::ByReachability::without_retirement();
-    assert_eq!(collector.history_writer_needed(&cell.passes, &log, &cold, &rtdb_log::unread::NoneDestroyed).await.unwrap(), rtdb_erasure::HistoryWriter::Prune);
-}
-
-/// Unrun. A due wakes the writer over a parked segment that lost every keeper only once the loss of their stores is recorded.
-/// Before that no writer could drop the segment, so the collection stays owed and wakes nobody.
-#[tokio::test]
-async fn a_parked_segment_without_keepers_needs_the_history_writer_once_their_stores_are_stated_lost() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let receipts = four_rooted_writes(&cell, &mut writer).await;
-    writer.raise_floor(receipts[2].basis.position()).await.unwrap();
-    drop(writer);
-    let mut successor = cell.writer(DATABASE, 2).await;
-    cell.logs.compact_all(DATABASE, &mut successor).await.unwrap();
-    let parked = successor.seat_lifecycle().park_cold().await.unwrap();
-    let cold = successor.seat_lifecycle().seal_parked(parked).await.unwrap();
-    drop(successor);
-    let log = cell.logs.observer(DATABASE);
-    let lost = cold.value.checkpoint().unwrap().genesis().id();
-    cell.logs.keepers().replace_keepers(cell.logs.keepers().interval().1);
-
-    let collector = rtdb_erasure::ByReachability::without_retirement();
-    let silent = collector.history_writer_needed(&cell.passes, &log, &cold, &rtdb_log::unread::NoneDestroyed).await.unwrap();
-    assert_eq!(silent, rtdb_erasure::HistoryWriter::NotNeeded, "a silent keeper can come back");
-    let stated = collector.history_writer_needed(&cell.passes, &log, &cold, &super::seated::EveryStoreDestroyed).await.unwrap();
-    assert_eq!(stated, rtdb_erasure::HistoryWriter::Prune);
-    assert!(!log.segment_key_state(&log.db, lost).await.is_tombstoned(), "the question drops nothing");
+    assert_eq!(collector.history_writer_needed(&cell.passes, &log, &cold).await.unwrap(), rtdb_erasure::HistoryWriter::Prune);
 }
 
 #[tokio::test]
@@ -572,7 +513,7 @@ async fn retained_floor_certifies_only_after_pruning_root_release_and_key_leases
     let active = successor.db_log.seat().unwrap().segment();
     let parked = successor.seat_lifecycle().park_cold().await.unwrap();
     let cold = successor.seat_lifecycle().seal_parked(parked).await.unwrap();
-    successor.write_view().drop_parked_history(&log, &active, cold.value.checkpoint().unwrap()).await.unwrap();
+    successor.write_view().drop_parked_history(&log, cold.value.checkpoint().unwrap()).await.unwrap();
     drop(successor);
     assert_eq!(read().await.collected_before, 0);
 
@@ -625,7 +566,7 @@ async fn an_archived_run_holds_back_the_certificate_of_a_floor_only_if_it_starts
         let active = successor.db_log.seat().unwrap().segment();
         let parked = successor.seat_lifecycle().park_cold().await.unwrap();
         let cold = successor.seat_lifecycle().seal_parked(parked).await.unwrap();
-        successor.write_view().drop_parked_history(&log, &active, cold.value.checkpoint().unwrap()).await.unwrap();
+        successor.write_view().drop_parked_history(&log, cold.value.checkpoint().unwrap()).await.unwrap();
         drop(successor);
 
         let mut pending = 0;

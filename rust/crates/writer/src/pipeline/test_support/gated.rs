@@ -3,10 +3,7 @@
 use std::{collections::VecDeque, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}};
 
 use futures::future::BoxFuture;
-use logkeeper_contract::{
-    BatchSeal, Checkpoint, Digest32, LeaseStart, Lsn, Pending, ReadResult, Record, Refusal, ResealFailed, SegmentRef, Stamps, TenureSigner,
-    WriteError, WriteResult, Writer,
-};
+use {logkeeper_contract::{BatchSeal, Checkpoint, Digest32, Lsn, Record}, logkeeper_proto::{LeaseStart, Pending, ReadResult, Cause, ResealFailed, SegmentRef, Stamps, WriteFailure, WriteResult, Writer}};
 use tokio::sync::{oneshot, watch};
 
 /// Holds the outcome of each append group that a [`GatedWriter`] sent, so a test decides when the group lands.
@@ -59,20 +56,20 @@ pub(crate) struct GatedWriter {
 
 impl Writer for GatedWriter {
     fn segment(&self) -> &SegmentRef { self.inner.segment() }
-    fn installed_head(&self) -> &logkeeper_contract::Versioned<logkeeper_contract::Head> { self.inner.installed_head() }
+    fn installed_head(&self) -> &logkeeper_proto::Versioned<logkeeper_proto::Head> { self.inner.installed_head() }
     fn ready(&self) -> BoxFuture<'_, ()> {
         Box::pin(async move {
             let _ = self.gate.full.subscribe().wait_for(|full| !full).await;
             self.inner.ready().await;
         })
     }
-    fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>, start: LeaseStart) -> WriteResult<Pending> {
+    fn append(&self, at: Lsn, records: Vec<Record>, start: LeaseStart) -> WriteResult<Pending> {
         if *self.gate.full.borrow() {
             self.gate.busy.send_modify(|busy| *busy += 1);
-            return Err(WriteError::Definite(Refusal::Busy));
+            return Err(WriteFailure::Definite(Cause::Busy));
         }
         let len = records.len();
-        let pending = self.inner.append_with_ceiling(at, records, max_wall_us, start)?;
+        let pending = self.inner.append(at, records, start)?;
         if self.gate.fills.swap(false, Ordering::AcqRel) { self.gate.fill(true); }
         if !self.gate.armed.load(Ordering::Acquire) {
             return Ok(pending);
@@ -94,10 +91,10 @@ impl Writer for GatedWriter {
         self.inner.checkpoint(through, root)
     }
     fn stamps(&self) -> BoxFuture<'_, ReadResult<Stamps>> { self.inner.stamps() }
-    fn settle_live(&self) -> BoxFuture<'_, logkeeper_contract::WriteResult<logkeeper_contract::LiveSettlement>> {
+    fn settle_live(&self) -> BoxFuture<'_, logkeeper_proto::WriteResult<logkeeper_proto::LiveSettlement>> {
         self.inner.settle_live()
     }
-    fn tenure_signer(&self) -> ReadResult<TenureSigner> { self.inner.tenure_signer() }
+    fn drained(&self) -> BoxFuture<'_, ()> { self.inner.drained() }
     fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal(through) }
     fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal_holding(at) }
     fn crowded(&self) -> bool { self.inner.crowded() }

@@ -4,7 +4,7 @@
 #[path = "trim_basis_step.rs"]
 mod trim_basis_step;
 
-use logkeeper_contract::{Checkpoint, LogRef, Lsn, NamedCheckpoint, ReadResult, SegmentRef};
+use {logkeeper_contract::{Checkpoint, LogRef, Lsn}, logkeeper_proto::{NamedCheckpoint, ReadResult, SegmentRef}};
 use crate::release_evidence::TrimCut;
 
 use crate::{DatabaseLog, ReleasedRecord, proven_root::ProvenRoot};
@@ -13,8 +13,8 @@ use crate::{DatabaseLog, ReleasedRecord, proven_root::ProvenRoot};
 /// permission to reclaim ([`NamedCheckpoint`]).
 ///
 /// `rtdb_reclaim_ledger::collection::CollectionRecords::trim_basis` is the one decision that ends in this value.
-/// [`crate::segment_log::SegmentLog::puncture_frame`], [`DatabaseLog::drop_covered_segment`] and
-/// [`DatabaseLog::authorize_pre_barrier_retirement`] take it, so none of them can outrun recovery. It stays good however
+/// [`crate::segment_log::SegmentLog::puncture_frame`], [`DatabaseLog::trim_through`] and
+/// [`DatabaseLog::shred_through`] take it, so none of them can outrun recovery. It stays good however
 /// late the deletion lands: a covered root always answers for the records through [`Self::checkpoint`]'s cut (Lean
 /// `System.PublishedPoint.published_point`).
 #[derive(Clone)]
@@ -50,10 +50,8 @@ impl DatabaseLog {
     /// Completes the ledger's decision: Logkeeper verifies the evidence and the stored root of `cut`'s checkpoint and finds
     /// it on the chain that the public head names. Only the ledger can make a [`TrimCut`], and `TrimBasis` never gives its
     /// own back, so no other caller has one to pass.
-    pub async fn confirm_trim(
-        &self, cut: TrimCut, root: &ProvenRoot, unheld: &dyn logkeeper_contract::UnheldSource,
-    ) -> ReadResult<TrimBasis> {
-        let named = self.name_checkpoint_past(cut.checkpoint(), root, unheld).await?;
+    pub async fn confirm_trim(&self, cut: TrimCut, root: &ProvenRoot) -> ReadResult<TrimBasis> {
+        let named = self.name_checkpoint(cut.checkpoint(), root).await?;
         Ok(TrimBasis { cut, named, root: root.clone() })
     }
 }

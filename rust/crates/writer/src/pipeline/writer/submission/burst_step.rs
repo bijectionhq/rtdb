@@ -64,8 +64,8 @@ pub(super) open spec fn every_absent(ends: Seq<Ended>) -> bool {
 
 /// Whether a failed group and those behind it are sent again.
 // lean-link: burst_step = RTDB.Writer.BurstStep.sendsAgain
-pub(super) open spec fn goes_again(ends: Seq<Ended>, rewinds: bool, resent: bool, stopped: bool) -> bool {
-    every_absent(ends) && (rewinds || (!resent && !stopped))
+pub(super) open spec fn goes_again(ends: Seq<Ended>, resent: bool, stopped: bool) -> bool {
+    every_absent(ends) && !resent && !stopped
 }
 
 } // verus!
@@ -129,11 +129,10 @@ pub(super) fn holds_none(ends: &[Ended]) -> bool {
     true
 }
 
-/// Whether the failed group and every group behind it are sent again. Each of them must be absent. `rewinds` says that a keeper
-/// refused the time of one, so the writes are decided afresh. Without that, the same frames go again, once in a burst
-/// (`resent`), and not when a later preparation already failed (`stopped`).
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == goes_again(ends@, rewinds, resent, stopped)))]
-pub(super) fn sends_again(ends: &[Ended], rewinds: bool, resent: bool, stopped: bool) -> bool {
+/// Whether the failed group and every group behind it are sent again. Each of them must be absent. The same frames go again,
+/// once in a burst (`resent`), and not when a later preparation already failed (`stopped`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == goes_again(ends@, resent, stopped)))]
+pub(super) fn sends_again(ends: &[Ended], resent: bool, stopped: bool) -> bool {
     let mut at = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -149,7 +148,7 @@ pub(super) fn sends_again(ends: &[Ended], rewinds: bool, resent: bool, stopped: 
         }
         at += 1;
     }
-    rewinds || (!resent && !stopped)
+    !resent && !stopped
 }
 
 #[cfg(test)]

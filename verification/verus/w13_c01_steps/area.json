@@ -70,7 +70,6 @@
     "proof::optimize_step::joins_sides": "rust/crates/plan/src/optimize_step.rs",
     "proof::optimize_step::consume_condition": "rust/crates/plan/src/optimize_step.rs",
     "proof::seal_archive_step::valid_pack_name": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
-    "proof::seal_archive_step::debt_overdue": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
     "proof::seal_archive_step::accumulate_bytes": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
     "proof::seal_archive_step::same_pack": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
     "proof::seal_archive_step::search_in_pack": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
@@ -1002,23 +1001,6 @@
         {
           "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
           "function": "valid_pack_name",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c01_seal_archive_debt_overdue": {
-      "defect": "Defers a debt without a commit timestamp.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
-          "find": "    None => true,",
-          "replace": "    None => false,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
-          "function": "debt_overdue",
           "category": "postcondition not satisfied"
         }
       ]

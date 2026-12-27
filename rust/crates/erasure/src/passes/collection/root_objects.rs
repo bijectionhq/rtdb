@@ -1,9 +1,11 @@
 //! Retiring superseded root objects, `db/<db>/roots/<through>`, one database at a time, as part of its collection pass.
 //!
 //! - The floor it retires below is bounded by the committed head annex, live pins, scoped holds and the published reader lease floor.
-//!   Pins and scoped holds are judged against a keeper witness the collector fetched itself ([`rtdb_fold_persisted::history::DbHead::live_pins`],
-//!   `live_scoped_hold_floor`), so nothing need be written to let an idle or parked database's expired
-//!   pin or hold go; with no witness, only the folded one judges a pin, and every folded hold counts.
+//!   While the head is open, only the time that the log itself folded ends a pin, and every folded hold counts
+//!   ([`rtdb_fold_persisted::history::DbHead::live_pins`], `live_scoped_hold_floor`): a paused writer can still send a renewal
+//!   that it admitted before the end, and no clock refuses it. Once the log is sealed and the newest root covers its whole end,
+//!   no such record can come, and a keeper witness the collector fetched itself judges them. So nothing need be written to let
+//!   a parked database's expired pin or hold go.
 //! - A root object is ranked by [`rtdb_reclaim::rank_root_objects`]: never the newest published root's nor the one before it, never
 //!   one above the newest published, never one a registered or fork-edge root names, never one a fork child's
 //!   `ForkRoot` is born on, and never the newest at or below the database's restore floor or any above it.
@@ -81,6 +83,9 @@ pub(super) async fn retire_root_objects(
         restorable.time_micros, catalog.fold().read_floor().0, newest.root_publish.t_through.0,
         meta.as_ref().map(|meta| meta.readable_window().as_micros()), newest.root_publish.reader_lease_floor.0,
     )));
+    let witnessed = witnessed.filter(|_| root_objects_step::is_fenced(
+        matches!(head.value, Head::Open { .. }), head.value.recorded().0, newest.through.0,
+    ));
     let scoped_hold_floor = meta.as_ref().and_then(|meta| meta.live_scoped_hold_floor(witnessed));
     let pin_floor = meta.as_ref().and_then(|meta| meta.live_pins(witnessed).map(|(_, pin)| pin.time).min());
     let tagged: BTreeSet<ObjectKey> = records.claims(db).await?.into_keys().collect();

@@ -4,7 +4,7 @@
 //! either finds the change written or answers that its fate is unknown (`base_step`). Only a read of the exact bytes settles
 //! such a send, and a change that has no bytes of its own cannot be found by one (`unanswered`).
 //!
-//! `logkeeper_proto::MutationSends` keeps the doubt. The Verus area `keyring_commit` checks the decisions against
+//! `logkeeper_primitives::MutationSends` keeps the doubt. The Verus area `keyring_commit` checks the decisions against
 //! the linked rules of `RTDB.Erase.PageSuccessors`.
 
 #![allow(unexpected_cfgs)]

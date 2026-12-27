@@ -66,13 +66,13 @@ variables {
     storage = {
       domain            = "main"
       registers_arn     = "arn:aws:s3:::rtdb-test-reg-123456789012-eu-north-1"
-      log_registers_arn = "arn:aws:s3:::rtdb-test-log-reg-123456789012-eu-north-1"
       key_buckets       = ["arn:aws:s3:::rtdb-test-keys-123456789012-eu-north-1", "arn:aws:s3:::rtdb-test-keys-123456789012-eu-west-1"]
       grants = {
         node          = "[{\"Sid\":\"DataRead\",\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::data/*\"}]"
         worker        = "[{\"Sid\":\"DataRead\",\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::data/*\"}]"
         follower      = "[{\"Sid\":\"DataRead\",\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::data/*\"}]"
         node_keys     = "[{\"Sid\":\"KeyObjectsRead\",\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::keys/*\"}]"
+        node_log      = "[{\"Sid\":\"LogClient0\",\"Effect\":\"Allow\",\"Action\":[\"s3:GetObject\"],\"Resource\":[\"arn:aws:s3:::log-registers/head/main/*\"]}]"
         node_disposal = "[{\"Sid\":\"DisposalAndDestroy\",\"Effect\":\"Allow\",\"Action\":\"s3:DeleteObject\",\"Resource\":\"arn:aws:s3:::data/*\"}]"
       }
       domain_storage = "domainStorage:\n  collectionInterval: PT10M\n  jobInterval: PT30S\n"
@@ -158,28 +158,10 @@ run "a_member_pool_runs_locally_and_points_to_home_storage" {
         jsondecode(item.value)["eu-north-1a"] if item.name == "RTDB_ZONES"
       ]) == "eu-north-1b" &&
       strcontains(aws_iam_policy.node["registers"].policy, var.cell.storage.registers_arn) &&
-      strcontains(aws_iam_policy.node["registers"].policy, var.cell.storage.log_registers_arn) &&
+      aws_iam_policy.node["log"].policy == jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.storage.grants.node_log) }) &&
       strcontains(aws_iam_role_policy.storage["node"].policy, "arn:aws:s3:::data/*")
     )
     error_message = "Member tasks translate zone names to home and retain home register and storage authority."
-  }
-  assert {
-    condition = alltrue([
-      for policy, sid in { (aws_iam_policy.node["registers"].policy) = "NodeKeeperHeadsAndHints", (aws_iam_role_policy.registers["follower"].policy) = "FollowerKeeperHeadsAndHints" } :
-      length([for statement in jsondecode(policy).Statement : statement if statement.Sid == sid]) == 1 &&
-      alltrue([
-        for statement in jsondecode(policy).Statement :
-        statement.Effect == "Allow" && toset(statement.Action) == toset(["s3:GetObject"]) &&
-        toset(statement.Resource) == toset(concat(
-          ["${var.cell.storage.log_registers_arn}/head/main/*", "${var.cell.storage.log_registers_arn}/hint/cell-a/*"],
-          sid == "FollowerKeeperHeadsAndHints" ? [] : [
-            for cursor in ["retirement-directory", "*/*-after"] : "${var.cell.storage.log_registers_arn}/head-annex/main/${cursor}"
-          ]
-        )) && !can(statement.Condition)
-        if statement.Sid == sid
-      ])
-    ])
-    error_message = "Both installed member role policies read heads in the bound home domain and hints in the cell, and only the node reads the maintenance cursors."
   }
 }
 
@@ -279,22 +261,8 @@ run "a_partner_cells_designated_pool_alone_carries_the_source_grants" {
   }
 }
 
-run "a_node_reads_creates_and_swaps_heads_only_in_its_domain" {
+run "the_registers_about_a_log_are_in_rtdbs_own_bucket" {
   command = apply
-  assert {
-    condition = (
-      alltrue([
-        for sid in ["NodeKeeperHeadCreate", "NodeKeeperHeadSwap"] :
-        toset(local.registers_policy.node[index(local.registers_policy.node[*].Sid, sid)].Resource) == toset(concat(
-          ["${var.cell.storage.log_registers_arn}/head/main/*"],
-          [for cursor in ["retirement-directory", "*/*-after"] : "${var.cell.storage.log_registers_arn}/head-annex/main/${cursor}"]
-        ))
-      ]) &&
-      local.registers_policy.node[index(local.registers_policy.node[*].Sid, "NodeKeeperHeadCreate")].Condition.StringEquals["s3:if-none-match"] == "*" &&
-      local.registers_policy.node[index(local.registers_policy.node[*].Sid, "NodeKeeperHeadSwap")].Condition.Null["s3:if-match"] == "false"
-    )
-    error_message = "Head creates require absence and swaps require an ETag within the node's domain."
-  }
   assert {
     condition = alltrue([
       for statement in concat(local.registers_policy.node, local.registers_policy.follower) :
@@ -325,7 +293,8 @@ run "a_pool_root_writes_only_its_own_pool" {
       aws_iam_role_policy.storage["node"].policy == jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.storage.grants.node) }) &&
       aws_iam_policy.node["keys"].policy == jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.storage.grants.node_keys) }) &&
       toset([for attached in aws_iam_role_policy_attachment.node : attached.role]) == toset([aws_iam_role.unit["node"].name]) &&
-      length(aws_iam_role_policy_attachment.node) == 2
+      aws_iam_policy.node["log"].policy == jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.storage.grants.node_log) }) &&
+      length(aws_iam_role_policy_attachment.node) == 3
     )
     error_message = "A node reads its own pool's due signing keys and carries the cell's storage grants."
   }

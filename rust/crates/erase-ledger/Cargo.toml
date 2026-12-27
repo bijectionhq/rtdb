@@ -44,6 +44,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+logkeeper-proto.workspace = true
 logkeeper-contract.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 serde_json.workspace = true

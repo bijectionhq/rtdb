@@ -2,8 +2,6 @@
 
 #[path = "../../../rust/crates/cell/src/agent/admission/slots_step.rs"]
 mod slots_step;
-#[path = "../../../rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs"]
-mod owed_step;
 #[path = "../../../rust/crates/tx/src/adapter/frame/frame_step.rs"]
 mod frame_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs"]

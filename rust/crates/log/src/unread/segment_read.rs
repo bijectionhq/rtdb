@@ -24,15 +24,13 @@ pub struct Span {
 pub enum Ask {
     /// Open the batch that holds `at`, and look for erases up to `last`.
     Batch { at: u64, last: u64 },
-    /// The batch did not open. Prove that nothing of the segment can be read from `at` on.
-    Loss { at: u64 },
+    /// The batch did not open. Prove that nothing from `at` to `last` can be read.
+    Loss { at: u64, last: u64 },
 }
 
 pub enum Told<E> {
     /// A batch opened. `owes_erase` is for its positions from the asked one through the last one asked about.
     Batch { span: Span, owes_erase: bool },
-    /// The segment's key is gone for good.
-    Retired(E),
     /// It did not open, for a reason that proves nothing.
     Closed,
     Lost(E),
@@ -103,7 +101,7 @@ impl<E> Law<Ask, Told<E>, Result<SegmentAccount<E>, Refusal>> for SegmentRead {
     closed spec fn awaits(&self, request: Ask) -> bool {
         self.sound() && match request {
             Ask::Batch { at, last } => !self.closed && at == self.at && last == self.last,
-            Ask::Loss { at } => self.closed && at == self.at,
+            Ask::Loss { at, last } => self.closed && at == self.at && last == self.last,
         }
     }
 
@@ -115,8 +113,7 @@ impl<E> Law<Ask, Told<E>, Result<SegmentAccount<E>, Refusal>> for SegmentRead {
                 &&& owes_erase ==> exists|p: int| at <= p <= shorter(span.last, last) && #[trigger] opened(p) && may_owe(p)
             }),
             (Ask::Batch { .. }, Told::Closed) => true,
-            (Ask::Batch { at, last }, Told::Retired(evidence)) => forall|p: int| at <= p <= last ==> #[trigger] lost(evidence, p),
-            (Ask::Loss { at }, Told::Lost(evidence)) => forall|p: int| at <= p ==> #[trigger] lost(evidence, p),
+            (Ask::Loss { at, last }, Told::Lost(evidence)) => forall|p: int| at <= p <= last ==> #[trigger] lost(evidence, p),
             _ => false,
         }
     }
@@ -188,9 +185,9 @@ impl<E> Plan<Ask, Told<E>, Result<SegmentAccount<E>, Refusal>> for SegmentRead {
                     Next::Ask(Ask::Batch { at, last: self.last }, SegmentRead { at, owes_erase, ..self })
                 }
             }
-            (false, Told::Closed) => Next::Ask(Ask::Loss { at: self.at }, SegmentRead { closed: true, ..self }),
-            (false, Told::Retired(evidence)) | (true, Told::Lost(evidence)) => self.give_up(evidence),
-            (false, Told::Lost(_)) | (true, Told::Batch { .. } | Told::Closed | Told::Retired(_)) => Next::Done(Err(Refusal::Stray)),
+            (false, Told::Closed) => Next::Ask(Ask::Loss { at: self.at, last: self.last }, SegmentRead { closed: true, ..self }),
+            (true, Told::Lost(evidence)) => self.give_up(evidence),
+            (false, Told::Lost(_)) | (true, Told::Batch { .. } | Told::Closed) => Next::Done(Err(Refusal::Stray)),
         }
     }
 }

@@ -201,7 +201,6 @@ mod tests {
             origin: Origin::Local(reply),
             prefetched: None,
             timing: None,
-            force_stamped: false,
             preparation: Preparation::Pinned,
         }
     }

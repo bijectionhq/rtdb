@@ -70,27 +70,26 @@ impl ScopedHeadRegisters {
         match create_idempotent(self.store.as_ref(), &evidence_key(db, digest), object).await {
             Ok(None) => Ok(digest),
             // Other bytes are under a name that is the digest of these.
-            Ok(Some(_)) => Err(Refusal::Corrupted.into()),
-            Err(RegisterError::Ambiguous) => Err(WriteError::unknown(UnknownCause::Register)),
+            Ok(Some(_)) => Err(Cause::Corrupted.into()),
+            Err(RegisterError::Ambiguous) => Err(WriteFailure::unknown(UnknownCause::Register)),
             Err(error) => Err(read_error(error).into()),
         }
     }
 
-    /// The evidence that a head or a record of `db` names. An object that is gone is refused as
-    /// [`crate::errors::EVIDENCE_MISSING`], and one with other bytes as damage. Neither ever says that no evidence was needed.
-    pub async fn evidence(&self, db: &DbRef, kind: EvidenceKind, digest: EvidenceDigest) -> ReadResult<Bytes> {
+    /// The evidence that a head or a record of `db` names. An object that is gone is
+    /// [`Ruling::EvidenceMissing`], and one with other bytes is damage. Neither ever says that no evidence was needed.
+    pub async fn evidence(&self, db: &DbRef, kind: EvidenceKind, digest: EvidenceDigest) -> Result<Bytes, HeadRefusal> {
         let key = evidence_key(db, digest);
-        let (object, _) = self.store.get(&key).await.map_err(read_error)?.ok_or_else(|| Refusal::JudgeRefused {
-            code: crate::errors::EVIDENCE_MISSING.name.to_owned(), detail: key,
-        })?;
-        if !same_bytes(&digest_of(&object).0, &digest.0) { return Err(Refusal::Corrupted); }
-        Ok(object.slice_ref(format_tag::body(kind.tag(), &object).ok_or(Refusal::Corrupted)?))
+        let read = self.store.get(&key).await.map_err(read_error)?;
+        let (object, _) = read.ok_or(Ruling::EvidenceMissing(key))?;
+        if !same_bytes(&digest_of(&object).0, &digest.0) { return Err(Cause::Corrupted.into()); }
+        Ok(object.slice_ref(format_tag::body(kind.tag(), &object).ok_or(Cause::Corrupted)?))
     }
 
     /// The evidence that the End of `db` selected, from the annex of its head.
-    pub async fn terminal_evidence(&self, db: &DbRef, annex: &[u8]) -> ReadResult<Bytes> {
-        let annex = HeadAnnex::decode(annex).ok_or(Refusal::Corrupted)?;
-        let Some(digest) = terminal_of(annex.control) else { return Err(Refusal::InvalidBasis) };
+    pub async fn terminal_evidence(&self, db: &DbRef, annex: &[u8]) -> Result<Bytes, HeadRefusal> {
+        let annex = HeadAnnex::decode(annex).ok_or(Cause::Corrupted)?;
+        let Some(digest) = terminal_of(annex.control) else { return Err(Cause::InvalidBasis.into()) };
         self.evidence(db, EvidenceKind::Terminal, digest).await
     }
 }
@@ -115,15 +114,16 @@ impl LastHead<'_> {
         let Self::Ended(head) = self else { return Ok(None) };
         let named = HeadAnnex::decode(&head.annex).map(|annex| terminal_of(annex.control));
         match kept_evidence_step::last_names(matches!(head.value, Head::Ended { .. }), named) {
-            LastNames::NotEnded => Err(Refusal::InvalidBasis),
-            LastNames::Unreadable => Err(Refusal::Corrupted),
+            LastNames::NotEnded => Err(Cause::InvalidBasis),
+            LastNames::Unreadable => Err(Cause::Corrupted),
             LastNames::Names(digest) => Ok(digest),
         }
     }
 }
 
 /// Deletes the kept evidence of `db`, also that of ends and suspensions that never took effect, except the object that its
-/// `last` head names. It can stop anywhere, and calling it again goes on.
+/// `last` head names. It can stop anywhere, and calling it again goes on. The other records beside the head stay: the prepared
+/// seals, the held votes and the manifest of a restore. The disposal may not read or delete them.
 ///
 /// `registers` is RTDB's own register space, never Logkeeper's bucket of heads. The caller is the disposal of the registers
 /// of `db`. It has proved the end of `db` from `last`, and everything that reads the other evidence is done: the collection of
@@ -131,14 +131,14 @@ impl LastHead<'_> {
 pub async fn delete_evidence(registers: &RegisterSpace, db: &DbRef, last: LastHead<'_>) -> rtdb_value::error::Result<()> {
     let stored = |key: String| -> rtdb_value::error::Result<ObjectKey> {
         ObjectKey::new(key).map_err(Anomaly::from)?
-            .strip_prefix(registers.prefix()).ok_or_else(|| crate::log_error(Refusal::NotInScope))
+            .strip_prefix(registers.prefix()).ok_or_else(|| crate::log_error(Cause::NotInScope))
     };
     let named = last.names().map_err(crate::log_error)?.map(|digest| stored(evidence_key(db, digest))).transpose()?;
     let directory = stored(sidecar_key(db, "evidence"))?;
     let kept = registers.list_all(Some(&directory), &rtdb_blob::ReadContext::foreground()).await?;
     for object in kept.into_iter().filter(|object| kept_evidence_step::is_disposed(named.as_ref().map(|key| *key == object.key))) {
         if registers.delete_tagged(&object.key, &object.tag).await? == rtdb_blob::DeleteOutcome::Conflict {
-            return Err(crate::log_error(Refusal::Busy));
+            return Err(crate::log_error(Cause::Busy));
         }
     }
     Ok(())
@@ -155,13 +155,13 @@ mod tests {
         Scope { cell: "cell".to_owned().try_into().unwrap(), pool }.db(Uuid::from_u128(1))
     }
 
-    fn is_missing(read: ReadResult<Bytes>) -> bool {
-        matches!(read, Err(Refusal::JudgeRefused { code, .. }) if code == crate::errors::EVIDENCE_MISSING.name)
+    fn is_missing(read: Result<Bytes, HeadRefusal>) -> bool {
+        matches!(read, Err(HeadRefusal::Ruled(Ruling::EvidenceMissing(_))))
     }
 
     #[tokio::test]
     async fn kept_evidence_follows_its_database_through_a_move_and_a_repeat_is_a_success() {
-        let registers = ScopedHeadRegisters::new(Arc::new(logkeeper::MemoryRegisters::new()));
+        let registers = ScopedHeadRegisters::new(Arc::new(logkeeper_testkit::MemoryRegisters::new()));
         let body = Bytes::from_static(b"order");
         let digest = registers.keep_evidence(&db("d1", "p1"), EvidenceKind::Terminal, body.clone()).await.unwrap();
         assert_eq!(registers.keep_evidence(&db("d1", "p1"), EvidenceKind::Terminal, body.clone()).await, Ok(digest));
@@ -187,6 +187,9 @@ mod tests {
         let (end, fence, refused) =
             (EvidenceKind::Terminal.digest(b"end"), EvidenceKind::FenceSeal.digest(b"fence"), EvidenceKind::Terminal.digest(b"refused"));
         for digest in [end, fence, refused] { registers.create(&at(digest), Bytes::from_static(b"kept")).await.unwrap(); }
+        let beside = |db: &DbRef, name| ObjectKey::new(sidecar_key(db, name)).unwrap().strip_prefix(registers.prefix()).unwrap();
+        let records = [crate::scoped_head::staging::MANIFEST, "seal-preparations", "held-votes"].map(|name| beside(&ended, name));
+        for key in &records { registers.create(key, Bytes::from_static(b"kept")).await.unwrap(); }
 
         let sealed = Head::Sealed { cut: SealedCut::empty([0; 32]), proof: DurablePoint::Empty };
         let live = Versioned { value: sealed, ..last_head(&ended, Bytes::new()) };
@@ -194,6 +197,7 @@ mod tests {
         for unproven in [&live, &damaged] {
             delete_evidence(registers, &ended, LastHead::Ended(unproven)).await.unwrap_err();
             for kept in [end, fence, refused] { assert!(registers.get_tagged(&at(kept), &context).await.unwrap().is_some()); }
+            for kept in &records { assert!(registers.get_tagged(kept, &context).await.unwrap().is_some()); }
         }
 
         let head = last_head(&ended, annex_of(Control::Terminal { digest: end }));
@@ -201,6 +205,7 @@ mod tests {
             delete_evidence(registers, &ended, LastHead::Ended(&head)).await.unwrap();
             assert!(registers.get_tagged(&at(end), &context).await.unwrap().is_some());
             for gone in [fence, refused] { assert!(registers.get_tagged(&at(gone), &context).await.unwrap().is_none()); }
+            for other in &records { assert!(registers.get_tagged(other, &context).await.unwrap().is_some(), "no evidence, and not Control's"); }
         }
         delete_evidence(registers, &ended, LastHead::Ended(&last_head(&ended, Bytes::new()))).await.unwrap();
         assert!(registers.get_tagged(&at(end), &context).await.unwrap().is_none(), "this End names no evidence");
@@ -227,24 +232,24 @@ mod tests {
 
     #[tokio::test]
     async fn missing_damaged_and_foreign_evidence_is_refused_and_never_told_as_none() {
-        let store = Arc::new(logkeeper::MemoryRegisters::new());
+        let store = Arc::new(logkeeper_testkit::MemoryRegisters::new());
         let registers = ScopedHeadRegisters::new(store.clone());
         let db = db("d1", "p1");
         let digest = registers.keep_evidence(&db, EvidenceKind::Terminal, Bytes::from_static(b"order")).await.unwrap();
         assert_ne!(EvidenceKind::FenceSeal.digest(b"order"), digest, "the kind is under the digest");
-        assert_eq!(registers.evidence(&db, EvidenceKind::FenceSeal, digest).await, Err(Refusal::Corrupted));
+        assert_eq!(registers.evidence(&db, EvidenceKind::FenceSeal, digest).await, Err(Cause::Corrupted.into()));
 
         let ended = annex_of(Control::Terminal { digest });
         assert_eq!(registers.terminal_evidence(&db, &ended).await, Ok(Bytes::from_static(b"order")));
         assert!(is_missing(registers.terminal_evidence(&db, &annex_of(Control::Terminal { digest: EvidenceDigest([0; 32]) })).await));
         let resume = annex_of(Control::Resume(Bytes::from_static(b"order")));
-        assert_eq!(registers.terminal_evidence(&db, &resume).await, Err(Refusal::InvalidBasis));
+        assert_eq!(registers.terminal_evidence(&db, &resume).await, Err(Cause::InvalidBasis.into()));
 
         let key = evidence_key(&db, digest);
         let (_, tag) = store.get(&key).await.unwrap().unwrap();
         store.put_if(&key, Bytes::from_static(b"other bytes"), Condition::Matches(tag)).await.unwrap();
-        assert_eq!(registers.terminal_evidence(&db, &ended).await, Err(Refusal::Corrupted));
+        assert_eq!(registers.terminal_evidence(&db, &ended).await, Err(Cause::Corrupted.into()));
         let again = registers.keep_evidence(&db, EvidenceKind::Terminal, Bytes::from_static(b"order")).await;
-        assert_eq!(again, Err(Refusal::Corrupted.into()));
+        assert_eq!(again, Err(Cause::Corrupted.into()));
     }
 }

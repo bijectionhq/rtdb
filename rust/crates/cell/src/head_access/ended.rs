@@ -1,6 +1,6 @@
 //! The head of a database that may have ended, read through the pool that the head names.
 
-use logkeeper_contract::{Head, Refusal, Versioned};
+use logkeeper_proto::{Head, Cause, Versioned};
 use rtdb_cell_registers::records::{ControlRecords, DatabaseEnd, EndedAt, EndedDatabase, LossRecord, LossStage, NamedRecord};
 use rtdb_head_look::told_end::{AudienceRead, EndRead, EndStatement, HeadLook, KeptEnd, hears_end, state_end};
 use rtdb_domain::tenant::TenantMember;
@@ -274,7 +274,7 @@ impl HeadAccess {
             let log = self.logs.of(&pool).await?.database(db.0);
             let head = match log.head().await {
                 Ok(head) => head,
-                Err(Refusal::NotFound) => return Ok(OwnHead::Absent),
+                Err(Cause::NotFound) => return Ok(OwnHead::Absent),
                 Err(error) if is_retired_unborn(&error) => return Ok(OwnHead::Unborn),
                 Err(error) => return Err(keeper_refusal(error)),
             };
@@ -284,7 +284,7 @@ impl HeadAccess {
                     return Ok(OwnHead::Settled(Box::new(SettledHead { pool, log, head })));
                 }
                 Look::Again(rest) => (pool, left) = (rtdb_cell_registers::pool_name::holder(&head)?, rest),
-                Look::Moved => return Err(keeper_refusal(Refusal::Busy)),
+                Look::Moved => return Err(keeper_refusal(Cause::Busy)),
             }
         }
     }
@@ -370,7 +370,7 @@ async fn selected_drop(settled: &SettledHead) -> Result<Option<SelectedDrop>> {
 
 /// The drop that `at` tells, under the order that the head shows.
 fn drop_of(at: EndedAt, shown: Option<EndOrder>) -> Result<Option<SelectedDrop>> {
-    if !ended_step::order_stands(at.ordered == Some(true), shown.is_some()) { return Err(keeper_refusal(Refusal::Corrupted)); }
+    if !ended_step::order_stands(at.ordered == Some(true), shown.is_some()) { return Err(keeper_refusal(Cause::Corrupted)); }
     Ok(at.unreadable_by_micros.map(|unreadable_by_micros| SelectedDrop {
         unreadable_by_micros, dropped_at_micros: at.dropped_at_micros,
         ordered: shown.map_or(DropOrdered::ByNobody, DropOrdered::By),
@@ -380,7 +380,7 @@ fn drop_of(at: EndedAt, shown: Option<EndOrder>) -> Result<Option<SelectedDrop>>
 #[cfg(test)]
 mod tests {
     use bytes::Bytes;
-    use logkeeper_contract::{HeadVersion, Lsn, SealedCut};
+    use {logkeeper_contract::{HeadVersion, Lsn}, logkeeper_proto::SealedCut};
     use rtdb_log::succession::Successor;
     use rtdb_cell_registers::records::{DropBasis, DropOrigin, DropRecord, EndedAccess, SurvivingCut};
     use rtdb_head_look::told_end::SignedCause;
@@ -392,8 +392,8 @@ mod tests {
 
     fn ended_head() -> Versioned<Head> {
         let cut = SealedCut { through: Lsn(9), chain: [0; 32], opaque_root_digest: logkeeper_contract::NO_ROOT };
-        let cause = logkeeper_contract::EndCause::Closed {
-            proof: logkeeper_contract::DurablePoint::Empty, last: None, held: None, memo: Bytes::new(),
+        let cause = logkeeper_proto::EndCause::Closed {
+            proof: logkeeper_proto::DurablePoint::Empty, last: None, held: None, memo: Bytes::new(),
         };
         let owner = rtdb_log::log_address::group_id(&rtdb_log::memory::named("cell", "pool").pool);
         Versioned { value: Head::Ended { cut, cause }, version: HeadVersion(4), annex: Bytes::new(), owner }

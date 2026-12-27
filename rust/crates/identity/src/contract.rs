@@ -7,7 +7,7 @@ use crate::{IdentityPort, NodeKey, NodeSubject};
 
 /// Exercises initial certificate issuance, verification against `now`, and renewal over the same
 /// key over any [`IdentityPort`].
-pub async fn exercise(entropy: &dyn logkeeper_effects::Entropy, port: &dyn IdentityPort, expected: &NodeSubject, now: SystemTime) {
+pub async fn exercise(entropy: &dyn bijection_effects::Entropy, port: &dyn IdentityPort, expected: &NodeSubject, now: SystemTime) {
     let key = NodeKey::generate(entropy).expect("generate node key");
     let first = port.obtain(&key).await.expect("obtain certificate");
     let verified = port.verify(first.chain(), now).expect("verify obtained chain");

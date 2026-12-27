@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use logkeeper_contract::{HeadVersion, Versioned};
+use {logkeeper_contract::HeadVersion, logkeeper_proto::Versioned};
 use rtdb_value::canonical_size::document_bytes;
 use rtdb_log::{PoolLog, restorable_floor::RestorableFloor};
 use rtdb_cell_registers::records::ScopeRef;
@@ -52,11 +52,11 @@ impl Fixture {
         let log = self.cell.logs().observer(Uuid::from_bytes(writer.database_id()));
         // A park fences the segment it writes, which the head names while it is Open.
         let Head::Open { genesis, .. } = log.head().await.unwrap().value else { panic!("a serving writer's head is Open") };
-        let sealed = logkeeper_contract::SegmentRef::new(genesis);
+        let sealed = logkeeper_proto::SegmentRef::new(genesis);
         let parked = writer.park_cold().await.unwrap();
         assert_eq!(parked.non_erase_at, None, "a suspended log commits nothing but erasure past its fence");
         let cold = writer.seal_parked(parked).await.unwrap();
-        writer.drop_parked_history(&log, &sealed, cold.value.checkpoint().unwrap()).await.unwrap();
+        writer.drop_parked_history(&log, cold.value.checkpoint().unwrap()).await.unwrap();
         cold
     }
 }
@@ -417,7 +417,7 @@ async fn table_totals_and_suspension_identity_are_preserved_across_a_pool_move()
     use crate::{databases::WriterDatabases, residency::Residency};
     use crate::lifecycle::{acts::LifecycleActs, node_heads::NodeHeads, pool_heads::PoolHeads, seats::{Seats, SeatsParts}};
     use crate::seat::SeatKind;
-    use rtdb_cell_registers::{feed_keys::BirthFeedKeys, name::DatabaseName, records::LifecycleOutcome};
+    use rtdb_cell_registers::{name::DatabaseName, records::LifecycleOutcome};
 
     struct MovePools(BTreeMap<Pool, PoolLog>);
     #[async_trait::async_trait]
@@ -455,7 +455,7 @@ async fn table_totals_and_suspension_identity_are_preserved_across_a_pool_move()
     let registers = DueStore::in_memory();
     let (from, to) = (Pool::new("pool"), Pool::new("destination"));
     let scope_of = |pool: &Pool| rtdb_log::memory::named("cell", pool.as_str());
-    let raw = Arc::new(logkeeper::MemoryRegisters::new());
+    let raw = Arc::new(logkeeper_testkit::MemoryRegisters::new());
     let keepers = MemoryKeepers::new(3, 3, 1_000).in_cluster(rtdb_log::log_address::cluster(&scope_of(&from).cell)).unwrap();
     let open = |pool: &Pool| {
         let scope = scope_of(pool);
@@ -464,7 +464,7 @@ async fn table_totals_and_suspension_identity_are_preserved_across_a_pool_move()
             raw.clone(), scope.cell.clone(), scope.pool.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
             keepers.identities(), Arc::new(MemorySegmentKeys::new()),
             rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
-        ).unwrap().with_feed_key_lookup(Arc::new(BirthFeedKeys::new(registers.control_records())));
+        ).unwrap();
         let handle = tier.log().unwrap();
         let log = PoolLog::new(handle.clone(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope).with_scoped_heads(tier.scoped_heads());
         (handle, log)

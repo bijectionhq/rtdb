@@ -13,7 +13,7 @@ verify = true
 test-support = []
 verus = [
     "rtdb-recovery-proof/verus",
-    "logkeeper-effects/verus",
+    "bijection-effects/verus",
     "rtdb-blob/verus",
     "rtdb-budget/verus",
     "rtdb-domain/verus",
@@ -39,7 +39,7 @@ verus = [
 [dependencies]
 rtdb-recovery-proof.workspace = true
 rtdb-buggify.workspace = true
-logkeeper-effects.workspace = true
+bijection-effects.workspace = true
 rtdb-domain.workspace = true
 rtdb-frame-evidence.workspace = true
 rtdb-reclaim-ledger.workspace = true
@@ -78,6 +78,10 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+logkeeper-proto.workspace = true
+logkeeper-primitives.workspace = true
+logkeeper-law.workspace = true
+bijection-object-store.workspace = true
 logkeeper-contract.workspace = true
 rtdb-erase-ledger = { workspace = true, features = ["test-support"] }
 rtdb-fold-persisted = { workspace = true, features = ["test-support"] }
@@ -86,7 +90,6 @@ rtdb-log = { workspace = true, features = ["test-fixtures"] }
 rtdb-reclaim-ledger = { workspace = true, features = ["test-support"] }
 rtdb-unit-store = { workspace = true, features = ["test-support"] }
 keyhome.workspace = true
-logkeeper-proto.workspace = true
 logkeeper-testkit.workspace = true
 
 [lints]

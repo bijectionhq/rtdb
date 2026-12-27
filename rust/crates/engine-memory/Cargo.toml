@@ -12,6 +12,10 @@ description = "One SQL database in the memory of its process, over in-process ke
 sim = ["rtdb-engine/sim", "rtdb-log/sim"]
 
 [dependencies]
+logkeeper-proto.workspace = true
+logkeeper-primitives.workspace = true
+logkeeper-law.workspace = true
+bijection-object-store.workspace = true
 rtdb-served.workspace = true
 rtdb-recovery-proof.workspace = true
 rtdb-store.workspace = true
@@ -20,7 +24,8 @@ futures.workspace = true
 keyhome.workspace = true
 logkeeper.workspace = true
 logkeeper-contract.workspace = true
-logkeeper-effects.workspace = true
+bijection-effects.workspace = true
+logkeeper-segment-keys.workspace = true
 parking_lot.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true

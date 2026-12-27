@@ -17,7 +17,7 @@ use rtdb_tx_contract::transaction_result::TransactionResult;
 use rtdb_tx_contract::receipt::Receipt;
 use rtdb_database::transaction::{OrderedTransaction, ResolvedEffects};
 use rtdb_tx_contract::transaction_api::settlement::Outcome;
-use logkeeper_effects::{Monotonic, WallClock};
+use bijection_effects::{Monotonic, WallClock};
 use {
     rtdb_value::{error::{AfterApply, Anomaly, BusyKind, ConflictKind, Key, Kind, Result, WriteEnd}, id::Place, outcome::{Audience, Fate, Outcome as Fated, Recourse}, position::TransactionKey}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity},
     rtdb_domain::claim::evidence::Claim,
@@ -393,7 +393,7 @@ mod tests {
 
     fn clocks() -> SubmitClocks<'static> {
         let wall: &'static Arc<dyn WallClock> = Box::leak(Box::new(rtdb_effects::system::wall()));
-        let monotonic: &'static Arc<dyn logkeeper_effects::Monotonic> = Box::leak(Box::new(rtdb_effects::system::monotonic()));
+        let monotonic: &'static Arc<dyn bijection_effects::Monotonic> = Box::leak(Box::new(rtdb_effects::system::monotonic()));
         SubmitClocks { wall: wall.as_ref(), monotonic: monotonic.as_ref() }
     }
 

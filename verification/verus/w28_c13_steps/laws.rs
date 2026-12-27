@@ -1,14 +1,28 @@
 //! What the decisions of the six production callers hold together.
 
-use crate::{page_step, placed, union_step, unnamed_label_step, worker_step};
+use crate::{page_step, placed, ring_step, union_step, unnamed_label_step, worker_step};
 use vstd::prelude::*;
 
 verus! {
 
-/// Whatever limit a reader states, its first read of a range asks for an advance, and for no more than the page may examine.
-proof fn a_page_begins_with_a_read_inside_its_budget(short: bool, limit: usize)
-    ensures 1 <= page_step::ranged(short, page_step::budget(limit)) <= page_step::budget(limit),
+/// Whatever limit a reader states, and however many commits the keepers name, a page after a gap has room for an owed head.
+fn a_page_after_a_gap_reads_an_owed_head(limit: usize) {
+    let budget = page_step::page_budget(limit);
+    let commits = page_step::commit_budget(budget, true);
+    assert(commits < budget);
+}
+
+/// An owed database that stands on the page is read, and one that does not is still owed after it.
+fn a_page_reads_an_owed_database_or_leaves_it_owed(ring: ring_step::Ring, next: Option<u128>, db: u128)
+    requires ring_step::owes(ring, db),
 {
+    let read = ring_step::takes(ring, db);
+    let left = ring_step::taken(ring, next);
+    if ring_step::paged(ring, next, db) {
+        assert(read);
+    } else {
+        assert(ring_step::still_owes(left, db));
+    }
 }
 
 /// Two parts that stand one after the other have room exactly where the whole of them has.

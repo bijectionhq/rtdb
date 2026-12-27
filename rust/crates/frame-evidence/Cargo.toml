@@ -10,9 +10,11 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["logkeeper-contract/verus", "rtdb-domain/verus", "rtdb-history/verus", "rtdb-value/verus"]
+verus = ["logkeeper-proto/verus", "logkeeper-law/verus", "logkeeper-contract/verus", "rtdb-domain/verus", "rtdb-history/verus", "rtdb-value/verus"]
 
 [dependencies]
+logkeeper-proto.workspace = true
+logkeeper-law.workspace = true
 logkeeper-contract.workspace = true
 rtdb-domain.workspace = true
 rtdb-history.workspace = true

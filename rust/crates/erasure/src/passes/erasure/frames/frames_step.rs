@@ -12,16 +12,8 @@ pub(crate) enum Hold {
     Unrewritten,
     OpenSegment,
     Undropped,
-    HistoryUnread,
     KeyTombstone,
     KeyLease,
-}
-
-/// What the log says of the segment that holds the first undestroyed frame.
-pub(crate) enum Segment {
-    Open,
-    Sealed,
-    Undescribed,
 }
 
 /// Whether a log that ended wrote nothing: it ended before a first record, over a root without records of its own.
@@ -70,50 +62,27 @@ pub(super) fn may_bound(through: i64, erased: i64, published: bool) -> bool {
     published && through >= erased
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> exists|i: int| 0 <= i < pending@.len() && #[trigger] pending@[i],
-))]
-fn any_pending(pending: &[bool]) -> bool {
-    let mut at = 0usize;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            at <= pending@.len(),
-            forall|i: int| 0 <= i < at ==> !(#[trigger] pending@[i]),
-        decreases pending@.len() - at,
-    ))]
-    while at < pending.len() {
-        if pending[at] {
-            #[cfg(verus_keep_ghost)]
-            proof! { assert(pending@[at as int]); }
-            return true;
-        }
-        at += 1;
-    }
-    false
-}
-
-/// What holds a lost log whose release is admitted. `pending` tells of each drop whether it was sent and is not confirmed.
+/// What holds a lost log whose loss was released. `given_up` says that a pass gave the log up, so its keys are on their way.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is KeyTombstone <==> exists|i: int| 0 <= i < pending@.len() && #[trigger] pending@[i],
-        out is KeyTombstone || out is Undropped,
+        out is KeyTombstone <==> given_up,
+        out is Undropped <==> !given_up,
 ))]
-pub(super) fn lost_hold(pending: &[bool]) -> Hold {
-    if any_pending(pending) { Hold::KeyTombstone } else { Hold::Undropped }
+pub(super) fn lost_hold(given_up: bool) -> Hold {
+    if given_up { Hold::KeyTombstone } else { Hold::Undropped }
 }
 
-/// What holds a frame for which no drop accounts.
+/// What holds the frame at `at` that nothing gave up. `open_from` is the first position of the segment that the writer appends
+/// to, where the log has one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is OpenSegment <==> segment is Open,
-        out is Undropped <==> segment is Sealed,
-        out is HistoryUnread <==> segment is Undescribed,
+        out is OpenSegment <==> (open_from matches Some(base) && base <= at),
+        out is OpenSegment || out is Undropped,
 ))]
-pub(super) fn segment_hold(segment: Segment) -> Hold {
-    match segment {
-        Segment::Open => Hold::OpenSegment,
-        Segment::Sealed => Hold::Undropped,
-        Segment::Undescribed => Hold::HistoryUnread,
+pub(super) fn kept_segment(open_from: Option<u64>, at: u64) -> Hold {
+    match open_from {
+        Some(base) if base <= at => Hold::OpenSegment,
+        _ => Hold::Undropped,
     }
 }
 

@@ -1,6 +1,6 @@
 //! Derives RTDB page and column-chunk keys from a publication leaf.
 
-use keyhome::Key32;
+use logkeeper_primitives::Key32;
 use rtdb_crypto::symmetric::hkdf_sha256;
 
 use super::Leaf;

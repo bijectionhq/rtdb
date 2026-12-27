@@ -291,12 +291,12 @@ pub(super) fn opens_at(base: u64, first: u64, same_segment: bool, starts_chain: 
     base == first && opens(same_segment, starts_chain)
 }
 
-/// A new segment may take over only within the same database and feed.
+/// A new segment may take over only within the same database.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> same_database && well_formed && same_feed,
+    out <==> same_database && well_formed,
 ))]
-pub(super) fn same_history(same_database: bool, well_formed: bool, same_feed: bool) -> bool {
-    same_database && well_formed && same_feed
+pub(super) fn same_history(same_database: bool, well_formed: bool) -> bool {
+    same_database && well_formed
 }
 
 /// The first position after a seal, if the log has not exhausted its position space.

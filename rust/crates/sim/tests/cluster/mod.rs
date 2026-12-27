@@ -17,7 +17,7 @@ use std::{
 };
 
 use dst_engine::{Broken, Choices, Flow, Look, World};
-use logkeeper_effects::Skew;
+use bijection_effects::Skew;
 use rtdb_auth::{AccountIncarnation, AuthConfig, ROOT_USERNAME};
 use rtdb_columnar::read_value;
 use rtdb_guidance::FaultMutation;
@@ -230,7 +230,7 @@ fn sim_control_spec(seed: u64, with_genesis: bool) -> ProcessSpec {
             home_account: None,
             assignment_root: None,
             genesis_databases,
-            clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
+            clock_bounds: logkeeper_law::ClockBounds::DEFAULT,
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
             configured_access: sim_auth(),
             modules: Vec::new(),
@@ -901,7 +901,7 @@ impl Cluster {
         let cell = CellMedia::with_epoch_and_clock_bounds(
             Seed(root_seed),
             DEFAULT_EPOCH,
-            logkeeper_contract::ClockBounds::DEFAULT,
+            logkeeper_law::ClockBounds::DEFAULT,
             FaultPlan::empty(),
         )
         .unwrap();

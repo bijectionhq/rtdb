@@ -4,12 +4,12 @@ use prost::Message;
 use crate::protocol::decode::cell::DecodedWatchPosition;
 use crate::protocol::{errors::unusable_cursor, renewed::RENEWAL_PATIENCE};
 use crate::protocol::{Outcome, Subscription, watch_bytes_refusal, watch_subscription_refusal};
-use rtdb_pool_feed::{ADVANCE_WAIT, FeedPosition, HEAD_READ_PERIOD, HeadReads};
+use rtdb_pool_feed::{COMMIT_WAIT, HEAD_READ_PERIOD, HeadReads};
 use rtdb_log::feed_key::MAX_FEED_KEY;
 
 use super::*;
 use super::head_reads::HeadRead;
-use logkeeper_effects::Tick;
+use bijection_effects::Tick;
 use rtdb_cell::head_access::CommittedEnd;
 use rtdb_frame_evidence::frame_header::FrameCoordinates;
 use rtdb_value::coord::Version;
@@ -225,7 +225,7 @@ impl Subscriber {
             }
 
             if !self.catch_up {
-                self.await_advance(&node, watch).await.map_err(|error| watch_subscription_refusal(&error))?;
+                self.await_commit(&node, watch).await.map_err(|error| watch_subscription_refusal(&error))?;
             }
             let born_here = |_: &rtdb_cell_registers::records::Pool, birth_key: &[u8]| Ok(birth_key == self.interval.start);
             let admits = |access: &rtdb_history::attachment::access::AttachmentAccess| access.admits(self.principal.tenant_member());
@@ -242,9 +242,7 @@ impl Subscriber {
                 Err(error) => return Err(watch_subscription_refusal(&error)),
             }
             // A read without a sampled position starts at the feed's tail, past whatever committed since `from`.
-            let opening = subscription_step::opens_at_tail(
-                self.prior.as_ref().and_then(|prior| prior.cursor.as_ref()).map(FeedPosition::is_empty),
-            );
+            let opening = self.prior.as_ref().is_none_or(|prior| prior.cursor.is_none());
             let request = PoolWatchSelection {
                 pool: rtdb_cell_registers::records::Pool::new(watch.pool.clone()),
                 intervals: vec![self.interval.clone()],
@@ -254,10 +252,6 @@ impl Subscriber {
             let read = self.memory.reserve(2 * CHANGE_BYTES).map_err(|_| watch_bytes_refusal())?;
             let ReadPage { page, full, position, first, .. } = match watch.poll_interval(&node, &self.principal, request, Some(self.database), &cursors).await {
                 Ok(read) => read,
-                Err(Reason::CursorExpired(expired)) => {
-                    self.rescan(Reason::CursorExpired(expired));
-                    continue;
-                }
                 Err(Reason::CutRetired(retired)) => {
                     self.rescan(Reason::CutRetired(retired));
                     continue;
@@ -353,7 +347,7 @@ impl Subscriber {
         Ok(())
     }
 
-    /// Once every [`HEAD_READ_PERIOD`], reads the database's head and delivers from the log what no range owner did.
+    /// Once every [`HEAD_READ_PERIOD`], reads the database's head and delivers from the log what the feed did not.
     /// An advance still undelivered one period after it was seen ends the subscription with a rescan. A head that two reads
     /// in a row could not give ends it with their refusal.
     async fn read_head(&mut self, node: &NodeHeads, watch: &PoolWatch) -> Outcome<()> {
@@ -398,7 +392,7 @@ impl Subscriber {
             }
             Err(reason) => return Err(forbidden(reason)),
         }
-        // Only the range owners answered for a whole period, and an event of a subscription carries no claim of completeness.
+        // No register answered for a whole period, and an event of a subscription carries no claim of completeness.
         // The subscriber resumes from its last event, so what is still queued is not lost.
         let repeated = unread.is_some() && self.heads.unread();
         match subscription_step::repeated_refusal(unread, repeated) {
@@ -407,19 +401,19 @@ impl Subscriber {
         }
     }
 
-    /// Waits, bounded, until the keeper reports an advance past the subscription's feed position or the database's head
-    /// is due to be read.
-    /// The answer only paces the subscriber: it reads a page after every wait, so no single owner can hide an advance by
-    /// reporting that its wait elapsed. Dropping the subscription stream cancels the wait.
-    async fn await_advance(&self, node: &NodeHeads, watch: &PoolWatch) -> Result<()> {
+    /// Waits, bounded, until a keeper names a commit of the database or its head is due to be read. The feed position moves past
+    /// the commits of other databases meanwhile, so it stays in reach of what the keepers still hold.
+    /// The answer only paces the subscriber: it reads the head once that is due, whatever the keepers said, so none can hide
+    /// a commit by naming none. Dropping the subscription stream cancels the wait.
+    async fn await_commit(&mut self, node: &NodeHeads, watch: &PoolWatch) -> Result<()> {
         let feed = node.access.pool_feed(watch.serving_pool())
             .ok_or_else(|| feed_unavailable("The pool change feed is unavailable"))?;
-        let empty = FeedPosition::default();
-        let position = self.prior.as_ref().and_then(|position| position.cursor.as_ref()).unwrap_or(&empty);
+        let Some(position) = self.prior.as_mut().and_then(|prior| prior.cursor.as_mut()) else { return Ok(()) };
+        let selection = FeedSelection::Database(self.database);
         tokio::select! {
             biased;
             () = watch.monotonic.sleep_until(self.head_due) => Ok(()),
-            waited = feed.await_advance(position, ADVANCE_WAIT) => waited.map(drop).map_err(feed_wait_error),
+            waited = feed.await_commit(&selection, position, COMMIT_WAIT) => waited.map(drop).map_err(feed_wait_error),
         }
     }
 
@@ -540,10 +534,11 @@ fn forbidden(reason: Reason) -> Reason {
 
 fn feed_wait_error(error: FeedPollError) -> Anomaly {
     match error {
-        FeedPollError::KeeperRefused(r @ (rtdb_log::physical::Refusal::NotInScope | rtdb_log::physical::Refusal::Malformed | rtdb_log::physical::Refusal::Busy | rtdb_log::physical::Refusal::StorageDenied { .. })) => {
+        FeedPollError::KeeperRefused(r @ (rtdb_log::physical::Cause::NotInScope | rtdb_log::physical::Cause::Malformed | rtdb_log::physical::Cause::Busy | rtdb_log::physical::Cause::StorageDenied { .. })) => {
             rtdb_log::log_error(r)
         }
-        _ => feed_unavailable("The pool change feed could not answer"),
+        FeedPollError::Unread(error) => error,
+        FeedPollError::KeeperRefused(_) => feed_unavailable("The pool change feed could not answer"),
     }
 }
 
@@ -560,12 +555,12 @@ mod tests {
     #[test]
     fn a_database_watch_reports_definite_keeper_wait_refusals() {
         use crate::protocol::watch_subscription_refusal;
-        use logkeeper_contract::Refusal;
+        use logkeeper_proto::Cause;
         use rtdb_value::error::Retry;
 
         for (refused, expected) in [
-            (Refusal::NotInScope, Reason::Forbidden(Empty {})),
-            (Refusal::Malformed, Reason::Internal(Empty {})),
+            (Cause::NotInScope, Reason::Forbidden(Empty {})),
+            (Cause::Malformed, Reason::Internal(Empty {})),
         ] {
             let error = feed_wait_error(FeedPollError::KeeperRefused(refused));
             assert_eq!(error.retry(), Retry::Never);
@@ -575,7 +570,7 @@ mod tests {
 
     #[test]
     fn a_database_watch_preserves_keeper_busy() {
-        let error = feed_wait_error(FeedPollError::KeeperRefused(logkeeper_contract::Refusal::Busy));
+        let error = feed_wait_error(FeedPollError::KeeperRefused(logkeeper_proto::Cause::Busy));
         assert_eq!(watch_subscription_refusal(&error), Reason::Busy(proto::refusal::Busy {
             code: rtdb_log::errors::REFUSED_BUSY.name.to_owned(), ..Default::default()
         }));

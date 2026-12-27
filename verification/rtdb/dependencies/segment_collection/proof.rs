@@ -6,7 +6,7 @@ extern crate self as rtdb_log;
 extern crate self as rtdb_value;
 
 // The law is read from the immutable, common Logkeeper revision in
-// Cargo and Lake. The RTDB deadline and journal modules are production.
+// Cargo and Lake. The RTDB deadline and register modules are production.
 mod equality;
 pub use equality::{ties, told_by_eq};
 mod segment;
@@ -42,7 +42,7 @@ pub use log_ref::LogRef;
 pub use segment_header::SegmentHeader;
 pub use fence_check::FenceCertificate;
 pub use checkpoint_record::{Checkpoint, CheckpointEvidence, NO_ROOT};
-/// The cut of a sealed log, as `logkeeper_contract::SealedCut` holds it. Its own module needs the whole head, so the three
+/// The cut of a sealed log, as `logkeeper_proto::SealedCut` holds it. Its own module needs the whole head, so the three
 /// fields are stated here.
 #[derive(Clone, Copy)]
 pub struct SealedCut {
@@ -53,10 +53,9 @@ pub struct SealedCut {
 pub mod physical {
     pub use crate::{SealedCut, digest_eq};
 }
-// As in the Logkeeper roots harness, the header fields carrying the
-// feed key and writer node are opaque. No decoder or decision consumes
-// their representations here.
-pub type FeedKey = Vec<u8>;
+// As in the Logkeeper roots harness, the header field carrying the
+// writer node is opaque. No decoder or decision consumes its
+// representation here.
 pub type NodeId = u128;
 pub type KeyDigest = [u8; 32];
 pub use append_claim::{Digest32, MAX_APPEND_RECORDS};
@@ -126,9 +125,6 @@ mod released_record;
 #[path = "../../../../rust/crates/reclaim/src/history.rs"]
 mod production;
 
-#[path = "../../../../rust/crates/reclaim-ledger/src/collection/frontier.rs"]
-mod frontier;
-
 #[path = "../../../../rust/crates/reclaim-ledger/src/collection/register.rs"]
 mod register;
 
@@ -182,21 +178,11 @@ mod visit;
 #[path = "../../../../rust/crates/reclaim-ledger/src/root_history/projection.rs"]
 mod projection;
 
-#[path = "../../../../rust/crates/reclaim-ledger/src/collection/retirement.rs"]
-mod retirement;
-
-#[path = "../../../../verification/verus/reclaim_kernel/laws.rs"]
-mod laws;
 mod deliveries;
 mod rollback;
 
 use deadline::WitnessedDeadline;
 use annex_step::History;
-use frontier::{ends_at, first_in, follows, result_matches, result_of, row_deadlines, row_links, terminal};
-use laws::{
-    Scan, admissible_cut, backed_range, collection_receipt_matches_journal, released_range, sampled, sampled_range, terminal_trace,
-};
-use retirement::{Row, SegmentRetirementState::Settled};
 use publication::Publication;
 use register::{Coverage, CoveredRoot, RegisteredRoot};
 use timestamp::Timestamp;
@@ -1557,35 +1543,27 @@ fn restore_readback(
     Some(restore::owns(Some(&held), Some(requested), same_database))
 }
 
-/// A park admitted by the same handle that supplied the private read
-/// selects the original claim. An exposure cannot substitute another retry.
+/// An exposure selects the original claim and cannot substitute another retry.
 fn working_selection(
-    pending: &restore::PendingRestore<'_>, supplied: &[u8], same_database: bool,
-    retry: [u8; 32], observed: u64, expected: u64, pool: bool, head: bool, annex: bool,
+    pending: &restore::PendingRestore<'_>, retry: [u8; 32], observed: u64, expected: u64, pool: bool, head: bool, annex: bool,
 ) {
-    let Some(issued) = restore::issue(pending) else { return; };
-    let park = restore::park_input(same_database, &issued, Some(supplied));
-    let owned = restore::owns(Some(pending), Some(supplied), same_database);
-    assert(park == owned);
-    let check = restore::checks_seal(Some(false), observed, expected);
     let selected = restore::selected_image(pending.retry, retry, observed, expected, pool, head, annex);
-    assert(selected ==> check && pending.retry@ == retry@ && pool && head && annex);
+    assert(selected ==> observed == expected && pending.retry@ == retry@ && pool && head && annex);
 }
 
 /// Every prefix containing the private tag, up through the end of the
-/// base, either is the entire claim or refuses both views. In particular
-/// removing the whole working image of an edit cannot release it.
+/// base, either is the entire claim or refuses both views.
 fn partial_restore(
     write: [u8; 16], pending: &restore::PendingRestore<'_>, end: usize,
-) -> (out: Option<bool>)
+    base: bool,
+) -> (out: bool)
     requires
         restore::representable(pending.base@, pending.working@),
         20 <= end <= 73 + pending.base@.len(),
     ensures
-        out is Some <==> pending.base@ == pending.working@ && end == 73 + pending.base@.len(),
-        out matches Some(released) ==> released,
+        out <==> pending.base@ == pending.working@ && end == 73 + pending.base@.len(),
 {
-    let Some(bytes) = restore::encode(write, pending) else { assert(false); return None; };
+    let Some(bytes) = restore::encode(write, pending) else { assert(false); return false; };
     proof {
         restore::recover(write@, pending.retry@, pending.base@, pending.working@);
     }
@@ -1600,13 +1578,7 @@ fn partial_restore(
         }
         if end == bytes.len() { assert(raw@ =~= bytes@); }
     }
-    let public = restore::select(raw, true);
-    let working = restore::select(raw, false);
-    let release = restore::unstarted(raw);
-    assert(public.is_some() == working.is_some());
-    assert(public.is_some() == release.is_some());
-    let (_, _) = working?;
-    Some(release.is_some())
+    restore::select(raw, base).is_some()
 }
 
 /// LAW: no writer appends under a restore's mark. What a writer finds when it opens the stored head, by the two steps that the
@@ -2196,8 +2168,8 @@ fn annex_view(data: &Vec<u8>) -> (view: &[u8])
     data.as_slice()
 }
 
-spec fn answers<D, K, H>(
-    version: u64, nonce: u128, requested: Seq<u8>, observed: HeadRecord<D, K, H, Vec<u8>>,
+spec fn answers<D, H>(
+    version: u64, nonce: u128, requested: Seq<u8>, observed: HeadRecord<D, H, Vec<u8>>,
     view: spec_fn(H) -> HeadShape, reply: Verdict<CasDecision>,
 ) -> bool {
     let next = observed.version.0 == version;
@@ -2208,8 +2180,8 @@ spec fn answers<D, K, H>(
 }
 
 /// Settle against the original staged record before dropping its nonce.
-fn annex_reply<D, K, H, S: Fn(&H) -> HeadShape>(
-    sent: &HeadRecord<D, K, H, Vec<u8>>, observed: HeadRecord<D, K, H, Vec<u8>>,
+fn annex_reply<D, H, S: Fn(&H) -> HeadShape>(
+    sent: &HeadRecord<D, H, Vec<u8>>, observed: HeadRecord<D, H, Vec<u8>>,
     shape: S, Ghost(view): Ghost<spec_fn(H) -> HeadShape>,
 ) -> (reply: Verdict<CasDecision>)
     requires sent.version.0 > 0, reflects_shape(shape, view),
@@ -2222,13 +2194,13 @@ fn annex_reply<D, K, H, S: Fn(&H) -> HeadShape>(
 /// the record used to judge any ambiguous reply. Delivery and readback
 /// may observe different heads. The two collection sections are the
 /// decoded projections checked independently by RTDB.
-fn annex_delivery<D: PartialEq, K: PartialEq, H: PartialEq, S: Fn(&H) -> HeadShape + Copy>(
-    original: HeadRecord<D, K, H, Vec<u8>>, expected: HeadVersion, requested: Vec<u8>,
-    current: &HeadRecord<D, K, H, Vec<u8>>, observed: HeadRecord<D, K, H, Vec<u8>>,
+fn annex_delivery<D: PartialEq, H: PartialEq, S: Fn(&H) -> HeadShape + Copy>(
+    original: HeadRecord<D, H, Vec<u8>>, expected: HeadVersion, requested: Vec<u8>,
+    current: &HeadRecord<D, H, Vec<u8>>, observed: HeadRecord<D, H, Vec<u8>>,
     shape: S, Ghost(view): Ghost<spec_fn(H) -> HeadShape>, prior: History, new: History,
 ) -> (out: Result<(bool, Verdict<CasDecision>), Refusal>)
     requires
-        told_by_eq::<D>(), told_by_eq::<K>(), told_by_eq::<H>(),
+        told_by_eq::<D>(), told_by_eq::<H>(),
         reflects_shape(shape, view),
     ensures
         head::annex_status(view(original.head), original.version.0, expected.0,
@@ -2240,7 +2212,7 @@ fn annex_delivery<D: PartialEq, K: PartialEq, H: PartialEq, S: Fn(&H) -> HeadSha
             &&& accepted == (
                 deliveries::matches_source(view(current.head), (current.version.0, current.nonce),
                     (original.version.0, original.nonce))
-                && current.log_ref == original.log_ref && current.feed_key == original.feed_key
+                && current.log_ref == original.log_ref
                 && current.head == original.head && annex_step::permitted(prior, new)
             )
             &&& answers((expected.0 + 1) as u64, original.nonce, requested@, observed, view, reply)
@@ -2252,11 +2224,11 @@ fn annex_delivery<D: PartialEq, K: PartialEq, H: PartialEq, S: Fn(&H) -> HeadSha
     let admitted = annex_step::accepts(
         (current.version.0, current.nonce), (sent.version.0, sent.nonce),
         matches!(now, HeadShape::Ended { .. }),
-        current.log_ref == sent.log_ref, current.feed_key == sent.feed_key, current.head == sent.head,
+        current.log_ref == sent.log_ref, current.head == sent.head,
     );
     proof {
         assert(admitted == (!(now is Ended) && current.version.0 == expected.0
-            && current.nonce == sent.nonce && current.log_ref == sent.log_ref && current.feed_key == sent.feed_key
+            && current.nonce == sent.nonce && current.log_ref == sent.log_ref
             && current.head == sent.head));
     }
     let accepted = admitted && annex_step::direct(prior, new);
@@ -2274,12 +2246,12 @@ fn open_shape(parked: &Option<u64>) -> (s: HeadShape)
 /// immediate successor passing its identity check the Logkeeper sender
 /// can decide the outcome using the original proposal. Other admission
 /// gates may veto a well-identified proposal before its conditional put.
-fn competing_successor<D: PartialEq, K: PartialEq, H: PartialEq, S: Fn(&H) -> HeadShape + Copy>(
-    current: HeadRecord<D, K, H, Vec<u8>>, observed: HeadRecord<D, K, H, Vec<u8>>,
+fn competing_successor<D: PartialEq, H: PartialEq, S: Fn(&H) -> HeadShape + Copy>(
+    current: HeadRecord<D, H, Vec<u8>>, observed: HeadRecord<D, H, Vec<u8>>,
     requested: Vec<u8>, sealed: bool, shape: S, Ghost(view): Ghost<spec_fn(H) -> HeadShape>,
 ) -> (out: Result<(bool, Verdict<CasDecision>), Refusal>)
     requires
-        told_by_eq::<D>(), told_by_eq::<K>(), told_by_eq::<H>(),
+        told_by_eq::<D>(), told_by_eq::<H>(),
         reflects_shape(shape, view),
     ensures
         out.is_ok() == (!(view(current.head) is Ended) && requested@.len() <= head::MAX_HEAD_ANNEX
@@ -2289,7 +2261,7 @@ fn competing_successor<D: PartialEq, K: PartialEq, H: PartialEq, S: Fn(&H) -> He
                 observed.nonce != current.nonce
             } else {
                 observed.nonce == current.nonce && observed.log_ref == current.log_ref
-                    && observed.feed_key == current.feed_key && observed.head == current.head
+                    && observed.head == current.head
             })
             &&& accepted ==> reply == Verdict::Decided(
                 if !sealed && observed.annex@ == requested@ { CasDecision::Won } else { CasDecision::Lost }
@@ -2304,7 +2276,7 @@ fn competing_successor<D: PartialEq, K: PartialEq, H: PartialEq, S: Fn(&H) -> He
     } else {
         annex_step::accepts(
             (current.version.0, current.nonce), (observed.version.0, observed.nonce), ended,
-            current.log_ref == observed.log_ref, current.feed_key == observed.feed_key, current.head == observed.head,
+            current.log_ref == observed.log_ref, current.head == observed.head,
         )
     };
     let expected = current.version;
@@ -2336,13 +2308,13 @@ fn seal_probe<I>(
         None => HeadShape::Open,
     };
     let original = HeadRecord {
-        log_ref: 3u64, feed_key: 5u64, version: HeadVersion(1), nonce: source, head: Some(through), annex: Vec::new(),
+        log_ref: 3u64, version: HeadVersion(1), nonce: source, head: Some(through), annex: Vec::new(),
     };
     let current = HeadRecord {
-        log_ref: 3u64, feed_key: 5u64, version: HeadVersion(1), nonce: source, head: Some(through), annex: Vec::new(),
+        log_ref: 3u64, version: HeadVersion(1), nonce: source, head: Some(through), annex: Vec::new(),
     };
     let direct = HeadRecord {
-        log_ref: 3u64, feed_key: 5u64, version: HeadVersion(2), nonce: source, head: Some(through), annex: Vec::new(),
+        log_ref: 3u64, version: HeadVersion(2), nonce: source, head: Some(through), annex: Vec::new(),
     };
     let none = History { floor: 0, collected: 0, held: None };
     let result = annex_delivery(
@@ -2358,7 +2330,7 @@ fn seal_probe<I>(
     }));
     let ready = current.prepare_nonce(draw).is_some();
     let rival = HeadRecord {
-        log_ref: if wake { 3u64 } else { 4u64 }, feed_key: 5u64, version: HeadVersion(2), nonce: draw,
+        log_ref: if wake { 3u64 } else { 4u64 }, version: HeadVersion(2), nonce: draw,
         head: if wake { None } else { Some(through) }, annex: Vec::new(),
     };
     let Ok((accepted, reply)) = competing_successor(
@@ -2369,168 +2341,20 @@ fn seal_probe<I>(
     (ready, accepted, reply)
 }
 
-/// This is the journal admission check, before a fresh head witness.
-/// The two bounds of a single keeper round need no ordering assumption.
-/// Its lower bound alone determines expiry.
-fn witnessed_candidate(
-    entries: &[(u128, Row<WitnessedDeadline>)], lower: Timestamp, upper: Timestamp,
-    candidate: u64, previous: u64, archive_bound: u64,
-    Ghost(scan): Ghost<Scan<u128, WitnessedDeadline>>,
-) -> (accepted: Option<u64>)
+/// What the log retirement says of the first `bound` positions: `through` is the last one that nobody reads again.
+pub(crate) open spec fn unreadable_below(through: u64, bound: u64) -> bool {
+    bound as int <= through as int + 1
+}
+
+/// The version that a clean pass may certify. The caller names the first position that somebody can still read, and the
+/// last position of all has no next one.
+fn witnessed_candidate(through: u64, candidate: u64, previous: u64, archive_bound: u64) -> (accepted: Option<u64>)
     ensures
-        (accepted is Some) == (previous < candidate && admissible_cut(entries@, |id: u128| id,
-            |until: WitnessedDeadline| until.instant().0 <= lower.0, archive_bound)),
-        accepted matches Some(version) ==> {
-            let links = row_links(entries@, |id: u128| id);
-            let past = |d: WitnessedDeadline| d.instant().0 <= lower.0;
-            &&& version == candidate && previous < version
-            &&& (archive_bound <= 1 || (exists|base: u64|
-                #[trigger] first_in(links, links.len() as int, Some(base))
-                    && released_range(entries@, past, base, archive_bound)
-                    && (sampled(scan, entries@) ==> backed_range(scan, entries@, past, base, archive_bound))))
-        },
+        (accepted is Some) == (previous < candidate && unreadable_below(through, archive_bound)),
+        accepted matches Some(version) ==> version == candidate,
 {
-    let key = |id: u128| -> (value: u128)
-        ensures value == id,
-    { id };
-    let expired = |until: WitnessedDeadline| -> (yes: bool)
-        ensures yes == (until.instant().0 <= lower.0),
-    {
-        matches!(until.judge_interval(lower, upper), DeadlineVerdict::Past)
-    };
-    let accepted = collection_receipt_matches_journal(
-        entries, key, expired, candidate, previous, archive_bound, 0,
-    );
-    let mut j: usize = 0;
-    while j < entries.len()
-        invariant
-            j <= entries@.len(),
-            frontier::total(key), frontier::total(expired),
-            frontier::projects(key, |id: u128| id),
-            frontier::projects(expired, |d: WitnessedDeadline| d.instant().0 <= lower.0),
-            forall|k: int| 0 <= k < j ==> #[trigger] call_ensures(key, (entries@[k].0,), entries@[k].0),
-            forall|k: int| 0 <= k < j ==> match (#[trigger] entries@[k]).1.state {
-                Settled(d) => call_ensures(expired, (d,), d.instant().0 <= lower.0),
-                _ => true,
-            },
-        decreases entries@.len() - j,
-    {
-        let _ = key(entries[j].0);
-        if let Settled(d) = entries[j].1.state {
-            let _ = expired(d);
-        }
-        j += 1;
-    }
-    proof {
-        let id_fn = |id: u128| id;
-        let past = |d: WitnessedDeadline| d.instant().0 <= lower.0;
-        frontier::total_projects(key);
-        frontier::total_projects(expired);
-        assert forall|k: int| 0 <= k < entries@.len() implies {
-            &&& result_of(key)(entries@[k].0) == id_fn(entries@[k].0)
-            &&& match (#[trigger] entries@[k]).1.state {
-                Settled(d) => result_of(expired)(d) == past(d),
-                _ => true,
-            }
-        } by {
-            assert(call_ensures(key, (entries@[k].0,), entries@[k].0));
-            if let Settled(d) = entries@[k].1.state {
-                assert(call_ensures(expired, (d,), d.instant().0 <= lower.0));
-            }
-        }
-        assert(row_links(entries@, result_of(key)) =~= row_links(entries@, id_fn));
-        assert(frontier::row_holds(entries@, result_of(expired)) =~= frontier::row_holds(entries@, past));
-        assert forall|b: u64| #[trigger] released_range(entries@, result_of(expired), b, archive_bound)
-            == released_range(entries@, past, b, archive_bound) by {
-            assert forall|i: int| 0 <= i < entries@.len() implies
-                laws::released((#[trigger] entries@[i]).1, result_of(expired))
-                    == laws::released(entries@[i].1, past) by {
-                if let Settled(d) = entries@[i].1.state {
-                    assert(result_of(expired)(d) == past(d));
-                }
-            }
-            assert forall|p: u64| b <= p < archive_bound implies
-                #[trigger] laws::released_position(entries@, result_of(expired), p)
-                    == laws::released_position(entries@, past, p) by {
-                if laws::released_position(entries@, result_of(expired), p) {
-                    let i = choose|i: int| 0 <= i < entries@.len()
-                        && (#[trigger] entries@[i]).1.extent.base <= p <= entries@[i].1.extent.end
-                        && laws::released(entries@[i].1, result_of(expired));
-                    assert(laws::released(entries@[i].1, past));
-                }
-                if laws::released_position(entries@, past, p) {
-                    let i = choose|i: int| 0 <= i < entries@.len()
-                        && (#[trigger] entries@[i]).1.extent.base <= p <= entries@[i].1.extent.end
-                        && laws::released(entries@[i].1, past);
-                    assert(laws::released(entries@[i].1, result_of(expired)));
-                }
-            }
-            if released_range(entries@, result_of(expired), b, archive_bound) {
-                assert forall|j: int| 0 <= j < entries@.len() && #[trigger] entries@[j].1.extent.base < archive_bound
-                    && (b <= entries@[j].1.extent.end || b <= entries@[j].1.extent.base)
-                    implies laws::released(entries@[j].1, past) by {
-                    assert(laws::released(entries@[j].1, result_of(expired)));
-                }
-                assert forall|p: u64| b <= p < archive_bound implies
-                    #[trigger] laws::released_position(entries@, past, p) by {
-                    assert(laws::released_position(entries@, result_of(expired), p));
-                }
-            }
-            if released_range(entries@, past, b, archive_bound) {
-                assert forall|j: int| 0 <= j < entries@.len() && #[trigger] entries@[j].1.extent.base < archive_bound
-                    && (b <= entries@[j].1.extent.end || b <= entries@[j].1.extent.base)
-                    implies laws::released(entries@[j].1, result_of(expired)) by {
-                    assert(laws::released(entries@[j].1, past));
-                }
-                assert forall|p: u64| b <= p < archive_bound implies
-                    #[trigger] laws::released_position(entries@, result_of(expired), p) by {
-                    assert(laws::released_position(entries@, past, p));
-                }
-            }
-        }
-        if admissible_cut(entries@, result_of(key), result_of(expired), archive_bound) {
-            let links = row_links(entries@, id_fn);
-            if !first_in(links, links.len() as int, None) || archive_bound > 1 {
-                let (b, o) = choose|b: u64, o: Seq<usize>| {
-                    &&& first_in(links, links.len() as int, Some(b))
-                    &&& #[trigger] follows(links, Some(b), o)
-                    &&& frontier::walked(links, b, o)
-                    &&& archive_bound <= frontier::after_chain(b, frontier::last_end(links, o))
-                    &&& released_range(entries@, result_of(expired), b, archive_bound)
-                };
-                assert(released_range(entries@, past, b, archive_bound));
-            }
-        }
-        if admissible_cut(entries@, id_fn, past, archive_bound) {
-            let links = row_links(entries@, id_fn);
-            if !first_in(links, links.len() as int, None) || archive_bound > 1 {
-                let (b, o) = choose|b: u64, o: Seq<usize>| {
-                    &&& first_in(links, links.len() as int, Some(b))
-                    &&& #[trigger] follows(links, Some(b), o)
-                    &&& frontier::walked(links, b, o)
-                    &&& archive_bound <= frontier::after_chain(b, frontier::last_end(links, o))
-                    &&& released_range(entries@, past, b, archive_bound)
-                };
-                assert(released_range(entries@, result_of(expired), b, archive_bound));
-            }
-        }
-        assert(admissible_cut(entries@, result_of(key), result_of(expired), archive_bound)
-            == admissible_cut(entries@, id_fn, past, archive_bound));
-        if accepted is Some && archive_bound > 1 {
-            let links = row_links(entries@, id_fn);
-            let (base, order) = choose|b: u64, o: Seq<usize>| {
-                &&& first_in(links, links.len() as int, Some(b))
-                &&& #[trigger] follows(links, Some(b), o)
-                &&& frontier::walked(links, b, o)
-                &&& archive_bound <= frontier::after_chain(b, frontier::last_end(links, o))
-                &&& released_range(entries@, past, b, archive_bound)
-            };
-            if sampled(scan, entries@) {
-                sampled_range(scan, entries@, past, base, archive_bound);
-            }
-        }
-    }
-    accepted
+    let readable = if through < u64::MAX { through + 1 } else { through };
+    production::certified_history_version(candidate, previous, readable, archive_bound)
 }
 
 /// Mirror the two refusals of the caller without mounting its RPC errors.
@@ -2694,26 +2518,23 @@ fn claim_probe(
     (at, point, x.1, y.1)
 }
 
-/// Reopen the proposed collection section before considering publication. The journal and head
-/// rounds are distinct. Neither success of that comparison nor complete
-/// enumeration of retirement names is required to characterize the edit.
+/// Reopen the proposed collection section before considering publication. The reading of
+/// the log retirement and the head round are distinct. The success of that comparison
+/// is not required to characterize the edit.
 fn witnessed_receipt(
-    entries: &[(u128, Row<WitnessedDeadline>)], journal_lower: Timestamp, journal_upper: Timestamp,
-    floor: u64, before: u64, held: Pending, required: u64, archive_bound: u64,
+    through: u64, floor: u64, before: u64, held: Pending, required: u64, archive_bound: u64,
     head_lower: Timestamp, head_upper: Timestamp, length: (u64, u32), rate: u32,
     suffix: &[u8], other_flags: u16,
-    Ghost(scan): Ghost<Scan<u128, WitnessedDeadline>>,
 ) -> (edit: Decision)
     requires bounded(floor, before, held), other_flags & 0x60u16 == 0,
     ensures
         annex_step::permitted(
             History { floor, collected: before, held },
             History { floor, collected: edit.1, held: edit.2 }),
-        edit == deliveries::proposed(entries@, journal_lower, floor, before, held, required,
+        edit == deliveries::proposed(through, floor, before, held, required,
             archive_bound, head_lower, head_upper, length, rate),
         ({
-            let past = |d: WitnessedDeadline| d.instant().0 <= journal_lower.0;
-            let clean = admissible_cut(entries@, |id: u128| id, past, archive_bound);
+            let clean = unreadable_below(through, archive_bound);
             &&& bounded(floor, edit.1, edit.2) && before <= edit.1
             &&& (edit.1 > before) == (clean && (held matches Some((at, until))
                 && at <= required <= floor && until.instant().0 <= head_lower.0
@@ -2721,12 +2542,7 @@ fn witnessed_receipt(
             &&& edit.1 > before ==> (held matches Some((at, _)) && edit.1 == at)
             &&& edit.0 != Ok(true) ==> edit.1 == before && edit.2 == held
             &&& edit.0 == Ok(true) ==> {
-                let links = row_links(entries@, |id: u128| id);
                 &&& before < required <= floor && clean
-                &&& (archive_bound <= 1 || (exists|base: u64|
-                    #[trigger] first_in(links, links.len() as int, Some(base))
-                    && released_range(entries@, past, base, archive_bound)
-                    && (sampled(scan, entries@) ==> backed_range(scan, entries@, past, base, archive_bound))))
                 &&& (edit.2 is None) == (required == edit.1)
                 &&& edit.2 matches Some((at, d)) ==> {
                     &&& at == required
@@ -2736,12 +2552,8 @@ fn witnessed_receipt(
             }
         }),
 {
-    hide(admissible_cut);
-    hide(released_range);
     hide(release::step);
-    let Some(candidate) = witnessed_candidate(
-        entries, journal_lower, journal_upper, required, before, archive_bound, Ghost(scan),
-    ) else {
+    let Some(candidate) = witnessed_candidate(through, required, before, archive_bound) else {
         return (Ok(false), before, held);
     };
     let (reply, collected, pending) = record(floor, before, held, candidate, head_lower, head_upper, length, rate);
@@ -2759,79 +2571,6 @@ fn witnessed_receipt(
         (reply, position, claim)
     } else {
         (reply, before, held)
-    }
-}
-
-/// The local beginning at one forces the pass to release every
-/// observed copy starting there, including a zero-length rival.
-proof fn at_origin(
-    rows: Seq<(u128, Row<WitnessedDeadline>)>, floor: Timestamp, i: int,
-)
-    requires
-        0 <= i < rows.len(), rows[0].1.extent.begins_log, rows[0].1.extent.base == 1,
-        rows[i].1.extent.base == 1,
-        admissible_cut(rows, |id: u128| id, |d: WitnessedDeadline| d.instant().0 <= floor.0, 3),
-    ensures rows[i].1.state matches Settled(d) && d.instant().0 <= floor.0,
-{
-    let links = row_links(rows, |id: u128| id);
-    let past = |d: WitnessedDeadline| d.instant().0 <= floor.0;
-    assert(admissible_cut(rows, |id: u128| id, past, 3));
-    assert(links.len() == rows.len() && links[0].begins_log && links[0].base == 1);
-    let (b, o) = choose|b: u64, o: Seq<usize>| {
-        &&& first_in(links, links.len() as int, Some(b))
-        &&& #[trigger] follows(links, Some(b), o)
-        &&& frontier::walked(links, b, o)
-        &&& 3 <= frontier::after_chain(b, frontier::last_end(links, o))
-        &&& released_range(rows, past, b, 3)
-    };
-    assert(first_in(links, links.len() as int, Some(b)));
-    assert(b <= links[0].base);
-    assert(released_range(rows, past, b, 3));
-    assert(b <= rows[i].1.extent.base < 3);
-    assert(laws::released(rows[i].1, past));
-}
-
-/// The same certified prefix is held immediately before the deadline
-/// and released at equality. Omitting a single unsettled empty extent
-/// turns a refusal into a receipt even at the same witnessed time.
-#[verifier::spinoff_prover]
-fn missing_copy_changes_the_candidate(Ghost(scan): Ghost<Scan<u128, WitnessedDeadline>>) {
-    let origin = Row {
-        format: retirement::SEGMENT_RETIREMENT_FORMAT,
-        extent: retirement::SegmentExtent { base: 1, end: 2, begins_log: true, predecessor: None },
-        state: Settled(WitnessedDeadline::from_micros(20)),
-    };
-    let rival = Row {
-        format: retirement::SEGMENT_RETIREMENT_FORMAT,
-        extent: retirement::SegmentExtent { base: 1, end: 0, begins_log: false, predecessor: None },
-        state: retirement::SegmentRetirementState::Pending,
-    };
-    let listed = [(1u128, origin)];
-    let both = [(1u128, origin), (2u128, rival)];
-    let before = witnessed_candidate(&listed, Timestamp(19), Timestamp(25), 2, 1, 3, Ghost(scan));
-    let exact = witnessed_candidate(&listed, Timestamp(20), Timestamp(25), 2, 1, 3, Ghost(scan));
-    let held = witnessed_candidate(&both, Timestamp(20), Timestamp(25), 2, 1, 3, Ghost(scan));
-    proof {
-        if before is Some { at_origin(listed@, Timestamp(19), 0); }
-        if held is Some { at_origin(both@, Timestamp(20), 1); }
-        assert(before is None && held is None);
-        let id = |id: u128| id;
-        let past = |d: WitnessedDeadline| d.instant().0 <= 20;
-        let links = row_links(listed@, id);
-        let order = seq![0usize];
-        assert(links[0].begins_log && links[0].base == 1);
-        assert(first_in(links, 1, Some(1)));
-        assert(follows(links, Some(1), order)) by { reveal(follows); }
-        assert(frontier::walked(links, 1, order));
-        assert(frontier::last_end(links, order) == Some(2));
-        assert(laws::released(listed@[0].1, past));
-        assert forall|p: u64| 1 <= p < 3 implies
-            #[trigger] laws::released_position(listed@, past, p) by {
-            assert(listed@[0].1.extent.base <= p <= listed@[0].1.extent.end);
-        }
-        assert(released_range(listed@, past, 1, 3));
-        assert(admissible_cut(listed@, id, past, 3));
-        assert(exact == Some(2u64));
     }
 }
 
@@ -2857,87 +2596,6 @@ fn terminal_probe(left: i64, right: i64) -> (probe: (Timestamp, bool, bool))
     let (_, a) = read_terminal(left, at, at);
     let (_, b) = read_terminal(right, at, at);
     (at, a, b)
-}
-
-/// After validating the named end of a terminal tile, its maximum
-/// deadline answers every future expiry question on the tile, including
-/// one at exact equality.
-fn witnessed_terminal(
-    entries: &[(u128, Row<WitnessedDeadline>)], last: u128, end: u64,
-    lower: Timestamp, upper: Timestamp,
-) -> (receipt: Option<(WitnessedDeadline, bool)>)
-    ensures receipt matches Some((until, past)) ==> {
-        let links = row_links(entries@, |id: u128| id);
-        &&& past == (until.instant().0 <= lower.0)
-        &&& past == (forall|i: int| 0 <= i < entries@.len() ==>
-            (#[trigger] entries@[i].1.state matches Settled(d) && d.instant().0 <= lower.0))
-        &&& exists|i: int| 0 <= i < entries@.len() &&
-            (#[trigger] entries@[i].1.state matches Settled(d) && d.instant() == until.instant())
-        &&& exists|o: Seq<usize>| #[trigger] follows(links, None, o) && ends_at(links, o, last, end)
-    },
-{
-    let key = |id: u128| -> (value: u128) ensures value == id, { id };
-    let micros = |d: WitnessedDeadline| -> (value: i64)
-        ensures value == d.instant().0,
-    { d.as_micros() };
-    let count = entries.len();
-    let Some(maximum) = terminal(last, end, entries, key, micros) else {
-        return None;
-    };
-    let (until, past) = read_terminal(maximum, lower, upper);
-    let mut j: usize = 0;
-    while j < entries.len()
-        invariant
-            j <= entries@.len(),
-            frontier::total(key), frontier::total(micros),
-            frontier::projects(key, |id: u128| id),
-            frontier::projects(micros, |d: WitnessedDeadline| d.instant().0),
-            forall|k: int| 0 <= k < j ==> #[trigger] call_ensures(key, (entries@[k].0,), entries@[k].0),
-            forall|k: int| 0 <= k < j ==> match (#[trigger] entries@[k]).1.state {
-                Settled(d) => call_ensures(micros, (d,), d.instant().0),
-                _ => true,
-            },
-        decreases entries@.len() - j,
-    {
-        let _ = key(entries[j].0);
-        if let Settled(d) = entries[j].1.state {
-            let _ = micros(d);
-        }
-        j += 1;
-    }
-    proof {
-        let id_fn = |id: u128| id;
-        let view_fn = |d: WitnessedDeadline| d.instant().0;
-        frontier::total_projects(key);
-        frontier::total_projects(micros);
-        assert forall|k: int| 0 <= k < entries@.len() implies {
-            &&& result_of(key)(entries@[k].0) == id_fn(entries@[k].0)
-            &&& match (#[trigger] entries@[k]).1.state {
-                Settled(d) => result_of(micros)(d) == view_fn(d),
-                _ => true,
-            }
-        } by {
-            assert(call_ensures(key, (entries@[k].0,), entries@[k].0));
-            if let Settled(d) = entries@[k].1.state {
-                assert(call_ensures(micros, (d,), d.instant().0));
-            }
-        }
-        let links = row_links(entries@, id_fn);
-        let deadlines = row_deadlines(entries@, view_fn);
-        assert(row_links(entries@, result_of(key)) =~= links);
-        assert(row_deadlines(entries@, result_of(micros)) =~= deadlines);
-        assert(links.len() == count);
-        terminal_trace(links, deadlines, last, end, Some(maximum));
-        let at = choose|i: int| 0 <= i < deadlines.len() && #[trigger] deadlines[i] == Some(maximum);
-        assert(entries@[at].1.state matches Settled(d) && d.instant() == until.instant());
-        if past {
-            assert forall|i: int| 0 <= i < entries@.len() implies
-                (#[trigger] entries@[i].1.state matches Settled(d) && d.instant().0 <= lower.0) by {
-                assert(deadlines[i] matches Some(d) && d <= maximum);
-            }
-        }
-    }
-    Some((until, past))
 }
 
 }

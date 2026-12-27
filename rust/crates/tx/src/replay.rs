@@ -3787,10 +3787,9 @@ mod stream_index_tests {
 
     #[tokio::test]
     async fn a_fork_child_begins_at_log_position_one_with_versions_above_its_parents() {
-        use logkeeper_contract::{
-            BatchSeal, Checkpoint, CheckpointEvidence, FeedKey, KeeperId, LOG_FORMAT, Member, NodeId, Predecessor,
-            SegmentGenesis, Signer, Zone, chain_base, root_digest,
-        };
+        use {logkeeper_contract::{
+    BatchSeal, Checkpoint, CheckpointEvidence, KeeperId, LOG_FORMAT, Member, NodeId, Signer, Zone, chain_base, root_digest,
+}, logkeeper_proto::{Predecessor, SegmentGenesis}};
         use rtdb_domain::placement::{DbRef, Scope};
         use rtdb_log::{RootBasis, log_address, memory::named};
         use rtdb_fold_persisted::{
@@ -3820,8 +3819,8 @@ mod stream_index_tests {
         let Scope { cell, pool } = named("test", "pool");
         let log_ref = log_address::log_ref(&DbRef { cell, pool, db: parent });
         let genesis = SegmentGenesis {
-            writer_binding: logkeeper_contract::IdentitySignature::new(Vec::new(), logkeeper_contract::ED25519, Vec::new()).unwrap(),
-            format: LOG_FORMAT, admission: 0, quiet_ms: 0, feed_key: FeedKey::for_log(log_ref.log),
+            writer_binding: logkeeper_contract::IdentitySignature::new(logkeeper_contract::SignerCredential::CertChain(Vec::new()), logkeeper_contract::ED25519, Vec::new()).unwrap(),
+            format: LOG_FORMAT, admission: 0, quiet_ms: 0,
             log_ref: log_ref.clone(), writer: [1; 32], writer_node: NodeId(1), segment_key: signer.public_key(),
             base: Lsn(1), predecessor: Predecessor::Empty { opaque_root_digest: root_digest(&parent_birth.root) }, nonce: 1,
             last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),
@@ -3938,10 +3937,9 @@ mod idle_witness_replay_tests {
 
 use std::sync::Arc;
 
-    use logkeeper_contract::{
-        ClockBounds, ED25519, IdentitySignature, IdentitySigner, KeeperId, Lsn, NodeId,
-        PositionState, SegmentId, SignKind, SignedPosition, Signer, Stamps,
-    };
+    use {logkeeper_law::ClockBounds, logkeeper_contract::{
+    ED25519, IdentitySignature, IdentitySigner, KeeperId, Lsn, NodeId, PositionState, SegmentId, SignKind, SignedPosition, Signer,
+}, logkeeper_proto::Stamps};
     use {rtdb_history::Entry as HistoryEntry, rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, IdleRound}};
     use rtdb_log::segment_log::{Entry, SegmentLog, unframe_frame_payload};
     use rtdb_value::{coord::{Cut, TimedCut, WriterEpoch}, timestamp::Timestamp};
@@ -3962,7 +3960,7 @@ use std::sync::Arc;
 
         fn sign(&self, kind: SignKind, bytes: &[u8]) -> std::io::Result<IdentitySignature> {
             IdentitySignature::new(
-                vec![self.signer.public_key().to_vec()],
+                logkeeper_contract::SignerCredential::RawPublicKey(self.signer.public_key()),
                 ED25519,
                 self.signer.sign(kind, bytes).to_vec(),
             )

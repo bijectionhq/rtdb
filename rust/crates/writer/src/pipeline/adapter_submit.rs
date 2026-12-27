@@ -9,7 +9,7 @@ use rtdb_value::error::AfterApply;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_log::{fenced_end, no_writer};
 use rtdb_log::write_anomaly;
-use logkeeper_contract::{Lsn, Refusal, SegmentRef};
+use {logkeeper_contract::Lsn, logkeeper_proto::{Cause, SegmentRef}};
 use rtdb_log::{sealed_frame::{CommittedTip, SealedFrame}, writer_seal::WriterSeal};
 use rtdb_frame_evidence::commit_proof::CommitRequirement;
 use rtdb_tx_contract::receipt::Receipt;
@@ -226,7 +226,7 @@ impl WriteView<'_> {
         let failed = |error| Err(rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)));
         match seat.writer.committed_seal_holding(at).await {
             Ok(seal) => return sealed(seal),
-            Err(Refusal::NotFound | Refusal::Uncommitted { .. } | Refusal::Fenced | Refusal::NotWriter) => {}
+            Err(Cause::NotFound | Cause::Uncommitted { .. } | Cause::Fenced | Cause::NotWriter) => {}
             Err(error) => return failed(error),
         }
         match seat.log.seal_holding_on(holding, at, holding_end).await {

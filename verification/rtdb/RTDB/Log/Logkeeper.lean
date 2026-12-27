@@ -2,10 +2,11 @@ import RTDB.Log.FencedLog
 import RTDB.Log.Port
 import RTDB.Log.Settle
 import Logkeeper.Ideal.Durability
-import Logkeeper.Boundary
 import Logkeeper.Composition
+import Logkeeper.Keeper.DoubleBuffer
 import Logkeeper.QuorumDurability
 import Logkeeper.Ideal.Theorems
+import Logkeeper.WalNamespace
 
 set_option autoImplicit false
 set_option warningAsError true
@@ -1629,7 +1630,8 @@ theorem commitments_bind {hash : _root_.Logkeeper.Plain.HashInput C D → D} {fi
       free _ _ _ rfl (by rw [plainLeaves_length, plainLeaves_length, size])
       (fun _ inner => Or.inl (Or.inr inner)) (fun _ inner => Or.inr (Or.inr inner)) root)
 
-open _root_.Logkeeper.Boundary.Wal in
+open _root_.Logkeeper.Keeper.DoubleBuffer
+  (Barriers Flight Install Queue Service.Responsive Service.Trace Service.turns) in
 /-- Export the advance at the sending prefix, before any observer polls
 the result. The selected report determines the detached cut on each lane.
 Candidates are authenticated lane observations for
@@ -1855,7 +1857,8 @@ theorem Timeline.packet_journal (line : Timeline H d0 key states)
     unfold View.head at cut
     omega
 
-open _root_.Logkeeper.Boundary.Wal in
+open _root_.Logkeeper.Keeper.DoubleBuffer
+  (Barriers Flight Install Queue Service.Responsive Service.Trace Service.turns) in
 /-- Scheduled extending pushes, with actual keeper-to-writer delivery.
 X-3 binds each released body to its own authenticated accepted prefix.
 No sync timestamp, writer step or successful recovery is an input. -/
@@ -2415,7 +2418,9 @@ theorem Timeline.replacement_claim (line : Timeline H d0 key states)
 
 section Physical
 
-open _root_.Logkeeper.Boundary.Wal _root_.Logkeeper.Ideal.WalRestart
+open _root_.Logkeeper.Keeper.DoubleBuffer (Barriers Flight Queue Queue.initial Reach Step frameEnd learned reach_inv)
+open _root_.Logkeeper.Ideal.WalNamespace (Segment interval_scan openInterval recover successorEnd)
+open _root_.Logkeeper.Ideal.WalRestart
 
 /-- The selected active file comes from the manifest-relative interval.
 File sync and directory sync are the successful publication case. No independent
@@ -2542,7 +2547,7 @@ theorem reused_slot_control (first second : List UInt8) :
   have two : Receipt.Ordered 7 second 1 b := .push a one.position.1 rfl rfl
   have both : Receipt.Ordered 7 first 0 b := .later one (.decide a 7 second rfl)
   let c := { b with frontier := some 2, flight := b.pending, pending := [] }
-  have detach : Logkeeper.Boundary.Wal.Step b c := .detach b rfl rfl (Nat.zero_lt_succ 1)
+  have detach : _root_.Logkeeper.Keeper.DoubleBuffer.Step b c := .detach b rfl rfl (Nat.zero_lt_succ 1)
   exact ⟨{ c with failed := true }, .later (.later both detach) (.syncFails c 2 rfl),
     .later (.later two detach) (.syncFails c 2 rfl), rfl, rfl, rfl, rfl⟩
 

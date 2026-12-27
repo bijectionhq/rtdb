@@ -17,9 +17,6 @@ pub(crate) mod audit;
 mod content;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod deadline;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod drops;
 mod ended_issuer;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod erasure_step;
@@ -758,10 +755,6 @@ pub enum ErasureIncident {
     /// A suspended `database` keeps its records through `end`, because it could not read them or because one of them commits
     /// more than erasure, within [`DEADLINE_MARGIN`] of `erase_by`, the earliest deadline of the erases it holds open.
     SuspendedSegmentUnread { database: Uuid, end: u64, erase_by: Timestamp },
-    /// The drop of `segment` is still owed although no retry has needed its last record, of time `committed`, for longer than
-    /// the margin of the collection. The archive keeps its packs from there on, since they alone describe the segment once
-    /// its keepers are lost.
-    SegmentUndropped { database: Uuid, segment: Uuid, committed: Option<Timestamp> },
     /// `object`, which a collection of `database` has to delete, does not decode, or is gone although no removal of it began.
     /// Its replacements are therefore unknown. The object and what leads to it stay, and every other object goes.
     ObjectUnsettled { database: Uuid, object: ObjectKey },
@@ -936,11 +929,6 @@ impl ErasureIncident {
                 tracing::error!(metric = IncidentKind::SuspendedSegmentUnread.metric(), %database, end, erase_by = erase_by.0,
                     "A suspended database keeps a log segment that it could not read or that holds more than erasure, so the segment's key lives within the margin of an open erase's deadline");
                 Some((IncidentKind::SuspendedSegmentUnread, Some(*database)))
-            }
-            Self::SegmentUndropped { database, segment, committed } => {
-                tracing::error!(metric = IncidentKind::SegmentUndropped.metric(), %database, %segment, committed = ?committed.map(|at| at.0),
-                    "A log segment below the restorable floor is not dropped, so its key lives and the archive keeps its packs. If a keeper of it is lost for good, record that with `rtdb destroyed-keeper-store`");
-                Some((IncidentKind::SegmentUndropped, Some(*database)))
             }
             Self::ObjectUnsettled { database, object } => {
                 tracing::error!(metric = IncidentKind::ObjectUnsettled.metric(), %database, %object,
@@ -1943,7 +1931,7 @@ impl Collector {
                 let arms = missing.into_iter().take(2).map(|member| {
                     dues.arm_frames(DestroyFrames { issuer, position, member, due: Timestamp(0) })
                 });
-                for result in logkeeper_effects::join_all(arms).await {
+                for result in bijection_effects::join_all(arms).await {
                     result?;
                 }
             } else if let Some(&member) = missing.first() {
@@ -1951,7 +1939,7 @@ impl Collector {
             }
             Ok::<_, Anomaly>((lost, members))
         };
-        let (offered, followed) = logkeeper_effects::join2(offer, self.confirm_recovery(issuer, position, &evidence, turn)).await;
+        let (offered, followed) = bijection_effects::join2(offer, self.confirm_recovery(issuer, position, &evidence, turn)).await;
         let (lost, members) = offered?;
         if !followed? {
             return Ok(false);

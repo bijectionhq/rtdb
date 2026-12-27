@@ -12,7 +12,7 @@ use rtdb_cell::head_access::HeadAccess;
 use rtdb_cell_registers::records::{NameRecord, NamedRecord};
 use rtdb_cell::maintenance::due_store::DueStore;
 use rtdb_crypto::{ConnectionProof, signed::Signed};
-use logkeeper_effects::{WallClock, WallTime};
+use bijection_effects::{WallClock, WallTime};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_trust::{
     capability::{

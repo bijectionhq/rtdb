@@ -1,6 +1,6 @@
 //! Composition laws for the steps mounted by this area.
 
-use crate::{asked_dues_step, change_feed_step, decimal_text_step, ipc_decimal_step, readings_step, terminal_segments_step};
+use crate::{asked_dues_step, change_feed_step, decimal_text_step, ipc_decimal_step, readings_step};
 use vstd::prelude::*;
 
 verus! {
@@ -45,20 +45,10 @@ proof fn ordinary_fraction_has_bounded_padding(length: int, scale: int)
 {
 }
 
-
-
 proof fn a_released_page_never_projects_as_a_control<T>(reply: T)
     ensures
         change_feed_step::unguarded(change_feed_step::Frame::Control(reply)) == Some(reply),
         change_feed_step::unguarded(change_feed_step::Frame::<T>::Released) is None,
-{
-}
-
-proof fn naming_preserves_extent_but_does_not_supply_genesis<T>(segment: T, id: u128, base: u64)
-    ensures
-        terminal_segments_step::coordinates(terminal_segments_step::Evidence::Observed { segment, id, base })
-            == terminal_segments_step::coordinates(terminal_segments_step::Evidence::<T>::Named { id, base }),
-        terminal_segments_step::description(terminal_segments_step::Evidence::<T>::Named { id, base }) is None,
 {
 }
 

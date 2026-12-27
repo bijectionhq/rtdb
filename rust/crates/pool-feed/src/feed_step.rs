@@ -1,4 +1,4 @@
-//! Pure decision and validation steps for pool-feed head classification, successor expansion,
+//! Pure decision and validation steps for pool-feed head classification, page delivery,
 //! verifier checks and time-window scanning.
 
 #![allow(unexpected_cfgs)]
@@ -89,18 +89,6 @@ pub(crate) fn classify_head_step(
     }
 }
 
-/// Whether a terminal Successors page supplies one start cursor per successor range.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> ranges_len == start_cursors_len))]
-pub(crate) fn successors_header_valid(ranges_len: usize, start_cursors_len: usize) -> bool {
-    ranges_len == start_cursors_len
-}
-
-/// Whether a successor range entry agrees with its paired start cursor.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (same_range_id && same_start_cursor)))]
-pub(crate) fn successor_entry_valid(same_range_id: bool, same_start_cursor: bool) -> bool {
-    same_range_id && same_start_cursor
-}
-
 /// Exponential backoff shift capped at 16 (`2^16`), zero-safe for any refusal count.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <= 16,
@@ -117,20 +105,20 @@ pub(crate) fn backoff_shift(refusals: u32) -> u32 {
     }
 }
 
-/// Whether a polled page must be delivered (`tells`) and whether the follower is caught up (`caught_up`).
+/// Whether a polled page must be delivered (`tells`) and whether the follower is caught up (`caught_up`). `stale` says that
+/// the subscriber needs the page's position even without a change.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out.tells <==> (!changes_empty || is_reset || horizon_advanced),
-    out.caught_up <==> ((changes_empty && caught_up_end) || is_reset),
+    out.tells <==> (!changes_empty || stale),
+    out.caught_up <==> (changes_empty && caught_up_end),
 ))]
 pub(crate) fn page_disposition(
     changes_empty: bool,
     caught_up_end: bool,
-    is_reset: bool,
-    horizon_advanced: bool,
+    stale: bool,
 ) -> PageDisposition {
     PageDisposition {
-        tells: !changes_empty || is_reset || horizon_advanced,
-        caught_up: (changes_empty && caught_up_end) || is_reset,
+        tells: !changes_empty || stale,
+        caught_up: changes_empty && caught_up_end,
     }
 }
 

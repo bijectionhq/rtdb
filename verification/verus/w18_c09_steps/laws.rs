@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{catalog_step, frame_step, owed_step, seating_step::{self, Link}, slots_step};
+use crate::{catalog_step, frame_step, seating_step::{self, Link}, slots_step};
 use vstd::prelude::*;
 
 verus! {
@@ -10,14 +10,6 @@ proof fn every_node_has_a_slot(memory: u64, footprint: u64, most: usize)
     ensures
         slots_step::within_usize(slots_step::slots(memory, footprint)) >= 1,
         slots_step::possible(most) >= 1,
-{
-}
-
-
-/// A segment that no place of a journal names is named by no beginning of the journal either.
-proof fn a_segment_outside_a_journal_is_outside_its_parts(journal: Seq<u128>, segment: u128, part: int)
-    requires 0 <= part <= journal.len(), owed_step::absent(journal, segment, journal.len() as int),
-    ensures owed_step::absent(journal, segment, part),
 {
 }
 

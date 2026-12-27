@@ -1,12 +1,11 @@
 {
-  "summary": "Pure decisions for reply evidence, scoped read floors and row labels, stale footprints, ordered merges, segment holds and column equalities.",
+  "summary": "Pure decisions for reply evidence, scoped read floors and row labels, stale footprints, ordered merges and column equalities.",
   "caller_sources": [
     "rust/crates/adapter-api/src/evidence/reply.rs",
     "rust/crates/adapter-api/src/evidence/cut.rs",
     "rust/crates/adapter-feeds/src/scope_filter.rs",
     "rust/crates/index-witness/src/footprint.rs",
     "rust/crates/typed-engine/src/ordered_merge.rs",
-    "rust/crates/cell-registers/src/records/keeper_release.rs",
     "rust/crates/plan/src/rules/equalities.rs"
   ],
   "flags": [
@@ -56,8 +55,6 @@
     "proof::candidate::first_of_key": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
     "proof::candidate::tied": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
     "proof::laws::a_candidate_and_its_source_exist_together": "verification/verus/w21_c08_steps/laws.rs",
-    "proof::release_step::holds_any": "rust/crates/cell-registers/src/records/keeper_release/release_step.rs",
-    "proof::release_step::covering_statement": "rust/crates/cell-registers/src/records/keeper_release/release_step.rs",
     "proof::equality_step::exact_scalar": "rust/crates/plan/src/rules/equalities/equality_step.rs",
     "proof::equality_step::column_first": "rust/crates/plan/src/rules/equalities/equality_step.rs",
     "proof::equality_step::typed_position": "rust/crates/plan/src/rules/equalities/equality_step.rs",
@@ -83,53 +80,173 @@
   "controls": {
     "reply_database_checks_only_width": {
       "defect": "A different database of the same width passes the identity check.",
-      "mutate": [{"file":"rust/crates/adapter-api/src/evidence/reply_step.rs","find":"    same\n}","replace":"    named.len() == 16\n}"}],
-      "expect": [{"file":"rust/crates/adapter-api/src/evidence/reply_step.rs","function":"same_database","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "find": "    same\n}",
+          "replace": "    named.len() == 16\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "function": "same_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "reply_unsigned_header_ignores_evidence": {
       "defect": "An answer with refusal evidence passes for an unsigned claim.",
-      "mutate": [{"file":"rust/crates/adapter-api/src/evidence/reply_step.rs","find":"if evidence { UnsignedHeader::RecordedEvidence }","replace":"if !evidence { UnsignedHeader::RecordedEvidence }"}],
-      "expect": [{"file":"rust/crates/adapter-api/src/evidence/reply_step.rs","function":"unsigned_header","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "find": "if evidence { UnsignedHeader::RecordedEvidence }",
+          "replace": "if !evidence { UnsignedHeader::RecordedEvidence }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "function": "unsigned_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "unsigned_cut_trusts_itself": {
       "defect": "The embedded cut is checked against its own database instead of the original request.",
-      "mutate": [{"file":"verification/verus/w21_c08_steps/laws.rs","find":"reply_step::same_database(cut.as_slice(), expected)","replace":"reply_step::same_database(cut.as_slice(), cut)"}],
-      "expect": [{"file":"verification/verus/w21_c08_steps/laws.rs","function":"unsigned_claim_names_the_callers_database","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w21_c08_steps/laws.rs",
+          "find": "reply_step::same_database(cut.as_slice(), expected)",
+          "replace": "reply_step::same_database(cut.as_slice(), cut)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w21_c08_steps/laws.rs",
+          "function": "unsigned_claim_names_the_callers_database",
+          "category": "assertion failed"
+        }
+      ]
     },
     "ordered_range_ends_in_corruption": {
       "defect": "An exhausted range is mistaken for a short index key.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs", "find": "None => Ok(None),", "replace": "None => Err(ShortKey),"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs", "function": "offered", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
+          "find": "None => Ok(None),",
+          "replace": "None => Err(ShortKey),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
+          "function": "offered",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "ordered_head_exchanges_bytes": {
       "defect": "The heap stores the place as the ordered suffix.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs", "find": "    (suffix, place, range)\n", "replace": "    (place, suffix, range)\n"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs", "function": "head_seat", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
+          "find": "    (suffix, place, range)\n",
+          "replace": "    (place, suffix, range)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
+          "function": "head_seat",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "ordered_head_projects_place_first": {
       "defect": "The emitted position reverses its place and suffix.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs", "find": "Some((suffix, place, _)) => Some((suffix, place))", "replace": "Some((suffix, place, _)) => Some((place, suffix))"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs", "function": "position_of", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
+          "find": "Some((suffix, place, _)) => Some((suffix, place))",
+          "replace": "Some((suffix, place, _)) => Some((place, suffix))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
+          "function": "position_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "ordered_head_advances_range_zero": {
       "defect": "Each tie advances range zero instead of the range that supplied the entry.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs", "find": "Some((_, _, range)) => Some(range)", "replace": "Some((_, _, range)) => Some(0)"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs", "function": "range_of", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
+          "find": "Some((_, _, range)) => Some(range)",
+          "replace": "Some((_, _, range)) => Some(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
+          "function": "range_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "ordered_row_drops_first_entry": {
       "defect": "The row count omits the first entry.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs", "find": "{ 1 + ties }", "replace": "{ ties }"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs", "function": "entry_count", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
+          "find": "{ 1 + ties }",
+          "replace": "{ ties }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
+          "function": "entry_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w21_reply_unsigned_time": {
       "defect": "Unsigned evidence admits a timestamp with no sealed frame.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/reply_step.rs", "find": "(None, None) if !commit && !timed =>", "replace": "(None, None) if !commit =>"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/reply_step.rs", "function": "erased_form", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "find": "(None, None) if !commit && !timed =>",
+          "replace": "(None, None) if !commit =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "function": "erased_form",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w21_reply_effect_tags": {
       "defect": "The reader and its local specification both decode tag three as a definite refusal.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/reply_step.rs", "find": "const NOT_APPLIED: i32 = 1;", "replace": "const NOT_APPLIED: i32 = 3;"}],
-      "expect": [{"file": "verification/verus/w21_c08_steps/laws.rs", "function": "a_settled_refusal_does_not_speak_of_appends", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "find": "const NOT_APPLIED: i32 = 1;",
+          "replace": "const NOT_APPLIED: i32 = 3;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w21_c08_steps/laws.rs",
+          "function": "a_settled_refusal_does_not_speak_of_appends",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w21_c08_visibility_missed_floor": {
       "defect": "Refuses the cut that stands at its floor.",
@@ -416,40 +533,6 @@
         {
           "file": "rust/crates/index-witness/src/footprint/footprint_step.rs",
           "function": "rechecks",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c08_release_holds_any": {
-      "defect": "Lets a pool retire over the segments of one database.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-registers/src/records/keeper_release/release_step.rs",
-          "find": "    listed > 0\n",
-          "replace": "    listed > 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-registers/src/records/keeper_release/release_step.rs",
-          "function": "holds_any",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c08_release_covering_statement": {
-      "defect": "Takes a statement on one store for its replacement.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-registers/src/records/keeper_release/release_step.rs",
-          "find": "    if covers { statement } else { None }\n",
-          "replace": "    statement\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-registers/src/records/keeper_release/release_step.rs",
-          "function": "covering_statement",
           "category": "postcondition not satisfied"
         }
       ]

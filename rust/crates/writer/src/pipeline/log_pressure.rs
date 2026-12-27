@@ -17,7 +17,7 @@
 
 use std::time::Duration;
 
-use logkeeper_effects::Tick;
+use bijection_effects::Tick;
 use logkeeper_contract::{Lsn};
 use rtdb_log::roll_bytes;
 

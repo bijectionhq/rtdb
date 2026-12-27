@@ -85,7 +85,6 @@ incidents! {
     ImagesHeldLate, IMAGES_HELD_LATE_TOTAL, "rtdb_erasure_images_held_late_total";
     RecoveryPointLost, RECOVERY_POINT_LOST_TOTAL, "rtdb_erasure_recovery_point_lost_total";
     LostRegionHeld, LOST_REGION_HELD_TOTAL, "rtdb_erasure_lost_region_held_total";
-    SegmentUndropped, SEGMENT_UNDROPPED_TOTAL, "rtdb_erasure_segment_undropped_total";
     ObjectUnsettled, OBJECT_UNSETTLED_TOTAL, "rtdb_erasure_object_unsettled_total";
     UploadUnrooted, UPLOAD_UNROOTED_TOTAL, "rtdb_erasure_upload_unrooted_total";
     LedgerShort, LEDGER_SHORT_TOTAL, "rtdb_erasure_ledger_short_total";

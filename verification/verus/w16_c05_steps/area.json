@@ -26,9 +26,7 @@
     "proof::flush_step::masked_through": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
     "proof::flush_step::waited": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
     "proof::flush_step::settles_fork": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
-    "proof::flush_step::owes_barrier": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
     "proof::flush_step::floor_rose": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
-    "proof::flush_step::seals_segment": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
     "proof::values_funded_step::group_end": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
     "proof::values_funded_step::list_slots": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
     "proof::laws::padding_takes_room_but_empty_lists_do_not": "verification/verus/w16_c05_steps/laws.rs",
@@ -170,23 +168,6 @@
         }
       ]
     },
-    "w16_c05_flush_owes_barrier": {
-      "defect": "A segment that ends at the limit is left out.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
-          "find": "    end <= limit && !tiled\n",
-          "replace": "    end < limit && !tiled\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
-          "function": "owes_barrier",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w16_c05_flush_floor_rose": {
       "defect": "A log that begins where it began counts as trimmed.",
       "mutate": [
@@ -200,23 +181,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
           "function": "floor_rose",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w16_c05_flush_seals_segment": {
-      "defect": "A seal of another segment counts as this one's.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
-          "find": "    sealed == segment && through == end\n",
-          "replace": "    through == end\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
-          "function": "seals_segment",
           "category": "postcondition not satisfied"
         }
       ]

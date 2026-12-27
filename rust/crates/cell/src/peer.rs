@@ -21,7 +21,7 @@ use rtdb_identity::KEEPERS_POOL;
 use rtdb_cell_registers::pool_name::data_pool;
 use rtdb_budget::shares::Shares;
 use rtdb_identity::network_caps::{CellAdmission, CellChannel, GOSSIP_ALPN, GossipListener, MemberRoute};
-use logkeeper_effects::WallClock;
+use bijection_effects::WallClock;
 #[cfg(test)]
 use rtdb_identity::{CONTROL_POOL, INGRESS_POOL};
 use rtdb_identity::{Certified, NodeIdentity, NodePool, PoolAddress, Usage, PeerPolicy, PoolRole};
@@ -414,7 +414,7 @@ impl Dialer {
 
     fn wall(&self) -> &dyn WallClock { self.admission.wall().as_ref() }
 
-    pub(crate) fn monotonic(&self) -> &Arc<dyn logkeeper_effects::Monotonic> { self.network.monotonic() }
+    pub(crate) fn monotonic(&self) -> &Arc<dyn bijection_effects::Monotonic> { self.network.monotonic() }
 
     /// An admitted channel to a verified peer of this cell at `addr`.
     async fn dial(&self, addr: &str) -> Result<CellChannel> {
@@ -553,7 +553,7 @@ pub trait ExtensionProtocol: Send + Sync {
     fn alpn(&self) -> &'static str;
 
     async fn serve(
-        &self, own: &PoolAddress, channel: CellChannel, monotonic: &dyn logkeeper_effects::Monotonic,
+        &self, own: &PoolAddress, channel: CellChannel, monotonic: &dyn bijection_effects::Monotonic,
     ) -> Result<()>;
 }
 
@@ -583,7 +583,7 @@ pub trait Handler: Send + Sync + 'static {
 pub async fn serve(
     listener: Box<dyn BoundListener>,
     accepts: Arc<AcceptMetrics>,
-    monotonic: Arc<dyn logkeeper_effects::Monotonic>,
+    monotonic: Arc<dyn bijection_effects::Monotonic>,
     identity: NodeIdentity,
     wall: Arc<dyn WallClock>,
     handler: Arc<dyn Handler>,
@@ -722,7 +722,7 @@ pub async fn serve(
 }
 
 pub(crate) async fn read_open<T: serde::de::DeserializeOwned>(
-    stream: &mut (impl AsyncRead + Unpin + Send), alpn: &str, clock: &dyn logkeeper_effects::Monotonic,
+    stream: &mut (impl AsyncRead + Unpin + Send), alpn: &str, clock: &dyn bijection_effects::Monotonic,
 ) -> Result<T> {
     timeout(clock, REQUEST_WITHIN, rtdb_cell_membership::peer_protocol::read_frame(stream, alpn))
         .await.ok_or_else(unauthenticated)?

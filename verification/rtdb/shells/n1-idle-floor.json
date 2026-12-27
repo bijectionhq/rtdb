@@ -1,7 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/adapter-services/src/idle_owner/call_step.rs"],
+      "paths": [
+        "rust/crates/adapter-services/src/idle_owner/call_step.rs"
+      ],
       "require": {
         "the idle peer refuses permission denied and both protocol errors without retry": "fn call_fault\\(code: i32\\) -> CallFault \\{\\s*match code \\{\\s*7 => CallFault::Forbidden,\\s*3 \\| 12 => CallFault::Unknown,\\s*_ => CallFault::Lost,\\s*\\}\\s*\\}"
       }

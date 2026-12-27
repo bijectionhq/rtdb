@@ -72,8 +72,8 @@ pub trait ScopeFilter: Send + Sync {
 pub struct DatabaseHandle {
     database_id: [u8; 16],
     lineage_keys: rtdb_keys::lineage::LineageKeys,
-    monotonic: Arc<dyn logkeeper_effects::Monotonic>,
-    wall: Arc<dyn logkeeper_effects::WallClock>,
+    monotonic: Arc<dyn bijection_effects::Monotonic>,
+    wall: Arc<dyn bijection_effects::WallClock>,
     tokens: rtdb_adapter_feeds::read_tokens::ReadTokens,
     features: &'static [&'static str],
     buffers: Arc<BufferPool>,
@@ -216,8 +216,8 @@ impl DatabaseHandle {
 
     pub fn database_id(&self) -> [u8; 16] { self.database_id }
     pub fn record_facts(&self) -> &'static dyn rtdb_format::log_record::RecordFacts { self.writes.record_facts() }
-    pub fn monotonic(&self) -> Arc<dyn logkeeper_effects::Monotonic> { Arc::clone(&self.monotonic) }
-    pub fn wall(&self) -> Arc<dyn logkeeper_effects::WallClock> { Arc::clone(&self.wall) }
+    pub fn monotonic(&self) -> Arc<dyn bijection_effects::Monotonic> { Arc::clone(&self.monotonic) }
+    pub fn wall(&self) -> Arc<dyn bijection_effects::WallClock> { Arc::clone(&self.wall) }
     pub fn files(&self) -> rtdb_adapter_feeds::read_files::DatabaseFiles { Arc::clone(&self.buffers).into() }
 
     pub(crate) fn buffers(&self) -> Arc<BufferPool> { Arc::clone(&self.buffers) }

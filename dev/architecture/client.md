@@ -170,7 +170,7 @@ It names the cursor that it follows, `after`, and the cut that it reaches, `thro
 ## What the hosted client does
 
 It holds no clock and no randomness of its own.
-`Effects` brings both, as ports of `logkeeper-effects`.
+`Effects` brings both, as ports of `bijection-effects`.
 No object of it spawns a task. The work of a call is done while its caller waits, and stops when the caller does.
 The connections are the exception, which tonic drives on the runtime over the network of the `Origin`.
 
@@ -237,6 +237,8 @@ It ends at the deadline of the grant, with its parent, or after 270 s, whichever
 A cell admits no leaf that lives longer than 300 s, and the last 30 s are left for a pool whose clock is behind.
 `rtdb-trust` alone encodes and signs the chain. It refuses a grant that the capability does not cover, and the cell verifies the whole chain again.
 A read that outlives its token takes the next one from its `Credentials`, which are asked before every call.
+`capability_expiry` tells when the capability ends, and `Chain::expose_text` gives the signed text for the one who will present it.
+A token that names one label can ask typed reads of the place of that name, unwitnessed and without evidence. Arrow scans carry witnesses, so it can not ask them.
 
 ### What a handle is bound to
 
@@ -456,8 +458,8 @@ One seed decides its identity, its key, its random draws and every fault.
 The log runs on one thread, and its waits end when nothing else is left to run, so no wait takes real time and the same calls take the same turns.
 
 - `SimHandle` stands at the caller's end of a link, which can lose a request or an answer, delay it, or be cut. A lost call is `Unknown`, and a cut link applies nothing.
-- `FaultController` sets the chances, crashes and restarts the machine, breaks the disk, and moves the clocks.
-- `EffectTrace` tells each call with its end, the head after it and what it did to the disk. `divergence` finds where two runs of one seed part.
+- `FaultController` sets the chances, crashes and restarts the machine, bounds the disk, and moves the clocks.
+- `EffectTrace` tells each call with its end and the head after it. `divergence` finds where two runs of one seed part.
 
 A crash goes through the disk: what was not synced may be lost, torn or reordered.
 Expiry, deadlines and checkpoints run only in `SimDatabase::tend`, as they do in a host of the embedded database.

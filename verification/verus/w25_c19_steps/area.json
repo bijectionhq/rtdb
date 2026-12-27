@@ -36,13 +36,11 @@
     "proof::footprint_step::changed": "rust/crates/cell/src/head_access/footprint_step.rs",
     "proof::footprint_step::available": "rust/crates/cell/src/head_access/footprint_step.rs",
     "proof::ended_node_step::can_take_over": "rust/crates/log/src/ended_node_step.rs",
-    "proof::ended_node_step::address": "rust/crates/log/src/ended_node_step.rs",
     "proof::ended_node_step::settle_more": "rust/crates/log/src/ended_node_step.rs",
     "proof::ended_node_step::next_round": "rust/crates/log/src/ended_node_step.rs",
     "proof::ended_node_step::same_served_log": "rust/crates/log/src/ended_node_step.rs",
     "proof::ended_node_step::owns_head": "rust/crates/log/src/ended_node_step.rs",
     "proof::ended_node_step::waited_once": "rust/crates/log/src/ended_node_step.rs",
-    "proof::ended_node_step::is_own_log": "rust/crates/log/src/ended_node_step.rs",
     "proof::replaced_step::nothing": "rust/crates/log/src/scoped_head/replaced_step.rs",
     "proof::replaced_step::unsealed": "rust/crates/log/src/scoped_head/replaced_step.rs",
     "proof::replaced_step::object": "rust/crates/log/src/scoped_head/replaced_step.rs",
@@ -404,23 +402,6 @@
         }
       ]
     },
-    "w25_c19_ended_node_address": {
-      "defect": "Spends the wrong log.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/ended_node_step.rs",
-          "find": "    if is_served { served } else { probe }\n",
-          "replace": "    if is_served { probe } else { served }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/ended_node_step.rs",
-          "function": "address",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w25_c19_ended_node_settle_more": {
       "defect": "Allows a settlement beyond its budget.",
       "mutate": [
@@ -502,23 +483,6 @@
         {
           "file": "rust/crates/log/src/ended_node_step.rs",
           "function": "waited_once",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c19_ended_node_is_own_log": {
-      "defect": "Requires both node log names to match.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/ended_node_step.rs",
-          "find": "    probe || served\n",
-          "replace": "    probe && served\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/ended_node_step.rs",
-          "function": "is_own_log",
           "category": "postcondition not satisfied"
         }
       ]

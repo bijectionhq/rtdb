@@ -31,11 +31,10 @@ spec fn emptied(log: Seq<Frame>, whole: Whole) -> bool {
 spec fn said(log: Seq<Frame>, evidence: Evidence, erased_at: i64) -> bool {
     match evidence {
         Evidence::Disposed(whole) => emptied(log, whole),
-        Evidence::Listed { log: state, whole } => over(state) ==> emptied(log, whole),
-        Evidence::LossSettled { log: state, whole } => state is Lost ==> emptied(log, whole),
-        Evidence::Unwritten { log: state, lower, erased, drops, rooted } => {
+        Evidence::Retired { log: state, whole } => over(state) ==> emptied(log, whole),
+        Evidence::Unwritten { log: state, lower, erased, given_up, rooted } => {
             &&& erased == erased_at
-            &&& blank(state) && drops == 0 && !rooted ==> forall|i: int| 0 <= i < log.len() ==> (#[trigger] log[i]).late && lower <= log[i].time
+            &&& blank(state) && !given_up && !rooted ==> forall|i: int| 0 <= i < log.len() ==> (#[trigger] log[i]).late && lower <= log[i].time
         }
         Evidence::Dropped { through, standing } => {
             &&& forall|i: int| 0 <= i < log.len() && covered(#[trigger] log[i], erased_at) ==> log[i].position <= through

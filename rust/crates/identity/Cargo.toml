@@ -12,9 +12,9 @@ verify = true
 [features]
 sim = []
 verus = [
-    "logkeeper-effects/verus",
+    "bijection-effects/verus",
     "logkeeper-contract/verus",
-    "logkeeper-net/verus",
+    "logkeeper-pki/verus",
     "rtdb-budget/verus",
     "rtdb-crypto/verus",
     "rtdb-domain/verus",
@@ -25,15 +25,15 @@ verus = [
 ]
 
 [dependencies]
+logkeeper-pki.workspace = true
 rtdb-register-schema.workspace = true
-logkeeper-effects.workspace = true
+bijection-effects.workspace = true
 rtdb-budget.workspace = true
 rtdb-domain.workspace = true
 rtdb-store.workspace = true
 rtdb-crypto.workspace = true
 rtdb-net.workspace = true
 logkeeper-contract.workspace = true
-logkeeper-net = { workspace = true, features = ["tls"] }
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-value.workspace = true
 async-trait.workspace = true
@@ -51,6 +51,7 @@ x509-parser = "0.18"
 zeroize.workspace = true
 
 [dev-dependencies]
+logkeeper-net.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 
 [lints]

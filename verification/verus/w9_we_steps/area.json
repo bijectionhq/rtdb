@@ -97,7 +97,6 @@
     "proof::submission_step::coalesce_pending_evidence": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
     "proof::submission_step::turn_intake_depth": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
     "proof::submission_step::abort_needs_abandon": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
-    "proof::submission_step::rewound_prepare_width": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
     "proof::submission_step::side_refresh_is_empty": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
     "proof::submission_step::side_refresh_advance": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
     "proof::submission_step::receipt_position_candidate": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
@@ -117,7 +116,6 @@
     "proof::evidence_step::puncture_page_matches": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
     "proof::evidence_step::below_certificate_cut": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
     "proof::submission_step::arrival": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
-    "proof::submission_step::retry_wall": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
     "proof::decision_step::read_action": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
     "proof::decision_step::census_source": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
     "proof::decision_step::member_moment": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs"
@@ -125,33 +123,105 @@
   "controls": {
     "keep_stale_overlay_after_replacement": {
       "defect": "A data replacement uses page links over its predecessor.",
-      "mutate": [{"file":"rust/crates/erasure/src/passes/erasure/erasure_step.rs", "find":"if writes_data { return None; }", "replace":"if writes_data { return previous; }"}],
-      "expect": [{"file":"rust/crates/erasure/src/passes/erasure/erasure_step.rs", "function":"overlay_after", "category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "if writes_data { return None; }",
+          "replace": "if writes_data { return previous; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "function": "overlay_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "lost_idle_claim_gets_sweep": {
       "defect": "A claim with no work records a sweep despite losing pages.",
-      "mutate": [{"file":"rust/crates/erasure/src/passes/erasure/erasure_step.rs", "find":"sections != 0 || (claimed && !lost)", "replace":"sections != 0 || claimed"}],
-      "expect": [{"file":"rust/crates/erasure/src/passes/erasure/erasure_step.rs", "function":"record_sweep", "category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "sections != 0 || (claimed && !lost)",
+          "replace": "sections != 0 || claimed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "function": "record_sweep",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "unheld_staging_ignored": {
       "defect": "An unheld payload carrying an erased unit does not block the receipt.",
-      "mutate": [{"file":"rust/crates/erasure/src/passes/erasure/erasure_step.rs", "find":"intersects && !held", "replace":"intersects && held"}],
-      "expect": [{"file":"rust/crates/erasure/src/passes/erasure/erasure_step.rs", "function":"staging_hit", "category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "intersects && !held",
+          "replace": "intersects && held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "function": "staging_hit",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "retire_a_clear_live_image": {
       "defect": "A member with a clear image is treated as departed.",
-      "mutate": [{"file":"rust/crates/erasure/src/passes/erasure/erasure_step.rs", "find":"!(holding || clear)", "replace":"!holding"}],
-      "expect": [{"file":"rust/crates/erasure/src/passes/erasure/erasure_step.rs", "function":"departed", "category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "!(holding || clear)",
+          "replace": "!holding"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "function": "departed",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "an_interrupted_birth_is_disposed": {
       "defect": "A missing image with no disposal evidence permits retirement.",
-      "mutate": [{"file":"rust/crates/erasure/src/passes/erasure/erasure_step.rs", "find":"    admitted || settled\n", "replace":"    !admitted || settled\n"}],
-      "expect": [{"file":"rust/crates/erasure/src/passes/erasure/erasure_step.rs", "function":"can_retire", "category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "    admitted || settled\n",
+          "replace": "    !admitted || settled\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "function": "can_retire",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "charge_disposal_to_the_wrong_end": {
       "defect": "A departed member is credited through a different log position.",
-      "mutate": [{"file":"rust/crates/erasure/src/passes/erasure/erasure_step.rs", "find":"Some(true) => Some((database, end)),", "replace":"Some(true) => Some((database, 0)),"}],
-      "expect": [{"file":"rust/crates/erasure/src/passes/erasure/erasure_step.rs", "function":"disposal_credit", "category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "Some(true) => Some((database, end)),",
+          "replace": "Some(true) => Some((database, 0)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "function": "disposal_credit",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w9_guidance_afl_bucket_zero_nonzero": {
       "defect": "afl_bucket maps zero hits to bucket 1 instead of 0.",
@@ -1343,23 +1413,6 @@
         }
       ]
     },
-    "w9_sub_rewound_width_ignores_parallel": {
-      "defect": "rewound_prepare_width always returns 1 even when parallel.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
-          "find": "pub fn rewound_prepare_width(parallel: bool, prepare_width: usize) -> usize {\n    if parallel { prepare_width } else { 1 }\n}",
-          "replace": "pub fn rewound_prepare_width(parallel: bool, prepare_width: usize) -> usize {\n    1\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
-          "function": "rewound_prepare_width",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w9_sub_side_refresh_empty_ignores_held": {
       "defect": "side_refresh_is_empty ignores held_empty.",
       "mutate": [
@@ -1645,23 +1698,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
           "function": "arrival",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "writer_retry_wall": {
-      "defect": "Rewinds a refusal lacking a member ceiling.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
-          "find": "    if member_ceiling { Some(wall) } else { None }\n}",
-          "replace": "    Some(wall)\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
-          "function": "retry_wall",
           "category": "postcondition not satisfied"
         }
       ]

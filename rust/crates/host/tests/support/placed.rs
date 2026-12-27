@@ -21,7 +21,7 @@ use rtdb_maintenance::jobs::{JobReply, JobRequest};
 use rtdb_session::node_runtime::{Database, Node, NodeOptions, NodeServices};
 use rtdb_history::attachment::placement::AttachmentGeneration;
 use rtdb_session::serving::Attachment;
-use logkeeper_effects::{WallClock, WallTime};
+use bijection_effects::{WallClock, WallTime};
 #[path = "../fixtures/mod.rs"]
 mod fixtures;
 
@@ -249,7 +249,7 @@ impl Placed {
     /// Parks `name` to a cold head, detaches & shuts down the writer, then wakes it from cold storage.
     pub async fn park_and_wake(&self, name: &str) -> Arc<Database> {
         let parked = self.seat(name).maintenance().park_cold().await.unwrap();
-        assert!(matches!(parked.value, logkeeper_contract::Head::Sealed { .. }));
+        assert!(matches!(parked.value, logkeeper_proto::Head::Sealed { .. }));
         self.node.detach_local(name.into()).await.unwrap();
         self.seat(name).shutdown().await.unwrap();
         self.attach(name).await

@@ -1,5 +1,5 @@
 {
-  "summary": "The keeper time evidence of a writer's appends, joined one append at a time. The lower end of the raw readings never falls, so no lagging quorum takes back an instant that an earlier one read, and the span is never inverted (joined, no_quorum_takes_an_instant_back). The upper end of a widened witness covers its lower end and every reading of its round, moved later by the most its clock may be behind (raised, the_upper_end_covers_every_reading). A round that meets the floor an earlier round left reports the later of the two and raises its upper end to it, only under a policy that the earlier one covers (floor, enclosing), and what it reports is no tighter than the readings of both rounds show (a_met_round_is_no_tighter_than_its_evidence). No round gives a commit time that lies more than one limit past both the true time and this host's wall clock, and a wall that is right takes every true time after a pause that no clock counted (taken, reference, no_time_is_taken_far_past_the_true_one). This host's own clock proposes none past the limit, by the shortest wait since a round that is not old (in_reach, no_host_proposes_a_far_time). No wall clock ends a live turn more than the limit early or holds one past the instant that has passed for certain (vouched, no_wrong_wall_ends_a_live_turn), and one wrong keeper moves the offset of a host's clock no further than a right one shows, or than the usual second (shown, learned, one_keeper_moves_no_offset_far).",
+  "summary": "The keeper time evidence of a writer's rounds. The upper end of a widened witness covers its lower end and every reading of its round, moved later by the most its clock may be behind (raised, the_upper_end_covers_every_reading). A round that meets the floor an earlier round left reports the later of the two and raises its upper end to it, only under a policy that the earlier one covers (floor, enclosing), and what it reports is no tighter than the readings of both rounds show (a_met_round_is_no_tighter_than_its_evidence). No round gives a commit time that lies more than one limit past both the true time and this host's wall clock, and a wall that is right takes every true time after a pause that no clock counted (taken, reference, no_time_is_taken_far_past_the_true_one). This host's own clock proposes none past the limit, by the shortest wait since a round that is not old (in_reach, no_host_proposes_a_far_time). No wall clock ends a live turn more than the limit early or holds one past the instant that has passed for certain (vouched, no_wrong_wall_ends_a_live_turn).",
   "caller_sources": [
     "rust/crates/log/src/signed_time.rs",
     "rust/crates/log/src/time.rs",
@@ -16,9 +16,7 @@
     "proof::witness_step::distance": "rust/crates/log/src/signed_time/witness_step.rs",
     "proof::laws::an_accurate_wall_reports_no_gap": "verification/verus/witness_floor/laws.rs",
     "proof::witness_step::ahead": "rust/crates/log/src/signed_time/witness_step.rs",
-    "proof::witness_step::joined": "rust/crates/log/src/signed_time/witness_step.rs",
     "proof::witness_step::raised": "rust/crates/log/src/signed_time/witness_step.rs",
-    "proof::laws::no_quorum_takes_an_instant_back": "verification/verus/witness_floor/laws.rs",
     "proof::laws::the_upper_end_covers_every_reading": "verification/verus/witness_floor/laws.rs",
     "proof::witness_step::floor": "rust/crates/log/src/signed_time/witness_step.rs",
     "proof::witness_step::enclosing": "rust/crates/log/src/signed_time/witness_step.rs",
@@ -27,13 +25,10 @@
     "proof::witness_step::taken": "rust/crates/log/src/signed_time/witness_step.rs",
     "proof::witness_step::reference": "rust/crates/log/src/signed_time/witness_step.rs",
     "proof::witness_step::in_reach": "rust/crates/log/src/signed_time/witness_step.rs",
-    "proof::witness_step::shown": "rust/crates/log/src/signed_time/witness_step.rs",
-    "proof::witness_step::learned": "rust/crates/log/src/signed_time/witness_step.rs",
     "proof::laws::no_time_is_taken_far_past_the_true_one": "verification/verus/witness_floor/laws.rs",
     "proof::laws::no_host_proposes_a_far_time": "verification/verus/witness_floor/laws.rs",
     "proof::witness_step::vouched": "rust/crates/log/src/signed_time/witness_step.rs",
-    "proof::laws::no_wrong_wall_ends_a_live_turn": "verification/verus/witness_floor/laws.rs",
-    "proof::laws::one_keeper_moves_no_offset_far": "verification/verus/witness_floor/laws.rs"
+    "proof::laws::no_wrong_wall_ends_a_live_turn": "verification/verus/witness_floor/laws.rs"
   },
   "controls": {
     "alert_again_without_recovery": {
@@ -81,23 +76,6 @@
         {
           "file": "rust/crates/log/src/signed_time/witness_step.rs",
           "function": "distance",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_offset_is_as_large_as_it_can_be": {
-      "defect": "The law learns the largest offset, whatever the keeper showed.",
-      "mutate": [
-        {
-          "file": "verification/verus/witness_floor/laws.rs",
-          "find": "learned(local, wall, margin, most))",
-          "replace": "{ let _ = learned(local, wall, margin, most); Some((most + margin) as i64) })"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/witness_floor/laws.rs",
-          "function": "one_keeper_moves_no_offset_far",
           "category": "postcondition not satisfied"
         }
       ]
@@ -183,40 +161,6 @@
         {
           "file": "rust/crates/log/src/signed_time/witness_step.rs",
           "function": "carried",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_lagging_quorum_lowers_the_floor": {
-      "defect": "The lower end follows the newest quorum, so a lagging one takes an instant back.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/signed_time/witness_step.rs",
-          "find": "let lo = if floor > now.0 { floor } else { now.0 };",
-          "replace": "let lo = now.0;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/signed_time/witness_step.rs",
-          "function": "joined",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_lagging_quorum_inverts_the_span": {
-      "defect": "The upper end stays the newest quorum's although the lower end lies above it.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/signed_time/witness_step.rs",
-          "find": "(lo, if now.1 > lo { now.1 } else { lo })",
-          "replace": "(lo, now.1)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/signed_time/witness_step.rs",
-          "function": "joined",
           "category": "postcondition not satisfied"
         }
       ]
@@ -408,40 +352,6 @@
         }
       ]
     },
-    "one_keeper_decides_the_offset": {
-      "defect": "The greatest reading of an accepted append counts in full, so one wrong clock moves every later ceiling.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/signed_time/witness_step.rs",
-          "find": "let furthest = if furthest > usual as i128 { usual as i128 } else { furthest };",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/signed_time/witness_step.rs",
-          "function": "shown",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_refusal_opens_any_ceiling": {
-      "defect": "The offset follows a refused append however far the keepers say to be ahead.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/signed_time/witness_step.rs",
-          "find": "if ahead <= most as i128 { Some((ahead + margin as i128) as i64) } else { None }",
-          "replace": "Some((if ahead <= most as i128 { ahead + margin as i128 } else { most as i128 }) as i64)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/signed_time/witness_step.rs",
-          "function": "learned",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_met_round_keeps_its_upper_end": {
       "defect": "A round keeps an upper end below the floor that it met.",
       "mutate": [
@@ -455,23 +365,6 @@
         {
           "file": "verification/verus/witness_floor/laws.rs",
           "function": "a_met_round_is_no_tighter_than_its_evidence",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "the_first_span_is_told_for_ever": {
-      "defect": "Later quorums are read and left out.",
-      "mutate": [
-        {
-          "file": "verification/verus/witness_floor/laws.rs",
-          "find": "        at = at + 1;\n    }\n    span\n",
-          "replace": "        at = at + 1;\n    }\n    joined(None, first)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/witness_floor/laws.rs",
-          "function": "no_quorum_takes_an_instant_back",
           "category": "postcondition not satisfied"
         }
       ]

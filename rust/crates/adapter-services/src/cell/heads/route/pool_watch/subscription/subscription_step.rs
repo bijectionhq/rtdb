@@ -167,17 +167,6 @@ pub(crate) fn log_start(reported: Option<u64>) -> u64 {
     }
 }
 
-/// `empty` holds none for a subscription without a sampled position.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> empty != Some(false),
-))]
-pub(crate) fn opens_at_tail(empty: Option<bool>) -> bool {
-    match empty {
-        Some(empty) => empty,
-        None => true,
-    }
-}
-
 /// Without a line and a sealed batch the database has only the history it began with.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

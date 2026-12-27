@@ -17,8 +17,6 @@
   "required_functions": {
     "proof::read_only_step::keeper_key": "rust/crates/log/src/keeper/read_only_step.rs",
     "proof::read_only_step::keeper_node": "rust/crates/log/src/keeper/read_only_step.rs",
-    "proof::read_only_step::signing_bytes": "rust/crates/log/src/keeper/read_only_step.rs",
-    "proof::read_only_step::signing_request": "rust/crates/log/src/keeper/read_only_step.rs",
     "proof::read_only_step::head_key": "rust/crates/log/src/keeper/read_only_step.rs",
     "proof::read_only_step::head_read": "rust/crates/log/src/keeper/read_only_step.rs",
     "proof::read_only_step::validator": "rust/crates/log/src/keeper/read_only_step.rs",
@@ -55,7 +53,6 @@
     "proof::sent_rows_step::row_bytes": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
     "proof::sent_rows_step::advance": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
     "proof::laws::the_validator_does_not_redirect_the_head": "verification/verus/w27_c20_steps/laws.rs",
-    "proof::laws::the_signing_domain_and_message_are_bound": "verification/verus/w27_c20_steps/laws.rs",
     "proof::laws::an_absent_erase_or_archive_has_no_candidate": "verification/verus/w27_c20_steps/laws.rs",
     "proof::laws::a_named_manifest_must_still_lag": "verification/verus/w27_c20_steps/laws.rs",
     "proof::laws::a_different_key_length_precludes_publication": "verification/verus/w27_c20_steps/laws.rs",
@@ -96,40 +93,6 @@
         {
           "file": "rust/crates/log/src/keeper/read_only_step.rs",
           "function": "keeper_node",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c20_read_only_signing_bytes": {
-      "defect": "Erases the signed message.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/keeper/read_only_step.rs",
-          "find": "    bytes\n",
-          "replace": "    &[]\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/keeper/read_only_step.rs",
-          "function": "signing_bytes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c20_read_only_signing_request": {
-      "defect": "Signs an empty payload under the requested domain.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/keeper/read_only_step.rs",
-          "find": "    (kind, signing_bytes(bytes))",
-          "replace": "    (kind, &[])"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/keeper/read_only_step.rs",
-          "function": "signing_request",
           "category": "postcondition not satisfied"
         }
       ]

@@ -123,7 +123,7 @@ fn lineage(founder: Uuid) -> LineageId { LineageId(founder.into_bytes()) }
 fn key_home_error(founder: Uuid, error: keyhome::Error) -> Anomaly {
     match error {
         keyhome::Error::Denied { operation, object } => Anomaly::from_code(
-            rtdb_blob::error::PERMISSION_DENIED, format!("The key home denied {operation} of {object}"),
+            rtdb_blob::error::PERMISSION_DENIED, format!("The key home denied {} of {object}", operation.name()),
         ),
         keyhome::Error::Punctured => Anomaly::from_code(errors::LINEAGE_DESTROYED,
             format!("The fork family of {founder} was destroyed with its last member")),
@@ -147,7 +147,7 @@ impl LineageSecret for DatabaseSecret {
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use keyhome::{Key32, MemoryKeyBucket, MemoryKms};
+    use {logkeeper_primitives::Key32, keyhome::{MemoryKeyBucket, MemoryKms}};
 
     use super::*;
     use crate::keyrings::PublicationKeyHome;

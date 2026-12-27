@@ -69,17 +69,6 @@ pub(crate) fn holds_tail(segments: usize) -> bool {
     segments > 0
 }
 
-/// Whether the record of a rolled segment has no deadline yet, so that its drop did not end.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> deadline is None,
-))]
-pub(crate) fn is_undated<D>(deadline: Option<D>) -> bool {
-    match deadline {
-        Some(_) => false,
-        None => true,
-    }
-}
-
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (root == recovered),
 ))]

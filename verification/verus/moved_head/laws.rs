@@ -21,17 +21,4 @@ pub(crate) fn a_seal_prepared_again_follows_the_same_seal(
     same_seal(expected, sealed_at, read.version)
 }
 
-/// A database is told as swept only by a pass that saw no key in either region up to the end of the list.
-pub(crate) fn a_swept_database_has_no_key_left(first: Pass, second: Pass) -> (done: bool)
-    ensures
-        done ==> (first.both_regions && !first.key_seen && !first.follows)
-            || (second.both_regions && !second.key_seen && !second.follows),
-{
-    match swept(first) {
-        Swept::Left => false,
-        Swept::Done => true,
-        Swept::Look => matches!(swept(second), Swept::Done),
-    }
-}
-
 }

@@ -1,5 +1,5 @@
 use bytes::Bytes;
-use logkeeper_contract::MAX_TERMINAL_MEMO;
+use logkeeper_proto::MAX_TERMINAL_MEMO;
 use rtdb_value::codec::{image, read_image};
 use uuid::Uuid;
 

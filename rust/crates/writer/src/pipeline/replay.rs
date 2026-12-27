@@ -8,7 +8,7 @@
 use rtdb_value::error::public;
 use std::sync::Arc;
 
-use logkeeper_contract::{Head, Lsn, Versioned};
+use {logkeeper_proto::{Head, Versioned}, logkeeper_contract::Lsn};
 use rtdb_log::{DatabaseLog, ends::FreshEnd, segment_log::SegmentLog};
 use rtdb_unit_store::{IoClass, ReadContext};
 use rtdb_tx::replay::{Committed, ReplayError, SegmentStart, refused_at};

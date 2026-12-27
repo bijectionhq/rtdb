@@ -275,19 +275,14 @@ pub(super) fn after_reseal(answer: Answer, held: bool) -> Onward {
     }
 }
 
-/// After a seal over the head that the recovery read. The seat holds no capability here. `judged` says that a judge refused
-/// the roll. `unsettled_keepers` says that the keepers could not settle the first segment, so a later recovery or a declared
+/// After a seal over the head that the recovery read. The seat holds no capability here. `unsettled_keepers` says that the keepers could not settle the first segment, so a later recovery or a declared
 /// loss has to.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures 
-        out is StopFenced <==> judged,
-        out is Again <==> !judged && !unsettled_keepers && (answer is Unknown || answer is Unavailable),
-        !(out is ReadHead),
+        out is Again <==> !unsettled_keepers && (answer is Unknown || answer is Unavailable),
+        !(out is ReadHead) && !(out is StopFenced),
 ))]
-pub(super) fn after_seal(answer: Answer, judged: bool, unsettled_keepers: bool) -> Onward {
-    if judged {
-        return Onward::StopFenced;
-    }
+pub(super) fn after_seal(answer: Answer, unsettled_keepers: bool) -> Onward {
     match answer {
         Answer::Unknown | Answer::Unavailable => if unsettled_keepers { Onward::Stop } else { Onward::Again },
         _ => Onward::Stop,

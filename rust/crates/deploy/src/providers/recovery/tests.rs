@@ -38,11 +38,11 @@ fn only_no_such_key_or_an_exact_listing_without_the_key_reads_as_missing() {
         assert_eq!(unread(status, false), Unread::Unavailable, "{status:?}");
     }
     let locator = "recovery/source/cut/database/image";
-    let page = |names: &[&str], more: bool| logkeeper_net::Page {
-        keys_with_metadata: names.iter().map(|name| logkeeper_net::ListedObject {
+    let page = |names: &[&str], more: bool| bijection_object_store::s3::Page {
+        keys_with_metadata: names.iter().map(|name| bijection_object_store::s3::ListedObject {
             key: (*name).into(), size: None, e_tag: None,
         }).collect(),
-        next: more.then(|| logkeeper_net::Continuation::new("next").unwrap()),
+        next: more.then(|| bijection_object_store::s3::Continuation::new("next").unwrap()),
     };
     let sibling = "recovery/source/cut/database/image-2";
     assert!(listed_exactly(&page(&[locator], true), locator).unwrap());

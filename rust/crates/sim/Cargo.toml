@@ -12,8 +12,7 @@ dst-fast-crypto = ["rtdb-host/dst-fast-crypto"]
 
 [dependencies]
 async-trait.workspace = true
-logkeeper-effects.workspace = true
-logkeeper-keeper = { workspace = true, features = ["sim"] }
+bijection-effects.workspace = true
 parking_lot.workspace = true
 rtdb-client-api.workspace = true
 rtdb-domain.workspace = true
@@ -24,8 +23,9 @@ rtdb-value.workspace = true
 tokio = { workspace = true, features = ["rt", "sync"] }
 
 [dev-dependencies]
+logkeeper-law.workspace = true
 rtdb-guidance.workspace = true
-rtdb-buggify.workspace = true
+rtdb-buggify = { workspace = true, features = ["deterministic"] }
 dst-engine.workspace = true
 logkeeper-contract.workspace = true
 mimalloc.workspace = true

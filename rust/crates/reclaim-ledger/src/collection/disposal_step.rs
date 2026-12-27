@@ -146,20 +146,18 @@ impl Completion {
         if self.end == end { Some(self.until) } else { None }
     }
 
-    /// The same end, once the key leases of the database are over too. None while a segment key waits for its confirmation.
+    /// The same end, once the key leases of the database are over too.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out is None <==> pending,
-            out matches Some(next) ==> next.end == self.end && self.until <= next.until && outlasts(next, leases)
-                && (next.until == self.until || leases == Some(next.until)),
+            out.end == self.end && self.until <= out.until && outlasts(out, leases),
+            out.until == self.until || leases == Some(out.until),
     ))]
-    pub(super) fn joined(self, pending: bool, leases: Option<i64>) -> Option<Self> {
-        if pending { return None; }
+    pub(super) fn joined(self, leases: Option<i64>) -> Self {
         let until = match leases {
             Some(last) if last > self.until => last,
             _ => self.until,
         };
-        Some(Self { end: self.end, until })
+        Self { end: self.end, until }
     }
 
     /// What becomes of the receipt `current` when this one is to be written. Its end never changes and its deadline never falls.
@@ -177,19 +175,18 @@ impl Completion {
     }
 }
 
-/// The receipt that the disposal of a database may write, or none yet. `proof` says that no key of its log is left, and
-/// `unjournalled` that no segment of it was ever recorded. An attempt that never bore its database has no log; every other
+/// The receipt that the disposal of a database may write, or none yet. `evidence` says that no key of its log is left, and
+/// `unjournalled` that nothing of a log was ever given up. An attempt that never bore its database has no log; every other
 /// ending waits for the proof of exactly its own end. A declared loss is completed from its checked end and never here.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out matches Some(made) ==> {
-            &&& !pending
             &&& !(ending is DeclaredLoss)
             &&& made.end == end_of(ending)
             &&& (ending is Unborn && unjournalled) || (evidence matches Some(gone) && gone.end == made.end && gone.until <= made.until)
             &&& outlasts(made, leases)
         },
-        out is Some <==> !pending && !(ending is DeclaredLoss)
+        out is Some <==> !(ending is DeclaredLoss)
             && ((ending is Unborn && unjournalled) || (evidence matches Some(gone) && gone.end == end_of(ending))),
         out matches Some(made) ==> {
             let base = match evidence {
@@ -201,10 +198,10 @@ impl Completion {
         },
 ))]
 pub(super) fn completion(
-    ending: DisposalEnd, unjournalled: bool, evidence: Option<Completion>, pending: bool, leases: Option<i64>,
+    ending: DisposalEnd, unjournalled: bool, evidence: Option<Completion>, leases: Option<i64>,
 ) -> Option<Completion> {
     if let DisposalEnd::Unborn = ending {
-        if unjournalled { return Completion { end: 0, until: i64::MIN }.joined(pending, leases); }
+        if unjournalled { return Some(Completion { end: 0, until: i64::MIN }.joined(leases)); }
     }
     let end = match ending {
         DisposalEnd::Dropped { end } | DisposalEnd::UnsealedFork { end } => end,
@@ -213,10 +210,10 @@ pub(super) fn completion(
     };
     let Some(gone) = evidence else { return None };
     if gone.at(end).is_none() { return None; }
-    gone.joined(pending, leases)
+    Some(gone.joined(leases))
 }
 
-/// Reopening Ready after the journal sweep may raise the deadline but cannot change the end.
+/// Reopening Ready after the lease seal may raise the deadline but cannot change the end.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == publishable_spec((bound.end, bound.until), (fresh.end, fresh.until)),
 ))]

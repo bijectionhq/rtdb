@@ -60,14 +60,9 @@ theorem production_cut_step {Value : Type} {backend : RTDB.System.Compose.Backen
 
 #print axioms production_cut_step
 
-/-! When a write takes the append's witness interval as its commit time: `writer/src/pipeline/writer/witness_time.rs`
-`witness_time`, the contract of `WitnessTime::of`, is Lean `RTDB.Writer.AppendWitness.time`; times are the signed
-`Timestamp` values. -/
-
-def timeOf : AppendWitness.Time → WitnessTime
-  | .refused => .Refused
-  | .open => .Open
-  | .keyedAtLower => .KeyedAtLower
+/-! When a write may prepare its witness round before it is ordered: `writer/src/pipeline/writer/witness_time.rs`
+`may_probe_spec` and `receipt_absent_spec`, the contracts of `may_probe` and `receipt_absent`, are Lean
+`RTDB.Writer.AppendWitness.{mayProbe, receiptAbsent}`. -/
 
 theorem link_may_probe_spec (ordinary publication fence rawStart rawEnd effectiveStart : Bool) :
     may_probe_spec ordinary publication fence rawStart rawEnd effectiveStart ↔
@@ -81,27 +76,6 @@ theorem link_receipt_absent_spec {T E : Type} [Nonempty T] [Nonempty E]
   | error => simp [receipt_absent_spec, AppendWitness.receiptAbsent]
   | ok row => cases row <;> simp [receipt_absent_spec, AppendWitness.receiptAbsent]
 
-theorem link_witness_time (before horizon : Option Int) (lower ceiling : Int) :
-    witness_time before horizon lower ceiling = timeOf (AppendWitness.time before horizon lower ceiling) := by
-  cases before with
-  | none =>
-    cases horizon with
-    | none => rfl
-    | some h =>
-      simp only [witness_time, witness_horizon, AppendWitness.time, AppendWitness.timeUnder, AppendWitness.unwitnessed]
-      by_cases h1 : (-9223372036854775808 : Int) < lower ∧ ceiling < h <;> simp [h1, timeOf]
-  | some b =>
-    simp only [witness_time, AppendWitness.time]
-    by_cases hb : b ≤ ceiling
-    · simp [hb, timeOf]
-    · simp only [hb, ↓reduceIte]
-      cases horizon with
-      | none => rfl
-      | some h =>
-        simp only [witness_horizon, AppendWitness.timeUnder, AppendWitness.unwitnessed]
-        by_cases h1 : (-9223372036854775808 : Int) < lower ∧ ceiling < h <;> simp [h1, timeOf]
-
-#print axioms link_witness_time
 #print axioms link_may_probe_spec
 #print axioms link_receipt_absent_spec
 #print axioms AppendWitness.open_time_requires_a_miss

@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use logkeeper_contract::{
-    ClockBounds, EvidenceVerifier, IdentitySignature, IdentityVerifier, KeeperId, Lsn, MEMBERS, PositionState, ReadResult,
-    SafeLowerBound, SegmentHeader, SegmentId, SignedPosition, Stamps, StoreIncarnation, ZERO_NONCE,
-};
+use {logkeeper_law::{ClockBounds, SafeLowerBound}, logkeeper_contract::{
+    EvidenceVerifier, SignerCredential, IdentitySignature, IdentityVerifier, KeeperId, Lsn, MEMBERS, PositionState, SegmentHeader, SegmentId,
+    SignedPosition, StoreIncarnation, ZERO_NONCE,
+}, logkeeper_proto::{ReadResult, Stamps}};
 use rtdb_value::{budget::ByteBudget, codec};
 use sha2::{Digest, Sha256};
 
@@ -116,16 +116,23 @@ fn stored_headers(tail: Option<&Tail>) -> Result<Texts> {
         .collect::<Option<Vec<_>>>().and_then(Listed::new).ok_or_else(malformed)
 }
 
+fn parts(signature: &IdentitySignature) -> ([u8; 1], Vec<&[u8]>) {
+    match signature.credential() {
+        SignerCredential::CertChain(chain) => ([0], chain.iter().map(Vec::as_slice).collect()),
+        SignerCredential::RawPublicKey(key) => ([1], vec![key.as_slice()]),
+    }
+}
+
 fn stored_certificates(rounds: &[IdleRound]) -> Result<Texts> {
     let mut certificates = BTreeMap::new();
     let mut expansion = ByteBudget::new(MAX_CERTIFICATE_EXPANSION);
-    for cert in rounds.iter().flat_map(|round| &round.stamps.stamps).flat_map(|stamp| stamp.signature.chain()) {
+    for cert in rounds.iter().flat_map(|round| &round.stamps.stamps).flat_map(|stamp| parts(&stamp.signature).1) {
         if !expansion.spend(cert.len() as u64) {
             return Err(malformed());
         }
         certificates.insert(cert_digest(cert), cert);
     }
-    certificates.into_values().map(|cert| Text::new(cert.clone()))
+    certificates.into_values().map(|cert| Text::new(cert.to_vec()))
         .collect::<Option<Vec<_>>>().and_then(Listed::new).ok_or_else(malformed)
 }
 
@@ -205,6 +212,7 @@ fn votes(round: &IdleRound, nonce: [u8; 32]) -> Result<Listed<Vote, 1>> {
     }
     stamps.iter().map(|stamp| {
         let signature = &stamp.signature;
+        let (credential, certificates) = parts(signature);
         Some(Vote {
             keeper: stamp.keeper.0,
             store: stamp.store.0,
@@ -213,7 +221,8 @@ fn votes(round: &IdleRound, nonce: [u8; 32]) -> Result<Listed<Vote, 1>> {
             chain: stamp.chain,
             at_us: stamp.at_us,
             clock_bounds: stamp.clock_bounds.to_be_bytes(),
-            certificates: Listed::new(signature.chain().iter().map(|cert| cert_digest(cert)).collect())?,
+            credential,
+            certificates: Listed::new(certificates.into_iter().map(cert_digest).collect())?,
             scheme: signature.scheme,
             signature: Text::new(signature.signature().to_vec())?,
         })
@@ -237,6 +246,14 @@ fn signed(
             *used = true;
             Ok(certificate.clone())
         }).collect::<Result<Vec<_>>>()?;
+        let credential = match vote.credential {
+            [0] => SignerCredential::CertChain(chain_der),
+            [1] => {
+                let [key] = chain_der.as_slice() else { return Err(malformed()) };
+                SignerCredential::RawPublicKey(key.as_slice().try_into().map_err(|_| malformed())?)
+            }
+            _ => return Err(malformed()),
+        };
         let [state] = vote.state;
         Ok(SignedPosition {
             keeper: KeeperId(vote.keeper),
@@ -247,7 +264,7 @@ fn signed(
             at_us: vote.at_us,
             clock_bounds: ClockBounds::from_be_bytes(vote.clock_bounds).ok_or_else(malformed)?,
             nonce,
-            signature: IdentitySignature::new(chain_der, vote.scheme, vote.signature.into_bytes()).map_err(|_| malformed())?,
+            signature: IdentitySignature::new(credential, vote.scheme, vote.signature.into_bytes()).map_err(|_| malformed())?,
         })
     }).collect()
 }

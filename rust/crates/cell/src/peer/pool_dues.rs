@@ -11,8 +11,8 @@ mod pool_dues_step;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use logkeeper_effects::{Monotonic, Tick, WallClock};
-use logkeeper_contract::{Refusal};
+use bijection_effects::{Monotonic, Tick, WallClock};
+use logkeeper_proto::Cause;
 use crate::maintenance::{asked_dues::{AskedDues, PoolDues}, asked_step::{self, Window}};
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::Membership};
 use rtdb_cell_registers::records::ControlRecords;
@@ -99,7 +99,7 @@ impl PoolDues for PeerPoolDues {
                 rtdb_log::checked_head(&log, &head.value)?;
                 rtdb_cell_registers::pool_name::holder(&head).map(Some)
             }
-            Err(Refusal::NotFound) => Ok(None),
+            Err(Cause::NotFound) => Ok(None),
             Err(error) => Err(rtdb_log::log_error(error)),
         }
     }

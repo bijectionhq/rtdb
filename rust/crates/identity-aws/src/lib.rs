@@ -34,7 +34,7 @@ use rtdb_value::{error::{Anomaly, Code, Result}};
 use rtdb_domain::{names::DomainName};
 use rustls::pki_types::CertificateDer;
 
-use logkeeper_effects::{Monotonic, WallClock};
+use bijection_effects::{Monotonic, WallClock};
 use rtdb_outbound::{HttpClient, Infrastructure, NonZeroTimeout};
 use rtdb_identity::{Certificate, Certified, ClientDomain, IdentityPort, NodeKey, PoolAddress, SubjectCodec, Trust, Usage,
     issuance::{CertificateAuthority, IssuableSubject}};
@@ -373,8 +373,8 @@ mod tests {
         struct BeforeEpoch;
 
         impl WallClock for BeforeEpoch {
-            fn now(&self) -> logkeeper_effects::WallTime {
-                logkeeper_effects::WallTime::from_micros(-1)
+            fn now(&self) -> bijection_effects::WallTime {
+                bijection_effects::WallTime::from_micros(-1)
             }
         }
 
@@ -498,7 +498,7 @@ mod tests {
         assert_eq!(names.iter().filter_map(GeneralName::uniform_resource_identifier).collect::<Vec<_>>(), [
             "urn:logkeeper:node:00000000-0000-0000-0000-000000000001",
             "urn:logkeeper:cluster:cell",
-            "urn:logkeeper:group:keepers",
+            "urn:logkeeper:role:keeper",
             "urn:logkeeper:zone:euw1-az1",
         ]);
     }

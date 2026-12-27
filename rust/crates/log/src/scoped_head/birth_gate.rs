@@ -1,5 +1,5 @@
 //! The create-only head comparison decides birth against every other
-//! birth and unborn fence. Until the two permanent slots beside the head are ready
+//! birth and unborn fence. Until the permanent slot beside the head is ready
 //! it holds the exact first head. A read shows that head and writes nothing.
 //! The first write over it, a losing birth or a recovery finishes the birth.
 //!
@@ -189,7 +189,7 @@ impl ScopedHeadRegisters {
             Err(error) => return Err(error),
         }
         // Never infer ownership of a generation from readback.
-        let next = generation.checked_add(1).ok_or_else(revision_exhausted)?;
+        let next = generation.checked_add(1).ok_or_else(malformed)?;
         self.store.put_if(key, gate(next, initial), Condition::Matches(tag.clone())).await?;
         permission = Permission::Create(next);
         Ok((permission, Turn::Create(next)))
@@ -225,13 +225,13 @@ impl ScopedHeadRegisters {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use logkeeper::{HeadRegister, MemoryRegisters};
-    use logkeeper_contract::{ClusterId, FeedKey, LogId};
+    use {bijection_object_store::Objects, logkeeper_testkit::MemoryRegisters};
+    use logkeeper_contract::{ClusterId, LogId};
 
     fn cold() -> HeadRecord {
         let log_ref = LogRef { cluster: ClusterId::new("c").unwrap(), owner: logkeeper_testkit::test_group("p"), log: LogId(1) };
         HeadRecord {
-            feed_key: FeedKey::for_log(log_ref.log), log_ref, version: HeadVersion(1), nonce: 1, annex: Bytes::new(),
+            log_ref, version: HeadVersion(1), nonce: 1, annex: Bytes::new(),
             head: Head::Sealed { cut: SealedCut::empty([9; 32]), proof: DurablePoint::Empty },
         }
     }
@@ -253,7 +253,6 @@ mod tests {
         assert_eq!(registers.put_if(&key, head.bytes().into(), Condition::Absent).await, Err(RegisterError::Lost));
         assert_eq!(store.keys(), vec![key.clone()]);
         assert_eq!(store.get(&key).await.unwrap(), Some((before, tag)));
-        assert!(registers.installations_clear(&head.log_ref).await.is_err());
     }
 
     #[tokio::test]
@@ -269,7 +268,6 @@ mod tests {
         for (name, _) in registers.birth_slots(&head.log_ref).unwrap() {
             assert_eq!(store.get(&name).await.unwrap().unwrap().0, marker(0));
         }
-        assert!(registers.installations_clear(&head.log_ref).await.is_err());
     }
 
     #[tokio::test]
@@ -277,14 +275,13 @@ mod tests {
         let head = cold();
         let key = head_key(&head.log_ref);
         let initial = stored(&head);
-        for ready in 0..=2 {
+        for ready in 0..=1 {
             let store = Arc::new(MemoryRegisters::new());
             let registers = ScopedHeadRegisters::new(store.clone());
             store.put_if(&key, gate(2, &initial), Condition::Absent).await.unwrap();
             let slots = registers.birth_slots(&head.log_ref).unwrap();
-            for (index, (name, empty)) in slots.iter().take(ready).enumerate() {
-                let value = if index % 2 == 0 { marker(1) } else { empty.clone() };
-                store.put_if(name, value, Condition::Absent).await.unwrap();
+            for (name, _) in slots.iter().take(ready) {
+                store.put_if(name, marker(1), Condition::Absent).await.unwrap();
             }
             let standing = store.get(&key).await.unwrap().unwrap();
             let names = store.keys();
@@ -292,7 +289,6 @@ mod tests {
             assert_eq!(raw, Bytes::from(head.bytes()));
             assert_eq!(registers.head_object(&key).await.unwrap().unwrap().into_tag(), read);
             assert_eq!(registers.read_log(&head.log_ref, None).await.unwrap().head, head.clone().into());
-            assert!(registers.installed_keepers(&head.log_ref).await.unwrap().is_empty());
             assert_eq!(store.get(&key).await.unwrap().unwrap(), standing);
             assert_eq!(store.keys(), names);
 
@@ -361,7 +357,7 @@ mod tests {
     async fn a_birth_keeps_the_denial_or_backoff_of_its_provisioning() {
         let head = cold();
         let key = head_key(&head.log_ref);
-        let denied = RegisterError::Denied { operation: logkeeper_contract::ObjectOperation::Put, object: key.clone() };
+        let denied = RegisterError::Denied { operation: bijection_object_store::ObjectOperation::Put, object: key.clone() };
         for (error, answer) in [
             (denied.clone(), denied),
             (RegisterError::Busy, RegisterError::Busy),
@@ -380,9 +376,9 @@ mod tests {
             for id in [42, 43, 44] {
                 let child = scope.clone().db(Uuid::from_u128(id));
                 let db = log_ref(&child);
-                let head = HeadRecord { log_ref: db.clone(), feed_key: FeedKey::for_log(db.log), ..cold() };
+                let head = HeadRecord { log_ref: db.clone(), ..cold() };
                 let order = RetireUnborn {
-                    child: child.clone(), feed_key: head.feed_key.clone(), reservation: [1; 32], decision: [2; 32],
+                    child: child.clone(), feed_key: crate::feed_key::FeedKey::new(vec![7]).unwrap(), reservation: [1; 32], decision: [2; 32],
                 };
                 if id == 44 {
                     let receipt = order.clone().receipt();
@@ -390,7 +386,7 @@ mod tests {
                     for _ in 0..2 { assert_eq!(registers.retire_unborn(order.clone()).await.unwrap(), retired); }
                     let other = RetireUnborn { decision: [3; 32], ..order };
                     assert!(matches!(registers.retire_unborn(other).await,
-                        Err(WriteError::Definite(Refusal::JudgeRefused { code, .. })) if code == crate::errors::FORK_DISPOSITION.name));
+                        Err(WriteFailure::Definite(HeadRefusal::Ruled(Ruling::OtherRetirement(named)))) if named == child.db));
                     assert!(log.birth(&db, Birth::empty(db.log, [9; 32])).await.is_err());
                     assert!(crate::refusal::is_retired_unborn(&registers.read(&child, None).await.unwrap_err()));
                     assert_eq!(registers.unborn_receipt(&child).await.unwrap(), Some(receipt));
@@ -404,7 +400,7 @@ mod tests {
                 if id == 42 {
                     assert_eq!(registers.retire_unborn(order).await.unwrap(), RetireUnbornOutcome::Occupied(head.clone()));
                 } else {
-                    assert_eq!(log.birth(&db, Birth::empty(db.log, [9; 32])).await, Err(WriteError::Definite(Refusal::Exists)));
+                    assert_eq!(log.birth(&db, Birth::empty(db.log, [9; 32])).await, Err(WriteFailure::Definite(Cause::Exists)));
                 }
                 assert_eq!(registers.store.get(&key).await.unwrap().unwrap().0, stored(&head));
                 for (name, empty) in registers.birth_slots(&db).unwrap() {

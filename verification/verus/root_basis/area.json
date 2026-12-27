@@ -318,13 +318,13 @@
         }
       ]
     },
-    "a_drop_without_a_deadline_is_forgotten": {
-      "defect": "A park goes on while the drop of a rolled segment did not end, and its key stays with no writer to reach it.",
+    "a_segment_below_the_head_is_forgotten": {
+      "defect": "A park goes on while the log is not given up through the last rolled segment, and its key stays with no writer to reach it.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
-          "find": "    left.tail || left.undated || match left.tiled {",
-          "replace": "    left.tail || match left.tiled {"
+          "find": "        Some(end) => end > left.given_up,\n",
+          "replace": "        Some(_) => false,\n"
         }
       ],
       "expect": [
@@ -335,18 +335,18 @@
         }
       ]
     },
-    "code_and_contract_pass_over_a_gap": {
-      "defect": "A park goes on over a gap in the records of the dropped segments.",
+    "code_and_contract_pass_over_a_rolled_segment": {
+      "defect": "Code and contract park over a rolled segment that was not given up.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
-          "find": "(left.tail || left.undated || left.tiled == Some(false))",
-          "replace": "(left.tail || left.undated)"
+          "find": "(left.tail || (left.below matches Some(end) && end > left.given_up))",
+          "replace": "left.tail"
         },
         {
           "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
-          "find": "        Some(tiled) => !tiled,\n        None => false,",
-          "replace": "        Some(_) => false,\n        None => false,"
+          "find": "        Some(end) => end > left.given_up,\n",
+          "replace": "        Some(_) => false,\n"
         }
       ],
       "expect": [

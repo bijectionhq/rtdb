@@ -6,9 +6,7 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use std::{sync::{Arc, atomic::{AtomicBool, Ordering}}, time::Duration};
 
-use logkeeper_contract::{
-    Clock, Ending, Feed, Head, Heads, EvidenceVerifier, KeyDigest, Lsn, Maintenance, Next, HeadReads, Record, Sealed, SegmentReads, Versioned,
-};
+use {logkeeper_proto::{Clock, Ending, Feed, Head, Heads, Maintenance, Next, HeadReads, Sealed, SegmentReads, Versioned}, logkeeper_contract::{EvidenceVerifier, KeyDigest, Lsn, Record}};
 use rtdb_domain::placement::{DbRef, Scope};
 use rtdb_log::{CellLimits, DatabaseLog, RootBasis, checked_head, log_anomaly, memory::KeeperCell, no_writer, write_anomaly};
 use rtdb_value::error::{Anomaly, Result};
@@ -28,74 +26,74 @@ pub(crate) struct AppendBarrier {
 }
 
 struct GatedWriter {
-    inner: Arc<Box<dyn logkeeper_contract::Writer>>,
+    inner: Arc<Box<dyn logkeeper_proto::Writer>>,
     barrier: Arc<AppendBarrier>,
 }
 
-impl logkeeper_contract::Writer for GatedWriter {
-    fn segment(&self) -> &logkeeper_contract::SegmentRef { self.inner.segment() }
+impl logkeeper_proto::Writer for GatedWriter {
+    fn segment(&self) -> &logkeeper_proto::SegmentRef { self.inner.segment() }
 
-    fn installed_head(&self) -> &logkeeper_contract::Versioned<logkeeper_contract::Head> {
+    fn installed_head(&self) -> &logkeeper_proto::Versioned<logkeeper_proto::Head> {
         self.inner.installed_head()
     }
 
-    fn append_with_ceiling(
+    fn append(
         &self,
         at: Lsn,
         records: Vec<Record>,
-        max_wall_us: Option<i64>,
-        start: logkeeper_contract::LeaseStart,
-    ) -> logkeeper_contract::WriteResult<logkeeper_contract::Pending> {
+        start: logkeeper_proto::LeaseStart,
+    ) -> logkeeper_proto::WriteResult<logkeeper_proto::Pending> {
         if !self.barrier.armed.swap(false, Ordering::SeqCst) {
-            return self.inner.append_with_ceiling(at, records, max_wall_us, start);
+            return self.inner.append(at, records, start);
         }
-        let expected = logkeeper_contract::AppendExpectation::for_records(
+        let expected = logkeeper_proto::AppendExpectation::for_records(
             self.segment().id,
             at,
             &records,
-            max_wall_us,
-        ).ok_or(logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::Malformed))?;
+        ).ok_or(logkeeper_proto::WriteFailure::Definite(logkeeper_proto::Cause::Malformed))?;
         let barrier = Arc::clone(&self.barrier);
         let writer = Arc::clone(&self.inner);
         let append = tokio::spawn(async move {
             barrier.entered.notify_one();
             barrier.release.notified().await;
-            writer.append_with_ceiling(at, records, max_wall_us, logkeeper_contract::LeaseStart::none())?.await
+            writer.append(at, records, logkeeper_proto::LeaseStart::none())?.await
         });
-        Ok(logkeeper_contract::Pending::new(expected, start, Box::pin(async move { append.await.unwrap() })))
+        Ok(logkeeper_proto::Pending::new(expected, start, Box::pin(async move { append.await.unwrap() })))
     }
 
-    fn ready(&self) -> logkeeper_contract::BoxFuture<'_, ()> { self.inner.ready() }
+    fn ready(&self) -> logkeeper_proto::BoxFuture<'_, ()> { self.inner.ready() }
 
     fn checkpoint(&self, through: Lsn, root: logkeeper_contract::Digest32)
-        -> logkeeper_contract::ReadResult<logkeeper_contract::Checkpoint> {
+        -> logkeeper_proto::ReadResult<logkeeper_contract::Checkpoint> {
         self.inner.checkpoint(through, root)
     }
 
-    fn committed_seal(&self, through: Lsn) -> logkeeper_contract::ReadResult<logkeeper_contract::BatchSeal> {
+    fn committed_seal(&self, through: Lsn) -> logkeeper_proto::ReadResult<logkeeper_contract::BatchSeal> {
         self.inner.committed_seal(through)
     }
 
-    fn committed_seal_holding(&self, at: Lsn) -> logkeeper_contract::ReadResult<logkeeper_contract::BatchSeal> {
+    fn committed_seal_holding(&self, at: Lsn) -> logkeeper_proto::ReadResult<logkeeper_contract::BatchSeal> {
         self.inner.committed_seal_holding(at)
     }
 
-    fn stamps(&self) -> logkeeper_contract::BoxFuture<'_, logkeeper_contract::ReadResult<logkeeper_contract::Stamps>> {
+    fn stamps(&self) -> logkeeper_proto::BoxFuture<'_, logkeeper_proto::ReadResult<logkeeper_proto::Stamps>> {
         self.inner.stamps()
     }
 
     fn settle_live(
         &self,
-    ) -> logkeeper_contract::BoxFuture<'_, logkeeper_contract::WriteResult<logkeeper_contract::LiveSettlement>> {
+    ) -> logkeeper_proto::BoxFuture<'_, logkeeper_proto::WriteResult<logkeeper_proto::LiveSettlement>> {
         self.inner.settle_live()
     }
+
+    fn drained(&self) -> logkeeper_proto::BoxFuture<'_, ()> { self.inner.drained() }
 
     fn crowded(&self) -> bool { self.inner.crowded() }
 
     fn needs_reseal(&self) -> bool { self.inner.needs_reseal() }
 
     fn reseal(self: Box<Self>, checkpoint: Option<logkeeper_contract::Checkpoint>)
-        -> logkeeper_contract::BoxFuture<'static, std::result::Result<Box<dyn logkeeper_contract::Writer>, logkeeper_contract::ResealFailed>> {
+        -> logkeeper_proto::BoxFuture<'static, std::result::Result<Box<dyn logkeeper_proto::Writer>, logkeeper_proto::ResealFailed>> {
         let writer = Arc::into_inner(self.inner).expect("the test reseals without an outstanding append");
         writer.reseal(checkpoint)
     }
@@ -159,6 +157,9 @@ impl CellLogs {
         self.keepers.replace_keepers(micros);
     }
 
+    /// Has the operator sign that the stores of the replaced keepers were destroyed.
+    pub async fn attest_replaced_stores(&self) { self.keepers.attest_replaced_stores().await; }
+
     pub fn storage(&self) -> &DatabaseOpener {
         &self.storage
     }
@@ -187,11 +188,6 @@ impl CellLogs {
         self.keepers.handle(node)
     }
 
-    /// The keepers as a node of this pool asks them to release dropped segments.
-    pub fn own_keepers(&self) -> Arc<dyn logkeeper::KeeperPort> {
-        self.keepers.own_keepers(OBSERVER)
-    }
-
     /// `db_id`'s log, as node `node` calls the register through `log`.
     pub fn database_log<L>(&self, log: Arc<L>, db_id: Uuid) -> DatabaseLog
     where
@@ -200,7 +196,6 @@ impl CellLogs {
         let claims = self.keepers.claims(log.log_node());
         rtdb_log::PoolLog::over(rtdb_effects::system::monotonic(), log, self.keepers.segment_keys(), self.verifier(), self.limits, Self::scope())
             .with_claims(claims)
-            .with_own_keepers(self.keepers.own_keepers(OBSERVER))
             .database(db_id)
     }
 
@@ -222,8 +217,8 @@ impl CellLogs {
     pub fn unwitnessed_keeper_time(&self, db_id: Uuid) -> rtdb_log::KeeperTime {
         struct UnreachableClock;
         impl Clock for UnreachableClock {
-            fn witness<'a>(&'a self, _scope: &'a logkeeper_contract::GroupRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Witnessed>> {
-                Box::pin(async { Err(logkeeper_contract::Refusal::Unreachable) })
+            fn witness<'a>(&'a self, _scope: &'a logkeeper_contract::GroupRef) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_proto::Witnessed>> {
+                Box::pin(async { Err(logkeeper_proto::Cause::Unreachable) })
             }
         }
         let mut log = self.observer(db_id);
@@ -285,7 +280,7 @@ impl CellLogs {
         if let Head::Sealed { cut, .. } = &current.value {
             let log = self.observer(db_id);
             let end = Next::End(Ending::Closed { expected_end: cut.through, memo: bytes::Bytes::new() });
-            current = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.log_ref(), current.version, end)).await.map_err(write_anomaly)?.into_head();
+            current = log.heads().seal(logkeeper_proto::SealEnvelope::new(&log.log_ref(), current.version, end)).await.map_err(write_anomaly)?.into_head();
         }
         rtdb_log::ended::LogEnded::checked(db_id, rtdb_log::ended::EndWitness::Drop(&current))
     }
@@ -356,7 +351,7 @@ impl CellLogs {
         checked_head(&log, &current.value)?;
         let mut won = match current.value.clone() {
             Head::Sealed { .. } => {
-                let sealed = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.log_ref(), current.version, Next::Open { checkpoint: None, last_allowed: None })).await.map_err(write_anomaly)?;
+                let sealed = log.heads().seal(logkeeper_proto::SealEnvelope::new(&log.log_ref(), current.version, Next::Open { checkpoint: None, last_allowed: None })).await.map_err(write_anomaly)?;
                 let Sealed::Hot { head, writer } = sealed else { return Err(no_writer()) };
                 let root = self.storage.parent_roots().image_of_head(&log.db, &current).await?.ok_or_else(no_writer)?;
                 Won { log, writer, version: head.version, root, tail: Vec::new() }
@@ -367,7 +362,7 @@ impl CellLogs {
                 }
                 let checkpoint = rtdb_fold_persisted::durable_roots::publication::PublishedCheckpoint::newest_in(self.store.as_ref(), db_id, segment).await?
                     .map(|published| published.into_checkpoint());
-                let sealed = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.log_ref(), current.version, Next::Open { checkpoint, last_allowed: None })).await.map_err(write_anomaly)?;
+                let sealed = log.heads().seal(logkeeper_proto::SealEnvelope::new(&log.log_ref(), current.version, Next::Open { checkpoint, last_allowed: None })).await.map_err(write_anomaly)?;
                 let Sealed::Hot { head, writer } = sealed else { return Err(no_writer()) };
                 Won::failover(log, writer, self.store.as_ref(), head).await?
             }

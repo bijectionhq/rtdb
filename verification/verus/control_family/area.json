@@ -21,7 +21,6 @@
     "proof::family::RegisterFamily::owner": "rust/crates/register-schema/src/register/family.rs",
     "proof::family::RegisterFamily::family": "rust/crates/register-schema/src/register/family.rs",
     "proof::family::RegisterFamily::format": "rust/crates/register-schema/src/register/family.rs",
-    "proof::destruction_family::keeper_destruction_family": "rust/crates/cell-evidence/src/destruction_family.rs",
     "proof::control_family::ControlFamily::create_only": "rust/crates/cell-records/src/records/control_family.rs",
     "proof::control_family::ControlFamily::declaration": "rust/crates/cell-records/src/records/control_family.rs",
     "proof::laws::two_families_have_two_names": "verification/verus/control_family/laws.rs",
@@ -318,23 +317,6 @@
         {
           "file": "rust/crates/register-schema/src/register/family.rs",
           "function": "as_str",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "destruction_family_version_changed": {
-      "defect": "Opens the destruction marker under another register version.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-evidence/src/destruction_family.rs",
-          "find": "\"destroyed-keeper-store\", 1)",
-          "replace": "\"destroyed-keeper-store\", 2)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-evidence/src/destruction_family.rs",
-          "function": "keeper_destruction_family",
           "category": "postcondition not satisfied"
         }
       ]

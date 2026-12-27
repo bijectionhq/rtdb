@@ -49,8 +49,6 @@ pub struct CollectionParts {
 /// Passive: the storage domain's collection and erase passes, as the keeper of the domain's duties asks for them and as the
 /// domain's writers ask through [`DomainReclaim`].
 pub struct DomainCollection {
-    #[cfg(feature = "test-support")]
-    last_live: std::sync::Mutex<Option<(Uuid, rtdb_log::physical::SegmentId)>>,
     reach: ByReachability,
     domain: StorageDomain,
     units: UnitStore,
@@ -74,8 +72,6 @@ impl DomainCollection {
         let families = rtdb_unit_store::birth_records::family_secrets(Arc::clone(&store), Arc::clone(units.keys().lineages()));
         let pending_retirements = Arc::new(crate::PendingRetirements::new(Arc::clone(&options.wall)));
         Self {
-            #[cfg(feature = "test-support")]
-            last_live: Default::default(),
             reach, domain, units, store, keys, options, families, registers, incidents, terminals, objects, retirement_windows: None,
             pending_retirements,
         }
@@ -151,9 +147,9 @@ impl DomainCollection {
     }
 
     pub async fn history_writer_needed(
-        &self, floor: &Arc<dyn DomainFloor>, log: &DatabaseLog, head: &Versioned<Head>, destroyed: &dyn rtdb_log::unread::DestroyedStores,
+        &self, floor: &Arc<dyn DomainFloor>, log: &DatabaseLog, head: &Versioned<Head>,
     ) -> Result<crate::HistoryWriter> {
-        self.reach.history_writer_needed(&self.erasure_for(floor), log, head, destroyed).await
+        self.reach.history_writer_needed(&self.erasure_for(floor), log, head).await
     }
 
     pub async fn damaged_members(&self, floor: &Arc<dyn DomainFloor>, db: Uuid) -> Result<Vec<Uuid>> {
@@ -282,19 +278,6 @@ impl ParkedFloorReader for OpenedParkedFloor {
 
 #[cfg(feature = "test-support")]
 impl DomainCollection {
-    pub fn observed_live_registration(&self, db: Uuid, id: rtdb_log::physical::SegmentId) {
-        *self.last_live.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((db, id));
-    }
-
-    pub fn simulated_live_registration(&self, db: Uuid) -> Option<rtdb_log::physical::SegmentId> {
-        self.last_live.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_ref().filter(|(database, _)| *database == db).map(|(_, id)| *id)
-    }
-
-    pub fn simulated_records(&self) -> rtdb_reclaim_ledger::collection::CollectionRecords<'_> {
-        rtdb_reclaim_ledger::collection::CollectionRecords::new(&self.units)
-    }
-
     pub async fn purge_simulated_answers(&self, database: Uuid) -> Result<()> {
         use rtdb_keys::lineage::{LineageKeys, LineageSecrets as _};
 

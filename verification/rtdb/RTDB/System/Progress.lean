@@ -55,7 +55,8 @@ theorem first_cover {position ahead : Nat} {groups : Nat → Group}
   have positive := (groups ahead).nonempty
   exact absent ⟨ahead, Nat.le_refl _, upper, by omega⟩
 
-open Logkeeper.Boundary.Wal
+open Logkeeper.Keeper.DoubleBuffer
+  (Barriers Queue Service.Responsive Service.Trace Service.turns)
 
 /-- Inputs for the submitted packet. The decoded request is supplied on
 the *input* side. The output log binding follows from the verified packet.

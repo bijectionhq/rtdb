@@ -9,7 +9,7 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// Nobody can still write under the epoch of an upload.
+/// An upload is due a root. That frees nothing: a late record of its writer is refused by a fence and by no lease.
 // lean-link: unrooted_upload = RTDB.Erase.Unrooted.ended
 pub open spec fn over(epoch: u64, registered: u64, lapsed: bool) -> bool { epoch < registered || lapsed }
 
@@ -41,7 +41,8 @@ pub fn lease_end(expires: u64) -> i64 {
     if expires <= i64::MAX as u64 { expires as i64 } else { i64::MAX }
 }
 
-/// Whether nobody can still write under the epoch of an upload: a later one is registered, or its lease has lapsed.
+/// Whether an upload is due a root: a later epoch is registered, or its lease has lapsed. A lapsed lease is no fence, so this
+/// never permits a deletion.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> over(epoch, registered, lapsed)))]
 pub fn lease_is_over(epoch: u64, registered: u64, lapsed: bool) -> bool {
     epoch < registered || lapsed
@@ -52,6 +53,11 @@ pub fn lease_is_over(epoch: u64, registered: u64, lapsed: bool) -> bool {
 pub fn may_wait(epoch: u64, registered: u64, lapsed: bool) -> bool {
     epoch != 0 && lease_is_over(epoch, registered, lapsed)
 }
+
+/// Whether the head of the log has to tell that the writer of an upload is fenced: no later epoch is registered. Epoch zero is
+/// the birth of a fork, which has its own rule.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> epoch != 0 && epoch >= registered))]
+pub(super) fn asks_fence(epoch: u64, registered: u64) -> bool { epoch != 0 && epoch >= registered }
 
 /// The keeper time that a head tells. One before the epoch is told as none, so it covers nothing.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -99,6 +105,7 @@ mod tests {
     fn an_ended_upload_waits_and_the_birth_of_a_fork_does_not() {
         assert!(may_wait(3, 4, false) && may_wait(4, 4, true));
         assert!(!may_wait(4, 4, false) && !may_wait(0, 4, true));
+        assert!(asks_fence(4, 4) && !asks_fence(3, 4) && !asks_fence(0, 0));
         assert_eq!((lease_end(7), lease_end(u64::MAX)), (7, i64::MAX));
         assert_eq!((known_time(-1), known_time(0)), (None, Some(0)));
         assert_eq!((earliest(None, 5), earliest(Some(4), 5), earliest(Some(6), 5)), (5, 4, 5));

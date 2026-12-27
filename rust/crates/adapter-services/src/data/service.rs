@@ -78,7 +78,7 @@ use rtdb_grpc::origin::DELEGATION_HEADER;
 use rtdb_identity::network_caps::{CellChannel, RelaySession};
 use rtdb_database::delivery::adapter::AdapterReadDelivery;
 use rtdb_database::serving::{ServingAttachment, ServingCatalog, check_attachment};
-use logkeeper_effects::{Monotonic, RelayAnchor, Tick, WallClock};
+use bijection_effects::{Monotonic, RelayAnchor, Tick, WallClock};
 use rtdb_typed_engine::read::ReadReport;
 use {rtdb_value::{coord::{Cut, DatabaseId}, ending::{Stop, WriteState}, error::Anomaly}, rtdb_domain::scope::{ScopeFilter}};
 use rtdb_wire::pool_relay::OWNER_RELAY_FEATURE;
@@ -1273,9 +1273,10 @@ impl DataService {
         let admitted = Admitted::of(&request)?;
         let controls = self.admit_controls(&admitted, request.metadata(), true)?;
         let deadline = controls.deadline;
+        let scope = admitted.principal().reader_scope(&request.get_ref().database);
         if !admitted.principal().requires_table_check(&request.get_ref().database)
-            && admitted.principal().reader_scope(&request.get_ref().database) != ScopeFilter::Unrestricted {
-            return Err(unsupported_status(rtdb_trust::principal::ROW_VISIBILITY, "Typed reads require unrestricted row visibility"));
+            && !rtdb_adapter_api::typed::place_reader::reader_may_ask(&scope, request.get_ref()) {
+            return Err(unsupported_status(rtdb_trust::principal::ROW_VISIBILITY, "A reader with restricted row visibility reads one place, without evidence"));
         }
         let (request_metadata, _, mut body) = request.into_parts();
         let continues = rtdb_adapter_api::typed::continues(&body.queries);
@@ -1967,6 +1968,9 @@ impl DataService {
         }
     }
 }
+
+#[cfg(test)]
+mod place_read_tests;
 
 #[cfg(test)]
 mod tests {

@@ -12,7 +12,7 @@ mod removal_pace_step;
 
 use std::{collections::BTreeMap, sync::{Mutex, MutexGuard, PoisonError}, time::Duration};
 
-use logkeeper_effects::Tick;
+use bijection_effects::Tick;
 use rtdb_value::object::ObjectName;
 use uuid::Uuid;
 
@@ -102,7 +102,7 @@ impl RemovalPaces {
 
 #[cfg(test)]
 mod tests {
-    use logkeeper_effects::Monotonic as _;
+    use bijection_effects::Monotonic as _;
     use rtdb_value::timestamp::Timestamp;
 
     use super::*;

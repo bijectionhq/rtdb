@@ -134,7 +134,7 @@ class Architecture(unittest.TestCase):
                     self.assertEqual(ideal.permits(f'rtdb-{owner}', f'rtdb-{leaf}', 'normal'), leaf in leaves)
 
     def test_roots_and_leaves_have_incoming_restrictions(self):
-        for name in ('adapter-api', 'cell-evidence', 'deploy', 'deploy-config', 'host', 'iam'):
+        for name in ('adapter-api', 'deploy', 'deploy-config', 'host', 'iam'):
             self.assertTrue(ideal.permits('rtdb-cli', f'rtdb-{name}', 'normal'), name)
         for name in ('adapter-server', 'cell', 'cell-records', 'engine', 'head-look', 'identity', 'net', 'wire'):
             self.assertFalse(ideal.permits('rtdb-cli', f'rtdb-{name}', 'normal'), name)
@@ -227,7 +227,7 @@ class Architecture(unittest.TestCase):
             packages['rtdb-local-log']['dependencies'].append(dict(name=name, kind=None))
         for src in ('rtdb-embedded', 'rtdb-local-log'):
             packages[src]['dependencies'].append(dict(name='logkeeper-keeper', kind='dev'))
-        for name in ('bijection-effects', 'keyhome', 'bijection-primitives', 'tokio'):
+        for name in ('bijection-effects', 'keyhome', 'logkeeper-primitives', 'tokio'):
             packages['rtdb-local-log']['dependencies'].append(dict(name=name, kind=None))
         packages['rtdb-local-log']['dependencies'].append(dict(
             name='unlisted', kind=None, source='git+https://github.com/bijectionhq/logkeeper.git?rev=0'))
@@ -243,8 +243,10 @@ class Architecture(unittest.TestCase):
             ('normal', 'rtdb-embedded', 'logkeeper-local'),
             ('normal', 'rtdb-local-log', 'rtdb-typed-memory'),
             ('normal', 'rtdb-local-log', 'logkeeper-keeper'),
+            ('dev', 'rtdb-local-log', 'logkeeper-keeper'),
+            ('dev', 'rtdb-embedded', 'logkeeper-keeper'),
             ('normal', 'rtdb-local-log', 'keyhome'),
-            ('normal', 'rtdb-local-log', 'bijection-primitives'),
+            ('normal', 'rtdb-local-log', 'logkeeper-primitives'),
             ('normal', 'rtdb-local-log', 'unlisted'),
             ('build', 'rtdb-host', 'rtdb-embedded'),
             ('normal', 'rtdb-conformance', 'rtdb-embedded'),

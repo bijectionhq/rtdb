@@ -136,7 +136,6 @@ impl Reclamation<'_> {
         let db = log.database();
         let records = CollectionRecords::new(self.storage.store().as_ref());
         let replication = log.verifier.now().replication();
-        let owed = records.segments_owed_a_drop(log, &head.value).await?;
         self.delete_late_roots(db).await?;
         root_objects::retire_root_objects(
             self.storage.store(), self.storage.object_retirement(), self.storage.domain_name(), self.storage.object_names(db).await?,
@@ -147,7 +146,7 @@ impl Reclamation<'_> {
         due.retain(|(_, record)| falls_under(record.at, oldest));
         let mut family = Reachability::of(self, db).await?;
         self.settle_records(&mut family, db, due).await?;
-        self.collect_orphans(&mut family, db, Some(head), Some(log), replication, &owed).await?;
+        self.collect_orphans(&mut family, db, Some(head), Some(log), replication).await?;
         Ok(())
     }
 }

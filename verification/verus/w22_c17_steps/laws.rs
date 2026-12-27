@@ -1,6 +1,6 @@
-//! Composition of the decisions used by the six production callers.
+//! Composition of the decisions used by the five production callers.
 
-use crate::{column_step, coverage_step, generation_floor_step, keeper_releases_step, name_step};
+use crate::{column_step, coverage_step, generation_floor_step, name_step};
 use vstd::prelude::*;
 
 verus! {
@@ -42,20 +42,6 @@ proof fn a_capital_letter_is_never_canonical(c: u8, other: u8)
     requires 65 <= c <= 70,
     ensures name_step::pair(c, other) is None, name_step::pair(other, c) is None,
 {
-}
-
-fn a_short_page_preserves_the_release_total(prior: usize) {
-    let count = keeper_releases_step::cycle_total(prior, 0);
-    assert(count == prior);
-}
-
-fn a_failed_release_adds_no_credit(rows: usize, settled: usize)
-    requires settled < rows,
-{
-    let credit = keeper_releases_step::credit(None);
-    let total = keeper_releases_step::accumulate(settled, credit);
-    let owed = keeper_releases_step::outstanding(rows, total);
-    assert(owed matches Some(n) && n == rows - settled);
 }
 
 proof fn a_drop_incident_is_specific_to_its_end(end: u64, other: u64)

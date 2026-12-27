@@ -7,7 +7,7 @@
 //! format-version segment (each record's format lives only in its register envelope).
 
 use crate::standing::ReceiptKey;
-use logkeeper_effects::Monotonic;
+use bijection_effects::Monotonic;
 use rtdb_history::attachment::tenant_access::TenantAccess;
 use rtdb_history::lineage::{AdmittedDigest, AdmittedTerms, AudienceSeed, BirthStatement, BirthTerms, UNBORN_HOLD_MICROS};
 use rtdb_identity::issuer_records::PoolDomainRecord;
@@ -88,20 +88,18 @@ pub use founder_authority::{ControlStatementCheck, FounderRaise, OpenedFounder};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod history_window;
 mod domain_media;
-mod keeper_release;
+mod pool_hold;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_page;
 use key_page::{Disorder, KeyPage};
-pub use keeper_release::{HeldPoolSegments, PoolSegmentHold};
-
-use rtdb_cell_evidence::{DestroyedKeeperStore, MAX_DESTROYED_STORE_STATEMENT};
+pub use pool_hold::{HeldPoolSegments, PoolSegmentHold};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod exit_limit;
 mod loss;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod move_claim;
 mod served_logs;
-pub use served_logs::{ServedExit, ServedLogGivenUp, ServedLogRow};
+pub use served_logs::{MAX_GIVE_UP_STATEMENT, ServedExit, ServedLogGivenUp, ServedLogRow};
 mod names;
 mod principal_receipt_births;
 pub use principal_receipt_births::{

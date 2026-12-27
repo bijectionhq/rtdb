@@ -151,7 +151,7 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- The source refuses a token-file expiry that has ended or exceeds the wall clock range.
 -- A follower certificate carries its role under urn:rtdb:role:follower, and an analytical reader certificate under urn:rtdb:role:analytical-reader, alongside the Logkeeper identity SANs; a certificate names at most one role.
 -- A data-pool certificate states exactly one Logkeeper access: urn:logkeeper:role:writer for a member, urn:logkeeper:role:reader for a follower or an analytical reader. One that states none, both or an access its role does not have is refused at decode.
--- The certificates of the reserved pools control, ingress and keepers state no access and no role, and their processes are kinds of their own (PoolRole::Control, Ingress, Keeper), so no check that admits a member admits them.
+-- The certificates of the reserved pools control and ingress state no access, and a keeper's states urn:logkeeper:role:keeper and no group. Their processes are kinds of their own (PoolRole::Control, Ingress, Keeper), so no check that admits a member admits them.
 -- The issuance function names the analytical reader role only from a data pool's task role rtdb.<cell>.<pool>.analytical.
 -- Certificate validation, renewal and AWS signing fail when the required wall time cannot be represented.
 -- The EC2 placement lookup accepts only a canonical EC2 instance ID.
@@ -168,14 +168,14 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- The issuer matches that claim against the regional EC2 control plane's Availability Zone ID for the exact caller account and instance.
 -- A keeper issuance without exactly one matching Availability Zone ID and any request for a zone by another role return issuance-refused before signing.
 -- The hosted issuer and deployment trust use the same Logkeeper subject namespace.
--- The issuer's subject codec writes the attested zone alongside the keeper's node, cluster and keepers group URIs.
+-- The issuer's subject codec writes the attested zone alongside the keeper's node, cluster and keeper role URIs.
 -- Verification retains a keeper's zone or a data pool's storage domain as part of the subject that renewal must preserve.
 -- Renewal repeats the placement check, preserving the instance-derived node and its zone.
 -- Hosted keeper bootstrap and renewal sign the issuer URL request with IMDSv2 instance-profile credentials.
 -- The keeper role can invoke only its issuer function URL for issuance.
--- The hosted keeper role may list only the RTDB pool bindings used to discover its configured pools.
--- The keeper role reads and conditionally writes its hint and owner directory objects.
--- A keeper installs a leaf only after verifying the cell chain, its own key and the complete node, cluster, keepers group and local AZ ID SAN set.
+-- The hosted keeper role lists no bucket and holds no right in RTDB's registers bucket. A keeper meets a pool as the owner group of a node's certificate.
+-- The keeper role reads and conditionally writes its hint objects.
+-- A keeper installs a leaf only after verifying the cell chain, its own key and the complete node, cluster, keeper role and local AZ ID SAN set.
 -- Renewal verifies the persisted node and local AZ ID before replacing the certificate over the same key.
 -- At keeper transport startup, the certificate's storage domain must agree with the domain of the pool's key home.
 -- A mutual TLS peer channel admits only through the earliest expiry in the presented certificate chain.
@@ -636,7 +636,9 @@ rule FeedKeyIntervalBindsItsDatabase {
 -- Issuance checks the authenticated task role against the pool kind before signing.
 -- Control and ingress certificates state only the node, cluster and group identity URIs, with no scope, access or keeper zone.
 -- Neither certificate names a Logkeeper caller even when the underlying pool name is accepted by Logkeeper.
--- Keeper certificates carry one attested zone and no scope or access URI.
+-- Keeper certificates carry one attested zone and the keeper role, and no scope or group URI.
+-- A certificate that names a writer key signs what a log keeps for that key. No connection takes it, and RTDB's codec refuses it as a peer.
+-- A node signs segment geneses and seals with its own certificate as it stands, and nothing outside that certificate's validity.
 -- A data-pool certificate without a scope SAN names nobody to RTDB.
 
 rule NodePresentsItsOwnIdentityToClients {

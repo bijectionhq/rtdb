@@ -10,11 +10,11 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["logkeeper-effects/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-format/verus", "rtdb-ipc/verus", "rtdb-lang/verus", "rtdb-plan/verus", "rtdb-scalar/verus", "rtdb-schema-vocab/verus", "rtdb-value/verus"]
+verus = ["bijection-effects/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-format/verus", "rtdb-ipc/verus", "rtdb-lang/verus", "rtdb-plan/verus", "rtdb-scalar/verus", "rtdb-schema-vocab/verus", "rtdb-value/verus"]
 
 [dependencies]
 rtdb-buggify.workspace = true
-logkeeper-effects.workspace = true
+bijection-effects.workspace = true
 num-bigint.workspace = true
 num-rational.workspace = true
 num-traits.workspace = true

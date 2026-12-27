@@ -17,7 +17,7 @@ use std::{
 use async_trait::async_trait;
 use bytes::Bytes;
 use logkeeper_durable::{Disk, Media, Synced, Written};
-use logkeeper_effects::Entropy;
+use bijection_effects::Entropy;
 use rtdb_blob::{
     AbortOutcome, BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest,
     ChildTail, CreateOutcome, DeleteOutcome, EraseOutcome, ExpectedObject, ForkCancellation,

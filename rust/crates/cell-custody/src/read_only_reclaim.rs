@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use logkeeper_contract::{Head, Versioned};
+use logkeeper_proto::{Head, Versioned};
 use rtdb_catalog::Successors;
 use rtdb_erasure::ByReachability;
 use rtdb_fold_persisted::{catalog::roots::{FollowedSuccessors, SuccessorSource}, domain_reclaim::{DisposalProgress, DomainFloor, DomainReclaim}};

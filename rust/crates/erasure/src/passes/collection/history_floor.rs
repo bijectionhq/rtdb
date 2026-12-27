@@ -1,12 +1,11 @@
 use rtdb_log::physical::{Head, Versioned};
 use rtdb_fold_persisted::{durable_roots::{ColdRoot, RootRef, StoredRoots}, history::{DbHead, RaisedFloor}};
 use rtdb_log::{DatabaseLog, restorable_floor::RetainedHistory};
-use rtdb_reclaim_ledger::collection::segment_collection_frontier;
 use rtdb_value::coord::Version;
 
 use super::*;
 
-use rtdb_gc::history_floor_step::{self, JournalCheck, RetainedCopy, prune_journal};
+use rtdb_gc::history_floor_step::{self, LogCheck, RetainedCopy, prune_log};
 
 fn certified_collection_version(
     candidate: Version, already_collected: Version, settled: rtdb_log::physical::Lsn, bound: rtdb_log::physical::Lsn,
@@ -30,10 +29,10 @@ impl ByReachability {
     /// damaged: the head names that root by its digest alone, so only a writer can cut a new one. A database that is
     /// awake cuts it when its writer learns which one is damaged.
     ///
-    /// A parked segment that no keeper describes is judged as the writer judges it: from the archive, once its keepers'
-    /// stores are proven gone. Without that proof no writer could drop it, so none is woken, and the collection stays owed.
+    /// The log below a parked root needs no writer: any node retires it. Only a new root helps where the archive misses a
+    /// record below it, or where the parked root cannot stand for the records.
     pub async fn history_writer_needed(
-        &self, storage: &ErasureStorage, log: &DatabaseLog, head: &Versioned<Head>, destroyed: &dyn rtdb_log::unread::DestroyedStores,
+        &self, storage: &ErasureStorage, log: &DatabaseLog, head: &Versioned<Head>,
     ) -> Result<HistoryWriter> {
         if matches!(head.value, Head::Ended { .. }) { return Ok(HistoryWriter::NotNeeded); }
         let store = storage.store().as_ref();
@@ -47,14 +46,13 @@ impl ByReachability {
         if history_floor_step::caught_up(history.in_force.position, history.collected_before) { return Ok(HistoryWriter::NotNeeded); }
         let Some(ColdRoot::Root(root)) = covered else { return Ok(HistoryWriter::NotNeeded) };
         let reader = Reclamation::over(storage, KeeperTime::new(log));
-        reader.writer_for_root(log, head, destroyed, &root, history).await
+        reader.writer_for_root(log, head, &root, history).await
     }
 }
 
 impl Reclamation<'_> {
     async fn writer_for_root(
-        &self, log: &DatabaseLog, head: &Versioned<Head>, destroyed: &dyn rtdb_log::unread::DestroyedStores,
-        root: &RootRef, history: RetainedHistory,
+        &self, log: &DatabaseLog, head: &Versioned<Head>, root: &RootRef, history: RetainedHistory,
     ) -> Result<HistoryWriter> {
         let catalog = self.collection_catalog(log.database(), root).await?;
         let Some(meta) = self.storage.open_head(&catalog)? else { return Ok(HistoryWriter::NotNeeded) };
@@ -65,61 +63,28 @@ impl Reclamation<'_> {
         if history_floor_step::writer_must_prune(serves, meta.fork_edge().is_some()) {
             return Ok(HistoryWriter::Prune);
         }
-        self.parked_writer(log, head, destroyed).await
+        self.parked_writer(log, head).await
     }
 
-    async fn parked_writer(
-        &self, log: &DatabaseLog, head: &Versioned<Head>, destroyed: &dyn rtdb_log::unread::DestroyedStores,
-    ) -> Result<HistoryWriter> {
-        let storage = self.storage;
-        let store = storage.store().as_ref();
-        let barrier = if let Some(checkpoint) = head.value.checkpoint() {
-            // The object of a parked root goes once a newer root replaces it. Every other failure to read it back stays one.
-            let root = match rtdb_log::ProvenRoot::of_checkpoint(&StoredRoots(store), checkpoint).await {
-                Ok(root) => Some(root),
-                Err(rtdb_log::physical::Refusal::NotFound) => None,
-                Err(error) => return Err(rtdb_log::log_error(error)),
-            };
-            let descriptions = rtdb_reclaim_ledger::segment_description::SegmentDescriptions {
-                store, domain: storage.domain_name(), destroyed,
-            };
-            match descriptions.probe_parked(log, checkpoint, root.as_ref(), &descriptions.source(log)).await.map_err(rtdb_log::log_error)? {
-                None => None,
-                Some(rtdb_log::SegmentRetirementProbe::Tombstoned { .. }) => Some(checkpoint),
-                Some(rtdb_log::SegmentRetirementProbe::Undropped { .. }) => return Ok(HistoryWriter::Prune),
-                Some(rtdb_log::SegmentRetirementProbe::Unresolved { key: rtdb_log::SegmentKeyState::Live, .. }) => {
-                    return Ok(HistoryWriter::NotNeeded);
-                }
-                Some(rtdb_log::SegmentRetirementProbe::Unresolved { key, keeper }) => {
-                    return Err(rtdb_log::log_error(
-                        rtdb_log::SegmentRetirementProbe::unresolved_refusal(&key, keeper.as_ref()),
-                    ));
-                }
+    async fn parked_writer(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<HistoryWriter> {
+        let store = self.storage.store().as_ref();
+        let records = CollectionRecords::new(store);
+        let row = records.log_retirement(log.database()).await?;
+        let check = match head.value.checkpoint() {
+            Some(checkpoint) if matches!(head.value, Head::Sealed { .. }) => {
+                if row.through() >= checkpoint.through { return Ok(HistoryWriter::NotNeeded); }
+                let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(
+                    store, self.storage.domain_name(), log.database(), log.verifier.now().replication(),
+                );
+                let accounted = archive.accounted_below(checkpoint.through).await?.is_some();
+                let named = accounted
+                    && records.trim_basis(log, TrimEvidence::Parked(checkpoint.clone()), &StoredRoots(store)).await?.is_ok();
+                LogCheck::Parked { accounted, named }
             }
-        } else {
-            None
+            _ => LogCheck::Open { owed: row.is_owed() },
         };
-        journal_writer(store, log.database(), barrier).await
+        Ok(if prune_log(check) { HistoryWriter::Prune } else { HistoryWriter::NotNeeded })
     }
-}
-
-async fn journal_writer(store: &UnitStore, db: Uuid, barrier: Option<&rtdb_log::physical::Checkpoint>) -> Result<HistoryWriter> {
-    let records = CollectionRecords::new(store);
-    let retirements = records.segment_retirements(db).await?;
-    let tiled = barrier.is_none_or(|checkpoint| {
-        // A header commits to its predecessor by digest only. Even
-        // a readable genesis can end at another parked checkpoint.
-        let header = checkpoint.genesis();
-        rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
-            &retirements, Uuid::from_u128(header.id().0), header.base.0, checkpoint.through.0,
-        )
-    });
-    let settled = retirements.iter().all(|(_, row)| matches!(row.state, rtdb_reclaim_ledger::collection::SegmentRetirementState::Settled(_)));
-    if prune_journal(JournalCheck::Retirements { tiled, settled }) { return Ok(HistoryWriter::Prune); }
-    let pending = records.retired_key_leases(db).await?.pending_segments.len();
-    if prune_journal(JournalCheck::Leases { pending }) { return Ok(HistoryWriter::Prune); }
-    let cursor = records.key_sweep_cursor(db).await?.is_some();
-    Ok(if prune_journal(JournalCheck::Sweep { cursor }) { HistoryWriter::Prune } else { HistoryWriter::NotNeeded })
 }
 
 impl ByReachability {
@@ -202,12 +167,10 @@ impl Reclamation<'_> {
         archive: rtdb_reclaim_ledger::seal_archive::Archive<'_>, archive_bound: Lsn,
     ) -> Result<bool> {
         let RaisedRoot { newest, catalog, meta, raised, required } = root;
-        let HistoryPass { log, head, retirements_pending, .. } = pass;
-        let db = log.database();
-        let records = CollectionRecords::new(self.storage.store().as_ref());
-        let owed = records.segments_owed_a_drop(log, &head.value).await?;
+        let retirements_pending = pass.retirements_pending;
+        let db = pass.log.database();
         if !history_floor_step::can_review_history(retirements_pending, meta.fork_edge().is_some())
-            || !archive.retired(archive.evidence_bound(archive_bound, self.witnessed_lower(db).await, &owed).await?.before).await?.is_empty()
+            || !archive.retired(archive.evidence_bound(archive_bound, self.witnessed_lower(db).await).await?.before).await?.is_empty()
             || !root_serves_pruned_floor(newest, &catalog, required, raised.time).await?
         {
             return Ok(true);
@@ -255,8 +218,8 @@ impl Reclamation<'_> {
         if records.retired_key_leases(db).await?.holds_unbounded(now) {
             return Ok(true);
         }
-        let retirements = records.segment_retirements(db).await?;
-        let settled_lsn = segment_collection_frontier(now, &retirements);
+        // The first position that somebody can still read, or could be asked for.
+        let settled_lsn = Lsn(rtdb_value::counter::next_or_last(records.log_retirement(db).await?.unreadable_through(now).0));
         let Some(candidate) = certified_collection_version(
             Version(required), Version(history.collected_before), settled_lsn, archive_bound,
         ) else { return Ok(true); };
@@ -281,14 +244,12 @@ mod tests {
     use logkeeper_contract::Lsn as LogLsn;
 
     #[test]
-    fn a_tiled_prefix_does_not_discharge_outstanding_key_work() {
-        assert!(prune_journal(JournalCheck::Retirements { tiled: false, settled: true }));
-        assert!(prune_journal(JournalCheck::Retirements { tiled: true, settled: false }));
-        assert!(!prune_journal(JournalCheck::Retirements { tiled: true, settled: true }));
-        assert!(prune_journal(JournalCheck::Leases { pending: 1 }));
-        assert!(!prune_journal(JournalCheck::Leases { pending: 0 }));
-        assert!(prune_journal(JournalCheck::Sweep { cursor: true }));
-        assert!(!prune_journal(JournalCheck::Sweep { cursor: false }));
+    fn a_writer_is_woken_for_the_log_only_where_no_other_node_can_retire_it() {
+        assert!(prune_log(LogCheck::Open { owed: true }));
+        assert!(!prune_log(LogCheck::Open { owed: false }));
+        assert!(!prune_log(LogCheck::Parked { accounted: true, named: true }));
+        assert!(prune_log(LogCheck::Parked { accounted: false, named: true }));
+        assert!(prune_log(LogCheck::Parked { accounted: true, named: false }));
     }
 
     #[test]

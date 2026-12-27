@@ -78,6 +78,10 @@
     {
       "context": "rtdb/recovery/region-failover/v1",
       "note": "SigningDomain::RegionFailover, in a COSE Sig_structure."
+    },
+    {
+      "context": "rtdb/recovery/writer-tenure/v1",
+      "note": "SigningDomain::WriterTenure, in a COSE Sig_structure."
     }
   ]
 }

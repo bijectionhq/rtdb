@@ -10,9 +10,10 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["logkeeper-law/verus", "rtdb-blob/verus", "rtdb-effects/verus", "rtdb-value/verus"]
+verus = ["logkeeper-primitives/verus", "logkeeper-law/verus", "rtdb-blob/verus", "rtdb-effects/verus", "rtdb-value/verus"]
 
 [dependencies]
+logkeeper-primitives.workspace = true
 rtdb-register-schema.workspace = true
 rtdb-buggify.workspace = true
 logkeeper-law.workspace = true

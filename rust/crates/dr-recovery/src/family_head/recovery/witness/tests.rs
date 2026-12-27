@@ -452,8 +452,8 @@ async fn stale_witness_reads_are_refused_rather_than_served() {
     let expiry = bucket(1).expires_at.0;
     assert!(newest(round_at(expiry - 1)).await.unwrap().is_some(), "a host clock past the expiry rules out no publication");
     assert!(newest(round_at(expiry)).await.unwrap().is_none());
-    let straddling = logkeeper_contract::quorum_online_bounds(
-        &[expiry], 0, 0, logkeeper_contract::ClockBounds { max_behind_us: 10, max_ahead_us: 10, max_rate_ppm: 0 },
+    let straddling = logkeeper_law::quorum_online_bounds(
+        &[expiry], 0, 0, logkeeper_law::ClockBounds { max_behind_us: 10, max_ahead_us: 10, max_rate_ppm: 0 },
     ).unwrap();
     assert!(matches!(newest(straddling).await, Err(CertificateReadRefusal::Unavailable(_))));
     assert!(matches!(serving.live_bucket(CELL, &bucket(1)).await,
@@ -475,7 +475,7 @@ impl RecoveryKeys for NoKeys {
     }
 
     async fn source_lineage(&self, _: &Bucket) -> Result<rtdb_keys::keyrings::LineageKey> {
-        Ok(rtdb_keys::keyrings::LineageKey::new(Uuid::from_u128(9), keyhome::Key32::new([6; 32])))
+        Ok(rtdb_keys::keyrings::LineageKey::new(Uuid::from_u128(9), logkeeper_primitives::Key32::new([6; 32])))
     }
 }
 
@@ -719,48 +719,48 @@ async fn a_loss_renews_its_reader_grant_only_later_and_also_after_the_fence() {
 }
 
 mod tenures {
-    use logkeeper_contract::{
-        Checkpoint, CheckpointEvidence, ClusterId, FeedKey, FenceCertificate, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn, Member, NodeId, PositionState, Predecessor, ScopeId,
-        SegmentGenesis, SegmentRef, SignedPosition, Signer as SegmentSigner, Stamps, TenureEvidence, TenureSigner,
-        ZERO_NONCE, Zone,
-    };
+    use {logkeeper_contract::{
+    BatchSeal, Checkpoint, CheckpointEvidence, ClusterId, FenceCertificate, Generation, HeadVersion, KeeperId, LOG_FORMAT, LogId,
+    LogRef, Lsn, Member, NO_ROOT, NodeId, ScopeId, Signer as SegmentSigner, Zone, chain_base,
+}, logkeeper_proto::{Predecessor, SegmentGenesis, SegmentRef}};
     use logkeeper_testkit::{TestIdentities, bind_writer, group_in, older_header, unbound_writer};
-    use rtdb_crypto::Signer as _;
+    use rtdb_crypto::{Signer as _, SigningKey, signed::{Signable as _, Signed}};
 
     use super::*;
-    use crate::family_head::recovery::witness::{authority::WriterTenures, tenure::{KeeperTenures, WriterTenureSigner}};
+    use crate::family_head::recovery::witness::{authority::WriterTenures, tenure::{PoolSignerKeys, PoolTenures, TenureStatement}};
 
     const EPOCH: NonZeroU64 = NonZeroU64::new(4).unwrap();
+    const SEGMENT_KEY: [u8; 32] = [5; 32];
 
-    fn zone(k: u128) -> Zone {
-        Zone::new(["a", "b", "c"][(k - 1) as usize]).unwrap()
+    fn pool_key(seed: u8) -> SigningKey { SigningKey::from_ed25519_seed(&[seed; 32]) }
+
+    fn keys(present: &SigningKey, former: &[&SigningKey]) -> PoolSignerKeys {
+        PoolSignerKeys::new(present.public_key().clone(), former.iter().map(|key| key.public_key().clone()))
     }
 
-    fn identities() -> Arc<TestIdentities> {
-        let ids = TestIdentities::new();
-        for k in 1..=3 {
-            ids.issue(KeeperId(k), zone(k));
+    fn member(k: u128) -> Member {
+        Member {
+            keeper: KeeperId(k), zone: Zone::new(["a", "b", "c"][(k - 1) as usize]).unwrap(),
+            store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(k)),
         }
-        Arc::new(ids)
     }
 
-    /// A segment of `bucket(database)`'s database from position 11, written under the segment key of seed 5.
+    /// A segment of `bucket(database)`'s database from position 11.
     fn segment(database: u128) -> SegmentRef {
         let log_ref = LogRef {
             cluster: ClusterId::new(CELL).unwrap(),
             owner: group_in(ScopeId::new("domain").unwrap(), "pool"),
             log: LogId(database),
         };
-        let members: Vec<Member> = (1..=3).map(|k| Member { keeper: KeeperId(k), zone: zone(k), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(k)) }).collect();
+        let members: Vec<Member> = (1..=3).map(member).collect();
         SegmentRef::new(bind_writer(SegmentGenesis {
             format: LOG_FORMAT,
             admission: 0, quiet_ms: 0,
             log_ref: log_ref.clone(),
-            feed_key: FeedKey::default(),
             writer: [1; 32],
             writer_node: NodeId(2),
             writer_binding: unbound_writer(),
-            segment_key: SegmentSigner::from_seed(&[5; 32]).public_key(),
+            segment_key: SegmentSigner::from_seed(&SEGMENT_KEY).public_key(),
             base: Lsn(11),
             predecessor: Predecessor::Checkpoint(Box::new(Checkpoint {
                 log_ref: log_ref.clone(),
@@ -779,58 +779,114 @@ mod tenures {
         }))
     }
 
-    /// Keepers 1 and 2 hold through `held`; keeper 3 holds nothing past the base.
-    fn evidence(ids: &TestIdentities, segment: &SegmentRef, held: u64) -> TenureEvidence {
-        let stamp = |k: u128, accepted: u64| SignedPosition::sign(
-            &ids.issue(KeeperId(k), zone(k)), logkeeper_contract::StoreIncarnation::volatile(KeeperId(k)), segment.id, PositionState::Open, Lsn(accepted), [0; 32], 1_000, logkeeper_contract::ClockBounds::DEFAULT, ZERO_NONCE,
-        ).unwrap();
-        TenureEvidence::of(segment, Stamps {
-            segment: segment.id, nonce: None, stamps: vec![stamp(1, held), stamp(2, held + 3), stamp(3, 10)],
-        })
+    /// The writer's checkpoint at the end of the first batch of `segment`, whose seal says that `commit` is committed.
+    fn checkpoint(segment: &SegmentRef, through: u64, commit: u64) -> Checkpoint {
+        let chain = [9; 32];
+        Checkpoint {
+            log_ref: segment.genesis.log_ref.clone(),
+            through: Lsn(through),
+            chain,
+            opaque_root_digest: NO_ROOT,
+            evidence: CheckpointEvidence::Committed {
+                genesis: segment.genesis.header(),
+                batch_seal: BatchSeal::sign_batch(
+                    &SegmentSigner::from_seed(&SEGMENT_KEY), segment.id, Lsn(through), Lsn(10), chain_base(segment.id), chain, [6; 32],
+                    Lsn(commit),
+                ),
+            },
+        }
+    }
+
+    fn generation(segment: &SegmentRef) -> Generation { Generation::at(HeadVersion(EPOCH.get()), segment.id) }
+
+    fn stated(database: u128, through: u64) -> TenureStatement {
+        let segment = segment(database);
+        TenureStatement::verified(&checkpoint(&segment, through, through), &generation(&segment), EPOCH, &TestIdentities::new()).unwrap()
+    }
+
+    #[test]
+    fn a_tenure_is_stated_only_from_a_verified_committed_checkpoint_of_the_same_hold() {
+        let ids = TestIdentities::new();
+        let (ours, other) = (segment(1), segment(2));
+        let state = |checkpoint: &Checkpoint, generation: &Generation| TenureStatement::verified(checkpoint, generation, EPOCH, &ids);
+        let committed = checkpoint(&ours, 20, 20);
+        assert!(state(&committed, &generation(&ours)).is_ok());
+        assert!(state(&committed, &generation(&other)).is_err());
+        assert!(state(&checkpoint(&ours, 20, 19), &generation(&ours)).is_err(), "the batch is signed and not committed");
+        let forged = Checkpoint { chain: [8; 32], ..committed.clone() };
+        assert!(state(&forged, &generation(&ours)).is_err());
+        let sealed = Checkpoint {
+            evidence: CheckpointEvidence::Sealed {
+                genesis: ours.genesis.header(), fence_certificate: FenceCertificate { replies: Vec::new() }, tip: None,
+            },
+            ..committed
+        };
+        assert!(state(&sealed, &generation(&ours)).is_err());
+    }
+
+    #[test]
+    fn a_tenure_statement_has_one_encoding() {
+        let statement = stated(1, 20);
+        let bytes = statement.encode_cbor();
+        assert_eq!(TenureStatement::decode_cbor(&bytes), Some(statement));
+        assert_eq!(TenureStatement::decode_cbor(&[&bytes[..], &[0]].concat()), None);
+        assert_eq!(TenureStatement::decode_cbor(&bytes[..bytes.len() - 1]), None);
     }
 
     #[tokio::test]
-    async fn a_recorded_keeper_tenure_opens_the_segment_key_in_the_recovery_region() {
+    async fn a_recorded_tenure_opens_the_pools_key_in_the_recovery_region() {
         let table = MemoryWitnessTable::new([SERVING, RECOVERY, THIRD]);
         let clock = Clock::at(150);
-        let ids = identities();
-        let source = KeeperTenures::new(witness(&table, SERVING, &clock), ids.clone());
-        let segment = segment(1);
-        let domain = StorageDomain::new("domain").unwrap();
-        let database = bucket(1).database;
+        let pool = pool_key(4);
+        let source = PoolTenures::new(witness(&table, SERVING, &clock), keys(&pool, &[]));
 
-        let foreign = StorageDomain::new("other").unwrap();
-        assert!(source.record(&foreign, database, EPOCH, 15, &evidence(&ids, &segment, 20)).await.is_err());
-        assert!(source.record(&domain, database, EPOCH, 10, &evidence(&ids, &segment, 20)).await.is_err());
-        source.record(&domain, database, EPOCH, 11, &evidence(&ids, &segment, 20)).await.unwrap();
-        source.record(&domain, database, EPOCH, 20, &evidence(&ids, &segment, 20)).await.unwrap();
-        assert!(source.record(&domain, database, EPOCH, 21, &evidence(&ids, &segment, 20)).await.is_err(),
-            "a cut past the quorum-held position is outside the tenure");
-        assert!(source.record(&domain, Uuid::from_u128(2), EPOCH, 15, &evidence(&ids, &segment, 20)).await.is_err(),
-            "evidence of another database");
-        source.record(&domain, database, EPOCH, 15, &evidence(&ids, &segment, 20)).await.unwrap();
-        // A retry with fresher stamps keeps the recorded evidence, which still proves the tenure.
-        source.record(&domain, database, EPOCH, 15, &evidence(&ids, &segment, 30)).await.unwrap();
+        source.record(&stated(1, 20), 11, &pool).await.unwrap();
+        source.record(&stated(1, 20), 20, &pool).await.unwrap();
+        assert!(source.record(&stated(1, 20), 10, &pool).await.is_err(), "the cut is below the hold");
+        assert!(source.record(&stated(1, 20), 21, &pool).await.is_err(), "nothing shows the cut committed");
+        assert!(source.record(&stated(1, 20), 15, &pool_key(6)).await.is_err(), "no reader would accept the key");
+        source.record(&stated(1, 20), 15, &pool).await.unwrap();
+        source.record(&stated(1, 30), 15, &pool).await.unwrap();
 
         // The serving region is lost: the recovery region's replica of the witness alone answers.
         table.lose(SERVING);
-        let partner = KeeperTenures::new(witness(&table, RECOVERY, &clock), ids.clone());
-        for at in [11, 20] {
-            let kept = partner.tenure(&bucket(1), EPOCH, at).await.unwrap();
-            assert_eq!((kept.start, kept.end), (11, 21));
-        }
+        let partner = PoolTenures::new(witness(&table, RECOVERY, &clock), keys(&pool, &[]));
         let tenure = partner.tenure(&bucket(1), EPOCH, 15).await.unwrap();
-        assert_eq!((tenure.start, tenure.end, tenure.epoch, tenure.database), (11, 21, EPOCH, database));
-        let lent = TenureSigner::new(&segment, Arc::new(SegmentSigner::from_seed(&[5; 32]))).unwrap();
-        let signer = WriterTenureSigner::new(lent).unwrap();
-        assert_eq!(tenure.signer, *signer.public_key());
-        assert!(signer.sign(b"bare").is_err(), "a writer-tenure signer signs COSE tenure statements only");
+        assert_eq!((tenure.start, tenure.end, tenure.epoch, tenure.database), (11, 21, EPOCH, bucket(1).database));
+        assert_eq!(tenure.signers, [pool.public_key().clone()]);
 
         assert!(partner.signer(&bucket(1), EPOCH, 15).await.is_err(), "a tenure reader lends no signer");
         assert!(partner.tenure(&bucket(1), EPOCH, 16).await.is_err(), "no tenure is recorded for another cut");
+        assert!(partner.tenure(&bucket(2), EPOCH, 15).await.is_err(), "nor for another database");
         assert!(partner.tenure(&bucket(1), NonZeroU64::new(5).unwrap(), 15).await.is_err(), "nor for another epoch");
-        assert!(KeeperTenures::new(witness(&table, RECOVERY, &clock), Arc::new(TestIdentities::new()))
-            .tenure(&bucket(1), EPOCH, 15).await.is_err(), "evidence verifies only under the source's trust anchors");
+        assert!(PoolTenures::new(witness(&table, RECOVERY, &clock), keys(&pool_key(6), &[])).tenure(&bucket(1), EPOCH, 15).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_former_key_is_accepted_beside_the_present_one_until_it_is_left_out() {
+        let table = MemoryWitnessTable::new([SERVING, RECOVERY, THIRD]);
+        let clock = Clock::at(150);
+        let (former, present) = (pool_key(4), pool_key(6));
+        let tenures = |keys| PoolTenures::new(witness(&table, SERVING, &clock), keys);
+        tenures(keys(&former, &[])).record(&stated(1, 20), 15, &former).await.unwrap();
+        tenures(keys(&present, &[&former])).record(&stated(1, 25), 15, &present).await.unwrap();
+
+        let both = tenures(keys(&present, &[&former])).tenure(&bucket(1), EPOCH, 15).await.unwrap();
+        assert_eq!((both.start, both.end), (11, 21));
+        assert_eq!(both.signers, [former.public_key().clone(), present.public_key().clone()]);
+        let retired = tenures(keys(&present, &[])).tenure(&bucket(1), EPOCH, 15).await.unwrap();
+        assert_eq!((retired.end, retired.signers), (26, vec![present.public_key().clone()]));
+    }
+
+    #[tokio::test]
+    async fn a_statement_about_another_database_proves_nothing_at_this_ones_cut() {
+        let table = MemoryWitnessTable::new([SERVING, RECOVERY, THIRD]);
+        let clock = Clock::at(150);
+        let pool = pool_key(4);
+        let foreign = Signed::sign(&stated(2, 20), &pool).unwrap().into_bytes();
+        witness(&table, SERVING, &clock)
+            .record_tenure("domain", bucket(1).database, EPOCH, 15, &foreign, |_| None).await.unwrap();
+        assert!(PoolTenures::new(witness(&table, SERVING, &clock), keys(&pool, &[])).tenure(&bucket(1), EPOCH, 15).await.is_err());
     }
 }
 
@@ -850,7 +906,7 @@ async fn recovery_keys(region: &str) -> (ReplicaRecoveryKeys, Arc<rtdb_keys::Buc
     let (serving, recovery) = regional_media();
     let generations = Arc::new(rtdb_keys::BucketKeyService::open(domain.clone(), serving, recovery.clone(), &rtdb_effects::system::effects()).await.unwrap());
     let replica = Arc::new(keyhome::MemoryKeyBucket::new("b"));
-    let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([5; 32]), rtdb_effects::system::entropy()));
+    let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::MemoryKms::new(logkeeper_primitives::Key32::new([5; 32]), rtdb_effects::system::entropy()));
     let home = Arc::new(rtdb_keys::keyrings::PublicationKeyHome::open(
         "domain", Arc::new(keyhome::MemoryKeyBucket::new("a")), replica.clone(),
         keyhome::KeyRuntime::host(),

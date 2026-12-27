@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the production callers.
 
-use crate::{adapter_read_w32_step, decisions_w32_step, replay_w32_step, site_step};
+use crate::{adapter_read_w32_step, replay_w32_step, site_step};
 use vstd::prelude::*;
 
 verus! {
@@ -12,13 +12,6 @@ proof fn a_lost_log_is_named_first(images: bool)
 }
 
 
-
-/// A clock that may be further behind never gets the smaller bound.
-proof fn a_wider_bound_stays_wider(behind: u64, more: u64)
-    requires behind <= more,
-    ensures decisions_w32_step::signed(behind) <= decisions_w32_step::signed(more),
-{
-}
 
 /// A page always asks for as many rows as it may return, and for one more while that number exists.
 proof fn a_page_asks_past_its_limit(limit: usize)

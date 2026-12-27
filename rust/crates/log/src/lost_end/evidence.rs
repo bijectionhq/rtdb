@@ -1,7 +1,7 @@
 //! What the control record of a declared loss must show before the segment it gives up is read or destroyed.
 //!
 //! The history that survives ends at or below the End. Where no image reaches the End, the records between the two are
-//! given up as well, and the record accounts for every keeper that could hold them.
+//! given up as well, and the record names them.
 //!
 //! `verification/verus/loss_evidence` mounts this file.
 
@@ -41,13 +41,10 @@ pub fn holds(reach: Reach) -> bool {
         && (!reach.unrooted || reach.accounted)
 }
 
-/// Whether records given up from `from` on follow the last one that survives, and `silent` and `absent` count as many
-/// keepers as the segment has.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> survivor + 1 == from && silent + absent == members,
-))]
-pub fn complete(survivor: u64, from: u64, silent: usize, absent: usize, members: usize) -> bool {
-    survivor < from && from - survivor == 1 && silent <= members && members - silent == absent
+/// Whether records given up from `from` on follow the last one that survives.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> survivor + 1 == from))]
+pub fn follows(survivor: u64, from: u64) -> bool {
+    survivor < from && from - survivor == 1
 }
 
 /// Whether a loss extends a chain of losses. A loss without its evidence names no history that survives, and a database

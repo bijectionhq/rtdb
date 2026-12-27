@@ -3,9 +3,8 @@
 
 use std::sync::Arc;
 
-use keyhome::{AwsKms, Kms};
-use logkeeper_net::S3Objects;
-use logkeeper_proto::{Bucket, Versioning};
+use {keyhome::{AwsKms, Kms}, bijection_object_store::Versioning};
+use bijection_object_store::s3::S3Objects;
 use rtdb_host::{KeyHomeMedia, LogKeyMedia};
 use rtdb_identity_aws::network::{Aws, AwsService};
 use rtdb_keys::{BucketKeyService, KeyBucket, keyrings::HomeMedium};
@@ -32,7 +31,7 @@ pub(super) async fn open(bound: &Bound<'_>) -> Result<KeyHomeMedia> {
 }
 
 pub(super) async fn open_domain(bound: &Bound<'_>, domain: StorageDomain) -> Result<KeyHomeMedia> {
-    let (primary, secondary, medium, kms) = home_of(bound, &domain, Holder::Domain).await?;
+    let (primary, secondary, medium, kms) = home_of(bound, &domain, Holder::Domain)?;
     Ok(KeyHomeMedia::new(domain, primary, secondary, medium, kms, bound.effects()))
 }
 
@@ -40,15 +39,15 @@ pub(super) async fn open_domain(bound: &Bound<'_>, domain: StorageDomain) -> Res
 /// there, so no other one calls this.
 pub(super) async fn open_log(bound: &Bound<'_>) -> Result<LogKeyMedia> {
     let domain = StorageDomain::new(bound.deployment().domain())?;
-    let (primary, secondary, medium, kms) = home_of(bound, &domain, Holder::Log).await?;
+    let (primary, secondary, medium, kms) = home_of(bound, &domain, Holder::Log)?;
     Ok(LogKeyMedia::new(domain, primary, secondary, medium, kms, bound.effects()))
 }
 
 /// The home of `holder` on the media of the deployment, once its two buckets are known to be two.
-async fn home_of(bound: &Bound<'_>, domain: &StorageDomain, holder: Holder) -> Result<Home> {
+fn home_of(bound: &Bound<'_>, domain: &StorageDomain, holder: Holder) -> Result<Home> {
     distinct(match bound.deployment() {
         Deployment::Local(local) => local_home(bound, &directory(&local.keys.directory, holder))?,
-        Deployment::Cloud(cloud) => cloud_home(bound.aws()?, cloud_keys(cloud, holder), domain).await?,
+        Deployment::Cloud(cloud) => cloud_home(bound, cloud_keys(cloud, holder), domain)?,
     })
 }
 
@@ -70,15 +69,15 @@ fn distinct(home: Home) -> Result<Home> {
     }
 }
 
-type Home = (Arc<dyn Bucket>, Arc<dyn Bucket>, HomeMedium, Arc<dyn Kms>);
+type Home = (Arc<dyn bijection_object_store::Bucket>, Arc<dyn bijection_object_store::Bucket>, HomeMedium, Arc<dyn Kms>);
 
 fn local_home(bound: &Bound<'_>, path: &std::path::Path) -> Result<Home> {
     let sync = super::keyhome_sync_policy()?;
     let kms = keyhome::FileKms::open(path.join(step::kms_file()), bound.effects().entropy().clone()).map_err(key_home_error)?;
     let primary = step::primary_directory();
     let replica = step::replica_directory();
-    Ok((Arc::new(keyhome::FileKeyBucket::with_sync_policy(primary, path.join(primary), sync)),
-        Arc::new(keyhome::FileKeyBucket::with_sync_policy(replica, path.join(replica), sync)),
+    Ok((Arc::new(logkeeper_objects_fs::FileKeyBucket::with_tree(primary, path.join(primary), sync, logkeeper_proto::SEGMENT_TREE, Arc::clone(bound.effects().monotonic()))),
+        Arc::new(logkeeper_objects_fs::FileKeyBucket::with_tree(replica, path.join(replica), sync, logkeeper_proto::SEGMENT_TREE, Arc::clone(bound.effects().monotonic()))),
         HomeMedium::LocalFiles, Arc::new(kms)))
 }
 
@@ -88,37 +87,40 @@ fn routes(keys: &KmsKeyHome) -> (Route<'_>, Route<'_>) {
     step::pair_media(keys.primary_bucket.as_str(), keys.replica_bucket.as_str(), &keys.kms_key_arn, &keys.replica_kms_key_arn)
 }
 
-async fn cloud_home(aws: &Aws, keys: &KmsKeyHome, domain: &StorageDomain) -> Result<Home> {
+/// It asks neither bucket anything, so an outage of the recovery region does not stop it. The key home that is opened over
+/// them reads whether each keeps versions, the replica at the latest before the first key is put there.
+fn cloud_home(bound: &Bound<'_>, keys: &KmsKeyHome, domain: &StorageDomain) -> Result<Home> {
+    let aws = bound.aws()?;
     let ((primary, key), (replica, backup)) = routes(keys);
     let kms = AwsKms::with_replica(
         kms_client(aws, key)?, key.as_str().to_owned(),
         kms_client(aws, backup)?, backup.as_str().to_owned(), domain.as_str(),
     );
-    Ok((bucket(aws, primary, key).await?, bucket(aws, replica, backup).await?,
+    Ok((bucket(bound, primary, key)?, bucket(bound, replica, backup)?,
         HomeMedium::ObjectStore {
-            primary: generations(aws, primary, key)?,
-            replica: generations(aws, replica, backup)?,
+            primary: generations(bound, primary, key)?,
+            replica: generations(bound, replica, backup)?,
         },
         Arc::new(kms)))
 }
 
 /// Recovery history uses the replica key home's region, scoped to its own bucket's origins.
-pub(super) fn recovery_history(cloud: &Cloud, aws: &Aws) -> Result<rtdb_log::recovery_history::RecoveryHistory> {
+pub(super) fn recovery_history(cloud: &Cloud, bound: &Bound<'_>) -> Result<rtdb_log::recovery_history::RecoveryHistory> {
     let (name, key) = step::history_route(cloud.recovery_history_bucket.as_str(), routes(&cloud.keys));
-    let bucket = S3Objects::new(s3_client(aws, name, key)?, name);
+    let bucket = objects(bound, name, key)?;
     Ok(rtdb_log::recovery_history::RecoveryHistory::new(Arc::new(bucket)))
 }
 
 /// One key bucket as the generations are kept in it, which also reads the bucket's settings.
-fn generations(aws: &Aws, bucket: &str, key: &KmsKeyArn) -> Result<Arc<dyn KeyBucket>> {
-    Ok(Arc::new(CompanionBucket::new(s3_client(aws, bucket, key)?, bucket)))
+fn generations(bound: &Bound<'_>, bucket: &str, key: &KmsKeyArn) -> Result<Arc<dyn KeyBucket>> {
+    Ok(Arc::new(CompanionBucket::new(s3_client(bound.aws()?, bucket, key)?, bucket, Arc::clone(bound.effects().monotonic()))))
 }
 
 /// One key bucket's generation medium: the bucket in its KMS key's region, under that key.
-pub(super) fn medium(aws: &Aws, bucket: &str, key: &KmsKeyArn) -> Result<rtdb_keys::Medium> {
+pub(super) fn medium(bound: &Bound<'_>, bucket: &str, key: &KmsKeyArn) -> Result<rtdb_keys::Medium> {
     Ok(rtdb_keys::Medium {
-        bucket: generations(aws, bucket, key)?,
-        keystore: Arc::new(rtdb_aws_dr::key_bucket::KmsKeystore::new(kms_client(aws, key)?, key.as_str().to_owned())),
+        bucket: generations(bound, bucket, key)?,
+        keystore: Arc::new(rtdb_aws_dr::key_bucket::KmsKeystore::new(kms_client(bound.aws()?, key)?, key.as_str().to_owned())),
     })
 }
 
@@ -129,10 +131,9 @@ pub(super) async fn key_service(bound: &Bound<'_>) -> Result<BucketKeyService> {
     match bound.deployment() {
         Deployment::Local(local) => BucketKeyService::files(domain, local.keys.directory.clone(), super::apple_sync()?.into(), bound.effects()).await,
         Deployment::Cloud(cloud) => {
-            let aws = bound.aws()?;
             let ((name, key), (other, backup)) = routes(&cloud.keys);
-            let primary = medium(aws, name, key)?;
-            let replica = medium(aws, other, backup)?;
+            let primary = medium(bound, name, key)?;
+            let replica = medium(bound, other, backup)?;
             BucketKeyService::open(domain, primary, replica, bound.effects()).await
         }
     }
@@ -140,16 +141,25 @@ pub(super) async fn key_service(bound: &Bound<'_>) -> Result<BucketKeyService> {
 
 fn key_home_error(error: keyhome::Error) -> Anomaly {
     if let keyhome::Error::Denied { operation, object } = error {
-        return rtdb_log::log_error(logkeeper_contract::Refusal::StorageDenied { operation, object });
+        return rtdb_log::log_error(logkeeper_proto::Cause::StorageDenied { access: logkeeper_proto::StorageAccess::of(operation.changes()), object });
     }
     Anomaly::from_code(crate::errors::KEY_HOME, format!("The domain's key home does not open: {error}"))
 }
 
-pub(super) async fn bucket(aws: &Aws, name: &str, key: &KmsKeyArn) -> Result<Arc<dyn Bucket>> {
-    let bucket = S3Objects::new(s3_client(aws, name, key)?, name);
-    let versioning = bucket.versioning().await.map_err(|error| key_home_error(error.into()))?;
-    require_unversioned(name, versioning)?;
-    Ok(Arc::new(bucket))
+/// The objects of one bucket, in the region that its KMS key's ARN names.
+pub(super) fn objects(bound: &Bound<'_>, name: &str, key: &KmsKeyArn) -> Result<S3Objects> {
+    Ok(S3Objects::new(s3_client(bound.aws()?, name, key)?, name, Arc::clone(bound.effects().monotonic())))
+}
+
+fn bucket(bound: &Bound<'_>, name: &str, key: &KmsKeyArn) -> Result<Arc<dyn bijection_object_store::Bucket>> {
+    Ok(Arc::new(objects(bound, name, key)?))
+}
+
+/// One key bucket for a reader of that bucket alone. No key home checks it, so this refuses one that may keep versions.
+pub(super) async fn lone_bucket(bound: &Bound<'_>, name: &str, key: &KmsKeyArn) -> Result<Arc<dyn bijection_object_store::Bucket>> {
+    let bucket = bucket(bound, name, key)?;
+    require_unversioned(name, bucket.versioning().await.map_err(|error| key_home_error(error.into()))?)?;
+    Ok(bucket)
 }
 
 /// An S3 client for one key-home bucket, in the region its KMS key's ARN names, admitting only that bucket's origins.
@@ -180,7 +190,7 @@ fn require_unversioned(bucket: &str, versioning: Versioning) -> Result<()> {
 mod key_home_bucket_tests {
     use std::{num::NonZeroUsize, sync::Arc, time::{Duration, SystemTime}};
 
-    use logkeeper_proto::Versioning;
+    use bijection_object_store::Versioning;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_identity::{ClientDomain, NodeIdentity, NodeSubject, PoolAddress, local::LocalAuthority, UrnSubjectCodec};
     use rtdb_net::{Acceptance, MemoryNetwork, NetAddress, Network};
@@ -188,7 +198,7 @@ mod key_home_bucket_tests {
     use rtdb_domain::names::NodeId;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    use logkeeper_net::SharedHttpClient;
+    use aws_smithy_runtime_api::client::http::SharedHttpClient;
 
     use super::{AwsKms, Kms, require_unversioned};
 
@@ -244,7 +254,7 @@ mod key_home_bucket_tests {
             ).as_bytes()).await.unwrap();
         };
         let wrap = async {
-            let wrapped = kms.wrap(b"segment", &keyhome::Key32::new([7; 32])).await.unwrap();
+            let wrapped = kms.wrap(b"segment", &logkeeper_primitives::Key32::new([7; 32])).await.unwrap();
             assert_eq!(wrapped.as_slice(), b"wrapped");
         };
         tokio::time::timeout(timeout, async { tokio::join!(serve, wrap) }).await.unwrap();

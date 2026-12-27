@@ -2,9 +2,12 @@
 
 [RTDB embedded](../../rust/crates/embedded/src/lib.rs) binds databases to Logkeeper's local client, keeper and register, in one of two ways.
 A standalone database keeps its decisions in log segments with signed frames, through the [decision log](../../rust/crates/frame-evidence/src/decision_log.rs).
-A registered installation or a family keeps opaque images in the [journal](../../rust/crates/journal/src/lib.rs), which the [storage chapter](storage.md) describes.
+A registered installation or a family keeps opaque images behind the [journal port](../../rust/crates/journal/src/lib.rs), which the [storage chapter](storage.md) describes.
+The [journal](../../rust/crates/local-log/src/journal.rs) behind that port is the same decision log with opaque decisions.
 The sections below hold for the standalone database unless they name an installation.
 The installed family profile admits 128 MiB images. The opaque journal limits each stored object to 256 MiB.
+A journal decision larger than one append takes several records, and it is held once its last record is.
+A crash can leave the first records of such a decision, which recovery passes over and the next checkpoint erases.
 
 ## The interface
 
@@ -85,25 +88,28 @@ The database and log coordinate these parts.
 | Part | Job |
 | --- | --- |
 | `cache.lock` | Serializes creation of every on-disk storage kind through publication |
-| `session.lock` | Tells a second opening at once that the database is open |
+| `session.lock` | Tells a second opening at once that the standalone database is open |
 | `images.lock` | Shared from head validation through reply delivery, exclusive during creation, takeover and checkpoint changes through retirement |
 | Head register | Decides who may write, and every live answer asks it first |
 | Keeper lock | Keeps two processes from the keeper's files |
 
 A missing session lock cannot let a successor take over during delivery. Keep the image lock file in place and use a filesystem that honors shared and exclusive locks.
 An existing directory without its log or its images never opens as an empty database.
+An opening needs Logkeeper's default free space for a new segment, 64 MiB beside the keeper's own reserve of 16 MiB or more.
+With less it fails as `StorageFull` and changes nothing, so the host frees space and opens again.
 Only the creator calls `LocalLog::create`. Reopen requires the recorded keeper incarnation and a Hot head.
 The [image codec](../../rust/crates/local-log/src/images.rs) authenticates the database, that incarnation and the birth or checkpoint purpose in both the root and image.
-The birth installs the digest of the first root in the annex of the head, and every seal keeps it.
-The predecessor of the first segment is empty and names no root, so an opening before the first checkpoint compares `birth.root` with that digest.
+The birth puts the digest of the first root in the empty predecessor of the first segment.
+An opening before the first checkpoint compares `birth.root` with that digest.
 A checkpointed log compares its root with the digest that the checkpoint signs.
-An opening refuses a head without the birth digest and a root with another one, before it opens the root.
+An opening refuses a root with another digest before it opens the root.
 The creator syncs `creating.<kind>` before clearing any unfinished payload, then renames it to `ready.<kind>` and syncs the directory after the first image is durable.
 Only the same kind can restart an interrupted creation. The kinds are standalone, family, installation and attachment.
 Installation and attachment keep the exclusive cache lock for the session. A family opening shares it through the directory barrier and leaves takeover to Logkeeper.
 `Directory::present` guides a host choosing between open and create. The operations check ownership again under lock.
 An unmarked store, mixed layout, conflicting markers or foreign contents cannot be opened or cleared. Recreate older stores in a fresh directory.
-The simulator stores creation markers, images and roots on the keeper's simulated disk in a separate namespace.
+The simulator stores creation markers, images and roots in the namespace `app` of the one simulated disk that the host injects and the keeper uses.
+A simulated opening has the disk for itself, so no second process takes a simulated family over.
 Each simulated opening has an image lock in memory with the rules of `images.lock`: replies share it, one checkpoint or takeover excludes them, and nobody waits.
 RTDB chooses their names and publication order. The disk owns staging, recovery of unfinished publications, faults and crashes.
 Only a matching unfinished creation under the host lock lets Logkeeper discard simulated keeper state. A standalone log already on the disk blocks creation.
@@ -138,6 +144,8 @@ The bound neither grants extra query work nor permits waiting for an external ev
 The composition crate joins the typed writer to the [local keeper](https://github.com/bijectionhq/logkeeper/blob/main/docs/endgame/LOCAL.md).
 Use the same database identity, logical judge and recovery fold on local disk and on a simulated disk.
 The composition owns the host calls for opening, waiting for barriers, settling uncertain appends, checkpointing and retirement.
+The local log needs no ambient runtime, but its writers, timers and keeper are tasks that somebody drives.
+The embedded crate is synchronous, so its worker owns the one runtime that drives them, and the caller's thread waits for each call.
 Directory keepers run background tasks and blocking work on the embedded worker while using the supplied clock and entropy.
 Simulation keeps its own scheduler. A host runtime port binds to the worker before use, even if the caller's runtime has ended.
 Append observation uses the same timeline for its ten-second timeout. A ready reply wins at the deadline.
@@ -186,7 +194,7 @@ The database registration binds one installation, database ID, storage incarnati
 Logkeeper issues the storage incarnation once at store creation and retains it across writer takeovers and checkpoints.
 The adapter binds both the installation and incarnation to each retry expectation and decision identity.
 Settlement on another store fails before consulting the receipt window, even if its database ID and bytes coincide.
-Simulated installations have a separate namespace and keep the case's initial incarnation draw through recovery.
+The birth root of a journal draws its incarnation, and every checkpoint carries it on.
 Each segment has a genesis with a fresh writer, selected predecessor and retained checkpoint reference.
 The first frame of a segment is its opening, which names the tip that the segment goes on from.
 On reopen the typed engine validates the selected image and its tip before asking Logkeeper to fence the previous writer.
@@ -203,12 +211,14 @@ Each withheld reply owns the ordinal interval it added, even if it made several 
 The owner discards the replies on group failure and settles the uncertain append internally.
 Only a logical retry can recover a lost logical answer.
 
-For opaque journals, Logkeeper classifies each append and checkpoint independently on local and simulated media.
+An opaque journal classifies each decision and checkpoint by its position and digest, on a directory and on a simulated disk alike.
+A checkpoint may cover a prefix of the journal.
+The log's root then carries the decisions behind that prefix, so their receipts stay and everything older is erased.
 An attempt on a stopped writer is refused and leaves the original uncertainty unresolved.
 An attachment preserves the expectation in `CommitError::Unknown`, including when the keeper succeeded but delivery lost its generation guard.
 Reopen, finish replay and call `AttachmentJournal::settle` before any replacement can retire the evidence.
 An expired receipt returns `Retired`. It cannot establish exclusion.
-Staging faults use Logkeeper's test support so RTDB has no dependency on the keeper's private filenames.
+Tests inject faults through the simulated disk, so RTDB has no dependency on the keeper's private filenames.
 
 The [public header](../../rust/crates/frame-evidence/src/frame_header/decision_kind.rs) of a standalone frame carries the decision kind and the stationary ordinal, and the frame commitment covers it.
 So a verifier refuses a stationary frame as evidence for a version without reading the body.
@@ -289,8 +299,10 @@ A standalone checkpoint has six steps, and a later one never starts before the e
 3. Drop the keys of every other image and root from the log's directory, in one durable step.
 4. Retire the keys of every segment that the image covers.
 5. Drop these segments at the keeper.
-6. Wait for the signed `Dropped`, then remove only the captured roots and images, in that order, before releasing the image lock.
+6. Wait for the signed `Dropped` of each segment that held records, then remove only the captured roots and images, in that order, before releasing the image lock.
 
+A segment that was prepared and never installed holds no records.
+The keeper cannot sign it away for a day, so it stays owed and a later retirement asks again.
 The key goes before the bytes, so a crash between the two leaves bytes that nothing opens.
 RTDB derives no key: the host's wrapping key opens the log's directory, and that directory holds the key of each image and root.
 An opening also drops the keys of an image that was sealed and never stored.
@@ -319,7 +331,7 @@ An administrator confirms the clock, or the host does with a time that an author
 A requested erase never waits for the clock.
 The replica compares local time to the authority's signed issue time at synchronization.
 The wrapping key stays outside the directory.
-An opaque journal reports its clock, confirms it and replaces its wrapping key through the [journal port](../../rust/crates/journal/src/lib.rs). The simulated journal has neither a clock nor a key and refuses all three as unsupported.
+An opaque journal reports its clock, confirms it and replaces its wrapping key through the [journal port](../../rust/crates/journal/src/lib.rs). A simulated journal does the same, on the clocks of its host.
 The configuration and the open log clear their copies of the key and of the plain checkpoint image when they are dropped.
 
 ## Ledger ownership

@@ -138,7 +138,7 @@ Arrow and Parquet use the registry's 60.3.0 kernels, including native interval c
 A workspace linking RTDB needs no crates.io overrides.
 `rtdb-columnar` owns funded batch layouts, cursors, cells and selections, the Arrow schema translation bound (`ipc::schema_translation_bound`), and document normalization (`documents::{Documents, ArrowDocuments}`).
 `rtdb-crypto` owns canonical public keys, deterministic signed envelopes, AES-GCM, AES-SIV and HKDF-SHA256.
-The shared crate `logkeeper_effects` owns the one runtime port every core crate takes: timers and waits (`Monotonic`, `Tick`), CPU offload, owned tasks and joins that poll in argument order, randomness draws (`Entropy`), the boot-clock reading that keeps counting through suspend, and host wall readings (`WallClock`, `WallTime`), which decide nothing.
+The shared crate `bijection_effects` owns the one runtime port every core crate takes: timers and waits (`Monotonic`, `Tick`), CPU offload, owned tasks and joins that poll in argument order, randomness draws (`Entropy`), the boot-clock reading that keeps counting through suspend, and host wall readings (`WallClock`, `WallTime`), which decide nothing.
 The default `rtdb-effects` supplies ports and passive plans without a runtime.
 The `host` feature adds the production bundle, task and actor drivers and ambient draws.
 `rtdb-effects` owns RTDB's assembly of that port: the root-assembled `Effects` bundle, the thread CPU meter (`CpuMeter`), the production bundle (`system`, over Logkeeper's `Host`, the only code that names it), and the paused-runtime builder `DeterministicEffects`.
@@ -189,7 +189,7 @@ A crate that also denies `clippy::unwrap_used`, `expect_used`, `indexing_slicing
 `rtdb-telemetry` owns their recorders and exporters.
 
 **Allowed dependencies.** `rtdb-scalar` takes no crate at all, for tests as well.
-The others take Foundation only, plus `logkeeper-contract` for the frames that `rtdb-frame-evidence` verifies, Logkeeper's pure `logkeeper-law` for `rtdb-domain`'s `lapse` and `rtdb-history`'s `settle` modules, `logkeeper-primitives` for budgets and `logkeeper-effects` for runtime capabilities.
+The others take Foundation only, plus `logkeeper-contract` for the frames that `rtdb-frame-evidence` verifies, Logkeeper's pure `logkeeper-law` for `rtdb-domain`'s `lapse` and `rtdb-history`'s `settle` modules, `logkeeper-primitives` for budgets and `bijection-effects` for runtime capabilities.
 `lapse` keeps only RTDB's typed adapters (`Timestamp`, `Duration`) over the one copy of each X-7 lease and clock rule.
 `settle` keeps only the `Timestamp` adapter over the one copy of the record that waits for its evidence (`logkeeper_law::record_at`, `Logkeeper.Settlement`).
 
@@ -233,7 +233,7 @@ No crate of Foundation takes one of these.
 
 **Owns.** `rtdb-net` owns the `Network` byte transport, name resolution, listener supervision and TLS handshakes over TCP and memory streams.
 `NetStream` carries the presented chain, and the passive `faulty::Faulty<N>` decorator acts below TLS in test builds only.
-`NetStream` is the byte-stream seam every protocol codec and session takes (`logkeeper_effects::WireStream`); sockets are leaves of `TcpNetwork`, and `faulty::Faulty<N>` drops the one deterministic pipe (`logkeeper_net::SimWire`) under each stream, with its `Consultation` as the pipe's fault source.
+`NetStream` is the byte-stream seam every protocol codec and session takes (`bijection_effects::WireStream`); sockets are leaves of `TcpNetwork`, and `faulty::Faulty<N>` drops the one deterministic pipe (`logkeeper_net::SimWire`) under each stream, with its `Consultation` as the pipe's fault source.
 The fault decorators of `rtdb-blob`, `rtdb-net` and `rtdb-keys` compile only under `cfg(test)` or their `test-support` feature, `rtdb-log`'s keeper decorators only under `test-fixtures`, and `rtdb-identity`'s only for its own tests, so no fault-injection path is compiled into a release artifact.
 `rtdb-net` owns the member address contract: member traffic is IPv6 only, and an advertised literal names one unicast address, a nonzero port and no zone id.
 `rtdb-outbound` owns verified outbound transport, external egress policy (`External`), exact infrastructure origins and typed instance metadata (`Infrastructure`), `NonZeroTimeout`, the pooled streaming HTTP client.
@@ -258,7 +258,7 @@ It proves nobody and opens no connection.
 
 - `rtdb-outbound -> rtdb-net` for address resolution, admitted-address dialing, TLS handshakes and verified certificate paths.
 It is the crate's only RTDB edge outside Foundation, so clients in other repositories can take `rtdb-outbound` without the engine, a Cell or a server.
-- `rtdb-net -> logkeeper-net` only under `test-support`, without default features and with `sim-wire`, for the one deterministic pipe (`SimWire`).
+- `rtdb-net` takes `WireStream` from `logkeeper-net` and takes `SimWire` from `logkeeper-wire-sim` only under `test-support`.
 - `rtdb-trust` takes the certificate cutoff from `rtdb-effects` and the relay time witness from `rtdb-domain`.
 - `rtdb-trust -> rtdb-identity` under the adapter’s `relay` feature consumes the authenticated channel’s private peer proof for relayed answers.
 - `rtdb-identity -> rtdb-net` validates certificate chains and supplies TLS verifiers.
@@ -274,10 +274,9 @@ The host assembles certificate identity with the keeper transport.
 
 ## 4. Storage and log
 
-**Crates.** `rtdb-blob`, `rtdb-cell-evidence`, `rtdb-cow-tree`, `rtdb-dr-recovery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-keys`, `rtdb-local-log`, `rtdb-log`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-record-payload`, `rtdb-scratch`, `rtdb-served`, `rtdb-store`, `rtdb-token-issuer`, `rtdb-unit-store`.
+**Crates.** `rtdb-blob`, `rtdb-cow-tree`, `rtdb-dr-recovery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-keys`, `rtdb-local-log`, `rtdb-log`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-record-payload`, `rtdb-scratch`, `rtdb-served`, `rtdb-store`, `rtdb-token-issuer`, `rtdb-unit-store`.
 
 `rtdb-register-schema` owns the register family declarations, key and prefix validation and write disciplines without any storage dependency.
-`rtdb-cell-evidence` defines the create-only record of a destroyed keeper store and the register key used by the operator and keeper release readers.
 
 **Owns.** `rtdb-blob` owns the provider-neutral byte-storage contract (`BlobStore` with required methods only, `BlobRetirement`, `ProviderProfile` with sum-type dimensions carrying `VersionInventory`/`RetentionHolds`/`LocalFiles`, `NamespaceId`, `StorageRoot`, disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`LeaseSpace`/`RetirementHandle`, content-addressed `publish`, and `IoRegion`/`IoLane`/`ReadLease`/`ReadReservation`).
 The provider drivers in `bijection-object-store` interpret HTTP answers.
@@ -300,6 +299,7 @@ The filesystem uses an atomic no-clobber publication, compares bytes after a con
 `rtdb-reclaim` owns reachability and disposal decisions and mints a `CondemnedSeries` only on a `Gone` verdict.
 It also owns what becomes of a stored row that no reader decodes (`row_fate`) and of a file whose rows no longer list their erasure units (`unit_evidence`).
 `rtdb-local-log` owns where one database of a process keeps itself: its directory and lock, its decision log over `logkeeper-local`, its sealed images and its opaque journals.
+It takes the shared byte primitives from `logkeeper-primitives` and the log protocol from `logkeeper-proto`, which embedded tests also exercise.
 It knows no table and no authority. `rtdb-embedded` composes it with the typed writer, and the tests of `rtdb-typed-memory` run over it, so no crate below `rtdb-embedded` depends on `rtdb-embedded`.
 No server links it.
 `rtdb-served` owns the node's journal of served positions, loss settlements and revocation incidents.
@@ -352,7 +352,7 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
 - `rtdb-unit-store -> rtdb-lineage` for the parent snapshot referenced by a shared catalog.
 - `rtdb-reclaim-ledger -> rtdb-blob`, `rtdb-keys`, `rtdb-log`, `rtdb-reclaim`, `rtdb-store` and `rtdb-unit-store` for collection and receipt evidence, `rtdb-domain` for the placement of the databases it judges, plus `logkeeper-law` to settle a root register write by its stored bytes.
 - `rtdb-log` records positions and settles losses through `rtdb-served`.
-- `rtdb-log` may use `rtdb-store` and `rtdb-blob` for terminal registers and `rtdb-cell-evidence` for keeper destruction evidence.
+- `rtdb-log` may use `rtdb-store` and `rtdb-blob` for terminal registers.
   It checks key lease margins against the plaintext hold limits in `rtdb-reclaim`.
 
 ## 5. Index
@@ -494,7 +494,7 @@ The cell, session and protocols use `rtdb-database` to serve. The registers of t
 `rtdb-embedded` is the [embedded composition](embedded.md): it opens the standalone, registered or linked typed writer over `rtdb-local-log` and binds its clock, recovery, publication and guarded observation contracts.
 It supplies the [decision log](../../rust/crates/frame-evidence/src/decision_log.rs) of a standalone database and the [journal](../../rust/crates/journal/src/lib.rs) of an installation or a family.
 Opening returns an `EmbeddedDatabase` that implements `rtdb-client-api::Database`.
-It may use `rtdb-typed-memory`, `rtdb-client-api`, `rtdb-typed-model`, `rtdb-typed-engine`, and Foundation's `rtdb-domain`, `rtdb-frame-evidence`, `rtdb-history`, `rtdb-journal` and `rtdb-value`, and Logkeeper's client, contract, local log and publication barriers, its `keyhome` for sealing images, and the port traits of `logkeeper-effects`.
+It may use `rtdb-typed-memory`, `rtdb-client-api`, `rtdb-typed-model`, `rtdb-typed-engine`, and Foundation's `rtdb-domain`, `rtdb-frame-evidence`, `rtdb-history`, `rtdb-journal` and `rtdb-value`, and Logkeeper's client, contract, local log and publication barriers, its `keyhome` for sealing images, and the port traits of `bijection-effects`.
 The crate-graph check refuses it every other crate of the Logkeeper repository, whatever its name.
 Its tests use `rtdb-effects::system` to supply a clock.
 `rtdb-ffi-core` is the one production crate that depends on it, and its tests run the portable conformance vectors.
@@ -551,8 +551,9 @@ Of RTDB it uses only `rtdb-log` and `rtdb-value`, so a program can link it witho
 `rtdb-cell-membership` reads those records to publish and gossip membership, rank candidates, and resolve routes.
 `rtdb-cell` uses published membership to own timer shards and drives invitations through a `DueExecutor` supplied by `rtdb-cell`.
 Its directory continuations use the cell's bound on register-derived fields.
-The cell serves archived Home cuts and handles the idle time requests that let live owner feeds advance.
+The cell serves archived Home cuts and handles the idle time requests that let a quiet database's feed advance.
 The cell confirms database heads.
+`rtdb-pool-feed` owns the pool change feed: its opaque positions, its page order and what a gap leaves to read, over the commits that each keeper's log holds.
 `rtdb-cell-custody::logkeeper_logs` binds a node to the logs of its pool: its served log, the settlement of nodes that ended, the keeper feed, and when a node without its log ends itself.
 Its `head_objects`, `second_key_bucket`, `due_signing` and `pool_kek::key_home` adapt the buckets and the key home of a process to the ports of Logkeeper, Trust and Control.
 `rtdb-pool-feed` owns the pool change feed's opaque positions, scheduling and continuity checks over Logkeeper's head-advance stream.
@@ -674,7 +675,8 @@ The host registers those measurements with the telemetry provider.
   `rtdb-host` uses the filesystem provider's `AppleSync` setting in process configuration.
   `rtdb_deploy::operator` owns what an operator does to a cell: the calls to Control, the statements that go into the registers, and the look at one head.
   The host assembles memory media, and a node presents its own identity on client listeners.
-- `rtdb-iam` renders the IAM statements of the registers buckets from the register-family grant classes, and those of the key homes from the key directories and the pool keys of `rtdb-keys`, with cell-wide statements for `aws/terraform/rtdb-cell` and pool-scoped node and worker statements for each pool, `aws/terraform/rtdb-pool` (control-plane record, "Deployment roots").
+- `rtdb-iam` renders the IAM statements (`rtdb iam-policy`): those of the registers buckets from the register-family grant classes, those of RTDB's key homes from the key directories and the pool keys of `rtdb-keys`, and those of Logkeeper's media from its `client_rights`, with cell-wide statements for `aws/terraform/rtdb-cell` and pool-scoped node and worker statements for each pool, `aws/terraform/rtdb-pool` (control-plane record, "Deployment roots").
+  It also has the table of who sends which act to storage, `storage_rights`. It opens no provider and knows no process.
   It also has the list of the acts that this product sends to storage, keys and witness with the AWS right of each, `acts`, and the table of who sends which, `storage_rights`. It opens no provider and knows no process.
 - `rtdb-engine` opens the session node of a process with the built-in side indexes and their scalars, and owns the stack size and the start-up sweep of temporary directories of such a process.
   It knows no cell, account, listener or provider, and `rtdb-host` serves its node from a cell.
@@ -726,7 +728,7 @@ The host registers those measurements with the telemetry provider.
 - `rtdb-cli` and `rtdb-deploy` may use `rtdb-host` for shared process startup and teardown, and so may the tests of `rtdb-sim`.
 - `rtdb-testkit` takes only `rtdb-auth`, `rtdb-cell-registers`, `rtdb-client`, `rtdb-effects`, `rtdb-host`, `rtdb-log` and `rtdb-net` in this workspace.
 - `rtdb-sim` takes only `rtdb-client-api`, `rtdb-domain`, `rtdb-effects`, `rtdb-embedded`, `rtdb-typed-model` and `rtdb-value`, and Logkeeper's simulated disk.
-- `rtdb-cli` takes only `rtdb-adapter-api`, `rtdb-cell-evidence`, `rtdb-deploy`, `rtdb-deploy-config`, `rtdb-effects`, `rtdb-host`, `rtdb-iam` and `rtdb-value`.
+- `rtdb-cli` takes only `rtdb-adapter-api`, `rtdb-deploy`, `rtdb-deploy-config`, `rtdb-effects`, `rtdb-host`, `rtdb-iam` and `rtdb-value`.
   It constructs the destruction record locally and reaches the cell through `rtdb_deploy::operator`.
 - `rtdb-host` and `rtdb-ffi-core` may use `rtdb-engine`, and `rtdb-ffi-core` alone `rtdb-engine-memory`.
 - The C roots take only `rtdb-ffi-core`.

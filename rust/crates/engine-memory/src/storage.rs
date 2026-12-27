@@ -2,10 +2,11 @@
 
 use std::{sync::Arc, time::Duration};
 
-use logkeeper_effects::{Entropy, Monotonic};
-use keyhome::{Key32, Kms, MemoryKeyBucket, MemoryKms};
-use logkeeper::{LogConfig, Objects};
-use logkeeper_contract::{ClockBounds, HeadReads, Heads, NodeId, Replication, SegmentReads};
+use bijection_effects::{Entropy, Monotonic};
+use {logkeeper_primitives::Key32, keyhome::{Kms, MemoryKeyBucket, MemoryKms}};
+use {logkeeper::LogConfig, bijection_object_store::Objects};
+use {logkeeper_law::ClockBounds, logkeeper_proto::{HeadReads, Heads, SegmentReads}, logkeeper_contract::{NodeId, Replication}};
+use logkeeper_segment_keys::SegmentKeys;
 use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_erasure::{CollectionParts, DomainCollection};
@@ -96,7 +97,7 @@ impl Keys {
     }
 
     fn units(&self, effects: &Effects) -> Arc<UnitKeyrings> {
-        let clock = key_runtime(effects).lease_clock();
+        let clock = rtdb_keys::keyrings::key_lease_time(&key_runtime(effects));
         let lineages = KeyHomeSecrets::with_clock(Arc::clone(&self.home), Arc::clone(&self.kms), Arc::clone(&clock));
         Arc::new(UnitKeyrings::with_clock(Arc::new(lineages), clock))
     }
@@ -144,7 +145,7 @@ impl NodeLog {
         let verifier = boundary.verifier(ports.verifier());
         let parent_roots = Arc::new(ParentRoots::reading(Arc::clone(&verifier)));
         let heads: Arc<dyn Objects> = Arc::new(MemoryKeyBucket::new("logkeeper"));
-        let segment_keys = Arc::new(keyhome::SegmentKeys::new(Arc::clone(keys.home.storage()), Arc::clone(&keys.kms)));
+        let segment_keys = Arc::new(SegmentKeys::new(keys.home.segments().clone(), Arc::clone(&keys.kms)));
         let tier = LogTier::new(
             boundary, heads, cell.clone(), pool.clone(), LIMITS.quiet_ms(), Scale::default().log_config(LogConfig::new(LIMITS.quiet())),
             verifier, segment_keys, node_ports(effects),
@@ -158,7 +159,6 @@ impl NodeLog {
             Arc::clone(effects.monotonic()), LIMITS.clock_bounds,
         ).with_quiet_ms(LIMITS.quiet_ms()));
         claims.open().await?;
-        log.start_retirements().map_err(rtdb_log::log_error)?;
         let scope = Scope { cell, pool };
         let pool = PoolLog::for_node(&tier, LIMITS, scope, ClaimKeeper::Own(Arc::clone(&claims))).map_err(unopened)?;
         Ok(Self { tier, parent_roots, pool, claims, segments: log })
@@ -195,7 +195,8 @@ impl Storage {
         let cell = CellName::try_from(CELL.to_owned()).map_err(|_| unfit("the cell has no valid name"))?;
         let keys = Keys::open(effects).await?;
         let (set, ports) = keepers(cell.clone(), media, effects, scratch)?;
-        set.read_keys(rtdb_log::memory::key_copies(keys.primary.clone(), keys.secondary.clone()));
+        let copy = |bucket: &Arc<MemoryKeyBucket>| Arc::clone(bucket);
+        set.read_keys(rtdb_log::memory::key_copies(copy(&keys.primary), copy(&keys.secondary)));
         let NodeLog { tier, parent_roots, pool, claims, segments } = NodeLog::open(cell, &ports, &keys, effects).await?;
 
         let domain = StorageDomain::new(DOMAIN)?;

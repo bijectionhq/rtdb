@@ -23,8 +23,8 @@
   {
     "name": "a_row_goes_again_without_end",
     "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
-    "find": "every_absent(ends) && (rewinds || (!resent && !stopped))",
-    "replace": "every_absent(ends) && (rewinds || !stopped)",
+    "find": "every_absent(ends) && !resent && !stopped",
+    "replace": "every_absent(ends) && !stopped",
     "theorem": "link_goes_again"
   }
 ]

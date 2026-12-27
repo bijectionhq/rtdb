@@ -1,4 +1,4 @@
-//! Pool log, key home and keeper release adapters for the cell ports.
+//! Pool log and key home adapters for the cell ports.
 
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
@@ -11,10 +11,7 @@
 
 pub mod due_signing;
 pub mod head_objects;
-pub mod keeper_releases;
 pub mod logkeeper_logs;
 pub mod pool_kek;
 pub mod read_only_reclaim;
-#[cfg(any(test, feature = "sim"))]
-pub mod recovery_key_bucket;
 pub mod second_key_bucket;

@@ -7,7 +7,7 @@ use rtdb_value::error::public;
 use std::{num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
-use logkeeper_contract::OnlineBounds;
+use logkeeper_law::OnlineBounds;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_keys::errors::KEY_HOME;
 use rtdb_recovery_proof::cell::cell_step;
@@ -93,7 +93,7 @@ impl ReplicaRecoveryKeys {
     /// Both readers of the one key replica bucket of `domain` in `region`: `medium` reads its generations, and `replica`
     /// with `kms` its lineage keys. No caller names a domain for one reader alone, so the two cannot be of different ones.
     pub fn open(
-        region: String, domain: StorageDomain, medium: Medium, replica: Arc<dyn logkeeper_proto::Bucket>, kms: Arc<dyn keyhome::Kms>,
+        region: String, domain: StorageDomain, medium: Medium, replica: Arc<dyn bijection_object_store::Bucket>, kms: Arc<dyn keyhome::Kms>,
         effects: &rtdb_effects::Effects,
     ) -> Result<Self> {
         if !authority_step::named_region(region.len()) {
@@ -174,7 +174,7 @@ pub trait CommittedEvidence: Send + Sync {
 ///
 /// One writer epoch spans every segment its writer rolled onto, each under a fresh segment key, so both halves name
 /// the certified cut `through`: the tenure is the one segment of the epoch whose keeper-authenticated interval holds
-/// it. [`super::tenure::KeeperTenures`] reads tenures (and holds no signer); the Cell's resident tenures sign.
+/// it. [`super::tenure::PoolTenures`] reads tenures (and holds no signer); the Cell's resident tenures sign.
 #[async_trait]
 pub trait WriterTenures: Send + Sync {
     /// The keeper-authenticated half-open position interval and signing key of the segment of `bucket`'s database at

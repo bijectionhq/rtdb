@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use logkeeper_effects::Monotonic;
+use bijection_effects::Monotonic;
 use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 
@@ -67,7 +67,7 @@ impl<R: RootRegisterRead, C: SignerCustody> SignerWatch<R, C> {
     }
 
     /// Refreshes the cached trust roots and attempts to open the pool signer.
-    async fn refresh(&self, started: logkeeper_effects::Tick, cancellation: &CancellationToken) -> RefreshEvent {
+    async fn refresh(&self, started: bijection_effects::Tick, cancellation: &CancellationToken) -> RefreshEvent {
         let deadline = started.saturating_add(READ_TIMEOUT);
         let read_started = rtdb_effects::HeldSince::now(&self.cached.monotonic);
         let roots = tokio::select! {
@@ -113,7 +113,7 @@ impl<R: RootRegisterRead, C: SignerCustody> SignerWatch<R, C> {
 mod tests {
     use std::{future::pending, sync::{Mutex, atomic::{AtomicUsize, Ordering}}, time::Duration};
 
-    use logkeeper_effects::WallTime;
+    use bijection_effects::WallTime;
 
     use rtdb_effects::{deterministic::DeterministicEffects, deterministic::FaultPlan, deterministic::Seed};
     use rtdb_value::{timestamp::Timestamp};

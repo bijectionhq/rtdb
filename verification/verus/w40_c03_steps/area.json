@@ -38,7 +38,7 @@
     "proof::materialized_w40_step::is_untouched": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
     "proof::materialized_w40_step::is_as_sent": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
     "proof::materialized_w40_step::row_order": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
-    "proof::laws::an_area_lies_in_one_home": "verification/verus/w40_c03_steps/laws.rs",
+    "proof::laws::the_logs_home_is_named_whole": "verification/verus/w40_c03_steps/laws.rs",
     "proof::laws::only_a_pool_area_needs_a_pool": "verification/verus/w40_c03_steps/laws.rs",
     "proof::laws::the_order_of_a_listing_does_not_matter": "verification/verus/w40_c03_steps/laws.rs",
     "proof::laws::a_conflict_stays": "verification/verus/w40_c03_steps/laws.rs",
@@ -54,8 +54,8 @@
       "mutate": [
         {
           "file": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
-          "find": "Keys::Segments | Keys::LogKeks => Home::Log,",
-          "replace": "Keys::Segments | Keys::LogKeks => Home::Rtdb,"
+          "find": "        Keys::All(home) => home,\n",
+          "replace": "        Keys::All(_) => Home::Rtdb,\n"
         }
       ],
       "expect": [
@@ -88,8 +88,8 @@
       "mutate": [
         {
           "file": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
-          "find": "{\n    match keys {\n        Keys::All(_) => Area::Whole,\n        Keys::Lineages => Area::Directory(Directory::Lineages),\n        Keys::Custody => Area::Custody,\n        Keys::Keyrings => Area::Directory(Directory::Keyrings),\n        Keys::LineageKeks => Area::Directory(Directory::LineageKeks),\n        Keys::Tokens => Area::Tokens,\n        Keys::Recovery => Area::Directory(Directory::Recovery),\n        Keys::Segments => Area::Log(LogKeys::Segments),\n        Keys::LogKeks => Area::Log(LogKeys::Keks),\n        Keys::EveryDueSigning => Area::Pool(PoolKeys::EveryDueSigning),\n        Keys::DueSigning => Area::Pool(PoolKeys::DueSigning),\n        Keys::SessionState => Area::Pool(PoolKeys::SessionState),\n    }\n}\n\n/// Whether the entry",
-          "replace": "{\n    match keys {\n        Keys::All(_) => Area::Whole,\n        Keys::Lineages => Area::Directory(Directory::Lineages),\n        Keys::Custody => Area::Directory(Directory::Lineages),\n        Keys::Keyrings => Area::Directory(Directory::Keyrings),\n        Keys::LineageKeks => Area::Directory(Directory::LineageKeks),\n        Keys::Tokens => Area::Tokens,\n        Keys::Recovery => Area::Directory(Directory::Recovery),\n        Keys::Segments => Area::Log(LogKeys::Segments),\n        Keys::LogKeks => Area::Log(LogKeys::Keks),\n        Keys::EveryDueSigning => Area::Pool(PoolKeys::EveryDueSigning),\n        Keys::DueSigning => Area::Pool(PoolKeys::DueSigning),\n        Keys::SessionState => Area::Pool(PoolKeys::SessionState),\n    }\n}\n\n/// Whether the entry"
+          "find": "{\n    match keys {\n        Keys::All(_) => Area::Whole,\n        Keys::Lineages => Area::Directory(Directory::Lineages),\n        Keys::Custody => Area::Custody,\n        Keys::Keyrings => Area::Directory(Directory::Keyrings),\n        Keys::LineageKeks => Area::Directory(Directory::LineageKeks),\n        Keys::Tokens => Area::Tokens,\n        Keys::Recovery => Area::Directory(Directory::Recovery),\n        Keys::EveryDueSigning => Area::Pool(PoolKeys::EveryDueSigning),\n        Keys::DueSigning => Area::Pool(PoolKeys::DueSigning),\n        Keys::SessionState => Area::Pool(PoolKeys::SessionState),\n    }\n}\n\n/// Whether the entry",
+          "replace": "{\n    match keys {\n        Keys::All(_) => Area::Whole,\n        Keys::Lineages => Area::Directory(Directory::Lineages),\n        Keys::Custody => Area::Directory(Directory::Lineages),\n        Keys::Keyrings => Area::Directory(Directory::Keyrings),\n        Keys::LineageKeks => Area::Directory(Directory::LineageKeks),\n        Keys::Tokens => Area::Tokens,\n        Keys::Recovery => Area::Directory(Directory::Recovery),\n        Keys::EveryDueSigning => Area::Pool(PoolKeys::EveryDueSigning),\n        Keys::DueSigning => Area::Pool(PoolKeys::DueSigning),\n        Keys::SessionState => Area::Pool(PoolKeys::SessionState),\n    }\n}\n\n/// Whether the entry"
         }
       ],
       "expect": [
@@ -152,12 +152,12 @@
       ]
     },
     "w40-c03-site-nothing-seen": {
-      "defect": "Starts a listing as if a journal had been seen.",
+      "defect": "Starts a listing as if contents had been seen.",
       "mutate": [
         {
           "file": "rust/crates/local-log/src/site/site_w40_step.rs",
-          "find": "    Seen { mark: None, standalone: false, journal: false }\n",
-          "replace": "    Seen { mark: None, standalone: false, journal: true }\n"
+          "find": "    Seen { mark: None, standalone: false, contents: false }\n",
+          "replace": "    Seen { mark: None, standalone: false, contents: true }\n"
         }
       ],
       "expect": [
@@ -190,8 +190,8 @@
       "mutate": [
         {
           "file": "rust/crates/local-log/src/site/site_w40_step.rs",
-          "find": "if seen.standalone || seen.journal { Layout::Foreign } else { Layout::Vacant }",
-          "replace": "if seen.standalone && seen.journal { Layout::Foreign } else { Layout::Vacant }"
+          "find": "if seen.standalone || seen.contents { Layout::Foreign } else { Layout::Vacant }",
+          "replace": "if seen.standalone && seen.contents { Layout::Foreign } else { Layout::Vacant }"
         }
       ],
       "expect": [
@@ -203,12 +203,12 @@
       ]
     },
     "w40-c03-site-fits": {
-      "defect": "Passes over a journal beside a standalone database.",
+      "defect": "Takes a standalone database for one of another kind.",
       "mutate": [
         {
           "file": "rust/crates/local-log/src/site/site_w40_step.rs",
-          "find": "        Profile::Standalone => !seen.journal,\n",
-          "replace": "        Profile::Standalone => true,\n"
+          "find": "        Profile::Standalone => true,\n",
+          "replace": "        Profile::Standalone => false,\n"
         }
       ],
       "expect": [

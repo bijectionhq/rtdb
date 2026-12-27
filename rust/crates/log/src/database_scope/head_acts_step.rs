@@ -33,27 +33,10 @@ pub(super) fn end(after: After) -> bool {
         Some(Delivery::Recover(batch))
     } else { None },
 ))]
-pub(super) fn held<H, S, F>(act: Act, after: After, batch: H) -> Option<Delivery<H, S, F>> {
+pub(super) fn held<H, S>(act: Act, after: After, batch: H) -> Option<Delivery<H, S>> {
     if matches!(act, Act::Wake | Act::End) && admits(act, after) {
         Some(Delivery::Recover(batch))
     } else { None }
-}
-
-/// Both pool changes and parks leave a sealed head. Only a park can use a retained fence.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match (act, fence) {
-        (Act::Park, Some(f)) => if after is Parked { Some(Delivery::ParkFromFence(f)) } else { None },
-        (Act::Park, None) => if after is Parked { Some(Delivery::Plain) } else { None },
-        (Act::Move, None) => if after is Moved { Some(Delivery::Plain) } else { None },
-        _ => None,
-    },
-))]
-pub(super) fn cold<H, S, F>(act: Act, after: After, fence: Option<F>) -> Option<Delivery<H, S, F>> {
-    match (act, fence) {
-        (Act::Move | Act::Park, None) => direct(act, after),
-        (Act::Park, Some(f)) => if park(after) { Some(Delivery::ParkFromFence(f)) } else { None },
-        _ => None,
-    }
 }
 
 /// A plain seal has no evidence to attach. Only the unrestricted seal takes every successor.
@@ -66,7 +49,7 @@ pub(super) fn cold<H, S, F>(act: Act, after: After, fence: Option<F>) -> Option<
         Act::End => if after is Ended { Some(Delivery::Plain) } else { None },
     },
 ))]
-pub(super) fn direct<H, S, F>(act: Act, after: After) -> Option<Delivery<H, S, F>> {
+pub(super) fn direct<H, S>(act: Act, after: After) -> Option<Delivery<H, S>> {
     if admits(act, after) { Some(Delivery::Plain) } else { None }
 }
 
@@ -74,6 +57,6 @@ pub(super) fn direct<H, S, F>(act: Act, after: After) -> Option<Delivery<H, S, F
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if after is Hot { Some(Delivery::Roll(from)) } else { None },
 ))]
-pub(super) fn writer<H, S, F>(after: After, from: S) -> Option<Delivery<H, S, F>> {
+pub(super) fn writer<H, S>(after: After, from: S) -> Option<Delivery<H, S>> {
     if wake(after) { Some(Delivery::Roll(from)) } else { None }
 }

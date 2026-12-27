@@ -12,10 +12,10 @@ use std::{
 #[cfg(feature = "test-fixtures")]
 use std::sync::atomic::Ordering;
 
-use logkeeper_contract::{
-    BoundedInterval, ClockBounds, DeadlineVerdict, EvidenceOrigin, MAX_CLOCK_RATE_PPM, OnlineBounds, RealTimeBounds, SafeLowerBound, SegmentRef, Stamps,
-    VerifiedClockRound,
-};
+use {logkeeper_law::{
+    BoundedInterval, ClockBounds, DeadlineVerdict, EvidenceOrigin, MAX_CLOCK_RATE_PPM, OnlineBounds, RealTimeBounds,
+    SafeLowerBound,
+}, logkeeper_proto::{SegmentRef, Stamps, VerifiedClockRound}};
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::lapse::{WitnessedLower, WitnessedUpper}};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, MutexGuard, OnceCell};
@@ -24,7 +24,7 @@ use crate::log_address;
 use crate::seat::Stand;
 use crate::signed_time::witness_step;
 
-use logkeeper_contract::effects::RoundTimer;
+use logkeeper_proto::RoundTimer;
 
 /// A keeper-witnessed `[lower, upper]` true-time interval in microseconds since
 /// the Unix epoch, already widened ONCE by explicit X-7 [`ClockBounds`]:
@@ -146,7 +146,7 @@ pub use deadline::WitnessedDeadline;
 /// No use needs the second term: each reads a clock that counts a host suspend and refuses once `L_KEY` passed. A
 /// suspended host keeps the bytes for as long as it sleeps, which no wait covers, and uses none of them when it wakes.
 /// Lean `Erase.SegmentKeyCopies.{a_copy_ends_within_the_watch, no_wait_covers_a_suspended_host}`.
-pub(crate) const KEY_COPY_HOLD: Duration = logkeeper_contract::L_KEY.saturating_add(logkeeper_contract::KEY_WATCH);
+pub(crate) const KEY_COPY_HOLD: Duration = logkeeper_primitives::L_KEY.saturating_add(logkeeper_primitives::KEY_WATCH);
 // The rate margin of a cached lease is below one second (`key_lease_wait`).
 const _: () = {
     use rtdb_reclaim::plaintext_hold::{PlaintextPlace, fits};
@@ -183,7 +183,7 @@ impl WitnessedDeadline {
     }
 
     /// The deadline `duration` after the witnessed upper bound, so it cannot expire early: Logkeeper's armed deadline
-    /// ([`logkeeper_contract::arm_deadline`], Lean `Logkeeper.WitnessedTime.Witness.arm`, laws `ArmSound` and
+    /// ([`logkeeper_law::arm_deadline`], Lean `Logkeeper.WitnessedTime.Witness.arm`, laws `ArmSound` and
     /// `ArmTight`), `duration` in whole microseconds rounded up. Refuses `DEADLINE_OVERFLOW` past the timestamp range.
     pub fn after(now: Witnessed, duration: Duration) -> Result<Self> {
         rtdb_domain::lapse::arm(now.upper(), duration).map(Self::at).ok_or_else(Self::overflow)
@@ -198,7 +198,7 @@ impl WitnessedDeadline {
         time_step::pacing_millis(self.0.0)
     }
 
-    /// Logkeeper's one time judgement ([`logkeeper_contract::judge_witness`]):
+    /// Logkeeper's one time judgement ([`logkeeper_law::judge_witness`]):
     /// `Past` at the witnessed lower bound, `NotYet` at the upper bound,
     /// otherwise `Undetermined`.
     pub fn judge(self, now: Witnessed) -> DeadlineVerdict {
@@ -223,7 +223,7 @@ pub struct PreparedWitness(Arc<Stamp>);
 #[derive(Debug)]
 pub(crate) struct Stamp {
     epoch: rtdb_value::coord::WriterEpoch,
-    source: Weak<dyn logkeeper_effects::Monotonic>,
+    source: Weak<dyn bijection_effects::Monotonic>,
     opening: crate::seat::Opening,
     round: VerifiedClockRound,
 }
@@ -390,19 +390,14 @@ impl KeeperTime {
         self.log.clock_bounds()
     }
 
-    /// Called by the FIFO owner after observing a verified ceiling append.
-    /// Consumes the seat's already-widened [`SafeLowerBound`] without re-widening,
-    /// and updates the local append-ceiling offset ONLY from live online append
-    /// observations (never from post-restart replayed evidence). Pre-sync append
-    /// stamps never witness durability.
-    pub fn observe_append(&self, local_wall_us: i64) {
+    /// Called by the FIFO owner after observing a verified append.
+    /// Consumes the seat's already-widened [`SafeLowerBound`] without re-widening.
+    /// Pre-sync append stamps never witness durability.
+    pub fn observe_append(&self) {
         let Some(seat) = &self.seat else { return };
         let policy = seat.log.policy_floor();
-        let Some((lower, raw)) = seat.witnessed.latest_pending_under(policy) else { return };
-        let mut retained = self.retained.lock();
-        retain_floor(&mut retained, lower.as_micros(), policy);
-        drop(retained);
-        seat.writer.observe_append_witness(local_wall_us, raw);
+        let Some(lower) = seat.witnessed.latest_pending_under(policy) else { return };
+        retain_floor(&mut self.retained.lock(), lower.as_micros(), policy);
     }
 
     pub fn cell(&self) -> &rtdb_domain::names::CellName { &self.log.db.cell }
@@ -617,7 +612,7 @@ mod tests {
 
     #[test]
     fn online_round_cannot_borrow_a_wake_or_a_replacement_clock() {
-        use logkeeper_effects::{Monotonic, Pause, Tick};
+        use bijection_effects::{Monotonic, Pause, Tick};
         struct Samples(std::sync::Mutex<Option<Duration>>);
         impl Monotonic for Samples {
             fn through_suspend(&self) -> Option<Duration> { *self.0.lock().unwrap() }
@@ -661,7 +656,7 @@ mod tests {
         assert!(poll!(&mut first).is_pending());
         let subscribe = || rounds.collect(|members| async move {
             assert_eq!(members, 2);
-            logkeeper_contract::quorum_online_bounds(&[10, 20], 0, 10, ClockBounds::EXACT)
+            logkeeper_law::quorum_online_bounds(&[10, 20], 0, 10, ClockBounds::EXACT)
                 .map_err(unwitnessed)
         });
         let mut cancelled = Box::pin(subscribe());
@@ -730,8 +725,8 @@ mod tests {
             EvidenceOrigin::Online { round_duration_us: 10 },
         ).unwrap();
         assert_eq!(WitnessedDeadline::after_key_lease(own).unwrap().as_micros(), until);
-        let short = rtdb_domain::lapse::rate_inflated(logkeeper_contract::L_KEY, own.effective_bounds().max_rate_ppm);
-        assert!(short.as_micros() * 995_000 / 1_000_000 < logkeeper_contract::L_KEY.as_micros());
+        let short = rtdb_domain::lapse::rate_inflated(logkeeper_primitives::L_KEY, own.effective_bounds().max_rate_ppm);
+        assert!(short.as_micros() * 995_000 / 1_000_000 < logkeeper_primitives::L_KEY.as_micros());
         assert!(own.key_lease_wait().as_micros() * 995_000 / 1_000_000 >= KEY_COPY_HOLD.as_micros());
         assert_eq!(WitnessedDeadline::after_segment_key(sample(90, 100)).unwrap(), deadline, "one hold for every leased key");
     }
@@ -759,7 +754,7 @@ mod tests {
             let port = keepers.port([1; 32], NodeId(1), cluster, log_address::group_id(&scope.pool));
             let tier = crate::keeper::LogTier::new(
                 crate::keeper::KeeperBoundary::standard(port, crate::keeper::Placement::Static(keepers.members())),
-                Arc::new(logkeeper::MemoryRegisters::new()),
+                Arc::new(logkeeper_testkit::MemoryRegisters::new()),
                 scope.cell.clone(),
                 scope.pool.clone(),
                 1_000,
@@ -798,7 +793,7 @@ mod tests {
             crate::keeper::KeeperBoundary::standard(
                 keepers.port([1; 32], NodeId(1), log_address::cluster(&scope.cell), log_address::group_id(&scope.pool)), crate::keeper::Placement::Static(keepers.members()),
             ),
-            Arc::new(logkeeper::MemoryRegisters::new()), scope.cell.clone(), scope.pool.clone(), 1_000,
+            Arc::new(logkeeper_testkit::MemoryRegisters::new()), scope.cell.clone(), scope.pool.clone(), 1_000,
             logkeeper::LogConfig::new(Duration::from_millis(1_000)), keepers.identities(),
             Arc::new(logkeeper_testkit::MemorySegmentKeys::new()),
             crate::keeper::node_ports(&rtdb_effects::system::effects()),
@@ -881,7 +876,7 @@ mod tests {
 
     #[tokio::test]
     async fn prepared_witness_consume_strengthens_under_stricter_policy_and_rejects_fenced_or_withdrawn_seat() {
-        use logkeeper_contract::{Birth, Heads, Next, NodeId, Sealed};
+        use {logkeeper_proto::{Birth, Heads, Next, Sealed}, logkeeper_contract::NodeId};
         use logkeeper_testkit::MemoryLog;
         use rtdb_value::coord::WriterEpoch;
 
@@ -895,7 +890,7 @@ mod tests {
         let db = log_address::log_ref(&scope.db(database));
         let born = handle.birth(&db, Birth::empty(db.log, [1; 32])).await.unwrap();
         let Sealed::Hot { head, writer } = handle.seal(
-            logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Open { checkpoint: None, last_allowed: None }),
+            logkeeper_proto::SealEnvelope::new(&db, born.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { panic!("expected a writer") };
         let log = {
             let state = world.lock().unwrap();
@@ -921,7 +916,7 @@ mod tests {
         replacement.epoch = WriterEpoch(head.version.0 + 1);
         assert!(KeeperTime::seated(&replacement).consume(seat.prepare_witness().await.unwrap()).is_none());
         replacement.epoch = seat.epoch;
-        replacement.log.monotonic = Arc::new(logkeeper_effects::Host::new());
+        replacement.log.monotonic = Arc::new(bijection_effects::Host::new());
         let mut cohort = seat.prepare_cohort(std::num::NonZeroUsize::new(2).unwrap()).await.unwrap();
         assert!(KeeperTime::seated(&replacement).consume(cohort.next().unwrap()).is_none());
         assert!(KeeperTime::seated(&seat).consume(cohort.next().unwrap()).is_some());
@@ -1009,7 +1004,7 @@ mod tests {
                     port,
                     crate::keeper::Placement::Static(keepers.members()),
                 ),
-                Arc::new(logkeeper::MemoryRegisters::new()),
+                Arc::new(logkeeper_testkit::MemoryRegisters::new()),
                 scope.cell.clone(),
                 scope.pool.clone(),
                 1_000,

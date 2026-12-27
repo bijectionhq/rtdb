@@ -1,8 +1,6 @@
 //! Shared checks of a writer's segment, signed batches, and frame openings.
 
-use logkeeper_contract::{
-    BatchSeal, Digest32, Lsn, PlainCommitmentPath, Replication, SegmentGenesis, SegmentId, chain_base,
-};
+use {logkeeper_contract::{BatchSeal, Digest32, Lsn, PlainCommitmentPath, Replication, SegmentId, chain_base}, logkeeper_proto::SegmentGenesis};
 
 use crate::{certificate::{Invalid, OpenedFrame}, frame_facts::VerifiedOpening, frame_header::{FrameHeader, FrameOpening, open_receipt}};
 
@@ -116,9 +114,6 @@ impl WriterSegment {
     pub fn pool(&self) -> &str {
         self.0.log_ref.owner.group.as_str()
     }
-    pub fn feed_key(&self) -> &[u8] {
-        self.0.feed_key.as_bytes()
-    }
     pub fn before_first_batch(&self) -> u64 {
         self.0.predecessor_end().0
     }
@@ -131,7 +126,7 @@ impl WriterSegment {
     /// Whether this is the first segment of its log. A created and an inherited log both begin with one.
     pub fn opens_log(&self) -> bool {
         crate::frame_header::commitment::is_create_segment(
-            matches!(self.0.predecessor, logkeeper_contract::Predecessor::Empty { .. }),
+            matches!(self.0.predecessor, logkeeper_proto::Predecessor::Empty { .. }),
             self.first_position(),
         )
     }

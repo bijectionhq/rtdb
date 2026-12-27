@@ -1,5 +1,5 @@
 {
-  "summary": "By which evidence each frame of a log that an erase covers counts as destroyed: a settled disposal, a complete key listing of a log that is over, the settled drops of a lost log, a log that wrote nothing, or the drop journal up to the bound of the erase. A yes leaves no covered frame that a key or a lease can open.",
+  "summary": "By which evidence each frame of a log that an erase covers counts as destroyed: a settled disposal, the retirement of a whole log that is over, a log that wrote nothing, or the retirement of a log up to the bound of the erase. A yes leaves no covered frame that a key or a lease can open.",
   "caller_sources": [
     "rust/crates/erasure/src/passes/erasure/frames.rs"
   ],
@@ -118,13 +118,13 @@
         }
       ]
     },
-    "drops_of_a_lost_log_settle_any_log": {
-      "defect": "A receipt says that the log of a database is punctured while its open segment stands, because its journal was read as that of a lost log.",
+    "the_retirement_of_an_open_log_is_taken": {
+      "defect": "A receipt says that the log of a database is punctured while a writer can still open it, because the retirement was read as that of a log that is over.",
       "mutate": [
         {
           "file": "rust/crates/erasure/src/passes/erasure/extent.rs",
-          "find": "            LogState::Lost => unleased(whole),\n            LogState::Absent | LogState::Serving | LogState::Parked | LogState::Ended { .. } => Err(Kept::Unproven),\n",
-          "replace": "            LogState::Lost | LogState::Absent | LogState::Serving | LogState::Parked | LogState::Ended { .. } => unleased(whole),\n"
+          "find": "            if !is_over(log) { return Err(Kept::Unproven); }\n",
+          "replace": "            let _ = is_over(log);\n"
         }
       ],
       "expect": [
@@ -135,13 +135,13 @@
         }
       ]
     },
-    "a_journalled_drop_is_overlooked": {
-      "defect": "A receipt says that the log of a database is punctured while a drop of one of its segments is still pending.",
+    "a_retired_part_is_overlooked": {
+      "defect": "A receipt says that a database wrote nothing though some of its log was given up.",
       "mutate": [
         {
           "file": "rust/crates/erasure/src/passes/erasure/extent.rs",
-          "find": "if blank && erased < lower && drops == 0 && !rooted",
-          "replace": "if blank && erased < lower && !rooted"
+          "find": "if blank && erased < lower && !given_up && !rooted { Ok(0) }",
+          "replace": "if blank && erased < lower && !rooted { Ok(0) }"
         }
       ],
       "expect": [
@@ -157,8 +157,8 @@
       "mutate": [
         {
           "file": "rust/crates/erasure/src/passes/erasure/extent.rs",
-          "find": "if blank && erased < lower && drops == 0 && !rooted",
-          "replace": "if blank && erased < lower && drops == 0"
+          "find": "if blank && erased < lower && !given_up && !rooted { Ok(0) }",
+          "replace": "if blank && erased < lower && !given_up { Ok(0) }"
         }
       ],
       "expect": [
@@ -191,8 +191,8 @@
       "mutate": [
         {
           "file": "rust/crates/erasure/src/passes/erasure/extent.rs",
-          "find": "if blank && erased < lower && drops",
-          "replace": "if blank && erased <= lower && drops"
+          "find": "if blank && erased < lower && !given_up && !rooted { Ok(0) }",
+          "replace": "if blank && erased <= lower && !given_up && !rooted { Ok(0) }"
         }
       ],
       "expect": [

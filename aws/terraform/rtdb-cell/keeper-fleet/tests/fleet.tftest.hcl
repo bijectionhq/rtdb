@@ -56,13 +56,7 @@ variables {
   image_repository_name     = "logkeeper"
   image_digest              = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   registers_bucket_name     = "rtdb-log-registers"
-  pool_bindings = {
-    bucket = "rtdb-registers"
-    prefix = "registers/rtdb/pool/"
-    suffix = "/pool-create/rtdb-identity/pool-domain/domain"
-    policy = "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"ReadKeeperPoolBindings\",\"Effect\":\"Allow\",\"Action\":[\"s3:GetObject\"],\"Resource\":[\"arn:aws:s3:::rtdb-registers/registers/rtdb/pool/*/pool-create/rtdb-identity/pool-domain/domain\"]}]}"
-  }
-  key_buckets               = { primary = "rtdb-log-keys", secondary = "rtdb-log-keys-replica", secondary_region = "eu-central-1", scopes = ["main"] }
+  key_buckets               = { main = { primary = "rtdb-log-keys", secondary = "rtdb-log-keys-replica", secondary_region = "eu-central-1" } }
   issuer = {
     url          = "https://issuer.lambda-url.eu-west-1.on.aws/"
     function_arn = "arn:aws:lambda:eu-west-1:123456789012:function:cell-a-issuer"
@@ -147,20 +141,12 @@ run "groups_and_discovery_use_the_physical_zone_ids" {
   }
 }
 
-run "the_role_takes_no_write_from_the_caller" {
-  command = plan
-  variables {
-    pool_bindings = merge(var.pool_bindings, { policy = replace(var.pool_bindings.policy, "s3:GetObject", "s3:PutObject") })
-  }
-  expect_failures = [var.pool_bindings]
-}
-
-run "keeper_hints_and_directories_stay_in_the_cluster_and_its_scopes" {
+run "keeper_hints_and_segment_keys_stay_in_the_cluster_and_its_scopes" {
   command = apply
 
   variables {
     cluster               = "c1"
-    key_buckets           = { primary = "rtdb-log-keys", secondary = "rtdb-log-keys-replica", secondary_region = "eu-central-1", scopes = ["d1"] }
+    key_buckets           = { d1 = { primary = "rtdb-log-keys", secondary = "rtdb-log-keys-replica", secondary_region = "eu-central-1" } }
     registers_bucket_name = "cell.registers"
     packages_prebaked     = true
   }
@@ -169,23 +155,16 @@ run "keeper_hints_and_directories_stay_in_the_cluster_and_its_scopes" {
     condition = (
       aws_iam_role_policy.keeper_registers.role == aws_iam_role.keeper.name &&
       toset(jsondecode(aws_iam_role_policy.keeper_registers.policy).Statement[*].Sid) ==
-      toset(["KeeperHints", "KeeperWritesAreConditional", "KeeperAdvanceDirectory"]) &&
+      toset(["KeeperHints", "KeeperWritesAreConditional"]) &&
       one([for grant in jsondecode(aws_iam_role_policy.keeper_registers.policy).Statement :
       [grant.Effect, grant.Action, grant.Condition.Null["s3:if-none-match"], grant.Condition.Null["s3:if-match"]] if grant.Sid == "KeeperWritesAreConditional"]) == ["Deny", "s3:PutObject", "true", "true"] &&
       one([for grant in jsondecode(aws_iam_role_policy.keeper_registers.policy).Statement :
       grant.Resource if grant.Sid == "KeeperHints"]) == "arn:aws:s3:::cell.registers/hint/c1/*" &&
-      one([for grant in jsondecode(aws_iam_role_policy.keeper_registers.policy).Statement :
-      grant.Resource if grant.Sid == "KeeperAdvanceDirectory"]) == ["arn:aws:s3:::cell.registers/dir/c1/d1/*"] &&
-      local.keeper_deployment.cluster == "c1" && local.keeper_deployment.group == "keepers" && local.keeper_deployment.scopes == tolist(["d1"]) &&
-      local.keeper_deployment.registers_bucket == "cell.registers" &&
-      local.keeper_deployment.pool_bindings_bucket == var.pool_bindings.bucket &&
-      local.keeper_deployment.pool_register_prefix == var.pool_bindings.prefix &&
-      local.keeper_deployment.pool_binding_suffix == var.pool_bindings.suffix &&
-      aws_iam_role_policy.keeper_pool_bindings.role == aws_iam_role.keeper.name &&
-      aws_iam_role_policy.keeper_pool_bindings.policy == var.pool_bindings.policy &&
+      local.keeper_deployment.cluster == "c1" && local.keeper_deployment.registers_bucket == "cell.registers" &&
+      local.keeper_deployment.quotas.scope_percent == 100 && local.keeper_deployment.quotas.group_percent == 75 &&
       length(aws_iam_role_policy.keeper_registers.policy) <= 10240
     )
-    error_message = "The keeper role grants access to the cluster's hints and the directories of its scopes, and the host reads pool bindings where the caller says."
+    error_message = "The keeper role grants access to the cluster's hints and to nothing else in a registers bucket."
   }
 
   assert {
@@ -200,7 +179,7 @@ run "keeper_hints_and_directories_stay_in_the_cluster_and_its_scopes" {
           "arn:aws:s3:::rtdb-log-keys-replica/keys/d1/log/*/seg/*",
         ]
       }] &&
-      local.keeper_deployment.key_buckets == {
+      local.keeper_deployment.key_buckets.scopes["d1"] == {
         primary          = "s3://rtdb-log-keys"
         secondary        = "s3://rtdb-log-keys-replica"
         secondary_region = "eu-central-1"
@@ -216,6 +195,37 @@ run "keeper_hints_and_directories_stay_in_the_cluster_and_its_scopes" {
     )
     error_message = "Keeper containers ship logs to the fleet's log group and baked AMIs can boot without package installs."
   }
+}
+
+run "each_scope_has_its_own_key_buckets_and_nobody_elses" {
+  command = apply
+
+  variables {
+    key_buckets = {
+      a = { primary = "keys-a", secondary = "keys-a-replica", secondary_region = "eu-central-1" }
+      b = { primary = "keys-b", secondary = "keys-b-replica", secondary_region = "eu-north-1" }
+    }
+  }
+
+  assert {
+    condition = one(jsondecode(aws_iam_role_policy.keeper_keys.policy).Statement).Resource == [
+      "arn:aws:s3:::keys-a/keys/a/log/*/seg/*",
+      "arn:aws:s3:::keys-a-replica/keys/a/log/*/seg/*",
+      "arn:aws:s3:::keys-b/keys/b/log/*/seg/*",
+      "arn:aws:s3:::keys-b-replica/keys/b/log/*/seg/*",
+    ]
+    error_message = "The grant for a scope is in its own two buckets only."
+  }
+}
+
+run "a_group_quota_above_its_scope_is_refused" {
+  command = plan
+
+  variables {
+    quotas = { scope_percent = 50, group_percent = 60 }
+  }
+
+  expect_failures = [var.quotas]
 }
 
 run "no_metrics_leave_a_keeper_without_a_workspace" {

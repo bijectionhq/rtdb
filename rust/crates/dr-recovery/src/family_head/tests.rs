@@ -230,7 +230,7 @@ fn source_issuance() -> SourceIssuance {
 fn erase_heads() -> (FamilyHeads, Arc<Journal>, Arc<RegionalFamilyMaterial>) {
     let (_, journal, _, _) = family_head();
     let material = |region: &str| Arc::new(RegionalFamilyMaterial::new(
-        RegionalMedium::new(region.to_owned(), Arc::new(keyhome::MemoryKeyBucket::new(region))).unwrap(),
+        RegionalMedium::new(region.to_owned(), rtdb_keys::memory::register_bucket(region)).unwrap(),
     ));
     let recovery = material("recovery");
     let heads = FamilyHeads::new(journal.clone(), material("serving"), recovery.clone()).unwrap();
@@ -480,7 +480,7 @@ async fn replica_settlement_requires_the_committed_frozen_inventory_and_its_exac
 
     let active = recovery::activation_for_test();
     let (_, journal, _, _) = family_head();
-    let medium = |region: &str| RegionalMedium::new(region.to_owned(), Arc::new(keyhome::MemoryKeyBucket::new(region))).unwrap();
+    let medium = |region: &str| RegionalMedium::new(region.to_owned(), rtdb_keys::memory::register_bucket(region)).unwrap();
     let east = medium("east");
     let west = medium("west");
     let custody = RegionalCustody::new(east.clone(), west.clone()).unwrap();

@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, BTreeSet}, net::SocketAddr, sync::Arc, time::D
 use futures::{StreamExt, channel::mpsc, stream::FuturesUnordered};
 use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_store::register::{Db, NodeId};
-use {rtdb_value::{coord::DatabaseId, error::{Anomaly, MayStand, Result}}, logkeeper_effects::{Monotonic, WallClock}};
+use {rtdb_value::{coord::DatabaseId, error::{Anomaly, MayStand, Result}}, bijection_effects::{Monotonic, WallClock}};
 use tokio_util::sync::CancellationToken;
 
 use crate::maintenance::due_runner::limits::within_limits;
@@ -536,9 +536,9 @@ impl Mover {
     /// finds it at once and not when its claim runs out.
     async fn end_acts(&self) {
         let (started, dues) = (self.residency.acts().started(), self.presence.due_claims());
-        if logkeeper_effects::within(self.dialer.monotonic().as_ref(), ACTS_END_WITHIN, async { tokio::join!(started.finish(), dues.ended()) }).await.is_some() { return; }
+        if bijection_effects::within(self.dialer.monotonic().as_ref(), ACTS_END_WITHIN, async { tokio::join!(started.finish(), dues.ended()) }).await.is_some() { return; }
         tracing::warn!("Acts that this node started still run; the drain goes on beside them");
-        if logkeeper_effects::within(self.dialer.monotonic().as_ref(), CLAIMS_BACK_WITHIN, dues.give_back()).await.is_none() {
+        if bijection_effects::within(self.dialer.monotonic().as_ref(), CLAIMS_BACK_WITHIN, dues.give_back()).await.is_none() {
             tracing::warn!("Dues that this node claimed are not given back; another node takes them once their claims run out");
         }
     }

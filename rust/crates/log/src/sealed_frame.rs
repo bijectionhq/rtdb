@@ -476,10 +476,10 @@ impl SealedRestore {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use logkeeper_contract::{
-        BatchSeal, ClusterId, FeedKey, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn, Member, NodeId,
-        Predecessor, SegmentGenesis, Signer, Zone, chain_base, plain_root, root_digest,
-    };
+    use {logkeeper_contract::{
+    BatchSeal, ClusterId, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn, Member, NodeId, Signer, Zone, chain_base, plain_root,
+    root_digest,
+}, logkeeper_proto::{Predecessor, SegmentGenesis}};
 
     use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, RestoredControlFields, RestoredRecordOpening, hiding_digest, record_leaf, restore_open_salt};
     use crate::writer_seal::WriterSeal;
@@ -503,7 +503,6 @@ pub(crate) mod tests {
                 owner: logkeeper_testkit::test_group("pool"),
                 log: LogId(7),
             },
-            feed_key: FeedKey::new(b"db-7".to_vec()).unwrap(),
             writer: [1; 32],
             writer_node: NodeId(1),
             segment_key: signer.public_key(),

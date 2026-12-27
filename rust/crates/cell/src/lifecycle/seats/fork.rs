@@ -4,7 +4,7 @@ use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::Duration;
 
-use logkeeper_contract::{Checkpoint, CheckpointEvidence, FeedKey, Head, Lsn, Refusal, Versioned, WriteError};
+use {logkeeper_contract::{Checkpoint, CheckpointEvidence, Lsn}, logkeeper_proto::{Head, Cause, Versioned, WriteFailure}};
 use rtdb_cell_bridge::standing_admission::StandingAdmission;
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_fold_persisted::durable_roots::{ColdImage as RootImage, ColdRoot};
@@ -12,6 +12,7 @@ use rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth;
 use rtdb_effects::plan::{drive, lent};
 use rtdb_history::succession::{Owed, Succession};
 use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
+use rtdb_log::feed_key::{FeedKey, at_birth};
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_log::sealed_frame::SealedFrame;
 use rtdb_log::writer_seal::WriterSeal;
@@ -322,7 +323,7 @@ impl Seats {
         &self,
         log: &DatabaseLog,
         parent: Db,
-        head: &logkeeper_contract::Versioned<Head>,
+        head: &logkeeper_proto::Versioned<Head>,
         cut: Version,
     ) -> Result<bool> {
         if !log.holds_pool(head) { return Ok(false); }

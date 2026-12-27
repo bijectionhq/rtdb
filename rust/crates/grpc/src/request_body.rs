@@ -16,7 +16,7 @@ use http_body::{Body as _, Frame, SizeHint};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::Anomaly;
 use rtdb_wire::grpc::anomaly;
-use logkeeper_effects::{Monotonic, Pause};
+use bijection_effects::{Monotonic, Pause};
 use tonic::{Status, body::Body, codegen::Bytes};
 
 /// The length prefix of a gRPC message: a compression flag and a four-byte length.

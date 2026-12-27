@@ -16,7 +16,7 @@ use source_step as step;
 use std::{num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
-use logkeeper_contract::{Lsn, SegmentRef};
+use {logkeeper_contract::{Checkpoint, EvidenceVerifier, Generation, Lsn}, logkeeper_proto::SegmentRef};
 use rtdb_cell_registers::records::ControlRecords;
 use rtdb_crypto::Signer;
 use rtdb_history::attachment::access::AttachmentAccess;
@@ -24,13 +24,14 @@ use rtdb_domain::names::CellName;
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_dr_recovery::family_head::{
     FamilyAddress, FamilyHead,
-    recovery::{cell::KeeperClock, family_state::FamilyHeads, image::{FounderBound, ImageAccess, ImageBase, ImageBirth, ImageCapture}, Tenure, witness::{RecoveryWitness, authority::WriterTenures, tenure::{KeeperTenures, WriterTenureSigner}}},
+    recovery::{cell::KeeperClock, family_state::FamilyHeads, image::{FounderBound, ImageAccess, ImageBase, ImageBirth, ImageCapture}, witness::{RecoveryWitness, tenure::{PoolTenures, TenureStatement}}},
 };
 use rtdb_recovery_proof::{HeadIdentity, Bucket, cell::{BarrierDatabase, LiveBucket}};
 use rtdb_unit_store::birth_records::{region_destruction, replaced_regions};
 use rtdb_log::database_scope::PoolLog;
 use rtdb_store::register::{Cell, Db};
 use rtdb_domain::stale_work::StaleWorkBound;
+use rtdb_trust::{capability::PoolSigner, trust_roots::{TrustRootFreshness, unavailable}};
 use rtdb_value::{coord::WriterEpoch, error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp};
 use rtdb_writer::ParkImage;
 use rtdb_dr_export::image_export::{ExportCut, ExportedHistory};
@@ -122,11 +123,11 @@ impl WriterImageSource {
         };
         let history = super::exporter(self.databases.opener()).export_image(log, head, cut).await?;
         let authority = self.binding.bind(cell, at.database, Some(bucket_time)).await?;
-        let writer = self.binding.tenures.signer(&authority.bucket, at.writer_epoch, at.position).await?;
-        if writer.public_key().raw() != segment.genesis.segment_key.as_slice() {
+        let LentTenure { generation, signer } = self.binding.tenures.lend(at.database, at.writer_epoch, at.position).await?;
+        if !generation.is_of(segment.id) {
             return Err(superseded());
         }
-        let capture = self.assemble(at.writer_epoch, history, authority, writer).await?;
+        let capture = self.assemble(at.writer_epoch, history, authority, signer).await?;
         self.confirm_capture(at, &segment).await?;
         Ok((capture, segment))
     }
@@ -135,13 +136,16 @@ impl WriterImageSource {
         confirm_segment(&self.logs.database(at.database), at.writer_epoch, segment).await
     }
 
-    pub(super) async fn capture_park(&self, park: ParkImage<'_>, keeper: &KeeperTenures) -> Result<SourceCapture> {
-        let ParkImage { database, epoch, root, signer, evidence, .. } = park;
+    pub(super) async fn capture_park(&self, park: ParkImage<'_>, stated: &StatedTenures) -> Result<SourceCapture> {
+        let ParkImage { database, epoch, root, segment, generation, checkpoint } = park;
         let epoch = NonZeroU64::new(epoch.0).ok_or_else(|| fault("A parking writer has epoch zero"))?;
+        if !generation.is_of(segment) {
+            return Err(superseded());
+        }
         let authority = self.binding.bind(self.cell.as_str(), database, None).await?;
-        keeper.record(&self.binding.domain, database, epoch, root.through.0, &evidence).await?;
-        let writer = Arc::new(WriterTenureSigner::new(signer)?);
-        let history = super::exporter(self.databases.opener()).export_park_image(&self.logs.database(database), root).await?;
+        let log = self.logs.database(database);
+        let writer = stated.state(&checkpoint, &generation, epoch, root.through.0, log.verifier.as_ref()).await?;
+        let history = super::exporter(self.databases.opener()).export_park_image(&log, root).await?;
         if !step::park_matches(history.through().0, root.through.0) {
             return Err(fault("A park image disagrees with the final position of its tenure"));
         }
@@ -187,7 +191,7 @@ impl WriterImageSource {
 pub struct WitnessCaptureBinding {
     witness: Arc<RecoveryWitness>,
     heads: Arc<FamilyHeads>,
-    tenures: Arc<dyn WriterTenures>,
+    tenures: Arc<dyn LendTenure>,
     databases: Arc<dyn WriterDatabases>,
     domain: StorageDomain,
     class: String,
@@ -196,7 +200,7 @@ pub struct WitnessCaptureBinding {
 
 impl WitnessCaptureBinding {
     pub fn new(
-        witness: Arc<RecoveryWitness>, heads: Arc<FamilyHeads>, tenures: Arc<dyn WriterTenures>,
+        witness: Arc<RecoveryWitness>, heads: Arc<FamilyHeads>, tenures: Arc<dyn LendTenure>,
         databases: Arc<dyn WriterDatabases>, domain: StorageDomain, class: String, clock: Arc<dyn KeeperClock>,
     ) -> Result<Self> {
         if !step::has_class(class.len()) {
@@ -226,51 +230,94 @@ impl WitnessCaptureBinding {
     }
 }
 
-/// The serving node's [`WriterTenures`]: tenures read through `keeper` (recorded, keeper-authenticated evidence), and
-/// the signer of a writer tenure this node holds.
+/// This node's own key of its pool's signer, as the pool's current roots admit it.
+pub trait HeldPoolSigner: Send + Sync {
+    /// Unavailable, to retry, while the roots are not fresh or the key is not open here.
+    fn held(&self) -> Result<Arc<PoolSigner>>;
+}
+
+impl HeldPoolSigner for TrustRootFreshness {
+    fn held(&self) -> Result<Arc<PoolSigner>> { self.signer().ok_or_else(unavailable) }
+}
+
+/// Passive Object: states a hold of this node's own under the pool signer, and records the statement before the signer is
+/// given out. Every reader, the partner region's included, then checks the certificate against that record alone.
+pub struct StatedTenures {
+    tenures: Arc<PoolTenures>,
+    signer: Arc<dyn HeldPoolSigner>,
+}
+
+impl StatedTenures {
+    pub fn new(tenures: Arc<PoolTenures>, signer: Arc<dyn HeldPoolSigner>) -> Self {
+        Self { tenures, signer }
+    }
+
+    /// The signer for a certificate of cut `through`, once the statement that `checkpoint` proves of `generation` is in the
+    /// witness. The statement and the certificate have the same key, also when the pool takes a new one meanwhile.
+    pub(super) async fn state(
+        &self, checkpoint: &Checkpoint, generation: &Generation, epoch: NonZeroU64, through: u64,
+        verifier: &dyn EvidenceVerifier,
+    ) -> Result<Arc<dyn Signer>> {
+        let signer = self.signer.held()?;
+        let statement = TenureStatement::verified(checkpoint, generation, epoch, verifier)?;
+        self.tenures.record(&statement, through, signer.as_ref()).await?;
+        Ok(signer)
+    }
+}
+
+/// A hold that this process has on a database's log, stated and recorded for the certified cut.
+pub struct LentTenure {
+    pub generation: Generation,
+    pub signer: Arc<dyn Signer>,
+}
+
+/// Lends the signer of a certificate to the process that holds the certified database's seat.
+#[async_trait]
+pub trait LendTenure: Send + Sync {
+    /// Refuses an epoch that this process does not hold, and a cut `through` that its present hold does not have.
+    async fn lend(&self, database: Uuid, epoch: NonZeroU64, through: u64) -> Result<LentTenure>;
+}
+
+/// The serving node's [`LendTenure`], over the seats that it holds.
 ///
-/// - Only the seat of the certified database whose seal won writer epoch `epoch` here signs, never an erase-only seat.
-/// - It lends its current segment's writer key (`WriterHandle::tenure`) only once that segment's keeper-authenticated tenure
-///   holds the certified cut, and only after recording the evidence in the witness, so every reader, the partner
-///   region's included, checks the certificate against the same segment key without this node or its keepers.
-/// - A cut its writer already rolled past lies below the current segment's base: no signer is lent, and the next
-///   barrier certifies a cut of the current segment.
+/// - Only the seat of the certified database whose seal won writer epoch `epoch` here is stated, never an erase-only seat.
+/// - Its writer names its hold and proves the certified cut with a committed checkpoint of it
+///   (`WriterHandle::committed_tenure`), which this node verifies before it signs ([`StatedTenures`]).
+/// - A cut that its writer already rolled past is of an earlier hold: no signer is lent, and the next barrier certifies a
+///   cut of the current one.
 pub struct ResidentTenures {
-    keeper: Arc<KeeperTenures>,
+    stated: Arc<StatedTenures>,
+    logs: PoolLog,
     residency: Arc<Residency>,
 }
 
 impl ResidentTenures {
-    pub fn new(keeper: Arc<KeeperTenures>, residency: Arc<Residency>) -> Self {
-        Self { keeper, residency }
+    pub fn new(stated: Arc<StatedTenures>, logs: PoolLog, residency: Arc<Residency>) -> Self {
+        Self { stated, logs, residency }
     }
 }
 
 #[async_trait]
-impl WriterTenures for ResidentTenures {
-    async fn tenure(&self, bucket: &Bucket, epoch: std::num::NonZeroU64, through: u64) -> Result<Tenure> {
-        self.keeper.tenure(bucket, epoch, through).await
-    }
-
-    async fn signer(&self, bucket: &Bucket, epoch: std::num::NonZeroU64, through: u64) -> Result<Arc<dyn Signer>> {
+impl LendTenure for ResidentTenures {
+    async fn lend(&self, database: Uuid, epoch: NonZeroU64, through: u64) -> Result<LentTenure> {
         let not_held = || Anomaly::from_code(
             Kind::Conflict(rtdb_value::error::ConflictKind::Fenced).code(),
             "This node holds no writer tenure of the certified database at the certified epoch",
         );
-        let seated = self.residency.get(Db(bucket.database)).and_then(|tenancy| tenancy.held()).ok_or_else(not_held)?;
+        let seated = self.residency.get(Db(database)).and_then(|tenancy| tenancy.held()).ok_or_else(not_held)?;
         if !step::seat_can_lend(seated.writer_epoch(), epoch.get(), seated.transient_erase()) {
             return Err(not_held());
         }
-        let (signer, evidence) = seated.seat.writer().tenure(WriterEpoch(epoch.get())).await?;
-        let domain = StorageDomain::new(bucket.domain.as_str())?;
-        self.keeper.record(&domain, bucket.database, epoch, through, &evidence).await?;
-        let current = self.residency.get(Db(bucket.database)).and_then(|tenancy| tenancy.held()).ok_or_else(not_held)?;
+        let (generation, checkpoint) = seated.seat.writer().committed_tenure(WriterEpoch(epoch.get()), Lsn(through)).await?;
+        let log = self.logs.database(database);
+        let signer = self.stated.state(&checkpoint, &generation, epoch, through, log.verifier.as_ref()).await?;
+        let current = self.residency.get(Db(database)).and_then(|tenancy| tenancy.held()).ok_or_else(not_held)?;
         if !step::still_seated(Arc::ptr_eq(&current.seat, &seated.seat), current.writer_epoch(), epoch.get(), current.transient_erase())
             || !current.seat.writer().status().occupancy.holds(epoch.get())
         {
             return Err(not_held());
         }
-        Ok(Arc::new(WriterTenureSigner::new(signer)?))
+        Ok(LentTenure { generation, signer })
     }
 }
 
@@ -316,7 +363,7 @@ mod tests {
     use std::num::NonZeroU64;
 
     use rtdb_recovery_proof::Window;
-    use rtdb_dr_recovery::family_head::recovery::buckets::BucketSchedule;
+    use rtdb_dr_recovery::family_head::recovery::{buckets::BucketSchedule, witness::authority::WriterTenures};
     use rtdb_value::{coord::Version, timestamp::Timestamp};
 
     use super::*;
@@ -344,7 +391,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_shipment_cannot_return_the_old_cut_after_a_takeover() {
-        use logkeeper_contract::{Next, SealEnvelope};
+        use logkeeper_proto::{Next, SealEnvelope};
         let cell = crate::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(10)));
         let db = Uuid::from_u128(19);
         cell.create(db).await;
@@ -364,22 +411,67 @@ mod tests {
 
     #[tokio::test]
     async fn a_node_lends_no_tenure_signer_for_a_database_it_does_not_hold() {
-        use rtdb_dr_recovery::family_head::recovery::witness::{WitnessTime, memory::MemoryWitnessTable};
+        let cell = crate::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(10)));
+        let (stated, tenures) = stated(PoolSigner::new(1, &[7; 32]));
+        let resident = ResidentTenures::new(stated, cell.logs().observer_pool(), Arc::new(Residency::new(1, 1)));
+        let refused = resident.lend(Uuid::from_u128(1), NonZeroU64::new(4).unwrap(), 10).await.err().expect("no seat is held");
+        assert!(refused.is(&Kind::Conflict(rtdb_value::error::ConflictKind::Fenced)));
+        assert!(tenures.tenure(&bucket(Uuid::from_u128(1)), NonZeroU64::new(4).unwrap(), 10).await.is_err(), "no tenure is recorded");
+    }
 
+    #[tokio::test]
+    async fn a_statement_is_recorded_only_for_the_hold_that_committed_its_checkpoint_and_only_with_a_held_signer() {
+        let cell = crate::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(10)));
+        let (one, other) = (Uuid::from_u128(19), Uuid::from_u128(20));
+        let mut held = Vec::new();
+        for db in [one, other] {
+            cell.create(db).await;
+            let writer = cell.writer(db, 1).await;
+            let epoch = NonZeroU64::new(cell.logs().observer(db).observe_head().await.unwrap().head.version.0).unwrap();
+            writer.transact(crate::lifecycle::region_recovery::whole_way::put(1)).await.unwrap();
+            let through = cell.logs().committed(db).await.unwrap();
+            held.push((writer.committed_tenure(WriterEpoch(epoch.get()), through).await.unwrap(), epoch, through.0));
+        }
+        let ((generation, checkpoint), epoch, through) = &held[0];
+        let ((foreign, _), ..) = &held[1];
+        let verifier = cell.logs().verifier();
+
+        let (stated, tenures) = stated(PoolSigner::new(1, &[7; 32]));
+        assert!(stated.state(checkpoint, foreign, *epoch, *through, verifier.as_ref()).await.is_err());
+        assert!(stated.state(checkpoint, generation, *epoch, *through + 1, verifier.as_ref()).await.is_err());
+        let closed = StatedTenures::new(tenures.clone(), Arc::new(NoSigner));
+        assert!(closed.state(checkpoint, generation, *epoch, *through, verifier.as_ref()).await.is_err());
+        assert!(tenures.tenure(&bucket(one), *epoch, *through).await.is_err(), "nothing was recorded");
+
+        let signer = stated.state(checkpoint, generation, *epoch, *through, verifier.as_ref()).await.unwrap();
+        assert_eq!(tenures.tenure(&bucket(one), *epoch, *through).await.unwrap().signers, [signer.public_key().clone()]);
+    }
+
+    struct Held(Arc<PoolSigner>);
+    impl HeldPoolSigner for Held {
+        fn held(&self) -> Result<Arc<PoolSigner>> { Ok(self.0.clone()) }
+    }
+
+    struct NoSigner;
+    impl HeldPoolSigner for NoSigner {
+        fn held(&self) -> Result<Arc<PoolSigner>> { Err(unavailable()) }
+    }
+
+    fn stated(signer: PoolSigner) -> (Arc<StatedTenures>, Arc<PoolTenures>) {
+        use rtdb_dr_recovery::family_head::recovery::witness::{WitnessTime, memory::MemoryWitnessTable, tenure::PoolSignerKeys};
         let table = MemoryWitnessTable::new(["eu-west-1", "eu-west-2", "eu-central-1"]);
         let wall = rtdb_effects::manual::SharedWall::over(Arc::new(std::sync::atomic::AtomicI64::new(150)));
         let witness = Arc::new(RecoveryWitness::new(table.replica("eu-west-1"), WitnessTime::new(wall, std::time::Duration::ZERO)));
-        let keeper = Arc::new(KeeperTenures::new(witness, Arc::new(logkeeper_testkit::TestIdentities::new())));
-        let tenures = ResidentTenures::new(keeper, Arc::new(Residency::new(1, 1)));
-        let schedule = BucketSchedule::new(
+        let tenures = Arc::new(PoolTenures::new(witness, PoolSignerKeys::new(signer.slot().key().clone(), [])));
+        (Arc::new(StatedTenures::new(tenures.clone(), Arc::new(Held(Arc::new(signer))))), tenures)
+    }
+
+    fn bucket(database: Uuid) -> Bucket {
+        BucketSchedule::new(
             StorageDomain::new("domain").unwrap(), "standard".into(),
             Window { width_micros: NonZeroU64::new(10).unwrap(), window_micros: NonZeroU64::new(40).unwrap() },
             ["eu-west-1".into(), "eu-west-2".into()],
-        ).unwrap();
-        let bucket = schedule.covering(Uuid::from_u128(1), Uuid::from_u128(2), Timestamp(0)).unwrap();
-        let refused = tenures.signer(&bucket, NonZeroU64::new(4).unwrap(), 10).await.err().expect("no seat is held");
-        assert!(refused.is(&Kind::Conflict(rtdb_value::error::ConflictKind::Fenced)));
-        assert!(tenures.tenure(&bucket, NonZeroU64::new(4).unwrap(), 10).await.is_err(), "no tenure is recorded");
+        ).unwrap().covering(database, Uuid::from_u128(2), Timestamp(0)).unwrap()
     }
 
     #[test]

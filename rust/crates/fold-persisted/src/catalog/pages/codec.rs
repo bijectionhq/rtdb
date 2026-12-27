@@ -20,7 +20,7 @@ impl TopSalt {
     #[cfg(any(test, feature = "test-support"))]
     pub(super) const FIXTURE: Self = Self([0x5a; 32]);
 
-    pub(super) fn draw(entropy: &dyn logkeeper_effects::Entropy) -> Result<Self> {
+    pub(super) fn draw(entropy: &dyn bijection_effects::Entropy) -> Result<Self> {
         let mut salt = Self::MISSING;
         entropy.fill_bytes(&mut salt.0).map_err(|_| rtdb_value::errors::entropy_failed())?;
         salt.require()

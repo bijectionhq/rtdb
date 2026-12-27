@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 use rtdb_erase_ledger::{failed_read::FailedRead, purge_archive::GaveUp};
 use rtdb_log::{DatabaseLog, DeadlineVerdict};
-use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd, LostLog};
+use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd};
 use rtdb_typed_model::purge::MissingLine;
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
 use uuid::Uuid;
@@ -203,29 +203,35 @@ impl Reclamation<'_> {
         let leased_until = match ended.ending() {
             // An attempt that never bore its database has no log.
             DisposalEnd::Unborn => return Ok(true),
-            DisposalEnd::Dropped { .. } | DisposalEnd::UnsealedFork { .. } => ledger.log_keys_retired(issuer).await?.map(|gone| gone.lease_deadline),
+            DisposalEnd::Dropped { end } | DisposalEnd::UnsealedFork { end } =>
+                ledger.log_retirement(issuer).await?.unreadable_from(rtdb_log::physical::Lsn(end)),
             DisposalEnd::DeclaredLoss => self.lost_log_settled(issuer, log).await?.map(|(_, deadline)| deadline),
         };
         let Some(leased_until) = leased_until else { return Ok(false) };
         Ok(leased_until.judge(self.time.witness_scope().await?) == DeadlineVerdict::Past)
     }
 
-    /// The end of the lost log of `database` and the last lease on a key of it, once every key is destroyed. Asks for that first.
+    /// The end of the lost log of `database` and the last lease on a key of it, once nothing of it can be read. Takes the log
+    /// further first.
     pub(super) async fn lost_log_settled(
         &self, database: Uuid, log: Option<&DatabaseLog>,
     ) -> Result<Option<(u64, rtdb_log::WitnessedDeadline)>> {
-        let Some(log) = log else { return Ok(None) };
+        let Some(log) = log else { return self.lost_log_unreadable(database).await };
         let read = log.head().await;
-        let absent = matches!(&read, Err(rtdb_log::physical::Refusal::NotFound));
-        let Some(head) = step::unless_absent(read, absent).map_err(rtdb_log::log_error)? else { return Ok(None) };
+        let absent = matches!(&read, Err(rtdb_log::physical::Cause::NotFound));
+        let Some(head) = step::unless_absent(read, absent).map_err(rtdb_log::log_error)? else {
+            return self.lost_log_unreadable(database).await;
+        };
         let lost = rtdb_log::lost_end::LostEnd::checked(database, &head)?;
         let lost = self.read_loss(database, log.surviving(&head, lost).await)?;
-        if !self.retire_lost_log(log, lost).await? { return Ok(None); }
-        let deadline = match CollectionRecords::new(self.storage.store().as_ref()).lost_log(log, &head).await? {
-            LostLog::Settled(deadline) => Some(deadline),
-            LostLog::Unnamed | LostLog::Held => None,
-        };
-        Ok(step::settled_end(lost.end(), deadline))
+        self.retire_lost_log(log, lost).await?;
+        self.lost_log_unreadable(database).await
+    }
+
+    /// What the retirement of the lost log says. It has an end only once a pass gave the log up under its released loss.
+    async fn lost_log_unreadable(&self, database: Uuid) -> Result<Option<(u64, rtdb_log::WitnessedDeadline)>> {
+        let row = CollectionRecords::new(self.storage.store().as_ref()).log_retirement(database).await?;
+        Ok(row.ended_at().and_then(|end| step::settled_end(end.0, row.unreadable_from(end))))
     }
 }
 

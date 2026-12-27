@@ -44,7 +44,6 @@
     "proof::head_acts_step::park": "rust/crates/log/src/database_scope/head_acts_step.rs",
     "proof::head_acts_step::end": "rust/crates/log/src/database_scope/head_acts_step.rs",
     "proof::head_acts_step::held": "rust/crates/log/src/database_scope/head_acts_step.rs",
-    "proof::head_acts_step::cold": "rust/crates/log/src/database_scope/head_acts_step.rs",
     "proof::head_acts_step::direct": "rust/crates/log/src/database_scope/head_acts_step.rs",
     "proof::head_acts_step::writer": "rust/crates/log/src/database_scope/head_acts_step.rs",
     "proof::compared_step::replay_start": "rust/crates/tx/src/replay/compared_step.rs",
@@ -132,19 +131,6 @@
       "expect": [{
         "file": "rust/crates/log/src/database_scope/head_acts_step.rs",
         "function": "held",
-        "category": "postcondition not satisfied"
-      }]
-    },
-    "w26_c11_cold_discards_the_fence": {
-      "defect": "A private park silently falls through to a plain seal.",
-      "mutate": [{
-        "file": "rust/crates/log/src/database_scope/head_acts_step.rs",
-        "find": "if park(after) { Some(Delivery::ParkFromFence(f)) }",
-        "replace": "if park(after) { Some(Delivery::Plain) }"
-      }],
-      "expect": [{
-        "file": "rust/crates/log/src/database_scope/head_acts_step.rs",
-        "function": "cold",
         "category": "postcondition not satisfied"
       }]
     },

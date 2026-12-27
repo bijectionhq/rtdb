@@ -1,5 +1,14 @@
-//! Control's side of the cell's store admission: which RTDB builds may write, and from which generation the keepers
-//! hold every append to it.
+//! Control's side of the cell's store admission: which RTDB builds may write, and from which generation on every process
+//! judges itself by it.
+//!
+//! No keeper takes part. A process sends and acknowledges records only while its own last observation admits it, and an
+//! observation ends by itself. So the floor says that no process sends by a check under an older generation any more, and
+//! that none acknowledges under one. It is no proof that nothing more becomes durable: a process that paused between its check
+//! and its send can still make a record durable, which it never acknowledges.
+//!
+//! A build is excluded from a log only once the floor passed its generation *and* the segment that it wrote was fenced by the
+//! seal of an admitted successor. The floor alone permits no deletion, no format cutover and no answer that there is no
+//! further write. Nothing here takes it for one.
 
 #[path = "store_admission_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -17,8 +26,8 @@ impl ControlPlane {
     }
 
     /// Records the generation after `expected`, or finds it recorded, then moves its floor as far as one keeper round
-    /// proves. The caller repeats the same edit until the floor reaches the generation. A cell whose pools give no
-    /// keeper time keeps the edit and its old floor.
+    /// proves. The floor is about checks and acknowledgements alone (see the module). The caller repeats the same edit until the
+    /// floor reaches the generation. A cell whose pools give no keeper time keeps the edit and its old floor.
     pub async fn set_store_admission(&self, expected: u64, revisions: RevisionSet) -> Result<StoreAdmissionEdit> {
         let (cell, records) = (self.desk.cell(), self.desk.records());
         let edit = records.set_store_admission(cell, expected, revisions).await?;
@@ -44,7 +53,7 @@ impl ControlPlane {
     }
 
     /// One keeper round, answered by a live pool under at least the cell's clock policy. The answer is the word of a node, and a
-    /// floor that moves early lets a build write that the admission no longer lists. So it is widened to hold Control's own time.
+    /// floor that moves early says that a build acknowledges nothing any more while it still can. So it is widened to hold Control's own time.
     async fn keeper_witness(&self) -> Result<ForkTimeWitness> {
         let minimum = self.acquire_clock_policy().await?;
         for pool in self.membership().receipt_probe_window(None, store_admission_step::pool_limit()) {

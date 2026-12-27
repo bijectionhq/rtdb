@@ -2,8 +2,7 @@
 
 use std::sync::Arc;
 
-use keyhome::{Key32, MemoryKeyBucket, MemoryKms};
-use logkeeper_proto::Bucket;
+use {logkeeper_primitives::Key32, bijection_object_store::Bucket, keyhome::{MemoryKeyBucket, MemoryKms}};
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_keys::{
     BucketKeyService, KeyRetirement, Medium, bucket::{MemoryBucket, MemoryKeystore},
@@ -31,7 +30,7 @@ pub async fn regional_key_home(domain: &str, serving: &str, recovery: &str) -> R
     let (generations, retirement) =
         BucketKeyService::open(storage.clone(), primary, replica.clone(), &effects).await?.with_retirement();
     let kms: Arc<dyn keyhome::Kms> = Arc::new(MemoryKms::new(
-        Key32::draw(effects.entropy().as_ref()).map_err(|error| refused(error.into()))?, effects.entropy().clone(),
+        effects.entropy().as_ref().draw_key().map_err(|_| refused(keyhome::Error::Unavailable("key entropy unavailable".into())))?, effects.entropy().clone(),
     ));
     let lineage_replica: Arc<dyn Bucket> = Arc::new(MemoryKeyBucket::new(recovery));
     let home = PublicationKeyHome::open(

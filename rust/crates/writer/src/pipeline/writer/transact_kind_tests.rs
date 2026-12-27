@@ -87,7 +87,7 @@ fn an_erase_in_a_write_blocks_burst_entry_even_for_write_admission() {
 
     let batchable = |request| Work {
         request, origin: Origin::Local(oneshot::channel().0), claims: VerifiedClaims::default(),
-        prefetched: None, timing: None, force_stamped: false, preparation: Preparation::Initial,
+        prefetched: None, timing: None, preparation: Preparation::Initial,
     }.batchable();
     let native = request(2, rtdb_tx::transact::RowEffect::Erase {
         table: native_table(), ids: vec![EntityId::Integer(1)], permit_digest: None,

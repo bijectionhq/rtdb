@@ -96,7 +96,7 @@ fn validate_resolved_addresses(
 async fn dial_addresses(
     network: &dyn Network,
     addresses: Vec<rtdb_net::NetAddress>,
-    deadline: logkeeper_effects::Tick,
+    deadline: bijection_effects::Tick,
     authority: &str,
 ) -> Result<NetStream> {
     let clock = network.monotonic();
@@ -152,7 +152,7 @@ mod tests {
     use std::{sync::atomic::{AtomicUsize, Ordering}, time::Duration};
 
     use async_trait::async_trait;
-    use logkeeper_effects::Monotonic;
+    use bijection_effects::Monotonic;
     use rtdb_effects::system;
     use rtdb_net::{BoundListener, NetAddress};
 

@@ -1,6 +1,4 @@
-use logkeeper_contract::{
-    BatchSeal, ClusterId, Digest32, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn, Member, NodeId, Predecessor, SegmentGenesis, Signer, chain_base,
-};
+use {logkeeper_contract::{BatchSeal, ClusterId, Digest32, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn, Member, NodeId, Signer, chain_base}, logkeeper_proto::{Predecessor, SegmentGenesis}};
 
 #[cfg(test)]
 use logkeeper_contract::{FenceCertificate, SignedPosition, chain_link};
@@ -28,7 +26,6 @@ pub fn genesis(signer: &Signer, base: u64, predecessor: Predecessor) -> SegmentG
         format: LOG_FORMAT,
         admission: 0, quiet_ms: 0,
         log_ref: LogRef { cluster: ClusterId::new("cell").unwrap(), owner: logkeeper_testkit::test_group("pool"), log: LogId(7) },
-        feed_key: logkeeper_contract::FeedKey::for_log(LogId(7)),
         writer: [1; 32],
         writer_node: NodeId(1),
         segment_key: signer.public_key(),
@@ -158,7 +155,7 @@ fn a_client_verifies_a_chain_of_seals_across_two_batches_and_a_segment_roll() {
             Lsn(3),
             three,
             0,
-            logkeeper_contract::ClockBounds::DEFAULT,
+            logkeeper_law::ClockBounds::DEFAULT,
             [0; 32],
         )
         .unwrap()
@@ -237,7 +234,7 @@ fn a_cut_inside_a_batch_has_the_exact_seal_of_that_batch_and_a_malformed_span_is
     let identities = TestIdentities::new();
     let replies = prior.members.iter().take(2).map(|member| {
         SignedPosition::sign(&identities.issue(member.keeper, member.zone.clone()), member.store, prior.id(),
-            logkeeper_contract::PositionState::Fenced, Lsn(3), prior_chain, 0, logkeeper_contract::ClockBounds::DEFAULT, [0; 32]).unwrap()
+            logkeeper_contract::PositionState::Fenced, Lsn(3), prior_chain, 0, logkeeper_law::ClockBounds::DEFAULT, [0; 32]).unwrap()
     }).collect();
     let segment = genesis(&writer, 4, Predecessor::Segment {
         id: prior.id(), base: Lsn(1), end: Lsn(3), header: Box::new(prior.header()), members: prior.members, chain: prior_chain,
@@ -288,7 +285,6 @@ pub fn created_birth_evidence(
         owner: logkeeper_testkit::test_group(pool),
         log: LogId(u128::from_be_bytes(database)),
     };
-    genesis.feed_key = logkeeper_contract::FeedKey::for_log(genesis.log_ref.log);
     let genesis = logkeeper_testkit::bind_writer(genesis);
     let opening = FrameOpening {
         header: FrameHeader::Genesis { segment: genesis.id(),
@@ -313,7 +309,6 @@ pub fn birth_evidence(
     let signer = Signer::generate().unwrap();
     let mut genesis = genesis(&signer, 1, empty());
     genesis.log_ref.log = LogId(u128::from_be_bytes(child));
-    genesis.feed_key = logkeeper_contract::FeedKey::for_log(genesis.log_ref.log);
     let genesis = logkeeper_testkit::bind_writer(genesis);
     let opening = FrameOpening {
         header: FrameHeader::Genesis { segment: genesis.id(),
@@ -334,12 +329,12 @@ pub fn birth_evidence(
 
 #[cfg(test)]
 fn quorum_proof(trust: &TestIdentities, segment: &SegmentGenesis, at: Lsn, chain: Digest32) -> proto::CommitProof {
-    use logkeeper_contract::{HeldVotes, PositionState, Stamps};
+    use {logkeeper_proto::{HeldVotes, Stamps}, logkeeper_contract::PositionState};
     use rtdb_frame_evidence::commit_proof::CommitProof;
 
     let stamps = segment.members.iter().take(2).map(|member| SignedPosition::sign(
         &trust.issue(member.keeper, member.zone.clone()), member.store, segment.id(), PositionState::Open, at, chain,
-        0, logkeeper_contract::ClockBounds::DEFAULT, [0; 32],
+        0, logkeeper_law::ClockBounds::DEFAULT, [0; 32],
     ).unwrap()).collect();
     let round = Stamps { segment: segment.id(), nonce: None, stamps };
     let held = HeldVotes::for_end(&round, &[], at, 2).unwrap();
@@ -1107,7 +1102,7 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
 
 #[test]
 fn keeper_votes_and_the_links_to_them_share_one_proof_limit() {
-    use logkeeper_contract::{HeldVotes, PositionState, Stamps};
+    use {logkeeper_proto::{HeldVotes, Stamps}, logkeeper_contract::PositionState};
     use rtdb_frame_evidence::{certificate::Invalid, commit_proof::{CommitProof, MAX_LINKS, link_budget}};
 
     let signer = Signer::generate().unwrap();
@@ -1125,7 +1120,7 @@ fn keeper_votes_and_the_links_to_them_share_one_proof_limit() {
         let voted = &batches[split];
         let stamps = segment.members.iter().zip([voted, tip]).map(|(member, batch)| SignedPosition::sign(
             &trust.issue(member.keeper, member.zone.clone()), member.store, segment.id(), PositionState::Open,
-            batch.last, batch.chain, 0, logkeeper_contract::ClockBounds::DEFAULT, [0; 32],
+            batch.last, batch.chain, 0, logkeeper_law::ClockBounds::DEFAULT, [0; 32],
         ).unwrap()).collect();
         let round = Stamps { segment: segment.id(), nonce: None, stamps };
         let held = HeldVotes::for_end(&round, &batches[split + 1..], voted.last, 2).unwrap();
@@ -1142,7 +1137,7 @@ fn keeper_votes_and_the_links_to_them_share_one_proof_limit() {
     }
     for split in [0, MAX_LINKS] {
         let over = proof(0, split);
-        let origin = logkeeper_contract::SegmentRef::new(segment.clone());
+        let origin = logkeeper_proto::SegmentRef::new(segment.clone());
         assert!(over.held.as_ref().unwrap().check(&origin, &batches[0], &over.links, &trust).is_some());
         assert_eq!(decode(&over), Err(Invalid::Malformed));
         assert_eq!(over.verify(&segment, &batches[0], batches[0].last, &trust), Err(Invalid::Malformed));
@@ -1151,7 +1146,7 @@ fn keeper_votes_and_the_links_to_them_share_one_proof_limit() {
 
 #[test]
 fn a_batch_counts_as_committed_under_the_votes_of_a_quorum_that_held_it() {
-    use logkeeper_contract::{HeldVotes, PositionState, Stamps};
+    use {logkeeper_proto::{HeldVotes, Stamps}, logkeeper_contract::PositionState};
     use rtdb_frame_evidence::{certificate::Invalid, commit_proof::CommitProof};
 
     let signer = Signer::generate().unwrap();
@@ -1163,7 +1158,7 @@ fn a_batch_counts_as_committed_under_the_votes_of_a_quorum_that_held_it() {
     let later = seal(&signer, &segment, 2, 3, first, second, 0);
     let vote = |member: &Member, segment: &SegmentGenesis, state, accepted, chain| SignedPosition::sign(
         &trust.issue(member.keeper, member.zone.clone()), member.store, segment.id(), state, Lsn(accepted), chain,
-        0, logkeeper_contract::ClockBounds::DEFAULT, [0; 32],
+        0, logkeeper_law::ClockBounds::DEFAULT, [0; 32],
     ).unwrap();
     let round = |stamps| Stamps { segment: segment.id(), nonce: None, stamps };
     let votes = |accepted, chain| {

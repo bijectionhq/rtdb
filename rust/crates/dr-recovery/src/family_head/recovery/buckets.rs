@@ -184,8 +184,8 @@ mod tests {
         let live = LiveBucket { bucket, window: schedule.window(), restorable_floor: rtdb_value::coord::Version(0) };
         assert!(ExpiredBucket::of(&live, round_at(39)).is_none());
         assert!(ExpiredBucket::of(&live, round_at(40)).is_some());
-        let straddling = logkeeper_contract::quorum_online_bounds(
-            &[40], 0, 0, logkeeper_contract::ClockBounds { max_behind_us: 10, max_ahead_us: 10, max_rate_ppm: 0 },
+        let straddling = logkeeper_law::quorum_online_bounds(
+            &[40], 0, 0, logkeeper_law::ClockBounds { max_behind_us: 10, max_ahead_us: 10, max_rate_ppm: 0 },
         ).unwrap();
         assert!(straddling.earliest_end_us() < 40 && straddling.latest_begin_us() >= 40);
         assert!(ExpiredBucket::of(&live, straddling).is_none(), "a round that may have ended before the expiry destroys nothing");

@@ -19,7 +19,7 @@ Usage: rtdb --build-info\n\
        rtdb store-admission show OPERATOR --control ADDR\n\
        rtdb store-admission set OPERATOR --control ADDR --expected-generation N --revisions COMMIT[,COMMIT...]\n\
        rtdb due-signing-key --config FILE --cell CELL --pool POOL --version N\n\
-       rtdb destroyed-keeper-store --config FILE --cell CELL --keeper UUID --store UUID --statement TEXT\n\
+       rtdb destroyed-keeper-store --config FILE --cell CELL --keeper UUID --store UUID --operator-key FILE\n\
        rtdb ended-node-logs --config FILE --cell CELL --pool POOL --node UUID --statement TEXT\n\
        rtdb failover-region cut OPERATOR --control ADDR --lost-cell CELL\n\
        rtdb failover-region take-over OPERATOR --control ADDR --lost-cell CELL --loss UUID --manifest HEX --databases LOST=NEW[,LOST=NEW...]\n\
@@ -29,11 +29,12 @@ Usage: rtdb --build-info\n\
        rtdb pool-domains --config FILE --pools POOL[,POOL...]\n\
        rtdb head-look --bucket BUCKET --region REGION --cell CELL --domain DOMAIN --db-id UUID [--head-version N] [--position N]\n\
        rtdb birth-look --bucket BUCKET --region REGION --cell CELL --domain DOMAIN --db-id UUID\n\
-       rtdb iam-policy cell|pool registers|key-home\n\n\
+       rtdb iam-policy cell registers|key-home|log\n\
+       rtdb iam-policy pool registers|key-home\n\n\
 `run` runs the process its configuration document names: a node, worker, read follower, ingress (the edge) or control\n\
 process, on the deployment the same document names, cloud or local. The document is YAML:\n\
   deployment: {cloud: {trust, identity: {issued: {url, caCertificate}} | {certificate: {certificate, privateKey}}, registers: {bucket},\n\
-    keepers: {zones, quietMs}, log: {registers: {bucket}, keys: KEYS}, domain, objects: {s3: {bucket, prefix}}, keys: KEYS,\n\
+    keepers: {zones, quietMs, operatorKey}, log: {registers: {bucket}, keys: KEYS}, domain, objects: {s3: {bucket, prefix}}, keys: KEYS,\n\
     recoveryHistoryBucket, recoveryWitness: {table, clockErrorBoundMs}, metrics: {namespace}}}\n\
     where KEYS is {primaryBucket, replicaBucket, kmsKeyArn, replicaKmsKeyArn},\n\
     or {local: {directory, trust, identity: {certificate, privateKey}, keepers, domain, keys: {directory}}}\n\
@@ -146,20 +147,23 @@ Commit the successor set before configuring Control to issue fresh founder entri
 store-admission names the RTDB builds that may write in the cell, by the full commit each was built from. A cell that\n\
 has none recorded is at generation 0 and admits every build. `set` records generation N + 1; a rollback is a later\n\
 generation that lists the earlier build again. A node whose build is not listed stops writing, hands its databases\n\
-off and exits. Repeat the same `set` until `floor` reaches the generation: from then on the keepers refuse every new\n\
-append a node began under an older one, even a node that was paused. Every node must run a build that has this command.\n\
+off and exits. Repeat the same `set` until `floor` reaches the generation: from then on no node acknowledges a write it\n\
+began under an older one, even a node that was paused. Such a node can still store a write that it never acknowledges,\n\
+until an admitted node has taken the database over. So `floor` alone is no permission to delete anything or to change a format.\n\
+Every node must run a build that has this command.\n\
 It does not make two builds fit for one pool. Builds from RTDB db6e56b1 on put a new kind of due, restore, into the queue of the\n\
 pool, and an older build cannot read its key. So stop every older node of a pool before the first such node starts there, and\n\
 start no older node in it afterwards.\n\
 due-signing-key provisions or rotates the pool's wrapped due-ticket signing key at the pool signer's next version.\n\
 Run it with the operator's register and due-signing key-home grants, after bind-pool-domain. It refuses a pool without a\n\
 storage domain, and one whose media are being moved.\n\
-destroyed-keeper-store records for good that the store STORE of keeper KEEPER is destroyed, with a statement of how that\n\
-is known. The cell then stops waiting for that store to confirm that it dropped its segments, and a dropped database may\n\
-be destroyed although only that store could still have served part of its log. A database that is not dropped then drops a\n\
-segment of which no keeper stores anything, so later segments can go too. It never covers a store the keeper opens\n\
-later, and a store that answers is never taken for destroyed. A keeper that refused its disk keeps the old data under\n\
-refused-<number> in its data directory: delete that first, or the statement is false. Run it with the operator's register grants.\n\
+destroyed-keeper-store signs for good that the store STORE of keeper KEEPER is destroyed. FILE holds the operator's Ed25519\n\
+seed in 64 hex digits, and the deployment's keepers.operatorKey names its public key; without one no node counts the word.\n\
+The nodes of the deployment's storage domain then stop waiting for that store to confirm that it dropped its segments, and a\n\
+dropped database may be destroyed although only that store could still have served part of its log. Run it once for each\n\
+storage domain of the cell. It never covers a store the keeper opens later, and a store that answers is never taken for destroyed.\n\
+A keeper that refused its disk keeps the old data under\n\
+refused-<number> in its data directory: delete that first, or the statement is false. Run it under the cell's control role.\n\
 ended-node-logs gives up for good what the logs of the ended node NODE still held, with a statement of what may be\n\
 missing: the incidents of reads that a declared loss took back. A node of the pool then ends these logs as far as it can and\n\
 forgets them, also where a claim is open or the keepers are gone. It is refused while the node is a member. Run it only\n\
@@ -228,7 +232,7 @@ const COMMAND_SPECS: &[(&str, &[&str], bool)] = &[
     ("store-admission show", &["control"], true),
     ("store-admission set", &["control", "expected-generation", "revisions"], true),
     ("due-signing-key", &["config", "cell", "pool", "version"], false),
-    ("destroyed-keeper-store", &["config", "cell", "keeper", "store", "statement"], false),
+    ("destroyed-keeper-store", &["config", "cell", "keeper", "store", "operator-key"], false),
     ("ended-node-logs", &["config", "cell", "pool", "node", "statement"], false),
     ("failover-region cut", &["control", "lost-cell"], true),
     ("failover-region take-over", &["control", "lost-cell", "loss", "manifest", "databases"], true),

@@ -6,7 +6,7 @@ use super::super::{Policy, Root, concrete, tests::{covers, facts, statement, str
 
 fn section(pool: Option<&str>, name: &str) -> Vec<Value> {
     let root = if pool.is_some() { Root::Pool } else { Root::Cell };
-    concrete(root, Policy::KeyHome, &facts(pool)).unwrap()[name].as_array().unwrap_or_else(|| panic!("no section {name} in {root:?}")).clone()
+    concrete(Policy::KeyHome(root), &facts(pool)).unwrap()[name].as_array().unwrap_or_else(|| panic!("no section {name} in {root:?}")).clone()
 }
 
 /// An object of the storage domain `d1` in the first bucket of a home.
@@ -26,7 +26,7 @@ fn allowed(statements: &[Value], action: &str, resource: &str) -> Vec<String> {
     named.iter().map(|statement| statement["Sid"].as_str().unwrap().to_owned()).collect()
 }
 
-/// One key of each kind.
+/// One key of each kind. No statement here reaches one of the log's, whose rights are Logkeeper's to state.
 fn keys() -> [(&'static str, String); 10] {
     let (lineage, tokens) = ("a".repeat(32), "b".repeat(64));
     [
@@ -52,7 +52,7 @@ fn each_role_reads_and_writes_the_keys_of_its_work_alone() {
     let of = |name| section(None, name);
     let node = [of("node"), of("node_retirement"), section(Some("p1"), "node")].concat();
     let follower = [of("follower"), section(Some("p1"), "follower")].concat();
-    let every = ["lineage", "custody", "keyring", "lineage KEK", "tokens", "recovery", "due signing", "session state", "segment", "log KEK"];
+    let every = ["lineage", "custody", "keyring", "lineage KEK", "tokens", "recovery", "due signing", "session state"];
     assert_eq!(reached(&node, "s3:GetObject"), every);
     assert_eq!(reached(&node, "s3:PutObject"), every.into_iter().filter(|kind| *kind != "due signing").collect::<Vec<_>>());
     assert_eq!(reached(&follower, "s3:GetObject"), every);
@@ -71,13 +71,28 @@ fn each_role_reads_and_writes_the_keys_of_its_work_alone() {
 fn a_node_replaces_only_keyrings_and_the_keys_that_it_retires() {
     let node = [section(None, "node"), section(None, "node_retirement"), section(Some("p1"), "node")].concat();
     let replacements = node.iter().filter(|statement| statement["Condition"]["Null"]["s3:if-match"] == "false").cloned().collect::<Vec<_>>();
-    assert_eq!(reached(&replacements, "s3:PutObject"), ["lineage", "custody", "keyring", "tokens", "recovery", "segment"]);
+    assert_eq!(reached(&replacements, "s3:PutObject"), ["lineage", "custody", "keyring", "tokens", "recovery"]);
+}
+
+#[test]
+fn the_logs_buckets_answer_a_node_and_a_follower_two_questions_and_no_worker() {
+    let (bucket, segment) = ("arn:aws:s3:::cell-log-keys", log("log/l1/seg/s1"));
+    for name in ["node_open", "follower", "member_node", "member_follower"] {
+        let asked = section(None, name).into_iter()
+            .filter(|statement| statement["Effect"] == "Allow" && strings(&statement["Resource"]).iter().any(|resource| resource == bucket))
+            .flat_map(|statement| strings(&statement["Action"])).collect::<Vec<_>>();
+        assert_eq!(asked, ["s3:GetReplicationConfiguration", "s3:GetBucketObjectLockConfiguration"], "{name}");
+    }
+    for name in ["worker", "member_worker"] {
+        let denial = statement(&section(None, name), "WorkersReadNoLogOrCustodyKeys");
+        assert!(denial["Effect"] == "Deny" && names(&denial, "s3:GetObject", &segment), "{denial}");
+    }
 }
 
 #[test]
 fn every_put_that_a_role_may_send_creates_or_replaces_what_it_read() {
     for (root, pool) in [(Root::Cell, None), (Root::Pool, Some("p1"))] {
-        let sections = concrete(root, Policy::KeyHome, &facts(pool)).unwrap();
+        let sections = concrete(Policy::KeyHome(root), &facts(pool)).unwrap();
         for statement in sections.as_object().unwrap().values().flat_map(|statements| statements.as_array().unwrap()) {
             if statement["Effect"] == "Allow" && strings(&statement["Action"]).iter().any(|action| action == "s3:PutObject") {
                 let condition = &statement["Condition"];

@@ -312,7 +312,8 @@ pub struct ClockBoundsConfig {
 }
 
 /// The cell's keepers: the zones whose hints a node reads, their writer silence `q` (every segment that a node
-/// starts names it, and a keeper with a shorter `quiet_ms` refuses the segment), and optional X-7 clock uncertainty bounds floor.
+/// starts names it, and a keeper with a shorter `quiet_ms` refuses the segment), optional X-7 clock uncertainty bounds floor,
+/// and the operator whose word about a destroyed store counts.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Keepers {
@@ -320,6 +321,10 @@ pub struct Keepers {
     pub quiet_ms: u64,
     #[serde(default)]
     pub clock_bounds: Option<ClockBoundsConfig>,
+    /// The Ed25519 public key, in 64 hex digits, of the operator who says that a store of a keeper was destroyed
+    /// (`rtdb destroyed-keeper-store`). Without one no such word counts, and what a lost keeper stored stays owed.
+    #[serde(default)]
+    pub operator_key: Option<String>,
 }
 
 /// A local key home: both key media and the file KMS in directories under one absolute path, and those of the log under

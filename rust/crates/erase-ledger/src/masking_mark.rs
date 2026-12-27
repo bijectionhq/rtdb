@@ -36,7 +36,7 @@ impl MarkRegister {
 
 #[cfg(test)]
 pub(crate) fn ended(db: Uuid) -> EndedIssuer {
-    use logkeeper_contract::{DurablePoint, EndCause, Head, SealedCut};
+    use logkeeper_proto::{DurablePoint, EndCause, Head, SealedCut};
     let cause = EndCause::Closed { proof: DurablePoint::Empty, last: None, held: None, memo: bytes::Bytes::new() };
     EndedIssuer::from_head(db, &Head::Ended { cut: SealedCut::empty([0; 32]), cause }).unwrap()
 }

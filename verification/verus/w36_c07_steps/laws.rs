@@ -1,29 +1,9 @@
-//! Composition laws for the failure that a ledger pass tells, the walk below a seat and the binding that a refusal names.
+//! Composition laws for the walk below a seat and the binding that a refusal names.
 
-use crate::{collection_w36_step, consumed_w36_step, errors_w36_step};
+use crate::{consumed_w36_step, errors_w36_step};
 use vstd::prelude::*;
 
 verus! {
-
-/// What a pass tells is final exactly when one of its failures is. So no transient sibling hides a permanent refusal.
-proof fn a_permanent_refusal_is_never_hidden(held: Option<bool>, next: bool)
-    ensures
-        collection_w36_step::told(held, next, collection_w36_step::held_stands(held, next))
-            == (held == Some(true) || next),
-{
-}
-
-/// Of failures that are alike, the first is told.
-proof fn the_first_of_like_failures_stands(both: bool)
-    ensures collection_w36_step::first_stands(both, both),
-{
-}
-
-/// A pass that holds no failure tells the next one, whatever was chosen.
-proof fn a_first_failure_is_always_told<T>(next: T, keeps: bool)
-    ensures collection_w36_step::told(None, next, keeps) == next,
-{
-}
 
 /// The walk stops at the end that a predecessor names unless it goes on from an empty segment.
 proof fn a_named_end_is_not_passed_over<S, E>(empty: Option<S>, end: E)

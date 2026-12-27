@@ -71,9 +71,6 @@ def eraseRoom (closing removals : Nat) : Nat :=
 def completeAttempt (replayed suspended : Bool) : Prop :=
   replayed = false ∧ suspended = false
 
-def checkRegister (same_head same_limit : Bool) : Prop :=
-  same_head = true ∧ same_limit = true
-
 def retainedCut (proposed current : Nat) (loss : Option Nat) : Nat :=
   min (max proposed current) (loss.getD 0)
 
@@ -165,9 +162,6 @@ theorem retention_bounds (p c cap : Nat) :
     (c ≤ cap → c ≤ retainedCut p c (some cap)) := by
   simp only [retainedCut, Option.getD]
   omega
-
-theorem changed_limit_invalidates_register (head : Bool) : ¬ checkRegister head false := by
-  simp [checkRegister]
 
 theorem predecessor_time_matters (p t other : Nat) (changed : t ≠ other) :
     ¬ samePredecessor p t p other := fun same => changed same.2

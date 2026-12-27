@@ -39,18 +39,19 @@ test-support = ["memory", "rtdb-auth/test-support", "rtdb-cell/test-support", "r
 # Memory media (`memory::MemoryMedia`): one ephemeral in-process cell. Only tests enable it.
 memory = ["rtdb-log/memory"]
 # `MemoryMedia::simulated`: virtual-clock keepers for deterministic simulation. No production build enables it.
-sim = ["memory", "rtdb-cell-custody/sim", "rtdb-format/sim", "rtdb-identity/sim", "rtdb-log/sim", "rtdb-read-tiers/sim"]
+sim = ["memory", "rtdb-format/sim", "rtdb-identity/sim", "rtdb-log/sim", "rtdb-read-tiers/sim"]
 # The host and cluster simulations share the same fault decorators and history oracle.
 test-fixtures = [
     "sim", "test-support", "rtdb-blob/test-support", "rtdb-effects/deterministic",
     "rtdb-keys/test-support", "rtdb-log/test-fixtures", "rtdb-net/test-support",
 ]
-verus = [
+verus = ["logkeeper-primitives/verus", "logkeeper-law/verus", "bijection-object-store/verus",
     "rtdb-cell-custody/verus",
     "rtdb-cell-ingress/verus",
     "rtdb-reclaim/verus",
     "logkeeper-contract/verus",
-    "logkeeper-effects/verus",
+    "bijection-effects/verus",
+    "logkeeper-segment-keys/verus",
     "rtdb-adapter-api?/verus",
     "rtdb-adapter-services?/verus",
     "rtdb-auth/verus",
@@ -95,11 +96,14 @@ verus = [
 ]
 
 [dependencies]
+logkeeper-primitives.workspace = true
+logkeeper-law.workspace = true
+bijection-object-store.workspace = true
 rtdb-cell-custody.workspace = true
 rtdb-cell-ingress.workspace = true
 rtdb-reclaim.workspace = true
 rtdb-telemetry.workspace = true
-logkeeper-effects.workspace = true
+bijection-effects.workspace = true
 rcgen = { version = "=0.14.10", optional = true }
 tempfile = { workspace = true, optional = true }
 rtdb-domain.workspace = true
@@ -122,6 +126,7 @@ rtdb-value.workspace = true
 logkeeper.workspace = true
 logkeeper-contract.workspace = true
 logkeeper-proto.workspace = true
+logkeeper-segment-keys.workspace = true
 rtdb-sql.workspace = true
 rtdb-keys.workspace = true
 rtdb-unit-store.workspace = true
@@ -160,7 +165,7 @@ rtdb-grpc = { workspace = true, optional = true }
 rtdb-pgwire = { workspace = true, optional = true }
 rtdb-lang.workspace = true
 rtdb-flight-sql = { workspace = true, optional = true }
-keyhome = { workspace = true, features = ["local"] }
+keyhome.workspace = true
 regex.workspace = true
 uuid.workspace = true
 bytes.workspace = true
@@ -182,6 +187,8 @@ tracing.workspace = true
 rtdb-crypto.workspace = true
 
 [dev-dependencies]
+logkeeper-wire-sim.workspace = true
+logkeeper-objects-fs.workspace = true
 rtdb-lineage.workspace = true
 rtdb-flush-cut.workspace = true
 rtdb-cell-bridge.workspace = true
@@ -190,7 +197,7 @@ rtdb-index-witness.workspace = true
 rtdb-adapter-feeds = { workspace = true, features = ["test-support"] }
 rtdb-guidance.workspace = true
 rtdb-index.workspace = true
-rtdb-buggify.workspace = true
+rtdb-buggify = { workspace = true, features = ["deterministic"] }
 prost.workspace = true
 rtdb-query = { workspace = true, features = ["test-support"] }
 rtdb-query-scan.workspace = true
@@ -216,7 +223,6 @@ arrow-schema.workspace = true
 base64.workspace = true
 logkeeper.workspace = true
 logkeeper-contract.workspace = true
-logkeeper-net = { workspace = true, features = ["sim-wire"] }
 logkeeper-proto.workspace = true
 logkeeper-testkit.workspace = true
 prost-types.workspace = true

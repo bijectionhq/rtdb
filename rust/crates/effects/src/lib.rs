@@ -1,7 +1,7 @@
-//! RTDB's assembly of the shared runtime port (`logkeeper_effects`: `Monotonic`, `WallClock`,
+//! RTDB's assembly of the shared runtime port (`bijection_effects`: `Monotonic`, `WallClock`,
 //! `Entropy`, `Tick`, `WallTime`, offload, owned tasks and ordered joins): the root-assembled [`Effects`] bundle, the
 //! thread CPU meter (`CpuMeter`, `system::ThreadCpu`), the production bundle (`system::effects`, over
-//! `logkeeper_effects::Host`), and the sole paused-runtime builder (`deterministic::DeterministicEffects`).
+//! `bijection_effects::Host`), and the sole paused-runtime builder (`deterministic::DeterministicEffects`).
 //! `cancel` drops a future at each of its awaits, for the tests of what a caller that leaves leaves behind.
 //! `act` carries what the runner of a long act asks of it.
 //! `actor` owns the loop of an Active Object over a pure core.
@@ -43,7 +43,7 @@ pub mod errors;
 
 use std::{sync::Arc, time::Duration};
 
-use logkeeper_effects::{Entropy, Monotonic, Tick, WallClock, WallTime};
+use bijection_effects::{Entropy, Monotonic, Tick, WallClock, WallTime};
 
 pub use cpu::CpuMeter;
 
@@ -91,7 +91,7 @@ impl Effects {
 
     /// Converts a civil wall deadline into a monotonic [`Tick`] by reading both ports of this effects value.
     pub fn deadline_tick(&self, deadline: WallTime) -> Tick {
-        logkeeper_effects::deadline_tick(self.wall.as_ref(), self.monotonic.as_ref(), deadline)
+        bijection_effects::deadline_tick(self.wall.as_ref(), self.monotonic.as_ref(), deadline)
     }
 }
 
@@ -162,7 +162,7 @@ mod tests {
         time::{Duration, SystemTime, UNIX_EPOCH},
     };
 
-    use logkeeper_effects::{Skew, Skewed};
+    use bijection_effects::{Skew, Skewed};
 
     use crate::{
         deterministic::{DeterministicEffects, FaultPlan, Seed},

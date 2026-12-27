@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_history::attachment::read_selector::ReadSelector;
-use logkeeper_effects::WallTime;
+use bijection_effects::WallTime;
 use rtdb_tx_contract::transaction_api::{NativeReceipt, request};
 use rtdb_value::{error::{Anomaly, Key, Result, WriteEnd}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
@@ -344,7 +344,7 @@ impl Admitted<'_> {
         Ok((page, delivery))
     }
 
-    async fn check_delivery_after_read(&self, snapshot: logkeeper_effects::Tick) -> Result<()> {
+    async fn check_delivery_after_read(&self, snapshot: bijection_effects::Tick) -> Result<()> {
         let ports = &self.ports;
         assert!(snapshot <= ports.node.monotonic().now(), "the change-feed snapshot precedes the final authority check");
         ports.principal.revalidate(ports.node.now()).await?;

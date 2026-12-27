@@ -1,67 +1,9 @@
 //! Consequences of combining the production decisions.
 
-use crate::{foreign_step, handoff_step, keeper_release_step, lost_end_step, measurement_step, seal_history_step, status_step};
+use crate::{foreign_step, handoff_step, lost_end_step, measurement_step, seal_history_step, status_step};
 use vstd::prelude::*;
 
 verus! {
-
-/// When the stored and observed issue times agree, even a larger margin that would overflow the clock cannot
-/// justify release earlier. The actual keeper still has to authenticate its answer.
-fn a_larger_clock_margin_never_advances_release(
-    stored: u64, observed: u64, now: u64, Ghost(short): Ghost<nat>, Ghost(long): Ghost<nat>,
-) -> (out: bool)
-    requires short <= long,
-    ensures
-        out <==> stored == observed,
-        out && stored + long <= now ==> observed + short <= now,
-{
-    let same = keeper_release_step::issued_ms(stored, observed);
-    proof {
-        let later = keeper_release_step::issued_by(stored, now, long);
-        let earlier = keeper_release_step::issued_by(observed, now, short);
-        assert(same && later ==> earlier);
-    }
-    same
-}
-
-/// A destruction statement never discharges a keeper that can still answer for the named store.
-fn an_answering_store_keeps_its_duty(reply: crate::release_step::Reply, recorded: bool) -> (out: Option<bool>)
-    ensures
-        !recorded ==> out is None,
-        reply is Other ==> out is None,
-        reply is Silent && recorded ==> out == Some(true),
-        reply matches crate::release_step::Reply::Signed { same_store }
-            ==> out == if same_store || !recorded { None } else { Some(true) },
-{
-    keeper_release_step::recorded_release(Some(crate::release_step::answered(reply)), recorded)
-}
-
-/// The same store cannot refute loss and be released under the operator's statement.
-fn a_returning_keeper_vetoes_both_routes(keeper: u128, reply: crate::release_step::Reply) {
-    let answered = crate::release_step::answered(reply);
-    let veto = keeper_release_step::refuting_keeper(keeper, answered);
-    let release = keeper_release_step::recorded_release(Some(answered), true);
-    assert(veto == Some(keeper) <==> release is None);
-    assert(veto is None <==> release == Some(true));
-}
-
-/// RTDB requests admission only for a local duty and a valid subset of the recorded members.
-fn a_release_needs_the_local_duty(
-    port: Option<u64>, own_pool: bool, duty_here: bool, members: bool,
-) -> (out: crate::release_step::Ask)
-    ensures
-        out is Asks <==> duty_here && members && own_pool && port is Some,
-        out is Mismatch <==> !duty_here || !members,
-{
-    let valid = keeper_release_step::in_scope(duty_here, members);
-    let own = keeper_release_step::owns(port, duty_here, own_pool);
-    crate::release_step::may_ask(valid, own)
-}
-
-proof fn a_silent_store_needs_no_signed_absence(silent: bool)
-    ensures lost_end_step::reported(silent, !silent),
-{
-}
 
 proof fn different_hex_digits_remain_distinct(a: int, b: int)
     requires 0 <= a < b < 16,
@@ -95,7 +37,6 @@ fn a_point_stays_at_its_first_endpoint(at_start: bool, at_end: bool) -> (end: me
     measurement_step::piece_end(at_start, true, at_end)
 }
 
-
 proof fn a_contextual_page_keeps_its_native_detail(continues: bool, native: bool, code: i32)
     requires status_step::contextual(continues, native),
     ensures status_step::foreign(native, code) == None::<i32>,
@@ -108,8 +49,6 @@ proof fn an_unknown_completion_never_becomes_a_conflict()
         foreign_step::kind(2) == foreign_step::Failure::End(foreign_step::End::Unknown),
 {
 }
-
-
 
 fn every_nonempty_batch_has_a_first_position(previous: u64, last: u64) {
     let has_frames = seal_history_step::nonempty(previous, last);

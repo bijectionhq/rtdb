@@ -14,7 +14,7 @@
 use std::{future::Future, time::Duration};
 
 use bytes::Bytes;
-use logkeeper_contract::{Head, HeldVotes, Lsn, ReadResult, SegmentId, SegmentRef, VerifiedAppend};
+use {logkeeper_proto::{Head, HeldVotes, ReadResult, SegmentRef, VerifiedAppend}, logkeeper_contract::{Lsn, SegmentId}};
 use rtdb_domain::placement::DbRef;
 use rtdb_frame_evidence::commit_proof::{MAX_HELD_BYTES, MAX_LINKS, link_budget};
 
@@ -77,7 +77,7 @@ impl VoteLedger {
     }
 }
 
-/// Where a database's sets are stored, beside the list of its installed keepers.
+/// Where a database's sets are stored, beside the preparations of its seals.
 pub(crate) fn ledger_key(db: &DbRef) -> String {
     crate::scoped_head::sidecar_key(db, "held-votes")
 }

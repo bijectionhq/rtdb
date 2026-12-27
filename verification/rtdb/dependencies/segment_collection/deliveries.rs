@@ -8,12 +8,10 @@ verus! {
 
 /// Exact result of witnessed_receipt, including section readback.
 pub(super) open spec fn proposed(
-    entries: Seq<(u128, Row<WitnessedDeadline>)>, journal_lower: Timestamp,
-    floor: u64, before: u64, held: Pending, required: u64, archive_bound: u64,
+    through: u64, floor: u64, before: u64, held: Pending, required: u64, archive_bound: u64,
     lower: Timestamp, upper: Timestamp, length: (u64, u32), rate: u32,
 ) -> Decision {
-    let past = |d: WitnessedDeadline| d.instant().0 <= journal_lower.0;
-    if before < required && admissible_cut(entries, |id: u128| id, past, archive_bound) {
+    if before < required && unreadable_below(through, archive_bound) {
         release::step(floor, before, held, required, Denial::InvalidBasis,
             |d: WitnessedDeadline| d.instant().0 <= lower.0, arm_at(upper, length, rate))
     } else {
@@ -22,7 +20,7 @@ pub(super) open spec fn proposed(
 }
 
 /// Result of annex_delivery for a correctly projected direct write
-/// to the same database, pool, feed and open head.
+/// to the same database, pool and open head.
 pub(super) open spec fn matches_source(
     shape: head::HeadShape, current: (u64, u128), source: (u64, u128),
 ) -> bool {
@@ -40,8 +38,8 @@ struct Register {
 
 struct Pass {
     observed: int,
-    entries: Seq<(u128, Row<WitnessedDeadline>)>,
-    journal_lower: Timestamp,
+    /// The last position that nobody reads again, by the log retirement.
+    through: u64,
     required: u64,
     archive_bound: u64,
     lower: Timestamp,
@@ -69,16 +67,15 @@ struct Run {
 }
 
 spec fn clean(p: Pass) -> bool {
-    admissible_cut(p.entries, |id: u128| id,
-        |d: WitnessedDeadline| d.instant().0 <= p.journal_lower.0, p.archive_bound)
+    unreadable_below(p.through, p.archive_bound)
 }
 
 spec fn proposal(snapshot: Register, p: Pass) -> Decision {
-    proposed(p.entries, p.journal_lower, snapshot.floor, snapshot.collected, snapshot.held,
+    proposed(p.through, snapshot.floor, snapshot.collected, snapshot.held,
         p.required, p.archive_bound, p.lower, p.upper, p.length, p.rate)
 }
 
-/// The receiver sees two decoded sections, but no clock or journal.
+/// The receiver sees two decoded sections, but no clock and no log retirement.
 /// For a change to the collection pair, the new section determines
 /// a canonical candidate and callbacks that reproduce the transition.
 /// This does not authenticate those callbacks.
@@ -245,7 +242,7 @@ proof fn same_proposals(left: Register, right: Register, p: Pass, q: Pass)
     requires section(left) == section(right), inputs(p) == inputs(q),
     ensures proposal(left, p) == proposal(right, q),
 {
-    hide(admissible_cut);
+    hide(unreadable_below);
     hide(arm_at);
     hide(release::step);
 }
@@ -484,7 +481,7 @@ proof fn comparison(run: Run, i: int, p: Pass)
         }
     }),
 {
-    hide(admissible_cut);
+    hide(unreadable_below);
     invariant(run, i);
     same_version(run, p.observed, i);
     version_order(run, i);
@@ -578,7 +575,7 @@ spec fn supports(run: Run, n: int, at: u64, e: Evidence) -> bool {
 }
 
 /// Each advancement, and every later read of its nonzero value, has
-/// two actual comparison slots and two clean journal decisions. The
+/// two actual comparison slots and two clean decisions over the log retirement. The
 /// receipt preserves exactly the first claim across writer replacement.
 proof fn receipt_origin(run: Run, n: int) -> (e: Evidence)
     requires 0 <= n <= run.slots.len(), register(run, n).collected > 0,
@@ -620,38 +617,6 @@ proof fn retained(run: Run, i: int, j: int)
     }
 }
 
-/// A real settled journal entry covers every requested position in
-/// this example, so the two-pass rule is exercised beyond the origin.
-spec fn rows() -> Seq<(u128, Row<WitnessedDeadline>)> {
-    seq![(1u128, Row {
-        format: retirement::SEGMENT_RETIREMENT_FORMAT,
-        extent: retirement::SegmentExtent { base: 1, end: 10, begins_log: true, predecessor: None },
-        state: Settled(WitnessedDeadline::exact(Timestamp(20))),
-    })]
-}
-
-#[verifier::spinoff_prover]
-proof fn ten_frames()
-    ensures admissible_cut(rows(), |id: u128| id,
-        |d: WitnessedDeadline| d.instant().0 <= 20, 11),
-{
-    WitnessedDeadline::exact_instant(Timestamp(20));
-    let id = |id: u128| id;
-    let past = |d: WitnessedDeadline| d.instant().0 <= 20;
-    let links = row_links(rows(), id);
-    let order = seq![0usize];
-    assert(links[0].begins_log && links[0].base == 1);
-    assert(first_in(links, 1, Some(1)));
-    assert(follows(links, Some(1), order)) by { reveal(follows); }
-    assert(frontier::walked(links, 1, order));
-    assert(frontier::last_end(links, order) == Some(10));
-    assert(laws::released(rows()[0].1, past));
-    assert forall|i: u64| 1 <= i < 11 implies #[trigger] laws::released_position(rows(), past, i) by {
-        assert(rows()[0].1.extent.base <= i <= rows()[0].1.extent.end);
-    }
-    assert(released_range(rows(), past, 1, 11));
-}
-
 /// A lost reply, replacement writer, delayed comparison, early pass,
 /// successful stronger pass, second loss and a retry at exact expiry.
 #[verifier::spinoff_prover]
@@ -666,8 +631,7 @@ proof fn after_replacement() -> (history: Run)
         !(history.slots[0] is Collect), !(history.slots[3] is Collect),
 {
     hide(proposal);
-    ten_frames();
-    let first = Pass { observed: 1, entries: rows(), journal_lower: Timestamp(20),
+    let first = Pass { observed: 1, through: 10,
         required: 7, archive_bound: 11, lower: Timestamp(20), upper: Timestamp(20),
         length: (600, 0), rate: 500 };
     let end = Timestamp(600_301_173);

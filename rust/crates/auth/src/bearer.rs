@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::{Authenticator, Principal, TrustRootLookup};
-use logkeeper_effects::WallTime;
+use bijection_effects::WallTime;
 use rtdb_value::error::Result;
 
 /// Verifies signed database credentials under one node's authenticator and the cell's trust roots.

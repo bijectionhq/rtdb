@@ -17,7 +17,7 @@ verus! {
 pub(super) proof fn capacity()
     ensures CAP == 4096,
 {
-    logkeeper_contract::append_claim::plain_batch_fits();
+    logkeeper_proto::append_claim::plain_batch_fits();
 }
 
 pub(super) open spec fn shape(count: int, span: int, offset: int) -> bool {

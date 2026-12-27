@@ -1,12 +1,15 @@
-//! The logs that a node keeps for itself, and the nodes that ended because theirs was lost.
+//! The log that a node keeps for itself, and the nodes that ended because theirs was lost.
 
 use super::*;
 use super::exit_limit::{Exit, LastExit, exit};
 use super::roster_step::{lease_held, settled_for_node};
 
-/// Written before the first of a node's own two logs is born: its served log and its probe log
-/// (`ControlFamily::ServedLog`). Both IDs follow from the node's, and no register lists them. The row stays when the node
-/// ends. Another node of the pool then settles and ends both logs, and deletes the row last.
+/// The longest statement of [`ControlRecords::give_up_node_logs`], in bytes.
+pub const MAX_GIVE_UP_STATEMENT: usize = 1024;
+
+/// Written before a node's served log is born (`ControlFamily::ServedLog`). The log's ID follows from the node's, and no
+/// register lists it. The row stays when the node ends. Another node of the pool then settles, ends and destroys the log, and
+/// deletes the row last.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ServedLogRow {
@@ -22,7 +25,7 @@ pub struct ServedExit {
     pub at_millis: i64,
 }
 
-/// An operator's statement that what the logs of an ended node still held is given up (`ControlFamily::ServedLogGivenUp`).
+/// An operator's statement that what the served log of an ended node still held is given up (`ControlFamily::ServedLogGivenUp`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ServedLogGivenUp {
@@ -36,7 +39,7 @@ impl ControlRecords {
         self.store.removable(removable_family!(ControlFamily::ServedLog.declaration()))
     }
 
-    /// Every node of `pool` whose own logs are not known to have ended.
+    /// Every node of `pool` whose served log is not known to be gone.
     pub async fn served_log_nodes(&self, pool: &Pool) -> Result<Vec<NodeId>> {
         let prefix = ControlFamily::ServedLog.prefix(pool.as_str(), &[])?;
         let keys = self.store.list_all(prefix.as_str()).await?;
@@ -57,9 +60,9 @@ impl ControlRecords {
     /// Records for good that an operator gives up what the logs of `node` still held. Refused for a node that has a lease or
     /// has no logs here. The first statement stands.
     pub async fn give_up_node_logs(&self, cell: &Cell, pool: &Pool, node: &NodeId, statement: &str, now: i64) -> Result<()> {
-        if !records_step::statement_allowed(statement.trim().len(), statement.len(), MAX_DESTROYED_STORE_STATEMENT) {
-            return Err(Anomaly::from_code(crate::errors::DESTROYED_STORE_STATEMENT, format!(
-                "The statement must say what may be missing, in at most {MAX_DESTROYED_STORE_STATEMENT} bytes")));
+        if !records_step::statement_allowed(statement.trim().len(), statement.len(), MAX_GIVE_UP_STATEMENT) {
+            return Err(Anomaly::from_code(crate::errors::GIVE_UP_STATEMENT, format!(
+                "The statement must say what may be missing, in at most {MAX_GIVE_UP_STATEMENT} bytes")));
         }
         if self.holds_lease(pool, node, now).await? {
             return Err(Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, format!(
@@ -145,7 +148,7 @@ mod tests {
         records.record_served_log(&pool, &node).await.unwrap();
         assert_eq!(records.served_log_nodes(&pool).await.unwrap(), vec![node.clone()]);
         let refused = records.give_up_node_logs(&cell, &pool, &node, " ", 0).await.unwrap_err();
-        assert_eq!(refused.code, crate::errors::DESTROYED_STORE_STATEMENT);
+        assert_eq!(refused.code, crate::errors::GIVE_UP_STATEMENT);
         assert!(!records.node_logs_given_up(&cell, &pool, &node).await.unwrap());
         records.give_up_node_logs(&cell, &pool, &node, "two claims", 0).await.unwrap();
         assert!(records.node_logs_given_up(&cell, &pool, &node).await.unwrap());

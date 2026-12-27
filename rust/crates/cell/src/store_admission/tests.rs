@@ -1,3 +1,6 @@
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use bijection_effects::{Pause, Tick};
 use rtdb_cell_registers::records::StoreAdmissionEdit;
 use rtdb_domain::revision::RevisionSet;
 use rtdb_log::memory::KeeperCell;
@@ -9,6 +12,42 @@ const NOW: i64 = 1_800_000_000_000_000;
 
 fn commit(digit: char) -> String {
     String::from(digit).repeat(40)
+}
+
+/// A host whose suspends the test adds: they move only the clock that counts them, if it has one.
+struct SuspendClock {
+    clock: Arc<dyn Monotonic>,
+    start: Tick,
+    suspended_us: Option<AtomicU64>,
+}
+
+impl SuspendClock {
+    fn blind() -> Self {
+        Self { suspended_us: None, ..Self::default() }
+    }
+
+    fn suspend(&self, duration: Duration) {
+        self.suspended_us.as_ref().unwrap().fetch_add(duration.as_micros() as u64, Ordering::SeqCst);
+    }
+}
+
+impl Default for SuspendClock {
+    fn default() -> Self {
+        let clock = rtdb_effects::system::monotonic();
+        Self { start: clock.now(), clock, suspended_us: Some(AtomicU64::new(0)) }
+    }
+}
+
+impl Monotonic for SuspendClock {
+    fn now(&self) -> Tick { self.clock.now() }
+    fn sleep_until(&self, deadline: Tick) -> Pause<'_> { self.clock.sleep_until(deadline) }
+    fn yield_now(&self) -> Pause<'_> { self.clock.yield_now() }
+    fn cooperate(&self) -> Pause<'_> { self.clock.cooperate() }
+
+    fn through_suspend(&self) -> Option<Duration> {
+        let suspended = Duration::from_micros(self.suspended_us.as_ref()?.load(Ordering::SeqCst));
+        Some(self.now().saturating_duration_since(self.start) + suspended)
+    }
 }
 
 struct Fixture {
@@ -45,8 +84,7 @@ impl Fixture {
 async fn work_admitted_under_an_older_generation_meets_the_current_one_and_a_rollback_admits_again() {
     let fixture = Fixture::new();
     let (a, unstated) = (fixture.build(&commit('a'), None), fixture.build("", None));
-    assert_eq!(a.check(&fixture.cell).await, Err(Refusal::Unreachable));
-    assert_eq!(a.append_ceiling(), Some(i64::MIN));
+    assert_eq!(a.check(&fixture.cell).await, Err(Cause::Unreachable));
 
     for build in [&a, &unstated] {
         build.observe(&fixture.time).await.unwrap();
@@ -56,45 +94,53 @@ async fn work_admitted_under_an_older_generation_meets_the_current_one_and_a_rol
     a.observe(&fixture.time).await.unwrap();
     unstated.observe(&fixture.time).await.unwrap();
     assert_eq!(a.check(&fixture.cell).await, Ok(()));
-    assert_eq!(unstated.check(&fixture.cell).await, Err(Refusal::Fenced));
+    assert_eq!(unstated.check(&fixture.cell).await, Err(Cause::Fenced));
 
     fixture.admit(1, &['b']).await;
     a.observe(&fixture.time).await.unwrap();
     assert!(!*a.admitted().borrow());
-    assert_eq!(a.check(&fixture.cell).await, Err(Refusal::Fenced));
+    assert_eq!(a.check(&fixture.cell).await, Err(Cause::Fenced));
 
     fixture.admit(2, &['a']).await;
     a.observe(&fixture.time).await.unwrap();
     assert_eq!(a.check(&fixture.cell).await, Ok(()));
-    assert_eq!(a.check(&CellName::try_from("other".to_owned()).unwrap()).await, Err(Refusal::Fenced));
+    assert_eq!(a.check(&CellName::try_from("other".to_owned()).unwrap()).await, Err(Cause::Fenced));
 }
 
 #[tokio::test]
-async fn an_excluding_observation_never_extends_an_append_an_earlier_check_allowed() {
+async fn an_observation_serves_no_check_past_its_term_even_across_a_suspend() {
     let fixture = Fixture::new();
-    fixture.admit(0, &['a']).await;
-    let a = fixture.build(&commit('a'), None);
+    let clock = Arc::new(SuspendClock::default());
+    let a = StoreAdmission::new(fixture.records.clone(), Cell::new("cell"), commit('a'), Arc::clone(&clock) as _, None);
     a.observe(&fixture.time).await.unwrap();
     assert_eq!(a.check(&fixture.cell).await, Ok(()));
-    let allowed = a.append_ceiling().unwrap();
-    assert!(allowed <= NOW + STORE_ADMISSION_TERM_MICROS);
+    clock.suspend(Duration::from_micros(STORE_ADMISSION_TERM_MICROS as u64));
+    assert_eq!(a.check(&fixture.cell).await, Err(Cause::Unreachable));
 
-    fixture.admit(1, &['b']).await;
-    fixture.keepers.set_time(NOW + 10 * STORE_ADMISSION_TERM_MICROS);
+    fixture.keepers.set_time(NOW + STORE_ADMISSION_TERM_MICROS);
     a.observe(&fixture.time).await.unwrap();
-    assert!(a.append_ceiling().unwrap() <= allowed);
+    assert_eq!(a.check(&fixture.cell).await, Ok(()));
 }
 
 #[tokio::test]
-async fn an_observation_serves_no_check_past_its_life() {
+async fn the_width_of_the_keeper_round_shortens_the_life_of_an_observation() {
     let fixture = Fixture::new();
     let a = fixture.build(&commit('a'), None);
     a.observe(&fixture.time).await.unwrap();
-    a.observed.send_modify(|observed| {
-        let observed = observed.as_mut().unwrap();
-        observed.begun = observed.begun.checked_sub(OBSERVATION_LIVES).unwrap();
-    });
-    assert_eq!(a.check(&fixture.cell).await, Err(Refusal::Unreachable));
+    let round = fixture.time.witness().await.unwrap();
+    assert!(round.lower() < round.upper());
+    let lives = a.observed.borrow().as_ref().unwrap().lives_us;
+    assert!(lives > 0 && lives < STORE_ADMISSION_TERM_MICROS as u64);
+    assert_eq!(step::lives_us(5, 5 + STORE_ADMISSION_TERM_MICROS, STORE_ADMISSION_TERM_MICROS), 0);
+}
+
+#[tokio::test]
+async fn a_host_without_a_suspend_counting_clock_writes_nothing() {
+    let fixture = Fixture::new();
+    let clock = Arc::new(SuspendClock::blind());
+    let a = StoreAdmission::new(fixture.records.clone(), Cell::new("cell"), commit('a'), clock as _, None);
+    a.observe(&fixture.time).await.unwrap();
+    assert_eq!(a.check(&fixture.cell).await, Err(Cause::Unreachable));
 }
 
 #[tokio::test]
@@ -106,7 +152,7 @@ async fn the_region_loss_enrollment_must_hold_as_well() {
 
     impl CellWriteFence for Lost {
         fn check(&self, _: &CellName) -> BoxFuture<'_, ReadResult<()>> {
-            Box::pin(async { Err(Refusal::Fenced) })
+            Box::pin(async { Err(Cause::Fenced) })
         }
 
         fn region(&self) -> Option<RegionAnswer> { Some(RegionAnswer::Replaced) }
@@ -119,7 +165,7 @@ async fn the_region_loss_enrollment_must_hold_as_well() {
     let fixture = Fixture::new();
     let (alone, enrolled) = (fixture.build(&commit('a'), None), fixture.build(&commit('a'), Some(Arc::new(Lost))));
     enrolled.observe(&fixture.time).await.unwrap();
-    assert_eq!(enrolled.check(&fixture.cell).await, Err(Refusal::Fenced));
+    assert_eq!(enrolled.check(&fixture.cell).await, Err(Cause::Fenced));
     assert!(*enrolled.admitted().borrow(), "a lost region does not make the node drain as an excluded build");
     assert_eq!(enrolled.region(), Some(RegionAnswer::Replaced));
     assert_eq!(alone.region(), None);

@@ -29,7 +29,6 @@ verus = [
 
 [dependencies]
 rtdb-deploy-config.workspace = true
-rtdb-cell-evidence.workspace = true
 rtdb-adapter-api = { workspace = true, features = ["grpc"] }
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-value.workspace = true

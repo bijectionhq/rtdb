@@ -193,7 +193,7 @@ pub(super) fn split<T, E, F: Fn(&T) -> usize>(
     #[cfg(verus_keep_ghost)]
     proof! { *inspected = Ghost(0nat); }
     #[cfg(verus_keep_ghost)]
-    proof! { logkeeper_contract::append_claim::plain_batch_fits(); }
+    proof! { logkeeper_proto::append_claim::plain_batch_fits(); }
     if records.is_empty() { return Err(malformed); }
     let first = records[0].0.0;
     let mut groups: Vec<Range<usize>> = Vec::new();

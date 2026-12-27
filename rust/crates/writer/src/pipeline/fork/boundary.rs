@@ -42,7 +42,7 @@ mod boundary_step;
 use std::sync::Arc;
 
 use boundary_step as step;
-use logkeeper_contract::{Checkpoint, Head, Lsn, Predecessor, SegmentGenesis, SegmentId, SegmentRef, root_digest};
+use {logkeeper_contract::{Checkpoint, Lsn, SegmentId, root_digest}, logkeeper_proto::{Head, Predecessor, SegmentGenesis, SegmentRef}};
 use rtdb_fold_persisted::{
     durable_roots::{ColdRoot, RootRef, publication::{CertifiedRoot, put_root}, retained::RegisteredRetainedRoot},
 };

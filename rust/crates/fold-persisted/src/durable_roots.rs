@@ -2550,7 +2550,7 @@ pub(crate) mod tests {
         use std::time::Duration;
 
         use bytes::Bytes;
-        use logkeeper_contract::{Birth, Head, HeadVersion, Lsn, Next, NodeId, Record, SealEnvelope, Sealed, Versioned, Writer as LogWriter};
+        use {logkeeper_proto::{Birth, Head, Next, SealEnvelope, Sealed, Versioned, Writer as LogWriter}, logkeeper_contract::{HeadVersion, Lsn, NodeId, Record}};
         use logkeeper_testkit::MemoryLog;
         use rtdb_domain::placement::{DbRef, Scope};
         use rtdb_log::{CellLimits, DatabaseLog, PoolLog, log_address, memory::named};

@@ -41,8 +41,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w31_step.rs",
-          "find": "same && !stamped && prepared",
-          "replace": "same && prepared"
+          "find": "    !stamped && prepared",
+          "replace": "    prepared"
         }
       ],
       "expect": [

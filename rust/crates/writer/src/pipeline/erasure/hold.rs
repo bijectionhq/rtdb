@@ -4,7 +4,7 @@ use rtdb_value::error::public;
 use rtdb_value::coord::HOME_OWNER;
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
-use logkeeper_contract::{Head, Lsn, Refusal};
+use {logkeeper_proto::{Head, Cause}, logkeeper_contract::Lsn};
 use rtdb_erase_ledger::erase_ledger::{AncestorMarks, ErasureReader, MaskingMarks};
 use rtdb_catalog::Admission;
 use rtdb_fold_persisted::{durable_roots::{ColdImage, ColdRoot, StoredRoots, object_at, retained::RegisteredRetainedRoot}};
@@ -44,7 +44,7 @@ pub struct FamilyCapture {
     store: Arc<UnitStore>,
     domain_objects: Arc<UnitStore>,
     catalogs: rtdb_tx::replay::ReplayCatalogs,
-    monotonic: Arc<dyn logkeeper_effects::Monotonic>,
+    monotonic: Arc<dyn bijection_effects::Monotonic>,
     record_keys: crate::DomainRecordKeys,
     domain: String,
     units: LineageStore,
@@ -378,7 +378,7 @@ impl FenceMarks for AncestorLedgers {
 pub fn descendant_hold_gate(
     store: Arc<UnitStore>, domain: String, marks: Option<MaskingMarks>, family: Uuid, member: Uuid,
     ancestors: Vec<Uuid>, stream: Uuid, epoch: u64, head: Lsn, interval: Duration,
-    monotonic: Arc<dyn logkeeper_effects::Monotonic>,
+    monotonic: Arc<dyn bijection_effects::Monotonic>,
 ) -> Option<Arc<FenceGate>> {
     let ledgers = Arc::new(AncestorLedgers { store: Arc::clone(&store), domain, marks });
     FenceGate::descendant(store, family, member, ancestors, stream, epoch, head, interval, ledgers, monotonic)
@@ -433,7 +433,7 @@ fn head_state(head: &Head) -> HeadState {
 /// segment. An `Opening` lease settles only by (d). Never by age: past `HOLD_ARM_WAIT` the capture cannot complete.
 pub async fn settle_stream(
     store: &UnitStore, family: Uuid, asker: Uuid, instance: &FenceInstance, log: &DatabaseLog, interval: Duration,
-    takeover: StreamTakeover<'_>, monotonic: &dyn logkeeper_effects::Monotonic,
+    takeover: StreamTakeover<'_>, monotonic: &dyn bijection_effects::Monotonic,
 ) -> Result<SettledStream> {
     let probe = FreshProbe::new(log.clone());
     let started = monotonic.now();
@@ -446,7 +446,7 @@ pub async fn settle_stream(
             let lease = FenceLease::read(store, family, log.database()).await?.map(|(lease, _)| lease);
             let (observed, WriterEpoch(epoch)) = match log.head_with_epoch().await {
                 Ok(head) => head,
-                Err(Refusal::Busy) => {
+                Err(Cause::Busy) => {
                     if let Some(base) = log.settle_private_rewind().await? {
                         return Ok(SettledStream::PrivateRewind { base });
                     }

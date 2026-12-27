@@ -26,7 +26,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use futures::stream;
 use logkeeper_contract::KeyDigest;
-use logkeeper_effects::WallClock;
+use bijection_effects::WallClock;
 use rtdb_effects::actor::run_passes;
 use rtdb_identity::{NodeIdentity, Standing, network_caps::{self, MemberDialer}};
 use rtdb_log::append_capacity::AppendCapacity;
@@ -39,7 +39,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{databases::{MemberWorkers, WriterDatabases}, node_dues::{ControlRegisterDisposal, NodeDueExecutor, NodeDueParts, NodePoolDueWork}, peer::NodeRef};
 use rtdb_cell_registers::passes::{Due, Job, run_job};
-use crate::passes::{Ticked, every, stopped_by};
+use crate::passes::{every, stopped_by};
 use crate::lifecycle::{Timing, acts::LifecycleActs, node_heads::NodeHeads, pool_heads::PoolHeads, seats::{Seats, SeatsParts}};
 use crate::maintenance::{due_runner::{DueClaims, DueRunner, DueRunnerConfig, DueRunnerParts}, due_store::DueStore};
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::{self, HomeWriter, HotWriter, Membership, MembershipClient, NamedWriter, WriterPeer, agent::{DisplacedDrain, MembershipAgent, MembershipConfig, PresenceState}}, rank::MemberKey};
@@ -114,7 +114,7 @@ impl DisplacedDrain for NodeDisplacedDrain {
 /// Thin node-side presence handle delegating advertisement to [`MembershipAgent`] and lookups to
 /// [`Membership`] / [`ControlRecords`].
 pub(super) struct NodePresence {
-    monotonic: Arc<dyn logkeeper_effects::Monotonic>,
+    monotonic: Arc<dyn bijection_effects::Monotonic>,
     wall: Arc<dyn WallClock>,
     pool: Pool,
     node: MemberNode,
@@ -130,8 +130,8 @@ pub(super) struct NodePresence {
 
 impl NodePresence {
     pub(super) fn new(
-        entropy: &dyn logkeeper_effects::Entropy,
-        monotonic: Arc<dyn logkeeper_effects::Monotonic>, wall: Arc<dyn WallClock>, pool: Pool, node: MemberNode, membership: Arc<Membership>,
+        entropy: &dyn bijection_effects::Entropy,
+        monotonic: Arc<dyn bijection_effects::Monotonic>, wall: Arc<dyn WallClock>, pool: Pool, node: MemberNode, membership: Arc<Membership>,
         registers: DueStore, opened: StorageBinding, writer: KeyDigest, certified: rtdb_identity::PoolRole, addr: String,
         options: &AgentOptions, append_capacity: Option<Arc<AppendCapacity>>,
         read_placement: Option<Arc<rtdb_cell_membership::membership::agent::ObserveReadPlacement>>,
@@ -383,8 +383,8 @@ pub struct AgentParts {
     pub due_budget: crate::maintenance::due_runner::DueBudget,
     pub network: Arc<dyn rtdb_net::Network>,
     pub job_client: MemberDialer<network_caps::Job>,
-    pub monotonic: Arc<dyn logkeeper_effects::Monotonic>,
-    pub wall: Arc<dyn logkeeper_effects::WallClock>,
+    pub monotonic: Arc<dyn bijection_effects::Monotonic>,
+    pub wall: Arc<dyn bijection_effects::WallClock>,
     pub identity: NodeIdentity,
     pub registers: DueStore,
     pub logs: rtdb_cell_registers::pool_logs::LifecycleLogs<rtdb_fold_persisted::durable_roots::ParentRoots>,
@@ -427,7 +427,7 @@ struct DueWiring<'a> {
     budget: crate::maintenance::due_runner::DueBudget,
     cell: Cell,
     pool: Pool,
-    monotonic: Arc<dyn logkeeper_effects::Monotonic>,
+    monotonic: Arc<dyn bijection_effects::Monotonic>,
     wall: Arc<dyn WallClock>,
     registers: DueStore,
     log: rtdb_log::PoolLog,
@@ -605,30 +605,9 @@ impl Agent {
             key_watch::watch_segment_keys(&self.mover, cancellation.clone()),
             Arc::clone(&self.due_runner).run(cancellation.clone()),
             self.run_idle_reclamation(cancellation.clone()),
-            self.restore_collections(cancellation.clone()),
             self.run_writer_tick(cancellation.clone()),
             self.run_unread_seats(cancellation),
         );
-    }
-
-    /// Revisit durable segment demand even with no resident writers or
-    /// queue shards. Keeper time and timer repair must progress independently.
-    async fn restore_collections(&self, cancellation: CancellationToken) {
-        use crate::maintenance::due_runner::BUCKET_REVIEW_EVERY;
-        let seats = self.seats();
-        let records = &rtdb_reclaim_ledger::collection::CollectionRecords::new(seats.opener().store().as_ref());
-        let restore = Ticked::new(BUCKET_REVIEW_EVERY, || async move {
-            if self.presence.is_draining() { return; }
-            let pass = crate::node_dues::restore_segment_collections(
-                self.residency.monotonic(), records, seats.registers(), seats.cell(), seats.pool(),
-            );
-            match logkeeper_effects::within(self.residency.monotonic(), 3 * BUCKET_REVIEW_EVERY, pass).await.ok_or(()) {
-                Ok(Ok(())) => {}
-                Ok(Err(error)) => tracing::warn!(code = %error.code, "Could not restore segment demand"),
-                Err(_) => tracing::warn!("Segment demand pass timed out"),
-            }
-        });
-        run_job(restore, stopped_by(&cancellation, &self.exit)).await;
     }
 
     /// Reports X-7 keeper-witnessed lower bounds to Control even when zero databases, writers, forks,
@@ -681,7 +660,7 @@ impl Agent {
                 let next = self.residency.next_deadline();
                 let due_at = async move {
                     match next {
-                        Some(at) => self.residency.monotonic().sleep_until(logkeeper_effects::Tick::from_std(at.into_std())).await,
+                        Some(at) => self.residency.monotonic().sleep_until(bijection_effects::Tick::from_std(at.into_std())).await,
                         None => std::future::pending().await,
                     }
                 };

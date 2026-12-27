@@ -6,16 +6,10 @@ use crate::disposal_plan::{
     judge_stray_head, later_timestamp, lineage_holds_present, member_missing_birth_record,
     next_disposal_micros, register_matches_cut, should_stream_reach, stray_candidate_kept,
 };
-use crate::drop_step::{
-    LostSettlement, PredecessorAdmit, ReadyWriteAction, RecordCasOutcome, SweepErrorAction,
-    WindowDecision, admit_predecessor_extent, judge_lost_settlement,
-    may_settle_from_journal, needs_tombstone_acknowledgement, ready_write_action, retirement_cas_step,
-    seals_require_replace, should_advance_drop_cursor, should_remember_settled_row, sweep_error_cursor,
-    window_overflow,
-};
+use crate::drop_step::{ReadyWriteAction, RecordCasOutcome, ready_write_action, retirement_cas_step, seals_require_replace};
 use crate::key_step::{
     RootSendReply, classify_root_send, format_matches, has_retired_leases_to_write, is_record_empty,
-    keep_recorded_seal, lease_pending_well_formed, log_keys_conflict_ok, should_commit_log_tail,
+    keep_recorded_seal, should_commit_log_tail,
     should_delete_before_install, should_retire_disposed_payloads, write_id_collides, writer_claim_older,
 };
 use crate::ring_step::{
@@ -28,20 +22,16 @@ use vstd::prelude::*;
 
 verus! {
 
-/// COLLECTION-STEPS-1: a lease row's pending segments and wire format are accepted only when every bound and invariant holds.
-fn ledger_key_and_format_guards(found: u8, expected: u8, len: usize, unique_len: usize, max_page: usize, epoch: u64, claimed: u64) {
+/// COLLECTION-STEPS-1: a record is accepted only in the expected wire format, and each row is written only where there is something to say.
+fn ledger_key_and_format_guards(found: u8, expected: u8, epoch: u64, claimed: u64) {
     let fm = format_matches(found, expected);
     assert(fm <==> (found == expected));
-    let lwf = lease_pending_well_formed(len, unique_len, max_page);
-    assert(lwf <==> (len <= max_page && unique_len == len));
     let wco = writer_claim_older(claimed, epoch);
     assert(wco <==> (claimed < epoch));
     let scl = should_commit_log_tail(0);
     assert(scl == false);
     let srd = should_retire_disposed_payloads(true, true);
     assert(srd == false);
-    let lkc = log_keys_conflict_ok(Some(epoch), epoch);
-    assert(lkc == true);
     let ire = is_record_empty(true, true);
     assert(ire == true);
     let krs = keep_recorded_seal(true, false);
@@ -58,32 +48,14 @@ fn ledger_key_and_format_guards(found: u8, expected: u8, len: usize, unique_len:
     assert(crs2 is Unknown);
 }
 
-/// COLLECTION-STEPS-2: bounded drop windows reject pages strictly past capacity, and predecessor admission never skips journal checks for non-beginning segments.
-fn drop_window_and_settlement_laws(len: usize, cap: usize, resumed: bool, more: bool) {
-    let decision = window_overflow(len, cap);
-    assert((decision is Oversized) <==> (len > cap));
-    let sad = should_advance_drop_cursor(resumed, more);
-    assert(sad == (resumed || more));
-    let ape1 = admit_predecessor_extent(false, true, true, true);
-    assert(ape1 is Invalid);
-    let ape2 = admit_predecessor_extent(true, true, true, false);
-    assert(ape2 is CheckJournal);
-    let jls = judge_lost_settlement(true, false);
-    assert(jls is Held);
+/// COLLECTION-STEPS-2: a write that neither creates, raises nor stands is a conflict, and so is a retirement that lost its row.
+fn receipt_and_retirement_write_laws() {
     let rwa = ready_write_action(false, false, false);
     assert(rwa is Conflict);
-    let sec = sweep_error_cursor(true);
-    assert(sec is SaveCursor);
     let rcs = retirement_cas_step(false, true, false, false, false, true);
     assert(rcs is Conflict);
-    let srs = should_remember_settled_row(true);
-    assert(srs == true);
-    let nta = needs_tombstone_acknowledgement(false);
-    assert(nta == true);
     let srr = seals_require_replace(true);
     assert(srr == false);
-    let msj = may_settle_from_journal(true, false);
-    assert(msj == false);
 }
 
 /// COLLECTION-STEPS-3: entry budgets, byte sums, and microsecond clamping never overflow, and ring-scoped claims require a matching seal.

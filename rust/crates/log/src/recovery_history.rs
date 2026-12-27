@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use logkeeper_proto::{Bucket, Condition, RegisterError, Versioning};
+use bijection_object_store::{Bucket, Condition, RegisterError, Versioning};
 use rtdb_blob::{ObjectKey, error::{Error, Result}};
 use rtdb_value::error::Anomaly;
 use tokio::sync::OnceCell;
@@ -125,7 +125,6 @@ fn register_error(key: &ObjectKey, error: RegisterError, uncertain: bool) -> Err
 fn register_cause(error: RegisterError) -> Anomaly {
     match error {
         RegisterError::Denied { operation, object } => crate::storage_denied(operation, object),
-        RegisterError::Refused { code, detail } => crate::refusal::judge_anomaly(&code, detail),
         RegisterError::Failed(detail) => Anomaly::from_code(crate::errors::REFUSED_FAULT, detail),
         RegisterError::Unprovisioned { object } => Anomaly::from_code(
             crate::errors::REFUSED_FAULT, format!("Required recovery object {object} is absent"),
@@ -139,7 +138,7 @@ fn register_cause(error: RegisterError) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use logkeeper_contract::ObjectOperation;
+    use bijection_object_store::ObjectOperation;
 
     #[test]
     fn readback_preserves_the_refusal_and_any_earlier_write_doubt() {
@@ -151,10 +150,6 @@ mod tests {
             let cause = Anomaly::from(error);
             assert_eq!(cause.code, rtdb_blob::error::PERMISSION_DENIED);
             assert_eq!(crate::register_denial(&cause, ObjectOperation::Put), Some(denied.clone()));
-            let refused = RegisterError::Refused { code: crate::errors::HISTORY_LOST.name.to_owned(), detail: "gone".into() };
-            let error = register_error(&key, refused, uncertain);
-            assert_eq!(error.is_unknown_write(), uncertain);
-            assert_eq!(Anomaly::from(error).code, crate::errors::HISTORY_LOST);
         }
         assert!(!register_error(&key, RegisterError::Busy, false).is_unknown_write());
         assert!(register_error(&key, RegisterError::Ambiguous, false).is_unknown_write());

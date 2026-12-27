@@ -358,7 +358,7 @@ impl World {
         let seat = self.running.seat(MAIN);
         let at = seat.maintenance().applied_head().await.unwrap().cut().basis.position();
         let parked = seat.maintenance().park_cold().await.unwrap();
-        assert!(matches!(parked.value, logkeeper_contract::Head::Sealed { .. }));
+        assert!(matches!(parked.value, logkeeper_proto::Head::Sealed { .. }));
         self.running.detach(MAIN).await;
         let cell = &self.running.cell;
         cell.logs().set_time(500_000_000);

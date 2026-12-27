@@ -29,7 +29,6 @@ use operator_w41_step::{Told, word_of};
 pub use rtdb_adapter_services::admin::root_admin::OperatorDialer;
 pub use rtdb_cell::admin::{PoolPopulation, Reply, Request, RevisionSet};
 pub use rtdb_cell::peer::parse_db_id;
-use rtdb_cell_evidence::DestroyedKeeperStore;
 pub use rtdb_cell_registers::records::StoreAdmissionRecord;
 
 /// Dials the operator listeners of a cell with the operator's own identity from `source`, under the anchors at `trust`.
@@ -107,11 +106,11 @@ pub async fn activate_due_signing_key(
         .activate_signer(&pool, version, &keys, records.confirm_pool_domain(&pool, &opened)).await
 }
 
-/// Records an operator's statement that one keeper's store no longer exists.
-pub async fn record_destroyed_keeper_store(
-    deployment: &Deployment, cell: &str, destroyed: &DestroyedKeeperStore, effects: &Effects,
+/// Signs with the operator's key at `seed` that `store` of `keeper` was destroyed, and keeps that word for the nodes of `cell`.
+pub async fn attest_destroyed_store(
+    deployment: &Deployment, cell: &str, keeper: Uuid, store: Uuid, seed: &Path, effects: &Effects,
 ) -> Result<()> {
-    control_records(deployment, effects).await?.record_destroyed_keeper_store(&Cell::new(cell), destroyed).await
+    providers::attest_destroyed_store(deployment, cell, keeper, store, seed, effects).await
 }
 
 /// Records an operator's statement that what the logs of an ended node still held is given up.

@@ -28,14 +28,14 @@ spec fn valid<B>(group: Seq<(Lsn, Record<B>)>) -> bool {
 }
 
 spec fn explains<B, L, N>(
-    segment: SegmentId, group: Seq<(Lsn, Record<B>)>, ceiling: Option<i64>, value: AppendExpectation,
+    segment: SegmentId, group: Seq<(Lsn, Record<B>)>, value: AppendExpectation,
     leaf: L, node: N,
 ) -> bool
     where L: Fn(Lsn, &Digest32) -> Digest32, N: Fn(&Digest32, &Digest32) -> Digest32,
 {
     let c = value.request();
     &&& c.valid()
-    &&& c.segment == segment && c.max_wall_us == ceiling
+    &&& c.segment == segment
     &&& c.at == group[0].0 && c.last == group.last().0
     &&& c.commitment is PlainRoot
     &&& exists |xs: Seq<Digest32>| #[trigger]
@@ -43,25 +43,25 @@ spec fn explains<B, L, N>(
 }
 
 spec fn claim<B, L, N>(
-    segment: SegmentId, group: Seq<(Lsn, Record<B>)>, ceiling: Option<i64>, leaf: L, node: N,
+    segment: SegmentId, group: Seq<(Lsn, Record<B>)>, leaf: L, node: N,
 ) -> Option<AppendExpectation>
     where L: Fn(Lsn, &Digest32) -> Digest32, N: Fn(&Digest32, &Digest32) -> Digest32,
 {
-    if valid(group) && exists |v: AppendExpectation| #[trigger] explains(segment, group, ceiling, v, leaf, node) {
-        Some(choose |v: AppendExpectation| #[trigger] explains(segment, group, ceiling, v, leaf, node))
+    if valid(group) && exists |v: AppendExpectation| #[trigger] explains(segment, group, v, leaf, node) {
+        Some(choose |v: AppendExpectation| #[trigger] explains(segment, group, v, leaf, node))
     } else { None }
 }
 
 proof fn determined<B, L, N>(
-    segment: SegmentId, group: Seq<(Lsn, Record<B>)>, ceiling: Option<i64>, leaf: L, node: N,
+    segment: SegmentId, group: Seq<(Lsn, Record<B>)>, leaf: L, node: N,
     value: AppendExpectation,
 )
     where L: Fn(Lsn, &Digest32) -> Digest32, N: Fn(&Digest32, &Digest32) -> Digest32,
     requires
-        valid(group), repeatable(leaf, node), explains(segment, group, ceiling, value, leaf, node),
-    ensures claim(segment, group, ceiling, leaf, node) == Some(value),
+        valid(group), repeatable(leaf, node), explains(segment, group, value, leaf, node),
+    ensures claim(segment, group, leaf, node) == Some(value),
 {
-    let other = choose |v: AppendExpectation| #[trigger] explains(segment, group, ceiling, v, leaf, node);
+    let other = choose |v: AppendExpectation| #[trigger] explains(segment, group, v, leaf, node);
     let a = value.request();
     let b = other.request();
     let cs = positioned_commits(group);
@@ -75,17 +75,17 @@ proof fn determined<B, L, N>(
 }
 
 fn sent<B, C, L, N>(
-    segment: SegmentId, group: &[(Lsn, Record<B>)], ceiling: Option<i64>, copy: C, leaf: &L, node: &N,
+    segment: SegmentId, group: &[(Lsn, Record<B>)], copy: C, leaf: &L, node: &N,
 ) -> (out: Option<AppendExpectation>)
     where C: Fn(&Record<B>) -> Record<B>,
         L: Fn(Lsn, &Digest32) -> Digest32, N: Fn(&Digest32, &Digest32) -> Digest32,
     requires groups::copies(copy), usable(*leaf, *node),
     ensures
-        out == claim(segment, group@, ceiling, *leaf, *node),
+        out == claim(segment, group@, *leaf, *node),
         (out is Some) == valid(group@),
 {
     let (at, records) = groups::claim_rows(group, copy)?;
-    let result = AppendExpectation::records_request(segment, at, records.as_slice(), ceiling, leaf, node);
+    let result = AppendExpectation::records_request(segment, at, records.as_slice(), leaf, node);
     proof {
         assert(contiguous(group@, at));
         if result is Some {
@@ -99,28 +99,28 @@ fn sent<B, C, L, N>(
                     assert(records@[j] == group@[j].1);
                 }
             }
-            assert(explains(segment, group@, ceiling, result.unwrap(), *leaf, *node));
-            determined(segment, group@, ceiling, *leaf, *node, result.unwrap());
+            assert(explains(segment, group@, result.unwrap(), *leaf, *node));
+            determined(segment, group@, *leaf, *node, result.unwrap());
         }
     }
     result
 }
 
 fn received<B, L, N>(
-    segment: SegmentId, group: &[(Lsn, Record<B>)], ceiling: Option<i64>, leaf: &L, node: &N,
+    segment: SegmentId, group: &[(Lsn, Record<B>)], leaf: &L, node: &N,
 ) -> (out: Option<AppendExpectation>)
     where L: Fn(Lsn, &Digest32) -> Digest32, N: Fn(&Digest32, &Digest32) -> Digest32,
     requires usable(*leaf, *node),
     ensures
-        out == claim(segment, group@, ceiling, *leaf, *node),
+        out == claim(segment, group@, *leaf, *node),
         (out is Some) == valid(group@),
-        out matches Some(value) ==> explains(segment, group@, ceiling, value, *leaf, *node),
+        out matches Some(value) ==> explains(segment, group@, value, *leaf, *node),
 {
-    let result = AppendExpectation::positioned_request(segment, group, ceiling, leaf, node);
+    let result = AppendExpectation::positioned_request(segment, group, leaf, node);
     proof {
         if result is Some {
-            assert(explains(segment, group@, ceiling, result.unwrap(), *leaf, *node));
-            determined(segment, group@, ceiling, *leaf, *node, result.unwrap());
+            assert(explains(segment, group@, result.unwrap(), *leaf, *node));
+            determined(segment, group@, *leaf, *node, result.unwrap());
         }
     }
     result
@@ -130,7 +130,7 @@ fn received<B, L, N>(
 // constructors succeed, including at the largest valid final position.
 fn packet<B, C, W, L, N>(
     records: &[(Lsn, Record<B>)], size: W, copy: C, ordinal: usize, segment: SegmentId,
-    ceiling: Option<i64>, leaf: L, node: N, width: Ghost<Width<Record<B>>>,
+    leaf: L, node: N, width: Ghost<Width<Record<B>>>,
 ) -> (out: Result<(Vec<Range<usize>>, Option<AppendExpectation>, Option<AppendExpectation>), bool>)
     where C: Fn(&Record<B>) -> Record<B>, W: Fn(&Record<B>) -> usize,
         L: Fn(Lsn, &Digest32) -> Digest32, N: Fn(&Digest32, &Digest32) -> Digest32,
@@ -144,7 +144,7 @@ fn packet<B, C, W, L, N>(
             &&& first matches Some(value) ==> {
                 let g = ranges@[ordinal as int];
                 let group = records@.subrange(g.start as int, g.end as int);
-                explains(segment, group, ceiling, value, leaf, node)
+                explains(segment, group, value, leaf, node)
             }
         },
 {
@@ -168,8 +168,8 @@ fn packet<B, C, W, L, N>(
         }
         assert(valid(selected@));
     }
-    let first = sent(segment, selected, ceiling, copy, &leaf, &node);
-    let last = received(segment, selected, ceiling, &leaf, &node);
+    let first = sent(segment, selected, copy, &leaf, &node);
+    let last = received(segment, selected, &leaf, &node);
     Ok((ranges, first, last))
 }
 
@@ -182,14 +182,14 @@ spec fn origin<B, P, L, N>(
 {
     prepared::Evidence {
         ordered: order, packet, step,
-        caller: |s: SegmentId, rows: Seq<(Lsn, Record<B>)>, c: Option<i64>| claim(s, rows, c, leaf, node),
+        caller: |s: SegmentId, rows: Seq<(Lsn, Record<B>)>| claim(s, rows, leaf, node),
     }
 }
 
 // A successful match exposes the exact range of every receipt and its
 // plaintext root, even if a different receipt has the same final end.
 spec fn covers<B, P, L, N>(
-    group: Seq<(Lsn, Record<B>)>, packet: P, ceiling: Option<i64>,
+    group: Seq<(Lsn, Record<B>)>, packet: P,
     read: spec_fn(P) -> (SegmentId, AppendExpectation, Digest32), leaf: L, node: N,
 ) -> bool
     where L: Fn(Lsn, &Digest32) -> Digest32, N: Fn(&Digest32, &Digest32) -> Digest32,
@@ -197,7 +197,7 @@ spec fn covers<B, P, L, N>(
     let (segment, receipt, _) = read(packet);
     let r = receipt.request();
     &&& valid(group) && r.valid()
-    &&& r.segment == segment && r.max_wall_us == ceiling
+    &&& r.segment == segment
     &&& r.at == group[0].0 && r.last == group.last().0
     &&& exists |xs: Seq<Digest32>| #[trigger]
         rooted(r.at, positioned_commits(group), xs, r.commitment.root(), leaf, node)
@@ -205,7 +205,7 @@ spec fn covers<B, P, L, N>(
 
 proof fn endpoints<B, P, L, N>(
     records: Seq<(Lsn, Record<B>)>, groups: Seq<Range<usize>>, packets: Seq<P>,
-    seed: Digest32, ceiling: Option<i64>, width: Width<Record<B>>,
+    seed: Digest32, width: Width<Record<B>>,
     order: spec_fn(Seq<P>) -> bool, packet: spec_fn(P) -> (SegmentId, AppendExpectation, Digest32),
     chain: prepared::Step<Record<B>>, leaf: L, node: N,
 )
@@ -213,29 +213,29 @@ proof fn endpoints<B, P, L, N>(
     requires
         0 < groups.len() == packets.len(), partition(records, width, groups, records.len() as int),
         prepared::prefix(origin(order, packet, chain, leaf, node), records, groups, packets,
-            seed, ceiling, groups.len() as int),
+            seed, groups.len() as int),
     ensures
         packet(packets.last()).1.request().last == records.last().0,
         forall |i: int| 0 <= i < packets.len() ==> #[trigger]
             covers(records.subrange(groups[i].start as int, groups[i].end as int),
-                packets[i], ceiling, packet, leaf, node),
+                packets[i], packet, leaf, node),
 {
     let m = origin(order, packet, chain, leaf, node);
     assert forall |i: int| 0 <= i < packets.len() implies #[trigger]
         covers(records.subrange(groups[i].start as int, groups[i].end as int),
-            packets[i], ceiling, packet, leaf, node) by {
-        assert(prepared::binds(m, records, groups[i], packets[i], seed, ceiling));
+            packets[i], packet, leaf, node) by {
+        assert(prepared::binds(m, records, groups[i], packets[i], seed));
         let group = records.subrange(groups[i].start as int, groups[i].end as int);
         let (segment, receipt, _) = packet(packets[i]);
-        let value = claim(segment, group, ceiling, leaf, node).unwrap();
-        assert(explains(segment, group, ceiling, value, leaf, node));
+        let value = claim(segment, group, leaf, node).unwrap();
+        assert(explains(segment, group, value, leaf, node));
         assert(receipt.request().commitment.root() == value.request().commitment.root());
     }
     let i = packets.len() - 1;
     let last = records.subrange(groups[i].start as int, groups[i].end as int);
     assert(joined(records, width, groups, i));
     assert(groups[i] == groups.last());
-    assert(covers(last, packets[i], ceiling, packet, leaf, node));
+    assert(covers(last, packets[i], packet, leaf, node));
     assert(packets[i] == packets.last());
     assert(last.last() == records.last());
 }
@@ -244,7 +244,7 @@ proof fn endpoints<B, P, L, N>(
 // The one partition selected by split fixes both, even if a different
 // partition would use just as few packets.
 fn submission<B, P, F, A, R, S, L, N>(
-    records: &[(Lsn, Record<B>)], packets: &[P], seed: Digest32, ceiling: Option<i64>,
+    records: &[(Lsn, Record<B>)], packets: &[P], seed: Digest32,
     size: F, ordered: A, read: R, step: S, leaf: L, node: N,
     width: Ghost<Width<Record<B>>>, order: Ghost<spec_fn(Seq<P>) -> bool>,
     packet: Ghost<spec_fn(P) -> (SegmentId, AppendExpectation, Digest32)>,
@@ -270,13 +270,13 @@ fn submission<B, P, F, A, R, S, L, N>(
             &&& forall |other: Seq<Range<usize>>| #[trigger]
                 partition(records@, width@, other, records@.len() as int) ==> sent@.len() <= other.len()
             &&& (out.1 is Some) == (sent@.len() == packets@.len() && (order@)(packets@)
-                && prepared::prefix(m, records@, sent@, packets@, seed, ceiling, sent@.len() as int))
+                && prepared::prefix(m, records@, sent@, packets@, seed, sent@.len() as int))
             &&& out.1 matches Some(end) ==> {
                 &&& end == records@.last().0
                 &&& end == (packet@)(packets@.last()).1.request().last
                 &&& forall |i: int| 0 <= i < packets@.len() ==> #[trigger]
                     covers(records@.subrange(sent@[i].start as int, sent@[i].end as int),
-                        packets@[i], ceiling, packet@, leaf, node)
+                        packets@[i], packet@, leaf, node)
             }
         },
 {
@@ -284,25 +284,25 @@ fn submission<B, P, F, A, R, S, L, N>(
     let sent = groups::split(records, size, false, true, &mut inspected);
     let mut reconstructed = Ghost(Seq::empty());
     let mut matched = Ghost(0nat);
-    let caller = |segment: SegmentId, group: &[(Lsn, Record<B>)], limit: Option<i64>|
+    let caller = |segment: SegmentId, group: &[(Lsn, Record<B>)]|
         -> (r: Option<AppendExpectation>)
-        ensures r == claim(segment, group@, limit, leaf, node),
+        ensures r == claim(segment, group@, leaf, node),
     {
-        received(segment, group, limit, &leaf, &node)
+        received(segment, group, &leaf, &node)
     };
     let model = Ghost(origin(order@, packet@, chain@, leaf, node));
     proof {
         assert(prepared::projections(model@, read, caller));
         assert(prepared::binds_model(packets, size, ordered, read, caller, step, width@, model@));
     }
-    let accepts = prepared::bind(records, packets, seed, ceiling, size, ordered, read, caller, step,
+    let accepts = prepared::bind(records, packets, seed, size, ordered, read, caller, step,
         &mut reconstructed, &mut matched);
     proof {
         if sent is Ok {
             let original = sent.unwrap()@;
             canonical(records@, width@, original, reconstructed@);
             if accepts is Some {
-                endpoints(records@, original, packets@, seed, ceiling, width@,
+                endpoints(records@, original, packets@, seed, width@,
                     order@, packet@, chain@, leaf, node);
             }
             assert forall |other: Seq<Range<usize>>| #[trigger]

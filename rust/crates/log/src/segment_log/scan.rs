@@ -6,7 +6,7 @@ use std::{future::Future, ops::RangeInclusive, pin::Pin, task::{Context, Poll}};
 
 use bytes::Bytes;
 use futures::{Stream, StreamExt, stream::{self, BoxStream}};
-use logkeeper_contract::{Lsn, Tail};
+use {logkeeper_contract::Lsn, logkeeper_proto::Tail};
 use rtdb_value::error::Anomaly;
 
 use super::{commitment::OpeningPurpose, SegmentLog, SegmentLogError, SegmentLogResult, ConsumedTo, PAGE_SIZE, Page, replay_order};

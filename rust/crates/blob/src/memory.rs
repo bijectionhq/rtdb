@@ -136,7 +136,7 @@ impl MemoryBlobStore {
 
     pub fn open_with_retirement(
         self: &Arc<Self>,
-        clock: Arc<dyn logkeeper_effects::Monotonic>,
+        clock: Arc<dyn bijection_effects::Monotonic>,
         root: &StorageRoot,
     ) -> Result<(OpenedProvider, RetirementHandle)> {
         let profile = ProviderProfile {
@@ -167,7 +167,7 @@ impl MemoryBlobStore {
     /// test's fault-injecting or observing [`BlobStore`] decorator. Retirement reaches the store undecorated.
     pub fn open_decorated(
         self: &Arc<Self>,
-        clock: Arc<dyn logkeeper_effects::Monotonic>,
+        clock: Arc<dyn bijection_effects::Monotonic>,
         root: &StorageRoot,
         decorate: impl FnOnce(Arc<dyn BlobStore>) -> Arc<dyn BlobStore>,
     ) -> Result<(OpenedProvider, RetirementHandle)> {

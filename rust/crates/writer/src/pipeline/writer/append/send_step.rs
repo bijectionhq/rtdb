@@ -1,4 +1,4 @@
-//! Whether a prepared group may still be sent, and what a keeper that is ahead of its bound says of it.
+//! Whether a prepared group may still be sent, and whether the claims on the objects that it names outlast its append.
 //!
 //! `verification/verus/append_send` mounts this file.
 
@@ -38,14 +38,11 @@ pub(super) fn timely(lower: i64, admit_before: Option<i64>, settles_before: Opti
     Timely::Goes
 }
 
-/// Whether a keeper whose clock reads `wall` ends the claim on the objects that the group names. Another decision does not help
-/// then: a collector can take the objects.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (claim matches Some(end) && end < wall)))]
-pub(super) fn ends_claim(wall: i64, claim: Option<i64>) -> bool {
-    match claim {
-        Some(end) => wall > end,
-        None => false,
-    }
+/// Whether the claim that ends at `end` still holds `passed` after a round said that it is `upper` at the latest. From `end` on,
+/// a collector can take the objects that the group names.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (upper + passed < end)))]
+pub(super) fn claim_holds(upper: i64, passed: u64, end: i64) -> bool {
+    (upper as i128) + (passed as i128) < end as i128
 }
 
 #[cfg(test)]
@@ -62,8 +59,10 @@ mod tests {
     }
 
     #[test]
-    fn a_claim_holds_at_its_last_moment() {
-        assert!(!ends_claim(5, Some(5)) && ends_claim(6, Some(5)) && !ends_claim(6, None));
+    fn a_claim_holds_only_while_no_time_that_it_can_be_is_its_end() {
+        assert!(claim_holds(4, 0, 5) && !claim_holds(5, 0, 5));
+        assert!(claim_holds(2, 2, 5) && !claim_holds(2, 3, 5));
+        assert!(!claim_holds(i64::MAX, 1, i64::MAX) && !claim_holds(-1, u64::MAX, i64::MAX));
     }
 }
 
@@ -92,14 +91,12 @@ pub(super) fn send_timing(sends: Timely, ending: bool) -> SendTiming {
 pub(super) enum ClaimReply<P, E> {
     Sent(P),
     Busy,
-    WallAhead(E),
     Definite(E),
     Unknown(E),
 }
 
 pub(super) enum Unsent<E> {
     Busy,
-    Ordered(E),
     Refused(E),
 }
 
@@ -109,13 +106,12 @@ pub(super) enum TicketAction<P, E> {
     Release(Unsent<E>),
 }
 
-/// A possibly held claim counts against the gate. A clock refusal waits for the earlier claims.
+/// A possibly held claim counts against the gate.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == match reply {
         ClaimReply::Sent(pending) => TicketAction::Observe(pending),
         ClaimReply::Unknown(error) => TicketAction::Unknown(error),
         ClaimReply::Busy => TicketAction::Release(Unsent::Busy),
-        ClaimReply::WallAhead(error) => TicketAction::Release(Unsent::Ordered(error)),
         ClaimReply::Definite(error) => TicketAction::Release(Unsent::Refused(error)),
     },
 ))]
@@ -124,7 +120,6 @@ pub(super) fn ticket_action<P, E>(reply: ClaimReply<P, E>) -> TicketAction<P, E>
     match reply {
         ClaimReply::Sent(pending) => Observe(pending),
         ClaimReply::Busy => Release(Unsent::Busy),
-        ClaimReply::WallAhead(error) => Release(Unsent::Ordered(error)),
         ClaimReply::Definite(error) => Release(Unsent::Refused(error)),
         ClaimReply::Unknown(error) => Unknown(error),
     }

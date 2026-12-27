@@ -36,7 +36,7 @@ use crate::protocol::decode::data::{
     DecodedChangesOpen, DecodedFloorRequest, DecodedFootprintRequest, DecodedRead, DecodedSealedChanges, DecodedSealedRead,
     DecodedEraseStatus, DecodedRaiseFloor, FeedCursor, SealedChangeRange,
 };
-use logkeeper_effects::WallTime;
+use bijection_effects::WallTime;
 use rtdb_value::coord::{DatabaseId, Version};
 
 use crate::protocol::{

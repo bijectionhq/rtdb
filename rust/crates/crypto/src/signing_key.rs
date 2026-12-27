@@ -26,7 +26,7 @@ enum Pair {
 
 impl SigningKey {
     /// Generate a PKCS #8 key for both the certificate request and the process signer.
-    pub fn generate_p256_pkcs8(entropy: &dyn logkeeper_effects::Entropy) -> Result<zeroize::Zeroizing<Vec<u8>>> {
+    pub fn generate_p256_pkcs8(entropy: &dyn bijection_effects::Entropy) -> Result<zeroize::Zeroizing<Vec<u8>>> {
         use p256::pkcs8::EncodePrivateKey;
 
         let mut bytes = zeroize::Zeroizing::new([0u8; 32]);
@@ -117,10 +117,10 @@ fn failed_and_exhausted_draws_report_key_entropy() {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct Draw { fails: bool, calls: AtomicUsize }
-    impl logkeeper_effects::Entropy for Draw {
-        fn fill_bytes(&self, bytes: &mut [u8]) -> std::result::Result<(), logkeeper_effects::EntropyFailed> {
+    impl bijection_effects::Entropy for Draw {
+        fn fill_bytes(&self, bytes: &mut [u8]) -> std::result::Result<(), bijection_effects::EntropyFailed> {
             self.calls.fetch_add(1, Ordering::Relaxed);
-            if self.fails { return Err(logkeeper_effects::EntropyFailed); }
+            if self.fails { return Err(bijection_effects::EntropyFailed); }
             bytes.fill(0);
             Ok(())
         }

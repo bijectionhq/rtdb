@@ -84,7 +84,7 @@ impl AsRef<[u8]> for PeerBytes {
 /// Passive client: asks the preferred zone peer for a missing range, answering `None` whenever it
 /// cannot so the caller falls back to the provider.
 pub struct PeerFetch {
-    clock: Arc<dyn logkeeper_effects::Monotonic>,
+    clock: Arc<dyn bijection_effects::Monotonic>,
     this: NodeId,
     peers: Arc<dyn ZonePeers>,
     transport: Arc<dyn PeerTransport>,
@@ -96,7 +96,7 @@ pub struct PeerFetch {
 
 impl PeerFetch {
     pub fn new(
-        clock: Arc<dyn logkeeper_effects::Monotonic>,
+        clock: Arc<dyn bijection_effects::Monotonic>,
         this: NodeId,
         peers: Arc<dyn ZonePeers>,
         transport: Arc<dyn PeerTransport>,

@@ -5,7 +5,7 @@
 mod ledger_loss_step;
 use ledger_loss_step as step;
 
-use logkeeper_contract::Head;
+use logkeeper_proto::Head;
 use rtdb_erase_ledger::erase_ledger::{self, MaskingMarks};
 use rtdb_fold_persisted::durable_roots;
 use rtdb_unit_store::lineage::{self, Ancestry, Descent};

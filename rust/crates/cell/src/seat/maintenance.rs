@@ -4,7 +4,7 @@ mod maintenance_step;
 
 use std::time::Duration;
 
-use logkeeper_contract::{Head, Lsn, Versioned};
+use {logkeeper_proto::{Head, Versioned}, logkeeper_contract::Lsn};
 #[cfg(any(test, feature = "test-support"))]
 use rtdb_fold_persisted::HeadState;
 use rtdb_catalog::Decision;

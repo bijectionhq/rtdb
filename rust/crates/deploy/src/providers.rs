@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use rtdb_cell_registers::registers::Registers;
-use logkeeper_effects::{Monotonic, WallClock, WallTime, deadline_tick};
+use bijection_effects::{Monotonic, WallClock, WallTime, deadline_tick};
 use rtdb_effects::Effects;
 use rtdb_host::{KeyHomeMedia, LogKeyMedia};
 use rtdb_host::providers::{
@@ -42,7 +42,7 @@ use providers_step::{self as step, LocalPair, Role};
 pub(crate) use head_look::{look_at_head, look_at_signed_birth};
 pub use keepers::{KeeperTransport, keeper_zones};
 pub use recovery::{DeclaredLossReader, DeclaredLossSource};
-pub use registers::{bind_pool_domain, move_domain_media, pool_domains};
+pub use registers::{attest_destroyed_store, bind_pool_domain, move_domain_media, pool_domains};
 
 #[cfg(test)]
 mod tests;
@@ -141,7 +141,7 @@ async fn node_providers(
     let segment_keys = log_keys.segment_keys().await?;
     let (zones, replication) = deployment.keeper_topology()?;
     let (log, transport) = keepers::open(
-        &identity, key_home.domain(), hints, scale, zones, replication, Arc::clone(effects.wall()),
+        &identity, key_home.domain(), hints, scale, zones, replication, &effects,
     )?;
     // SPEC P6: a renewal installs the new chain into the keepers' transport in place, so a writer keeps its segments
     // across it.
@@ -153,7 +153,7 @@ async fn node_providers(
     let network: Arc<dyn Network> = Arc::new(MemberNetwork::new(Arc::clone(effects.monotonic())));
     let cloudwatch = bound.cloudwatch()?;
     let region_recovery = recovery::node_ports(
-        bound, &identity.scope().cell, &key_home, &identity.scope(), Arc::clone(&keeper_verifier),
+        bound, &identity.scope().cell, &key_home, &identity.scope(),
     ).await?;
     Ok(NodeProviders {
         effects,
@@ -208,7 +208,7 @@ async fn follower_providers(bound: &Bound<'_>, follower: &FollowerProcess) -> Re
     let segment_keys = log_keys.segment_keys().await?;
     let (zones, replication) = deployment.keeper_topology()?;
     let (log, transport) = keepers::open(
-        &identity, key_home.domain(), hints, scale, zones, replication, Arc::clone(effects.wall()),
+        &identity, key_home.domain(), hints, scale, zones, replication, &effects,
     )?;
     if let (Certification::Renewed(renewal), Some(transport)) = (&certification, transport) {
         renewal.on_renew(Arc::new(move |renewed: &NodeIdentity| transport.renew(renewed)));
@@ -404,10 +404,10 @@ fn apple_sync() -> Result<rtdb_store_fs::AppleSync> {
     rtdb_store_fs::AppleSync::from_setting(std::env::var("RTDB_APPLE_SYNC").ok().as_deref())
 }
 
-pub(self) fn keyhome_sync_policy() -> Result<keyhome::SyncPolicy> {
+pub(self) fn keyhome_sync_policy() -> Result<logkeeper_durable::SyncPolicy> {
     Ok(match apple_sync()? {
-        rtdb_store_fs::AppleSync::Full => keyhome::SyncPolicy::Full,
-        rtdb_store_fs::AppleSync::Fsync => keyhome::SyncPolicy::Fsync,
+        rtdb_store_fs::AppleSync::Full => logkeeper_durable::SyncPolicy::Full,
+        rtdb_store_fs::AppleSync::Fsync => logkeeper_durable::SyncPolicy::Fsync,
     })
 }
 
@@ -503,7 +503,7 @@ fn recovery_history(bound: &Bound<'_>, role: Role) -> Result<Option<rtdb_log::re
         Deployment::Local(_) => None,
     };
     if !step::reads_recovery(role, cloud.is_some()) { return Ok(None); }
-    cloud.map(|cloud| key_home::recovery_history(cloud, bound.aws()?)).transpose()
+    cloud.map(|cloud| key_home::recovery_history(cloud, bound)).transpose()
 }
 
 /// A node over a storage domain disposes of its databases' key series, so it holds the retirement.

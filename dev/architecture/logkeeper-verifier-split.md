@@ -15,7 +15,7 @@ The new `EvidenceVerifier` judges what was kept, and may accept a retired CA for
 - `TrustedCas` in `deploy/src/providers/evidence.rs` implements both traits. As an `IdentityVerifier`, which is what its `now()` gives, it asks the live anchors alone.
 - No method of Logkeeper's `EvidenceVerifier` has a default, and `CaIdentityVerifier` does not implement it. A wrapper that forgets the list does not compile.
 - `IdentityVerifier::snapshot()` is new and has no default. See "One set of anchors for one check".
-- `PoolLog`, `DatabaseLog`, `LogkeeperLogs`, `ParentRoots`, `KeeperTenures`, `Revocations` and the provider ports hold `Arc<dyn EvidenceVerifier>`.
+- `PoolLog`, `DatabaseLog`, `LogkeeperLogs`, `ParentRoots`, `Revocations` and the provider ports hold `Arc<dyn EvidenceVerifier>`.
 - `verifier.replication()` becomes `verifier.now().replication()`. It judges no signature.
 
 **Two mistakes are possible, and they are not alike.**
@@ -55,14 +55,12 @@ Paths are below `rust/crates`.
 | `log/src/given_up.rs`, `log/src/database_scope.rs` (`hidden_restore`) | A loss certificate over the replies of this round | FRESH. **Look** 4 |
 | `cell/src/decide.rs` (`certified_loss`), `cell/src/lifecycle/seats/loss.rs` | The certificate of the loss that this call just declared | FRESH. **Look** 4 |
 | `log/src/lost_end.rs` (`checked_segment`), `log/src/database_scope.rs` (`loss_record`) | A loss that the head records | KEPT. **Look** 4 |
-| `log/src/database_scope/keeper_release.rs` (`KeeperInspection::absence`, `released_by`) | A keeper's signed statement that it stores nothing | FRESH. **Look** 5 |
 | `dr-recovery/src/family_head/recovery/witness/tenure.rs` (`record`) | The tenure of our own open segment, with stamps of this moment | FRESH. **Look** 6 |
 | `dr-recovery/src/family_head/recovery/witness/tenure.rs` (`tenure`, and `keeps` in `record`) | Recorded tenure evidence | KEPT. **Look** 6 |
 | `cell-membership/src/membership.rs` (`HotWriter::bound`) | The binding of the writer that a `Hot` head names | KEPT. **Look** 7 |
 | `adapter-api/src/evidence/reply.rs`, `cut.rs`, `history/src/writer_evidence.rs`, `history/src/certificate.rs` (`CertifiedSegment::decode`, `verify_writer`) | The writer binding behind a reply to a client | KEPT. **Look** 8 |
 | `history/src/commit_proof.rs`, `writer/src/pipeline/cut_evidence.rs` (`held_votes`) | Votes that were kept, and the binding of a successor | KEPT. In a client, **Look** 8 |
-| `log/src/database_scope.rs` (`check_head`, `sealed_read_basis`, `probe_parked_retirement`, `retirement_after_description`, `complete_walk`, `name_checkpoint`, `authorize_pre_barrier_retirement`) | Heads, carried checkpoints, walks and key retirement | KEPT |
-| `log/src/database_scope/terminal_segments.rs`, `reclaim-ledger/src/collection.rs` (`admit_drop`) | Admission of ended keys and of a drop, from heads and carried ends | KEPT |
+| `log/src/database_scope.rs` (`check_head`, `sealed_read_basis`, `name_checkpoint`), `log/src/database_scope/retirement.rs` | Heads, carried checkpoints and the ended segments of a log | KEPT |
 | `log/src/ended_node.rs` (`settle`) | Heads and claims of a node that ended | KEPT |
 | `log/src/scoped_head/own_log.rs`, `log/src/ended_node/covered_end.rs`, `cell-custody/src/logkeeper_logs/{give_up,settling,settle_node}.rs` | Nothing: they decide over positions, versions and claims that were judged before | none |
 | `log/src/segment_continuity.rs`, `log/src/segment_log/commitment.rs`, `log/src/fence_backed.rs` | Links, bindings and fences of standing segments | KEPT |
@@ -85,7 +83,7 @@ Test verifiers in `log/src/memory.rs`, `history/src/certificate.rs`, `reclaim-le
    Both require the signed writer tip and a quorum holding the exact cut before `KeptEnd::of` compares the restore packet.
    Logkeeper checks the evidence again when the private head is parked.
 4. **Declared loss.** `LossCertificate::verify` is fresh and `verify_kept` is kept. `certified_loss` reads a head, which looks kept, but the round was made by this call. `checked_segment` calls `verify_kept`.
-5. **Signed drops.** A drop settles a duty to a keeper and deletes evidence of it. It is always asked for, even if the segment is years old.
+5. **Signed drops.** Logkeeper asks its keepers itself and judges their answers. No call of RTDB does.
 6. **Tenures.** A tenure names the key whose signature certifies a recovery family. `record` must call `TenureEvidence::verify_now`, or a retired CA makes a signer of today. `tenure`, and `keeps` in `record`, call `verify`. The writer binding can be older than the retirement: then `record` refuses until the segment rolls, so roll the open segments before the CA leaves the bundle. See "What tenure evidence does not show".
 7. **The writer of a `Hot` head.** The binding is old evidence, but it decides whose advertisement a node believes now. It must be kept, or a writer with a long segment is lost at the retirement. The head names the writer's key and node and no certificate, and `Membership::exact_writer_standing` compares that key with the one that the node advertises now. So a segment outlives a change of the CA only if its node keeps its key pair in the new certificate. Otherwise the writer rolls first, or the node counts as absent. The advertisement itself is judged as it stands now. The write access to the head register protects the binding.
 8. **A client that checks a reply.** The segment can be old, so the binding is kept. But here the evidence comes from the node that is under suspicion, not from a register. Whoever holds the leaked key of a retired CA and a node can show a client a whole invented segment. A client should have no list unless it reads history of that age, and it must get one apart from the replies.
@@ -123,9 +121,10 @@ The set of issuers already named in the process log is no part of what it judges
 
 ## Where the list comes from
 
-The list is `deployment.cloud.retiredTrust`, each entry with `caPem` and `retiredAt`, and `recoveryPartner.sourceRetiredTrust` for the evidence of a source cell.
-Terraform writes them from `retired_ca_pem` (`aws/terraform/rtdb-cell`).
-Each process opens these lists separately from live transport trust.
+The list is `deployment.cloud.retiredTrust`, each entry with `caPem` and `retiredAt`.
+A recovery partner needs no such list: it opens the source's tenure statements and certificates under the pool signers in `recoveryPartner.sourcePoolSigners`.
+Terraform writes it from `retired_ca_pem` (`aws/terraform/rtdb-cell`).
+Each process opens the list separately from live transport trust.
 Whoever may apply the cell's deployment may change the list, the same people who may change the trust bundle.
 No verb, no operator right and no Control order changes it, and none should: an entry widens what counts as proof.
 Each process reads it at its start.

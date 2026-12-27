@@ -1,16 +1,23 @@
 //! Logkeeper's refusals, and the outcome of its writes, as the anomalies the control plane reports.
+//!
+//! Two parties refuse an act on a head. RTDB rules first, over the head it read, and says so with a [`Ruling`]. Logkeeper is
+//! called only when RTDB has no objection, and it answers with its [`Cause`]. A [`HeadRefusal`] is either of them, so no ruling
+//! of RTDB ever travels through Logkeeper or its register.
+//!
+//! [`HeadRefusal::told`] reduces both to the five answers of [`Refusal`], for a caller that only needs to know what it can do.
+//! Nothing is reduced to damage or to a loss there that was not proven before.
 
-use logkeeper::RegisterError;
-use logkeeper_contract::{EvidenceVerifier, Head, Member, ObjectOperation, Refusal, Versioned, WriteError};
-use rtdb_frame_evidence::errors::{FRAME_EXTENSION_UNSUPPORTED, FRAME_HEADER, VERSION_UNMAPPED};
+use bijection_object_store::RegisterError;
+use {logkeeper_proto::{Cause, EndCause, Head, Versioned, WriteFailure}, logkeeper_contract::{EvidenceVerifier, Lsn, Member, Precondition, Refusal}, bijection_object_store::ObjectOperation};
+use rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Code, Result};
 
 use crate::DatabaseLog;
 use crate::ended::{HeadEnd, head_end};
 pub(crate) use word::{Word, may_tell};
 use crate::errors::{
-    FENCE_CERTIFICATE, LOG_CORRUPTED, LOG_HISTORY_SPLIT, LOG_MALFORMED_REQUEST, LOG_SCOPE, RECORD_OPENING, REFUSED_BUSY,
-    REFUSED_CONFLICT, REFUSED_FAULT, REFUSED_FORBIDDEN, REFUSED_INCORRECT, REFUSED_NOT_FOUND, REFUSED_UNAVAILABLE,
+    FENCE_CERTIFICATE, LOG_CORRUPTED, LOG_HISTORY_SPLIT, LOG_MALFORMED_REQUEST, LOG_SCOPE, REFUSED_BUSY, REFUSED_CONFLICT,
+    REFUSED_FAULT, REFUSED_FORBIDDEN, REFUSED_INCORRECT, REFUSED_NOT_FOUND, REFUSED_UNAVAILABLE,
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -25,37 +32,140 @@ mod refusal_w35_step;
 mod refusal_w40_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod refusal_w43_step;
-use refusal_w43_step::{Cause, Definite, Detail, EvidenceCode, Gone, HeadReport, RequestCode, SegmentReport, Writer};
-use refusal_step::{self as step, Judged, Naming};
+use refusal_w43_step::{Definite, Detail, EvidenceCode, Gone, HeadReport, Observed, RequestCode, SegmentReport, Writer};
+use refusal_step::{self as step, Naming};
 use refusal_w35_step::Ground;
 
+/// What RTDB ruled over a head or its evidence, before Logkeeper was asked for anything.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Ruling {
+    /// The head selects this Move, and only the acts of the Move may write it.
+    Moving(uuid::Uuid),
+    /// The head selects a Resume, and only the wake that it prepared may seal it.
+    Resuming,
+    /// The writer of the head equivocated. The head waits for the resolution of that incident.
+    Quarantined,
+    /// Another decision than the caller's retired this database before its birth.
+    OtherRetirement(uuid::Uuid),
+    /// The evidence object under this key is gone. It says nothing of what the evidence proved.
+    EvidenceMissing(String),
+    /// The database already keeps the fences of as many lineages as a head lists.
+    LineageStampsFull,
+    /// These records are gone and nothing covers them. Only [`crate::HistoryLoss`] proves it.
+    HistoryLost(String),
+    /// The evidence is sound as far as this node can tell, and it can't judge it: it needs a frame extension or a replication
+    /// policy that the node doesn't have.
+    Unread(Box<Anomaly>),
+}
+
+/// Why an act on a head was refused. Nothing that it was asked to change has changed.
+#[derive(Clone, Debug, PartialEq)]
+pub enum HeadRefusal {
+    Ruled(Ruling),
+    Log(Cause),
+}
+
+impl From<Ruling> for HeadRefusal {
+    fn from(ruling: Ruling) -> Self { Self::Ruled(ruling) }
+}
+
+impl From<Cause> for HeadRefusal {
+    fn from(cause: Cause) -> Self { Self::Log(cause) }
+}
+
+/// The closest thing that Logkeeper says itself, for a caller that knows only its causes. It never says more than the ruling.
+impl From<Ruling> for Cause {
+    fn from(ruling: Ruling) -> Self {
+        match ruling {
+            Ruling::Moving(_) | Ruling::Resuming => Self::Busy,
+            Ruling::Quarantined => Self::NotWriter,
+            Ruling::OtherRetirement(_) => Self::Exists,
+            Ruling::EvidenceMissing(_) => Self::NotFound,
+            Ruling::LineageStampsFull => Self::TooLarge { max: logkeeper_law::MAX_HEAD_ANNEX },
+            // Logkeeper has no cause for a proven loss. A lapsed segment may be covered, so this tells no loss.
+            Ruling::HistoryLost(_) => Self::Lapsed,
+            Ruling::Unread(_) => Self::FormatUnsupported,
+        }
+    }
+}
+
+impl From<HeadRefusal> for Cause {
+    fn from(refusal: HeadRefusal) -> Self {
+        match refusal {
+            HeadRefusal::Ruled(ruling) => ruling.into(),
+            HeadRefusal::Log(cause) => cause,
+        }
+    }
+}
+
+impl From<HeadRefusal> for WriteFailure<Cause> {
+    fn from(refusal: HeadRefusal) -> Self { Self::Definite(refusal.into()) }
+}
+
+impl HeadRefusal {
+    /// What a caller of a request about position `at` can do now.
+    pub fn told(&self, at: Lsn) -> Refusal {
+        match self {
+            Self::Log(cause) => Refusal::about(cause, at),
+            Self::Ruled(ruling) => match ruling {
+                Ruling::Moving(_) | Ruling::Resuming => Refusal::Transient,
+                Ruling::Quarantined => Precondition::Fenced.into(),
+                Ruling::OtherRetirement(_) => Precondition::AlreadyExists.into(),
+                Ruling::EvidenceMissing(_) => Precondition::NotFound.into(),
+                Ruling::LineageStampsFull => Precondition::TooLarge { max: logkeeper_law::MAX_HEAD_ANNEX }.into(),
+                // The five answers have none for a loss. `Retired` would say that a checkpoint covers the records, so this one
+                // stays with the caller's own code.
+                Ruling::HistoryLost(_) => Refusal::Transient,
+                Ruling::Unread(_) => Precondition::Unsupported.into(),
+            },
+        }
+    }
+}
+
+/// A write of a head that did not take effect, or that may have.
+pub type HeadWriteFailure = WriteFailure<HeadRefusal>;
+
+/// The same failure of a write of Logkeeper's own, as RTDB reports it.
+pub fn head_failure(error: WriteFailure) -> HeadWriteFailure {
+    match error {
+        WriteFailure::Definite(cause) => WriteFailure::Definite(cause.into()),
+        WriteFailure::Unknown(unknown) => WriteFailure::Unknown(unknown),
+    }
+}
+
+/// [`head_failure`] back, for a caller that knows only Logkeeper's causes.
+pub fn log_failure(error: HeadWriteFailure) -> WriteFailure {
+    match error {
+        WriteFailure::Definite(refusal) => refusal.into(),
+        WriteFailure::Unknown(unknown) => WriteFailure::Unknown(unknown),
+    }
+}
+
 /// What `refusal` says for good, as Logkeeper describes each of them. No wildcard, so a new one is read here first.
-/// A refusal that a register or RTDB made itself says what its code says.
-pub(crate) fn proves(refusal: &Refusal) -> Word {
+pub(crate) fn proves(refusal: &Cause) -> Word {
     match refusal {
         // `Trimmed` is also told past the end of a segment that holds nothing committed. A reader of a segment takes that case out first.
-        Refusal::Trimmed { .. } | Refusal::Punctured | Refusal::CursorExpired { .. } => Word::Retired,
-        Refusal::Ended { .. } => Word::Ended,
-        Refusal::Corrupted | Refusal::InvalidFence | Refusal::InvalidBasis
-        | Refusal::ChainMismatch { .. } | Refusal::Equivocated { .. } | Refusal::DamagedHead { .. } => Word::Damaged,
-        Refusal::JudgeRefused { code, .. } => said(code),
+        Cause::Trimmed { .. } | Cause::Punctured => Word::Retired,
+        Cause::Ended { .. } => Word::Ended,
+        Cause::Corrupted | Cause::InvalidFence | Cause::InvalidBasis
+        | Cause::ChainMismatch { .. } | Cause::Equivocated { .. } | Cause::DamagedHead { .. } => Word::Damaged,
         // Its keepers gave an empty segment up. No checkpoint covers it by that alone, and one above it still may, so it is a
         // loss only for `gone_segment`, which looks there and answers with a refusal of its own.
-        Refusal::Lapsed
+        Cause::Lapsed
         // Keepers answer it for a segment that they don't hold, too.
-        | Refusal::NotFound
+        | Cause::NotFound
         // Another build may read it.
-        | Refusal::FormatUnsupported
+        | Cause::FormatUnsupported
         // A node with the policy that wrote it reads it.
-        | Refusal::OtherReplication { .. }
-        | Refusal::WallAhead { .. } | Refusal::HeadMoved { .. } | Refusal::Exists
-        | Refusal::Gap { .. } | Refusal::NotFenced | Refusal::Needed { .. } | Refusal::PastEnd { .. } | Refusal::NotLost
-        | Refusal::EndMismatch { .. } | Refusal::SegmentKeyConflict | Refusal::Busy | Refusal::Full
-        | Refusal::NotInScope | Refusal::StorageDenied { .. } | Refusal::NotWriter | Refusal::NotSilent { .. }
-        | Refusal::Fenced | Refusal::Expired | Refusal::UnprovenLoss | Refusal::TooLarge { .. } | Refusal::MemoTooLarge { .. }
-        | Refusal::InvalidSegmentKey | Refusal::Malformed | Refusal::EnvelopeMismatch { .. } | Refusal::TailBeyondRoot { .. }
-        | Refusal::RootBeyondTail { .. } | Refusal::Exhausted | Refusal::EndUnrecorded | Refusal::KeyUnavailable
-        | Refusal::Unreachable | Refusal::Uncommitted { .. } => Word::NotKnown,
+        | Cause::OtherReplication { .. }
+        | Cause::HeadMoved { .. } | Cause::Exists
+        | Cause::Gap { .. } | Cause::NotFenced | Cause::Needed { .. } | Cause::PastEnd { .. } | Cause::NotLost
+        | Cause::EndMismatch { .. } | Cause::SegmentKeyConflict | Cause::Busy | Cause::Full
+        | Cause::NotInScope | Cause::StorageDenied { .. } | Cause::NotWriter | Cause::NotSilent { .. }
+        | Cause::Fenced | Cause::Expired | Cause::UnprovenLoss | Cause::TooLarge { .. } | Cause::MemoTooLarge { .. }
+        | Cause::InvalidSegmentKey | Cause::Malformed | Cause::EnvelopeMismatch { .. } | Cause::TailBeyondRoot { .. }
+        | Cause::RootBeyondTail { .. } | Cause::Exhausted | Cause::EndUnrecorded | Cause::KeyUnavailable
+        | Cause::Unreachable | Cause::Uncommitted { .. } => Word::NotKnown,
     }
 }
 
@@ -96,41 +206,29 @@ pub(crate) fn unopened(error: &Anomaly) -> Word {
     word::unopened(passes, beside)
 }
 
-/// Codes that represent a definite ruling when the head register certifies a cut.
-pub(crate) const CUT_JUDGE_CODES: [Code; 8] = [
-    FRAME_EXTENSION_UNSUPPORTED,
-    RECORD_OPENING,
-    FRAME_HEADER,
-    VERSION_UNMAPPED,
-    FENCE_CERTIFICATE,
-    LOG_CORRUPTED,
-    LOG_HISTORY_SPLIT,
-    REFUSED_FAULT,
-];
-
-pub(crate) fn judge_code(code: &Code) -> &'static str {
-    if *code == FRAME_EXTENSION_UNSUPPORTED {
-        "FRAME_EXTENSION_UNSUPPORTED"
-    } else {
-        code.name
-    }
-}
-
 pub fn moving(id: uuid::Uuid) -> Anomaly {
     Anomaly::from_code(crate::errors::MOVING, "The database is moving")
         .with_context("move-id", id.to_string().into())
 }
 
-/// Whether the head slot of the database holds the mark of a birth that will never happen.
-pub fn is_retired_unborn(refusal: &Refusal) -> bool {
-    matches!(refusal, Refusal::JudgeRefused { code, .. } if names_one(&[crate::errors::RETIRED_UNBORN], code))
+/// Whether the head slot of the database holds the mark of a birth that will never happen. The register shows that mark as
+/// what it is to a log: one that ended before its first record ([`crate::unborn::retired_head`]).
+pub fn is_retired_unborn(refusal: &Cause) -> bool {
+    matches!(refusal, Cause::Ended { current } if is_retired_head(current))
+}
+
+/// [`is_retired_unborn`] of the head itself, as Logkeeper's own read of the register returns it.
+pub fn is_retired_head(head: &Versioned<Head>) -> bool {
+    matches!(&head.value, Head::Ended { cause: EndCause::Closed { last: None, held: None, memo, .. }, .. }
+        if memo.as_ref() == crate::unborn::UNBORN_MEMO)
 }
 
 /// `error`, or why the head that it shows as ended cannot be read. Such a head tells only that it is damaged, because a split
 /// in it would otherwise be told as an end without successors.
-pub(crate) fn read_end(error: Refusal) -> Refusal {
+pub(crate) fn read_end(error: Cause) -> Cause {
     match error {
-        Refusal::Ended { ref current } => refusal_w40_step::told_end(head_end(current).err(), error),
+        _ if is_retired_unborn(&error) => error,
+        Cause::Ended { ref current } => refusal_w40_step::told_end(head_end(current).err(), error),
         other => other,
     }
 }
@@ -138,9 +236,11 @@ pub(crate) fn read_end(error: Refusal) -> Refusal {
 /// Whether a split ended `head`, whose end was read ([`read_end`]).
 fn ended_by_split(head: &Versioned<Head>) -> bool { false }
 
-/// The head register refused a seal because its predecessor is quarantined. It is final: the head waits for its resolution.
-pub fn refused_by_quarantine(error: &WriteError) -> bool {
-    matches!(error, WriteError::Definite(Refusal::JudgeRefused { code, .. }) if names_one(&[crate::errors::WRITER_QUARANTINED], code))
+/// RTDB refused a seal because its predecessor is quarantined. It is final: the head waits for its resolution. A caller that
+/// knows only Logkeeper's causes sees [`Cause::NotWriter`] there, and that writer can't go on either.
+pub fn refused_by_quarantine<E: Clone + Into<HeadRefusal>>(error: &WriteFailure<E>) -> bool {
+    matches!(error, WriteFailure::Definite(refusal)
+        if matches!(refusal.clone().into(), HeadRefusal::Ruled(Ruling::Quarantined) | HeadRefusal::Log(Cause::NotWriter)))
 }
 
 /// Whether evidence is sound and only this node can't judge it. A node that has the extension, or the replication policy, reads it.
@@ -150,55 +250,46 @@ pub fn read_elsewhere(error: &Anomaly) -> bool {
 
 /// A failed read of an archived genesis or a destruction record. Absence is
 /// reported by the reader as Ok(None). An error must never certify absence.
-pub fn evidence_read_error(error: Anomaly) -> Refusal {
+pub fn evidence_read_error(error: Anomaly) -> Cause {
     match refusal_w35_step::ground(register_denial(&error, ObjectOperation::Get), read_elsewhere(&error)) {
         Ground::Denied(denial) => return crate::scoped_head::read_error(denial),
-        Ground::Elsewhere => return unread_evidence(error),
+        Ground::Elsewhere => return unread_evidence(error).into(),
         Ground::Category => {}
     }
     match error.category() {
-        AnomalyCategory::Forbidden => Refusal::NotInScope,
-        AnomalyCategory::Busy | AnomalyCategory::Conflict => Refusal::Busy,
-        AnomalyCategory::Unsupported => Refusal::FormatUnsupported,
-        AnomalyCategory::Unavailable | AnomalyCategory::Interrupted | AnomalyCategory::NotFound => Refusal::Unreachable,
+        AnomalyCategory::Forbidden => Cause::NotInScope,
+        AnomalyCategory::Busy | AnomalyCategory::Conflict => Cause::Busy,
+        AnomalyCategory::Unsupported => Cause::FormatUnsupported,
+        AnomalyCategory::Unavailable | AnomalyCategory::Interrupted | AnomalyCategory::NotFound => Cause::Unreachable,
         AnomalyCategory::Incorrect | AnomalyCategory::Fault => {
-            if refusal_w33_step::condemns(unopened(&error)) { Refusal::Corrupted } else { Refusal::Unreachable }
+            if refusal_w33_step::condemns(unopened(&error)) { Cause::Corrupted } else { Cause::Unreachable }
         }
     }
 }
 
 /// The refusal of evidence on a head that did not decode or verify. Sound evidence that this node can't judge is never told
 /// as damaged.
-pub(crate) fn unread_evidence(error: Anomaly) -> Refusal {
-    if step::told_as_damaged(read_elsewhere(&error)) { return Refusal::Corrupted; }
-    Refusal::JudgeRefused { code: judge_code(&error.code).to_owned(), detail: error.message.unwrap_or_default() }
+pub(crate) fn unread_evidence(error: Anomaly) -> HeadRefusal {
+    if step::told_as_damaged(read_elsewhere(&error)) { return Cause::Corrupted.into(); }
+    Ruling::Unread(Box::new(error)).into()
 }
 
-pub(crate) fn judge_anomaly(code: &str, detail: String) -> Anomaly {
-    let known = known_judge_code(code);
-    match (step::judged(names_one(&[crate::errors::MOVING], code), known.is_some()), known) {
-        (Judged::Moving, _) => moving_to(&detail),
-        (Judged::Known, Some(known)) => Anomaly::from_code(known, detail),
-        // This build doesn't know the code, so it can't tell that something is damaged.
-        (Judged::Known | Judged::Unknown, _) => Anomaly::from_code(crate::errors::LOG_FORMAT, format!("{code}: {detail}")),
-    }
-}
-
-/// The refusal of a database whose move `detail` names.
-fn moving_to(detail: &str) -> Anomaly {
-    uuid::Uuid::parse_str(detail)
-        .map_or_else(|_| Anomaly::from_code(REFUSED_FAULT, "The Move refusal has an invalid identity"), moving)
-}
-
-/// The code that a judge named `name`, if this build knows it.
-fn known_judge_code(name: &str) -> Option<Code> {
-    CUT_JUDGE_CODES.into_iter()
-        .chain([
-            crate::errors::HEAD_DAMAGED, rtdb_frame_evidence::errors::REPLICATION_DIFFERS, crate::errors::HISTORY_LOST, crate::errors::LOSS_REFUTED, crate::errors::RESUMING, crate::errors::WRITER_QUARANTINED,
-            crate::errors::FORK_DISPOSITION, crate::errors::RETIRED_UNBORN, crate::errors::EVIDENCE_MISSING, crate::errors::LINEAGE_STAMPS_FULL, LOG_MALFORMED_REQUEST, LOG_SCOPE, REFUSED_BUSY, REFUSED_CONFLICT, REFUSED_FORBIDDEN, REFUSED_INCORRECT,
-            REFUSED_NOT_FOUND, REFUSED_UNAVAILABLE,
-        ])
-        .find(|known| step::same_name(judge_code(known).as_bytes(), name.as_bytes()))
+fn ruling_row(ruling: Ruling) -> Anomaly {
+    let (code, message) = match ruling {
+        Ruling::Moving(id) => return moving(id),
+        Ruling::Unread(why) => return *why,
+        Ruling::Resuming => (crate::errors::RESUMING, "The keeper has selected a Resume".to_owned()),
+        Ruling::Quarantined =>
+            (crate::errors::WRITER_QUARANTINED, "The head is quarantined after a writer equivocation".to_owned()),
+        Ruling::OtherRetirement(db) =>
+            (crate::errors::FORK_DISPOSITION, format!("Another decision retired database {db} before its birth")),
+        Ruling::EvidenceMissing(key) => (crate::errors::EVIDENCE_MISSING, key),
+        Ruling::LineageStampsFull => (crate::errors::LINEAGE_STAMPS_FULL, format!(
+            "This database already keeps the fences of {} lineages", crate::head_annex::MAX_LINEAGE_STAMPS,
+        )),
+        Ruling::HistoryLost(detail) => (crate::errors::HISTORY_LOST, detail),
+    };
+    Anomaly::from_code(code, message)
 }
 
 /// The storage provider denied `operation` on `object`: the one typed storage permission refusal, whether Logkeeper's
@@ -258,9 +349,9 @@ pub fn same_policy(verifier: &dyn EvidenceVerifier, members: &[Member]) -> Resul
 
 /// The basis of a head was refused as `refusal`. All of it says that the evidence is no evidence, but for evidence of another
 /// replication policy.
-pub fn basis_refused(refusal: Refusal) -> Anomaly {
+pub fn basis_refused(refusal: Cause) -> Anomaly {
     match refusal {
-        Refusal::OtherReplication { .. } => log_error(refusal),
+        Cause::OtherReplication { .. } => log_error(refusal),
         _ => fence_refused(),
     }
 }
@@ -268,94 +359,105 @@ pub fn basis_refused(refusal: Refusal) -> Anomaly {
 /// A definite refusal: the call changed nothing it was asked to change.
 /// Logkeeper reduces a keeper's ClockAhead on append or fence as a member fault.
 /// Its public refusal is Unreachable when there is no quorum and the outcome is definite.
-pub fn log_error(error: Refusal) -> Anomaly {
-    let error = read_end(error);
-    weighed(proves(&error), error_row(error))
-}
-
-type Observation<'a> = Cause<(&'a str, &'a str), (ObjectOperation, &'a str)>;
-
-/// Each external variant enters one family. Only judgements and denials need their original text.
-fn observation(error: &Refusal) -> Observation<'_> {
-    match error {
-        Refusal::Ended { current } => Cause::Ended(ended_by_split(current)),
-        Refusal::JudgeRefused { code, detail } => Cause::Judge(is_retired_unborn(error), (code, detail)),
-        Refusal::StorageDenied { operation, object } => Cause::Denied((*operation, object)),
-        Refusal::InvalidFence | Refusal::InvalidBasis | Refusal::HeadMoved { .. } | Refusal::TailBeyondRoot { .. }
-        | Refusal::RootBeyondTail { .. } | Refusal::ChainMismatch { .. } | Refusal::EndMismatch { .. }
-        | Refusal::DamagedHead { .. } => head_observation(error),
-        Refusal::NotFenced | Refusal::Needed { .. } | Refusal::Trimmed { .. } | Refusal::Punctured
-        | Refusal::CursorExpired { .. } | Refusal::NotFound | Refusal::NotLost | Refusal::UnprovenLoss => history_observation(error),
-        Refusal::Malformed | Refusal::EnvelopeMismatch { .. } | Refusal::Corrupted | Refusal::FormatUnsupported
-        | Refusal::OtherReplication { .. } | Refusal::Equivocated { .. } | Refusal::TooLarge { .. }
-        | Refusal::MemoTooLarge { .. } | Refusal::InvalidSegmentKey => record_observation(error),
-        Refusal::Busy | Refusal::Full | Refusal::Unreachable | Refusal::Uncommitted { .. } | Refusal::Lapsed
-        | Refusal::KeyUnavailable | Refusal::Exhausted | Refusal::EndUnrecorded => availability_observation(error),
-        Refusal::WallAhead { .. } | Refusal::Exists | Refusal::Gap { .. } | Refusal::PastEnd { .. }
-        | Refusal::SegmentKeyConflict | Refusal::NotInScope | Refusal::NotWriter | Refusal::NotSilent { .. }
-        | Refusal::Fenced | Refusal::Expired => authority_observation(error),
+pub fn log_error<E: Into<HeadRefusal>>(error: E) -> Anomaly {
+    match error.into() {
+        HeadRefusal::Ruled(ruling) => ruling_row(ruling),
+        HeadRefusal::Log(cause) => {
+            let cause = read_end(cause);
+            weighed(proves(&cause), error_row(cause))
+        }
     }
 }
 
-fn head_observation(error: &Refusal) -> Observation<'_> {
-    match error {
-        Refusal::HeadMoved { .. } => Cause::HeadMoved,
-        Refusal::TailBeyondRoot { .. } => Cause::TailBeyondRoot,
-        Refusal::RootBeyondTail { .. } => Cause::RootBeyondTail,
-        Refusal::ChainMismatch { .. } => Cause::ChainMismatch,
-        Refusal::EndMismatch { .. } => Cause::EndMismatch,
-        Refusal::DamagedHead { .. } => Cause::DamagedHead,
-        _ => Cause::InvalidFence,
+pub(crate) fn request_for(access: logkeeper_proto::StorageAccess) -> ObjectOperation {
+    match access {
+        logkeeper_proto::StorageAccess::Read => ObjectOperation::Get,
+        logkeeper_proto::StorageAccess::Write => ObjectOperation::Put,
     }
 }
 
-fn history_observation(error: &Refusal) -> Observation<'_> {
+type Observation<'a> = Observed<(ObjectOperation, &'a str)>;
+
+/// Each external variant enters one family. Only a denial needs its original text.
+fn observation(error: &Cause) -> Observation<'_> {
     match error {
-        Refusal::NotFenced | Refusal::Needed { .. } => Cause::Needed,
-        Refusal::Trimmed { .. } => Cause::Trimmed,
-        Refusal::Punctured => Cause::Punctured,
-        Refusal::CursorExpired { .. } => Cause::CursorExpired,
-        Refusal::NotLost => Cause::NotLost,
-        Refusal::UnprovenLoss => Cause::UnprovenLoss,
+        _ if is_retired_unborn(error) => Observed::RetiredUnborn,
+        Cause::Ended { current } => Observed::Ended(ended_by_split(current)),
+        Cause::StorageDenied { access, object } => Observed::Denied((request_for(*access), object)),
+        Cause::InvalidFence | Cause::InvalidBasis | Cause::HeadMoved { .. } | Cause::TailBeyondRoot { .. }
+        | Cause::RootBeyondTail { .. } | Cause::ChainMismatch { .. } | Cause::EndMismatch { .. }
+        | Cause::DamagedHead { .. } => head_observation(error),
+        Cause::NotFenced | Cause::Needed { .. } | Cause::Trimmed { .. } | Cause::Punctured
+        | Cause::NotFound | Cause::NotLost | Cause::UnprovenLoss => history_observation(error),
+        Cause::Malformed | Cause::EnvelopeMismatch { .. } | Cause::Corrupted | Cause::FormatUnsupported
+        | Cause::OtherReplication { .. } | Cause::Equivocated { .. } | Cause::TooLarge { .. }
+        | Cause::MemoTooLarge { .. } | Cause::InvalidSegmentKey => record_observation(error),
+        Cause::Busy | Cause::Full | Cause::Unreachable | Cause::Uncommitted { .. } | Cause::Lapsed
+        | Cause::KeyUnavailable | Cause::Exhausted | Cause::EndUnrecorded => availability_observation(error),
+        Cause::Exists | Cause::Gap { .. } | Cause::PastEnd { .. }
+        | Cause::SegmentKeyConflict | Cause::NotInScope | Cause::NotWriter | Cause::NotSilent { .. }
+        | Cause::Fenced | Cause::Expired => authority_observation(error),
+    }
+}
+
+fn head_observation(error: &Cause) -> Observation<'_> {
+    match error {
+        Cause::HeadMoved { .. } => Observed::HeadMoved,
+        Cause::TailBeyondRoot { .. } => Observed::TailBeyondRoot,
+        Cause::RootBeyondTail { .. } => Observed::RootBeyondTail,
+        Cause::ChainMismatch { .. } => Observed::ChainMismatch,
+        Cause::EndMismatch { .. } => Observed::EndMismatch,
+        Cause::DamagedHead { .. } => Observed::DamagedHead,
+        _ => Observed::InvalidFence,
+    }
+}
+
+fn history_observation(error: &Cause) -> Observation<'_> {
+    match error {
+        Cause::NotFenced | Cause::Needed { .. } => Observed::Needed,
+        Cause::Trimmed { .. } => Observed::Trimmed,
+        Cause::Punctured => Observed::Punctured,
+        Cause::NotLost => Observed::NotLost,
+        Cause::UnprovenLoss => Observed::UnprovenLoss,
         // A keeper can lack a segment. Only the head register can say that the database is absent.
-        _ => Cause::NotFound,
+        _ => Observed::NotFound,
     }
 }
 
-fn record_observation(error: &Refusal) -> Observation<'_> {
+fn record_observation(error: &Cause) -> Observation<'_> {
     match error {
-        Refusal::Malformed | Refusal::EnvelopeMismatch { .. } => Cause::Malformed,
-        Refusal::Corrupted => Cause::Corrupted,
-        Refusal::FormatUnsupported => Cause::FormatUnsupported,
-        Refusal::OtherReplication { .. } => Cause::OtherReplication,
-        Refusal::Equivocated { .. } => Cause::Equivocated,
-        Refusal::TooLarge { .. } => Cause::TooLarge,
-        _ => Cause::Incorrect,
+        Cause::Malformed | Cause::EnvelopeMismatch { .. } => Observed::Malformed,
+        Cause::Corrupted => Observed::Corrupted,
+        Cause::FormatUnsupported => Observed::FormatUnsupported,
+        Cause::OtherReplication { .. } => Observed::OtherReplication,
+        Cause::Equivocated { .. } => Observed::Equivocated,
+        Cause::TooLarge { .. } => Observed::TooLarge,
+        _ => Observed::Incorrect,
     }
 }
 
-fn availability_observation(error: &Refusal) -> Observation<'_> {
+fn availability_observation(error: &Cause) -> Observation<'_> {
     match error {
-        Refusal::Busy => Cause::Busy,
-        Refusal::Full => Cause::Full,
-        Refusal::Unreachable | Refusal::Uncommitted { .. } => Cause::Unreachable,
-        Refusal::Exhausted => Cause::Exhausted,
-        Refusal::EndUnrecorded => Cause::EndUnrecorded,
-        _ => Cause::Unavailable,
+        Cause::Busy => Observed::Busy,
+        Cause::Full => Observed::Full,
+        Cause::Unreachable | Cause::Uncommitted { .. } => Observed::Unreachable,
+        Cause::Exhausted => Observed::Exhausted,
+        Cause::EndUnrecorded => Observed::EndUnrecorded,
+        _ => Observed::Unavailable,
     }
 }
 
-fn authority_observation(error: &Refusal) -> Observation<'_> {
+fn authority_observation(error: &Cause) -> Observation<'_> {
     match error {
-        Refusal::Exists => Cause::Exists,
-        Refusal::Gap { .. } => Cause::Gap,
-        Refusal::NotInScope => Cause::Scope,
-        Refusal::NotWriter | Refusal::NotSilent { .. } | Refusal::Fenced | Refusal::Expired => Cause::NoWriter,
-        _ => Cause::Conflict,
+        Cause::Exists => Observed::Exists,
+        Cause::Gap { .. } => Observed::Gap,
+        Cause::NotInScope => Observed::Scope,
+        Cause::NotWriter | Cause::NotSilent { .. } | Cause::Fenced | Cause::Expired => Observed::NoWriter,
+        _ => Observed::Conflict,
     }
 }
 
-fn error_row(error: Refusal) -> Anomaly {
+fn error_row(error: Cause) -> Anomaly {
     match refusal_w43_step::definite(observation(&error)) {
         Definite::Detail(detail) => detailed_anomaly(detail),
         Definite::Unsettled => Anomaly::from_code(crate::errors::ROOT_UNSETTLED, format!("{error:?}; the park retries")),
@@ -375,7 +477,7 @@ fn request_code(code: RequestCode) -> Code {
         RequestCode::Conflict => REFUSED_CONFLICT,
         RequestCode::Busy => REFUSED_BUSY,
         RequestCode::Ended => crate::errors::DATABASE_ENDED,
-        RequestCode::CursorExpired => crate::errors::CURSOR_EXPIRED,
+        RequestCode::RetiredUnborn => crate::errors::RETIRED_UNBORN,
         RequestCode::NotFound => REFUSED_NOT_FOUND,
         RequestCode::Scope => LOG_SCOPE,
         RequestCode::Forbidden => REFUSED_FORBIDDEN,
@@ -395,20 +497,19 @@ fn evidence_code(code: EvidenceCode) -> Code {
     }
 }
 
-fn detailed_anomaly(detail: Detail<(&str, &str)>) -> Anomaly {
+fn detailed_anomaly(detail: Detail) -> Anomaly {
     match detail {
         Detail::Split => Anomaly::ended(),
         Detail::Fence => fence_refused(),
-        Detail::Judge((code, message)) => judge_anomaly(code, message.to_owned()),
     }
 }
 
 /// A write's failure: a definite refusal as [`log_error`] maps it, or an outcome nobody settled, which the caller resolves
 /// by re-reading the head (a seal, create or adopt) or by its writer's reseal (an append) before it acts again.
-pub fn write_error(error: WriteError) -> Anomaly {
+pub fn write_error<E: Into<HeadRefusal>>(error: WriteFailure<E>) -> Anomaly {
     match error {
-        WriteError::Definite(refusal) => log_error(refusal),
-        WriteError::Unknown(unknown) => Anomaly::from_code(crate::errors::LOG_UNKNOWN, format!("The log may or may not have applied the write ({:?})", unknown.cause)),
+        WriteFailure::Definite(refusal) => log_error(refusal),
+        WriteFailure::Unknown(unknown) => Anomaly::from_code(crate::errors::LOG_UNKNOWN, format!("The log may or may not have applied the write ({:?})", unknown.cause)),
     }
 }
 
@@ -442,12 +543,17 @@ pub fn no_writer() -> Anomaly {
 }
 
 /// A log refusal as the anomaly a caller of the writer's entry points sees.
-pub fn log_anomaly(error: Refusal) -> Anomaly {
-    let error = read_end(error);
-    weighed(proves(&error), anomaly_row(error))
+pub fn log_anomaly<E: Into<HeadRefusal>>(error: E) -> Anomaly {
+    match error.into() {
+        HeadRefusal::Ruled(ruling) => ruling_row(ruling),
+        HeadRefusal::Log(cause) => {
+            let cause = read_end(cause);
+            weighed(proves(&cause), anomaly_row(cause))
+        }
+    }
 }
 
-fn anomaly_row(error: Refusal) -> Anomaly {
+fn anomaly_row(error: Cause) -> Anomaly {
     match refusal_w43_step::writer(observation(&error)) {
         Writer::Log => crate::log_error(error),
         Writer::Detail(detail) => detailed_anomaly(detail),
@@ -493,17 +599,16 @@ fn segment_anomaly(report: SegmentReport) -> Anomaly {
         SegmentReport::Trimmed => Anomaly::from_code(crate::errors::HISTORY_WINDOW, "The read is below what the log retains; its records are in the root a trim was covered by"),
         // A decided drop, never an outage: its records are in the root that covered the drop.
         SegmentReport::Punctured => Anomaly::from_code(crate::errors::HISTORY_WINDOW, "The segment was dropped; its records are in the root that covered the drop"),
-        SegmentReport::CursorExpired => Anomaly::from_code(crate::errors::CURSOR_EXPIRED, "The log feed cursor is below the retained floor"),
     }
 }
 
 /// A log write's failure as the anomaly a caller of the writer's entry points sees: a definite refusal as
 /// [`log_anomaly`] maps it, and an outcome nobody settled as [`crate::errors::LOG_UNKNOWN`], which the caller settles by re-reading
 /// the head before it acts on the write.
-pub fn write_anomaly(error: WriteError) -> Anomaly {
+pub fn write_anomaly<E: Into<HeadRefusal>>(error: WriteFailure<E>) -> Anomaly {
     match error {
-        WriteError::Definite(refusal) => log_anomaly(refusal),
-        WriteError::Unknown(unknown) => Anomaly::from_code(crate::errors::LOG_UNKNOWN, format!("The log may or may not have applied the write ({:?})", unknown.cause)),
+        WriteFailure::Definite(refusal) => log_anomaly(refusal),
+        WriteFailure::Unknown(unknown) => Anomaly::from_code(crate::errors::LOG_UNKNOWN, format!("The log may or may not have applied the write ({:?})", unknown.cause)),
     }
 }
 
@@ -511,8 +616,9 @@ pub fn write_anomaly(error: WriteError) -> Anomaly {
 mod tests {
     use rtdb_value::error::public;
     use bytes::Bytes;
-    use logkeeper_contract::{BatchSeal, Lsn, Signature, UnknownCause};
+    use {logkeeper_contract::{BatchSeal, Lsn, Signature}, logkeeper_proto::UnknownCause};
 
+    use rtdb_frame_evidence::errors::FRAME_HEADER;
     use rtdb_value::error::{FaultKind, Kind, Retry};
 
     use super::*;
@@ -522,15 +628,14 @@ mod tests {
     fn a_failed_evidence_read_keeps_the_reason_for_refusal() {
         use rtdb_blob::error::{CORRUPT_UNIT, READ_QUEUE_FULL, REMOTE, TASK};
 
-        let denied = Refusal::StorageDenied { operation: ObjectOperation::Get, object: "archive/segment".to_owned() };
+        let denied = Cause::StorageDenied { access: logkeeper_proto::StorageAccess::Read, object: "archive/segment".to_owned() };
         assert_eq!(evidence_read_error(log_error(denied.clone())), denied);
-        assert_eq!(evidence_read_error(crate::seal_pack::malformed()), Refusal::Corrupted);
-        for (code, expected) in [(CORRUPT_UNIT, Refusal::Corrupted), (READ_QUEUE_FULL, Refusal::Busy),
-            (REMOTE, Refusal::Unreachable), (TASK, Refusal::Unreachable)] {
+        assert_eq!(evidence_read_error(crate::seal_pack::malformed()), Cause::Corrupted);
+        for (code, expected) in [(CORRUPT_UNIT, Cause::Corrupted), (READ_QUEUE_FULL, Cause::Busy),
+            (REMOTE, Cause::Unreachable), (TASK, Cause::Unreachable)] {
             assert_eq!(evidence_read_error(Anomaly::from_code(code, "reading evidence")), expected);
         }
-        let unsupported = evidence_read_error(rtdb_frame_evidence::frame_header::extension_unsupported());
-        assert_eq!(log_error(unsupported).code, FRAME_EXTENSION_UNSUPPORTED);
+        assert_eq!(evidence_read_error(rtdb_frame_evidence::frame_header::extension_unsupported()), Cause::FormatUnsupported);
     }
 
     #[test]
@@ -538,7 +643,7 @@ mod tests {
         let told = log_error(unread_evidence(rtdb_frame_evidence::frame_header::extension_unsupported()));
         assert_eq!(told.code, FRAME_EXTENSION_UNSUPPORTED);
         assert_eq!(said(told.code.name), Word::NotKnown);
-        assert_eq!(unread_evidence(Anomaly::from_code(FRAME_HEADER, "")), Refusal::Corrupted);
+        assert_eq!(unread_evidence(Anomaly::from_code(FRAME_HEADER, "")), Cause::Corrupted.into());
     }
 
     #[test]
@@ -546,9 +651,9 @@ mod tests {
         use logkeeper_contract::{LogId, Replication};
         use rtdb_value::error::UnavailableKind;
 
-        let damaged = Refusal::DamagedHead { log: LogId(1) };
+        let damaged = Cause::DamagedHead { log: LogId(1) };
         assert_eq!(proves(&damaged), Word::Damaged);
-        let other = Refusal::OtherReplication { written: Replication::LocalSingleKeeper, here: Replication::Standard };
+        let other = Cause::OtherReplication { written: Replication::LocalSingleKeeper, here: Replication::Standard };
         assert_eq!((proves(&other), said(rtdb_frame_evidence::errors::REPLICATION_DIFFERS.name)), (Word::NotKnown, Word::NotKnown));
         assert_eq!(rtdb_frame_evidence::errors::REPLICATION_DIFFERS.kind, Kind::Unavailable(UnavailableKind::ReplicationDiffers));
         for (refusal, code) in [(damaged, crate::errors::HEAD_DAMAGED), (other, rtdb_frame_evidence::errors::REPLICATION_DIFFERS)] {
@@ -556,18 +661,15 @@ mod tests {
             assert_eq!(log_anomaly(refusal.clone()).code, code);
             assert_eq!(basis_refused(refusal.clone()).code,
                 if code == crate::errors::HEAD_DAMAGED { FENCE_CERTIFICATE } else { code.clone() });
-            // It stays the same through a writer, and through a register that carries it by its code alone.
-            let told = crate::segment_log::log_error(refusal);
-            assert!(matches!(&told, SegmentLogError::JudgeRefused { code: named, .. } if *named == code.name));
-            assert_eq!(crate::segment_log::segment_log_error(told).code, code);
+            assert_eq!(crate::segment_log::segment_log_error(crate::segment_log::log_error(refusal)).code, code);
         }
-        let evidence = log_error(Refusal::OtherReplication { written: Replication::Standard, here: Replication::LocalSingleKeeper });
+        let evidence = log_error(Cause::OtherReplication { written: Replication::Standard, here: Replication::LocalSingleKeeper });
         assert_eq!(log_error(unread_evidence(evidence)).code, rtdb_frame_evidence::errors::REPLICATION_DIFFERS);
     }
 
     #[test]
     fn a_rebound_seal_envelope_refuses_changed_annex_bytes() {
-        use logkeeper_contract::{ClusterId, HeadVersion, LogId, LogRef, Next, SealAnnex, SealEnvelope};
+        use {logkeeper_contract::{ClusterId, HeadVersion, LogId, LogRef}, logkeeper_proto::{Next, SealAnnex, SealEnvelope}};
 
         let log = LogRef {
             cluster: ClusterId::new("cell").unwrap(),
@@ -578,55 +680,47 @@ mod tests {
         let next = Next::Open { checkpoint: None, last_allowed: None };
         let prepared = SealEnvelope::new(&log, version, next.clone()).with_annex(bytes::Bytes::from_static(b"selected"));
         let changed = prepared.clone().with_annex(bytes::Bytes::from_static(b"substituted"));
-        let refusal = SealEnvelope::bound(log, version, next, SealAnnex::Set(bytes::Bytes::from_static(b"substituted")), None, None, None, prepared.digest())
+        let refusal = SealEnvelope::bound(log, version, next, SealAnnex::Set(bytes::Bytes::from_static(b"substituted")), None, None, prepared.digest())
             .unwrap_err();
-        assert_eq!(refusal, Refusal::EnvelopeMismatch { digest: changed.digest() });
+        assert_eq!(refusal, Cause::EnvelopeMismatch { digest: changed.digest() });
         let anomaly = write_anomaly(refusal.into());
         assert_eq!(anomaly.code, LOG_MALFORMED_REQUEST);
         assert!(anomaly.message.unwrap().contains("EnvelopeMismatch"));
     }
 
     #[test]
-    fn log_refusal_codes_round_trip_with_distinct_names_and_original_details() {
-        for code in [
-            crate::errors::HISTORY_LOST, REFUSED_BUSY, REFUSED_CONFLICT, REFUSED_FAULT, REFUSED_FORBIDDEN, REFUSED_INCORRECT,
-            REFUSED_NOT_FOUND, REFUSED_UNAVAILABLE,
+    fn every_ruling_keeps_its_own_code_and_says_no_more_to_a_caller_that_knows_only_logkeeper() {
+        let other = || Box::new(rtdb_frame_evidence::frame_header::extension_unsupported());
+        for (ruling, code, told) in [
+            (Ruling::Moving(uuid::Uuid::from_u128(1)), crate::errors::MOVING, Refusal::Transient),
+            (Ruling::Resuming, crate::errors::RESUMING, Refusal::Transient),
+            (Ruling::Quarantined, crate::errors::WRITER_QUARANTINED, Precondition::Fenced.into()),
+            (Ruling::OtherRetirement(uuid::Uuid::from_u128(1)), crate::errors::FORK_DISPOSITION, Precondition::AlreadyExists.into()),
+            (Ruling::EvidenceMissing("key".into()), crate::errors::EVIDENCE_MISSING, Precondition::NotFound.into()),
+            (Ruling::Unread(other()), FRAME_EXTENSION_UNSUPPORTED, Precondition::Unsupported.into()),
+            (Ruling::HistoryLost("records 3 to 5".into()), crate::errors::HISTORY_LOST, Refusal::Transient),
         ] {
-            let name = judge_code(&code);
-            assert_eq!(name, code.name);
-            assert_eq!(
-                judge_anomaly(name, "keeper refused".to_owned()),
-                Anomaly::from_code(code, "keeper refused"),
-            );
+            assert_eq!(log_error(ruling.clone()).code, code);
+            assert_eq!(log_anomaly(ruling.clone()).code, code);
+            assert_eq!(HeadRefusal::from(ruling.clone()).told(Lsn(3)), told);
+            let cause = Cause::from(ruling);
+            assert_eq!(Refusal::about(&cause, Lsn(3)), told);
+            assert_eq!(proves(&cause), Word::NotKnown);
         }
-        let loss = crate::HistoryLoss {
-            from: logkeeper_contract::Lsn(1),
-            to: logkeeper_contract::Lsn(3),
-            evidence: crate::HistoryLossEvidence::Lapsed {
-                segment: logkeeper_contract::SegmentId(9),
-            },
-        };
-        let refusal = loss.into_refusal();
-        assert_eq!(log_error(refusal.clone()).code, crate::errors::HISTORY_LOST);
-        assert_eq!(log_anomaly(refusal).code, crate::errors::HISTORY_LOST);
     }
 
     #[test]
-    fn a_reservation_that_was_retired_unborn_has_ended_and_missing_evidence_says_nothing_of_the_database() {
-        let refused = |code: &Code| Refusal::JudgeRefused { code: code.name.to_owned(), detail: String::new() };
-        let unborn = refused(&crate::errors::RETIRED_UNBORN);
-        assert_eq!((proves(&unborn), log_error(unborn.clone()).code), (Word::Ended, crate::errors::DATABASE_ENDED));
+    fn a_reservation_that_was_retired_unborn_has_ended_and_a_drop_is_never_one() {
+        let child = crate::memory::named("cell", "pool").db(uuid::Uuid::from_u128(7));
+        let unborn = Cause::Ended { current: Box::new(crate::unborn::retired_head(&crate::log_address::log_ref(&child)).into()) };
+        assert_eq!((proves(&unborn), log_error(unborn.clone()).code), (Word::Ended, crate::errors::RETIRED_UNBORN));
         assert!(is_retired_unborn(&unborn) && log_anomaly(unborn).is_gone());
-        let missing = refused(&crate::errors::EVIDENCE_MISSING);
-        assert_eq!(proves(&missing), Word::NotKnown);
-        for error in [log_error(missing.clone()), log_anomaly(missing)] {
-            assert_eq!(error.code, crate::errors::EVIDENCE_MISSING);
-        }
+        assert!(!is_retired_unborn(&Cause::Ended { current: Box::new(crate::ended::fixtures::split(&[2, 3])) }));
     }
 
     #[test]
     fn unverified_evidence_directs_operators_to_historical_trust() {
-        for refusal in [Refusal::Corrupted, Refusal::InvalidBasis, Refusal::InvalidFence] {
+        for refusal in [Cause::Corrupted, Cause::InvalidBasis, Cause::InvalidFence] {
             for error in [log_error(refusal.clone()), log_anomaly(refusal)] {
                 assert!(error.message.unwrap().contains("Check retiredTrust"));
             }
@@ -635,22 +729,19 @@ mod tests {
 
     #[test]
     fn a_dropped_segment_is_a_history_window_and_a_lapsed_one_alone_is_no_loss() {
-        assert_eq!(log_anomaly(Refusal::Punctured).code, crate::errors::HISTORY_WINDOW);
+        assert_eq!(log_anomaly(Cause::Punctured).code, crate::errors::HISTORY_WINDOW);
         // A checkpoint above it may cover it. `HistoryLoss::into_refusal` names the loss once nothing does.
-        assert_eq!(log_anomaly(Refusal::Lapsed).code, REFUSED_UNAVAILABLE);
-        assert_eq!(log_error(Refusal::Lapsed).code, REFUSED_UNAVAILABLE);
-        assert_eq!(crate::segment_log::log_error(Refusal::Lapsed), SegmentLogError::Unavailable);
-        assert_eq!(log_error(Refusal::Punctured).code, REFUSED_NOT_FOUND);
-        assert_ne!(log_anomaly(Refusal::Punctured).code, crate::errors::LOG_UNAVAILABLE);
+        assert_eq!(log_anomaly(Cause::Lapsed).code, REFUSED_UNAVAILABLE);
+        assert_eq!(log_error(Cause::Lapsed).code, REFUSED_UNAVAILABLE);
+        assert_eq!(crate::segment_log::log_error(Cause::Lapsed), SegmentLogError::Unavailable);
+        assert_eq!(log_error(Cause::Punctured).code, REFUSED_NOT_FOUND);
+        assert_ne!(log_anomaly(Cause::Punctured).code, crate::errors::LOG_UNAVAILABLE);
     }
 
     #[test]
     fn an_answer_that_is_not_known_is_never_told_as_damage() {
-        assert_eq!(log_error(Refusal::FormatUnsupported).code, crate::errors::LOG_FORMAT);
-        assert_eq!(judge_anomaly("rtdb/of-a-later-build", "refused".to_owned()).code, crate::errors::LOG_FORMAT);
-        assert_eq!(crate::segment_log::log_error(Refusal::InvalidSegmentKey), SegmentLogError::Malformed);
-        let head = Refusal::JudgeRefused { code: crate::errors::HEAD_DAMAGED.name.to_owned(), detail: "its end".to_owned() };
-        assert_eq!((log_error(head.clone()).code, log_anomaly(head).code), (crate::errors::HEAD_DAMAGED, crate::errors::HEAD_DAMAGED));
+        assert_eq!(log_error(Cause::FormatUnsupported).code, crate::errors::LOG_FORMAT);
+        assert_eq!(crate::segment_log::log_error(Cause::InvalidSegmentKey), SegmentLogError::Malformed);
         assert_eq!(weighed(Word::NotKnown, Anomaly::from_code(REFUSED_FAULT, "a row says too much")).code, REFUSED_UNAVAILABLE);
         for code in [
             rtdb_blob::error::KEY_HOME_BUSY, rtdb_blob::error::KEY_HOME_UNSETTLED, rtdb_blob::error::KEY_HOME_DAMAGED,
@@ -667,7 +758,7 @@ mod tests {
     fn a_refusal_of_a_segment_never_says_that_the_database_does_not_exist() {
         use rtdb_value::error::{Kind, NotFoundKind};
         let absent = [Kind::NotFound(NotFoundKind::Database).code(), public::NO_HEAD.code()];
-        for refusal in [Refusal::NotFound, Refusal::Punctured, Refusal::Trimmed { base: logkeeper_contract::Lsn(4) }] {
+        for refusal in [Cause::NotFound, Cause::Punctured, Cause::Trimmed { base: logkeeper_contract::Lsn(4) }] {
             let segment = crate::segment_log::segment_log_error(crate::segment_log::log_error(refusal.clone()));
             for error in [log_error(refusal.clone()), log_anomaly(refusal), segment] {
                 assert!(!error.is_gone() && !absent.contains(&error.code.public_code()), "{error:?}");
@@ -677,33 +768,20 @@ mod tests {
     }
 
     #[test]
-    fn wall_ahead_preserves_the_refusing_clock_and_an_overdue_append_has_its_own_retryable_code() {
-        let refusal = || Refusal::WallAhead { wall_us: 500_000 };
-        let append = crate::segment_log::write_error(WriteError::Definite(refusal()));
-        assert_eq!(append, SegmentLogError::WallAhead { wall_us: 500_000 });
-        for error in [log_error(refusal()), log_anomaly(refusal())] {
-            assert_eq!(error.code, REFUSED_CONFLICT);
-        }
-        let overdue = crate::segment_log::segment_log_error(append);
-        assert_eq!(overdue.code, crate::errors::APPEND_OVERDUE);
-        assert_eq!(overdue.kind, REFUSED_BUSY.kind);
-    }
-
-    #[test]
     fn out_of_scope_is_permission_denied_at_every_log_boundary() {
-        let append = crate::segment_log::write_error(WriteError::Definite(Refusal::NotInScope));
+        let append = crate::segment_log::write_error(WriteFailure::Definite(Cause::NotInScope));
         assert_eq!(append, SegmentLogError::NotInScope);
-        for error in [log_error(Refusal::NotInScope), log_anomaly(Refusal::NotInScope), crate::segment_log::segment_log_error(append)] {
+        for error in [log_error(Cause::NotInScope), log_anomaly(Cause::NotInScope), crate::segment_log::segment_log_error(append)] {
             assert_eq!(error.code, crate::errors::LOG_SCOPE);
             assert_eq!(error.category(), AnomalyCategory::Forbidden);
         }
-        let not_writer = crate::segment_log::log_error(Refusal::NotWriter);
+        let not_writer = crate::segment_log::log_error(Cause::NotWriter);
         assert_eq!(crate::segment_log::segment_log_error(not_writer).code, crate::errors::WRITER_FENCED);
     }
 
     #[test]
     fn a_storage_denial_is_one_definite_typed_refusal_at_every_log_boundary() {
-        let refusal = Refusal::StorageDenied { operation: ObjectOperation::Get, object: "dir/c/d/p/head".to_owned() };
+        let refusal = Cause::StorageDenied { access: logkeeper_proto::StorageAccess::Read, object: "dir/c/d/p/head".to_owned() };
         let segment = crate::segment_log::log_error(refusal.clone());
         for error in [log_error(refusal.clone()), log_anomaly(refusal.clone()), crate::segment_log::segment_log_error(segment)] {
             assert_eq!(error.code, rtdb_blob::error::PERMISSION_DENIED);
@@ -712,16 +790,16 @@ mod tests {
             assert_eq!(error.context["object"], "dir/c/d/p/head");
             assert_eq!(register_denial(&error, ObjectOperation::Put), Some(RegisterError::denied(ObjectOperation::Get, "dir/c/d/p/head")));
         }
-        assert_eq!(register_denial(&log_error(Refusal::NotWriter), ObjectOperation::Get), None);
+        assert_eq!(register_denial(&log_error(Cause::NotWriter), ObjectOperation::Get), None);
     }
 
     #[test]
     fn malformed_keeper_requests_are_final_internal_faults_at_every_log_boundary() {
-        let segment = crate::segment_log::log_error(Refusal::Malformed);
+        let segment = crate::segment_log::log_error(Cause::Malformed);
         assert_eq!(segment, SegmentLogError::Malformed);
         for error in [
-            log_error(Refusal::Malformed),
-            log_anomaly(Refusal::Malformed),
+            log_error(Cause::Malformed),
+            log_anomaly(Cause::Malformed),
             crate::segment_log::segment_log_error(segment),
         ] {
             assert_eq!(error.code, crate::errors::LOG_MALFORMED_REQUEST);
@@ -732,30 +810,16 @@ mod tests {
 
     #[test]
     fn an_oversized_terminal_memo_is_a_definite_size_error() {
-        let max = logkeeper_contract::MAX_TERMINAL_MEMO;
-        let refusal = Refusal::MemoTooLarge { len: max + 1 };
+        let max = logkeeper_proto::MAX_TERMINAL_MEMO;
+        let refusal = Cause::MemoTooLarge { len: max + 1 };
         assert_eq!(
-            write_error(WriteError::Definite(refusal.clone())).category(),
+            write_error(WriteFailure::Definite(refusal.clone())).category(),
             AnomalyCategory::Incorrect,
         );
         assert_eq!(
-            crate::segment_log::write_error(WriteError::Definite(refusal)),
+            crate::segment_log::write_error(WriteFailure::Definite(refusal)),
             crate::segment_log::SegmentLogError::TooLarge { max },
         );
-    }
-
-    #[test]
-    fn a_log_feed_cursor_below_its_floor_is_expired() {
-        use logkeeper_contract::{AdvanceStream, ClusterId, FeedKeyRange, GroupRef, KeeperId, OwnerCursor};
-        let refusal = Refusal::CursorExpired { floor: OwnerCursor {
-            generation: 1, owner: KeeperId(1), seq: 42, stream: AdvanceStream {
-                birth: 1,
-                range: FeedKeyRange::default(),
-                group_ref: GroupRef { cluster: ClusterId::new("cell").unwrap(), owner: logkeeper_testkit::test_group("pool") },
-            },
-        } };
-        let anomaly = log_anomaly(refusal);
-        assert_eq!((anomaly.category(), anomaly.code.name), (AnomalyCategory::NotFound, "rtdb/cursor-expired"));
     }
 
     fn seal(last: u64, previous_last: u64) -> BatchSeal {
@@ -773,8 +837,8 @@ mod tests {
     #[test]
     fn both_forms_of_an_equivocated_append_carry_both_seals_and_leave_the_outcome_unknown() {
         let (held, sent) = (seal(3, 2), seal(3, 1));
-        let definite = WriteError::Definite(Refusal::Equivocated { held: Some(Box::new(held)), sent: Box::new(sent) });
-        let unknown = WriteError::unknown(UnknownCause::Equivocated { held: None, sent: Box::new(sent) });
+        let definite = WriteFailure::Definite(Cause::Equivocated { held: Some(Box::new(held)), sent: Box::new(sent) });
+        let unknown = WriteFailure::unknown(UnknownCause::Equivocated { held: None, sent: Box::new(sent) });
         assert_eq!(crate::segment_log::write_error(definite), SegmentLogError::Equivocated { held: Some(held), sent });
         let equivocated = crate::segment_log::write_error(unknown);
         assert_eq!(equivocated, SegmentLogError::Equivocated { held: None, sent }, "not an unavailable log, nor nothing appended");
@@ -785,12 +849,12 @@ mod tests {
     #[test]
     fn an_unknown_write_is_never_reported_as_a_definite_refusal() {
         for cause in [UnknownCause::Append, UnknownCause::Register, UnknownCause::Keepers] {
-            let anomaly = write_error(WriteError::unknown(cause));
+            let anomaly = write_error(WriteFailure::unknown(cause));
             assert_eq!((anomaly.category(), anomaly.code.name), (AnomalyCategory::Unavailable, crate::errors::LOG_UNKNOWN.name));
         }
-        assert_eq!(write_error(WriteError::Definite(Refusal::Fenced)).category(), AnomalyCategory::Forbidden);
-        assert_eq!(crate::segment_log::write_error(WriteError::Definite(Refusal::Corrupted)), crate::segment_log::SegmentLogError::Corrupted);
-        assert_eq!(log_error(Refusal::Unreachable).category(), AnomalyCategory::Unavailable);
-        assert_eq!(log_error(Refusal::InvalidFence).code, crate::errors::FENCE_CERTIFICATE);
+        assert_eq!(write_error(WriteFailure::Definite(Cause::Fenced)).category(), AnomalyCategory::Forbidden);
+        assert_eq!(crate::segment_log::write_error(WriteFailure::Definite(Cause::Corrupted)), crate::segment_log::SegmentLogError::Corrupted);
+        assert_eq!(log_error(Cause::Unreachable).category(), AnomalyCategory::Unavailable);
+        assert_eq!(log_error(Cause::InvalidFence).code, crate::errors::FENCE_CERTIFICATE);
     }
 }

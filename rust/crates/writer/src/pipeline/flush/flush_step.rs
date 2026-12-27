@@ -30,29 +30,12 @@ pub(super) fn settles_fork(uncapped: bool, edged: bool) -> bool {
     !uncapped || edged
 }
 
-/// Whether a purged segment that ends at `end` lies within what may be dropped, while the journal does not account for all of
-/// the log up to it (`tiled`).
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (end <= limit && !tiled),
-))]
-pub(super) fn owes_barrier(end: u64, limit: u64, tiled: bool) -> bool {
-    end <= limit && !tiled
-}
-
 /// Whether the log of a writer that is still seated begins later than `before`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (now is Some && now->Some_0 > before),
 ))]
 pub(super) fn floor_rose(before: u64, now: Option<u64>) -> bool {
     match now { Some(now) => now > before, None => false }
-}
-
-/// Whether a seal ends exactly the segment that ends at `end`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (sealed == segment && through == end),
-))]
-pub(super) fn seals_segment(sealed: u128, through: u64, segment: u128, end: u64) -> bool {
-    sealed == segment && through == end
 }
 
 /// How long the `oldest` write of a head waits at `now`, in microseconds. One that is ahead of the clock does not wait yet.

@@ -11,14 +11,14 @@ verify = true
 
 [features]
 verus = [
-    "logkeeper-effects/verus",
+    "bijection-effects/verus",
     "rtdb-effects/verus",
     "rtdb-seal/verus",
     "rtdb-value/verus",
 ]
 
 [dependencies]
-logkeeper-effects.workspace = true
+bijection-effects.workspace = true
 # The page layout alone. A crate below the storage formats links no Parquet codec.
 bytes.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }

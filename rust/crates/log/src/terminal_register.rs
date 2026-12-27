@@ -10,7 +10,7 @@
 mod terminal_register_step;
 use terminal_register_step as step;
 
-use logkeeper_contract::{Head, Versioned};
+use logkeeper_proto::{Head, Versioned};
 use rtdb_register_schema::register::{GrantClass, RegisterFamily, RegisterKey, WriteDiscipline};
 use rtdb_store::register::{Cell, Db, Pool, RegisterStore, RemovableRegister, Tagged};
 use rtdb_value::{coord::TerminalCut, error::{Anomaly, Result}, timestamp::Timestamp};

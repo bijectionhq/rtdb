@@ -1,5 +1,5 @@
 {
-  "summary": "Simulation fault probabilities, calm and rough settings, disk translation, activity deltas, trace append, observation and first divergence.",
+  "summary": "Simulation fault probabilities, calm and rough settings, disk translation, trace append, observation and first divergence.",
   "caller_sources": [
     "rust/crates/sim/src/database.rs"
   ],
@@ -12,13 +12,10 @@
     "proof::faults::DiskFaults::on_disk": "rust/crates/sim/src/faults.rs",
     "proof::faults::FaultProfile::calm": "rust/crates/sim/src/faults.rs",
     "proof::faults::FaultProfile::rough": "rust/crates/sim/src/faults.rs",
-    "proof::trace::DiskActivity::since": "rust/crates/sim/src/trace.rs",
     "proof::trace::EffectTrace::push": "rust/crates/sim/src/trace.rs",
     "proof::trace::EffectTrace::effects": "rust/crates/sim/src/trace.rs",
     "proof::trace::EffectTrace::divergence": "rust/crates/sim/src/trace.rs",
-    "proof::Duration::from_millis": "verification/verus/sim_values/proof.rs",
-    "proof::Duration::as_micros": "verification/verus/sim_values/proof.rs",
-    "proof::SimDiskFaults::calm": "verification/verus/sim_values/proof.rs"
+    "proof::Duration::from_millis": "verification/verus/sim_values/proof.rs"
   },
   "controls": {
     "sim_new": {
@@ -60,8 +57,8 @@
       "mutate": [
         {
           "file": "rust/crates/sim/src/faults.rs",
-          "find": "fail_before_sync_ppm: self.failed_sync.0",
-          "replace": "fail_before_sync_ppm: self.failed_read.0"
+          "find": "failed_sync: self.failed_sync.0",
+          "replace": "failed_sync: self.failed_read.0"
         }
       ],
       "expect": [
@@ -102,23 +99,6 @@
         {
           "file": "rust/crates/sim/src/faults.rs",
           "function": "rough",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "sim_since": {
-      "defect": "Subtracts earlier writes from reads.",
-      "mutate": [
-        {
-          "file": "rust/crates/sim/src/trace.rs",
-          "find": "sub(earlier.reads)",
-          "replace": "sub(earlier.writes)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/sim/src/trace.rs",
-          "function": "since",
           "category": "postcondition not satisfied"
         }
       ]
@@ -187,40 +167,6 @@
         {
           "file": "verification/verus/sim_values/proof.rs",
           "function": "from_millis",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "truncate_to_millis": {
-      "defect": "Reports milliseconds when the caller asks for microseconds.",
-      "mutate": [
-        {
-          "file": "verification/verus/sim_values/proof.rs",
-          "find": "{ self.0 / 1000 }",
-          "replace": "{ self.0 / 1_000_000 }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/sim_values/proof.rs",
-          "function": "as_micros",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "sync_uses_write_delay": {
-      "defect": "Uses the shorter write delay for a calm disk sync.",
-      "mutate": [
-        {
-          "file": "verification/verus/sim_values/proof.rs",
-          "find": "sync_max_delay_us: 200,",
-          "replace": "sync_max_delay_us: 100,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/sim_values/proof.rs",
-          "function": "calm",
           "category": "postcondition not satisfied"
         }
       ]

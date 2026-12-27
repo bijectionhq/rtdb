@@ -4,8 +4,8 @@
 # scoped to its own pool (its due signing keys, its retry receipts, its registers).
 #
 # Storage (data bucket, the two key homes, their KMS keys and replicas) is storage.tf's: one domain per cell, shared by
-# every pool. Register grants live in registers.tf and rtdb-pool. Head grants are scoped to the registered
-# storage domain, with conditional writes for nodes. The keepers'
+# every pool. Register grants live in registers.tf and rtdb-pool. What a node and a follower may do with the log's registers
+# and its key home are Logkeeper's own statements (registers.tf, `log_grants`), scoped to the storage domain. The keepers'
 # role is the Logkeeper module's. This file grants the domain's `data/` and key home to nodes and workers (IDEAL §9:
 # "`data/` and the key home to the domain").
 #
@@ -15,11 +15,14 @@
 #
 # There are two key homes, each with two buckets and a multi-Region KMS key of its own. The log's (`log_key_buckets`,
 # `log_keys`) holds the segment keys and the pools' KEKs that wrap them, and the keepers read it. RTDB's (`key_buckets`,
-# `domain_keys`) holds every other key. `rtdb-iam` renders who reads, creates, replaces and unwraps which key into
-# `key-home-policy.generated.json.tftpl` (`rtdb iam-policy cell key-home`, `rust/crates/iam/src/key_home.rs`), and
-# `cargo test -p rtdb-iam` fails when the checked-in template differs from the rendering. A pool's own keys are
-# rtdb-pool's (`rtdb iam-policy pool key-home`). Terraform names no key and no encryption context of a key: it attaches the
-# sections, and adds how S3 itself uses the KMS keys and what the buckets refuse of every caller (storage.tf).
+# `domain_keys`) holds every other key. Neither is named here: Terraform attaches rendered sections, and adds how S3 itself uses
+# the KMS keys and what the buckets refuse of every caller (storage.tf).
+#
+# - `rtdb-iam` renders who reads, creates, replaces and unwraps which key of RTDB's home into
+#   `key-home-policy.generated.json.tftpl` (`rtdb iam-policy cell key-home`, `rust/crates/iam/src/key_home.rs`). A pool's
+#   own keys are rtdb-pool's (`rtdb iam-policy pool key-home`).
+# - Logkeeper says what a node and a follower may do in the log's home, and registers.tf attaches it (`log_grants`).
+# - `cargo test -p rtdb-iam` fails when a checked-in template differs from the rendering.
 #
 # Nothing deletes a key object. A tombstone overwrites the key and keeps its name from being created again. The keepers' role
 # is the Logkeeper module's: it asks whether a segment's key is retired, and can unwrap none.
@@ -52,17 +55,13 @@ locals {
     key_buckets     = local.key_buckets
     log_key_buckets = local.log_key_buckets
     domain_keys     = ["*"]
-    log_keys        = ["*"]
     key_workers     = local.key_writer_roles.worker
     key_control     = local.key_writer_roles.control
     partner_nodes   = local.recovery_partner_designated_nodes
     partners        = local.recovery_partner_roles
   }
   # What the roles hold, over the keys' ARNs.
-  key_home_policy = jsondecode(templatefile(local.key_home_document, merge(local.key_home_facts, {
-    domain_keys = local.domain_keys
-    log_keys    = local.log_keys
-  })))
+  key_home_policy = jsondecode(templatefile(local.key_home_document, merge(local.key_home_facts, { domain_keys = local.domain_keys })))
   # What the buckets' and the keys' own policies say. A key's policy calls the key `*`, since it can't name what it helps to
   # create. So these depend on no key, and a plan can measure them.
   key_home_resource_policy = jsondecode(templatefile(local.key_home_document, local.key_home_facts))
@@ -156,6 +155,8 @@ locals {
     # The node's use of the key home. It stands apart because a node's statements together are longer than IAM accepts
     # inline for one role: the pool attaches this part as a managed policy (rtdb-pool iam.tf).
     node_keys = local.key_home_policy.node
+    # The node's use of the log's registers and key home, a managed policy of its own too.
+    node_log = local.log_grants.node
 
     # Worker: reads and creates its domain's objects; reads the key home, publishes its jobs' keyrings and records
     # erasures in them, and unwraps lineage keys but wraps none. It may NOT delete (OD-SP14) and does not collect or
@@ -187,7 +188,7 @@ locals {
         Action   = ["s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion", "s3:AbortMultipartUpload"]
         Resource = concat(["${aws_s3_bucket.data.arn}/*"], [for bucket in concat(local.key_buckets, local.log_key_buckets) : "${bucket}/*"])
       },
-    ], local.key_home_policy.follower, local.log_encryption_read)
+    ], local.key_home_policy.follower, local.log_grants.follower, local.log_encryption_read)
 
     # Disposal deletes data objects and retires keys with conditional puts.
     # The key buckets are unversioned, so a settled tombstone leaves no readable key object.

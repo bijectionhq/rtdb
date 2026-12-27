@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use keyhome::Rotation;
+use logkeeper_segment_keys::SegmentKeys;
 use key_home_step::{Refusal, refusal};
 use rtdb_cell_registers::pool_kek::{PoolKekAnswer, PoolKekRequest, PoolKeks};
 use rtdb_store::register::Pool;
@@ -16,11 +17,11 @@ use rtdb_value::error::{Anomaly, Result};
 /// The KEK generations of the pools of one key home.
 ///
 /// It shares the segment keys of the log client, so this node seals under a new generation at once. Every other node of
-/// the pool finds it within `L_KEY`.
-pub struct KeyHomePoolKeks(Arc<keyhome::SegmentKeys>);
+/// the pool finds it within `logkeeper_primitives::L_KEY`.
+pub struct KeyHomePoolKeks(Arc<SegmentKeys>);
 
 impl KeyHomePoolKeks {
-    pub fn new(keys: Arc<keyhome::SegmentKeys>) -> Self { Self(keys) }
+    pub fn new(keys: Arc<SegmentKeys>) -> Self { Self(keys) }
 }
 
 #[async_trait]
@@ -65,7 +66,7 @@ mod tests {
 
     #[test]
     fn only_an_unanswered_key_home_is_asked_again() {
-        let denied = refused(keyhome::Error::Denied { operation: logkeeper_contract::ObjectOperation::Put, object: "kek/p".into() });
+        let denied = refused(keyhome::Error::Denied { operation: bijection_object_store::ObjectOperation::Put, object: "kek/p".into() });
         assert_eq!(denied.retry(), Retry::Never);
         assert_eq!(refused(keyhome::Error::Invalid("exhausted".into())).retry(), Retry::Never);
         for error in [keyhome::Error::Busy("slow".into()), keyhome::Error::Unavailable("down".into()), keyhome::Error::Unsettled("lost".into())] {

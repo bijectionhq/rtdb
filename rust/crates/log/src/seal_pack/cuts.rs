@@ -4,10 +4,10 @@
 
 #![allow(unexpected_cfgs)]
 
-use logkeeper_law::big_endian::{bytes32, read32};
+use logkeeper_primitives::big_endian::{bytes32, read32};
 use rtdb_value::algebra::cut;
 #[cfg(verus_keep_ghost)]
-use {logkeeper_law::big_endian, vstd::prelude::*};
+use {logkeeper_primitives::big_endian, vstd::prelude::*};
 
 #[derive(Clone, Copy)]
 pub(super) struct Cuts {

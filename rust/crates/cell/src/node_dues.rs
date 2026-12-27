@@ -7,8 +7,8 @@ use rtdb_value::coord::HOME_OWNER;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use logkeeper_contract::{Head, Refusal, Versioned};
-use logkeeper_effects::WallClock;
+use logkeeper_proto::{Head, Cause, Versioned};
+use bijection_effects::WallClock;
 use rtdb_log::{KeeperTime, PoolLog, log_error};
 use rtdb_log::ended::{HeadEnd, LogEnded};
 use rtdb_store::register::{Cell, Db, Millis, Pool};
@@ -186,53 +186,12 @@ async fn arm_member_drops(registers: &DueStore, cell: &Cell, here: &Pool, member
     registers.arm_database_dues(cell, asker, Some(here), &dues).await.map(drop)
 }
 
-pub(crate) async fn restore_segment_collections(
-    clock: &dyn logkeeper_effects::Monotonic,
-    records: &rtdb_reclaim_ledger::collection::CollectionRecords<'_>,
-    registers: &DueStore, cell: &Cell, pool: &Pool,
+/// A pass that ran beside the collection due of `db` leaves what it could not finish to a stored due of that kind.
+async fn arm_unfinished(
+    registers: &DueStore, cell: &Cell, here: &Pool, db: Db, asker: Db, collected: &rtdb_erasure::Collected,
 ) -> Result<()> {
-    use crate::maintenance::due_runner::BUCKET_REVIEW_EVERY;
-    let timers = registers.timers();
-    let pass = timers.collection_pass(pool).await?;
-    let listed = logkeeper_effects::within(clock, BUCKET_REVIEW_EVERY, records.segment_lease_page(pass.after())).await.ok_or(())
-        .unwrap_or_else(|_| Err(Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(), "Segment demand listing timed out")));
-    let (databases, next) = match listed {
-        Ok(page) => page,
-        Err(error) => return timers.finish_collection_pass(pass, Err(error)).await,
-    };
-    futures::future::join_all(databases.into_iter().map(|database| {
-        restore_segment_demand(clock, records, registers, cell, pool, database)
-    })).await;
-    timers.finish_collection_pass(pass, Ok(next)).await
-}
-
-async fn restore_segment_demand(
-    clock: &dyn logkeeper_effects::Monotonic,
-    records: &rtdb_reclaim_ledger::collection::CollectionRecords<'_>,
-    registers: &DueStore, cell: &Cell, pool: &Pool, database: Result<Uuid>,
-) {
-    use crate::maintenance::due_runner::BUCKET_REVIEW_EVERY;
-    let db = match database {
-        Ok(database) => Db(database),
-        Err(error) => {
-            tracing::warn!(code = %error.code, "Invalid segment demand name");
-            return;
-        }
-    };
-    let restore = async {
-        let due = records.segment_collection_due(db.0).await?;
-        let elsewhere = due && member_pool(registers, cell, pool, db).await?.is_some();
-        if node_dues_step::restore_collection(due, elsewhere) {
-            arm_member_drops(registers, cell, pool, db, db, &[DueKind::Collect]).await?;
-        }
-        Ok::<(), Anomaly>(())
-    };
-    // Cleanup is fenced by both tags. Fire checks its own current claim.
-    match logkeeper_effects::within(clock, BUCKET_REVIEW_EVERY, restore).await {
-        Some(Ok(())) => {}
-        Some(Err(error)) => tracing::warn!(%db, code = %error.code, "Could not restore segment collection"),
-        None => tracing::warn!(%db, "Segment collection nomination timed out"),
-    }
+    if collected.pending == 0 { return Ok(()); }
+    arm_member_drops(registers, cell, here, db, asker, &[DueKind::Collect]).await
 }
 
 /// Production [`PoolDueWork`] wired over node storage, [`DisposalRunner`], [`PoolLog`], and [`LifecycleActs`].
@@ -273,7 +232,7 @@ impl NodePoolDueWork {
     ) -> Result<()> {
         let head = match self.log.database(member.0).head().await {
             Ok(head) => head,
-            Err(Refusal::NotFound) => return held_back,
+            Err(Cause::NotFound) => return held_back,
             Err(error) => return Err(log_error(error)),
         };
         let writer_helps = async || -> Result<bool> {
@@ -312,7 +271,8 @@ impl NodePoolDueWork {
         self.acts.settle_hidden_restore(member).await?;
         // A recovery point that misses an object holds back the collection. The writer's own work does not wait for it.
         let held_back = match self.collect(member).await {
-            Ok(_) => Ok(()),
+            // The erase can be told complete before the last copy of the log is gone, and its own due ends then.
+            Ok(collected) => arm_unfinished(&self.registers, &self.cell, &self.pool, member, issuer, &collected).await,
             Err(error) if error.code == rtdb_erasure::errors::RECOVERY_POINT_INCOMPLETE => Err(error),
             Err(error) => return Err(error),
         };
@@ -539,22 +499,6 @@ impl NodePoolDueWork {
         }
     }
 
-    async fn arm_live_retired_segments(&self, db: Db, log: &rtdb_log::DatabaseLog) -> Result<()> {
-        let opener = self.databases.opener();
-        let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(opener.store().as_ref());
-        for id in records.retired_key_leases(db.0).await?.pending_segments {
-            let segment = logkeeper_contract::SegmentId(id.as_u128());
-            if matches!(log.segment_key_state(&log.db, segment).await, rtdb_log::SegmentKeyState::Live) {
-                // Only the writer can reconstruct pre-barrier authority.
-                #[cfg(feature = "test-support")]
-                self.databases.collection().observed_live_registration(db.0, segment);
-                arm_member_drops(&self.registers, &self.cell, &self.pool, db, db, &[DueKind::Maintenance]).await?;
-                break;
-            }
-        }
-        Ok(())
-    }
-
     async fn drive_history_writer(
         &self, db: Db, log: &rtdb_log::DatabaseLog, head: &Versioned<Head>, mover: &crate::agent::mover::Mover,
     ) -> Result<()> {
@@ -579,11 +523,16 @@ impl NodePoolDueWork {
         let log = self.log.database(db.0);
         let head = match log.head().await {
             Ok(head) => head,
-            Err(Refusal::NotFound) => return Ok(()),
+            Err(Cause::NotFound) => return Ok(()),
             Err(error) => return Err(log_error(error)),
         };
-        if matches!(head.value, Head::Open { .. } | Head::Sealed { .. }) {
-            self.arm_live_retired_segments(db, &log).await?;
+        if matches!(head.value, Head::Open { .. }) {
+            let opener = self.databases.opener();
+            let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(opener.store().as_ref());
+            // Only the writer knows a root that is new enough to give the log up under.
+            if records.log_retirement(db.0).await?.is_owed() {
+                arm_member_drops(&self.registers, &self.cell, &self.pool, db, db, &[DueKind::Maintenance]).await?;
+            }
         }
         self.drive_history_writer(db, &log, &head, mover).await
     }
@@ -657,13 +606,6 @@ impl PoolDueWork for NodePoolDueWork {
     }
 
     async fn maintain(&self, db: Db, work: &MaintenanceWork) -> Result<FireOutcome> {
-        if matches!(work, MaintenanceWork::Pass) {
-            let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.databases.opener().store().as_ref());
-            if !records.retired_key_leases(db.0).await?.pending_segments.is_empty() {
-                arm_member_drops(&self.registers, &self.cell, &self.pool, db, db, &[DueKind::Collect]).await?;
-            }
-            self.log.wake_retirements(db.0)?;
-        }
         let peers = self.family_peers.as_ref().ok_or_else(|| {
             Anomaly::from_code(rtdb_cell_registers::errors::DUE_EXECUTOR, "The maintenance claim has no writer route")
         })?;
@@ -826,12 +768,8 @@ impl PoolDueWork for NodePoolDueWork {
     async fn collect(&self, db: Db) -> Result<rtdb_erasure::Collected> {
         let collection = self.databases.collection();
         let opener = self.databases.opener();
-        // A refused keeper wake must not suppress the independent regional
-        // follow. Neither acceptance nor an empty drop journal pays a lease.
-        let wake = self.log.wake_retirements(db.0);
         let collected = collection.collect_parked(&opener.domain_floor(), &self.log, db.0).await;
         let collected = self.arming_damaged(db, db, collected).await?;
-        wake?;
         if collected.pending > 0 && let Some(mover) = &self.family_peers {
             self.collect_follow_up(db, mover).await?;
         }
@@ -895,7 +833,7 @@ pub struct NodeDueParts {
     pub acts: Arc<LifecycleActs>,
     /// The acts of every node of the pool. A descendant of a dropped database has a writer of its own, maybe on another node.
     pub pool_acts: Arc<dyn ActDispatcher>,
-    pub monotonic: Arc<dyn logkeeper_effects::Monotonic>,
+    pub monotonic: Arc<dyn bijection_effects::Monotonic>,
     pub registers: DueStore,
     pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
     pub log: PoolLog,
@@ -914,7 +852,7 @@ pub struct NodeDueExecutor {
     pool: Pool,
     acts: Arc<LifecycleActs>,
     pool_acts: Arc<dyn ActDispatcher>,
-    monotonic: Arc<dyn logkeeper_effects::Monotonic>,
+    monotonic: Arc<dyn bijection_effects::Monotonic>,
     registers: DueStore,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
     log: PoolLog,
@@ -1168,7 +1106,8 @@ impl NodeDueExecutor {
         match self.classify_head(issuer).await? {
             HeadFireState::EndDropped | HeadFireState::EndMoved => return Ok(FireOutcome::Superseded),
             HeadFireState::OtherEnd => {
-                self.work.collect(issuer).await?;
+                let collected = self.work.collect(issuer).await?;
+                arm_unfinished(&self.registers, &self.cell, &self.pool, issuer, issuer, &collected).await?;
                 return Ok(FireOutcome::Done);
             }
             HeadFireState::Hot | HeadFireState::Cold | HeadFireState::Suspended => {}
@@ -1194,14 +1133,14 @@ impl NodeDueExecutor {
             }
             Err(refusal) if rtdb_log::refusal::is_retired_unborn(&refusal) => {
                 // Nothing replaces the fence that this read found.
-                let receipt = log.unborn_receipt().await.map_err(log_error)?.ok_or_else(|| log_error(Refusal::Corrupted))?;
+                let receipt = log.unborn_receipt().await.map_err(log_error)?.ok_or_else(|| log_error(Cause::Corrupted))?;
                 let ended = LogEnded::from_unborn_receipt(&log.db, &receipt)?;
                 return match self.work.dispose(ended).await? {
                     None => Ok(FireOutcome::Done),
                     Some(at) => Ok(FireOutcome::Later { at }),
                 };
             }
-            Err(Refusal::NotFound) => return Ok(FireOutcome::Superseded),
+            Err(Cause::NotFound) => return Ok(FireOutcome::Superseded),
             Err(error) => return Err(log_error(error)),
         };
         self.dispose_head(db, head, since).await
@@ -1303,7 +1242,11 @@ impl NodeDueExecutor {
         };
         match node_dues_step::pin_expiry_action(ended, lo, at_micros) {
             PinExpiryAction::Superseded => Ok(FireOutcome::Superseded),
-            PinExpiryAction::CollectDone => { self.work.collect(db).await?; Ok(FireOutcome::Done) }
+            PinExpiryAction::CollectDone => {
+                let collected = self.work.collect(db).await?;
+                arm_unfinished(&self.registers, &self.cell, &self.pool, db, db, &collected).await?;
+                Ok(FireOutcome::Done)
+            }
             PinExpiryAction::NotYet => Ok(FireOutcome::NotYet),
         }
     }
@@ -1478,7 +1421,7 @@ impl DueExecutor for NodeDueExecutor {
         let head = match log.head().await {
             Ok(head) => head,
             // Without a head nothing holds the database, and the act reads the head itself.
-            Err(Refusal::NotFound) => return Ok(DuePlace::Here),
+            Err(Cause::NotFound) => return Ok(DuePlace::Here),
             Err(error) => return Err(log_error(error)),
         };
         let holder = rtdb_cell_registers::pool_name::holder(&head)?;
@@ -1554,7 +1497,6 @@ mod tests {
 
     use rtdb_erasure::progress::EraseEvidence;
     use rtdb_index::generation::RouterRetirement;
-    use logkeeper_contract::SegmentId;
     use rtdb_value::{coord::Version, id::{Iid, TableRef}};
 
     use super::*;
@@ -1590,129 +1532,6 @@ mod tests {
         assert!(!outlasts(1_000, Millis::MAX, std::time::Duration::MAX), "an unbounded window is never outlasted");
     }
 
-    #[tokio::test]
-    async fn interrupted_registration_is_nominated_from_storage_without_a_report_or_notice() {
-        use logkeeper_contract::{Lsn, SegmentId};
-        use rtdb_reclaim_ledger::collection::CollectionRecords;
-
-        let store = rtdb_unit_store::memory::units();
-        let registers = DueStore::in_memory();
-        let (cell, pool) = (Cell::new("cell"), Pool::new("here"));
-        let target = Db(Uuid::from_u128(17));
-        for n in 1..=17 {
-            let db = Db(Uuid::from_u128(n));
-            registers.control_records().publish_unnamed_route(&cell, &pool, db).await.unwrap();
-            let records = CollectionRecords::new(&store);
-            let entered = tokio::sync::Notify::new();
-            let registration = rtdb_writer::flush::register_segment_for_collection(
-                &records, db.0, SegmentId(n), Lsn(3), Lsn(5), |_| async {
-                    entered.notify_one();
-                    std::future::pending::<rtdb_value::error::Result<()>>().await
-                },
-            );
-            tokio::select! {
-                () = entered.notified() => {}
-                result = registration => panic!("arm returned {result:?}"),
-            }
-        }
-        let timers = registers.timers();
-        assert!(timers.markers_of(&pool, &target.to_string()).await.unwrap().is_empty());
-        for _ in 0..2 {
-            let reopened = CollectionRecords::new(&store);
-            restore_segment_collections(rtdb_effects::system::monotonic().as_ref(), &reopened, &registers, &cell, &pool).await.unwrap();
-            assert!(timers.collection_pass(&pool).await.unwrap().after().is_some());
-            let restarted = CollectionRecords::new(&store);
-            restore_segment_collections(rtdb_effects::system::monotonic().as_ref(), &restarted, &registers, &cell, &pool).await.unwrap();
-            assert!(timers.collection_pass(&pool).await.unwrap().after().is_none());
-            assert_eq!(timers.markers_of(&pool, &target.to_string()).await.unwrap(),
-                [DueMarker::of_db(pool.clone(), 0, DueKind::Collect, target)]);
-            assert_eq!(reopened.retired_key_leases(target.0).await.unwrap().pending_segments, [target.0]);
-        }
-
-        use crate::maintenance::due_queue::Attempt;
-        let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, target);
-        let work = timers.due(&pool, &marker.prefix(), 0, 17).await.unwrap().into_iter()
-            .find(|work| work.marker == marker).unwrap();
-        let node = rtdb_store::register::NodeId::new("old");
-        let claim = timers.retime(&work, 0, 100, Attempt::Claim { by: &node }).await.unwrap().unwrap();
-        let reopened = CollectionRecords::new(&store);
-        for _ in 0..2 {
-            restore_segment_collections(rtdb_effects::system::monotonic().as_ref(), &reopened, &registers, &cell, &pool).await.unwrap();
-        }
-        timers.settle(&claim.work, 1).await.unwrap();
-        timers.settle(&claim.work, 2).await.unwrap();
-        assert_eq!(timers.markers_of(&pool, marker.subject()).await.unwrap(), [DueMarker { at: 1, ..marker }]);
-    }
-
-    #[test]
-    fn stalled_demand_reads_do_not_delay_a_healthy_neighbour_until_timeout() {
-        use logkeeper_contract::Lsn;
-        use crate::maintenance::due_runner::BUCKET_REVIEW_EVERY;
-        use rtdb_effects::deterministic::{CallFault, DeterministicEffects, FaultPlan, ProcessIdentity, Seed, SiteFilter};
-        use rtdb_reclaim_ledger::collection::CollectionRecords;
-
-        let clock = DeterministicEffects::new(Seed(12), FaultPlan::empty()).unwrap();
-        let faults = clock.consultation();
-        clock.block_on(async move {
-            let units = rtdb_unit_store::memory::MemoryUnits::new();
-            let writer = CollectionRecords::new(units.writer().as_ref());
-            for n in 1..=3 {
-                let db = Uuid::from_u128(n);
-                writer.register_segment_lease(db, SegmentId(n), Lsn(3), Lsn(5)).await.unwrap();
-                if n < 3 {
-                    faults.partition_call(SiteFilter::for_domain("blob").with_operation("get_tagged")
-                        .with_detail(format!("registers/collection/retired-key-leases/{}", db.simple())),
-                        CallFault::Delay(4 * BUCKET_REVIEW_EVERY));
-                }
-            }
-            let store = units.reader(|inner| Arc::new(rtdb_blob::consulted::Consulted::new(inner, faults, ProcessIdentity::new("repair"))));
-            let records = CollectionRecords::new(&store);
-            let registers = DueStore::in_memory();
-            let (cell, pool) = (Cell::new("cell"), Pool::new("here"));
-            let target = Db(Uuid::from_u128(3));
-            let clock = rtdb_effects::system::monotonic();
-            let pass = restore_segment_collections(clock.as_ref(), &records, &registers, &cell, &pool);
-            tokio::pin!(pass);
-            assert!(tokio::time::timeout(BUCKET_REVIEW_EVERY / 2, &mut pass).await.is_err());
-            assert_eq!(registers.timers().markers_of(&pool, &target.to_string()).await.unwrap(),
-                [DueMarker::of_db(pool.clone(), 0, DueKind::Collect, target)]);
-            tokio::time::timeout(BUCKET_REVIEW_EVERY, pass).await.unwrap().unwrap();
-            for n in 1..=2 {
-                let db = Db(Uuid::from_u128(n));
-                assert!(registers.timers().markers_of(&pool, &db.to_string()).await.unwrap().is_empty());
-                assert!(writer.segment_collection_due(db.0).await.unwrap());
-            }
-        });
-    }
-
-    #[tokio::test]
-    async fn refused_report_before_move_is_rediscovered_by_the_destination() {
-        use logkeeper_contract::Lsn;
-        use rtdb_cell_registers::records::NameRecord;
-        use rtdb_reclaim_ledger::collection::CollectionRecords;
-
-        let store = rtdb_unit_store::memory::units();
-        let records = CollectionRecords::new(&store);
-        let registers = DueStore::in_memory();
-        let control = registers.control_records();
-        let (cell, from, to) = (Cell::new("cell"), Pool::new("old"), Pool::new("new"));
-        let db = Db(Uuid::from_u128(4));
-        control.claim_route(&cell, "orders", &from, db, true).await.unwrap();
-        let result = rtdb_writer::flush::register_segment_for_collection(
-            &records, db.0, SegmentId(7), Lsn(3), Lsn(5),
-            |_| async { Err::<(), _>(Anomaly::from_code(rtdb_cell_registers::errors::DUE_EXECUTOR, "Missing reporter")) },
-        ).await;
-        assert!(result.is_err());
-        control.put_name(&to, "orders", None, &NameRecord::bound(db)).await.unwrap();
-        control.route_name_to(&cell, "orders", &to, db).await.unwrap();
-        restore_segment_collections(rtdb_effects::system::monotonic().as_ref(), &records, &registers, &cell, &from).await.unwrap();
-        assert!(registers.timers().markers_of(&from, &db.to_string()).await.unwrap().is_empty());
-        restore_segment_collections(rtdb_effects::system::monotonic().as_ref(), &records, &registers, &cell, &to).await.unwrap();
-        assert_eq!(registers.timers().markers_of(&to, &db.to_string()).await.unwrap(),
-            [DueMarker::of_db(to.clone(), 0, DueKind::Collect, db)]);
-        assert!(records.segment_collection_due(db.0).await.unwrap());
-    }
-
     /// P6-10-cross-pool-drive: a member in another pool is driven by dues of its own pool, keyed by the member. One keyed
     /// by the issuer would be held there as a database that lives elsewhere.
     #[tokio::test]
@@ -1736,6 +1555,28 @@ mod tests {
             .map(|marker| (marker.kind, marker.db())).collect();
         assert_eq!(armed, kinds.map(|kind| (kind, Some(far))).into());
         assert!(timers.markers_of(&here, &far.to_string()).await.unwrap().is_empty());
+    }
+
+    /// A collection that another due ran leaves its rest to a stored due, which a node that starts later reads from the same
+    /// registers.
+    #[tokio::test]
+    async fn an_unfinished_collection_of_another_due_outlives_the_node_that_ran_it() {
+        let registers = DueStore::in_memory();
+        let (cell, pool) = (Cell::new("cell"), Pool::new("pool"));
+        let (owed, done) = (Db(Uuid::from_u128(1)), Db(Uuid::from_u128(2)));
+        for db in [owed, done] {
+            registers.control_records().publish_unnamed_route(&cell, &pool, db).await.unwrap();
+        }
+        let left = rtdb_erasure::Collected { deleted: 3, pending: 1, revisit: None };
+        arm_unfinished(&registers, &cell, &pool, owed, owed, &left).await.unwrap();
+        arm_unfinished(&registers, &cell, &pool, done, done, &rtdb_erasure::Collected { pending: 0, ..left }).await.unwrap();
+
+        let restarted = DueStore::on(registers.directory().clone(), rtdb_effects::system::entropy(), None);
+        let kinds = async |db: Db| -> Vec<DueKind> {
+            restarted.timers().markers_of(&pool, &db.to_string()).await.unwrap().into_iter().map(|marker| marker.kind).collect()
+        };
+        assert_eq!(kinds(owed).await, [DueKind::Collect]);
+        assert_eq!(kinds(done).await, []);
     }
 
     #[tokio::test]
@@ -1810,9 +1651,9 @@ mod tests {
 
     #[test]
     fn a_contradicting_fence_round_surfaces_as_the_typed_corrupted_refusal() {
-        let error = log_error(Refusal::Corrupted);
+        let error = log_error(Cause::Corrupted);
         assert_eq!(error.code, rtdb_log::errors::REFUSED_FAULT);
-        assert_ne!(error.code, log_error(Refusal::Unreachable).code, "contradicting signed fences are not unavailability");
+        assert_ne!(error.code, log_error(Cause::Unreachable).code, "contradicting signed fences are not unavailability");
     }
 
     #[test]

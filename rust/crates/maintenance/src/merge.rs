@@ -28,7 +28,7 @@ use rtdb_scratch::{ScratchFile as SpilledFile, ScratchRegion as SpillRegion, Scr
 use rtdb_unit_store::{HeldView, ReadContext, unit_store::UnitStore};
 use {rtdb_value::{calendar::CivilDate, coord::DatabaseId, error::{Anomaly, Result}, id::StatsSeed, time::EventOp, timestamp::Timestamp}, rtdb_reclaim::row_fate::{RowFate, RowRead, row_fate}};
 use crate::failure::UnjudgedRow;
-use logkeeper_effects::{Monotonic, run_offloaded};
+use bijection_effects::{Monotonic, run_offloaded};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_file_rewrite::{HeldUnits, findings::EvidenceRewrite};

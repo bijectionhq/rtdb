@@ -4,8 +4,6 @@
 mod generation_floor_step;
 #[path = "../../../rust/crates/pg-codec/src/text/column_step.rs"]
 mod column_step;
-#[path = "../../../rust/crates/cell-custody/src/keeper_releases_step.rs"]
-mod keeper_releases_step;
 #[path = "../../../rust/crates/gc/src/coverage_step.rs"]
 mod coverage_step;
 

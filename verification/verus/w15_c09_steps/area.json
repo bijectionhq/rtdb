@@ -72,7 +72,6 @@
     "proof::carriage_step::name_bytes": "rust/crates/value/src/error/carriage_step.rs",
     "proof::laws::writing_a_firing_keeps_the_deadline_event_generation_and_certificate": "verification/verus/w15_c09_steps/laws.rs",
     "proof::desk_step::wakes_residency": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
-    "proof::desk_step::later_witness": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
     "proof::desk_step::append_records": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
     "proof::desk_step::models_found": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
     "proof::desk_step::applied_plainly": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
@@ -911,23 +910,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
           "function": "wakes_residency",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c09_desk_step_later_witness": {
-      "defect": "Goes back behind the time that stands beside a witness.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
-          "find": "Some(at) if at > beside => at",
-          "replace": "Some(at) => at"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
-          "function": "later_witness",
           "category": "postcondition not satisfied"
         }
       ]

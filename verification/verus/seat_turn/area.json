@@ -32,6 +32,23 @@
     "proof::laws::an_append_in_doubt_is_told_as_unknown": "verification/verus/seat_turn/laws.rs"
   },
   "controls": {
+    "a_seal_over_unsettled_keepers_is_sent_again": {
+      "defect": "The seal is sent again although the keepers could not settle the segment that it ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "find": "if unsettled_keepers { Onward::Stop } else { Onward::Again }",
+          "replace": "Onward::Again"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/turn.rs",
+          "function": "after_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_doubt_does_not_stop_the_seat": {
       "defect": "A seat with an append in doubt sends the next one.",
       "mutate": [
@@ -249,23 +266,6 @@
         {
           "file": "rust/crates/log/src/seat/turn.rs",
           "function": "after_reseal",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_judge_that_refused_is_asked_again": {
-      "defect": "The seal is sent again after a judge refused it.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/seat/turn.rs",
-          "find": "    if judged {",
-          "replace": "    if false {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/seat/turn.rs",
-          "function": "after_seal",
           "category": "postcondition not satisfied"
         }
       ]

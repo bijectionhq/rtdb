@@ -53,6 +53,8 @@ sha2.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+logkeeper-proto.workspace = true
+logkeeper-law.workspace = true
 rtdb-store.workspace = true
 tokio.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }

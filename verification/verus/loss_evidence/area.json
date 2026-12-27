@@ -10,7 +10,7 @@
   "required_functions": {
     "proof::evidence::replaced_by": "rust/crates/log/src/lost_end/evidence.rs",
     "proof::evidence::holds": "rust/crates/log/src/lost_end/evidence.rs",
-    "proof::evidence::complete": "rust/crates/log/src/lost_end/evidence.rs",
+    "proof::evidence::follows": "rust/crates/log/src/lost_end/evidence.rs",
     "proof::evidence::extends": "rust/crates/log/src/lost_end/evidence.rs",
     "proof::laws::no_position_is_given_up_without_an_account": "verification/verus/loss_evidence/laws.rs",
     "proof::laws::no_successor_starts_above_the_end": "verification/verus/loss_evidence/laws.rs",
@@ -27,6 +27,23 @@
     "proof::evidence::nothing_above": "rust/crates/log/src/lost_end/evidence.rs"
   },
   "controls": {
+    "a_record_given_up_is_left_out": {
+      "defect": "The account may start above the first position that is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end/evidence.rs",
+          "find": "survivor < from && from - survivor == 1",
+          "replace": "survivor < from"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end/evidence.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "two_other_chains_link": {
       "defect": "Two chains that differ count as one.",
       "mutate": [
@@ -74,23 +91,6 @@
         {
           "file": "rust/crates/log/src/lost_end/evidence.rs",
           "function": "holds",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "one_keeper_is_left_out": {
-      "defect": "The account may leave a keeper out.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/lost_end/evidence.rs",
-          "find": "members - silent == absent",
-          "replace": "members - silent >= absent"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/lost_end/evidence.rs",
-          "function": "complete",
           "category": "postcondition not satisfied"
         }
       ]

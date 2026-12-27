@@ -13,7 +13,7 @@ verify = true
 [features]
 test-support = ["rtdb-effects/deterministic", "rtdb-keys/test-support", "rtdb-log/test-fixtures", "rtdb-log/sim", "rtdb-writer/test-support"]
 verus = [
-    "logkeeper-effects/verus",
+    "bijection-effects/verus",
     "rtdb-budget/verus",
     "rtdb-columnar/verus",
     "rtdb-domain/verus",
@@ -33,7 +33,7 @@ verus = [
 
 [dependencies]
 rtdb-buggify.workspace = true
-logkeeper-effects.workspace = true
+bijection-effects.workspace = true
 arrow-array.workspace = true
 arrow-buffer.workspace = true
 arrow-schema.workspace = true

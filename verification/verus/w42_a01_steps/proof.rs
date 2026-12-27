@@ -6,9 +6,6 @@ mod lib_w42_step;
 #[path = "../../../rust/crates/log/src/database_scope/database_scope_w31_step.rs"]
 mod database_scope_w31_step;
 
-#[path = "../../../rust/crates/log/src/scope_step.rs"]
-mod scope_step;
-
 mod laws;
 
 fn main() {}

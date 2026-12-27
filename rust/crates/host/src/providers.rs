@@ -9,7 +9,7 @@ mod providers_step;
 
 use std::sync::Arc;
 
-use logkeeper_contract::{EvidenceVerifier, SegmentKeys};
+use {logkeeper_contract::EvidenceVerifier, logkeeper_proto::SegmentKeys};
 use rtdb_blob::RegisterSpace;
 use rtdb_effects::Effects;
 use rtdb_identity::{NodeIdentity, Renewal, Standing};
@@ -58,7 +58,7 @@ pub struct NodeProviders {
     /// The cell's control records.
     pub registers: RegisterSpace,
     /// Logkeeper's conditional head objects.
-    pub heads: Arc<dyn logkeeper::Objects>,
+    pub heads: Arc<dyn bijection_object_store::Objects>,
     /// The process's keeper port and its placement source.
     pub log: KeeperBoundary,
     /// Verifies the keepers' fence certificates.
@@ -104,7 +104,7 @@ pub struct FollowerProviders {
     /// The cell's control records.
     pub registers: RegisterSpace,
     /// Logkeeper's conditional head objects.
-    pub heads: Arc<dyn logkeeper::Objects>,
+    pub heads: Arc<dyn bijection_object_store::Objects>,
     /// The process's keeper port and its placement source.
     pub log: KeeperBoundary,
     /// Verifies the keepers' fence certificates.

@@ -1,12 +1,11 @@
 {
-  "summary": "Pure decisions for the turns of the single writer, text samples, series masks, held windows, database directories and installed keepers.",
+  "summary": "Pure decisions for the turns of the single writer, text samples, series masks, held windows and database directories.",
   "caller_sources": [
     "rust/crates/typed-memory/src/durable/writer.rs",
     "rust/crates/fold-persisted/src/history/text_sample.rs",
     "rust/crates/fold-persisted/src/persisted/timeseries_store/series_masks.rs",
     "rust/crates/typed-engine/src/read/held.rs",
-    "rust/crates/unit-store/src/scoped_path.rs",
-    "rust/crates/log/src/scoped_head/installed_keepers.rs"
+    "rust/crates/unit-store/src/scoped_path.rs"
   ],
   "flags": [
     "--edition",
@@ -45,14 +44,6 @@
     "proof::held_step::last_start": "rust/crates/typed-engine/src/read/held/held_step.rs",
     "proof::scoped_path_step::begins_with": "rust/crates/unit-store/src/scoped_path/scoped_path_step.rs",
     "proof::scoped_path_step::name_start": "rust/crates/unit-store/src/scoped_path/scoped_path_step.rs",
-    "proof::keepers_step::abandoned": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
-    "proof::keepers_step::change": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
-    "proof::keepers_step::open_genesis": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
-    "proof::keepers_step::preserve": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
-    "proof::laws::empty_predecessor": "verification/verus/w22_c02_steps/laws.rs",
-    "proof::keepers_step::names_keepers": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
-    "proof::keepers_step::let_go": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
-    "proof::keepers_step::keeps_all": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
     "proof::laws::no_answer_leaves_before_its_clock": "verification/verus/w22_c02_steps/laws.rs",
     "proof::laws::a_clock_is_owed_once": "verification/verus/w22_c02_steps/laws.rs",
     "proof::laws::an_absent_clock_is_the_empty_field": "verification/verus/w22_c02_steps/laws.rs",
@@ -134,28 +125,88 @@
     },
     "reuse_prior_time": {
       "defect": "A nonempty log may advance at its predecessor timestamp.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/durable/writer/writer_step.rs","find":"previous == 0 || stamp > time","replace":"previous == 0 || stamp >= time"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/durable/writer/writer_step.rs","function":"submission_advance","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "find": "previous == 0 || stamp > time",
+          "replace": "previous == 0 || stamp >= time"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "function": "submission_advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "advance_stationary_control": {
       "defect": "A stationary control takes the next register position.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/durable/writer/writer_step.rs","find":"if !register { return false; }","replace":"if !register { return true; }"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/durable/writer/writer_step.rs","function":"register_advance","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "find": "if !register { return false; }",
+          "replace": "if !register { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "function": "register_advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "lose_rotation": {
       "defect": "A lost capture leaves the writer live.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/durable/writer/writer_step.rs","find":"failed || matches!(holders, Some(1))","replace":"failed || matches!(holders, Some(0))"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/durable/writer/writer_step.rs","function":"session_stopped","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "find": "failed || matches!(holders, Some(1))",
+          "replace": "failed || matches!(holders, Some(0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "function": "session_stopped",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "bypass_group": {
       "defect": "A grouped turn takes the synchronous reply path.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/durable/writer/writer_step.rs","find":"ReplyPath::Direct => !grouped,","replace":"ReplyPath::Direct => true,"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/durable/writer/writer_step.rs","function":"permits_reply","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "find": "ReplyPath::Direct => !grouped,",
+          "replace": "ReplyPath::Direct => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "function": "permits_reply",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "defer_pending_clock": {
       "defect": "A pending clock leaves as if the turn had settled.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/durable/writer/writer_step.rs","find":"!pending && !stopped","replace":"!stopped"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/durable/writer/writer_step.rs","function":"turn_settled","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "find": "!pending && !stopped",
+          "replace": "!stopped"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "function": "turn_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w22_c02_writer_receipt_origin": {
       "defect": "Sign a receipt for another log at the same head.",
@@ -459,82 +510,6 @@
         {
           "file": "rust/crates/unit-store/src/scoped_path/scoped_path_step.rs",
           "function": "name_start",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_later_revision_alone_implies_cancellation": {
-      "defect": "A later revision alone cannot exclude a protected installation.",
-      "mutate": [{"file":"rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs","find":"later_revision && !published","replace":"later_revision"}],
-      "expect": [{"file":"rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs","function":"abandoned","category":"postcondition not satisfied"}]
-    },
-    "a_late_install_discards_the_genesis": {
-      "defect": "A late retry rewrites the complete genesis as a roster.",
-      "mutate": [{"file":"rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs","find":"(Form::Roster, Some((Form::Roster, true))) |","replace":"(Form::Roster, Some((Form::Genesis, true))) => Change::NewRoster, (Form::Roster, Some((Form::Roster, true))) |"}],
-      "expect": [{"file":"rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs","function":"change","category":"postcondition not satisfied"}]
-    },
-    "a_handover_is_undone": {
-      "defect": "An empty predecessor is recreated without the witnessed roster.",
-      "mutate": [{"file":"rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs","find":"(Form::Genesis, None) => Change::Lost","replace":"(Form::Genesis, None) => Change::SaveGenesis"}],
-      "expect": [{"file":"rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs","function":"change","category":"postcondition not satisfied"}]
-    },
-    "a_roll_saves_a_different_segment": {
-      "defect": "A predecessor is saved under a different segment identifier.",
-      "mutate": [{"file":"rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs","find":"if segment != genesis { return Err(()); }","replace":""}],
-      "expect": [{"file":"rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs","function":"preserve","category":"postcondition not satisfied"}]
-    },
-    "a_saved_genesis_ignores_the_segment": {
-      "defect": "The stored database alone admits a genesis for another segment.",
-      "mutate": [{"file":"rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs","find":"same_database && stored == requested","replace":"same_database"}],
-      "expect": [{"file":"rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs","function":"open_genesis","category":"postcondition not satisfied"}]
-    },
-    "w22_c02_keepers_names_keepers": {
-      "defect": "Takes an entry that names no keeper.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
-          "find": "    members > 0\n",
-          "replace": "    true\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
-          "function": "names_keepers",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c02_keepers_let_go": {
-      "defect": "Tells of a lost entry where none went.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
-          "find": "    after != before\n",
-          "replace": "    true\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
-          "function": "let_go",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c02_keepers_keeps_all": {
-      "defect": "Forgets that an entry was taken over.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
-          "find": "    owed == 0\n",
-          "replace": "    true\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
-          "function": "keeps_all",
           "category": "postcondition not satisfied"
         }
       ]

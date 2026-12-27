@@ -51,10 +51,6 @@
     "proof::authority_step::still_current": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
     "proof::tier_step::pipeline_depth": "rust/crates/log/src/keeper/tier_step.rs",
     "proof::tier_step::has_zones": "rust/crates/log/src/keeper/tier_step.rs",
-    "proof::tier_step::mebibytes": "rust/crates/log/src/keeper/tier_step.rs",
-    "proof::tier_step::append_budget": "rust/crates/log/src/keeper/tier_step.rs",
-    "proof::tier_step::store_seconds": "rust/crates/log/src/keeper/tier_step.rs",
-    "proof::tier_step::transport_covers": "rust/crates/log/src/keeper/tier_step.rs",
     "proof::tier_step::initial_members": "rust/crates/log/src/keeper/tier_step.rs",
     "proof::tier_step::refresh_source": "rust/crates/log/src/keeper/tier_step.rs",
     "proof::sort_step::array_bytes": "rust/crates/query-operators/src/sort/sort_step.rs",
@@ -70,7 +66,6 @@
     "proof::laws::an_absent_place_has_neither_rows_nor_summary": "verification/verus/w20_c19_steps/laws.rs",
     "proof::laws::an_offered_protocol_survives_exact_negotiation": "verification/verus/w20_c19_steps/laws.rs",
     "proof::laws::an_override_survives_inheritance": "verification/verus/w20_c19_steps/laws.rs",
-    "proof::laws::a_shorter_hold_still_fits": "verification/verus/w20_c19_steps/laws.rs",
     "proof::laws::the_type_reservation_covers_the_cache": "verification/verus/w20_c19_steps/laws.rs",
     "proof::laws::a_version_of_the_same_row_never_exhausts_the_page": "verification/verus/w20_c19_steps/laws.rs",
     "proof::laws::exhaustion_leaves_the_previous_key": "verification/verus/w20_c19_steps/laws.rs",
@@ -652,74 +647,6 @@
         {
           "file": "rust/crates/log/src/keeper/tier_step.rs",
           "function": "has_zones",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c19_tier_mebibytes": {
-      "defect": "Uses kibibytes for a lane.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/keeper/tier_step.rs",
-          "find": "    (count as u64) * 1048576\n",
-          "replace": "    (count as u64) * 1024\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/keeper/tier_step.rs",
-          "function": "mebibytes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c19_tier_append_budget": {
-      "defect": "Omits the factor of four for keeper replication.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/keeper/tier_step.rs",
-          "find": "    mebibytes(task_mib) / 16\n",
-          "replace": "    mebibytes(task_mib) / 4\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/keeper/tier_step.rs",
-          "function": "append_budget",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c19_tier_store_seconds": {
-      "defect": "Leaves no time for the second bucket.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/keeper/tier_step.rs",
-          "find": "    first as u64 + second as u64\n",
-          "replace": "    first as u64\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/keeper/tier_step.rs",
-          "function": "store_seconds",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c19_tier_transport_covers": {
-      "defect": "Refuses an exact fit at the transport deadline.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/keeper/tier_step.rs",
-          "find": "    call <= deadline && hold <= deadline - call\n",
-          "replace": "    call <= deadline && hold < deadline - call\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/keeper/tier_step.rs",
-          "function": "transport_covers",
           "category": "postcondition not satisfied"
         }
       ]

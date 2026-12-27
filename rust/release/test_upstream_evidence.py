@@ -36,11 +36,10 @@ class ContractTest(unittest.TestCase):
     def public(self, name):
         return " ".join(self.keys[name].with_suffix(".pub").read_text().split()[:2])
 
-    def contract(self, linked=LINKED, literals=(f"logkeeper LOG_FORMAT={VERSION}", "logkeeper STORE_VERSION=19"), **decided):
-        self.write(upstream.PERSISTED, {"revision": LINKED, "names": {"wire.literal": list(literals)}})
+    def contract(self, pin=LINKED, **decided):
         self.write(upstream.CONTRACT, {
-            "keepers_behind": 0, "revisions": {OTHER: VERSION}, "attesters": {"logkeeper-ci": self.public("logkeeper-ci")}, **decided})
-        return upstream.Contract(self.repository, linked)
+            "linked": {"revision": LINKED, "version": VERSION}, "keepers_behind": 0, "revisions": {OTHER: VERSION}, "attesters": {"logkeeper-ci": self.public("logkeeper-ci")}, **decided})
+        return upstream.Contract(self.repository, pin)
 
     def attest(self, name="attestation.json", key="logkeeper-ci", namespace=upstream.NAMESPACE, **fields):
         document = self.write(name, {"schema": 1, "contract": VERSION, "revision": LINKED, "outcome": "passed",
@@ -50,13 +49,18 @@ class ContractTest(unittest.TestCase):
                        check=True, capture_output=True)
         return document
 
-    def test_the_linked_version_is_the_format_that_the_name_ledger_states(self):
+    def test_the_linked_version_is_stated_once_and_for_the_pinned_revision_alone(self):
         self.assertEqual(self.contract().of(LINKED), VERSION)
+        self.assertEqual(upstream.linked_contract_ref(self.repository), LINKED)
         with self.assertRaisesRegex(ValueError, "another Logkeeper revision than the linked"):
-            self.contract(linked=OTHER)
-        for literals in ((), ("logkeeper LOG_FORMAT=34", "logkeeper LOG_FORMAT=35")):
-            with self.subTest(literals), self.assertRaisesRegex(ValueError, "one LOG_FORMAT"):
-                self.contract(literals=literals)
+            self.contract(pin=OTHER)
+        with self.assertRaisesRegex(ValueError, "a second contract version"):
+            self.contract(revisions={LINKED: VERSION})
+        for linked in (None, {}, {"revision": LINKED}, {"revision": "main", "version": VERSION}, {"revision": LINKED, "version": 0},
+                       {"revision": LINKED, "version": True}, {"revision": LINKED, "version": str(VERSION)},
+                       {"revision": LINKED, "version": VERSION, "store": 1}):
+            with self.subTest(linked), self.assertRaisesRegex(ValueError, "one full commit and its contract version"):
+                self.contract(linked=linked)
 
     def test_a_malformed_decision_is_refused(self):
         for decided in (

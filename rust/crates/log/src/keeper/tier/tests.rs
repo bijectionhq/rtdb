@@ -7,22 +7,24 @@ use std::{
 };
 
 use bytes::Bytes;
-use logkeeper::{KeeperDirectory, LogConfig, MemoryRegisters, NODE_BUCKETS, Objects};
-use logkeeper_contract::{
-    Clock, EvidenceVerifier as _, HeadVersion, Heads, KeeperId, LogId, LogRef, NO_ROOT, Next, NodeId, Refusal, Sealed, WriteError,
-    root_digest,
-};
+use {logkeeper::{KeeperDirectory, LogConfig, NODE_BUCKETS}, logkeeper_testkit::MemoryRegisters, bijection_object_store::Objects};
+use {logkeeper_proto::{Clock, Heads, Next, Cause, Sealed, WriteFailure}, logkeeper_contract::{EvidenceVerifier as _, HeadVersion, KeeperId, LogId, LogRef, NO_ROOT, NodeId, root_digest}};
 use logkeeper_keeper::BuildStanding;
 use logkeeper_net::Discovery;
-use logkeeper_proto::{Admission, BuildId, HintState, KeeperHint, KeeperPresence, MAX_BUCKET_READS, NamedBuckets, Run, index_hint, provision_zone};
+use {logkeeper_proto::{Admission, BuildId, HintState, KeeperHint, KeeperPresence, NamedBuckets, Run, index_hint, provision_zone}, logkeeper_law::MAX_BUCKET_READS};
 use logkeeper_testkit::{
     CountingPort, CountingRegisters, CountingSegmentKeys, MemoryKeepers, MemorySegmentKeys, TestIdentities,
 };
 
 use rtdb_domain::{names::CellName, placement::{DbRef, PoolId, Scope}};
 
-use crate::{log_address::{cluster, group_id, group_ref, log_id, log_ref}, memory::{CutBeforeWrite, named}, terminal::LogEnding};
+use crate::{log_address::{cluster, group_id, group_ref, log_id, log_ref}, memory::{CutBeforeWrite, named}, refusal::{HeadRefusal, Ruling}, terminal::LogEnding};
 use super::{LogTier, MAX_CALL_TIMEOUT, Placement, Scale, TierRefusal, Zones};
+
+/// Whether RTDB itself refused, by this very ruling.
+fn ruled<E: Clone + Into<HeadRefusal>>(error: &WriteFailure<E>, ruling: &Ruling) -> bool {
+    matches!(error, WriteFailure::Definite(refusal) if refusal.clone().into() == HeadRefusal::Ruled(ruling.clone()))
+}
 
 fn directory(hints: Arc<dyn Objects>, zones: &Zones) -> Arc<KeeperDirectory> {
     Arc::new(KeeperDirectory::new(
@@ -56,7 +58,7 @@ fn tier_with(keepers: &MemoryKeepers, cell: &CellName, pool: &PoolId, caller_cel
         cell.clone(),
         pool.clone(),
         1000,
-        LogConfig::new(Q),
+        heeding_the_operator(),
         keepers.identities(),
         Arc::new(MemorySegmentKeys::new()),
         crate::keeper::node_ports(&rtdb_effects::system::effects()),
@@ -90,10 +92,7 @@ fn a_scale_sets_the_writers_pipeline_depth_only_when_it_names_one_and_the_tier_r
 
     let set = Scale::default().log_config(LogConfig::new(Q));
     assert_eq!(set.validate(), Ok(()));
-    assert_eq!(
-        (set.store_timeout, set.lane_bytes, set.append_memory),
-        (super::STORE_TIMEOUT, super::LANE_BYTES, super::APPEND_MEMORY),
-    );
+    assert_eq!((set.store_timeout, set.memory), (default.store_timeout, super::LOG_MEMORY));
 
     let keepers = MemoryKeepers::new(6, 3, 1000);
     let pool = pool_named("pool");
@@ -141,7 +140,7 @@ fn a_tier_on_keepers_reuses_the_nodes_logkeeper_client() {
 
 #[tokio::test]
 async fn pool_clocks_survive_reopening_and_follow_the_address_on_a_move() {
-    use logkeeper_contract::ClockBounds;
+    use logkeeper_law::ClockBounds;
 
     let keepers = MemoryKeepers::new(6, 3, 1000);
     let cell = cell_named("cell");
@@ -201,57 +200,24 @@ async fn node_logs_keep_the_bound_register_and_refuse_an_unprovisioned_directory
     assert!(ended(&tier.scoped_heads()).is_ok());
     let routed = open(Scope { cell: cell.clone(), pool: pool_named("peer") }).unwrap();
     let registers = tier.scoped_heads();
-    let id = uuid::Uuid::from_u128(51);
-    let duty = |log: &crate::DatabaseLog| crate::database_scope::SegmentKeepers {
-        db: log.db.clone(), segment: logkeeper_contract::SegmentId(17), members: keepers.members(), issued_by_ms: 1,
-    };
-    let local = own.database(id);
-    assert!(local.owns_keepers_of(&duty(&local)));
-    let unchanged = local.clone().routed_to(pool.clone()).unwrap();
-    assert!(unchanged.owns_keepers_of(&duty(&local)));
-    assert!(own.node_log_databases().is_some());
-    assert!(routed.node_log_databases().is_none());
-    let peer = routed.scope.pool.clone();
-    assert!(open(Scope { cell: cell_named("other"), pool: pool.clone() }).is_err());
-    let changed_pool = own.clone().routed_to(peer.clone()).unwrap();
-    assert!(changed_pool.node_log_databases().is_none());
-    let rebound = local.clone().routed_to(peer).unwrap();
-    for db in [
-        routed.database(id), changed_pool.database(id),
-        rebound.clone(), rebound.pool().database(id), rebound.routed_to(pool.clone()).unwrap(),
-    ] {
-        let kept = duty(&db);
-        assert!(!db.owns_keepers_of(&kept));
-        assert!(matches!(
-            db.inspect_members(&kept.db, kept.segment, &kept.members, kept.issued_by_ms).await,
-            Err(Refusal::NotInScope),
-        ));
-        let receipt = crate::release_evidence::keeper_journaled(kept.clone());
-        assert!(matches!(db.release_members(&receipt, &kept.members, &[]).await, Err(Refusal::NotInScope)));
-    }
+    let local = own.database(uuid::Uuid::from_u128(51));
     for handle in [own, routed] {
         assert!(Arc::ptr_eq(handle.scoped_heads().unwrap(), &registers));
         let db = handle.database(uuid::Uuid::from_u128(51));
         assert!(Arc::ptr_eq(db.scoped_heads().unwrap(), &registers));
         assert!(Arc::ptr_eq(db.pool().scoped_heads().unwrap(), &registers));
-        assert!(db.installed_keepers().await.is_err());
-        assert!(db.terminal_roster_page(None).await.is_err());
-        assert!(db.fence_departure().await.is_err());
-        let receipt = crate::release_evidence::keeper_journaled(crate::database_scope::SegmentKeepers {
-            db: db.db.clone(), segment: logkeeper_contract::SegmentId(17), members: keepers.members(), issued_by_ms: 1,
-        });
-        assert!(db.hand_over_installed(&[receipt]).await.is_err());
+        assert!(db.is_on_record_here().await.is_err(), "no answer for a head that nobody made");
     }
 
     let foreign = PoolId::new("foreign".to_owned().try_into().unwrap(), pool.name.clone());
-    assert!(matches!(local.routed_to(foreign.clone()), Err(Refusal::NotInScope)));
+    assert!(matches!(local.routed_to(foreign.clone()), Err(Cause::NotInScope)));
     assert!(open(Scope { cell, pool: foreign }).is_err());
     assert!(open(Scope { cell: cell_named("other"), pool }).is_err());
 }
 
 #[tokio::test(start_paused = true)]
 async fn fresh_positions_seed_a_grant_and_a_cutoff_refuses_before_install() {
-    use logkeeper_contract::{Birth, Lsn, Record, WriteError};
+    use {logkeeper_proto::{Birth, WriteFailure}, logkeeper_contract::{Lsn, Record}};
 
     let cell = cell_named("cell");
     let pool = pool_named("pool");
@@ -259,7 +225,7 @@ async fn fresh_positions_seed_a_grant_and_a_cutoff_refuses_before_install() {
     let log = tier(&keepers, &cell, &pool, &cell).log().unwrap();
     let db = log_at(&cell, &pool, 51);
     let cold = log.birth(&db, Birth::empty(db.log, NO_ROOT)).await.unwrap();
-    let Sealed::Hot { head, writer } = log.seal(logkeeper_contract::SealEnvelope::new(
+    let Sealed::Hot { head, writer } = log.seal(logkeeper_proto::SealEnvelope::new(
         &db, cold.version, Next::Open { checkpoint: None, last_allowed: Some(Lsn(1)) },
     )).await.unwrap() else { panic!("expected a writer at birth") };
 
@@ -271,22 +237,22 @@ async fn fresh_positions_seed_a_grant_and_a_cutoff_refuses_before_install() {
     let record = Record::new(Bytes::from_static(b"record"), [0; 32]);
     let segment = writer.segment().clone();
     let records = vec![record.clone()];
-    let expected = logkeeper_contract::AppendExpectation::for_records(segment.id, position, &records, None).unwrap();
+    let expected = logkeeper_proto::AppendExpectation::for_records(segment.id, position, &records).unwrap();
     let appended = writer.send(position, records).unwrap()
         .resolve_verified(&segment, &expected, &*keepers.identities()).await.unwrap();
     assert_eq!(appended.end(), position);
     assert!(appended.stamps().stamps.iter().all(|stamp| stamp.chain == appended.chain()));
     assert!(matches!(writer.send(Lsn(2), vec![record]),
-        Err(WriteError::Definite(Refusal::PastEnd { last_allowed: Lsn(1), end: None }))));
-    assert!(matches!(log.seal(logkeeper_contract::SealEnvelope::new(&db, head.version, Next::Open { checkpoint: None, last_allowed: Some(Lsn(0)) })).await,
-        Err(WriteError::Definite(Refusal::PastEnd { last_allowed: Lsn(0), end: Some(Lsn(1)) }))));
+        Err(WriteFailure::Definite(Cause::PastEnd { last_allowed: Lsn(1), end: None }))));
+    assert!(matches!(log.seal(logkeeper_proto::SealEnvelope::new(&db, head.version, Next::Open { checkpoint: None, last_allowed: Some(Lsn(0)) })).await,
+        Err(WriteFailure::Definite(Cause::PastEnd { last_allowed: Lsn(0), end: Some(Lsn(1)) }))));
     assert_eq!(log.head(&db).await.unwrap().unwrap().version, head.version);
 }
 
 #[tokio::test(start_paused = true)]
 async fn head_publication_keeps_the_fenced_predecessors_exact_cut() {
     use crate::{scoped_head::RecordedCut, segment_log::commitment::StoredFrame};
-    use logkeeper_contract::{Birth, Lsn, Record};
+    use {logkeeper_proto::Birth, logkeeper_contract::{Lsn, Record}};
     use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening};
     use rtdb_value::timestamp::Timestamp;
 
@@ -305,7 +271,7 @@ async fn head_publication_keeps_the_fenced_predecessors_exact_cut() {
     let log = tier.log().unwrap();
     let served = tier.scoped_heads().served_database(&log, NodeId(1)).unwrap();
     let ledger = || rtdb_served::served::Revocations::<crate::served::LogDomain>::over(
-        log.clone(), log.clone(), served.clone(), keepers.identities(), log.monotonic().clone(), logkeeper_contract::ClockBounds::DEFAULT,
+        log.clone(), log.clone(), served.clone(), keepers.identities(), log.monotonic().clone(), logkeeper_law::ClockBounds::DEFAULT,
     );
     let claim = uuid::Uuid::from_u128(52);
     ledger().serve(claim, logkeeper_contract::SegmentId(5), Lsn(1), rtdb_served::served::ServedClaim { position: Lsn(3) })
@@ -316,9 +282,9 @@ async fn head_publication_keeps_the_fenced_predecessors_exact_cut() {
     let db = DbRef { cell: cell.clone(), pool, db: uuid::Uuid::from_u128(51) };
     let at = log_ref(&db);
     let created = log.birth(&at, Birth::empty(at.log, NO_ROOT)).await.unwrap();
-    let Sealed::Hot { head, writer } = log.seal(logkeeper_contract::SealEnvelope::new(&at, created.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap()
+    let Sealed::Hot { head, writer } = log.seal(logkeeper_proto::SealEnvelope::new(&at, created.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap()
         else { panic!("expected a writer at birth"); };
-    let append = async |writer: &dyn logkeeper_contract::Writer, position, time| {
+    let append = async |writer: &dyn logkeeper_proto::Writer, position, time| {
         let header = FrameHeader::Continuing(ContinuingHeader { segment: writer.segment().id, idle_rounds: Vec::new(),
             time: ContinuingTime::Committed(Timestamp(time)), coordinates: FrameCoordinates::aligned(0),
             digest: [3; 32], commitment: None,
@@ -331,7 +297,7 @@ async fn head_publication_keeps_the_fenced_predecessors_exact_cut() {
         cut
     };
     let cut = append(writer.as_ref(), 1, 29).await;
-    let Sealed::Hot { head, writer } = log.seal(logkeeper_contract::SealEnvelope::new(&at, head.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap()
+    let Sealed::Hot { head, writer } = log.seal(logkeeper_proto::SealEnvelope::new(&at, head.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap()
         else { panic!("expected a successor after the roll"); };
     assert_eq!(tier.scoped_heads().read(&db, None).await.unwrap().cut, cut);
     assert_eq!(head.value.recorded(), Lsn(1));
@@ -343,9 +309,10 @@ async fn head_publication_keeps_the_fenced_predecessors_exact_cut() {
     let source = crate::PoolLog::new(log, keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope {
         cell: cell.clone(), pool: db.pool.clone(),
     }).with_scoped_heads(tier.scoped_heads()).database(db.db);
-    let installed = source.installed_keepers().await.unwrap();
-    assert_eq!(installed.len(), 2, "each installed segment is on record, the rolled one included");
-    assert!(installed.contains(&crate::database_scope::SegmentKeepers::of(&segment).unwrap()));
+    let logkeeper_proto::Predecessor::Segment { id: rolled, .. } = &segment.genesis.predecessor else { panic!("the roll continues a segment") };
+    for installed in [segment.id, *rolled] {
+        assert!(source.recorded_segment(&source.log_ref(), installed).await.unwrap().is_some(), "each installed segment is on record, the rolled one included");
+    }
     let move_id = uuid::Uuid::from_u128(88);
     let next = crate::ParkedRoot::assumed(Bytes::from_static(b"source checkpoint"), end, chain, Lsn(0));
     let parked = source.seal_parked_for_move(head.version, next, cut, move_id, Bytes::from_static(b"order")).await.unwrap();
@@ -357,8 +324,8 @@ async fn head_publication_keeps_the_fenced_predecessors_exact_cut() {
 /// head store admit its key for every one, and it reads what a member wrote.
 #[tokio::test(start_paused = true)]
 async fn a_boundary_without_a_member_certificate_writes_nothing() {
-    use logkeeper::locator::head_key;
-    use logkeeper_contract::{Birth, Lsn, ObjectOperation, SealEnvelope, SegmentId};
+    use logkeeper_proto::locator::head_key;
+    use {logkeeper_proto::{Birth, SealEnvelope}, logkeeper_contract::{Lsn, SegmentId}, bijection_object_store::ObjectOperation};
     use rtdb_served::served::ServedClaim;
 
     let cell = cell_named("cell");
@@ -381,7 +348,7 @@ async fn a_boundary_without_a_member_certificate_writes_nothing() {
     let log = reader.log().unwrap();
     let served = reader.scoped_heads().served_database(&log, NodeId(1)).unwrap();
     let ledger = rtdb_served::served::Revocations::<crate::served::LogDomain>::over(
-        log.clone(), log.clone(), served.clone(), keepers.identities(), log.monotonic().clone(), logkeeper_contract::ClockBounds::DEFAULT,
+        log.clone(), log.clone(), served.clone(), keepers.identities(), log.monotonic().clone(), logkeeper_law::ClockBounds::DEFAULT,
     );
     assert!(ledger.serve(uuid::Uuid::from_u128(52), SegmentId(5), Lsn(1), ServedClaim { position: Lsn(3) }).await.is_err());
     assert!(registers.get(&head_key(&log_ref(&served))).await.unwrap().is_none());
@@ -389,7 +356,7 @@ async fn a_boundary_without_a_member_certificate_writes_nothing() {
     let unborn = log_at(&cell, &pool, 51);
     assert!(matches!(
         log.birth(&unborn, Birth::empty(unborn.log, NO_ROOT)).await,
-        Err(WriteError::Definite(Refusal::StorageDenied { operation: ObjectOperation::Put, .. })),
+        Err(WriteFailure::Definite(Cause::StorageDenied { access: logkeeper_proto::StorageAccess::Write, .. })),
     ));
     assert!(registers.get(&head_key(&unborn)).await.unwrap().is_none());
 
@@ -408,27 +375,26 @@ async fn a_boundary_without_a_member_certificate_writes_nothing() {
     assert!(read.get(&db, segment).await.is_ok());
     assert_eq!(
         read.observe_retirement(&db.owner.scope, db.log, segment).await.unwrap(),
-        logkeeper_contract::SegmentKeyRetirement::Present,
+        logkeeper_proto::SegmentKeyRetirement::Present,
     );
     assert!(reader.keeper_inspection(&Scope { cell, pool }).is_none());
-    assert!(matches!(log.start_retirements(), Err(Refusal::NotInScope)));
-    assert!(matches!(log.wake_retirements(&db), Err(Refusal::NotInScope)));
-    assert!(matches!(log.probe_keys(&db, segment).await, Err(WriteError::Definite(Refusal::NotInScope))));
+    assert!(matches!(log.dispose_log(&db).await, Err(WriteFailure::Definite(Cause::NotInScope))));
+    assert!(matches!(log.probe_keys(&db, segment).await, Err(WriteFailure::Definite(Cause::NotInScope))));
     assert!(matches!(
-        read.create(&db, SegmentId(91), created.version, &logkeeper_contract::Key32::new([2; 32])).await,
-        Err(logkeeper_contract::SegmentKeyError::Denied { operation: ObjectOperation::Put, .. }),
+        read.create(&db, SegmentId(91), created.version, &logkeeper_primitives::Key32::new([2; 32])).await,
+        Err(logkeeper_proto::SegmentKeyError::Denied { access: logkeeper_proto::StorageAccess::Write, .. }),
     ));
     assert!(matches!(
         read.follow_retirement(&db.owner.scope, db.log, segment).await,
-        Err(logkeeper_contract::SegmentKeyObservationError::Denied { operation: ObjectOperation::Put, .. }),
+        Err(logkeeper_proto::SegmentKeyObservationError::Denied { access: logkeeper_proto::StorageAccess::Write, .. }),
     ));
     assert!(read.retirement_inventory(&db.owner.scope).unwrap().is_none());
     assert!(read.list(db.log).await.is_err());
     assert!(read.inspect_live(db.log, segment).await.is_err());
-    assert!(matches!(
-        member.segment_keys().get(&db, SegmentId(91)).await,
-        Err(logkeeper_contract::SegmentKeyError::NotFound),
-    ));
+    assert_eq!(
+        member.segment_keys().observe_retirement(&db.owner.scope, db.log, SegmentId(91)).await.unwrap(),
+        logkeeper_proto::SegmentKeyRetirement::Absent,
+    );
 }
 
 
@@ -452,11 +418,11 @@ async fn observation_binds_the_original_register_and_hot_database() {
     let _writer = source.seal(cold.version, Next::Open { checkpoint: None, last_allowed: None }).await.unwrap();
     let observed = source.observe_head().await.unwrap();
     source.check_head(&observed.head.value).unwrap();
-    assert_eq!(foreign.check_head(&observed.head.value), Err(Refusal::InvalidBasis));
-    assert!(matches!(foreign.segment_holding_from(&observed.head.value, Lsn(1)).await, Err(Refusal::InvalidBasis)));
+    assert_eq!(foreign.check_head(&observed.head.value), Err(Cause::InvalidBasis));
+    assert!(matches!(foreign.segment_holding_from(&observed.head.value, Lsn(1)).await, Err(Cause::InvalidBasis)));
     for consumer in [&foreign, &parallel] {
-        assert_eq!(consumer.latest_seal_from(&observed).await, Err(Refusal::InvalidBasis));
-        assert!(matches!(consumer.seal_holding_from(&observed, Lsn(1)).await, Err(Refusal::InvalidBasis)));
+        assert_eq!(consumer.latest_seal_from(&observed).await, Err(Cause::InvalidBasis));
+        assert!(matches!(consumer.seal_holding_from(&observed, Lsn(1)).await, Err(Cause::InvalidBasis)));
         assert!(consumer.observed_frame(&observed, Lsn(1)).await.is_err());
     }
 }
@@ -467,8 +433,7 @@ async fn keeper_resume_seats_only_its_selected_predecessor_and_keeps_standing_th
     let pool = pool_named("pool");
     let keepers = MemoryKeepers::new(3, 3, 1000).in_cluster(cluster(&cell)).unwrap();
     let tier = tier(&keepers, &cell, &pool, &cell);
-    let native = tier.log().unwrap();
-    let log = crate::PoolLog::new(native.clone(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
+    let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell: cell.clone(), pool })
         .with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(74));
     log.create(Bytes::from_static(b"root")).await.unwrap();
     let cold = log.observe_head().await.unwrap();
@@ -482,7 +447,7 @@ async fn keeper_resume_seats_only_its_selected_predecessor_and_keeps_standing_th
             3 => edited.edit_projection().head.annex = Bytes::from_static(b"edited"),
             _ => edited.edit_projection().head.version.0 += 1,
         }
-        assert_eq!(log.begin_resume(&edited, pending.clone()).await, Err(WriteError::Definite(Refusal::InvalidBasis)));
+        assert_eq!(log.begin_resume(&edited, pending.clone()).await, Err(WriteFailure::Definite(Cause::InvalidBasis)));
         edited = log.observe_head().await.unwrap();
         assert_eq!(edited, cold);
     }
@@ -492,16 +457,9 @@ async fn keeper_resume_seats_only_its_selected_predecessor_and_keeps_standing_th
     assert_eq!(selected.head.value, cold.head.value);
     assert_eq!(log.control_annex(&selected.head).await.unwrap(), pending);
     let attempted_move = log.fence_parked_for_move(&selected, uuid::Uuid::from_u128(77), Bytes::from_static(b"move")).await;
-    assert!(matches!(attempted_move,
-        Err(WriteError::Definite(Refusal::JudgeRefused { code, .. })) if code == crate::errors::RESUMING.name));
+    assert!(ruled(&attempted_move.err().unwrap(), &Ruling::Resuming));
     let wake = Next::Open { checkpoint: None, last_allowed: None };
-    assert!(matches!(log.seal(selected.head.version, wake.clone()).await,
-        Err(WriteError::Definite(Refusal::JudgeRefused { code, .. })) if code == crate::errors::RESUMING.name));
-    let unprepared = logkeeper_contract::SealEnvelope::new(&log.log_ref(), selected.head.version, wake);
-    assert!(matches!(log.heads().seal(unprepared.clone()).await,
-        Err(WriteError::Definite(Refusal::JudgeRefused { code, .. })) if code == crate::errors::RESUMING.name));
-    assert!(matches!(native.seal(unprepared).await,
-        Err(WriteError::Definite(Refusal::JudgeRefused { code, .. })) if code == crate::errors::RESUMING.name));
+    assert!(ruled(&log.seal(selected.head.version, wake).await.err().unwrap(), &Ruling::Resuming));
     assert_eq!(log.head().await.unwrap(), selected.head);
     assert!(log.resume_seat_at(&cold).await.is_err());
     use crate::database_scope::ResumeSeat;
@@ -510,8 +468,7 @@ async fn keeper_resume_seats_only_its_selected_predecessor_and_keeps_standing_th
     assert_eq!(head.annex, selected.head.annex);
     assert!(matches!(log.resume_seat_at(&selected).await, Ok(ResumeSeat::Replayed(original)) if original == head));
     let installed = log.observe_head().await.unwrap();
-    assert!(matches!(log.resume_seat_at(&installed).await,
-        Err(WriteError::Definite(Refusal::JudgeRefused { code, .. })) if code == crate::errors::RESUMING.name));
+    assert!(ruled(&log.resume_seat_at(&installed).await.err().unwrap(), &Ruling::Resuming));
     assert_eq!(installed.writer_epoch.0, selected.head.version.0 + 1);
     assert_eq!(log.control_annex(&installed.head).await.unwrap(), pending);
     assert_eq!(log.complete_resume(&installed, Bytes::from_static(b"completed")).await.unwrap().version.0, installed.writer_epoch.0 + 1);
@@ -522,7 +479,7 @@ async fn keeper_resume_seats_only_its_selected_predecessor_and_keeps_standing_th
 
 #[tokio::test(start_paused = true)]
 async fn a_private_restore_seals_and_rolls_under_its_own_turn() {
-    use logkeeper_contract::{Lsn, Record, SealEnvelope, SegmentId};
+    use {logkeeper_contract::{Lsn, Record, SegmentId}, logkeeper_proto::SealEnvelope};
 
     let cell = cell_named("cell");
     let pool = pool_named("pool");
@@ -535,29 +492,23 @@ async fn a_private_restore_seals_and_rolls_under_its_own_turn() {
     let cold = log.heads().set_annex(&log.db, cold.version, cold.annex.clone()).await.unwrap();
     let epoch = log.observe_head().await.unwrap().writer_epoch.0;
     let (_, _, claim) = registers.begin_restore(&log.db, cold.version, [7; 32], epoch).await.unwrap();
-    let input = claim.turn(&registers, &log.db).unwrap().register_input();
-    let private = log.for_restore(&claim).unwrap();
+    let private = log.for_restore(&claim).await.unwrap();
     let given_up = crate::database_scope::HistoryGivenUp::fixture(private.database(), Lsn(0));
     let children = crate::settled_children::SettledChildren::of(private.database(), &crate::ended::fixtures::closed(b""), &[]).unwrap();
-    assert!(matches!(private.terminal_segments(&given_up, &children).await, Err(Refusal::InvalidBasis)), "a private view deletes no key");
+    assert!(matches!(private.dispose(&given_up, &children).await, Err(WriteFailure::Definite(Cause::InvalidBasis))), "a private view deletes no key");
     assert_eq!(private.heads().set_annex(&log.db, cold.version, cold.annex.clone()).await,
-        Err(WriteError::Definite(Refusal::InvalidBasis)));
+        Err(WriteFailure::Definite(Cause::InvalidBasis)));
     for captured in [private.observe_head().await.unwrap(), registers.observe_restore_basis(&log.db).await.unwrap()] {
         assert_eq!(captured.head, cold);
         assert_eq!(log.begin_resume(&captured, Bytes::from_static(b"resume")).await,
-            Err(WriteError::Definite(Refusal::Busy)));
+            Err(WriteFailure::Definite(Cause::Busy)));
         assert_eq!(log.fence_parked_for_move(&captured, uuid::Uuid::from_u128(78), Bytes::from_static(b"move")).await,
-            Err(WriteError::Definite(Refusal::Busy)));
+            Err(WriteFailure::Definite(Cause::Busy)));
     }
-    assert_eq!(log.head().await, Err(Refusal::Busy));
-    let mut wrong = input.to_vec();
-    wrong[1] ^= 1;
+    assert_eq!(log.head().await, Err(Cause::Busy));
     let wake = Next::Open { checkpoint: None, last_allowed: None };
     let implicit = SealEnvelope::new(&log.log_ref(), cold.version, wake.clone());
-    assert!(matches!(private.heads().seal(implicit).await, Err(WriteError::Definite(Refusal::InvalidBasis))));
-    let misbound = SealEnvelope::new(&log.log_ref(), cold.version, wake.clone())
-        .with_register_input(wrong.into());
-    assert!(matches!(private.heads().seal(misbound).await, Err(WriteError::Definite(Refusal::InvalidBasis))));
+    assert!(matches!(private.heads().seal(implicit).await, Err(WriteFailure::Definite(Cause::InvalidBasis))));
     assert_eq!(private.head().await.unwrap(), cold);
 
     // A restore follows its database through a pool or a sibling. The
@@ -567,21 +518,19 @@ async fn a_private_restore_seals_and_rolls_under_its_own_turn() {
     let sibling = private.sibling(other.database());
     assert_eq!(sibling.head().await.unwrap(), root);
     assert_eq!(sibling.observe_head().await.unwrap().head, root);
-    assert!(sibling.fence_departure().await.unwrap());
     let rebound = sibling.pool().database(log.database());
     for bound in [private.pool().database(log.database()), private.sibling(log.database()), rebound.clone()] {
         assert_eq!(bound.head().await.unwrap(), cold);
         assert_eq!(bound.observe_head().await.unwrap().head, cold);
-        assert_eq!(bound.fence_departure().await, Err(Refusal::InvalidBasis));
-        assert!(matches!(bound.terminal_segments(&given_up, &children).await, Err(Refusal::InvalidBasis)));
+        assert!(matches!(bound.dispose(&given_up, &children).await, Err(WriteFailure::Definite(Cause::InvalidBasis))));
     }
     let Sealed::Hot { head, writer } = rebound.seal(cold.version, wake.clone()).await.unwrap()
         else { panic!("expected a private writer"); };
     let observed = private.observe_head().await.unwrap();
     let from = writer.segment().id;
     let wrong_roll = SealEnvelope::new(&log.log_ref(), head.version, wake)
-        .rolling_from(SegmentId(from.0 ^ 1)).with_register_input(input);
-    assert!(matches!(private.heads().seal(wrong_roll).await, Err(WriteError::Definite(Refusal::InvalidBasis))));
+        .rolling_from(SegmentId(from.0 ^ 1));
+    assert!(matches!(private.heads().seal(wrong_roll).await, Err(WriteFailure::Definite(Cause::InvalidBasis))));
     assert_eq!(private.head().await.unwrap(), head);
     let writer = writer.reseal(None).await.unwrap_or_else(|failed| panic!("the private roll was refused: {:?}", failed.error));
     let segment = writer.segment().clone();
@@ -597,10 +546,10 @@ async fn a_private_restore_seals_and_rolls_under_its_own_turn() {
     assert_eq!(original.head, cold);
     assert_eq!(original.epoch_predecessor(), None);
     assert_eq!(log.begin_resume(&original, Bytes::from_static(b"resume")).await,
-        Err(WriteError::Definite(Refusal::Busy)));
+        Err(WriteFailure::Definite(Cause::Busy)));
     writer.send(Lsn(1), vec![Record::new(Bytes::from_static(b"private"), [3; 32])]).unwrap().await.unwrap();
-    assert_eq!(log.head().await, Err(Refusal::Busy));
-    assert_eq!(log.segments().plain_batch(&segment, Lsn(1)).await.unwrap_err(), Refusal::Busy);
+    assert_eq!(log.head().await, Err(Cause::Busy));
+    assert_eq!(log.segments().plain_batch(&segment, Lsn(1)).await.unwrap_err(), Cause::Busy);
     assert_eq!(private.segments().seal_holding(&segment, Lsn(1)).await.unwrap().last, Lsn(1));
 }
 
@@ -609,7 +558,7 @@ async fn a_private_restore_seals_and_rolls_under_its_own_turn() {
 #[tokio::test(start_paused = true)]
 async fn a_restore_whose_own_keepers_are_lost_is_given_up_only_under_evidence_of_them() {
     use crate::HiddenRestore;
-    use logkeeper_contract::{LossEvidence, Record};
+    use {logkeeper_proto::LossEvidence, logkeeper_contract::Record};
 
     let cell = cell_named("cell");
     let pool = pool_named("pool");
@@ -623,7 +572,7 @@ async fn a_restore_whose_own_keepers_are_lost_is_given_up_only_under_evidence_of
     let evidence = |keepers: Vec<KeeperId>| LossEvidence { keepers, statement: Bytes::from_static(b"terminated") };
     let (_, _, claim) = registers.begin_restore(&log.db, cold.version, [9; 32], epoch).await.unwrap();
     assert!(matches!(log.hidden_restore(&evidence(Vec::new())).await.unwrap(), HiddenRestore::Settles), "it reserved no segment");
-    let private = log.for_restore(&claim).unwrap();
+    let private = log.for_restore(&claim).await.unwrap();
     let Sealed::Hot { writer, .. } = private.seal(cold.version, Next::Open { checkpoint: None, last_allowed: None }).await.unwrap()
         else { panic!("expected the private segment"); };
     let segment = writer.segment().clone();
@@ -642,63 +591,21 @@ async fn a_restore_whose_own_keepers_are_lost_is_given_up_only_under_evidence_of
     for wrong in [vec![members[0]], vec![members[1], members[2]], vec![KeeperId(u128::MAX), KeeperId(u128::MAX - 1)]] {
         assert!(matches!(log.hidden_restore(&evidence(wrong)).await.unwrap(), HiddenRestore::Unproven { .. }));
     }
-    assert_eq!(log.head().await, Err(Refusal::Busy), "a judgment releases nothing");
+    assert_eq!(log.head().await, Err(Cause::Busy), "a judgment releases nothing");
     let HiddenRestore::Lost(restore) = log.hidden_restore(&lost).await.unwrap() else { panic!("a lost quorum") };
     assert_eq!((restore.retry, &restore.base, restore.segment.id), ([9; 32], &cold, segment.id));
     restore.release().await.unwrap();
     assert_eq!(log.head().await.unwrap(), cold);
-    assert_eq!(private.head().await, Err(Refusal::Busy), "the restore can expose nothing any more");
+    assert_eq!(private.head().await, Err(Cause::Busy), "the restore can expose nothing any more");
 }
 
+/// Private rolls that no head ever installed stay on Logkeeper's record under the pool that made them, through a move of the
+/// database. The pool that holds it then disposes of them, and only that ends what the old pool has on record.
 #[tokio::test(start_paused = true)]
-async fn recovery_fences_a_delayed_create_and_send_even_if_the_key_never_arrived() {
-    use logkeeper::HeadRegister;
-    use logkeeper_contract::{Lsn, SealEnvelope, Signer};
+async fn abandoned_private_rolls_hold_the_pool_that_the_database_left_until_the_next_one_disposes_of_them() {
+    use crate::database_scope::HistoryGivenUp;
+    use logkeeper_contract::Lsn;
 
-    let genesis = crate::sealed_frame::tests::test_genesis(&Signer::from_seed(&[9; 32]), Lsn(1));
-    let at = &genesis.log_ref;
-    let db = &crate::log_address::database(at).unwrap();
-    let keepers = MemoryKeepers::new(3, 3, 1000).in_cluster(at.cluster.clone()).unwrap();
-    let tier = tier(&keepers, &db.cell, &db.pool, &db.cell);
-    let registers = tier.scoped_heads();
-    let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT,
-        Scope { cell: db.cell.clone(), pool: db.pool.clone() })
-        .with_scoped_heads(registers.clone()).database(db.db);
-    let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
-    let wake = SealEnvelope::new(at, cold.version, Next::Open { checkpoint: None, last_allowed: None });
-    let (_, tag) = registers.get_for_seal(&logkeeper::locator::head_key(at), &wake).await.unwrap().unwrap();
-    registers.reserve_genesis(&genesis, &tag, &wake).await.unwrap();
-    assert!(!registers.abandoned_genesis(at, genesis.id(), cold.version).await.unwrap());
-    let (page, _) = log.departure_page(None, 1).await.unwrap();
-    assert!(page[0].local_candidate(u64::MAX));
-    let receipt = crate::release_evidence::keeper_journaled(page[0].roster().clone());
-    registers.withdraw_genesis(&genesis, &wake).await.unwrap();
-    assert!(registers.abandoned_genesis(at, genesis.id(), cold.version).await.unwrap());
-    registers.withdraw_genesis(&genesis, &wake).await.unwrap();
-    assert_eq!(registers.withdraw_preparation(receipt.roster()).await.unwrap(), Some(cold.version));
-    assert!(log.hand_over_installed(std::slice::from_ref(&receipt)).await.is_err());
-    assert!(registers.abandoned_genesis(at, genesis.id(), cold.version).await.unwrap());
-    assert!(!registers.abandoned_genesis(at, genesis.id(), HeadVersion(cold.version.0 + 1)).await.unwrap());
-    log.close_uninstalled(&receipt).await.unwrap();
-    assert!(log.segment_key_state(db, genesis.id()).await.is_tombstoned());
-    assert_eq!(registers.reserve_genesis(&genesis, &tag, &wake).await, Err(logkeeper::RegisterError::Lost));
-    log.close_uninstalled(&receipt).await.unwrap();
-    log.hand_over_installed(&[receipt]).await.unwrap();
-    assert!(!registers.abandoned_genesis(at, genesis.id(), cold.version).await.unwrap());
-    assert_eq!(log.head().await.unwrap(), cold);
-}
-
-#[tokio::test(start_paused = true)]
-async fn abandoned_private_rolls_retire_even_above_the_parked_destination_version() {
-    retire_abandoned_private_rolls(false).await;
-}
-
-#[tokio::test(start_paused = true)]
-async fn abandoned_private_rolls_retire_after_the_destination_wakes() {
-    retire_abandoned_private_rolls(true).await;
-}
-
-async fn retire_abandoned_private_rolls(wake_destination: bool) {
     let cell = cell_named("cell");
     let source = pool_named("source");
     let target = pool_named("target");
@@ -708,13 +615,13 @@ async fn retire_abandoned_private_rolls(wake_destination: bool) {
     let open = |node: u8, pool: &PoolId| {
         let port = keepers.port([node; 32], NodeId(node.into()), cluster(&cell), group_id(&pool));
         let tier = LogTier::new(
-            super::KeeperBoundary::standard(port.clone(), Placement::Static(keepers.members())),
+            super::KeeperBoundary::standard(port, Placement::Static(keepers.members())),
             registers.clone(), cell.clone(), pool.clone(), 1000, LogConfig::new(Q), keepers.identities(),
             keys.clone(), crate::keeper::node_ports(&rtdb_effects::system::effects()),
         ).unwrap();
         let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT,
             Scope { cell: cell.clone(), pool: pool.clone() })
-            .with_scoped_heads(tier.scoped_heads()).with_own_keepers(port).database(uuid::Uuid::from_u128(908));
+            .with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(908));
         (tier.scoped_heads(), log)
     };
     let (heads, old) = open(1, &source);
@@ -722,52 +629,37 @@ async fn retire_abandoned_private_rolls(wake_destination: bool) {
     let cold = old.create(Bytes::from_static(b"root")).await.unwrap();
     let epoch = old.observe_head().await.unwrap().writer_epoch.0;
     let (_, _, claim) = heads.begin_restore(&old.db, cold.version, [7; 32], epoch).await.unwrap();
-    let private = old.for_restore(&claim).unwrap();
+    let private = old.for_restore(&claim).await.unwrap();
     let wake = Next::Open { checkpoint: None, last_allowed: None };
     let Sealed::Hot { mut writer, .. } = private.seal(cold.version, wake).await.unwrap() else { panic!("a private writer") };
+    let mut rolls = BTreeSet::from([writer.segment().id.0]);
     for _ in 0..5 {
         writer = writer.reseal(None).await.unwrap_or_else(|failed| panic!("private roll: {:?}", failed.error));
+        rolls.insert(writer.segment().id.0);
     }
     let last = writer.segment().clone();
     drop(writer);
-    assert!(matches!(old.departure_page(None, 3).await, Err(Refusal::Busy)));
     silence().await;
     private.fence_restore(&last).await.unwrap().cancel_empty().await.unwrap();
     assert_eq!(old.head().await.unwrap(), cold);
+    assert_eq!(on_record(&old).await, rolls);
 
     let id = uuid::Uuid::from_u128(909);
     old.fence_parked_for_move(&old.observe_head().await.unwrap(), id, Bytes::from_static(b"move")).await.unwrap();
     new.adopt_move_at(&old.observe_head().await.unwrap(), id).await.unwrap();
     let parked = new.finish_move(&new.observe_head().await.unwrap(), id, Bytes::new()).await.unwrap();
-    let (mut page, more) = old.departure_page(None, 3).await.unwrap();
-    assert_eq!((page.len(), more.is_some()), (3, true));
-    let (second, more) = old.departure_page(more, 3).await.unwrap();
-    assert_eq!((second.len(), more.is_some()), (3, false));
-    page.extend(second);
-    assert!(page.iter().all(|entry| !entry.needs_walk()), "every private roll retains its exact attempt");
-    assert!(!old.fence_departure().await.unwrap());
-    let receipts: Vec<_> = page.iter().map(|entry| crate::release_evidence::keeper_journaled(entry.roster().clone())).collect();
-    assert!(old.retire_departing_orphan(&page[0], &receipts[1], None).await.is_err());
-    if wake_destination {
-        let Sealed::Hot { head, writer } = new.seal_hot_decided(&parked).await.unwrap() else { panic!("expected Hot") };
-        // A page scheduled while parked is only a hint. Admission reopens
-        // the exact private row after the wake, including the oldest attempt.
-        for (entry, receipt) in page.iter().zip(&receipts) {
-            assert!(old.retire_departing_orphan(entry, receipt, None).await.unwrap().is_some());
-        }
-        old.hand_over_installed(&receipts).await.unwrap();
-        let still_held = new.installed_keepers().await.unwrap();
-        assert!(!still_held.iter().any(|entry| entry.segment == last.id));
-        assert!(still_held.iter().any(|entry| entry.segment == writer.segment().id));
-        assert_eq!(new.head().await.unwrap(), head);
-        return;
+    assert!(old.is_on_record_here().await.unwrap(), "the head left and the rolls did not");
+    assert!(new.is_on_record_here().await.unwrap(), "the head stands here");
+
+    let order = serde_json::json!({ "predecessor": parked.version.0 }).to_string();
+    new.seal_terminal_at(parked.version, LogEnding::Drop { through: Lsn(0) }, Lsn(0), order.into()).await.unwrap();
+    assert!(old.is_on_record_here().await.unwrap());
+    assert!(!new.is_on_record_here().await.unwrap(), "an ended head holds nothing, and no roll is of this pool");
+    dispose(&new, &HistoryGivenUp::fixture(new.database(), Lsn(0))).await;
+    assert!(!old.is_on_record_here().await.unwrap());
+    for roll in rolls {
+        assert!(new.segment_key_state(&new.db, logkeeper_contract::SegmentId(roll)).await.is_tombstoned());
     }
-    for (entry, receipt) in page.iter().zip(&receipts) {
-        assert!(old.retire_departing_orphan(entry, receipt, None).await.unwrap().is_some());
-    }
-    old.hand_over_installed(&receipts).await.unwrap();
-    assert!(old.fence_departure().await.unwrap());
-    assert_eq!(new.head().await.unwrap(), parked);
 }
 
 #[tokio::test(start_paused = true)]
@@ -780,7 +672,7 @@ async fn a_delayed_empty_fence_cannot_cancel_a_retried_private_segment_at_the_sa
     let epoch = log.observe_head().await.unwrap().writer_epoch.0;
     let retry = [9; 32];
     let (_, _, claim) = registers.begin_restore(&log.db, cold.version, retry, epoch).await.unwrap();
-    let private = log.for_restore(&claim).unwrap();
+    let private = log.for_restore(&claim).await.unwrap();
     let wake = Next::Open { checkpoint: None, last_allowed: None };
 
     let Sealed::Hot { head: earlier, writer } = private.seal(cold.version, wake.clone()).await.unwrap()
@@ -788,25 +680,25 @@ async fn a_delayed_empty_fence_cannot_cancel_a_retried_private_segment_at_the_sa
     let first = writer.segment().clone();
     drop(writer);
     let (_, _, started) = registers.restore_state(&log.db, retry, epoch).await.unwrap().unwrap();
-    assert_eq!(started.cancel_unstarted().await, Err(Refusal::Busy));
-    assert_eq!(log.for_restore(&started).unwrap().head().await.unwrap(), earlier);
+    assert_eq!(started.cancel_unstarted().await, Err(Cause::Busy));
+    assert_eq!(log.for_restore(&started).await.unwrap().head().await.unwrap(), earlier);
     assert_eq!(log.settle_private_rewind().await.unwrap(), Some(cold.value.clone()));
     silence().await;
     let fence = private.fence_restore(&first).await.unwrap();
     assert!(fence.is_empty());
     fence.cancel_empty().await.unwrap();
     assert_eq!(log.head().await.unwrap(), cold);
-    assert_eq!(fence.cancel_empty().await, Err(Refusal::Busy));
+    assert_eq!(fence.cancel_empty().await, Err(Cause::Busy));
 
     assert_eq!(log.settle_private_rewind().await.unwrap(), None);
 
     // Reopen the same request at the original epoch and base.
-    assert_eq!(private.head().await, Err(Refusal::Busy));
-    assert!(matches!(private.seal(cold.version, wake.clone()).await, Err(WriteError::Definite(Refusal::Busy))));
+    assert_eq!(private.head().await, Err(Cause::Busy));
+    assert!(matches!(private.seal(cold.version, wake.clone()).await, Err(WriteFailure::Definite(Cause::Busy))));
     let (_, _, next) = registers.begin_restore(&log.db, cold.version, retry, epoch).await.unwrap();
-    let reopened = log.for_restore(&next).unwrap();
-    assert_eq!(private.head().await, Err(Refusal::Busy));
-    assert!(matches!(private.seal(cold.version, wake.clone()).await, Err(WriteError::Definite(Refusal::Busy))));
+    let reopened = log.for_restore(&next).await.unwrap();
+    assert_eq!(private.head().await, Err(Cause::Busy));
+    assert!(matches!(private.seal(cold.version, wake.clone()).await, Err(WriteFailure::Definite(Cause::Busy))));
     assert_eq!(reopened.head().await.unwrap(), cold);
     let Sealed::Hot { head, writer } = reopened.seal(cold.version, wake).await.unwrap()
         else { panic!("expected the replacement private segment"); };
@@ -825,13 +717,13 @@ async fn a_delayed_empty_fence_cannot_cancel_a_retried_private_segment_at_the_sa
     let at = second.genesis.base;
     writer.send(at, vec![Record::new(Bytes::from_static(b"private"), [3; 32])]).unwrap().await.unwrap();
 
-    assert_eq!(fence.cancel_empty().await, Err(Refusal::Busy));
+    assert_eq!(fence.cancel_empty().await, Err(Cause::Busy));
     assert_eq!(log.settle_private_rewind().await.unwrap(), Some(cold.value.clone()));
     let recorded = reopened.fence_restore(&second).await.unwrap();
     assert_eq!(recorded.recovered().0, at);
-    assert_eq!(recorded.cancel_empty().await, Err(Refusal::Corrupted));
+    assert_eq!(recorded.cancel_empty().await, Err(Cause::Corrupted));
     assert_eq!(reopened.head().await.unwrap(), head);
-    assert_eq!(log.head().await, Err(Refusal::Busy));
+    assert_eq!(log.head().await, Err(Cause::Busy));
     assert_eq!(reopened.segments().seal_holding(&second, at).await.unwrap().last, at);
 
     let park = crate::ParkedRoot::assumed(
@@ -839,58 +731,32 @@ async fn a_delayed_empty_fence_cannot_cancel_a_retried_private_segment_at_the_sa
     );
     let cut = crate::scoped_head::RecordedCut::parked(None, [3; 32]);
     let parked = reopened.seal_parked(head.version, park.clone(), cut).await.unwrap();
-    let input = next.turn(&registers, &log.db).unwrap().register_input();
-    let key = logkeeper::locator::head_key(&log.log_ref());
+    let key = logkeeper_proto::locator::head_key(&log.log_ref());
 
-    // A readback settles the older park. A request over the new
-    // version cannot reopen it, even with a still valid turn.
-    let old = logkeeper_contract::SealEnvelope::new(&log.log_ref(), head.version, park.into_next())
-        .with_annex(parked.annex.clone()).with_register_input(input.clone());
-    let (raw, _) = logkeeper::HeadRegister::get_for_seal(registers.as_ref(), &key, &old).await.unwrap().unwrap();
-    let held = logkeeper_contract::HeadRecord::decode(&raw).unwrap();
-    assert_eq!(held.version, parked.version);
-    assert_eq!(held.head, parked.value);
-    let wake = Next::Open { checkpoint: None, last_allowed: None };
-    let fresh = logkeeper_contract::SealEnvelope::new(&log.log_ref(), parked.version, wake).with_register_input(input);
-    assert!(matches!(logkeeper::HeadRegister::get_for_seal(registers.as_ref(), &key, &fresh).await,
-        Err(logkeeper::RegisterError::Busy)));
+    // The older turn stays valid, and still cannot wake the head that it parked.
+    assert!(log.seal(parked.version, Next::Open { checkpoint: None, last_allowed: None }).await.is_err());
     assert_eq!(reopened.head().await.unwrap(), parked);
-    assert_eq!(log.head().await, Err(Refusal::Busy));
+    assert_eq!(log.head().await, Err(Cause::Busy));
 
     let partial = reopened.expose_restore(retry, &parked, cut, None).await.unwrap_err();
     assert_eq!(partial.code, crate::errors::REFUSED_BUSY);
-    assert_eq!(log.head().await, Err(Refusal::Busy));
+    assert_eq!(log.head().await, Err(Cause::Busy));
     // No in-memory continuation survives. The selected Park reopens the
     // next link, leaving the other turn at the same position untouched.
     let (_, resumed, claim) = registers.restore_state(&log.db, retry, epoch).await.unwrap().unwrap();
     assert_eq!(resumed, parked);
-    // Lose the final head write after the last batch. Reopening the complete
-    // tip must leave the installation directory untouched.
+    // Lose the final head write. The next caller finds the complete tip and
+    // exposes it.
     *store.armed.lock().unwrap() = Some(key);
-    let interrupted = log.for_restore(&claim).unwrap().expose_restore(retry, &resumed, cut, None).await.unwrap_err();
+    let interrupted = log.for_restore(&claim).await.unwrap().expose_restore(retry, &resumed, cut, None).await.unwrap_err();
     assert_eq!(interrupted.code, crate::errors::REFUSED_UNAVAILABLE);
     *store.armed.lock().unwrap() = None;
-    assert_eq!(log.head().await, Err(Refusal::Busy));
-    let directory = crate::scoped_head::sidecar_key(&log.db, "installed-keepers");
-    let (_, complete) = Objects::get(store.as_ref(), &directory).await.unwrap().unwrap();
+    assert_eq!(log.head().await, Err(Cause::Busy));
     let (_, resumed, claim) = registers.restore_state(&log.db, retry, epoch).await.unwrap().unwrap();
-    log.for_restore(&claim).unwrap().expose_restore(retry, &resumed, cut, None).await.unwrap();
-    let (_, exposed) = Objects::get(store.as_ref(), &directory).await.unwrap().unwrap();
-    assert_eq!(complete, exposed);
+    log.for_restore(&claim).await.unwrap().expose_restore(retry, &resumed, cut, None).await.unwrap();
     assert_eq!(log.head().await.unwrap(), parked);
-    let (mut page, more) = log.departure_page(None, 32).await.unwrap();
-    assert!(more.is_some());
-    let (rest, more) = log.departure_page(more, 32).await.unwrap();
-    page.extend(rest);
-    assert!(more.is_none());
-    assert_eq!(page.len(), selected.len() + 1);
-    for entry in &page {
-        let id = entry.roster().segment;
-        assert!(id == first.id || selected.contains(&id));
-        assert_eq!(entry.needs_walk(), id != first.id);
-        let receipt = crate::release_evidence::keeper_journaled(entry.roster().clone());
-        assert_eq!(registers.exclude_attempt(&receipt).await.unwrap().is_some(), id == first.id);
-    }
+    assert_eq!(on_record(&log).await, selected.iter().chain([&first.id]).map(|id| id.0).collect(),
+        "every private segment is on record, the abandoned one included");
 }
 
 /// The first caller of a restore is gone. Another node ends its restore by the fence alone, whatever retry it had.
@@ -925,20 +791,20 @@ async fn another_node_ends_a_restore_only_when_the_fence_shows_its_segment_empty
 
     // A mark that names no segment names no writer to ask. The restore meets the released head at its next step.
     let (_, _, claim) = restoring.begin_restore(&first.db, cold.version, [9; 32], epoch).await.unwrap();
-    let private = first.for_restore(&claim).unwrap();
-    assert_eq!(later.head().await, Err(Refusal::Busy));
+    let private = first.for_restore(&claim).await.unwrap();
+    assert_eq!(later.head().await, Err(Cause::Busy));
     assert!(later.end_unrecorded_restore(None).await.unwrap().is_none());
     assert_eq!(later.head().await.unwrap(), cold);
-    assert!(matches!(private.seal(cold.version, wake.clone()).await, Err(WriteError::Definite(Refusal::Busy))));
+    assert!(matches!(private.seal(cold.version, wake.clone()).await, Err(WriteFailure::Definite(Cause::Busy))));
 
     // The keepers heard the segment's writer a moment ago, so they refuse the fence and the restore goes on.
     let (_, _, claim) = restoring.begin_restore(&first.db, cold.version, [9; 32], epoch).await.unwrap();
-    let private = first.for_restore(&claim).unwrap();
+    let private = first.for_restore(&claim).await.unwrap();
     let Sealed::Hot { writer, .. } = private.seal(cold.version, wake.clone()).await.unwrap()
         else { panic!("expected a private writer"); };
     let refused = later.end_unrecorded_restore(None).await.err().unwrap();
     assert_eq!(refused.code, crate::errors::LOG_BUSY);
-    assert_eq!(later.head().await, Err(Refusal::Busy));
+    assert_eq!(later.head().await, Err(Cause::Busy));
 
     tokio::time::advance(Q * 2).await;
     assert!(later.end_unrecorded_restore(None).await.unwrap().is_none());
@@ -950,11 +816,11 @@ async fn another_node_ends_a_restore_only_when_the_fence_shows_its_segment_empty
         Err(_) => true,
     };
     assert!(late, "the fence lets no late record in");
-    assert_eq!(private.head().await, Err(Refusal::Busy));
+    assert_eq!(private.head().await, Err(Cause::Busy));
 
     // A record in the segment decides the restore. Nobody can end it any more, only finish it.
     let (_, _, claim) = restoring.begin_restore(&first.db, cold.version, [9; 32], epoch).await.unwrap();
-    let private = first.for_restore(&claim).unwrap();
+    let private = first.for_restore(&claim).await.unwrap();
     let Sealed::Hot { head, writer } = private.seal(cold.version, wake).await.unwrap()
         else { panic!("expected a private writer"); };
     writer.send(at, record()).unwrap().await.unwrap();
@@ -964,7 +830,7 @@ async fn another_node_ends_a_restore_only_when_the_fence_shows_its_segment_empty
         let committed = later.end_unrecorded_restore(None).await.unwrap().expect("the record is committed");
         assert_eq!((committed.retry, committed.predecessor_epoch), ([9; 32], epoch));
         assert_eq!((&committed.base, &committed.working), (&cold, &head));
-        assert_eq!(later.head().await, Err(Refusal::Busy));
+        assert_eq!(later.head().await, Err(Cause::Busy));
     }
 }
 
@@ -985,7 +851,7 @@ async fn a_restore_is_parked_from_the_end_that_its_receipt_keeps() {
         let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
         let epoch = log.observe_head().await.unwrap().writer_epoch.0;
         let (_, _, claim) = registers.begin_restore(&log.db, cold.version, [9; 32], epoch).await.unwrap();
-        let private = log.for_restore(&claim).unwrap();
+        let private = log.for_restore(&claim).await.unwrap();
         let Sealed::Hot { head, writer } = private.seal(cold.version, Next::Open { checkpoint: None, last_allowed: None }).await.unwrap()
             else { panic!("expected the private segment"); };
         let segment = writer.segment().clone();
@@ -1020,7 +886,7 @@ async fn a_restore_is_parked_from_the_end_that_its_receipt_keeps() {
         certificate.replies.push(logkeeper_contract::SignedPosition::sign(
             &identities.issue(lagging.keeper, lagging.zone.clone()), lagging.store, segment.id,
             logkeeper_contract::PositionState::Fenced, previous, logkeeper_contract::chain_base(segment.id),
-            1_000, logkeeper_contract::ClockBounds::DEFAULT, [0; 32],
+            1_000, logkeeper_law::ClockBounds::DEFAULT, [0; 32],
         ).unwrap());
         let selected = logkeeper_contract::Checkpoint::sealed(
             &segment, at, end.chain(), NO_ROOT, certificate.clone(), Some(seal),
@@ -1030,7 +896,7 @@ async fn a_restore_is_parked_from_the_end_that_its_receipt_keeps() {
         assert!(log.kept_end(&segment, previous, at, &selected.bytes()).is_none());
 
         let (_, _, standing) = registers.restore_state(&log.db, [9; 32], epoch).await.unwrap().unwrap();
-        let finisher = log.for_restore(&standing).unwrap();
+        let finisher = log.for_restore(&standing).await.unwrap();
         if given_up { standing.give_up(crate::given_up::GivenUp::assumed()).await.unwrap(); }
         let park = |root: &'static [u8]| crate::ParkedRoot::assumed(Bytes::from_static(root), at, end.chain(), at);
         let cut = crate::scoped_head::RecordedCut::parked(None, [3; 32]);
@@ -1048,7 +914,7 @@ async fn a_restore_is_parked_from_the_end_that_its_receipt_keeps() {
         // Another finisher cut a root of its own over the same record.
         private.seal_parked_rewind(head.version, park(b"other"), cut, None, &kept).await.unwrap_err();
         assert_eq!(finisher.head().await.unwrap(), parked);
-        assert_eq!(log.head().await, Err(Refusal::Busy), "a park shows nothing yet");
+        assert_eq!(log.head().await, Err(Cause::Busy), "a park shows nothing yet");
     }
 }
 
@@ -1070,7 +936,7 @@ async fn a_drop_ends_the_database_over_a_committed_restore_without_its_keepers()
     assert!(log.hidden_base().await.unwrap().is_none(), "no restore hides the head");
 
     let (_, _, claim) = registers.begin_restore(&log.db, cold.version, [9; 32], epoch).await.unwrap();
-    let private = log.for_restore(&claim).unwrap();
+    let private = log.for_restore(&claim).await.unwrap();
     let Sealed::Hot { writer, .. } = private.seal(cold.version, Next::Open { checkpoint: None, last_allowed: None }).await.unwrap()
         else { panic!("expected the private segment"); };
     let segment = writer.segment().clone();
@@ -1086,10 +952,10 @@ async fn a_drop_ends_the_database_over_a_committed_restore_without_its_keepers()
     let order = Bytes::from(serde_json::json!({"predecessor": cold.version.0}).to_string());
     for refused in [&log, &private] {
         assert!(matches!(refused.seal_terminal_at(cold.version, end(), Lsn(0), order.clone()).await,
-            Err(WriteError::Definite(Refusal::Busy))), "only the ending turn passes the mark");
+            Err(WriteFailure::Definite(Cause::Busy))), "only the ending turn passes the mark");
     }
     assert!(matches!(hidden.log.seal(cold.version, Next::Open { checkpoint: None, last_allowed: None }).await,
-        Err(WriteError::Definite(Refusal::Busy))), "the ending turn opens no writer");
+        Err(WriteFailure::Definite(Cause::Busy))), "the ending turn opens no writer");
 
     let ended = hidden.log.seal_terminal_at(cold.version, end(), Lsn(0), order.clone()).await.unwrap().into_head();
     assert_eq!(ended.version.0, cold.version.0 + 1);
@@ -1104,12 +970,17 @@ async fn a_drop_ends_the_database_over_a_committed_restore_without_its_keepers()
     assert!(hidden.log.seal_terminal_at(cold.version, end(), Lsn(0), order).await.is_err(), "one End is written once");
 
     // The finisher, the restore and a late release each compare the object they read.
-    assert_eq!(private.head().await, Err(Refusal::Busy));
+    assert_eq!(private.head().await, Err(Cause::Busy));
     assert!(committed.finish_giving_up().await.is_err());
-    assert_eq!(claim.give_up(crate::given_up::GivenUp::assumed()).await, Err(Refusal::Busy));
+    assert_eq!(claim.give_up(crate::given_up::GivenUp::assumed()).await, Err(Cause::Busy));
     assert_eq!(log.head().await.unwrap(), ended);
-    assert!(log.installed_keepers().await.unwrap().iter().any(|kept| kept.segment == segment.id),
-        "the disposal of the ended log finds the restore's segment on record");
+
+    // Neither the End nor the staged head that went with it names the restore's segment to a disposal. Logkeeper's record does.
+    assert_eq!(on_record(&log).await, BTreeSet::from([segment.id.0]));
+    for member in &segment.genesis.members { keepers.restart(member.keeper); }
+    dispose(&log, &crate::database_scope::HistoryGivenUp::fixture(log.database(), Lsn(0))).await;
+    assert!(on_record(&log).await.is_empty());
+    assert!(log.segment_key_state(&log.db, segment.id).await.is_tombstoned());
 }
 
 #[tokio::test(start_paused = true)]
@@ -1141,14 +1012,15 @@ async fn a_second_drop_order_never_changes_the_end_that_the_first_one_made() {
         assert!(log.seal_terminal_at(version, end(), Lsn(0), order(version, 2)).await.is_err());
         assert_eq!(log.head().await.unwrap(), ended);
     }
-    assert_eq!(shown_order(&ended.annex, &order(cold.version, 2)), Err(Refusal::Corrupted), "the End is not that of the second order");
+    assert_eq!(shown_order(&ended.annex, &order(cold.version, 2)), Err(Cause::Corrupted), "the End is not that of the second order");
 }
 
-/// The ending turn names one object. A restore that took a step, was cancelled, or was cancelled and begun again since the
-/// Drop was judged leaves it nothing to end.
+/// The ending turn names one mark of a restore. A restore that was cancelled, or cancelled and begun again since the Drop was
+/// judged, leaves it nothing to end. One that only took steps in private still has that mark, so the End wins over it and the
+/// restore can show nothing any more.
 #[tokio::test(start_paused = true)]
-async fn a_drop_over_a_restore_that_moved_or_went_changes_nothing() {
-    use logkeeper_contract::Lsn;
+async fn a_drop_ends_the_restore_that_it_was_judged_over_however_far_it_came_and_no_other() {
+    use logkeeper_contract::{Lsn, Record};
 
     let cell = cell_named("cell");
     let pool = pool_named("pool");
@@ -1166,21 +1038,33 @@ async fn a_drop_over_a_restore_that_moved_or_went_changes_nothing() {
     let judged = log.hidden_base().await.unwrap().unwrap();
     claim.cancel_unstarted().await.unwrap();
     assert!(matches!(judged.log.seal_terminal_at(cold.version, end(), Lsn(0), order.clone()).await,
-        Err(WriteError::Definite(Refusal::HeadMoved { .. }))), "without the mark the ordinary End decides");
+        Err(WriteFailure::Definite(Cause::HeadMoved { .. }))), "without the mark the ordinary End decides");
     assert_eq!(log.head().await.unwrap(), cold);
 
     let (_, _, claim) = registers.begin_restore(&log.db, cold.version, [9; 32], epoch).await.unwrap();
     assert!(matches!(judged.log.seal_terminal_at(cold.version, end(), Lsn(0), order.clone()).await,
-        Err(WriteError::Definite(Refusal::Busy))), "the same request over the same base is another mark");
+        Err(WriteFailure::Definite(Cause::Busy))), "the same request over the same base is another mark");
 
     let judged = log.hidden_base().await.unwrap().unwrap();
-    let private = log.for_restore(&claim).unwrap();
-    let Sealed::Hot { head, .. } = private.seal(cold.version, Next::Open { checkpoint: None, last_allowed: None }).await.unwrap()
+    let private = log.for_restore(&claim).await.unwrap();
+    let Sealed::Hot { head, writer } = private.seal(cold.version, Next::Open { checkpoint: None, last_allowed: None }).await.unwrap()
         else { panic!("expected the private segment"); };
-    assert!(matches!(judged.log.seal_terminal_at(cold.version, end(), Lsn(0), order).await,
-        Err(WriteError::Definite(Refusal::Busy))), "the restore took a step");
-    assert_eq!(private.head().await.unwrap(), head);
-    assert_eq!(log.head().await, Err(Refusal::Busy));
+    let segment = writer.segment().clone();
+    let at = segment.genesis.base;
+    writer.send(at, vec![Record::new(Bytes::from_static(b"private"), [3; 32])]).unwrap().await.unwrap();
+    drop(writer);
+    silence().await;
+    let recovered = private.fence_restore(&segment).await.unwrap();
+    let park = crate::ParkedRoot::assumed(Bytes::from_static(b"restored"), at, recovered.recovered().1, Lsn(0));
+    let cut = crate::scoped_head::RecordedCut::parked(None, [3; 32]);
+    let parked = private.seal_parked(head.version, park, cut).await.unwrap();
+
+    let ended = judged.log.seal_terminal_at(cold.version, end(), Lsn(0), order).await.unwrap().into_head();
+    assert_eq!(ended.version.0, cold.version.0 + 1);
+    assert_eq!(log.head().await.unwrap(), ended, "the steps of the restore never changed the head that the Drop judged");
+    private.expose_restore([9; 32], &parked, cut, None).await.unwrap_err();
+    assert_eq!(log.head().await.unwrap(), ended);
+    assert_eq!(private.head().await, Err(Cause::Busy));
 }
 
 #[tokio::test(start_paused = true)]
@@ -1197,12 +1081,12 @@ async fn only_the_public_resume_can_install_and_replay_after_a_restore_withdraws
     log.create(Bytes::from_static(b"root")).await.unwrap();
     let cold = log.observe_head().await.unwrap();
     let (_, _, claim) = registers.begin_restore(&log.db, cold.head.version, [9; 32], cold.writer_epoch.0).await.unwrap();
-    let stale = log.for_restore(&claim).unwrap();
+    let stale = log.for_restore(&claim).await.unwrap();
     claim.cancel_unstarted().await.unwrap();
     let cold = log.observe_head().await.unwrap();
     log.begin_resume(&cold, Bytes::from_static(b"verified resume")).await.unwrap();
     let selected = log.observe_head().await.unwrap();
-    assert!(matches!(stale.resume_seat_at(&selected).await, Err(WriteError::Definite(Refusal::Busy))));
+    assert!(matches!(stale.resume_seat_at(&selected).await, Err(WriteFailure::Definite(Cause::Busy))));
     assert!(registers.begin_restore(&log.db, selected.head.version, [9; 32], selected.writer_epoch.0).await.is_err());
     let ResumeSeat::Installed { head, writer: _writer } = log.resume_seat_at(&selected).await.unwrap()
         else { panic!("expected the public Resume seat"); };
@@ -1234,7 +1118,7 @@ async fn many_park_resume_cycles_retain_only_the_current_seal_preparation() {
         let root = Bytes::from(format!("root {cycle}"));
         let park = crate::ParkedRoot::assumed(root, through, chain, Lsn(0));
         let parked = log.seal_parked(hot.version, park, RecordedCut::default()).await.unwrap();
-        assert!(matches!(&parked.value, logkeeper_contract::Head::Sealed { cut, .. } if cut.through == through));
+        assert!(matches!(&parked.value, logkeeper_proto::Head::Sealed { cut, .. } if cut.through == through));
         assert_eq!(registers.preparation_counts(&log.log_ref()).await, (hot.version.0, 1));
 
         let cold = log.observe_head().await.unwrap();
@@ -1274,11 +1158,11 @@ fn a_keeper_witness_binds_the_cell_nonce_and_zone_quorum() {
     assert!(time.lo <= time.hi);
     let mut tampered = signed.clone();
     tampered.nonce[0] ^= 1;
-    assert_eq!(tampered.check(&cluster(&cell), verifier.now()), Err(Refusal::Corrupted));
+    assert_eq!(tampered.check(&cluster(&cell), verifier.now()), Err(Cause::Corrupted));
     let other_cell = cell_named("another-cell");
-    assert_eq!(signed.check(&cluster(&other_cell), verifier.now()), Err(Refusal::Corrupted));
+    assert_eq!(signed.check(&cluster(&other_cell), verifier.now()), Err(Cause::Corrupted));
     let other = tier(&keepers, &cell, &pool, &other_cell).log().unwrap();
-    assert_eq!(other.witness(&group_ref(&scope)).await, Err(Refusal::NotInScope));
+    assert_eq!(other.witness(&group_ref(&scope)).await, Err(Cause::NotInScope));
     assert!(keepers.all().is_empty());
 
     let members = keepers.members();
@@ -1289,7 +1173,7 @@ fn a_keeper_witness_binds_the_cell_nonce_and_zone_quorum() {
     for member in members.iter().filter(|member| &member.zone != remaining_zone) {
         keepers.stop(member.keeper);
     }
-    assert_eq!(log.witness(&group_ref(&scope)).await, Err(Refusal::Unreachable));
+    assert_eq!(log.witness(&group_ref(&scope)).await, Err(Cause::Unreachable));
     });
 }
 
@@ -1301,10 +1185,10 @@ fn a_lost_cas_is_head_moved_with_the_head_it_lost_to() {
     let pool = pool_named("pool");
     let log = tier(&keepers, &cell, &pool, &cell).log().unwrap();
     let db = log_at(&cell, &pool, 7);
-    let created = log.birth(&db, logkeeper_contract::Birth::empty(db.log, root_digest(b"root"))).await.unwrap();
+    let created = log.birth(&db, logkeeper_proto::Birth::empty(db.log, root_digest(b"root"))).await.unwrap();
     let stale = HeadVersion(created.version.0 + 1);
-    match log.seal(logkeeper_contract::SealEnvelope::new(&db, stale, Next::Open { checkpoint: None, last_allowed: None })).await {
-        Err(WriteError::Definite(Refusal::HeadMoved { current })) => assert_eq!(*current, created),
+    match log.seal(logkeeper_proto::SealEnvelope::new(&db, stale, Next::Open { checkpoint: None, last_allowed: None })).await {
+        Err(WriteFailure::Definite(Cause::HeadMoved { current })) => assert_eq!(*current, created),
         other => panic!("a CAS over a stale version is HeadMoved with the current head, not {other:?}"),
     }
     });
@@ -1327,11 +1211,11 @@ fn a_floor_raise_is_judged_at_its_frame_log_position_never_its_version() {
     let log = PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
         .with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(8));
     let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
-    let logkeeper_contract::Head::Sealed { cut, .. } = &cold.value else { panic!("a created head is sealed") };
+    let logkeeper_proto::Head::Sealed { cut, .. } = &cold.value else { panic!("a created head is sealed") };
     let through = cut.through;
     let floor = RestorableFloor { position: through.0 + 40, time_micros: Some(5) };
     let refused = log.raise_restorable_floor(log.observe_head().await.unwrap(), floor, Lsn(through.0 + 1)).await;
-    assert!(matches!(refused, Err(WriteError::Definite(Refusal::InvalidBasis))), "a floor frame above the cold cut: {refused:?}");
+    assert!(matches!(refused, Err(WriteFailure::Definite(Cause::InvalidBasis))), "a floor frame above the cold cut: {refused:?}");
     let raised = log.raise_restorable_floor(log.observe_head().await.unwrap(), floor, through).await.unwrap();
     assert_eq!(RestorableFloor::from_head(&raised), Ok(floor), "the annex keeps the floor's version");
     });
@@ -1351,23 +1235,23 @@ impl LostAnnexReply {
 
 impl Objects for LostAnnexReply {
     fn get<'a>(&'a self, key: &'a str)
-        -> logkeeper_contract::BoxFuture<'a, Result<Option<(Bytes, logkeeper::Tag)>, logkeeper::RegisterError>>
+        -> logkeeper_proto::BoxFuture<'a, Result<Option<(Bytes, bijection_object_store::Tag)>, bijection_object_store::RegisterError>>
     {
         if self.dark.load(std::sync::atomic::Ordering::SeqCst) {
-            return Box::pin(std::future::ready(Err(logkeeper::RegisterError::Failed("the register is unreadable".into()))));
+            return Box::pin(std::future::ready(Err(bijection_object_store::RegisterError::Failed("the register is unreadable".into()))));
         }
         Objects::get(&self.inner, key)
     }
 
-    fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: logkeeper::Condition)
-        -> logkeeper_contract::BoxFuture<'a, Result<logkeeper::Tag, logkeeper::RegisterError>>
+    fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: bijection_object_store::Condition)
+        -> logkeeper_proto::BoxFuture<'a, Result<bijection_object_store::Tag, bijection_object_store::RegisterError>>
     {
         Box::pin(async move {
             let loses = self.armed.lock().unwrap().take_if(|armed| armed == key).is_some();
             let tag = Objects::put_if(&self.inner, key, bytes, condition).await?;
             if !loses { return Ok(tag); }
             self.set_dark(true);
-            Err(logkeeper::RegisterError::Ambiguous)
+            Err(bijection_object_store::RegisterError::Ambiguous)
         })
     }
 }
@@ -1377,7 +1261,7 @@ impl Objects for LostAnnexReply {
 #[tokio::test(start_paused = true)]
 async fn an_annex_raise_refused_after_an_unknown_send_stays_unknown() {
     use crate::{PoolLog, restorable_floor::RestorableFloor};
-    use logkeeper_contract::{Lsn, WriteResult};
+    use {logkeeper_contract::Lsn, logkeeper_proto::WriteResult};
     use rtdb_value::coord::Version;
 
     #[derive(Clone, Copy, Debug)]
@@ -1416,13 +1300,13 @@ async fn an_annex_raise_refused_after_an_unknown_send_stays_unknown() {
         };
 
         store.set_dark(true);
-        assert!(matches!(send(observed).await, Err(WriteError::Definite(_))), "{raise:?}: nothing was sent");
+        assert!(matches!(send(observed).await, Err(WriteFailure::Definite(_))), "{raise:?}: nothing was sent");
         store.set_dark(false);
         let observed = log.observe_head().await.unwrap();
         assert_eq!(observed.head.version, before);
 
-        *store.armed.lock().unwrap() = Some(logkeeper::locator::head_key(&log.log_ref()));
-        assert!(matches!(send(observed).await, Err(WriteError::Unknown(_))), "{raise:?}: the send may have landed");
+        *store.armed.lock().unwrap() = Some(logkeeper_proto::locator::head_key(&log.log_ref()));
+        assert!(matches!(send(observed).await, Err(WriteFailure::Unknown(_))), "{raise:?}: the send may have landed");
         store.set_dark(false);
         let observed = log.observe_head().await.unwrap();
         let landed = observed.head.version;
@@ -1629,8 +1513,8 @@ fn a_draining_keepers_refusal_excludes_it_and_the_seal_retries_on_another_keeper
     let mut writers = Vec::new();
     for n in 1..=24 {
         let db = log_at(&cell, &pool, n);
-        let created = log.birth(&db, logkeeper_contract::Birth::empty(db.log, root_digest(b"root"))).await.unwrap();
-        let Sealed::Hot { head, writer } = log.seal(logkeeper_contract::SealEnvelope::new(&db, created.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap() else {
+        let created = log.birth(&db, logkeeper_proto::Birth::empty(db.log, root_digest(b"root"))).await.unwrap();
+        let Sealed::Hot { head, writer } = log.seal(logkeeper_proto::SealEnvelope::new(&db, created.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap() else {
             panic!("a wake returns the writer");
         };
         let members: HashSet<KeeperId> = head.value.segment().unwrap().genesis.members.iter().map(|member| member.keeper).collect();
@@ -1656,7 +1540,7 @@ fn build(digit: char) -> BuildId {
 #[test]
 fn a_removed_keeper_build_ends_the_segment_and_its_successor_names_the_new_admission() {
     deterministic(async {
-    use logkeeper_contract::{Birth, Lsn, Record};
+    use {logkeeper_proto::Birth, logkeeper_contract::{Lsn, Record}};
 
     let cell = cell_named("cell");
     let keepers = MemoryKeepers::new(3, 3, 1000).in_cluster(cluster(&cell)).unwrap();
@@ -1683,14 +1567,14 @@ fn a_removed_keeper_build_ends_the_segment_and_its_successor_names_the_new_admis
     let log = tier.log().unwrap();
     let db = log_at(&cell, &pool, 61);
     let cold = log.birth(&db, Birth::empty(db.log, NO_ROOT)).await.unwrap();
-    let hot = |version| logkeeper_contract::SealEnvelope::new(&db, version, Next::Open { checkpoint: None, last_allowed: None });
+    let hot = |version| logkeeper_proto::SealEnvelope::new(&db, version, Next::Open { checkpoint: None, last_allowed: None });
     let Sealed::Hot { head, writer } = log.seal(hot(cold.version)).await.unwrap() else { panic!("a wake returns the writer") };
     assert_eq!(head.value.segment().unwrap().genesis.admission, 1);
     let record = || vec![Record::new(Bytes::from_static(b"record"), [3; 32])];
     writer.send(Lsn(1), record()).unwrap().await.unwrap();
 
     admit(2, vec![build('b')]).await;
-    assert!(matches!(writer.send(Lsn(2), record()).unwrap().await, Err(WriteError::Definite(Refusal::Expired))));
+    assert!(matches!(writer.send(Lsn(2), record()).unwrap().await, Err(WriteFailure::Definite(Cause::Expired))));
     let Sealed::Hot { head, writer } = log.seal(hot(head.version)).await.unwrap() else { panic!("a roll returns the writer") };
     let genesis = head.value.segment().unwrap().genesis.clone();
     assert_eq!((genesis.admission, genesis.base), (2, Lsn(2)));
@@ -1715,9 +1599,9 @@ fn an_unread_keeper_admission_places_no_segment() {
     assert_eq!(tier.refresh_keepers().await.unwrap(), 3, "placement itself needs no admission");
     let log = tier.log().unwrap();
     let db = log_at(&cell, &pool, 62);
-    let cold = log.birth(&db, logkeeper_contract::Birth::empty(db.log, NO_ROOT)).await.unwrap();
+    let cold = log.birth(&db, logkeeper_proto::Birth::empty(db.log, NO_ROOT)).await.unwrap();
     let next = Next::Open { checkpoint: None, last_allowed: None };
-    assert!(log.seal(logkeeper_contract::SealEnvelope::new(&db, cold.version, next)).await.is_err());
+    assert!(log.seal(logkeeper_proto::SealEnvelope::new(&db, cold.version, next)).await.is_err());
     assert_eq!(log.head(&db).await.unwrap().unwrap().version, cold.version, "the head did not move");
     });
 }
@@ -1750,14 +1634,14 @@ async fn wake_cost(others: u64) -> [BTreeMap<&'static str, usize>; 4] {
     let wake = |db: u128| {
         let (log, db) = (Arc::clone(&log), log_at(&cell, &pool, db));
         async move {
-            let created = log.birth(&db, logkeeper_contract::Birth::empty(db.log, root_digest(b"root"))).await.unwrap();
+            let created = log.birth(&db, logkeeper_proto::Birth::empty(db.log, root_digest(b"root"))).await.unwrap();
             (log, db, created.version)
         }
     };
     let mut writers = Vec::new();
     for other in 0..others {
         let (log, db, version) = wake(1_000 + u128::from(other)).await;
-        match log.seal(logkeeper_contract::SealEnvelope::new(&db, version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap() {
+        match log.seal(logkeeper_proto::SealEnvelope::new(&db, version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap() {
             Sealed::Hot { writer, .. } => writers.push(writer),
             Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
         }
@@ -1768,7 +1652,7 @@ async fn wake_cost(others: u64) -> [BTreeMap<&'static str, usize>; 4] {
     }
 
     tier.refresh_keepers().await.unwrap();
-    let Sealed::Hot { writer, .. } = log.seal(logkeeper_contract::SealEnvelope::new(&db, version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap() else {
+    let Sealed::Hot { writer, .. } = log.seal(logkeeper_proto::SealEnvelope::new(&db, version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap() else {
         panic!("a wake returns the writer");
     };
     drop((writer, writers));
@@ -1793,18 +1677,18 @@ fn waking_a_cold_database_costs_the_same_operations_however_many_databases_the_c
 struct NoListRegisters(MemoryRegisters);
 
 impl Objects for NoListRegisters {
-    fn get<'a>(&'a self, key: &'a str) -> logkeeper_contract::BoxFuture<'a,
-        Result<Option<(Bytes, logkeeper::Tag)>, logkeeper::RegisterError>>
+    fn get<'a>(&'a self, key: &'a str) -> logkeeper_proto::BoxFuture<'a,
+        Result<Option<(Bytes, bijection_object_store::Tag)>, bijection_object_store::RegisterError>>
     {
         Box::pin(async move {
-            use logkeeper_contract::ObjectOperation;
+            use bijection_object_store::ObjectOperation;
             self.0.get(key).await?.map(Some)
-                .ok_or_else(|| logkeeper::RegisterError::denied(ObjectOperation::Get, key))
+                .ok_or_else(|| bijection_object_store::RegisterError::denied(ObjectOperation::Get, key))
         })
     }
 
-    fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: logkeeper::Condition)
-        -> logkeeper_contract::BoxFuture<'a, Result<logkeeper::Tag, logkeeper::RegisterError>>
+    fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: bijection_object_store::Condition)
+        -> logkeeper_proto::BoxFuture<'a, Result<bijection_object_store::Tag, bijection_object_store::RegisterError>>
     {
         self.0.put_if(key, bytes, condition)
     }
@@ -1812,8 +1696,8 @@ impl Objects for NoListRegisters {
 
 #[tokio::test]
 async fn a_never_run_zone_denies_the_client_hint_read() {
-    use logkeeper::locator::hint_members_key;
-    use logkeeper_contract::ObjectOperation;
+    use logkeeper_proto::locator::hint_members_key;
+    use bijection_object_store::ObjectOperation;
     use logkeeper_proto::HintBucket;
 
     let cell = cell_named("cell");
@@ -1822,16 +1706,16 @@ async fn a_never_run_zone_denies_the_client_hint_read() {
     let zones = zones(&["euw1-az1"]);
     let hints = directory(Arc::new(NoListRegisters::default()), &zones);
     let tier = tier_with(&keepers, &cell, &pool, &cell, Placement::Hints(hints));
-    assert_eq!(tier.refresh_keepers().await, Err(Refusal::StorageDenied {
-        operation: ObjectOperation::Get,
+    assert_eq!(tier.refresh_keepers().await, Err(Cause::StorageDenied {
+        access: logkeeper_proto::StorageAccess::Read,
         object: hint_members_key(cell.as_str(), &zones.names()[0], HintBucket::ROOT),
     }));
 }
 
 #[tokio::test]
 async fn birth_and_unborn_retirement_share_one_domain_slot_across_pools() {
-    use crate::unborn::{RetireUnborn, RetireUnbornOutcome};
-    use logkeeper_contract::{Birth, FeedKey};
+    use crate::{feed_key::FeedKey, unborn::{RetireUnborn, RetireUnbornOutcome}};
+    use logkeeper_proto::Birth;
     let cell = cell_named("cell");
     let keepers = MemoryKeepers::new(3, 3, 1000).in_cluster(cluster(&cell)).unwrap();
     let registers = Arc::new(NoListRegisters::default());
@@ -1852,18 +1736,20 @@ async fn birth_and_unborn_retirement_share_one_domain_slot_across_pools() {
     let peer = DbRef { pool: target.clone(), ..db.clone() };
     let (at, peer_at) = (log_ref(&db), log_ref(&peer));
     let birth = || Birth::empty(at.log, NO_ROOT);
-    let (initial, feed_key) = birth().initial_head(&at).unwrap();
+    let initial = birth().initial_head(&at).unwrap();
     assert_eq!((initial.version, &initial.owner), (HeadVersion(1), &group_id(&source)));
     assert_eq!(from.log().unwrap().birth(&at, birth()).await.unwrap(), initial);
-    assert_eq!(to.log().unwrap().birth(&peer_at, birth()).await, Err(WriteError::Definite(Refusal::Exists)));
-    let order = RetireUnborn { child: peer.clone(), feed_key, reservation: [1; 32], decision: [2; 32] };
+    assert_eq!(to.log().unwrap().birth(&peer_at, birth()).await, Err(WriteFailure::Definite(Cause::Exists)));
+    let order = RetireUnborn {
+        child: peer.clone(), feed_key: FeedKey::new(b"peer".to_vec()).unwrap(), reservation: [1; 32], decision: [2; 32],
+    };
     assert!(matches!(to.scoped_heads().retire_unborn(order).await.unwrap(),
         RetireUnbornOutcome::Occupied(record) if record.log_ref == at));
     assert_eq!(to.scoped_heads().unborn_receipt(&peer).await.unwrap(), None);
 
     let child = DbRef { cell, pool: source, db: uuid::Uuid::from_u128(73) };
     let order = RetireUnborn {
-        feed_key: FeedKey::for_log(log_id(child.db)), child: child.clone(), reservation: [3; 32], decision: [4; 32],
+        child: child.clone(), feed_key: FeedKey::new(b"child".to_vec()).unwrap(), reservation: [3; 32], decision: [4; 32],
     };
     let receipt = order.clone().receipt();
     assert_eq!(from.scoped_heads().retire_unborn(order).await.unwrap(), RetireUnbornOutcome::RetiredUnborn(receipt.clone()));
@@ -1878,7 +1764,7 @@ async fn birth_and_unborn_retirement_share_one_domain_slot_across_pools() {
 #[tokio::test(start_paused = true)]
 async fn a_takeover_refuses_a_head_whose_standing_changed_after_it_was_read() {
     use crate::{CellLimits, PoolLog, head_annex::STANDING_TAG, version_ceiling::stride_over};
-    use logkeeper_contract::Head;
+    use logkeeper_proto::Head;
 
     let cell = cell_named("cell");
     let keepers = MemoryKeepers::new(3, 3, 1000).in_cluster(cluster(&cell)).unwrap();
@@ -1890,7 +1776,7 @@ async fn a_takeover_refuses_a_head_whose_standing_changed_after_it_was_read() {
     let standing = Bytes::from([STANDING_TAG, br#"{"Live":{"service":"s","quarantine":null}}"#].concat());
     let changed = log.compare_control_annex(read.clone(), standing.clone()).await.unwrap();
     let refused = log.seal_hot_decided(&read).await.err().unwrap();
-    assert!(matches!(refused, WriteError::Definite(Refusal::HeadMoved { current }) if *current == changed));
+    assert!(matches!(refused, WriteFailure::Definite(Cause::HeadMoved { current }) if *current == changed));
     assert_eq!(log.head().await.unwrap(), changed, "the refused takeover sent no seal");
 
     log.raise_version_ceiling(stride_over(rtdb_value::coord::Version(1))).await.unwrap();
@@ -1992,7 +1878,7 @@ async fn no_seal_but_a_resolution_passes_a_quarantined_head() {
 #[tokio::test(start_paused = true)]
 async fn a_controlled_park_selects_the_standing_at_the_epoch_ending_seal() {
     use crate::{CellLimits, PoolLog, head_annex::HeadAnnex, scoped_head::RecordedCut};
-    use logkeeper_contract::{Head, Lsn};
+    use {logkeeper_proto::Head, logkeeper_contract::Lsn};
 
     let cell = cell_named("cell");
     let keepers = MemoryKeepers::new(3, 3, 1000).in_cluster(cluster(&cell)).unwrap();
@@ -2014,7 +1900,7 @@ async fn a_controlled_park_selects_the_standing_at_the_epoch_ending_seal() {
     let newer = log.heads().set_annex(&log.db, head.version, newer.encode().unwrap()).await.unwrap();
     let standing = Bytes::from_static(b"suspended at the park seal");
     let stale = log.seal_parked_with_standing(head.version, park.clone(), RecordedCut::default(), standing.clone()).await.unwrap_err();
-    assert!(matches!(stale, WriteError::Definite(Refusal::HeadMoved { .. })));
+    assert!(matches!(stale, WriteFailure::Definite(Cause::HeadMoved { .. })));
     assert_eq!(log.head().await.unwrap(), newer);
 
     let parked = log.seal_parked_with_standing(newer.version, park, RecordedCut::default(), standing.clone()).await.unwrap();
@@ -2028,63 +1914,63 @@ async fn a_controlled_park_selects_the_standing_at_the_epoch_ending_seal() {
 
 /// A segment reader that, inside the seal lookup, reads the head register both on the lookup's task and on another task.
 struct ConcurrentHeadRead {
-    inner: Arc<dyn logkeeper_contract::SegmentReads>,
+    inner: Arc<dyn logkeeper_proto::SegmentReads>,
     registers: Arc<crate::scoped_head::ScopedHeadRegisters>,
     key: String,
-    seen_by_lookup: parking_lot::Mutex<Option<logkeeper_contract::HeadRecord>>,
-    seen_by_other_task: parking_lot::Mutex<Option<logkeeper_contract::HeadRecord>>,
+    seen_by_lookup: parking_lot::Mutex<Option<logkeeper_proto::HeadRecord>>,
+    seen_by_other_task: parking_lot::Mutex<Option<logkeeper_proto::HeadRecord>>,
 }
 
-impl logkeeper_contract::SegmentReads for ConcurrentHeadRead {
-    fn query<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Query>> {
+impl logkeeper_proto::SegmentReads for ConcurrentHeadRead {
+    fn query<'a>(&'a self, segment: &'a logkeeper_proto::SegmentRef) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_proto::Query>> {
         self.inner.query(segment)
     }
-    fn read<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, from: logkeeper_contract::Lsn, max: usize) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::AcceptedPage>> {
+    fn read<'a>(&'a self, segment: &'a logkeeper_proto::SegmentRef, from: logkeeper_contract::Lsn, max: usize) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_proto::AcceptedPage>> {
         self.inner.read(segment, from, max)
     }
-    fn read_sealed<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, sealed: &'a logkeeper_contract::NamedCheckpoint, from: logkeeper_contract::Lsn, max: usize) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::AcceptedPage>> {
+    fn read_sealed<'a>(&'a self, segment: &'a logkeeper_proto::SegmentRef, sealed: &'a logkeeper_proto::NamedCheckpoint, from: logkeeper_contract::Lsn, max: usize) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_proto::AcceptedPage>> {
         self.inner.read_sealed(segment, sealed, from, max)
     }
-    fn predecessor<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<logkeeper_contract::SegmentRef>>> {
+    fn predecessor<'a>(&'a self, segment: &'a logkeeper_proto::SegmentRef) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<Option<logkeeper_proto::SegmentRef>>> {
         self.inner.predecessor(segment)
     }
-    fn genesis<'a>(&'a self, log_ref: &'a logkeeper_contract::LogRef, segment: logkeeper_contract::SegmentId, members: &'a [logkeeper_contract::Member]) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::SegmentRef>> {
+    fn genesis<'a>(&'a self, log_ref: &'a logkeeper_contract::LogRef, segment: logkeeper_contract::SegmentId, members: &'a [logkeeper_contract::Member]) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_proto::SegmentRef>> {
         self.inner.genesis(log_ref, segment, members)
     }
-    fn latest_seal<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<logkeeper_contract::BatchSeal>>> {
+    fn latest_seal<'a>(&'a self, segment: &'a logkeeper_proto::SegmentRef) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<Option<logkeeper_contract::BatchSeal>>> {
         self.inner.latest_seal(segment)
     }
-    fn seals_after<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, after: logkeeper_contract::Lsn, through: logkeeper_contract::Lsn, max: usize) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Vec<logkeeper_contract::BatchSeal>>> {
+    fn seals_after<'a>(&'a self, segment: &'a logkeeper_proto::SegmentRef, after: logkeeper_contract::Lsn, through: logkeeper_contract::Lsn, max: usize) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<Vec<logkeeper_contract::BatchSeal>>> {
         self.inner.seals_after(segment, after, through, max)
     }
-    fn seal_holding<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, at: logkeeper_contract::Lsn) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::BatchSeal>> {
+    fn seal_holding<'a>(&'a self, segment: &'a logkeeper_proto::SegmentRef, at: logkeeper_contract::Lsn) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_contract::BatchSeal>> {
         Box::pin(async move {
-            let (raw, _) = logkeeper::HeadRegister::get(self.registers.as_ref(), &self.key).await.unwrap().unwrap();
-            *self.seen_by_lookup.lock() = logkeeper_contract::HeadRecord::decode(&raw);
+            let (raw, _) = bijection_object_store::Objects::get(self.registers.as_ref(), &self.key).await.unwrap().unwrap();
+            *self.seen_by_lookup.lock() = logkeeper_proto::HeadRecord::decode(&raw);
             let (registers, key) = (Arc::clone(&self.registers), self.key.clone());
-            let (raw, _) = tokio::spawn(async move { logkeeper::HeadRegister::get(registers.as_ref(), &key).await }).await.unwrap().unwrap().unwrap();
-            *self.seen_by_other_task.lock() = logkeeper_contract::HeadRecord::decode(&raw);
+            let (raw, _) = tokio::spawn(async move { bijection_object_store::Objects::get(registers.as_ref(), &key).await }).await.unwrap().unwrap().unwrap();
+            *self.seen_by_other_task.lock() = logkeeper_proto::HeadRecord::decode(&raw);
             self.inner.seal_holding(segment, at).await
         })
     }
-    fn plain_batch<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, at: logkeeper_contract::Lsn) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::PlainBatch>> {
+    fn plain_batch<'a>(&'a self, segment: &'a logkeeper_proto::SegmentRef, at: logkeeper_contract::Lsn) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_contract::PlainBatch>> {
         self.inner.plain_batch(segment, at)
     }
-    fn plain_batch_sealed<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, sealed: &'a logkeeper_contract::NamedCheckpoint, at: logkeeper_contract::Lsn) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::PlainBatch>> {
+    fn plain_batch_sealed<'a>(&'a self, segment: &'a logkeeper_proto::SegmentRef, sealed: &'a logkeeper_proto::NamedCheckpoint, at: logkeeper_contract::Lsn) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_contract::PlainBatch>> {
         self.inner.plain_batch_sealed(segment, sealed, at)
     }
-    fn recovery_bound<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, held: &'a logkeeper_contract::BatchSeal) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::BatchSeal>> {
+    fn recovery_bound<'a>(&'a self, segment: &'a logkeeper_proto::SegmentRef, held: &'a logkeeper_contract::BatchSeal) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_contract::BatchSeal>> {
         self.inner.recovery_bound(segment, held)
     }
-    fn stamp<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Stamps>> {
+    fn stamp<'a>(&'a self, segment: &'a logkeeper_proto::SegmentRef) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_proto::Stamps>> {
         self.inner.stamp(segment)
     }
     fn open_votes<'a>(
-        &'a self, segment: &'a logkeeper_contract::SegmentRef, max_links: usize,
-    ) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<(logkeeper_contract::Lsn, logkeeper_contract::HeldVotes)>>> {
+        &'a self, segment: &'a logkeeper_proto::SegmentRef, max_links: usize,
+    ) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<Option<(logkeeper_contract::Lsn, logkeeper_proto::HeldVotes)>>> {
         self.inner.open_votes(segment, max_links)
     }
-    fn quorum_fence<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::QuorumFenceOutcome>> {
+    fn quorum_fence<'a>(&'a self, segment: &'a logkeeper_proto::SegmentRef) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_proto::QuorumFenceOutcome>> {
         self.inner.quorum_fence(segment)
     }
 }
@@ -2109,7 +1995,7 @@ async fn a_seal_lookup_on_a_stale_observation_leaves_other_tasks_head_register_r
     assert!(current.version > stale.head.version);
 
     let reads = Arc::new(ConcurrentHeadRead {
-        inner: Arc::clone(log.segments()), registers: registers.clone(), key: logkeeper::head_key(&log.log_ref()),
+        inner: Arc::clone(log.segments()), registers: registers.clone(), key: logkeeper_proto::head_key(&log.log_ref()),
         seen_by_lookup: parking_lot::Mutex::new(None), seen_by_other_task: parking_lot::Mutex::new(None),
     });
     log.set_fixture_segments(reads.clone());
@@ -2123,53 +2009,53 @@ async fn a_seal_lookup_on_a_stale_observation_leaves_other_tasks_head_register_r
 
 /// A segment reader whose quorum-fence round answers what the test sets, and delegates everything else.
 struct ScriptedFenceRound {
-    inner: Arc<dyn logkeeper_contract::SegmentReads>,
-    round: parking_lot::Mutex<Option<logkeeper_contract::ReadResult<logkeeper_contract::QuorumFenceOutcome>>>,
+    inner: Arc<dyn logkeeper_proto::SegmentReads>,
+    round: parking_lot::Mutex<Option<logkeeper_proto::ReadResult<logkeeper_proto::QuorumFenceOutcome>>>,
 }
 
-impl logkeeper_contract::SegmentReads for ScriptedFenceRound {
-    fn query<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Query>> {
+impl logkeeper_proto::SegmentReads for ScriptedFenceRound {
+    fn query<'a>(&'a self, segment: &'a logkeeper_proto::SegmentRef) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_proto::Query>> {
         self.inner.query(segment)
     }
-    fn read<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, from: logkeeper_contract::Lsn, max: usize) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::AcceptedPage>> {
+    fn read<'a>(&'a self, segment: &'a logkeeper_proto::SegmentRef, from: logkeeper_contract::Lsn, max: usize) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_proto::AcceptedPage>> {
         self.inner.read(segment, from, max)
     }
-    fn read_sealed<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, sealed: &'a logkeeper_contract::NamedCheckpoint, from: logkeeper_contract::Lsn, max: usize) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::AcceptedPage>> {
+    fn read_sealed<'a>(&'a self, segment: &'a logkeeper_proto::SegmentRef, sealed: &'a logkeeper_proto::NamedCheckpoint, from: logkeeper_contract::Lsn, max: usize) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_proto::AcceptedPage>> {
         self.inner.read_sealed(segment, sealed, from, max)
     }
-    fn predecessor<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<logkeeper_contract::SegmentRef>>> {
+    fn predecessor<'a>(&'a self, segment: &'a logkeeper_proto::SegmentRef) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<Option<logkeeper_proto::SegmentRef>>> {
         self.inner.predecessor(segment)
     }
-    fn genesis<'a>(&'a self, log_ref: &'a logkeeper_contract::LogRef, segment: logkeeper_contract::SegmentId, members: &'a [logkeeper_contract::Member]) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::SegmentRef>> {
+    fn genesis<'a>(&'a self, log_ref: &'a logkeeper_contract::LogRef, segment: logkeeper_contract::SegmentId, members: &'a [logkeeper_contract::Member]) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_proto::SegmentRef>> {
         self.inner.genesis(log_ref, segment, members)
     }
-    fn latest_seal<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<logkeeper_contract::BatchSeal>>> {
+    fn latest_seal<'a>(&'a self, segment: &'a logkeeper_proto::SegmentRef) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<Option<logkeeper_contract::BatchSeal>>> {
         self.inner.latest_seal(segment)
     }
-    fn seals_after<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, after: logkeeper_contract::Lsn, through: logkeeper_contract::Lsn, max: usize) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Vec<logkeeper_contract::BatchSeal>>> {
+    fn seals_after<'a>(&'a self, segment: &'a logkeeper_proto::SegmentRef, after: logkeeper_contract::Lsn, through: logkeeper_contract::Lsn, max: usize) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<Vec<logkeeper_contract::BatchSeal>>> {
         self.inner.seals_after(segment, after, through, max)
     }
-    fn seal_holding<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, at: logkeeper_contract::Lsn) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::BatchSeal>> {
+    fn seal_holding<'a>(&'a self, segment: &'a logkeeper_proto::SegmentRef, at: logkeeper_contract::Lsn) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_contract::BatchSeal>> {
         self.inner.seal_holding(segment, at)
     }
-    fn plain_batch<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, at: logkeeper_contract::Lsn) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::PlainBatch>> {
+    fn plain_batch<'a>(&'a self, segment: &'a logkeeper_proto::SegmentRef, at: logkeeper_contract::Lsn) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_contract::PlainBatch>> {
         self.inner.plain_batch(segment, at)
     }
-    fn plain_batch_sealed<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, sealed: &'a logkeeper_contract::NamedCheckpoint, at: logkeeper_contract::Lsn) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::PlainBatch>> {
+    fn plain_batch_sealed<'a>(&'a self, segment: &'a logkeeper_proto::SegmentRef, sealed: &'a logkeeper_proto::NamedCheckpoint, at: logkeeper_contract::Lsn) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_contract::PlainBatch>> {
         self.inner.plain_batch_sealed(segment, sealed, at)
     }
-    fn recovery_bound<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, held: &'a logkeeper_contract::BatchSeal) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::BatchSeal>> {
+    fn recovery_bound<'a>(&'a self, segment: &'a logkeeper_proto::SegmentRef, held: &'a logkeeper_contract::BatchSeal) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_contract::BatchSeal>> {
         self.inner.recovery_bound(segment, held)
     }
-    fn stamp<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Stamps>> {
+    fn stamp<'a>(&'a self, segment: &'a logkeeper_proto::SegmentRef) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_proto::Stamps>> {
         self.inner.stamp(segment)
     }
     fn open_votes<'a>(
-        &'a self, segment: &'a logkeeper_contract::SegmentRef, max_links: usize,
-    ) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<(logkeeper_contract::Lsn, logkeeper_contract::HeldVotes)>>> {
+        &'a self, segment: &'a logkeeper_proto::SegmentRef, max_links: usize,
+    ) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<Option<(logkeeper_contract::Lsn, logkeeper_proto::HeldVotes)>>> {
         self.inner.open_votes(segment, max_links)
     }
-    fn quorum_fence<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::QuorumFenceOutcome>> {
+    fn quorum_fence<'a>(&'a self, segment: &'a logkeeper_proto::SegmentRef) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_proto::QuorumFenceOutcome>> {
         let scripted = self.round.lock().take();
         Box::pin(async move {
             match scripted {
@@ -2180,7 +2066,7 @@ impl logkeeper_contract::SegmentReads for ScriptedFenceRound {
     }
 }
 
-async fn serving_database(keepers: &MemoryKeepers, id: u128) -> (crate::DatabaseLog, logkeeper_contract::SegmentRef, Box<dyn logkeeper_contract::Writer>) {
+async fn serving_database(keepers: &MemoryKeepers, id: u128) -> (crate::DatabaseLog, logkeeper_proto::SegmentRef, Box<dyn logkeeper_proto::Writer>) {
     let cell = cell_named("cell");
     let pool = pool_named("pool");
     let tier = tier(keepers, &cell, &pool, &cell);
@@ -2197,7 +2083,7 @@ async fn a_quorum_fence_is_certified_at_the_fenced_end_only_once_a_quorum_fenced
     let keepers = MemoryKeepers::new(3, 3, 1000).in_cluster(cluster(&cell_named("cell"))).unwrap();
     let (log, segment, _writer) = serving_database(&keepers, 61).await;
     let other = log.sibling(uuid::Uuid::from_u128(62));
-    assert!(matches!(other.fence(&segment).await, Err(logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::NotInScope))));
+    assert!(matches!(other.fence(&segment).await, Err(logkeeper_proto::WriteFailure::Definite(logkeeper_proto::Cause::NotInScope))));
     let before = log.observe_head().await.unwrap().into_head();
     assert_eq!(log.quorum_fence(&segment).await, Ok(crate::QuorumFenced::Unknown), "an open segment is never certified");
     assert_eq!(log.observe_head().await.unwrap().head, before, "an unknown round fences nothing");
@@ -2217,65 +2103,49 @@ async fn a_quorum_fence_acts_only_on_a_certificate_that_verifies_again_here() {
     let scripted = Arc::new(ScriptedFenceRound { inner: Arc::clone(log.segments()), round: parking_lot::Mutex::new(None) });
     log.set_fixture_segments(scripted.clone());
 
-    let forged = logkeeper_contract::QuorumFence {
+    let forged = logkeeper_proto::QuorumFence {
         segment: segment.id,
         certificate: logkeeper_contract::FenceCertificate { replies: Vec::new() },
     };
-    *scripted.round.lock() = Some(Ok(logkeeper_contract::QuorumFenceOutcome::Certified(forged)));
-    assert_eq!(log.quorum_fence(&segment).await, Err(Refusal::InvalidFence), "a certificate without a quorum is never acted on");
+    *scripted.round.lock() = Some(Ok(logkeeper_proto::QuorumFenceOutcome::Certified(forged)));
+    assert_eq!(log.quorum_fence(&segment).await, Err(Cause::InvalidFence), "a certificate without a quorum is never acted on");
 
-    *scripted.round.lock() = Some(Err(Refusal::Corrupted));
-    assert_eq!(log.quorum_fence(&segment).await, Err(Refusal::Corrupted), "contradicting fenced positions stay corrupted");
+    *scripted.round.lock() = Some(Err(Cause::Corrupted));
+    assert_eq!(log.quorum_fence(&segment).await, Err(Cause::Corrupted), "contradicting fenced positions stay corrupted");
 
     let mut foreign = segment.clone();
     foreign.genesis.log_ref.log = LogId(63);
-    assert_eq!(log.quorum_fence(&foreign).await, Err(Refusal::Corrupted), "another database's segment is never this one's proof");
+    assert_eq!(log.quorum_fence(&foreign).await, Err(Cause::Corrupted), "another database's segment is never this one's proof");
 }
 
-/// The operator's record that some keepers' stores are destroyed.
-struct Shredded(Vec<logkeeper_contract::Member>);
+/// The key with which the operator of the test cell signs that a store was destroyed.
+fn operator() -> logkeeper_contract::Signer { logkeeper_contract::Signer::from_seed(&[42; 32]) }
 
-impl crate::unread::DestroyedStores for Shredded {
-    fn statement<'a>(&'a self, member: &'a logkeeper_contract::Member)
-        -> logkeeper_contract::BoxFuture<'a, rtdb_value::error::Result<Option<String>>>
-    {
-        Box::pin(std::future::ready(Ok(self.0.contains(member).then(|| "shredded".to_owned()))))
-    }
-    fn answered(&self, _: &logkeeper_contract::Member, _: &str) {}
+/// A configuration that counts what [`operator`] signed.
+fn heeding_the_operator() -> LogConfig {
+    let mut config = LogConfig::new(Q);
+    config.operator_key = Some(operator().public_key());
+    config
 }
 
-/// The same record, which also notes who answered against it.
-struct Contradicted<'a> {
-    record: &'a Shredded,
-    answered: parking_lot::Mutex<Vec<logkeeper_contract::Member>>,
+/// The operator's word that the stores of `members` are destroyed.
+fn destroyed(cell: &CellName, members: &[logkeeper_contract::Member]) -> Vec<logkeeper_proto::StoreDestroyed> {
+    members.iter().map(|member| logkeeper_proto::StoreDestroyed::sign(cluster(cell), member.keeper, member.store, &operator())).collect()
 }
 
-impl crate::unread::DestroyedStores for Contradicted<'_> {
-    fn statement<'a>(&'a self, member: &'a logkeeper_contract::Member)
-        -> logkeeper_contract::BoxFuture<'a, rtdb_value::error::Result<Option<String>>>
-    {
-        self.record.statement(member)
-    }
-    fn answered(&self, member: &logkeeper_contract::Member, statement: &str) {
-        assert_eq!(statement, "shredded");
-        self.answered.lock().push(member.clone());
-    }
-}
-
-/// A declared loss can give up the segment before the lost one only when no member of it answers and the operator named
-/// each of them. A member that still answers keeps the segment, whatever was named, and so does one that comes back later.
+/// A declared loss can give up the segment before the lost one only when no member of it answers and the operator signed for the
+/// store of each. A member that still answers keeps the segment, whatever was signed, and so does one that comes back later.
 #[tokio::test(start_paused = true)]
-async fn a_replaced_segment_is_given_up_only_when_each_silent_member_is_named_and_none_answers() {
-    use crate::{RootBasis, lost_end::{GivenUp, Survivor}, unread::{NoneDestroyed, UndecidedOn}};
+async fn a_replaced_segment_is_given_up_only_when_each_silent_store_is_signed_for_and_none_answers() {
+    use crate::{RootBasis, lost_end::{GivenUp, Survivor}, unread::UndecidedOn};
     use logkeeper_contract::{Lsn, Record};
 
     let cell = cell_named("cell");
     let pool = pool_named("pool");
     let keepers = MemoryKeepers::new(3, 3, 1000).in_cluster(cluster(&cell)).unwrap();
-    let port = keepers.port([1; 32], NodeId(1), cluster(&cell), group_id(&pool));
     let tier = tier(&keepers, &cell, &pool, &cell);
-    let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
-        .with_scoped_heads(tier.scoped_heads()).with_own_keepers(port).database(uuid::Uuid::from_u128(74));
+    let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell: cell.clone(), pool })
+        .with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(74));
     let mut head = log.create(Bytes::from_static(b"root")).await.unwrap();
     for position in 1..=2 {
         let Sealed::Hot { head: hot, writer } = log.seal_hot_decided(&head).await.unwrap() else { panic!("a hot seal") };
@@ -2287,39 +2157,31 @@ async fn a_replaced_segment_is_given_up_only_when_each_silent_member_is_named_an
     let hot = head.value.segment().unwrap().genesis;
     let end = hot.replaced_end().unwrap();
     let members = end.genesis().members.clone();
-    let named = Shredded(members.clone());
-
-    let Err(UndecidedOn::Members { silent, answering }) = log.account_replaced(&hot, Lsn(1), &named).await.unwrap() else {
-        panic!("every member answers")
+    let words = destroyed(&cell, &members);
+    let waits = async |words: &[logkeeper_proto::StoreDestroyed]| {
+        log.account_replaced(&hot, Lsn(1), words).await.unwrap().unwrap_err().waits
     };
-    assert_eq!((silent, answering), (vec![], members.clone()), "the statement is false for all of them");
 
+    assert_eq!(waits(&words).await, UndecidedOn::Copy, "every store answers, so the words are false");
     for member in &members[..2] { keepers.stop(member.keeper); }
-    let contradicted = Contradicted { record: &named, answered: Default::default() };
-    assert_eq!(log.account_replaced(&hot, Lsn(1), &contradicted).await.unwrap(),
-        Err(UndecidedOn::Members { silent: vec![], answering: vec![members[2].clone()] }));
-    assert_eq!(*contradicted.answered.lock(), [members[2].clone()], "whoever holds the statement hears that it is false");
+    assert_eq!(waits(&words).await, UndecidedOn::Copy, "the last store has the record");
 
     keepers.stop(members[2].keeper);
-    assert_eq!(log.account_replaced(&hot, Lsn(1), &Shredded(members[..2].to_vec())).await.unwrap(),
-        Err(UndecidedOn::Members { silent: vec![members[2].clone()], answering: vec![] }), "a silent member that nobody named");
-    assert_eq!(log.account_replaced(&hot, Lsn(1), &NoneDestroyed).await.unwrap(),
-        Err(UndecidedOn::Members { silent: members.clone(), answering: vec![] }), "silence alone proves nothing");
+    assert_eq!(waits(&words[..2]).await, UndecidedOn::Silence, "nobody signed for the last store");
+    assert_eq!(waits(&[]).await, UndecidedOn::Silence, "silence alone proves nothing");
 
-    let given_up = log.account_replaced(&hot, Lsn(1), &named).await.unwrap().unwrap();
+    let given_up = log.account_replaced(&hot, Lsn(1), &words).await.unwrap().unwrap();
     let survivor = Survivor::of(&RootBasis::Empty).unwrap();
     assert!(given_up.accounts_for(&end, survivor));
     let record = serde_json::to_value(&given_up).unwrap();
     assert_eq!((record["from"].as_u64(), record["through"].as_u64()), (Some(1), Some(1)));
-    assert_eq!((record["silent"].as_array().unwrap().len(), record["absent"].as_array().unwrap().len()), (3, 0));
     assert_eq!(serde_json::from_value::<GivenUp>(record.clone()).unwrap(), given_up);
     let mut short = record;
-    short["silent"].as_array_mut().unwrap().pop();
-    assert!(!serde_json::from_value::<GivenUp>(short).unwrap().accounts_for(&end, survivor), "one member is missing");
+    short["through"] = 0.into();
+    assert!(!serde_json::from_value::<GivenUp>(short).unwrap().accounts_for(&end, survivor), "it stops below the end");
 
     keepers.restart(members[1].keeper);
-    assert_eq!(log.account_replaced(&hot, Lsn(1), &named).await.unwrap(),
-        Err(UndecidedOn::Members { silent: vec![], answering: vec![members[1].clone()] }), "a member that answers late still counts");
+    assert_eq!(waits(&words).await, UndecidedOn::Copy, "a store that answers late still counts");
 }
 
 /// An empty segment lies between the lost one and the records. Its members store nothing, and that says nothing about the
@@ -2331,10 +2193,9 @@ async fn giving_up_a_replaced_segment_never_reaches_the_records_of_an_older_one(
     let cell = cell_named("cell");
     let pool = pool_named("pool");
     let keepers = MemoryKeepers::new(3, 3, 1000).in_cluster(cluster(&cell)).unwrap();
-    let port = keepers.port([1; 32], NodeId(1), cluster(&cell), group_id(&pool));
     let tier = tier(&keepers, &cell, &pool, &cell);
     let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
-        .with_scoped_heads(tier.scoped_heads()).with_own_keepers(port).database(uuid::Uuid::from_u128(77));
+        .with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(77));
     let mut head = log.create(Bytes::from_static(b"root")).await.unwrap();
     for records in [1, 0, 0] {
         let Sealed::Hot { head: hot, writer } = log.seal_hot_decided(&head).await.unwrap() else { panic!("a hot seal") };
@@ -2351,19 +2212,20 @@ async fn giving_up_a_replaced_segment_never_reaches_the_records_of_an_older_one(
     let members = end.genesis().members.clone();
     for member in &members { keepers.stop(member.keeper); }
 
-    let named = Shredded(members);
-    assert_eq!(log.account_replaced(&hot, Lsn(1), &named).await.unwrap_err().code, crate::log_error(Refusal::InvalidBasis).code);
-    assert!(log.account_replaced(&hot, Lsn(2), &named).await.unwrap().is_ok(), "the segment itself is given up");
+    // The range names nothing of the replaced segment, or reaches into the older one. Neither is a loss to give up.
+    let words = destroyed(&cell, &members);
+    for from in [Lsn(1), Lsn(2)] {
+        assert_eq!(log.account_replaced(&hot, from, &words).await.unwrap_err().code, crate::log_error(Cause::InvalidBasis).code);
+    }
 }
 
-/// The cell asked every member of the segment before the lost one, and all were silent. One of them comes back before the
-/// End is written. The register asks them again right before its write, so the End is refused and the head stays. Once that
-/// member is gone again, the same End lands and gives both segments up.
+/// A member that came back has a copy, whatever it answers and however badly, so the segment before the lost one has no proof and
+/// the cell has nothing to seal. Once that member is gone again there is one, and the End gives both segments up.
 #[tokio::test(start_paused = true)]
-async fn a_member_that_comes_back_before_the_end_is_written_refuses_the_loss() {
-    use crate::{RootBasis, lost_end::{LostSegment, Survivor}, succession::Successor, proven_root::RootedCheckpoint, unread::DestroyedStores as _};
+async fn a_member_that_comes_back_before_the_loss_is_sealed_leaves_no_proof_to_seal_it_with() {
+    use crate::{RootBasis, lost_end::{LostSegment, Survivor}, succession::Successor, proven_root::RootedCheckpoint, unread::UndecidedOn};
     use logkeeper::{KeeperPort, PortError};
-    use logkeeper_contract::{BoxFuture, Head, IdentitySignature, KeyDigest, LossEvidence, Lsn, Record, SignKind};
+    use {logkeeper_proto::{BoxFuture, Head, LossEvidence}, logkeeper_contract::{IdentitySignature, KeyDigest, Lsn, Record, SignKind}};
     use logkeeper_proto::{SegReply, SegRequest};
 
     struct Probes {
@@ -2385,7 +2247,7 @@ async fn a_member_that_comes_back_before_the_end_is_written_refuses_the_loss() {
             self.port.call(keeper, request)
         }
         fn call_member<'a>(
-            &'a self, member: &logkeeper_contract::Member, request: SegRequest, progress: &'a logkeeper::ReplyProgress,
+            &'a self, member: &logkeeper_contract::Member, request: SegRequest, progress: &'a logkeeper_proto::ReplyProgress,
         ) -> BoxFuture<'a, Result<SegReply, PortError>> {
             if *self.stalled.lock().unwrap() == Some(member.keeper) && matches!(&request, SegRequest::Absence { .. }) {
                 progress.mark_started();
@@ -2406,12 +2268,12 @@ async fn a_member_that_comes_back_before_the_end_is_written_refuses_the_loss() {
     let open = |placed: &[logkeeper_contract::Member]| {
         let tier = LogTier::new(
             super::KeeperBoundary::standard(port.clone(), Placement::Static(placed.to_vec())), registers.clone(), cell.clone(),
-            pool.clone(), 1000, LogConfig::new(Q), keepers.identities(), keys.clone(),
+            pool.clone(), 1000, heeding_the_operator(), keepers.identities(), keys.clone(),
             crate::keeper::node_ports(&rtdb_effects::system::effects()),
         ).unwrap();
         let log = crate::PoolLog::new(
             tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell: cell.clone(), pool: pool.clone() },
-        ).with_scoped_heads(tier.scoped_heads()).with_own_keepers(probes.clone()).database(uuid::Uuid::from_u128(75));
+        ).with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(75));
         (tier, log)
     };
     let all = keepers.members();
@@ -2431,61 +2293,54 @@ async fn a_member_that_comes_back_before_the_end_is_written_refuses_the_loss() {
     let replaced = end.genesis().members.clone();
     assert!(replaced.iter().all(|member| !hot.members.contains(member)), "the two segments share no keeper");
     for member in replaced.iter().chain(&hot.members[..2]) { keepers.stop(member.keeper); }
-    let named = Shredded(replaced.clone());
-    assert!(named.statement(&replaced[0]).await.unwrap().is_some());
-    let given_up = second.account_replaced(&hot, Lsn(1), &named).await.unwrap().unwrap();
+    for word in destroyed(&cell, &replaced) { second.attest_store_destroyed(&word).await.unwrap(); }
+    let account = async || second.account_replaced(&hot, Lsn(1), &[]).await.unwrap();
+    account().await.unwrap();
 
+    *probes.malformed.lock().unwrap() = Some(replaced[0].keeper);
+    assert_eq!(account().await.unwrap_err().waits, UndecidedOn::Copy, "an answer that nobody can decode is an answer");
+    *probes.malformed.lock().unwrap() = None;
+
+    *probes.stalled.lock().unwrap() = Some(replaced[0].keeper);
+    assert_eq!(account().await.unwrap_err().waits, UndecidedOn::Copy, "so is one that never ends");
+    *probes.stalled.lock().unwrap() = None;
+
+    keepers.restart(replaced[1].keeper);
+    assert_eq!(account().await.unwrap_err().waits, UndecidedOn::Copy, "the store is there after all");
+    assert_eq!(second.head().await.unwrap(), head, "a proof that fails writes nothing");
+
+    keepers.stop(replaced[1].keeper);
+    let given_up = account().await.unwrap();
     let order = Bytes::from(serde_json::to_vec(&serde_json::json!({
         "predecessor": head.version.0, "segment": LostSegment::of(&hot),
         "survivor": Survivor::of(&RootBasis::Empty).unwrap(), "start_version": 100, "given_up": given_up,
     })).unwrap());
-    let ending = || LogEnding::Lost {
+    let ending = LogEnding::Lost {
         evidence: LossEvidence {
             keepers: hot.members[..2].iter().map(|member| member.keeper).collect(), statement: Bytes::from_static(b"terminated"),
         },
         durable: RootedCheckpoint::rootless(end.clone()),
         successor: Some(Successor { pool: pool.clone(), db: uuid::Uuid::from_u128(76) }),
     };
-
-    *probes.malformed.lock().unwrap() = Some(replaced[0].keeper);
-    let refused = second.seal_terminal_at(head.version, ending(), end.through, order.clone()).await.err().unwrap();
-    assert!(matches!(&refused, WriteError::Definite(Refusal::JudgeRefused { code, detail })
-        if code == crate::errors::LOSS_REFUTED.name && detail.contains(&format!("{:032x}", replaced[0].keeper.0))), "{refused:?}");
-    assert_eq!(second.head().await.unwrap(), head, "an undecodable answer vetoes the destruction statement");
-    *probes.malformed.lock().unwrap() = None;
-
-    *probes.stalled.lock().unwrap() = Some(replaced[0].keeper);
-    let refused = second.seal_terminal_at(head.version, ending(), end.through, order.clone()).await.err().unwrap();
-    assert!(matches!(&refused, WriteError::Definite(Refusal::JudgeRefused { code, detail })
-        if code == crate::errors::LOSS_REFUTED.name && detail.contains(&format!("{:032x}", replaced[0].keeper.0))), "{refused:?}");
-    assert_eq!(second.head().await.unwrap(), head, "an incomplete response vetoes the destruction statement");
-    *probes.stalled.lock().unwrap() = None;
-
-    keepers.restart(replaced[1].keeper);
-    let refused = second.seal_terminal_at(head.version, ending(), end.through, order.clone()).await.err().unwrap();
-    assert!(matches!(&refused, WriteError::Definite(Refusal::JudgeRefused { code, detail })
-        if code == crate::errors::LOSS_REFUTED.name && detail.contains(&format!("{:032x}", replaced[1].keeper.0))), "{refused:?}");
-    assert_eq!(second.head().await.unwrap(), head, "a refused End writes nothing");
-
-    keepers.stop(replaced[1].keeper);
-    second.seal_terminal_at(head.version, ending(), end.through, order).await.unwrap();
+    second.seal_terminal_at(head.version, ending, end.through, order).await.unwrap();
     let ended = second.head().await.unwrap().value;
     assert_eq!(ended.unrooted_segment(), Some(end.genesis()));
     assert!(matches!(&ended, Head::Ended { cut, .. } if cut.through == end.through));
 }
 
-/// The segments that `log` hands to a ledger that stores every row.
-async fn handed_over(log: &crate::DatabaseLog) -> BTreeSet<u128> {
-    let mut rows = BTreeSet::new();
-    let mut receipts = Vec::new();
-    for kept in log.installed_for_handover(None).await.unwrap() {
-        assert!(!kept.members.is_empty(), "a row names whom to ask");
-        rows.insert(kept.segment.0);
-        receipts.push(crate::release_evidence::keeper_journaled(kept));
+/// The segments that Logkeeper has on record for `log`.
+async fn on_record(log: &crate::DatabaseLog) -> BTreeSet<u128> {
+    log.scoped_heads().unwrap().segments_on_record(&log.log_ref()).await.unwrap().entries().iter().map(|entry| entry.segment.0).collect()
+}
+
+/// Disposes of the ended `log`, which has no successor, until nothing of it is owed.
+async fn dispose(log: &crate::DatabaseLog, given_up: &crate::database_scope::HistoryGivenUp) {
+    let children = crate::settled_children::SettledChildren::of(log.database(), &log.head().await.unwrap(), &[]).unwrap();
+    for _ in 0..8 {
+        if log.dispose(given_up, &children).await.unwrap().retirement.is_complete() { return; }
+        silence().await;
     }
-    log.hand_over_installed(&receipts).await.unwrap();
-    assert!(log.installed_keepers().await.unwrap().is_empty(), "a stored row takes over its entry");
-    rows
+    panic!("the keepers never settled the disposal");
 }
 
 fn interrupted_head_write() -> (Arc<CutBeforeWrite>, crate::DatabaseLog) {
@@ -2501,14 +2356,13 @@ fn interrupted_head_write() -> (Arc<CutBeforeWrite>, crate::DatabaseLog) {
         Arc::new(MemorySegmentKeys::new()),
         crate::keeper::node_ports(&rtdb_effects::system::effects()),
     ).unwrap();
-    let port = keepers.port([1; 32], NodeId(1), cluster(&cell), group_id(&pool));
     let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
-        .with_scoped_heads(tier.scoped_heads()).with_own_keepers(port).database(uuid::Uuid::from_u128(71));
+        .with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(71));
     (store, log)
 }
 
 #[tokio::test(start_paused = true)]
-async fn excluding_a_failed_resume_wake_invalidates_only_its_physical_comparison() {
+async fn a_resume_whose_wake_was_lost_wakes_again_on_another_segment() {
     use crate::database_scope::ResumeSeat;
 
     let (store, log) = interrupted_head_write();
@@ -2517,74 +2371,58 @@ async fn excluding_a_failed_resume_wake_invalidates_only_its_physical_comparison
     let pending = Bytes::from_static(b"verified resume");
     log.begin_resume(&cold, pending.clone()).await.unwrap();
     let selected = log.observe_head().await.unwrap();
-    let heads = log.scoped_heads().unwrap();
-    let key = logkeeper::locator::head_key(&log.log_ref());
-    let (record, before) = logkeeper::HeadRegister::get(heads.as_ref(), &key).await.unwrap().unwrap();
-    *store.armed.lock().unwrap() = Some(key.clone());
+    *store.armed.lock().unwrap() = Some(logkeeper_proto::locator::head_key(&log.log_ref()));
     assert!(log.resume_seat_at(&selected).await.is_err());
     *store.armed.lock().unwrap() = None;
 
-    assert!(matches!(log.withdraw_unmarked_restores().await,
-        Err(Refusal::JudgeRefused { code, .. }) if code == crate::errors::RESUMING.name));
-    let (page, _) = log.departure_page(None, 1).await.unwrap();
-    let attempt = &page[0];
-    assert!(attempt.local_candidate(u64::MAX));
-    let receipt = crate::release_evidence::keeper_journaled(attempt.roster().clone());
-    assert!(log.retire_departing_orphan(attempt, &receipt, None).await.unwrap().is_some());
-    let (held, after) = logkeeper::HeadRegister::get(heads.as_ref(), &key).await.unwrap().unwrap();
-    assert_ne!(before, after);
-    assert_eq!(record, held);
+    let kept = log.withdraw_unmarked_restores().await.unwrap_err();
+    assert_eq!(HeadRefusal::from(kept), Ruling::Resuming.into());
+    let lost = on_record(&log).await;
+    assert_eq!(lost.len(), 1, "the record came before the swap that was lost");
     assert_eq!(log.head().await.unwrap(), selected.head);
     assert_eq!(log.control_annex(&selected.head).await.unwrap(), pending);
     let ResumeSeat::Installed { head, .. } = log.resume_seat_at(&selected).await.unwrap()
         else { panic!("the same Resume still selects its wake"); };
-    assert_ne!(head.value.segment().unwrap().id, attempt.roster().segment);
+    let installed = head.value.segment().unwrap().id.0;
+    assert!(!lost.contains(&installed));
+    assert_eq!(on_record(&log).await, lost.into_iter().chain([installed]).collect());
 }
 
-/// A process that ends between the record of a segment's keepers and the head swap leaves the head as it was and a
-/// segment on record that no head installed. Its keepers are asked like any other, and the next seal goes on.
+/// A process that ends between the record of a segment and the head swap leaves the head as it was and a segment on record that
+/// no head installed. The next seal goes on, and the disposal of the ended log takes both.
 #[tokio::test(start_paused = true)]
 async fn a_crash_between_the_record_and_the_swap_leaves_no_installed_segment_off_the_record() {
+    use logkeeper_contract::Lsn;
+
     let (store, log) = interrupted_head_write();
-    let heads = log.scoped_heads().unwrap();
     let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
 
-    *store.armed.lock().unwrap() = Some(logkeeper::locator::head_key(&log.log_ref()));
+    *store.armed.lock().unwrap() = Some(logkeeper_proto::locator::head_key(&log.log_ref()));
     assert!(log.seal_hot_decided(&cold).await.is_err());
     assert_eq!(log.head().await.unwrap(), cold, "the swap never landed");
-    let recorded = log.installed_keepers().await.unwrap();
-    assert!(!recorded.is_empty(), "the record came first");
+    let lost = on_record(&log).await;
+    assert_eq!(lost.len(), 1, "the record came first");
     *store.armed.lock().unwrap() = None;
 
-    // No wake, annex update, move or terminal cleanup is required.
-    let (page, _) = log.departure_page(None, 1).await.unwrap();
-    assert!(page[0].local_candidate(u64::MAX));
-    let receipt = crate::release_evidence::keeper_journaled(recorded[0].clone());
-    let id = recorded[0].segment;
-    assert!(!logkeeper::HeadRegister::excluded_genesis(heads.as_ref(), &log.log_ref(), id, cold.version).await.unwrap());
-    assert!(log.retire_departing_orphan(&page[0], &receipt, None).await.unwrap().is_some());
-    assert_eq!(log.head().await.unwrap(), cold);
-    assert!(logkeeper::HeadRegister::excluded_genesis(heads.as_ref(), &log.log_ref(), id, cold.version).await.unwrap());
-    assert!(!logkeeper::HeadRegister::excluded_genesis(heads.as_ref(), &log.log_ref(), id, HeadVersion(cold.version.0 + 1)).await.unwrap());
-    assert!(log.retire_departing_orphan(&page[0], &receipt, None).await.unwrap().is_some());
-    assert_eq!(log.installed_keepers().await.unwrap(), recorded, "retiring a key cannot forget a roster");
+    let Sealed::Hot { head, writer } = log.seal_hot_decided(&cold).await.unwrap() else { panic!("a hot seal") };
+    drop(writer);
+    let recorded: BTreeSet<u128> = lost.into_iter().chain([head.value.segment().unwrap().id.0]).collect();
+    assert_eq!(on_record(&log).await, recorded);
 
-    let Sealed::Hot { head, .. } = log.seal_hot_decided(&cold).await.unwrap() else { panic!("a hot seal") };
-    let installed = head.value.segment().unwrap().id.0;
-    let (page, _) = log.departure_page(None, 32).await.unwrap();
-    let winner = page.iter().find(|row| row.roster().segment.0 == installed).unwrap();
-    assert!(!winner.local_candidate(u64::MAX));
-    let winner = crate::release_evidence::keeper_journaled(winner.roster().clone());
-    assert_eq!(heads.exclude_attempt(&winner).await.unwrap(), None);
-    let rows = handed_over(&log).await;
-    assert!(rows.contains(&installed) && recorded.iter().all(|kept| rows.contains(&kept.segment.0)), "{rows:?}");
+    silence().await;
+    let order = serde_json::json!({ "predecessor": head.version.0 }).to_string();
+    log.seal_terminal_at(head.version, LogEnding::Drop { through: Lsn(0) }, Lsn(0), order.into()).await.unwrap();
+    dispose(&log, &crate::database_scope::HistoryGivenUp::fixture(log.database(), Lsn(0))).await;
+    for segment in recorded {
+        assert!(log.segment_key_state(&log.db, logkeeper_contract::SegmentId(segment)).await.is_tombstoned());
+    }
 }
 
-/// A log of three segments ends, and then no keeper answers. The walk of its predecessors stops at the second segment, so it
-/// never names the first one, whose key still lives. The record names all three.
+/// A log of three segments ends, and then no keeper answers. The disposal finds all three on Logkeeper's record, retires each key
+/// and owes each segment's stores. It is done once they answer.
 #[tokio::test(start_paused = true)]
-async fn an_ended_log_owes_an_older_segment_that_its_unreachable_successor_hides() {
-    use crate::{database_scope::{HistoryGivenUp, TerminalSegments}, settled_children::SettledChildren};
+async fn an_ended_log_loses_every_key_while_no_keeper_answers_and_owes_the_stores() {
+    use crate::{database_scope::HistoryGivenUp, settled_children::SettledChildren};
     use logkeeper_contract::{Lsn, Record};
 
     let cell = cell_named("cell");
@@ -2616,12 +2454,18 @@ async fn an_ended_log_owes_an_older_segment_that_its_unreachable_successor_hides
     for foreign in [
         SettledChildren::of(uuid::Uuid::from_u128(73), &ended, &[]).unwrap(), SettledChildren::of(log.database(), &other_head, &[]).unwrap(),
     ] {
-        assert!(matches!(log.terminal_segments(&given_up, &foreign).await, Err(Refusal::InvalidBasis)), "judged on another end");
+        assert!(matches!(log.dispose(&given_up, &foreign).await, Err(WriteFailure::Definite(Cause::InvalidBasis))), "judged on another end");
     }
     let children = SettledChildren::of(log.database(), &ended, &[]).unwrap();
-    let TerminalSegments::Local { segments, .. } =
-        log.terminal_segments(&given_up, &children).await.unwrap() else { panic!("a local chain") };
-    let walked: Vec<_> = segments.iter().map(|segment| segment.id().0).collect();
-    assert_eq!(walked, [installed[2], installed[1]], "no keeper describes the second segment, so the walk ends there");
-    assert_eq!(handed_over(&log).await, installed.into_iter().collect());
+    let owed = log.dispose(&given_up, &children).await.unwrap().retirement;
+    assert!(!owed.is_complete());
+    for segment in installed.iter().copied().map(logkeeper_contract::SegmentId) {
+        assert!(owed.owes(segment), "no store said that it dropped the segment");
+        assert!(log.segment_key_state(&log.db, segment).await.is_tombstoned());
+    }
+    assert_eq!(on_record(&log).await, installed.into_iter().collect());
+
+    for member in keepers.members() { keepers.restart(member.keeper); }
+    dispose(&log, &given_up).await;
+    assert!(on_record(&log).await.is_empty());
 }

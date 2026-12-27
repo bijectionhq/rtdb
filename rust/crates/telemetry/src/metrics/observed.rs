@@ -6,7 +6,7 @@ use std::sync::Arc;
 #[cfg(test)]
 use std::collections::BTreeMap;
 use parking_lot::Mutex;
-use logkeeper_effects::{Monotonic, Tick};
+use bijection_effects::{Monotonic, Tick};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use {rtdb_budget::memory::{MemoryBudget, MemoryReservation}, rtdb_value::error::Result};
 use rtdb_observe::registry::{MetricRegistration, MetricScope, ObservedSeries, ObservedTotals};

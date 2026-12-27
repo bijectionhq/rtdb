@@ -1,9 +1,8 @@
 {
-  "summary": "Pure decisions for the kinds of OTLP metrics, the opening of staged files and the head behind a key deletion.",
+  "summary": "Pure decisions for the kinds of OTLP metrics and the opening of staged files.",
   "caller_sources": [
     "rust/crates/telemetry/src/metric_export/otlp/mod.rs",
-    "rust/crates/unit-store/src/artefact_io/staging.rs",
-    "rust/crates/log/src/database_scope/dead_keys.rs"
+    "rust/crates/unit-store/src/artefact_io/staging.rs"
   ],
   "flags": [
     "--edition",
@@ -21,7 +20,6 @@
     "proof::staging_step::must_be_absent": "rust/crates/unit-store/src/artefact_io/staging_step.rs",
     "proof::staging_step::may_be_absent": "rust/crates/unit-store/src/artefact_io/staging_step.rs",
     "proof::staging_step::empties": "rust/crates/unit-store/src/artefact_io/staging_step.rs",
-    "proof::dead_key_step::head_is_public": "rust/crates/log/src/database_scope/dead_key_step.rs",
     "proof::laws::a_rising_metric_starts_with_the_process": "verification/verus/w28_c08_steps/laws.rs",
     "proof::laws::a_fixed_unit_does_not_depend_on_the_row": "verification/verus/w28_c08_steps/laws.rs",
     "proof::laws::an_open_unit_is_the_stated_one": "verification/verus/w28_c08_steps/laws.rs",
@@ -162,23 +160,6 @@
         {
           "file": "rust/crates/unit-store/src/artefact_io/staging_step.rs",
           "function": "empties",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c08_dead_key_head_is_public": {
-      "defect": "Lets a private view of a restore speak for a deletion.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/dead_key_step.rs",
-          "find": "    !restoring\n",
-          "replace": "    true\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/dead_key_step.rs",
-          "function": "head_is_public",
           "category": "postcondition not satisfied"
         }
       ]

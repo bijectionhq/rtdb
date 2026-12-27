@@ -1,11 +1,10 @@
 {
-  "summary": "Pure decisions for certificate ends, served claims, spatial operators, unheld segments, entity history builds and row cells.",
+  "summary": "Pure decisions for certificate ends, served claims, spatial operators, entity history builds and row cells.",
   "caller_sources": [
     "rust/crates/effects/src/certificate.rs",
     "rust/crates/cell/src/peer/served_claims.rs",
     "rust/crates/geometry/src/predicates/evaluation.rs",
     "rust/crates/geometry/src/predicates/operation.rs",
-    "rust/crates/reclaim-ledger/src/segment_description.rs",
     "rust/crates/domain/src/cell.rs",
     "rust/crates/catalog/src/derived/entity_history.rs"
   ],
@@ -18,7 +17,6 @@
   ],
   "required_functions": {
     "proof::certificate_end_step::expiry": "rust/crates/effects/src/certificate_end_step.rs",
-    "proof::laws::a_cache_hit_requires_the_same_extent": "verification/verus/w25_c09_steps/laws.rs",
     "proof::certificate_end_step::earlier": "rust/crates/effects/src/certificate_end_step.rs",
     "proof::served_claims_step::wait_seconds": "rust/crates/cell/src/peer/served_claims_step.rs",
     "proof::served_claims_step::fits_lease": "rust/crates/cell/src/peer/served_claims_step.rs",
@@ -36,13 +34,6 @@
     "proof::operation_step::SpatialOperation::has_converse": "rust/crates/geometry/src/predicates/operation_step.rs",
     "proof::operation_step::SpatialOperation::converse": "rust/crates/geometry/src/predicates/operation_step.rs",
     "proof::operation_step::SpatialOperation::transposed": "rust/crates/geometry/src/predicates/operation_step.rs",
-    "proof::segment_description_step::proof_key": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
-    "proof::segment_description_step::recall": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
-    "proof::segment_description_step::is_asked": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
-    "proof::segment_description_step::told": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
-    "proof::segment_description_step::asks_archive": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
-    "proof::segment_description_step::segment_of": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
-    "proof::segment_description_step::or_keepers": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
     "proof::cell_step::at_place": "rust/crates/domain/src/cell_step.rs",
     "proof::cell_step::cell_of": "rust/crates/domain/src/cell_step.rs",
     "proof::entity_history_step::format_generation": "rust/crates/catalog/src/derived/entity_history_step.rs",
@@ -65,11 +56,6 @@
           "category": "postcondition not satisfied"
         }
       ]
-    },
-    "a_cache_hit_reuses_another_end": {
-      "defect": "The pass looks up the remembered end in place of the requested end.",
-      "mutate": [{"file":"verification/verus/w25_c09_steps/laws.rs","find":"let asked = segment_description_step::proof_key(id, end);","replace":"let asked = segment_description_step::proof_key(id, held_end);"}],
-      "expect": [{"file":"verification/verus/w25_c09_steps/laws.rs","function":"a_cache_hit_requires_the_same_extent","category":"assertion failed"}]
     },
     "w25_c09_certificate_end_earlier": {
       "defect": "Expires a certificate only at its end, as if no clock were behind.",
@@ -277,29 +263,37 @@
     },
     "w25_c09_operation_preparation": {
       "defect": "A topological predicate receives only the metric edges.",
-      "mutate": [{
-        "file": "rust/crates/geometry/src/predicates/operation_step.rs",
-        "find": "if self.reads_metric() { Preparation::Metric } else { Preparation::Topology }",
-        "replace": "if self.reads_metric() { Preparation::Topology } else { Preparation::Metric }"
-      }],
-      "expect": [{
-        "file": "rust/crates/geometry/src/predicates/operation_step.rs",
-        "function": "preparation",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "find": "if self.reads_metric() { Preparation::Metric } else { Preparation::Topology }",
+          "replace": "if self.reads_metric() { Preparation::Topology } else { Preparation::Metric }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "function": "preparation",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w25_c09_operation_described": {
       "defect": "The published grammar advertises the unary unknown test as binary.",
-      "mutate": [{
-        "file": "rust/crates/geometry/src/predicates/operation_step.rs",
-        "find": "arity: id.arity(), result: id.result()",
-        "replace": "arity: 2, result: id.result()"
-      }],
-      "expect": [{
-        "file": "rust/crates/geometry/src/predicates/operation_step.rs",
-        "function": "described",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "find": "arity: id.arity(), result: id.result()",
+          "replace": "arity: 2, result: id.result()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/operation_step.rs",
+          "function": "described",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w25_c09_operation_has_converse": {
       "defect": "Exchanges the operands of a classification.",
@@ -348,125 +342,6 @@
         {
           "file": "rust/crates/geometry/src/predicates/operation_step.rs",
           "function": "transposed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c09_segment_description_proof_key": {
-      "defect": "Names the proofs of all extents of a segment alike.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
-          "find": "-> (u128, u64) { (segment, end) }",
-          "replace": "-> (u128, u64) { (segment, 0) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
-          "function": "proof_key",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c09_segment_description_recall": {
-      "defect": "Reuses a proof of another base.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
-          "find": "pub(super) fn recall(held: Option<u64>, asked: u64) -> Recall {\n    match held {\n        None => Recall::Unknown,\n        Some(base) => if base == asked { Recall::Proven } else { Recall::Contradicted },",
-          "replace": "pub(super) fn recall(held: Option<u64>, asked: u64) -> Recall {\n    match held {\n        None => Recall::Unknown,\n        Some(_) => Recall::Proven,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
-          "function": "recall",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c09_segment_description_is_asked": {
-      "defect": "Takes a proof of the segment at another base.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
-          "find": "found.0 == asked.0 && found.1 == asked.1",
-          "replace": "found.0 == asked.0"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
-          "function": "is_asked",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c09_segment_description_told": {
-      "defect": "Takes an answer without a segment for a description.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
-          "find": "pub(super) fn told(described: bool) -> Told {\n    if described { Told::Described } else { Told::Nothing }",
-          "replace": "pub(super) fn told(described: bool) -> Told {\n    Told::Described"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
-          "function": "told",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c09_segment_description_asks_archive": {
-      "defect": "Puts the archive in place of a refusal that stands.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
-          "find": "        Told::Described | Told::Refused => false,\n",
-          "replace": "        Told::Described | Told::Refused => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
-          "function": "asks_archive",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c09_segment_description_segment_of": {
-      "defect": "Loses the genesis that a destroyed segment left.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
-          "find": "pub(super) fn segment_of<T>(archived: Archived<T>) -> Option<T> {\n    match archived {\n        Archived::Undropped(segment) => Some(segment),\n        Archived::Tombstoned(opened) => opened,",
-          "replace": "pub(super) fn segment_of<T>(archived: Archived<T>) -> Option<T> {\n    match archived {\n        Archived::Undropped(segment) => Some(segment),\n        Archived::Tombstoned(_) => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
-          "function": "segment_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c09_segment_description_or_keepers": {
-      "defect": "Turns a refusal of the keepers into no segment.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
-          "find": "        None => keepers,\n",
-          "replace": "        None => Ok(None),\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
-          "function": "or_keepers",
           "category": "postcondition not satisfied"
         }
       ]

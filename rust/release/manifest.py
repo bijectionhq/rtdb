@@ -23,7 +23,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from build import declared_capabilities, selected_logkeeper_revision
 from release_support import REPOSITORY, digest, git
-from upstream_evidence import PERSISTED, Contract, assumptions, conformance, unique_fields
+from upstream_evidence import Contract, assumptions, conformance, unique_fields
 
 SCHEMA = HERE / "release-manifest.schema.json"
 CAPABILITIES = HERE / "capabilities.json"
@@ -164,11 +164,6 @@ def composed_logkeeper_ref(repository):
     if match is None:
         raise ValueError("the keeper fleet must record its full upstream Logkeeper commit ref")
     return match[1]
-
-
-def persisted_logkeeper_ref(repository):
-    ledger = json.loads((repository / PERSISTED).read_bytes(), object_pairs_hook=unique_fields)
-    return ledger["revision"]
 
 
 def proof_logkeeper_selection(repository):

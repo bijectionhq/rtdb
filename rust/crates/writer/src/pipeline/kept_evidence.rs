@@ -12,7 +12,7 @@
 
 use std::sync::{Arc, Mutex, PoisonError, atomic::{AtomicU64, Ordering}};
 
-use logkeeper_contract::{Head, Lsn, Versioned};
+use {logkeeper_proto::{Head, Versioned}, logkeeper_contract::Lsn};
 use tokio_util::task::AbortOnDropHandle;
 
 use rtdb_reclaim_ledger::seal_archive::Archive;

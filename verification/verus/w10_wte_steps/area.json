@@ -30,7 +30,6 @@
     "proof::pipeline_step::saturating_duration_micros": "rust/crates/writer/src/pipeline/pipeline_step.rs",
     "proof::seat_step::look_needs_catch_up": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
     "proof::seat_step::preload_own_ledgers_eligible": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
-    "proof::seat_step::parked_drop_is_current": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
     "proof::seat_step::fork_inherited_root_matches": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
     "proof::seat_step::needs_reseal_flags": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
     "proof::seat_step::birth_filter_consistent": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
@@ -98,7 +97,7 @@
     "proof::runner_step::due_issuer_matches": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
     "proof::runner_step::until_wall_should_sleep": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
     "proof::laws::pipeline_authority_follower_and_saturating_sound": "verification/verus/w10_wte_steps/laws.rs",
-    "proof::laws::seat_preload_and_parked_drop_sound": "verification/verus/w10_wte_steps/laws.rs",
+    "proof::laws::seat_preload_sound": "verification/verus/w10_wte_steps/laws.rs",
     "proof::laws::ports_local_head_and_exposure_sound": "verification/verus/w10_wte_steps/laws.rs",
     "proof::laws::predecessor_through_and_unchanged_sound": "verification/verus/w10_wte_steps/laws.rs",
     "proof::laws::entry_rows_owed_edep_and_orphan_sound": "verification/verus/w10_wte_steps/laws.rs",
@@ -342,23 +341,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
           "function": "preload_own_ledgers_eligible",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w10_seat_step_parked_drop_is_current_ignores_archive": {
-      "defect": "parked_drop_is_current drops a parked segment without archive coverage.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
-          "find": "    !walked_unretired && !older_outstanding && seal_selected && has_archive\n}",
-          "replace": "    !walked_unretired && !older_outstanding && seal_selected\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
-          "function": "parked_drop_is_current",
           "category": "postcondition not satisfied"
         }
       ]

@@ -8,20 +8,19 @@
 //! the keys of the segments first, their records next, and the call returns once the keeper has signed that they are gone.
 use std::{io, sync::Arc, time::Duration};
 
-use logkeeper_effects::Entropy;
+use bijection_effects::Entropy;
 use logkeeper::NodePorts;
-use logkeeper_contract::{
-    AppendExpectation, AppendSettlement, Birth, Checkpoint, Head, HeadReads as _, HeadVersion, Heads as _, Key32, LogId, LogRef, Lsn,
-    MAX_APPEND_BYTES, MAX_APPEND_RECORDS, NamedCheckpoint, Next, Pending, Predecessor, Record, Refusal as LogRefusal,
-    SealEnvelope, SegmentReads as _, SegmentRef, WriteError, Writer, root_digest,
-};
+use {logkeeper_proto::{
+    AppendExpectation, AppendSettlement, Birth, Head, HeadReads as _, Heads as _, NamedCheckpoint, Next, Pending, Predecessor,
+    Cause as LogRefusal, SealEnvelope, SegmentReads as _, SegmentRef, WriteFailure, Writer,
+}, logkeeper_contract::{Checkpoint, HeadVersion, LogId, LogRef, Lsn, MAX_APPEND_BYTES, MAX_APPEND_RECORDS, Record, SegmentId, root_digest}, logkeeper_primitives::Key32};
 use logkeeper_local::{InstallationId, LocalLog};
 use rtdb_frame_evidence::{certificate::SealedFrame, decision_log::{Claim, Decision, DecisionLog, Refusal, Replay, ReplayLog, ReplayedLog, Settled, Tip}, frame_header::{DecisionKind, FrameOpening, LocalPlace}};
 use zeroize::Zeroizing;
 
 use crate::{
     client::{Client, Opening},
-    images::{Basis, Images, Proven, Root},
+    images::{Basis, Images, Proven, Retirement, Root},
     record::{self, Frame, OVERHEAD},
     site::{Session, Site},
 };
@@ -130,6 +129,8 @@ pub struct Replayed {
     writer: Box<dyn Writer>,
     log: EmbeddedLog,
     basis: Basis,
+    /// The segment that ended at the root.
+    covered: Option<SegmentId>,
     site: Site,
 }
 
@@ -142,7 +143,7 @@ pub fn create(
     let digest = root_digest(&images.write_birth(tip, image)?.bytes);
     let born = client.run(move |log| async move {
         let log_ref = log_ref(&log, id);
-        log.birth(&log_ref, Birth::empty(log_ref.log, digest)).await
+        log.birth(&log_ref, Birth::empty(digest)).await
     })?.map_err(io::Error::other)?;
     let found = Found { version: born.version, segments: Vec::new(), root: Basis::Birth(digest) };
     let prepared = Prepared::new(client.clone(), images, id, effects.entropy, site, found)?;
@@ -185,6 +186,14 @@ fn root_below(segment: &SegmentRef) -> io::Result<Option<Basis>> {
     }
 }
 
+/// The segment that `segment` goes on from.
+fn before_segment(segment: &SegmentRef) -> Option<SegmentId> {
+    match &segment.genesis.predecessor {
+        Predecessor::Segment { id, .. } => Some(*id),
+        Predecessor::Empty { .. } | Predecessor::Checkpoint(_) => None,
+    }
+}
+
 async fn survey(log: &LocalLog, log_ref: &LogRef) -> io::Result<Found> {
     let head = log.head(log_ref).await.map_err(io::Error::other)?
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "the log has no such database"))?;
@@ -203,21 +212,43 @@ async fn survey(log: &LocalLog, log_ref: &LogRef) -> io::Result<Found> {
 }
 
 /// Fences the last writer and starts a segment.
-async fn take_over(log: &LocalLog, log_ref: &LogRef, version: HeadVersion, effects: &dyn logkeeper_effects::Monotonic)
+async fn take_over(log: &LocalLog, log_ref: &LogRef, version: HeadVersion, effects: &dyn bijection_effects::Monotonic)
     -> io::Result<Box<dyn Writer>>
 {
     let envelope = SealEnvelope::new(log_ref, version, Next::Open { checkpoint: None, last_allowed: None });
     for attempt in 0..ATTEMPTS {
         match log.seal(envelope.clone()).await {
             Ok(sealed) => return sealed.into_parts().1.ok_or_else(|| invalid("the seal gave no writer")),
-            Err(WriteError::Definite(LogRefusal::NotSilent { remaining_ms })) => {
+            Err(WriteFailure::Definite(LogRefusal::NotSilent { remaining_ms })) => {
                 if !step::another_seal(attempt, ATTEMPTS) { break; }
-                effects.sleep(logkeeper_contract::fence_retry_after(remaining_ms)).await;
+                effects.sleep(logkeeper_proto::fence_retry_after(remaining_ms)).await;
             }
             Err(error) => return Err(io::Error::other(error)),
         }
     }
     Err(io::Error::new(io::ErrorKind::TimedOut, "the last writer was never silent"))
+}
+
+/// Why the root was not replaced, or the key.
+pub(crate) enum Unfinished {
+    /// Nothing changed.
+    Refused(io::Error),
+    /// The writer stopped. The next opening tells which one is in force.
+    Unknown(io::Error),
+}
+
+impl From<Unfinished> for io::Error {
+    fn from(unfinished: Unfinished) -> Self {
+        match unfinished { Unfinished::Refused(error) | Unfinished::Unknown(error) => error }
+    }
+}
+
+/// A root that is durable beside the current one, and that no segment names yet.
+struct Staged {
+    root: Root,
+    proven: Proven,
+    /// Keeps every takeover and every reply out.
+    retirement: Retirement,
 }
 
 enum Sent {
@@ -226,17 +257,17 @@ enum Sent {
     Unknown,
 }
 
-fn said(error: &WriteError) -> Said {
+fn said(error: &WriteFailure) -> Said {
     match error {
-        WriteError::Definite(LogRefusal::Busy) => Said::Busy,
-        WriteError::Definite(LogRefusal::Fenced) => Said::Fenced,
-        WriteError::Definite(_) => Said::Refused,
-        WriteError::Unknown(_) => Said::Unknown,
+        WriteFailure::Definite(LogRefusal::Busy) => Said::Busy,
+        WriteFailure::Definite(LogRefusal::Fenced) => Said::Fenced,
+        WriteFailure::Definite(_) => Said::Refused,
+        WriteFailure::Unknown(_) => Said::Unknown,
     }
 }
 
 /// What a sent append came to that the log did not acknowledge.
-fn failed(error: &WriteError) -> Sent {
+fn failed(error: &WriteFailure) -> Sent {
     match step::failure(said(error)) {
         Failure::Superseded => Sent::Refused(Refusal::Superseded),
         Failure::Excluded => Sent::Refused(Refusal::Excluded),
@@ -270,7 +301,7 @@ async fn send(log: &LocalLog, writer: &dyn Writer, expected: &AppendExpectation,
         Err(refusal) => return Sent::Refused(refusal),
     };
     let reply = pending.resolve_verified(&segment, expected, log.verifier().as_ref());
-    let answer = logkeeper_effects::within(log.log().monotonic().as_ref(), ANSWER, reply).await;
+    let answer = bijection_effects::within(log.log().monotonic().as_ref(), ANSWER, reply).await;
     answer.map_or(Sent::Unknown, |settled| settled.map_or_else(|error| failed(&error.outcome()), |_| Sent::Held))
 }
 
@@ -347,18 +378,19 @@ impl ReplayLog for Prepared {
             take_over(&log, &wanted, version, monotonic.as_ref()).await
         })??;
         let base = writer.segment().genesis.base;
+        let covered = found.segments.last().and_then(before_segment);
         log.spans = spans_below(base, found.segments, found.root.checkpoint())?;
         log.tip = log.replay_spans(each)?;
-        Ok(Replayed { writer, log, basis: found.root, site })
+        Ok(Replayed { writer, log, basis: found.root, covered, site })
     }
 }
 
 impl Replayed {
-    fn finish(self) -> io::Result<(EmbeddedLog, Site)> {
-        let Self { writer, mut log, basis, site } = self;
+    pub(crate) fn finish(self) -> io::Result<(EmbeddedLog, Site)> {
+        let Self { writer, mut log, basis, covered, site } = self;
         let base = writer.segment().genesis.base;
         log.tenure = Some(log.begin(writer, base)?);
-        log.resume_retirement(basis, &site)?;
+        log.resume_retirement(basis, covered, &site)?;
         Ok((log, site))
     }
 }
@@ -377,12 +409,14 @@ impl EmbeddedLog {
     }
 
     /// Ends an erasure, or a checkpoint that never became the root, that was interrupted.
-    fn resume_retirement(&self, root: Basis, site: &Site) -> io::Result<()> {
+    fn resume_retirement(&self, root: Basis, covered: Option<SegmentId>, site: &Site) -> io::Result<()> {
         let retirement = self.images.retirement(&self.root, &site.image_turn)?;
         // Also where no file is left: an image can have a key without having been stored.
         retirement.drop_keys()?;
         if !retirement.pending() { return Ok(()); }
-        if let Basis::Checkpoint(checkpoint) = root { self.retire(self.images.prove(*checkpoint, self.root_tip)?)?; }
+        if let Basis::Checkpoint(checkpoint) = root {
+            self.retire(self.images.prove(*checkpoint, self.root_tip)?, covered.into_iter().collect())?;
+        }
         retirement.finish()
     }
 
@@ -394,7 +428,7 @@ impl EmbeddedLog {
             segment.id, at, self.tip, LocalPlace::Opening, &record::opening_body(self.tip), self.entropy.as_ref(),
         )?;
         let records = vec![record];
-        let expected = AppendExpectation::for_records(segment.id, at, &records, None)
+        let expected = AppendExpectation::for_records(segment.id, at, &records)
             .ok_or_else(|| invalid("the segment has no room"))?;
         let (writer, sent) = self.client.run(move |log| async move {
             let sent = send(&log, writer.as_ref(), &expected, at, records).await;
@@ -419,16 +453,19 @@ impl EmbeddedLog {
         self.begin(writer, next)
     }
 
-    /// Erases every segment that `proven` covers: their keys, then their records. Returns once the keeper signed that they
-    /// are gone and the directory has another key.
-    fn retire(&self, proven: Proven) -> io::Result<()> {
+    /// Erases every segment that `proven` covers: their keys, then their records. Returns once the keeper signed that
+    /// `held` are gone and the directory has another key.
+    ///
+    /// A segment that was prepared and never installed has no records. The keeper cannot sign it away for a day, so it stays
+    /// owed and the next retirement asks again.
+    fn retire(&self, proven: Proven, held: Vec<SegmentId>) -> io::Result<()> {
         let checkpoint = proven.checkpoint().clone();
         self.client.run(move |log| async move {
             let covered = NamedCheckpoint::confirm(checkpoint, &log, &log, log.verifier().as_ref()).await
                 .map_err(io::Error::other)?;
-            let receipt = log.retire_segments_before(&covered).await.map_err(io::Error::other)?;
-            if !receipt.completed_through(&covered) {
-                return Err(invalid("the checkpoint segment is still required"));
+            let trimmed = log.retire_segments_before(&covered).await.map_err(io::Error::other)?;
+            if held.iter().any(|segment| trimmed.retirement.owes(*segment)) {
+                return Err(io::Error::other("the keeper has not signed that a covered segment is gone"));
             }
             Ok(())
         })?
@@ -525,6 +562,59 @@ impl EmbeddedLog {
             _ => Err(io::Error::other(Refusal::Superseded)),
         }
     }
+
+    /// Makes `image` the root at the current tip, and erases everything that it replaces.
+    pub(crate) fn replace_root(&mut self, image: &[u8]) -> Result<(), Unfinished> {
+        let staged = self.stage_root(image).map_err(Unfinished::Refused)?;
+        let tenure = self.tenure.take().ok_or_else(|| Unfinished::Refused(Self::stopped()))?;
+        self.install_root(tenure, staged, image).map_err(Unfinished::Unknown)
+    }
+
+    /// A failure leaves the writer as it was. What it wrote goes with the next retirement.
+    fn stage_root(&self, image: &[u8]) -> io::Result<Staged> {
+        if !self.waiting.is_empty() { return Err(invalid("a checkpoint between a decision and its barrier")); }
+        // A successor may already own the head if the session lock was lost.
+        // Recheck under the same exclusion used by creation and takeover.
+        let turn = self.images.lock()?;
+        self.require_current()?;
+        let tenure = self.tenure.as_ref().ok_or_else(Self::stopped)?;
+        let through = before(tenure.next)?;
+        let root = self.images.write(&self.root, self.tip, image)?;
+        let retirement = self.images.retirement(&root, &turn)?;
+        let checkpoint = tenure.writer.checkpoint(through, root_digest(&root.bytes)).map_err(io::Error::other)?;
+        let proven = self.images.prove(checkpoint, self.tip)?;
+        Ok(Staged { root, proven, retirement })
+    }
+
+    fn install_root(&mut self, tenure: Tenure, staged: Staged, image: &[u8]) -> io::Result<()> {
+        let Staged { root, proven, retirement } = staged;
+        // The new segment names the new root from here on.
+        let tenure = self.roll(tenure, Some(&proven))?;
+        let covered = std::mem::take(&mut self.spans).into_iter().map(|span| span.segment.id).collect();
+        self.root = root;
+        self.root_tip = self.tip;
+        self.image = Zeroizing::new(image.to_vec());
+        self.appended = 0;
+        // The retirement ends with another directory key, so it comes after the last change of the image keys.
+        retirement.drop_keys()?;
+        self.retire(proven, covered)?;
+        retirement.finish()?;
+        self.tenure = Some(tenure);
+        Ok(())
+    }
+
+    /// Replaces the key that opens the directory. After a failure either key may open it, so the writer stops.
+    pub(crate) fn rekey(&mut self, key: Key32) -> Result<(), Unfinished> {
+        let _turn = self.images.lock().map_err(Unfinished::Refused)?;
+        self.require_current().map_err(Unfinished::Refused)?;
+        let replaced = self.client.run(move |log| async move { log.rekey(key).await })
+            .and_then(|replaced| replaced.map_err(io::Error::other));
+        if let Err(error) = replaced {
+            self.tenure = None;
+            return Err(Unfinished::Unknown(error));
+        }
+        Ok(())
+    }
 }
 
 impl DecisionLog for EmbeddedLog {
@@ -599,32 +689,7 @@ impl DecisionLog for EmbeddedLog {
         if tip == self.tip { Ok(()) } else { Err(invalid("the log ends at another tip")) }
     }
 
-    fn checkpoint(&mut self, image: &[u8]) -> io::Result<()> {
-        if !self.waiting.is_empty() { return Err(invalid("a checkpoint between a decision and its barrier")); }
-        // A successor may already own the head if the session lock was lost.
-        // Recheck under the same exclusion used by creation and takeover.
-        let turn = self.images.lock()?;
-        self.require_current()?;
-        let tenure = self.tenure.take().ok_or_else(Self::stopped)?;
-        let through = before(tenure.next)?;
-        let root = self.images.write(&self.root, self.tip, image)?;
-        let retirement = self.images.retirement(&root, &turn)?;
-        let checkpoint = tenure.writer.checkpoint(through, root_digest(&root.bytes)).map_err(io::Error::other)?;
-        let proven = self.images.prove(checkpoint, self.tip)?;
-        // The new segment names the new root from here on.
-        let tenure = self.roll(tenure, Some(&proven))?;
-        self.root = root;
-        self.root_tip = self.tip;
-        self.image = Zeroizing::new(image.to_vec());
-        self.spans.clear();
-        self.appended = 0;
-        // The retirement ends with another directory key, so it comes after the last change of the image keys.
-        retirement.drop_keys()?;
-        self.retire(proven)?;
-        retirement.finish()?;
-        self.tenure = Some(tenure);
-        Ok(())
-    }
+    fn checkpoint(&mut self, image: &[u8]) -> io::Result<()> { Ok(self.replace_root(image)?) }
 
     fn witness(&self) -> io::Result<(Tip, SealedFrame)> {
         let Tenure { writer, shown, .. } = self.tenure.as_ref().ok_or_else(Self::stopped)?;
@@ -791,7 +856,7 @@ mod tests {
     #[cfg(feature = "sim")]
     #[test]
     fn a_simulated_log_reply_excludes_direct_checkpoint_until_delivery() -> io::Result<()> {
-        let simulation = crate::Simulation::over(crate::LocalMemory::new(1, logkeeper_keeper::SimDiskFaults::calm()));
+        let simulation = crate::Simulation::over(std::sync::Arc::new(crate::FaultDisk::new(1, crate::DiskFaults::NONE)));
         let mut log = create(simulation.create()?, ID, &KEY, own_installation(&ID)?, NodePorts::host(),
             Tip::birth(Version(0)), b"birth")?.log;
         let (first, second) = (log.answer_guard()?, log.answer_guard()?);

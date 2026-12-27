@@ -35,3 +35,53 @@ pub fn decode_feed_standing(bytes: &[u8]) -> Result<FeedStanding> {
         step::FeedStandingTag::Resuming => FeedStanding::Resuming,
     })
 }
+
+use std::sync::Arc;
+use rtdb_log::{DatabaseLog, head_annex::{HeadAnnex, ControlKind}, log_error as keeper_refusal, refusal::is_retired_unborn, physical::{Head, Cause, Versioned}};
+use rtdb_pool_feed::FeedChange;
+
+fn feed_head_standing(head: &Versioned<Head>, annex: &HeadAnnex) -> Result<FeedStanding> {
+    match &head.value {
+        Head::Ended { .. } => rtdb_log::ended::feed_end(head)?
+            .map(FeedStanding::Ended)
+            .ok_or_else(|| keeper_refusal(Cause::Corrupted)),
+        Head::Open { .. } | Head::Sealed { .. } =>
+            decode_feed_standing(&annex.control_body(ControlKind::Standing).map_err(keeper_refusal)?),
+    }
+}
+
+/// What a pool feed tells of the database of `log`, born under `feed_key`: its head, read from its register, and the last
+/// batch that a quorum of its open segment's keepers holds committed. `None` when the pool of `log` no longer holds it.
+pub async fn read_feed_change(log: &DatabaseLog, feed_key: bytes::Bytes) -> Result<Option<FeedChange>> {
+    let observed = match log.observe_head().await {
+        Ok(observed) => observed,
+        Err(Cause::NotFound) => return Ok(None),
+        Err(error) if is_retired_unborn(&error) => return Ok(None),
+        Err(error) => return Err(keeper_refusal(error)),
+    };
+    if !log.holds_pool(&observed.head) {
+        return Ok(None);
+    }
+    let head = &observed.head;
+    let seal = match &head.value {
+        Head::Open { genesis, .. } =>
+            log.latest_seal_from(&observed).await.map_err(keeper_refusal)?.map(|seal| (Arc::new(genesis.clone()), seal)),
+        Head::Sealed { .. } | Head::Ended { .. } => None,
+    };
+    let annex = HeadAnnex::decode(&head.annex).ok_or_else(|| keeper_refusal(Cause::Corrupted))?;
+    let standing = feed_head_standing(head, &annex)?;
+    // An unreadable birth refuses the read. Left out, a fork would be told as a database that was never forked.
+    let birth = observed.birth(&log.db).map_err(keeper_refusal)?
+        .map(|birth| birth.encode()).transpose()?.map(bytes::Bytes::from);
+    Ok(Some(FeedChange {
+        db: log.db.clone(),
+        feed_key,
+        head_version: head.version.0,
+        kind: rtdb_pool_feed::classify_head(&head.value, &annex, &standing)?,
+        head: head.value.clone(),
+        source_id: 0,
+        source_seq: 0,
+        seal,
+        birth,
+    }))
+}

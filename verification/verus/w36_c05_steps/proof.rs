@@ -1,7 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/log/src/release_evidence/listed_retirement_step.rs"]
-mod listed_retirement_step;
 #[path = "../../../rust/crates/value/src/pg_type/pg_type_step.rs"]
 mod pg_type_step;
 #[path = "../../../rust/crates/pg-codec/src/argument_step.rs"]

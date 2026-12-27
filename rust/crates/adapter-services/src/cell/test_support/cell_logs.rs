@@ -6,9 +6,7 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use std::{sync::Arc, time::Duration};
 
-use logkeeper_contract::{
-    Clock, Ending, EvidenceVerifier, Feed, Head, HeadReads, Heads, KeyDigest, Lsn, Maintenance, Next, Record, SealEnvelope, Sealed, SegmentReads, Versioned,
-};
+use {logkeeper_proto::{Clock, Ending, Feed, Head, HeadReads, Heads, Maintenance, Next, SealEnvelope, Sealed, SegmentReads, Versioned}, logkeeper_contract::{EvidenceVerifier, KeyDigest, Lsn, Record}};
 use rtdb_domain::placement::Scope;
 use rtdb_log::{CellLimits, DatabaseLog, RootBasis, checked_head, log_anomaly, memory::KeeperCell, no_writer, write_anomaly};
 use rtdb_value::error::{Anomaly, Result};
@@ -113,7 +111,6 @@ impl CellLogs {
         let claims = self.keepers.claims(log.log_node());
         rtdb_log::PoolLog::over(rtdb_effects::system::monotonic(), log, self.keepers.segment_keys(), self.verifier(), self.limits, Self::scope())
             .with_claims(claims)
-            .with_own_keepers(self.keepers.own_keepers(OBSERVER))
             .database(db_id)
     }
 
@@ -131,12 +128,12 @@ impl CellLogs {
         self.keepers.set_interval(lower, upper);
     }
 
-    /// A [`rtdb_log::KeeperTime`] whose clock always returns `Refusal::Unreachable`.
+    /// A [`rtdb_log::KeeperTime`] whose clock always returns `Cause::Unreachable`.
     pub fn unwitnessed_keeper_time(&self, db_id: Uuid) -> rtdb_log::KeeperTime {
         struct UnreachableClock;
         impl Clock for UnreachableClock {
-            fn witness<'a>(&'a self, _group: &'a logkeeper_contract::GroupRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Witnessed>> {
-                Box::pin(async { Err(logkeeper_contract::Refusal::Unreachable) })
+            fn witness<'a>(&'a self, _group: &'a logkeeper_contract::GroupRef) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_proto::Witnessed>> {
+                Box::pin(async { Err(logkeeper_proto::Cause::Unreachable) })
             }
         }
         let mut log = self.observer(db_id);

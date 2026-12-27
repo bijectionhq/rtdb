@@ -21,7 +21,7 @@ Rules, and what they stand for in the code:
 
 `a_needed_object_is_stored` needs one of the first two rules and both of the others. Each control drops one rule.
 
-Users: the hold on a pool's segments (`ControlRecords::hold_pool_segments`, `KeeperReleases::release_holds`).
+Users: the hold on a pool's segments (`ControlRecords::hold_pool_segments`, `PoolHolds::pass`).
 -/
 
 namespace RTDB.Erase.JudgedDelete

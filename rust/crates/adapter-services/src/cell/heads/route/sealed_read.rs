@@ -17,10 +17,8 @@ impl BoundHeads {
         let id = uuid::Uuid::from_bytes(request.database.0);
         let queries = request.queries;
         let (admitted, pool, scope) = self.sealed_read_scope(id).await?;
-        let every = queries.iter().flat_map(|query| query.query.predicates()).any(|predicate| predicate.every_place());
-        if !page_step::snapshot_allowed(scope == ScopeFilter::Unrestricted, every) {
-            return Err(Reason::Unauthorized(Default::default()));
-        }
+        // The page shows the seal evidence of its whole cut, so its reader sees every row of the database that `id` opens.
+        if scope != ScopeFilter::Unrestricted { return Err(Reason::Unauthorized(Default::default())); }
         let reader = self.heads.sealed_changes_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         let sealed = self.heads.access.open_sealed_changes(reader, &pool, admitted).await.map_err(sealed_error())?;
         let tokens = sealed.read_tokens();

@@ -60,26 +60,10 @@ collection_kinds! {
     ClaimsClosed = "claims-closed" => Kept { because: "a writer that wakes after the disposal has to find it" };
     /// The mark after which nothing is stored for an erase that the database issued.
     ErasesClosed = "erases-closed" => Kept { because: "an erase job that wakes after the disposal has to find it" };
-    /// The journal row of a dropped segment.
-    SegmentRetirement = "segment-drops" => Settled { by: "finish_disposal, once the receipt holds the end and the lease deadline" };
-    /// The proof that no key of an ended log is left.
-    LogKeysRetired = "log-keys-retired" => Settled { by: "finish_disposal, with the segment journal" };
-    /// Where the next pass over the segment keys starts.
-    KeySweepCursor = "key-sweep" => Settled { by: "finish_disposal, with the segment journal" };
-    /// Where the next pass over the segment journal starts.
-    SegmentDropCursor = "segment-drop-cursor" => Settled { by: "finish_disposal, with the segment journal" };
-    /// A collector cannot consume the page that lets the writer forget its oldest settled segment.
-    WriterDropCursor = "writer-drop-cursor" => Settled { by: "finish_disposal, with the segment journal" };
-    /// Registration closes permanently before the keeper journal is swept.
-    KeeperRegistration = "keeper-registration" => Kept { because: "a delayed handover must observe closure after the journal is gone" };
-    /// The members of a segment and the final answer of each, retained across delayed handovers.
-    KeeperJournal = "keeper-journal" => Settled { by: "disposal or ended-node cleanup, after sealing keeper registration" };
-    /// An outstanding entry in the keeper journal, indexed by pool.
-    KeeperRelease = "keeper-release" => Settled { by: "settle_keeper_release, once every keeper gave the bytes up" };
+    /// How far the log is given up, and what of that is still owed.
+    LogRetirement = "log-retirement" => Kept { because: "a node that slept through the disposal has to find the log given up" };
     /// The key custody of a staged page.
     StagedPayload = "staged-payload" => Settled { by: "retire_staged_payload, once both regions hold the puncture" };
-    /// The hint that a database may owe segment work.
-    SegmentDemand = "segment-demand" => Settled { by: "segment_collection_due, once no segment is pending" };
     /// The mark of a disposal under way.
     Tombstone = "tombstone" => Settled { by: "forget_tombstones, once the disposal is ready" };
     /// The lease deadlines of punctured keys.
@@ -95,33 +79,6 @@ collection_kinds! {
 }
 
 const ROOT: &str = "collection";
-
-/// Secondary scheduling names belong to a pool. Only the database index and its journal
-/// decide what is owed. A sealed database permits any worker to remove either index.
-pub struct KeeperWork;
-
-impl KeeperWork {
-    const PREFIX: &'static str = "collection/keeper-work";
-
-    pub fn directory() -> Result<ObjectKey> { ObjectKey::new(Self::PREFIX) }
-
-    pub fn pool(name: &str) -> Result<ObjectKey> {
-        if name.is_empty() || name.contains('/') { return Err(Error::InvalidKey(name.to_owned())); }
-        ObjectKey::new(format!("{}/{name}", Self::PREFIX))
-    }
-
-    pub fn key(pool: &str, database: Uuid, segment: Uuid) -> Result<ObjectKey> {
-        ObjectKey::new(format!("{}/{}/{}", Self::pool(pool)?, database.simple(), segment.simple()))
-    }
-
-    pub fn read(key: &ObjectKey) -> Option<(&str, Uuid, Uuid)> {
-        let name = key.as_str().strip_prefix(Self::PREFIX)?.strip_prefix('/')?;
-        let (pool, ids) = name.split_once('/')?;
-        let (database, segment) = ids.split_once('/')?;
-        if pool.is_empty() { return None; }
-        Some((pool, parse_simple_uuid(database)?, parse_simple_uuid(segment)?))
-    }
-}
 
 impl CollectionKind {
     /// The directory of the records of every database. Only a pass over all databases lists it.
@@ -155,7 +112,6 @@ impl CollectionKind {
 /// be deleted at all. Why this one goes now is for its owner to decide.
 pub(crate) fn require_removable(family: KeyFamily, key: &ObjectKey) -> Result<()> {
     if family != KeyFamily::CollectionOfNames { return Ok(()); }
-    if KeeperWork::read(key).is_some() { return Ok(()); }
     match CollectionKind::read(key).map(|(kind, ..)| kind.on_disposal()) {
         Some(Swept | Settled { .. }) => Ok(()),
         Some(Kept { because }) => Err(Error::Unsupported(format!("The record {key} is never deleted: {because}"))),
@@ -189,18 +145,6 @@ mod tests {
             format!("collection/roots/{OWN}"), "collection/roots".into(), format!("collections/roots/{own}")] {
             assert_eq!(CollectionKind::read(&ObjectKey::new(key.as_str()).unwrap()), None, "{key}");
         }
-    }
-
-    #[tokio::test]
-    async fn only_a_complete_keeper_work_name_is_removable() {
-        let store = crate::memory::units();
-        let key = KeeperWork::key("pool", OWN, Uuid::nil()).unwrap();
-        assert_eq!(KeeperWork::read(&key), Some(("pool", OWN, Uuid::nil())));
-        assert!(KeeperWork::pool("pool/other").is_err());
-        store.put(&key, bytes::Bytes::new()).await.unwrap();
-        store.delete(&key).await.unwrap();
-        let partial = KeeperWork::pool("pool").unwrap();
-        assert!(matches!(store.delete(&partial).await, Err(Error::Unsupported(_))));
     }
 
     #[tokio::test]

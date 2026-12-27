@@ -91,7 +91,6 @@ impl RecoveryCustody for RegionalCustody {
 mod tests {
     use std::{num::NonZeroU64, sync::Arc};
 
-    use keyhome::MemoryKeyBucket;
     use rtdb_value::timestamp::Timestamp;
     use uuid::Uuid;
 
@@ -99,7 +98,7 @@ mod tests {
     use rtdb_recovery_proof::{HeadIdentity, Generation, Object, RegionalKey};
 
     fn custody() -> RegionalCustody {
-        let medium = |region: &str| RegionalMedium::new(region.into(), Arc::new(MemoryKeyBucket::new(region))).unwrap();
+        let medium = |region: &str| RegionalMedium::new(region.into(), rtdb_keys::memory::register_bucket(region)).unwrap();
         RegionalCustody::new(medium("west"), medium("east")).unwrap()
     }
 

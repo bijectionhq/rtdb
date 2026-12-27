@@ -3,15 +3,15 @@
 
 use std::{convert::Infallible, sync::Arc, time::Duration};
 
-use keyhome::{Change, Error, Held, Key32, KeyHome, Kms, LeaseClock, PrimaryReader, RecoveryReplica, Result};
-use logkeeper_proto::Bucket;
+use {keyhome::{Change, Error, Held, KeyHome, Kms, PrimaryReader, RecoveryReplica, ReplicaPolicy, Result}, logkeeper_primitives::Key32, crate::keyrings::KeyLeaseTime};
+use logkeeper_segment_keys::SegmentKeyHome;
 use rtdb_effects::plan::drive;
 use rtdb_domain::erasure_assurance::ErasureAssurance;
-use rtdb_value::ordered_hex::hex_bytes;
-use uuid::Uuid;
+use rtdb_value::{error::Anomaly, ordered_hex::hex_bytes};
+use tokio::sync::OnceCell;
 
 use super::{LineageId, LineageKey, custody, leases::{self, KeyReads, LeaseUse, Leases, UNLEASED}, page};
-use crate::bucket::{KeyBucket, pair_drift};
+use crate::bucket::{self, Unfit, alone_drift, of_recovery, pair_drift};
 use crate::{family_key_run::{self, Ask, Told}, key_state::KeyState, lease_run, names::directory::LINEAGES};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -29,73 +29,155 @@ pub enum HomeMedium {
     LocalFiles,
     /// Both buckets are said to lie in an object store. The home reads these postures of the same two buckets before it
     /// states so, and does not open where they show otherwise.
-    ObjectStore { primary: Arc<dyn KeyBucket>, replica: Arc<dyn KeyBucket> },
+    ObjectStore { primary: Arc<dyn bucket::KeyBucket>, replica: Arc<dyn bucket::KeyBucket> },
+}
+
+/// The names of a key home's two buckets.
+struct Named {
+    primary: String,
+    replica: String,
 }
 
 impl HomeMedium {
     /// The class of assurance that this medium supports. The two-bucket checks stay here, and only their verdict leaves.
-    async fn assurance(&self, primary: &str, replica: &str) -> Result<Option<ErasureAssurance>> {
-        let (first, second) = match self {
+    /// The primary is judged first and alone, so an outage of the recovery region hides no drift of it.
+    async fn assurance(
+        &self, named: &Named, clock: &dyn bijection_effects::Monotonic,
+    ) -> std::result::Result<Option<ErasureAssurance>, Unfit> {
+        let (primary, replica) = match self {
             Self::Unstated => return Ok(None),
             Self::LocalFiles => return Ok(Some(ErasureAssurance::Local)),
             Self::ObjectStore { primary, replica } => (primary, replica),
         };
-        let unread = |error: rtdb_value::error::Anomaly| Error::Unavailable(format!("A key bucket's settings cannot be read: {error}"));
-        let (first, second) = (first.posture().await.map_err(unread)?, second.posture().await.map_err(unread)?);
-        let mut drift = pair_drift(&first, &second);
-        let own = step::own_buckets(first.object_store.as_deref() == Some(primary), second.object_store.as_deref() == Some(replica));
-        if step::is_attested(step::drifts_with(drift.len(), own)) { return Ok(Some(ErasureAssurance::DistributedAttested)); }
-        if !own {
-            drift.push("the settings are not those of the key home's two buckets".to_owned());
-        }
-        Err(Error::Invalid(drift.join("; ")))
+        let first = primary.posture().await.map_err(Unfit::Refused)?;
+        let own = |posture: &bucket::BucketPosture, name: &str| posture.object_store.as_deref() == Some(name);
+        judged(alone_drift(&first).into_iter().collect(), own(&first, &named.primary))?;
+        let second = of_recovery(clock, replica.posture()).await?;
+        judged(pair_drift(&first, &second), step::own_buckets(own(&first, &named.primary), own(&second, &named.replica)))?;
+        Ok(Some(ErasureAssurance::DistributedAttested))
     }
 }
 
-/// The two-region key home. Only lineage-key destruction uses the raw bucket deletes.
+/// Whether settings with these drifts, of the home's own buckets or not, are attested.
+fn judged(mut drift: Vec<String>, own: bool) -> std::result::Result<(), Unfit> {
+    if step::is_attested(step::drifts_with(drift.len(), own)) { return Ok(()); }
+    if !own { drift.push("the settings are not those of the key home's two buckets".to_owned()); }
+    Err(Unfit::Refused(Anomaly::from_code(crate::errors::KEY_MEDIA_DRIFT, drift.join("; "))))
+}
+
+/// How long [`PublicationKeyHome::standing`] asks the secondary for a key that the primary never held.
+const SECONDARY_LIMIT: Duration = Duration::from_secs(5);
+
+/// The two-region key home of a serving region.
 ///
 /// It answers a read in one of two ways, and the answer's type says which:
 ///
-/// - `home` serves. It falls back to the secondary while the primary is unreachable, so an answer may lag the
+/// - `keys` serves. It falls back to the secondary while the primary is unreachable, so an answer may lag the
 ///   primary by every change whose follow has not succeeded.
 /// - `primary` decides. It is a one-bucket reader over the primary bucket alone, so it answers what the primary holds
 ///   or refuses. Whatever destroys, collects, retires or skips on the strength of a key object reads it here.
+///
+/// It opens and creates keys while the recovery region does not answer ([`ReplicaPolicy::DeferredFollow`]). The secondary is
+/// then owed the new keys, and a task of the home brings it up to them. A replaced or retired key still waits for it.
 pub struct PublicationKeyHome {
-    home: Arc<KeyHome>,
+    keys: SegmentKeyHome,
     primary: PrimaryReader,
-    assurance: Option<ErasureAssurance>,
+    medium: HomeMedium,
+    named: Named,
+    assurance: OnceCell<Option<ErasureAssurance>>,
 }
 
 impl PublicationKeyHome {
     /// Opens over any two buckets and states nothing about them.
     pub async fn open(
         domain: &str,
-        primary: Arc<dyn Bucket>,
-        replica: Arc<dyn Bucket>,
+        primary: Arc<dyn bijection_object_store::Bucket>,
+        replica: Arc<dyn bijection_object_store::Bucket>,
         runtime: keyhome::KeyRuntime,
     ) -> Result<Self> {
         Self::open_on(domain, primary, replica, &HomeMedium::Unstated, runtime).await
     }
 
+    /// A recovery region out of reach stops neither the open nor a later create. What its bucket's settings are is then asked
+    /// again by [`Self::assurance`], and by the key home before the first put to it.
     pub async fn open_on(
         domain: &str,
-        primary: Arc<dyn Bucket>,
-        replica: Arc<dyn Bucket>,
+        primary: Arc<dyn bijection_object_store::Bucket>,
+        replica: Arc<dyn bijection_object_store::Bucket>,
         medium: &HomeMedium,
         runtime: keyhome::KeyRuntime,
     ) -> Result<Self> {
-        let assurance = medium.assurance(primary.name(), replica.name()).await?;
+        Self::open_under(ReplicaPolicy::DeferredFollow, domain, primary, replica, medium, runtime).await
+    }
+
+    /// Opens over two buckets in memory. Neither is ever out of reach, so nothing is owed. The home then needs no task that
+    /// catches up and no timer, and opens at its first poll, on no runtime too.
+    pub(crate) async fn open_in_memory(
+        domain: &str, primary: Arc<keyhome::MemoryKeyBucket>, replica: Arc<keyhome::MemoryKeyBucket>, runtime: keyhome::KeyRuntime,
+    ) -> Result<Self> {
+        Self::open_under(ReplicaPolicy::Synchronous, domain, primary, replica, &HomeMedium::Unstated, runtime).await
+    }
+
+    async fn open_under(
+        policy: ReplicaPolicy,
+        domain: &str,
+        primary: Arc<dyn bijection_object_store::Bucket>,
+        replica: Arc<dyn bijection_object_store::Bucket>,
+        medium: &HomeMedium,
+        runtime: keyhome::KeyRuntime,
+    ) -> Result<Self> {
+        let named = Named { primary: primary.name().to_owned(), replica: replica.name().to_owned() };
+        let assurance = OnceCell::new();
+        match medium.assurance(&named, runtime.monotonic.as_ref()).await {
+            Ok(stated) => drop(assurance.set(stated)),
+            Err(Unfit::Unanswered(_)) => {}
+            Err(Unfit::Refused(error)) => return Err(Error::Invalid(error.to_string())),
+        }
         let deciding = PrimaryReader::open(domain, Arc::clone(&primary))?;
-        Ok(Self { home: Arc::new(KeyHome::open(domain, primary, replica, runtime).await?), primary: deciding, assurance })
+        let keys = SegmentKeyHome::open(domain, primary, replica, policy, runtime).await?;
+        Ok(Self { keys, primary: deciding, medium: medium.clone(), named, assurance })
     }
 
     pub fn storage(&self) -> &Arc<KeyHome> {
-        &self.home
+        self.keys.home()
     }
 
-    /// What it can assure of a destroyed key, `None` where the opener claimed nothing.
-    pub fn assurance(&self) -> Option<ErasureAssurance> {
-        self.assurance
+    /// The same home with the right to change the segment keys of the domain's log.
+    pub fn segments(&self) -> &SegmentKeyHome {
+        &self.keys
+    }
+
+    /// What it can assure of a destroyed key, `None` where the opener claimed nothing. It is stated only once both buckets
+    /// showed their settings, so while a home that opened in an outage has not read the secondary's, this reads them or fails.
+    pub async fn assurance(&self) -> rtdb_value::error::Result<Option<ErasureAssurance>> {
+        let clock = self.storage().runtime().monotonic.as_ref();
+        self.assurance.get_or_try_init(|| async { Ok(self.medium.assurance(&self.named, clock).await?) }).await.copied()
+    }
+
+    /// What stands at `path` for a caller that makes a key where none does.
+    ///
+    /// - A key that stands is settled as a create settles it: the secondary has it, or is owed it.
+    /// - Where the primary has none, the secondary is asked for one, which only a lost primary leaves. That is
+    ///   [`Error::Diverged`], and the caller draws nothing. A secondary out of reach says nothing, and the primary decides.
+    /// - A tombstone at the primary alone is enough to make no key. It is no evidence that the key is retired in both.
+    pub async fn standing(&self, path: &str) -> Result<Held<'_>> {
+        let home = self.storage();
+        match self.primary.read(path).await {
+            Ok(Some(key)) => return Ok(home.commit(path, Change::Create(key.payload())).await?.held),
+            Ok(None) => {}
+            Err(Error::Punctured) => return Ok(Held::Retired),
+            Err(error) => return Err(error),
+        }
+        let kept = tokio::select! {
+            biased;
+            kept = home.commit(path, Change::Keep) => kept,
+            () = async { home.runtime().monotonic.sleep(SECONDARY_LIMIT).await } => return Ok(Held::Absent),
+        };
+        match kept {
+            Ok(settled) => Ok(settled.held),
+            Err(Error::Busy(_) | Error::Unavailable(_) | Error::Unsettled(_)) => Ok(Held::Absent),
+            Err(error) => Err(error),
+        }
     }
 }
 
@@ -103,7 +185,7 @@ fn path(lineage: LineageId) -> String {
     format!("{LINEAGES}/{}", hex_bytes(&lineage.0))
 }
 
-/// What both buckets hold under one name, once they agree.
+/// What a commit found under one name.
 pub(crate) fn held_state(held: &Held<'_>) -> KeyState {
     match held {
         Held::Absent => KeyState::Absent,
@@ -221,14 +303,14 @@ enum Kept<'a> {
 
 impl LineageSecrets {
     pub fn new(home: Arc<PublicationKeyHome>, kms: Arc<dyn Kms>) -> Self {
-        let clock = home.storage().runtime().lease_clock();
+        let clock = crate::keyrings::key_lease_time(&home.storage().runtime());
         Self::with_clock(home, kms, clock)
     }
 
     pub fn with_clock(
         home: Arc<PublicationKeyHome>,
         kms: Arc<dyn Kms>,
-        clock: Arc<dyn LeaseClock>,
+        clock: Arc<dyn KeyLeaseTime>,
     ) -> Self {
         Self {
             leases: Leases::new(clock, home.storage().runtime().monotonic.clone()),
@@ -237,15 +319,15 @@ impl LineageSecrets {
         }
     }
 
-    pub(super) fn clock(&self) -> &Arc<dyn LeaseClock> { self.leases.clock() }
+    pub(super) fn clock(&self) -> &Arc<dyn KeyLeaseTime> { self.leases.clock() }
 
     pub(super) fn home(&self) -> &KeyHome {
         self.home.storage()
     }
 
     /// [`PublicationKeyHome::assurance`].
-    pub fn erasure_assurance(&self) -> Option<ErasureAssurance> {
-        self.home.assurance()
+    pub async fn erasure_assurance(&self) -> rtdb_value::error::Result<Option<ErasureAssurance>> {
+        self.home.assurance().await
     }
 
     /// The primary bucket alone: it never answers from the secondary, and refuses while the primary is unreachable.
@@ -253,7 +335,8 @@ impl LineageSecrets {
         &self.home.primary
     }
 
-    /// Creates the lineage key or settles the existing key in both buckets.
+    /// Creates the lineage key, or keeps the one that stands. The secondary has it, or is owed it while the recovery region
+    /// does not answer.
     pub async fn create(&self, lineage: LineageId) -> Result<()> {
         self.keep(&path(lineage), &Kept::Family(lineage)).await
     }
@@ -287,7 +370,7 @@ impl LineageSecrets {
         use subtle::ConstantTimeEq as _;
 
         Ok(match (ask, key) {
-            (Ask::Look, _) => Told::Slot(held_state(&self.home().commit(path, Change::Keep).await?.held)),
+            (Ask::Look, _) => Told::Slot(held_state(&self.home.standing(path).await?)),
             (Ask::Offer, key) => {
                 let wrapped = self.wrapped(key).await?;
                 Told::Slot(held_state(&self.home().commit(path, Change::Create(&wrapped)).await?.held))
@@ -302,10 +385,10 @@ impl LineageSecrets {
     async fn wrapped(&self, key: &Kept<'_>) -> Result<Vec<u8>> {
         let entropy = self.home().runtime().entropy.as_ref();
         match key {
-            Kept::Family(lineage) => self.kms.wrap(&context(*lineage), &Key32::draw(entropy)?).await,
+            Kept::Family(lineage) => self.kms.wrap(&context(*lineage), &entropy.draw_key().map_err(|_| keyhome::Error::Unavailable("key entropy unavailable".into()))?).await,
             Kept::Brought(lineage, key) => self.kms.wrap(&context(*lineage), key).await,
             Kept::Custody { lineage, context } => {
-                keyhome::seal(&self.key(*lineage).await?, context, Key32::draw(entropy)?.as_bytes(), entropy)
+                keyhome::seal(&self.key(*lineage).await?, context, entropy.draw_key().map_err(|_| keyhome::Error::Unavailable("key entropy unavailable".into()))?.as_bytes(), entropy)
             }
         }
     }
@@ -320,7 +403,7 @@ impl LineageSecrets {
         Ok(LineageKey::new(founder, self.key(LineageId(founder.into_bytes())).await?))
     }
 
-    /// `lineage`'s key, unwrapped at most [`keyhome::L_KEY`] ago on the lease clock; concurrent callers share one unwrap. It
+    /// `lineage`'s key, unwrapped at most [`logkeeper_primitives::L_KEY`] ago on the lease clock; concurrent callers share one unwrap. It
     /// never leaves the crate.
     pub(crate) async fn key(&self, lineage: LineageId) -> Result<Key32> {
         Ok(self.leased(lineage, LeaseUse::Now).await?.0)
@@ -412,8 +495,7 @@ mod tests {
 
     use bytes::Bytes;
     use futures::future::BoxFuture;
-    use keyhome::{MemoryKeyBucket, MemoryKms};
-    use logkeeper_proto::{Condition, Objects, RegisterError, Tag, Versioning};
+    use {bijection_object_store::{Bucket, RegisterError, Condition, BucketEntries, Objects, BucketListPage, Tag, Versioning}, keyhome::{MemoryKeyBucket, MemoryKms}};
     use tokio::sync::Notify;
 
     use super::*;
@@ -448,8 +530,14 @@ mod tests {
             self.bucket.versioning()
         }
 
-        fn list<'a>(&'a self, prefix: &'a str) -> BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
+        fn list<'a>(&'a self, prefix: &'a str) -> BoxFuture<'a, std::result::Result<BucketEntries, RegisterError>> {
             self.bucket.list(prefix)
+        }
+
+        fn list_page<'a>(
+            &'a self, prefix: &'a str, after: Option<&'a str>, limit: usize,
+        ) -> BoxFuture<'a, std::result::Result<BucketListPage, RegisterError>> {
+            self.bucket.list_page(prefix, after, limit)
         }
     }
 
@@ -461,7 +549,8 @@ mod tests {
         };
         let open = async |medium: HomeMedium| {
             let (primary, replica) = (Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b")));
-            PublicationKeyHome::open_on("test", primary, replica, &medium, keyhome::KeyRuntime::host()).await.map(|home| home.assurance())
+            let home = PublicationKeyHome::open_on("test", primary, replica, &medium, keyhome::KeyRuntime::host()).await?;
+            Ok::<_, Error>(home.assurance().await.unwrap())
         };
         let stored = async |first: BucketPosture, second: BucketPosture| {
             let bucket = |posture: BucketPosture| {
@@ -485,6 +574,68 @@ mod tests {
         ] {
             assert!(matches!(stored(first.clone(), drifted.clone()).await, Err(Error::Invalid(_))), "{drifted:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn family_keys_are_made_in_an_outage_of_the_recovery_region_and_retired_only_after_it() {
+        use crate::{bucket::{BucketPosture, MemoryBucket}, memory::SeveredKeyBucket};
+
+        let settings = |name: &str, region: &str| {
+            let bucket = MemoryBucket::new(region);
+            bucket.set_posture(BucketPosture {
+                region: region.into(), versioning_never_enabled: true, replication: false, object_lock: false,
+                object_store: Some(name.into()),
+            });
+            Arc::new(bucket)
+        };
+        let (first, second) = (settings("a", "north"), settings("b", "south"));
+        let medium = HomeMedium::ObjectStore { primary: first, replica: second.clone() };
+        let (primary, replica) = (Arc::new(MemoryKeyBucket::new("a")), Arc::new(SeveredKeyBucket::new("b")));
+        second.lose_posture(true);
+        replica.sever(true);
+
+        let home = PublicationKeyHome::open_on("test", primary, replica.clone(), &medium, keyhome::KeyRuntime::host()).await.unwrap();
+        let keys = LineageSecrets::new(Arc::new(home), Arc::new(MemoryKms::new(Key32::new([1; 32]), rtdb_effects::system::entropy())));
+        let lineage = LineageId([2; 16]);
+        keys.create(lineage).await.unwrap();
+        keys.create(lineage).await.unwrap();
+        let secret = keys.lineage_secret(lineage).await.unwrap();
+        assert!(replica.bucket.paths().is_empty());
+        assert!(keys.erasure_assurance().await.is_err(), "nothing is assured of a bucket whose settings were never read");
+        assert!(keys.delete(lineage).await.is_err());
+        assert!(keys.retired(lineage).await.is_err(), "a tombstone in one region alone retires no key");
+
+        second.lose_posture(false);
+        replica.sever(false);
+        keys.delete(lineage).await.unwrap();
+        assert!(keys.retired(lineage).await.unwrap());
+        assert_eq!(keys.erasure_assurance().await.unwrap(), Some(ErasureAssurance::DistributedAttested));
+        assert_eq!(keys.create(lineage).await.unwrap_err(), Error::Punctured);
+
+        let other = LineageId([3; 16]);
+        keys.create(other).await.unwrap();
+        assert_ne!(keys.lineage_secret(other).await.unwrap(), secret);
+        assert_eq!(replica.bucket.paths().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_recovery_bucket_with_drifted_settings_is_never_attested_after_an_outage() {
+        use crate::bucket::{BucketPosture, MemoryBucket};
+
+        let settings = |name: &str, region: &str, replication: bool| {
+            let bucket = MemoryBucket::new(region);
+            bucket.set_posture(BucketPosture {
+                region: region.into(), versioning_never_enabled: true, replication, object_lock: false, object_store: Some(name.into()),
+            });
+            Arc::new(bucket)
+        };
+        let second = settings("b", "south", true);
+        second.lose_posture(true);
+        let medium = HomeMedium::ObjectStore { primary: settings("a", "north", false), replica: second.clone() };
+        let (primary, replica) = (Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b")));
+        let home = PublicationKeyHome::open_on("test", primary, replica, &medium, keyhome::KeyRuntime::host()).await.unwrap();
+        second.lose_posture(false);
+        assert_eq!(home.assurance().await.unwrap_err().code, crate::errors::KEY_MEDIA_DRIFT);
     }
 
     #[tokio::test]

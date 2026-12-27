@@ -1,6 +1,6 @@
 //! Composition laws for certificate ends, served claims, spatial operators, unheld segments and row cells.
 
-use crate::{big_endian, cell_step, certificate_end_step, id::Place, operation_step, routing::Cell, segment_description_step, served_claims_step};
+use crate::{big_endian, cell_step, certificate_end_step, operation_step, routing::Cell, served_claims_step};
 use vstd::prelude::*;
 
 verus! {
@@ -60,46 +60,6 @@ proof fn an_exchange_keeps_the_grammar(operation: operation_step::SpatialOperati
             && operation_step::result_of(other) == operation_step::result_of(operation),
         None => !operation_step::exchanges(operation),
     },
-{
-}
-
-/// The archive is asked only where the keepers described nothing, and an archived segment then takes the place of what
-/// they said.
-proof fn an_archived_segment_never_hides_a_described_one<T, E>(described: bool, archived: T, keepers: Result<Option<T>, E>)
-    requires segment_description_step::silent(
-        if described { segment_description_step::Told::Described } else { segment_description_step::Told::Nothing }),
-    ensures
-        !described,
-        segment_description_step::answer(
-            segment_description_step::segment_in(segment_description_step::Archived::Undropped(archived)), keepers)
-            == Ok::<Option<T>, E>(Some(archived)),
-{
-}
-
-/// A destroyed key without a known genesis leaves the keepers' answer, a refusal too.
-proof fn an_unnamed_tombstone_leaves_the_keepers_answer<T, E>(keepers: Result<Option<T>, E>)
-    ensures segment_description_step::answer(
-        segment_description_step::segment_in(segment_description_step::Archived::<T>::Tombstoned(None)), keepers) == keepers,
-{
-}
-
-/// A cache hit needs the same identifier and end, and a proof of exactly the requested base.
-pub(crate) fn a_cache_hit_requires_the_same_extent(
-    held_id: u128, held_base: u64, held_end: u64, id: u128, base: u64, end: u64,
-) {
-    let held = segment_description_step::proof_key(held_id, held_end);
-    let asked = segment_description_step::proof_key(id, end);
-    let read = segment_description_step::recall(Some(held_base), base);
-    let same = segment_description_step::is_asked((held_id, held_base), (id, base));
-    assert((held == asked && read is Proven) <==> (same && held_end == end));
-}
-
-/// A proof under one key that is of the asked base is never one of another base.
-proof fn a_remembered_proof_has_one_base(held: u64, first: u64, second: u64)
-    requires
-        segment_description_step::recalled(Some(held), first) is Proven,
-        segment_description_step::recalled(Some(held), second) is Proven,
-    ensures first == second,
 {
 }
 

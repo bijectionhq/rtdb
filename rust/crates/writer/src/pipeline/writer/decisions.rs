@@ -22,15 +22,7 @@ mod resolution_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod member_step;
 pub(in crate::pipeline) use member_step::fewer_rows;
-use member_step::{
-    WindowCheck, append_ceiling, append_may_witness, brings_forward, ceiling_before, evidence_charge, holds_to_horizon, smaller_part,
-    window_check,
-};
-
-/// The bound that the keepers judge for a record whose objects a collector may take from `end` on.
-pub(super) fn claim_ceiling(end: Timestamp, bounds: rtdb_domain::lapse::ClockBounds) -> i64 {
-    ceiling_before(end.0, decisions_w32_step::signed_bound(bounds.max_behind_us))
-}
+use member_step::{brings_forward, evidence_charge, smaller_part};
 
 /// A record names this much of any row or copy, so a part that is refused below it is refused for another reason.
 const LEAST_PART_BYTES: u64 = FamilyResolution::LEAST_BUDGET;
@@ -115,7 +107,6 @@ struct FreshWrite {
 
 /// Narrow input boundary for resolving one queued write inside a closed group pass.
 pub(super) struct DecisionInput<'a> {
-    pub append_witness: bool,
     pub request: &'a GuardedWrite,
     pub prefetched: &'a mut Option<Prefetched>,
     pub order: TransactionOrder<'a>,
@@ -236,40 +227,13 @@ impl GroupTime {
     }
 }
 
-/// Witness discipline selected for one group member before Resolve runs.
-#[derive(Clone, Copy)]
-enum MemberWitness {
-    /// 1-RTT open or `Before`-bounded path: keepers validate `max_wall_us` on append.
-    AppendBound { max_behind_us: i64, decided_wall_us: i64 },
-    /// Prior Stamp witness round already verified before Resolve.
-    Stamped,
-}
-
 /// Ordered clock premises handed from witness acquisition into Resolve.
 #[derive(Clone, Copy)]
 struct MemberClock {
     now: Timestamp,
-    /// The keeper-witnessed upper bound the member is granted under: an erase's stamp. `None` on the append-bound path,
-    /// which no request that may erase takes.
-    ceiling: Option<Timestamp>,
+    /// The keeper-witnessed upper bound the member is granted under: an erase's stamp.
+    ceiling: Timestamp,
     census_moment: Timestamp,
-    witness: MemberWitness,
-}
-
-impl MemberClock {
-    /// Derives the Log append ceiling and wall observation carried on a decided [`Planned`] append.
-    fn append_ceiling(&self, grant: &crate::pipeline::sequencer::Grant) -> Result<(Option<i64>, Option<i64>)> {
-        match self.witness {
-            MemberWitness::AppendBound { max_behind_us, decided_wall_us } => {
-                // Keepers evaluate `max_wall_us` in raw keeper time. Subtract
-                // `max_behind_us` so every honest accepting keeper satisfies
-                // `t_decision <= raw_at + max_behind_us <= assigned`.
-                let assigned = grant.time.assigned().map_err(rtdb_tx::system_time::time_refusal)?;
-                Ok((Some(append_ceiling(assigned.0, max_behind_us)), Some(decided_wall_us)))
-            }
-            MemberWitness::Stamped => Ok((None, None)),
-        }
-    }
 }
 
 /// Evidence and outstanding read charges shared by the members of a closed pass.
@@ -359,7 +323,6 @@ struct ParallelJob {
 }
 
 struct WaveBasis {
-    append_witness: bool,
     writer_epoch: AppendAuthority,
     stream: FrameCoordinates,
     durable_cut: rtdb_value::coord::TimedCut,
@@ -389,9 +352,9 @@ struct WaveGrants {
 }
 
 impl DecisionInput<'_> {
-    fn wave_eligible(&self, append_witness: bool) -> bool {
+    fn wave_eligible(&self) -> bool {
         self.prefetched.as_ref().is_some_and(|prepared| decisions_w31_step::fits_wave(
-            self.append_witness == append_witness, prepared.witness.is_some(),
+            prepared.witness.is_some(),
             prepared.resolved.as_ref().is_some_and(|resolved| resolved.is_parallel_adapter_eligible()),
         ))
     }
@@ -463,53 +426,6 @@ struct GroupClock {
 }
 
 impl GroupClock {
-    fn grant_fits(
-        writer: &crate::pipeline::Speculation, request: &GuardedWrite, stream: FrameCoordinates,
-        census_moment: Timestamp, lower: Timestamp,
-    ) -> Result<bool> {
-        let window = rtdb_tx::time_window::TimeWindow::of(request);
-        let fits_before = match window_check(window.not_before.is_some(), window.before.is_some()) {
-            WindowCheck::Open => true,
-            WindowCheck::Judge => {
-                let provisional = writer.grant_at_floor(stream, census_moment.max(lower), window)?;
-                member_step::provisional_fits(provisional.time.assigned().is_ok(), provisional.fit == rtdb_tx::time_window::WindowFit::Inside)
-            }
-            WindowCheck::Stamped => false,
-        };
-        let fits_horizon = fits_before && match request.retry_horizon() {
-            None => true,
-            Some(horizon) => {
-                let provisional = writer.grant_at_floor(stream, census_moment.max(lower), window)?;
-                let assigned = provisional.time.assigned().map_err(rtdb_tx::system_time::time_refusal)?;
-                holds_to_horizon(lower.0, assigned.0, horizon.0)
-                    && request.admit_key(lower, writer.pipeline.meta()).is_ok()
-            }
-        };
-        Ok(fits_horizon)
-    }
-
-    fn append_clock(
-        database: &WriterCore, request: &GuardedWrite, stream: FrameCoordinates, proposed: Timestamp,
-        max_behind_us: u64, local: i64,
-    ) -> Result<Option<MemberClock>> {
-        let append_max_behind = decisions_w32_step::signed_bound(max_behind_us);
-        let lower = database.seat.phase.serving().ok_or_else(no_writer)?.keeper_time.lower();
-        let writer = database.seat.phase.writer().ok_or_else(no_writer)?;
-        let census_moment = Timestamp(member_step::append_floor(proposed.0, lower.0, writer.census_floor().0));
-        if Self::grant_fits(writer, request, stream, census_moment, lower)? {
-            return Ok(Some(MemberClock {
-                now: lower,
-                ceiling: None,
-                census_moment,
-                witness: MemberWitness::AppendBound {
-                    max_behind_us: append_max_behind,
-                    decided_wall_us: local,
-                },
-            }));
-        }
-        Ok(None)
-    }
-
     /// Invalidates provisional group clock evidence so a missed member cannot mask a later member's witness.
     fn invalidate(&mut self) {
         self.time = None;
@@ -520,35 +436,14 @@ impl GroupClock {
         database: &WriterCore,
         request: &GuardedWrite,
         epoch: WriterEpoch,
-        stream: FrameCoordinates,
-        append_witness: bool,
         prepared: Option<&mut Prefetched>,
     ) -> Result<MemberClock> {
-        let authenticated_bounds = database.db_log.seat()
-            .and_then(|seat| seat.log.authenticated_clock_bounds());
-        // Require authenticated keeper-signed `ClockBounds` before permitting the
-        // `before`-only append-witness path; before the first authenticated round,
-        // fall back to a fresh witness round so unauthenticated defaults are never trusted.
-        // A request that may erase takes a witness round: its time is stamped at that round's ceiling (R17), and the
-        // append-bound path has no ceiling at decision. While an erase waits for its stamp, every member does: the
-        // wall-clock path would keep the predecessor above the erase's next ceiling (`erase_hold`, history 2).
-        let erase_waits = database.write_state.erase_hold
-            .closes_append_bound(database.seat.phase.serving().map(|writer| writer.keeper_time.witnessed_lower()));
-        let local = database.options.wall.now().as_micros();
-        if append_may_witness(append_witness, erase_waits, request.uses_erasure()) && let Some(bounds) = authenticated_bounds
-            && let Some(proposed) = database.db_log.seat().ok_or_else(no_writer)?.append_time(local, bounds.max_behind_us)
-        {
-            if let Some(clock) = Self::append_clock(database, request, stream, proposed, bounds.max_behind_us, local)? {
-                return Ok(clock);
-            }
-        }
         let (witnessed, census) =
             GroupTime::acquire(&mut self.time, database, request, epoch, prepared).await?;
         Ok(MemberClock {
             now: witnessed.lower(),
-            ceiling: Some(witnessed.upper()),
+            ceiling: witnessed.upper(),
             census_moment: census.max(witnessed.upper()),
-            witness: MemberWitness::Stamped,
         })
     }
 }
@@ -642,7 +537,7 @@ impl Writes<'_> {
         &mut self,
         part: &mut FamilyResolution,
         refused: Anomaly,
-        started: logkeeper_effects::Tick,
+        started: bijection_effects::Tick,
     ) -> Result<()> {
         let reserve_lent = refused.code == rtdb_budget::errors::ERASE_RESERVE_LENT;
         let waited = if reserve_lent { self.database.waits_for_reserve(started).await } else { false };
@@ -664,7 +559,7 @@ impl Writes<'_> {
         }
     }
 
-    async fn apply_resolution_loop(&mut self, part: &mut FamilyResolution, started: logkeeper_effects::Tick) -> Result<Receipt> {
+    async fn apply_resolution_loop(&mut self, part: &mut FamilyResolution, started: bijection_effects::Tick) -> Result<Receipt> {
         loop {
             match Box::pin(self.apply_resolution_once(part)).await {
                 Ok(receipt) => return Ok(receipt),
@@ -968,7 +863,7 @@ impl Writes<'_> {
             self.decide_member(input, &mut pass).await;
         }
         if !pass.deferred_drops.is_empty() {
-            logkeeper_effects::release(self.database.options.monotonic.as_ref(), pass.deferred_drops);
+            bijection_effects::release(self.database.options.monotonic.as_ref(), pass.deferred_drops);
         }
         pass.decisions
     }
@@ -1015,7 +910,7 @@ impl Writes<'_> {
     }
 
     async fn plan_group_member(&mut self, input: DecisionInput<'_>, pass: &mut GroupPass) -> Result<MemberResult> {
-        let DecisionInput { append_witness, request, prefetched, order, premises, preparation, claims } = input;
+        let DecisionInput { request, prefetched, order, premises, preparation, claims } = input;
         if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {
             return Ok(MemberResult::Planned(Planned::Answer(Unsent::Current(receipt))));
         }
@@ -1026,7 +921,7 @@ impl Writes<'_> {
         let writer_epoch = self.database.authority()?;
         let stream = self.database.require_prefix()?.stream;
         let member_clock = pass.clock.acquire_for_member(
-            self.database, request, writer_epoch.epoch, stream, append_witness, prefetched.as_mut(),
+            self.database, request, writer_epoch.epoch, prefetched.as_mut(),
         ).await?;
         let checked = self.database.check_local_turn(request, self.database.reservation_now().max(member_clock.now))?;
         let kernel = enrich_group_request(self.database, request).await?;
@@ -1050,12 +945,8 @@ impl Writes<'_> {
         let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
         let census_moment = Timestamp(decision_step::member_moment(member_clock.census_moment.0, writer.pipeline.meta().census_fold().moment_time().0));
         let grant = writer.grant_at_floor(stream, census_moment.max(member_clock.now), rtdb_tx::time_window::TimeWindow::of(request))?;
-        let (ceiling, decided_wall_us) = member_clock.append_ceiling(&grant)?;
-        let frame = grant.frame().with_witnessed_lower(member_clock.now).with_census_moment(census_moment);
-        let frame = match member_clock.ceiling {
-            Some(ceiling) => frame.with_witnessed_upper(ceiling),
-            None => frame,
-        };
+        let frame = grant.frame().with_witnessed_lower(member_clock.now).with_census_moment(census_moment)
+            .with_witnessed_upper(member_clock.ceiling);
         let write = rtdb_tx::decide::WriteContext::new(features, claims, authority).with_visibility(order.visibility())
             .with_counter_epoch(writer_epoch.epoch);
         if decisions_w30_step::takes_prepared(checked.is_some(), kernel.is_some())
@@ -1074,7 +965,7 @@ impl Writes<'_> {
             let planned = stage_ordered(writer, SpeculationDecision::Append(candidate), grant,
                 writer_epoch, stream, family_mask_read.clone())?;
             tracing::debug!(target: "rtdb::writer::commit", judge_fast_hits = 1u64);
-            return Ok(MemberResult::Planned(planned.with_ceiling(ceiling, decided_wall_us).holding(admission)));
+            return Ok(MemberResult::Planned(planned.holding(admission)));
         }
         let reads = OrderedReads { admission, checked, kernel, frame, now: member_clock.now, write, preparation };
         let resolution = reads.resolve_group_reads(
@@ -1088,7 +979,7 @@ impl Writes<'_> {
             }
         };
         let planned = stage_ordered(writer, decision, grant, writer_epoch, stream, family_mask_read.clone())?;
-        Ok(MemberResult::Planned(planned.with_ceiling(ceiling, decided_wall_us).holding(admission)))
+        Ok(MemberResult::Planned(planned.holding(admission)))
     }
 
     /// Deterministically orders a contiguous prefix of strictly disjoint, pre-resolved plain adapter
@@ -1119,9 +1010,8 @@ impl Writes<'_> {
 
     fn wave_basis(&self, requests: &[DecisionInput<'_>]) -> Result<Option<WaveBasis>> {
         // A prepared stamp can predate the other arrivals. Only an ordered round
-        // acquired for the closed group or an append bound can cover a wave.
-        let Some(append_witness) = requests.first().map(|first| first.append_witness) else { return Ok(None); };
-        if !requests.iter().take(4).all(|input| input.wave_eligible(append_witness)) { return Ok(None); }
+        // acquired for the closed group can cover a wave.
+        if !requests.iter().take(4).all(|input| input.wave_eligible()) { return Ok(None); }
         self.database.require_locally_clear()?;
         let writer_epoch = self.database.authority()?;
         let Some(writer) = self.database.seat.phase.serving() else { return Ok(None) };
@@ -1129,7 +1019,7 @@ impl Writes<'_> {
         let stream = self.database.require_prefix()?.stream;
         let durable_cut = self.database.durable_transactions()?.cut();
         let generation = writer.pipeline.generation();
-        Ok(Some(WaveBasis { append_witness, writer_epoch, stream, durable_cut, generation }))
+        Ok(Some(WaveBasis { writer_epoch, stream, durable_cut, generation }))
     }
 
     async fn wave_window(
@@ -1138,7 +1028,7 @@ impl Writes<'_> {
     ) -> Result<Option<WaveWindow>> {
         let Some(first) = requests.first_mut() else { return Ok(None) };
         let member_clock = clock.acquire_for_member(
-            self.database, first.request, basis.writer_epoch.epoch, basis.stream, basis.append_witness, first.prefetched.as_mut(),
+            self.database, first.request, basis.writer_epoch.epoch, first.prefetched.as_mut(),
         ).await?;
         let Some(writer) = self.database.seat.phase.serving() else { return Ok(None) };
         let Some(room) = decisions_w29_step::wave_room(
@@ -1161,7 +1051,7 @@ impl Writes<'_> {
             // The wave validates every candidate against one predecessor. A later
             // check of the versions must see what the preceding members have staged.
             if resolution_step::needs_staged_versions(index, input.premises.versions.is_some()) { break; }
-            if !decisions_w29_step::wave_takes(prefix.candidates.len(), room, input.wave_eligible(window.basis.append_witness)) { break; }
+            if !decisions_w29_step::wave_takes(prefix.candidates.len(), room, input.wave_eligible()) { break; }
             let Some((prepared, resolved)) = input.wave_evidence(&window.basis) else { break };
             let Ok(Some(candidate)) = self.admit_wave_member(input, prepared, resolved, index, &prefix, window).await else { break };
             prefix.identities.insert(candidate.identity.clone());
@@ -1238,13 +1128,13 @@ impl Writes<'_> {
         while !jobs.as_slice().is_empty() {
             let chunk = jobs.by_ref().take(chunk_size).collect::<Vec<_>>();
             let mem = Arc::clone(&memory);
-            tasks.push(logkeeper_effects::run_offloaded(runtime, move || {
+            tasks.push(bijection_effects::run_offloaded(runtime, move || {
                 chunk.into_iter().map(|job| {
                     job.append.rebind_adapter_parallel(job.frame, now, job.predecessor, job.tx_basis, &mem)
                 }).collect::<Vec<_>>()
             }));
         }
-        logkeeper_effects::join_all(tasks).await.into_iter().flatten()
+        bijection_effects::join_all(tasks).await.into_iter().flatten()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1283,13 +1173,12 @@ impl Writes<'_> {
     ) -> Result<Planned> {
         let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
         let frame = grant.frame().with_witnessed_lower(window.member_clock.now).with_census_moment(span.census_moment);
-        let (ceiling, decided_wall_us) = window.member_clock.append_ceiling(&grant)?;
         let candidate = writer.pipeline.finalize_parallel_rebound(cand.identity, frame, payload, request)?;
         let admission = cand.admission.finish_staged(candidate.write().retained_batch_bytes())?;
         let planned = stage_ordered(
             writer, SpeculationDecision::Append(candidate), grant, window.basis.writer_epoch, window.basis.stream, family_mask_read.clone(),
         )?;
-        Ok(planned.with_ceiling(ceiling, decided_wall_us).holding(admission))
+        Ok(planned.holding(admission))
     }
 }
 
@@ -1601,7 +1490,7 @@ impl WriterCore {
     }
 
     /// Recovers the writer from a failed decision. `Ok` asks for another attempt, and an error is the answer.
-    async fn recover_or_answer(&mut self, error: Anomaly, started: logkeeper_effects::Tick) -> Result<()> {
+    async fn recover_or_answer(&mut self, error: Anomaly, started: bijection_effects::Tick) -> Result<()> {
         if error.code == rtdb_tx::errors::BINDING_REPLAN { return Err(error); }
         Box::pin(self.writes().recover_after_failure()).await;
         let retries = match decisions_w31_step::after_failure(error.code == rtdb_budget::errors::ERASE_RESERVE_LENT) {
@@ -1614,7 +1503,7 @@ impl WriterCore {
     }
 
     /// Waits a moment for the erase that holds the node's memory beyond the budget. False ends the wait that began at `started`.
-    async fn waits_for_reserve(&self, started: logkeeper_effects::Tick) -> bool {
+    async fn waits_for_reserve(&self, started: bijection_effects::Tick) -> bool {
         let clock = self.monotonic();
         let now = clock.now();
         if !decision_step::reserve_wait_continues(now.saturating_duration_since(started).as_micros(), RESERVE_WAIT.as_micros()) {
@@ -1982,7 +1871,7 @@ pub(super) mod tests {
     struct Shipped { covered: std::sync::Mutex<Option<u64>>, limit: u64 }
 
     impl rtdb_log::database_scope::CellWriteFence for Shipped {
-        fn check(&self, _: &rtdb_domain::names::CellName) -> logkeeper_contract::BoxFuture<'_, logkeeper_contract::ReadResult<()>> {
+        fn check(&self, _: &rtdb_domain::names::CellName) -> logkeeper_proto::BoxFuture<'_, logkeeper_proto::ReadResult<()>> {
             Box::pin(async { Ok(()) })
         }
 
@@ -2060,15 +1949,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn an_append_proposal_includes_both_floors_even_before_the_epoch() {
-        use member_step::append_floor;
-        assert_eq!(append_floor(-5, -8, -9), -5);
-        assert_eq!(append_floor(-8, -5, -9), -5);
-        assert_eq!(append_floor(-8, -9, -5), -5);
-        assert_eq!(append_floor(i64::MIN, i64::MAX, i64::MAX), i64::MAX);
-    }
-
-    #[test]
     fn only_a_current_ordered_round_can_supply_another_member() {
         use member_step::{Challenge, current_witness, distribute, may_consume};
         assert_eq!(distribute(Challenge::Prepared(17)), (17, None));
@@ -2099,7 +1979,7 @@ pub(super) mod tests {
         assert!(next.0.upper() > first.0.upper());
         assert!(next.0.lower() > first.0.lower());
         let seat = writer.db_log.seat().unwrap();
-        let wider = logkeeper_contract::ClockBounds::new(3_000_000, 5_000_000, 500).unwrap();
+        let wider = logkeeper_law::ClockBounds::new(3_000_000, 5_000_000, 500).unwrap();
         seat.log.widen_policy_floor(wider);
         let fresh = GroupTime::acquire(&mut group, &writer, &put(5, 5, "wider"), epoch, None).await.unwrap();
         assert!(fresh.0.policy_floor().covers(wider));
@@ -2200,7 +2080,7 @@ pub(super) mod tests {
         let namespace = scope.namespace;
         let work = Work {
             request, claims: VerifiedClaims::default(), origin: Origin::Scoped(scope, oneshot::channel().0),
-            prefetched: None, timing: None, force_stamped: false, preparation: Preparation::Initial,
+            prefetched: None, timing: None, preparation: Preparation::Initial,
         };
         let work = handle.prepare_work(Box::new(work)).await.unwrap();
         let request = &work.request;
@@ -2255,7 +2135,6 @@ pub(super) mod tests {
             assert!(displaced.seat.phase.serving().is_some());
             let prepared = displaced.writes().prefetch_at_snapshot(&request, &claims).await.unwrap();
             let mut decisions = displaced.writes().decide_group(vec![DecisionInput {
-                append_witness: false,
                 request: &request, prefetched: &mut Some(prepared), order: TransactionOrder::Local,
                 premises: rtdb_tx_contract::premises::FreshPremises::NONE, preparation, claims: &claims,
             }]).await;
@@ -2330,7 +2209,7 @@ pub(super) mod tests {
     async fn a_writer_that_owes_a_stored_row_replays_nothing_until_it_applies_it() {
         use std::{collections::VecDeque, sync::Mutex};
 
-        use logkeeper_contract::{Next, SealEnvelope, Sealed};
+        use logkeeper_proto::{Next, SealEnvelope, Sealed};
         use rtdb_log::{PoolLog, seat::test_support::{AckRewrite, InterceptAck}};
 
         #[derive(Clone, Copy, PartialEq)]
@@ -2524,12 +2403,10 @@ pub(super) mod tests {
         let next = database.seat.phase.writer().unwrap().next;
         let decisions = database.writes().decide_group(vec![
             DecisionInput {
-                append_witness: false,
                 request: &first, prefetched: &mut Some(ended), order: TransactionOrder::Local,
                 premises: rtdb_tx_contract::premises::FreshPremises::NONE, preparation: Preparation::Pinned, claims: &claims,
             },
             DecisionInput {
-                append_witness: false,
                 request: &second, prefetched: &mut Some(incomplete), order: TransactionOrder::Local,
                 premises: rtdb_tx_contract::premises::FreshPremises::NONE, preparation: Preparation::Pinned, claims: &claims,
             },
@@ -2649,7 +2526,6 @@ pub(super) mod tests {
         cell.at(20_000);
         let next_lsn = database.seat.phase.writer().unwrap().next;
         let inputs = batch_requests.iter_mut().map(|(request, prefetched)| DecisionInput {
-            append_witness: true,
             request,
             prefetched,
             order: TransactionOrder::Local,
@@ -2666,7 +2542,6 @@ pub(super) mod tests {
             };
             write.materialize_entry().unwrap();
             assert_eq!(write.at, Lsn(next_lsn.0 + offset as u64));
-            assert!(write.witness_ceiling.is_some());
             fast_entries.push(write.entry.sections);
         }
         assert_eq!(database.seat.phase.writer().unwrap().pipeline.in_flight(), 16);
@@ -2681,7 +2556,6 @@ pub(super) mod tests {
         fresh_cell.at(20_000);
         let mut slow_none: Vec<Option<Prefetched>> = (0..16).map(|_| None).collect();
         let slow_inputs = batch_requests.iter().zip(slow_none.iter_mut()).map(|((request, _), prefetched)| DecisionInput {
-            append_witness: true,
             request,
             prefetched,
             order: TransactionOrder::Local,
@@ -2843,7 +2717,6 @@ pub(super) mod tests {
             require_dedicated_turn: false,
         };
         let inputs = batch_requests.iter_mut().map(|(request, prefetched)| DecisionInput {
-            append_witness: true,
             request,
             prefetched,
             order: order.clone(),
@@ -2860,7 +2733,6 @@ pub(super) mod tests {
             };
             write.materialize_entry().unwrap();
             assert_eq!(write.at, Lsn(next_lsn.0 + offset as u64));
-            assert!(write.witness_ceiling.is_some(), "typed adapter submit {offset} must use 1-RTT witness ceiling");
             fast_entries.push(write.entry.sections);
         }
         assert_eq!(database.seat.phase.writer().unwrap().pipeline.in_flight(), 12);
@@ -2872,7 +2744,6 @@ pub(super) mod tests {
         fresh_cell.at(20_000);
         let mut slow_none: Vec<Option<Prefetched>> = (0..12).map(|_| None).collect();
         let slow_inputs = batch_requests.iter().zip(slow_none.iter_mut()).map(|((request, _), prefetched)| DecisionInput {
-            append_witness: true,
             request,
             prefetched,
             order: order.clone(),
@@ -2938,7 +2809,7 @@ pub(super) mod tests {
             let start = Instant::now();
             barrier.wait().await;
             let mut times = Vec::with_capacity(TOTAL);
-            let samples = logkeeper_effects::join_all(tasks).await;
+            let samples = bijection_effects::join_all(tasks).await;
             let elapsed = start.elapsed();
             for sample in samples { times.extend(sample.unwrap()); }
             times.sort_unstable();
@@ -2949,7 +2820,7 @@ pub(super) mod tests {
     }
 
     #[tokio::test]
-    async fn typed_adapter_open_and_before_bounded_submits_commit_in_one_rtt() {
+    async fn typed_adapter_submits_take_their_time_from_a_round_and_keep_to_their_window() {
         use rtdb_typed_model::submit::{Evidence, HistoryWindow, Mutation};
 
         let cell = Cell::new();
@@ -2968,25 +2839,23 @@ pub(super) mod tests {
         let vis = DecisionScope::unrestricted();
         let rounds = seat.stamp_rounds();
 
-        // 1. Open typed adapter submit commits in 1 RTT (0 Stamp rounds).
         let (r1, _) = writer.adapter_submit(
             epoch, [4; 32], typed_submit(db_id, 10, vec![typed_put(b"p1", b"open", b"v", 1)], None),
             None, vis.clone(),
         ).await.unwrap();
         assert!(matches!(r1.adapter, Some(Evidence::Applied { .. })), "{r1:?}");
-        assert_eq!(seat.stamp_rounds(), rounds, "open typed adapter submit must commit in 1 RTT");
+        let after_open = seat.stamp_rounds();
+        assert!(after_open > rounds);
 
-        // 2. HistoryWindow::Before(future_horizon) typed adapter submit commits in 1 RTT (0 Stamp rounds).
         let (r2, _) = writer.adapter_submit(
             epoch, [4; 32],
             typed_submit(db_id, 11, vec![typed_put(b"p1", b"before_ok", b"v", 2)], Some(HistoryWindow::Before(Timestamp(30_000_000)))),
             None, vis.clone(),
         ).await.unwrap();
         assert!(matches!(r2.adapter, Some(Evidence::Applied { .. })), "{r2:?}");
-        assert_eq!(seat.stamp_rounds(), rounds, "Before-bounded typed adapter submit past ceiling must commit in 1 RTT");
+        assert!(seat.stamp_rounds() > after_open);
 
-        // 3. 8 concurrent disjoint open + Before-bounded typed adapter submits commit in 1 RTT (0 Stamp rounds).
-        let replies = logkeeper_effects::join_all((0..8u8).map(|i| {
+        let replies = bijection_effects::join_all((0..8u8).map(|i| {
             let w = Arc::clone(&writer);
             let vis = vis.clone();
             let within = (i % 2 == 0).then_some(HistoryWindow::Before(Timestamp(30_000_000)));
@@ -3002,16 +2871,13 @@ pub(super) mod tests {
             let (receipt, _) = reply.unwrap();
             assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
         }
-        assert_eq!(seat.stamp_rounds(), rounds, "concurrent open/Before typed submits must commit in 1 RTT");
 
-        // 4. Tight Before(horizon <= ceiling) and NotBefore must fall back to stamped witness rounds.
         let (r_tight, _) = writer.adapter_submit(
             epoch, [4; 32],
             typed_submit(db_id, 50, vec![typed_put(b"p1", b"tight", b"v", 1)], Some(HistoryWindow::Before(Timestamp(15_000)))),
             None, vis.clone(),
         ).await.unwrap();
         assert!(matches!(r_tight.adapter, Some(Evidence::Refused(_))), "{r_tight:?}");
-        assert_eq!(seat.stamp_rounds(), rounds + 1, "tight Before window must fall back to a stamp round");
 
         let (r_nb, _) = writer.adapter_submit(
             epoch, [4; 32],
@@ -3019,7 +2885,6 @@ pub(super) mod tests {
             None, vis,
         ).await.unwrap();
         assert!(matches!(r_nb.adapter, Some(Evidence::Applied { .. })), "{r_nb:?}");
-        assert_eq!(seat.stamp_rounds(), rounds + 2, "NotBefore window must stamp before append");
     }
 
     #[tokio::test]
@@ -3052,7 +2917,7 @@ pub(super) mod tests {
         }
         batch[0].1.as_mut().unwrap().witness = Some(stamp);
         let inputs = batch.iter_mut().map(|(request, prefetched)| DecisionInput {
-            append_witness: false, request, prefetched,
+            request, prefetched,
             order: TransactionOrder::Typed { epoch, grant: None, scope: None, require_dedicated_turn: false },
             premises: rtdb_tx_contract::premises::FreshPremises::NONE,
             preparation: Preparation::Initial, claims: &claims,
@@ -3118,7 +2983,6 @@ pub(super) mod tests {
         }
 
         let inputs = batch.iter_mut().map(|(request, prefetched)| DecisionInput {
-            append_witness: true,
             request,
             prefetched,
             order: order.clone(),
@@ -3190,7 +3054,6 @@ pub(super) mod tests {
         replay_cell.at(20_000);
         let mut slow_none: Vec<Option<Prefetched>> = (0..batch.len()).map(|_| None).collect();
         let replay_inputs = batch.iter().zip(slow_none.iter_mut()).map(|((request, _), prefetched)| DecisionInput {
-            append_witness: true,
             request,
             prefetched,
             order: TransactionOrder::Typed { epoch: replay_epoch, grant: None, scope: None, require_dedicated_turn: false },

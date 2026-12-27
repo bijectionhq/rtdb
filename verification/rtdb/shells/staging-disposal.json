@@ -38,9 +38,7 @@
       }
     },
     {
-      "paths": [
-        "rust/crates/cell/src/lifecycle/seats/fork.rs"
-      ],
+      "paths": ["rust/crates/cell/src/lifecycle/seats/fork.rs"],
       "require": {
         "the staging timer is durable before admission and the write precedes its completion": "self\\.registers\\.timers\\(\\)\\.arm_named\\(\\&due, self\\.node\\.as_str\\(\\), Some\\(\\&token\\)\\)\\.await\\?;\\s+let writing = stages\\.start\\(preparing\\)\\.await\\?;\\s+let admission = async \\{\\s+if self\\.records\\.fork_disposition\\(\\&self\\.pool, child\\)\\.await\\?\\.is_some\\(\\) \\{\\s+return Err\\(Anomaly::gone\\(\"The fork reservation has a disposition\"\\)\\);\\s+\\}\\s+let records = rtdb_reclaim_ledger::collection::CollectionRecords::new\\(self\\.databases\\.opener\\(\\)\\.store\\(\\)\\.as_ref\\(\\)\\);\\s+if records\\.fork_staging_closed\\(child\\.0\\)\\.await\\? \\{\\s+return Err\\(Anomaly::gone\\(\"The fork child is retiring\"\\)\\);\\s+\\}\\s+Ok\\(\\(\\)\\)\\s+\\}\\.await;\\s+if let Err\\(error\\) = admission \\{\\s+writing\\.finish\\(\\)\\.await\\?;\\s+return Err\\(error\\);\\s+\\}\\s+match write\\(writing\\.clone\\(\\)\\)\\.await \\{\\s+Ok\\(staged\\) => \\{\\s+writing\\.finish\\(\\)\\.await\\?;\\s+Ok\\(staged\\)\\s+\\}\\s+Err\\(error\\) => \\{\\s+let _ = writing\\.abort\\(\\)\\.await;\\s+Err\\(error\\)\\s+\\}\\s+\\}"
       }
@@ -115,8 +113,8 @@
         "rust/crates/cell/src/lifecycle/pool_heads.rs"
       ],
       "require": {
-        "the unborn fence is built from the receipt that the head register answers for this retirement": "let\\s+retirement\\s+=\\s+RetireUnborn\\s+\\{\\s+child:\\s+log\\.db\\.clone\\(\\),\\s+feed_key:\\s+feed_key\\.clone\\(\\),\\s+reservation:\\s+order\\.reservation,\\s+decision:\\s+order\\.decision,\\s+\\};\\s*let\\s+retired\\s+=\\s+own_write\\(log\\.retire_unborn\\(retirement\\),\\s+\\|answer\\|\\s+matches!\\(answer,\\s+Err\\(WriteError::Definite\\(_\\)\\)\\s+\\|\\s+Ok\\(RetireUnbornOutcome::Occupied\\(_\\)\\)\\)\\)\\.await;\\s+match\\s+retired\\.map_err\\(rtdb_log::write_error\\)\\?\\s+\\{\\s+RetireUnbornOutcome::RetiredUnborn\\(receipt\\)\\s+=>\\s+Ok\\(RetireOutcome::Unborn\\(receipt\\.bytes\\(\\)\\)\\),\\s+RetireUnbornOutcome::Occupied\\(record\\)\\s+=>\\s+Self::check_retire_unborn_occupied\\(\\&log,\\s+\\&feed_key,\\s+\\&record\\),",
-        "the retirement request binds the child feed key and discard order": "if\\s+named\\.feed_key\\s*!=\\s*expected_feed_key\\s*\\{\\s*return\\s+Err\\(fork_conflict\\(\\)\\);\\s*\\}\\s*let\\s+feed_key\\s*=\\s*FeedKey::new\\(named\\.feed_key\\)\\.ok_or_else\\(fork_conflict\\)\\?;\\s*let\\s+log\\s*=\\s*self\\.log\\(child\\);\\s*let\\s+retirement\\s+=\\s+RetireUnborn\\s+\\{\\s+child:\\s+log\\.db\\.clone\\(\\),\\s+feed_key:\\s+feed_key\\.clone\\(\\),\\s+reservation:\\s+order\\.reservation,\\s+decision:\\s+order\\.decision,\\s+\\};"
+        "the unborn fence is built from the receipt that the head register answers for this retirement": "let\\s+retirement\\s+=\\s+RetireUnborn\\s+\\{\\s+child:\\s+log\\.db\\.clone\\(\\),\\s+feed_key,\\s+reservation:\\s+order\\.reservation,\\s+decision:\\s+order\\.decision,\\s+\\};\\s*let\\s+retired\\s+=\\s+own_write\\(log\\.retire_unborn\\(retirement\\),\\s+\\|answer\\|\\s+matches!\\(answer,\\s+Err\\(WriteFailure::Definite\\(_\\)\\)\\s+\\|\\s+Ok\\(RetireUnbornOutcome::Occupied\\(_\\)\\)\\)\\)\\.await;\\s+match\\s+retired\\.map_err\\(rtdb_log::write_error\\)\\?\\s+\\{\\s+RetireUnbornOutcome::RetiredUnborn\\(receipt\\)\\s+=>\\s+Ok\\(RetireOutcome::Unborn\\(receipt\\.bytes\\(\\)\\)\\),\\s+RetireUnbornOutcome::Occupied\\(record\\)\\s+=>\\s+Self::check_retire_unborn_occupied\\(\\&log,\\s+\\&record\\),",
+        "the retirement request binds the child feed key and discard order": "if\\s+named\\.feed_key\\s*!=\\s*expected_feed_key\\s*\\{\\s*return\\s+Err\\(fork_conflict\\(\\)\\);\\s*\\}\\s*let\\s+feed_key\\s*=\\s*FeedKey::new\\(named\\.feed_key\\)\\.ok_or_else\\(fork_conflict\\)\\?;\\s*let\\s+log\\s*=\\s*self\\.log\\(child\\);\\s*let\\s+retirement\\s+=\\s+RetireUnborn\\s+\\{\\s+child:\\s+log\\.db\\.clone\\(\\),\\s+feed_key,\\s+reservation:\\s+order\\.reservation,\\s+decision:\\s+order\\.decision,\\s+\\};"
       }
     },
     {
@@ -158,7 +156,7 @@
         "rust/crates/erasure/src/passes/collection/history_floor.rs"
       ],
       "require": {
-        "history collection waits for the same unresolved fork staging": "if !history_floor_step::can_review_history\\(retirements_pending, meta\\.fork_edge\\(\\)\\.is_some\\(\\)\\)\\s*\\|\\| self\\.fork_uploads_in_flight\\(db\\)\\.await\\?\\s*\\|\\| !archive\\.retired\\(archive\\.evidence_bound\\(archive_bound, self\\.witnessed_lower\\(db\\)\\.await, &owed\\)\\.await\\?\\.before\\)\\.await\\?\\.is_empty\\(\\)\\s*\\|\\| !root_serves_pruned_floor\\(newest, &catalog, required, raised\\.time\\)\\.await\\?\\s*\\{\\s*return Ok\\(true\\);"
+        "history collection waits for the same unresolved fork staging": "if !history_floor_step::can_review_history\\(retirements_pending, meta\\.fork_edge\\(\\)\\.is_some\\(\\)\\)\\s*\\|\\| self\\.fork_uploads_in_flight\\(db\\)\\.await\\?\\s*\\|\\| !archive\\.retired\\(archive\\.evidence_bound\\(archive_bound, self\\.witnessed_lower\\(db\\)\\.await\\)\\.await\\?\\.before\\)\\.await\\?\\.is_empty\\(\\)\\s*\\|\\| !root_serves_pruned_floor\\(newest, &catalog, required, raised\\.time\\)\\.await\\?\\s*\\{\\s*return Ok\\(true\\);"
       }
     },
     {
@@ -168,7 +166,9 @@
       }
     },
     {
-      "paths": ["rust/crates/cell/src/lifecycle/seats/fork.rs"],
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/fork.rs"
+      ],
       "require": {
         "prepared birth checks the staging child after witnessing time": "\\.witness\\(\\)\\.await\\?;\\s*staging\\.ensure_open_for\\(child\\.0\\)\\.await\\?;\\s*let objects = storage\\.units\\(\\)\\.with_fork_staging\\(staging\\);\\s*match rtdb_fold_persisted::durable_roots::put_birth_root\\(&objects, child\\.0, &cold, Some\\(witnessed\\)\\)\\.await"
       }
@@ -193,7 +193,7 @@
     {
       "paths": ["rust/crates/log/src/scoped_head.rs"],
       "require": {
-        "an unborn retirement answers only with the receipt of its own order, created or found whole": "let\\s+receipt\\s+=\\s+order\\.receipt\\(\\);\\s+match\\s+self\\.store\\.put_if\\(\\&key,\\s+receipt\\.bytes\\(\\)\\.into\\(\\),\\s+Condition::Absent\\)\\.await\\s+\\{\\s+Ok\\(_\\)\\s+=>\\s+return\\s+Ok\\(RetireUnbornOutcome::RetiredUnborn\\(receipt\\)\\),[\\s\\S]*?Some\\(held\\)\\s+if\\s+held\\s+==\\s+receipt\\s+=>\\s+Ok\\(RetireUnbornOutcome::RetiredUnborn\\(receipt\\)\\),\\s+Some\\(_\\)\\s+=>\\s+Err\\(Refusal::JudgeRefused\\s+\\{"
+        "an unborn retirement answers only with the receipt of its own order, created or found whole": "let\\s+receipt\\s+=\\s+order\\.receipt\\(\\);\\s+match\\s+self\\.store\\.put_if\\(\\&key,\\s+receipt\\.bytes\\(\\)\\.into\\(\\),\\s+Condition::Absent\\)\\.await\\s+\\{\\s+Ok\\(_\\)\\s+=>\\s+return\\s+Ok\\(RetireUnbornOutcome::RetiredUnborn\\(receipt\\)\\),[\\s\\S]*?Some\\(held\\)\\s+if\\s+held\\s+==\\s+receipt\\s+=>\\s+Ok\\(RetireUnbornOutcome::RetiredUnborn\\(receipt\\)\\),\\s+Some\\(_\\)\\s+=>\\s+Err\\(WriteFailure::Definite\\(Ruling::OtherRetirement\\("
       }
     }
   ]

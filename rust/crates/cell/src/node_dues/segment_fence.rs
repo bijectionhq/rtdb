@@ -1,6 +1,6 @@
 //! The evidence that lets the awake timer seat over a writer that is neither live nor settled absent.
 
-use logkeeper_contract::Refusal;
+use logkeeper_proto::Cause;
 use rtdb_cell_membership::membership::HotWriter;
 use rtdb_log::{QuorumFenced, log_error};
 use rtdb_store::register::Db;
@@ -36,7 +36,7 @@ pub(super) fn certified_predecessor(db: Db, subject: &HotWriter, fenced: QuorumF
                 predecessor: Handed { version: subject.version(), last_writer: subject.writer() },
             }))
         }
-        QuorumFenced::Certified { .. } => Err(log_error(Refusal::Corrupted)),
+        QuorumFenced::Certified { .. } => Err(log_error(Cause::Corrupted)),
         QuorumFenced::Unknown => Ok(None),
     }
 }
@@ -74,6 +74,6 @@ mod tests {
         let (db, subject) = unresolved_writer(9);
         let foreign = QuorumFenced::Certified { segment: SegmentId(10), end: Lsn(12), chain: [5; 32] };
         let error = certified_predecessor(db, &subject, foreign).unwrap_err();
-        assert_eq!(error, log_error(Refusal::Corrupted));
+        assert_eq!(error, log_error(Cause::Corrupted));
     }
 }

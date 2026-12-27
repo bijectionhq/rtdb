@@ -1,5 +1,5 @@
 # The workspace denies ambient clocks, tasks, randomness and unchecked file publication.
-# Time arrives through logkeeper_effects (WallClock, Monotonic), randomness through Entropy,
+# Time arrives through bijection_effects (WallClock, Monotonic), randomness through Entropy,
 # and a task starts with `rtdb_effects::task::spawn`.
 # `tools/crate-graph/purity.py` holds every crate below the roots to the clock half without a build. This list resolves
 # types, so it also sees `Instant::elapsed`.

@@ -30,22 +30,12 @@ proof fn pipeline_authority_follower_and_saturating_sound(
 {
 }
 
-/// Only a depth-0 database with no declared loss preloads its own erase ledgers, and an undropped
-/// parked segment is dropped immediately only when no unretired predecessor or older drop stands.
-proof fn seat_preload_and_parked_drop_sound(
-    depth: u32,
-    has_lost: bool,
-    walked_unretired: bool,
-    older_outstanding: bool,
-    seal_selected: bool,
-    has_archive: bool,
-)
+/// Only a depth-0 database with no declared loss preloads its own erase ledgers.
+proof fn seat_preload_sound(depth: u32, has_lost: bool)
     requires
         depth > 0 || has_lost,
-        walked_unretired || older_outstanding || !seal_selected || !has_archive,
     ensures
         !(depth == 0 && !has_lost),
-        !(!walked_unretired && !older_outstanding && seal_selected && has_archive),
 {
 }
 

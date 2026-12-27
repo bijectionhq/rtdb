@@ -75,7 +75,7 @@
     {
       "id": "keeper-writes-key-objects",
       "module": "rtdb-cell",
-      "summary": "A keeper writes its hints and directories alone: it only reads segment key objects, removes no object and has no right to a KMS key.",
+      "summary": "A keeper writes its hints alone: it only reads segment key objects, removes no object and has no right to a KMS key.",
       "status": "enforced"
     },
     {

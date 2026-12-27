@@ -8,7 +8,7 @@ use handoff_step as step;
 
 use std::{collections::BTreeMap, future::Future, sync::Arc, time::Duration};
 
-use logkeeper_contract::{Head, HeadVersion, Lsn, Predecessor, SegmentId};
+use {logkeeper_proto::{Head, Predecessor}, logkeeper_contract::{HeadVersion, Lsn, SegmentId}};
 use parking_lot::Mutex;
 use rtdb_cell_registers::standing::Standing;
 use rtdb_log::{FreshProbe, PoolLog, log_error};
@@ -310,7 +310,7 @@ impl LocalPreWarmTarget {
         let predecessor_epoch = observed.writer_epoch.0;
         let head = observed.into_head();
         if !read_log.holds_pool(&head) {
-            return Err(PreWarmAbort::Failed(log_error(logkeeper_contract::Refusal::NotInScope)));
+            return Err(PreWarmAbort::Failed(log_error(logkeeper_proto::Cause::NotInScope)));
         }
         rtdb_log::checked_head(&read_log, &head.value).map_err(PreWarmAbort::Failed)?;
         Standing::read_live(&read_log, &head)
@@ -346,7 +346,7 @@ impl LocalPreWarmTarget {
                     current_head.head.version.0, current_head.writer_epoch.0, expected_version.0, predecessor_epoch,
                 );
                 match step::observation(read_log.holds_pool(&current_head.head), unchanged) {
-                    None => return Err(PreWarmAbort::Failed(log_error(logkeeper_contract::Refusal::NotInScope))),
+                    None => return Err(PreWarmAbort::Failed(log_error(logkeeper_proto::Cause::NotInScope))),
                     Some(false) => return Err(PreWarmAbort::HeadMoved {
                         expected: expected_version,
                         observed: current_head.head.version,
@@ -509,7 +509,7 @@ impl<'a> PreWarmedHandoff<'a> {
 mod tests {
     use std::sync::Arc;
 
-    use logkeeper_effects::WallClock;
+    use bijection_effects::WallClock;
     use parking_lot::Mutex;
     use rtdb_cell_membership::{dispatch::DispatchBudget, membership::Membership};
     use rtdb_cell_registers::records::{MemberRecord, MemberRole};
@@ -649,7 +649,7 @@ mod tests {
 
     #[tokio::test]
     async fn prewarmed_handoff_catches_up_while_source_serves_and_replays_only_delta_on_cutover() {
-        use logkeeper_contract::{Next, SealEnvelope, Sealed};
+        use logkeeper_proto::{Next, SealEnvelope, Sealed};
         use rtdb_value::timestamp::Timestamp;
         use uuid::Uuid;
         use crate::test_support::hosted_cell::HostedCell;
@@ -799,7 +799,7 @@ mod tests {
 
     #[tokio::test]
     async fn prewarmed_seat_refuses_activation_above_the_installed_predecessor_end() {
-        use logkeeper_contract::{Next, SealEnvelope, Sealed};
+        use logkeeper_proto::{Next, SealEnvelope, Sealed};
         use rtdb_value::timestamp::Timestamp;
         use uuid::Uuid;
         use crate::test_support::hosted_cell::HostedCell;
@@ -841,7 +841,7 @@ mod tests {
 
     #[tokio::test]
     async fn prewarmed_seat_refuses_activation_without_strictly_newer_fenced_epoch() {
-        use logkeeper_contract::{Next, SealEnvelope, Sealed};
+        use logkeeper_proto::{Next, SealEnvelope, Sealed};
         use rtdb_value::timestamp::Timestamp;
         use uuid::Uuid;
         use crate::test_support::hosted_cell::HostedCell;
@@ -884,7 +884,7 @@ mod tests {
 
     #[tokio::test]
     async fn prewarmed_seat_refuses_activation_for_another_database() {
-        use logkeeper_contract::{Next, SealEnvelope, Sealed};
+        use logkeeper_proto::{Next, SealEnvelope, Sealed};
         use rtdb_value::timestamp::Timestamp;
         use uuid::Uuid;
         use crate::test_support::hosted_cell::HostedCell;
@@ -969,7 +969,7 @@ mod tests {
 
     #[tokio::test]
     async fn prewarmed_seat_refuses_same_epoch_observed_head_before_opening_writer() {
-        use logkeeper_contract::{Next, SealEnvelope, Sealed};
+        use logkeeper_proto::{Next, SealEnvelope, Sealed};
         use rtdb_value::timestamp::Timestamp;
         use uuid::Uuid;
         use crate::test_support::hosted_cell::HostedCell;

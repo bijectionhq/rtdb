@@ -123,11 +123,6 @@ theorem link_complete_attempt_spec (replayed suspended : Bool) :
   unfold complete_attempt_spec Burst.completeAttempt
   grind
 
-theorem link_check_register_spec (same_head same_limit : Bool) :
-    check_register_spec same_head same_limit ↔ Burst.checkRegister same_head same_limit := by
-  unfold check_register_spec Burst.checkRegister
-  grind
-
 theorem link_retained_cut_spec (proposed current : Nat) (loss : Option Nat) :
     retained_cut_spec proposed current loss = Burst.retainedCut proposed current loss := by
   unfold retained_cut_spec Burst.retainedCut

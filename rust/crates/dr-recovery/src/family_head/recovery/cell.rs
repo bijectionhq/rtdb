@@ -7,7 +7,7 @@ use rtdb_recovery_proof::{
 };
 use crate::family_head::recovery::{RecoveryActivation, fault};
 use async_trait::async_trait;
-use logkeeper_contract::{DeadlineVerdict, IrreversibleDeadline, OnlineBounds};
+use logkeeper_law::{DeadlineVerdict, IrreversibleDeadline, OnlineBounds};
 use rtdb_value::{error::{Anomaly, Kind, NotFoundKind, Result, behind_what_stands}, timestamp::Timestamp};
 use std::num::NonZeroU64;
 
@@ -96,14 +96,14 @@ pub trait KeeperClock: Send + Sync {
 pub mod keeper_rounds {
     use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 
-    use logkeeper_contract::{ClockBounds, OnlineBounds};
+    use logkeeper_law::{ClockBounds, OnlineBounds};
     use rtdb_value::error::Result;
 
     /// The round one exact keeper answers at `at`: floor `earliest_end_us` and ceiling `latest_begin_us` are both `at`.
     #[allow(clippy::expect_used, reason = "Test support: one exact keeper always gives a valid round.")]
     pub fn round_at(at: i64) -> OnlineBounds {
         let exact = ClockBounds { max_behind_us: 0, max_ahead_us: 0, max_rate_ppm: 0 };
-        logkeeper_contract::quorum_online_bounds(&[at], 0, 0, exact).expect("one exact keeper is a valid round")
+        logkeeper_law::quorum_online_bounds(&[at], 0, 0, exact).expect("one exact keeper is a valid round")
     }
 
     /// A [`super::KeeperClock`] answering [`round_at`] the instant it holds.
@@ -275,8 +275,8 @@ mod tests {
         let expired = Kind::NotFound(NotFoundKind::KeyExpired);
         assert!(reader_live(expiry, round_at(500)).unwrap_err().is(&expired));
         assert!(reader_live(expiry, round_at(501)).unwrap_err().is(&expired));
-        let straddling = logkeeper_contract::quorum_online_bounds(
-            &[500], 0, 0, logkeeper_contract::ClockBounds { max_behind_us: 10, max_ahead_us: 10, max_rate_ppm: 0 },
+        let straddling = logkeeper_law::quorum_online_bounds(
+            &[500], 0, 0, logkeeper_law::ClockBounds { max_behind_us: 10, max_ahead_us: 10, max_rate_ppm: 0 },
         ).unwrap();
         assert!(straddling.earliest_end_us() < expiry.0 && straddling.latest_begin_us() >= expiry.0);
         let undetermined = reader_live(expiry, straddling).unwrap_err();

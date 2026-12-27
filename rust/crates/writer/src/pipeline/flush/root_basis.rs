@@ -63,10 +63,10 @@ pub enum ParkCheck {
 pub struct RolledLeft {
     /// The head names one.
     pub tail: bool,
-    /// The record of one has no deadline yet, so its drop did not end.
-    pub undated: bool,
-    /// Whether the records reach without a gap up to the segment before the oldest one of this log, where there is one.
-    pub tiled: Option<bool>,
+    /// Where the segment below the oldest one that the head names ends, where there is one.
+    pub below: Option<u64>,
+    /// The log is given up through here.
+    pub given_up: u64,
 }
 
 /// What a prepared floor and trim were judged under, compared with what is in force now.
@@ -130,10 +130,12 @@ pub fn completes_now(boundary: bool, froze: bool, uploading: bool) -> bool { bou
 
 /// Whether a rolled segment still waits for its drop. A park seals no head before: a cold head names no segment, so nobody would
 /// come back for one that stayed.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (left.tail || left.undated || left.tiled == Some(false))))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (left.tail || (left.below matches Some(end) && end > left.given_up)),
+))]
 pub fn keeps_rolled(left: RolledLeft) -> bool {
-    left.tail || left.undated || match left.tiled {
-        Some(tiled) => !tiled,
+    left.tail || match left.below {
+        Some(end) => end > left.given_up,
         None => false,
     }
 }
@@ -231,10 +233,9 @@ mod tests {
 
     #[test]
     fn a_park_waits_for_every_rolled_segment() {
-        let gone = RolledLeft { tail: false, undated: false, tiled: Some(true) };
-        assert!(!keeps_rolled(gone) && !keeps_rolled(RolledLeft { tiled: None, ..gone }));
-        assert!(keeps_rolled(RolledLeft { tail: true, ..gone }) && keeps_rolled(RolledLeft { undated: true, ..gone }));
-        assert!(keeps_rolled(RolledLeft { tiled: Some(false), ..gone }));
+        let gone = RolledLeft { tail: false, below: Some(7), given_up: 7 };
+        assert!(!keeps_rolled(gone) && !keeps_rolled(RolledLeft { below: None, ..gone }));
+        assert!(keeps_rolled(RolledLeft { tail: true, ..gone }) && keeps_rolled(RolledLeft { below: Some(8), ..gone }));
     }
 
     #[test]

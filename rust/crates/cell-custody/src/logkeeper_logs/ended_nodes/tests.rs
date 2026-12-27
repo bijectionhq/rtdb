@@ -3,46 +3,29 @@
 use std::sync::atomic::Ordering;
 
 use bytes::Bytes;
-use logkeeper_contract::{LossEvidence, Lsn};
+use {logkeeper_proto::LossEvidence, logkeeper_contract::Lsn};
 use rtdb_log::{RootBasis, succession::Successor, terminal::LogEnding};
 use rtdb_served::served::ServedClaim;
 use rtdb_cell_registers::pool_logs::PoolLogs as _;
 use rtdb_cell_membership::membership::PoolView;
 use rtdb_cell_registers::records::{MemberRecord, MemberRole};
-use logkeeper_contract::RetirementInventory as _;
 use rtdb_log::lost_end::{LostSegment, Survivor};
 use rtdb_store::register::RegisterStore;
 
 use super::*;
-use crate::logkeeper_logs::tests::{LIMITS, Moved, node_of, two_nodes, wake_as};
+use crate::logkeeper_logs::tests::{LIMITS, Moved, key_home_over, node_of, two_nodes, wake_as};
 
 const DB: Uuid = Uuid::from_u128(7);
-/// Both logs can need another key pass and a separate keeper release.
+/// The disposal can need another pass for its keys and one for its keepers.
 const PASSES: usize = 12;
 
-async fn key_home(keepers: &logkeeper_testkit::MemoryKeepers) -> Arc<keyhome::KeyHome> {
+async fn key_home(keepers: &logkeeper_testkit::MemoryKeepers) -> logkeeper_segment_keys::SegmentKeyHome {
     let serving = Arc::new(keyhome::MemoryKeyBucket::new("serving"));
     let recovery = Arc::new(keyhome::MemoryKeyBucket::new("recovery"));
-    keepers.read_keys(rtdb_log::memory::key_copies(serving.clone(), recovery.clone()));
-    Arc::new(keyhome::KeyHome::open(
-        logkeeper_testkit::TEST_SCOPE, serving, recovery, keyhome::KeyRuntime::host(),
-    ).await.unwrap())
-}
-
-async fn release_pass(job: &EndedNodes) -> usize {
-    let releases = crate::keeper_releases::KeeperReleases::new(
-        job.cell.clone(), job.pool.clone(), job.own_log.clone(), job.store.clone(), job.records.clone(),
-    );
-    releases.pass(None).await.unwrap().visited
-}
-
-fn units() -> Arc<UnitStore> {
-    use rtdb_unit_store::unit_store::PlaintextTier;
-
-    let (opened, _) = rtdb_blob::memory::MemoryBlobStore::new("ended-nodes")
-        .open_with_retirement(rtdb_effects::system::monotonic(), &rtdb_blob::StorageRoot::root()).unwrap();
-    let (store, _) = UnitStore::open_provider(&std::env::temp_dir(), opened, rtdb_keys::memory::boot_clock_keyrings(), PlaintextTier::Off).unwrap();
-    Arc::new(store)
+    keepers.read_keys(rtdb_log::memory::key_copies(
+        serving.clone(), recovery.clone(),
+    ));
+    key_home_over(serving, recovery).await
 }
 
 /// A pool whose only live member is `node`.
@@ -63,9 +46,9 @@ fn pool_of(node: &NodeId, pool: &Pool, now: i64) -> Arc<Membership> {
 
 /// A node served a position of a segment that was still written, and ended. Its log waits while the segment is open. The
 /// segment is then declared lost below that position, and the node that settles the log tells it. That process ends before
-/// it ended the log, so the next one tells it again, ends both logs, lets their keepers and keys go, and deletes the row.
+/// it ended the log, so the next one tells it again, ends the log, destroys it, and deletes the row.
 #[tokio::test]
-async fn a_loss_after_a_node_ended_is_told_before_its_logs_and_its_row_go() {
+async fn a_loss_after_a_node_ended_is_told_before_its_log_and_its_row_go() {
     let keepers = logkeeper_testkit::MemoryKeepers::new(6, 3, LIMITS.quiet_ms())
         .in_cluster(logkeeper_contract::ClusterId::new("cell").unwrap()).unwrap();
     let (home, records) = (key_home(&keepers).await, ControlRecords::on(RegisterStore::in_memory()));
@@ -79,24 +62,16 @@ async fn a_loss_after_a_node_ended_is_told_before_its_logs_and_its_row_go() {
     let lost = hot.value.segment().unwrap().genesis;
     let served = Arc::clone(gone.own_claims().unwrap());
     served.serve(DB, lost.id(), lost.base, ServedClaim { position: Lsn(1) }).await.unwrap();
-    gone.keeper_probe().unwrap().ask().await.unwrap();
     drop((served, written, gone));
 
     let wall = rtdb_effects::system::wall();
     let clock = Arc::new(Moved::new());
     let job = EndedNodes {
-        logs: Arc::clone(&stays), own_log: stays.of(&pool).await.unwrap(), store: units(), records: records.clone(),
+        logs: Arc::clone(&stays), own_log: stays.of(&pool).await.unwrap(), records: records.clone(),
         membership: pool_of(&node_of(&stays), &pool, rtdb_cell_registers::timing::wall_millis(wall.as_ref())),
         cell: Cell::new("cell"), pool: pool.clone(), node: node_of(&stays), wall, clock: clock.clone(),
     };
     let logs = stays.ended_node_logs(&node).unwrap();
-    let databases = [NodeLog::Served, NodeLog::Probe].map(|log| logs.database(log).db);
-    // The entire first raw page is already retired. The live key beyond
-    // it must still be found, then a second traversal must finish cleanly.
-    for id in 0..rtdb_log::MAX_KEY_DISCOVERY_PAGE {
-        let dead = logkeeper_testkit::dead_key(&rtdb_log::log_address::log_ref(logs.database(NodeLog::Served)), logkeeper_contract::SegmentId(id as u128));
-        home.retire_segment(&dead).await.unwrap();
-    }
 
     let mut seen = BTreeMap::new();
     job.pass(&mut seen).await.unwrap();
@@ -106,7 +81,7 @@ async fn a_loss_after_a_node_ended_is_told_before_its_logs_and_its_row_go() {
     assert!(clock.timers.load(Ordering::Relaxed) > 0, "ended-node steps use the injected clock");
     let ended = &seen[node.as_str()];
     assert!(ended.logs.is_some() && ended.stuck.is_none(), "the segment is still written, so the job waits");
-    assert_eq!(logs.standing(NodeLog::Served).await.unwrap(), Standing::Open);
+    assert_eq!(logs.standing().await.unwrap(), Standing::Open);
 
     // Two of the segment's three keepers are gone, and nothing was checkpointed.
     let silent: Vec<_> = lost.members[..2].iter().map(|member| member.keeper).collect();
@@ -138,32 +113,15 @@ async fn a_loss_after_a_node_ended_is_told_before_its_logs_and_its_row_go() {
     assert_eq!(again.raised(), told);
     drop(again);
     clock.seconds.fetch_add(GONE_AFTER.as_secs(), Ordering::Relaxed);
-    let mut owed = 0;
     for _ in 0..PASSES {
         job.pass(&mut seen).await.unwrap();
         if seen.is_empty() { break; }
-        owed += release_pass(&job).await;
     }
 
-    assert!(owed >= 2, "the release worker saw both logs before the node was forgotten");
     assert!(records.served_log_nodes(&pool).await.unwrap().is_empty(), "the row went last");
-    let ledger = CollectionRecords::new(job.store.as_ref());
-    let keys = home.segment_inventory(&job.own_log.scope.pool.domain).unwrap();
-    for (log, db) in [NodeLog::Served, NodeLog::Probe].into_iter().zip(databases) {
-        assert_eq!(logs.standing(log).await.unwrap(), Standing::Ended);
-        let database = Uuid::from_u128(db.0);
-        assert!(!ledger.owes_keeper_releases(database).await.unwrap());
-        assert!(ledger.key_sweep_cursor(database).await.unwrap().is_none());
-        let journal = rtdb_unit_store::collection_kind::CollectionKind::KeeperJournal.of(database).unwrap().into_key();
-        assert!(job.store.list(Some(&journal)).await.unwrap().is_empty());
-        let mut after = None;
-        loop {
-            let page = keys.unretired_page(db, after, 16).await.unwrap();
-            assert!(page.segments.is_empty(), "no key of {log:?} is left");
-            let Some(next) = page.next_after else { break };
-            after = Some(next);
-        }
-    }
+    assert_eq!(logs.standing().await.unwrap(), Standing::Ended);
+    let again = job.own_log.database(logs.database().db).dispose_node_log(log_node(&node).unwrap()).await.unwrap();
+    assert!(again.retirement.is_complete(), "nothing of the log is left");
 }
 
 /// Nobody can say what became of the claim, so the log stays until an operator gives it up.
@@ -181,7 +139,7 @@ async fn a_claim_that_nobody_can_judge_keeps_the_row_until_an_operator_gives_it_
     let now = rtdb_cell_registers::timing::wall_millis(wall.as_ref());
     let clock = Arc::new(Moved::new());
     let job = EndedNodes {
-        logs: Arc::clone(&stays), own_log: stays.of(&pool).await.unwrap(), store: units(), records: records.clone(),
+        logs: Arc::clone(&stays), own_log: stays.of(&pool).await.unwrap(), records: records.clone(),
         membership: pool_of(&node_of(&stays), &pool, now), cell: cell.clone(), pool: pool.clone(), node: node_of(&stays),
         wall, clock: clock.clone(),
     };
@@ -197,12 +155,10 @@ async fn a_claim_that_nobody_can_judge_keeps_the_row_until_an_operator_gives_it_
     for _ in 0..PASSES {
         job.pass(&mut seen).await.unwrap();
         if seen.is_empty() { break; }
-        release_pass(&job).await;
     }
     assert!(records.served_log_nodes(&pool).await.unwrap().is_empty());
     let logs = stays.ended_node_logs(&node).unwrap();
-    assert_eq!(logs.standing(NodeLog::Served).await.unwrap(), Standing::Ended);
-    assert_eq!(logs.standing(NodeLog::Probe).await.unwrap(), Standing::Spent, "the probe log was never born");
+    assert_eq!(logs.standing().await.unwrap(), Standing::Ended);
 }
 
 #[test]
@@ -224,7 +180,7 @@ async fn a_refused_node_retains_its_row_and_waits_for_a_new_decision_or_turn() {
     let now = rtdb_cell_registers::timing::wall_millis(wall.as_ref());
     let clock = Arc::new(Moved::new());
     let job = EndedNodes {
-        logs: Arc::clone(&stays), own_log: stays.of(&pool).await.unwrap(), store: units(), records: records.clone(),
+        logs: Arc::clone(&stays), own_log: stays.of(&pool).await.unwrap(), records: records.clone(),
         membership: pool_of(&node_of(&stays), &pool, now), cell: cell.clone(), pool: pool.clone(), node: node_of(&stays),
         wall, clock: clock.clone(),
     };

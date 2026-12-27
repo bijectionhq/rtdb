@@ -1,4 +1,4 @@
-//! How much one page reads, whether there is a range or a seal to go on with, and where a backward scan reads next.
+//! How much one page reads, whether there is a seal to go on with, and where a backward scan reads next.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -9,11 +9,9 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn budget(limit: usize) -> usize { if limit == 0 { 1 } else { limit } }
-
-pub open spec fn ranged(short: bool, remaining: usize) -> usize { if short { 1 } else { remaining } }
 }
 
-/// How many advances a page may examine. A page of none could not advance its reader.
+/// How many databases a page may tell of. A page of none could not advance its reader.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == budget(limit),
     1 <= out,
@@ -23,19 +21,29 @@ pub(crate) fn page_budget(limit: usize) -> usize {
     if limit == 0 { 1 } else { limit }
 }
 
-/// How many of the `remaining` advances one read of a range asks for. A `short` read asks for one.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires remaining > 0,
-    ensures out == ranged(short, remaining), 1 <= out <= remaining,
+/// How many of `budget` changes a page takes from commits, while a gap may also leave heads to read. The heads get the
+/// larger half, so that a page always brings their reading on.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    owed ==> out == budget / 2,
+    !owed ==> out == budget,
 ))]
-pub(crate) fn range_limit(short: bool, remaining: usize) -> usize {
-    if short { 1 } else { remaining }
+pub(crate) fn commit_budget(budget: usize, owed: bool) -> usize {
+    if owed { budget / 2 } else { budget }
 }
 
-/// Whether a position has a live range whose owner can tell of an advance.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> live > 0))]
-pub(crate) fn waits_on_range(live: usize) -> bool {
-    live > 0
+/// How many commits each of `keepers` keepers is asked for, where the page takes `left` more. A `short` read asks for one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires 0 < keepers <= left,
+    ensures 1 <= out, out * keepers <= left,
+))]
+pub(crate) fn commits_each(short: bool, left: usize, keepers: usize) -> usize {
+    let share = left / keepers;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(1 <= share && share * keepers <= left) by (nonlinear_arith)
+            requires 0 < keepers <= left, share == left / keepers;
+    }
+    if short { 1 } else { share }
 }
 
 /// Whether the keepers gave a seal after the held one, so that the gap before the target closes further.
@@ -64,20 +72,6 @@ pub(crate) fn pause_factor(shift: u32) -> u32 {
         assert(1u32 <= (1u32 << shift) && (1u32 << shift) <= 65_536u32) by (bit_vector) requires shift <= 16u32;
     }
     1u32 << shift
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (!live && !pending),
-))]
-pub(super) fn queue_successor(live: bool, pending: bool) -> bool {
-    !live && !pending
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (advanced || changes != 0),
-))]
-pub(super) fn settle_before_gap(advanced: bool, changes: usize) -> bool {
-    advanced || changes != 0
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -114,12 +108,4 @@ pub(super) fn stationary(examined: usize, replay: bool) -> Stationary {
 ))]
 pub(super) fn hot_point(last: u64, through: u64, same_chain: bool) -> Option<bool> {
     if last < through { Some(false) } else if last == through && same_chain { Some(true) } else { None }
-}
-
-/// Exhaustion always requires another poll, even if the last read returned no selected change.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !out <==> (remaining == 0),
-))]
-pub(super) fn has_budget(remaining: usize) -> bool {
-    remaining > 0
 }

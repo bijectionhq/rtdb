@@ -1,41 +1,9 @@
-//! Composition laws for the decisions of the simulated disk, uploads, footprints and journal windows.
+//! Composition laws for the decisions of uploads and journal windows.
 
-use crate::{sim_fs_step, upload_step};
+use crate::upload_step;
 use vstd::prelude::*;
 
 verus! {
-
-/// A torn append is a strict prefix: what a crash leaves is at least the durable part and never all of a pending append.
-proof fn a_torn_append_is_a_strict_prefix(most: int, len: int, synced: int)
-    requires 0 <= most, 0 <= synced < len,
-    ensures
-        synced <= synced + sim_fs_step::torn(most, len, synced) < len,
-        sim_fs_step::torn(most, len, synced) <= most,
-{
-}
-
-/// A crash that may keep more never keeps less.
-proof fn a_wider_tear_keeps_no_less(one: int, other: int, len: int, synced: int)
-    requires 0 <= one <= other,
-    ensures sim_fs_step::torn(one, len, synced) <= sim_fs_step::torn(other, len, synced),
-{
-}
-
-/// An armed interrupt fires once: the rename after the interrupted one succeeds, and so does every later one.
-proof fn an_interrupt_fires_once(left: Option<usize>)
-    requires sim_fs_step::counted(left).1,
-    ensures
-        left == Some(0usize),
-        sim_fs_step::counted(sim_fs_step::counted(left).0) == (None::<usize>, false),
-{
-}
-
-/// A sync that failed with pending bytes gave them up: no later sync of the same file makes them durable.
-proof fn given_up_bytes_never_become_durable(len: usize, synced: usize)
-    requires synced < len,
-    ensures !sim_fs_step::durable(len, synced),
-{
-}
 
 /// A cancellation without a fence settles nothing but the commit of this very upload.
 proof fn an_unfenced_cancellation_settles_only_its_own_commit(present: bool, same: bool, own: bool)

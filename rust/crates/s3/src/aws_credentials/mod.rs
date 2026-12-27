@@ -10,7 +10,7 @@ use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use aws_credential_types::provider::{ProvideCredentials, SharedCredentialsProvider};
-use logkeeper_effects::{WallClock, WallTime};
+use bijection_effects::{WallClock, WallTime};
 use crate::credential_port::{S3Credential, S3CredentialPort};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_outbound::refresh::{CredentialLifetime, Refreshing};

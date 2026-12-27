@@ -19,6 +19,9 @@ variable "recovery_node" {
     history root every barrier prefix lies under. The pool runs exactly one node. Null ships nothing.
     `max_uncovered_commits` bounds how many commits of one database a region loss can cost: past it user writes are
     refused until a newer image covers more. Null bounds nothing.
+    `pool_signers` has, for each pool of the Cell, the public key of its signer and the former keys whose certificates can
+    still be opened. The control command `rtdb due-signing-key` creates a pool's key, and Control's `pool_signer` operation
+    answers its public half.
   EOT
   type = object({
     pool                   = string
@@ -29,6 +32,10 @@ variable "recovery_node" {
     bucket_period_seconds  = number
     history_root           = string
     max_uncovered_commits  = optional(number)
+    pool_signers           = map(object({
+      present = string
+      former  = optional(list(string), [])
+    }))
   })
   default = null
 
@@ -41,6 +48,18 @@ variable "recovery_node" {
       (var.recovery_node.max_uncovered_commits == null ? true : var.recovery_node.max_uncovered_commits > 0 && floor(var.recovery_node.max_uncovered_commits) == var.recovery_node.max_uncovered_commits)
     )
     error_message = "Name a pool, a class, a literal history root without a trailing slash, positive periods, a window at least its width and, if any, a positive whole number of uncovered commits."
+  }
+
+  validation {
+    condition = var.recovery_node == null ? true : (
+      alltrue([
+        for key in flatten([for signer in values(var.recovery_node.pool_signers) : concat([signer.present], signer.former)]) :
+        can(regex("^MCowBQYDK2VwAyEA[A-Za-z0-9+/]{43}=$", key))
+      ]) && length(var.recovery_node.pool_signers) > 0 &&
+      length(distinct(flatten([for signer in values(var.recovery_node.pool_signers) : concat([signer.present], signer.former)]))) ==
+      length(flatten([for signer in values(var.recovery_node.pool_signers) : concat([signer.present], signer.former)]))
+    )
+    error_message = "Name the pool signer of each pool, by pool: every key once, as the Base64 that Control's pool_signer operation answers."
   }
 }
 
@@ -59,22 +78,18 @@ variable "recovery_source" {
       can(regex("^arn:[a-z0-9-]+:kms:[a-z0-9-]+:${source.account}:key/", source.replica_kms_key_arn)) &&
       can(regex("^arn:[a-z0-9-]+:iam::${source.account}:role/rtdb-loss/${source.cell}$", source.reader_role_arn)) &&
       length(source.domain) > 0 && length(source.witness_table) > 0 &&
-      length(source.history_bucket) > 0 && length(source.replica_key_bucket) > 0 &&
-      length(source.trust_pem) > 0
+      length(source.history_bucket) > 0 && length(source.replica_key_bucket) > 0
     ]), false)
     error_message = "Pass the recovery_partner_endpoint output of another Cell, unchanged."
   }
 
   validation {
     condition = var.recovery_source == null ? true : try(alltrue([for source in [jsondecode(var.recovery_source)] :
-      length(distinct([for ca in source.retired_ca_pem : trimspace(ca.pem)])) == length(source.retired_ca_pem) &&
-      alltrue([for ca in source.retired_ca_pem :
-        strcontains(ca.pem, "-----BEGIN CERTIFICATE-----") && strcontains(ca.pem, "-----END CERTIFICATE-----") &&
-        !strcontains(source.trust_pem, trimspace(ca.pem)) &&
-        can(regex("^[0-9]{13}$", tostring(ca.retired_at_ms))) && ca.retired_at_ms < 9223372036854
+      length(source.pool_signers) > 0 && alltrue([for keys in [flatten([for signer in values(source.pool_signers) : [signer.present, signer.former]])] :
+        length(distinct(keys)) == length(keys) && alltrue([for key in keys : can(regex("^MCowBQYDK2VwAyEA[A-Za-z0-9+/]{43}=$", key))])
       ])
     ]), false)
-    error_message = "The source Cell must give each historical CA once, outside its live trust, with its Unix millisecond cutoff."
+    error_message = "The source Cell must name the signer of each of its pools, by pool: every present and former key once, as Control's pool_signer operation answers it."
   }
 }
 

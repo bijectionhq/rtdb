@@ -11,12 +11,13 @@ verify = true
 
 [features]
 test-support = ["rtdb-effects/deterministic"]
-verus = ["bijection-object-store/verus", "logkeeper-effects/verus", "logkeeper-proto/verus", "rtdb-budget/verus", "rtdb-effects/verus", "rtdb-value/verus"]
+verus = ["logkeeper-primitives/verus", "bijection-object-store/verus", "bijection-effects/verus", "logkeeper-proto/verus", "rtdb-budget/verus", "rtdb-effects/verus", "rtdb-value/verus"]
 
 [dependencies]
+logkeeper-primitives.workspace = true
 bijection-object-store.workspace = true
 rtdb-buggify.workspace = true
-logkeeper-effects.workspace = true
+bijection-effects.workspace = true
 logkeeper-proto.workspace = true
 async-trait.workspace = true
 bytes.workspace = true

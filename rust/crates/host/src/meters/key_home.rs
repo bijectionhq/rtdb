@@ -26,8 +26,9 @@ fn counter_series(counter: step::Counter) -> Vec<rtdb_observe::registry::Observe
     step::single_row(rtdb_observe::registry::ObservedSeries { name, tags: Default::default() })
 }
 
-/// Exports what this process sees of the second bucket of each of its key homes. One series counts for all of them: any
-/// second bucket that does not answer stops a writer at its next new key, so the longest silence is the one that matters.
+/// Exports what this process sees of the second bucket of each of its key homes. One series counts for all of them: while a
+/// second bucket does not answer, no key is retired and each new key has its one copy in the first region, so the longest silence
+/// is the one that matters.
 pub(crate) fn register_key_homes(
     metrics: &rtdb_telemetry::metrics::Registry, homes: &[NodeKeyHome],
 ) -> Result<Vec<rtdb_observe::registry::MetricRegistration>> {
@@ -98,6 +99,7 @@ mod tests {
                 let home = keyhome::KeyHome::open(name,
                     Arc::new(keyhome::MemoryKeyBucket::new("primary")),
                     Arc::new(keyhome::MemoryKeyBucket::new("secondary")),
+                    keyhome::ReplicaPolicy::DeferredFollow,
                     keyhome::KeyRuntime::host(),
                 ).await.unwrap();
                 homes.push(NodeKeyHome {

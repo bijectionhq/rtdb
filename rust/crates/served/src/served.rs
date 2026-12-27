@@ -49,10 +49,8 @@ pub use journal::ServedLogError;
 pub use ledger::{RevocationIncident, ServedClaim};
 use ledger::{MAX_LINEAGE_WALK, ServedLedger, ServedRecord, TailEnd};
 
-use logkeeper_effects::Monotonic;
-use logkeeper_contract::{
-    ClockBounds, EvidenceVerifier, Head, HeadReads, Heads, LogId, LogRef, Lsn, Member, SegmentId, SegmentReads,
-};
+use bijection_effects::Monotonic;
+use {logkeeper_law::ClockBounds, logkeeper_contract::{EvidenceVerifier, LogId, LogRef, Lsn, Member, SegmentId}, logkeeper_proto::{Head, HeadReads, Heads, SegmentReads}};
 use parking_lot::Mutex;
 use rtdb_domain::placement::DbRef;
 #[cfg(test)]
@@ -88,7 +86,7 @@ impl Silence {
     pub const fn assumed(bounds: ClockBounds) -> Self { Self { quiet_ms: Self::ASSUMED_QUIET_MS, bounds } }
 
     fn interval(self, remaining_ms: u64) -> Duration {
-        logkeeper_contract::fence_retry_after_with_rate(remaining_ms, self.bounds.max_rate_ppm)
+        logkeeper_proto::fence_retry_after_with_rate(remaining_ms, self.bounds.max_rate_ppm)
     }
 
     /// No keeper asks for more than its whole quiet window, so every wait that [`served_step::waits_again`] allows fits.
@@ -147,8 +145,8 @@ impl Opener {
                 // A fast process restart under the same node identity can reach its own
                 // served log before the previous incarnation's `quiet_ms` silence window
                 // finishes; wait out the remaining silence and retry cleanly.
-                Err(error @ ServedLogError::Write(logkeeper_contract::WriteError::Definite(
-                    logkeeper_contract::Refusal::NotSilent { remaining_ms },
+                Err(error @ ServedLogError::Write(logkeeper_proto::WriteFailure::Definite(
+                    logkeeper_proto::Cause::NotSilent { remaining_ms },
                 ))) if served_step::waits_again(attempt) => {
                     let wait = fence_wait(&mut spent, remaining_ms, self.silence).ok_or(error)?;
                     attempt += 1;
@@ -172,11 +170,11 @@ struct Walk {
 }
 
 trait ReadGenesis {
-    fn read(&mut self, walk: &Walk) -> impl std::future::Future<Output = logkeeper_contract::ReadResult<logkeeper_contract::SegmentRef>> + Send;
+    fn read(&mut self, walk: &Walk) -> impl std::future::Future<Output = logkeeper_proto::ReadResult<logkeeper_proto::SegmentRef>> + Send;
 }
 
 impl ReadGenesis for &(dyn SegmentReads + '_) {
-    async fn read(&mut self, walk: &Walk) -> logkeeper_contract::ReadResult<logkeeper_contract::SegmentRef> {
+    async fn read(&mut self, walk: &Walk) -> logkeeper_proto::ReadResult<logkeeper_proto::SegmentRef> {
         self.genesis(&walk.log, walk.at, &walk.members).await
     }
 }
@@ -326,7 +324,7 @@ impl<D: ClaimDomain> Revocations<D> {
 
     /// Opens the log anew and answers its head after that, and whether the replay shows an open claim. The writer goes, so
     /// the caller can end the log at that head (`rtdb_log::ended_node`).
-    pub async fn replayed_head(&self) -> Result<(logkeeper_contract::Versioned<Head>, bool)> {
+    pub async fn replayed_head(&self) -> Result<(logkeeper_proto::Versioned<Head>, bool)> {
         *self.log.lock().await = None;
         let mut turn = self.log().await?;
         let open = !self.ledger.lock().open_databases().is_empty();
@@ -359,11 +357,11 @@ impl<D: ClaimDomain> Revocations<D> {
             .ok_or_else(|| D::failure(Failure::NotOpen))?;
         let appending = self.attempt();
         let appended = match log.append(records).await {
-            // Logkeeper's `Refusal::Expired` guarantees nothing landed on the expired segment, and
+            // Logkeeper's `Cause::Expired` guarantees nothing landed on the expired segment, and
             // only a self-seal at the same cursor leaves a seat for this retry.
             // NoWriter discards the turn and forces fenced replay on the next call.
-            Err(ServedLogError::Write(logkeeper_contract::WriteError::Definite(
-                logkeeper_contract::Refusal::Expired,
+            Err(ServedLogError::Write(logkeeper_proto::WriteFailure::Definite(
+                logkeeper_proto::Cause::Expired,
             ))) => log.append(records).await,
             answered => answered,
         };
@@ -572,7 +570,7 @@ mod tests {
     use std::sync::Arc;
 
     use bytes::Bytes;
-    use logkeeper_contract::{DurablePoint, EndCause, SealedCut};
+    use logkeeper_proto::{DurablePoint, EndCause, SealedCut};
     use logkeeper_testkit::MemoryLog;
 
     use super::*;
@@ -619,7 +617,7 @@ mod tests {
     #[test]
     fn a_fence_wait_spends_the_whole_keeper_interval_or_nothing() {
         let silence = Silence { quiet_ms: 5_000, bounds: ClockBounds::DEFAULT };
-        let interval = |remaining| logkeeper_contract::fence_retry_after_with_rate(remaining, ClockBounds::DEFAULT.max_rate_ppm);
+        let interval = |remaining| logkeeper_proto::fence_retry_after_with_rate(remaining, ClockBounds::DEFAULT.max_rate_ppm);
         let mut spent = Duration::ZERO;
         for remaining in [0, 900, 6_000] {
             let before = spent;
@@ -640,7 +638,7 @@ mod tests {
     #[test]
     fn every_allowed_wait_of_the_cells_quiet_window_fits_the_budget() {
         for quiet_ms in [100, 10_000, 29_849, 59_699] {
-            for max_rate_ppm in [ClockBounds::DEFAULT.max_rate_ppm, logkeeper_contract::MAX_CLOCK_RATE_PPM] {
+            for max_rate_ppm in [ClockBounds::DEFAULT.max_rate_ppm, logkeeper_law::MAX_CLOCK_RATE_PPM] {
                 let silence = Silence { quiet_ms, bounds: ClockBounds { max_rate_ppm, ..ClockBounds::DEFAULT } };
                 let mut spent = Duration::ZERO;
                 let mut waited = 0;
@@ -655,7 +653,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_served_log_fence_waits_on_the_injected_port_at_the_cells_rate() {
-        use logkeeper_effects::{Pause, Tick};
+        use bijection_effects::{Pause, Tick};
         struct Clock(Tick, Mutex<Vec<Duration>>);
         impl Monotonic for Clock {
             fn now(&self) -> Tick { self.0 }
@@ -671,10 +669,10 @@ mod tests {
         let clock = Arc::new(Clock(rtdb_effects::system::monotonic().now(), Mutex::default()));
         claims.opener.monotonic = clock.clone();
         claims.opener.silence.bounds = ClockBounds { max_rate_ppm: 3_000, ..ClockBounds::DEFAULT };
-        faults.inject(logkeeper_testkit::LogCall::Seal, logkeeper_contract::Refusal::NotSilent { remaining_ms: 900 }.into());
+        faults.inject(logkeeper_testkit::LogCall::Seal, logkeeper_proto::Cause::NotSilent { remaining_ms: 900 }.into());
         claims.open().await.unwrap();
-        let required = logkeeper_contract::fence_retry_after_with_rate(900, 3_000);
-        assert!(required > logkeeper_contract::fence_retry_after(900));
+        let required = logkeeper_proto::fence_retry_after_with_rate(900, 3_000);
+        assert!(required > logkeeper_proto::fence_retry_after(900));
         assert_eq!(clock.1.lock().as_slice(), &[required]);
     }
 
@@ -701,11 +699,11 @@ mod tests {
 
     /// A database lost on segment 5 before its first checkpoint: the frontier is 0.
     fn lost_on_five() -> Head {
-        let certificate = logkeeper_contract::LossCertificate {
+        let certificate = logkeeper_proto::LossCertificate {
             segment: SegmentId(5),
             round: 1,
             members: Vec::new(),
-            evidence: logkeeper_contract::LossEvidence { keepers: Vec::new(), statement: Bytes::new() },
+            evidence: logkeeper_proto::LossEvidence { keepers: Vec::new(), statement: Bytes::new() },
             fences: logkeeper_contract::FenceCertificate::default(),
         };
         Head::Ended { cut: SealedCut::empty([0; 32]), cause: EndCause::Lost { durable: DurablePoint::Empty, certificate } }
@@ -773,7 +771,7 @@ mod tests {
         {
             struct Pending<'a>(&'a mut usize);
             impl ReadGenesis for Pending<'_> {
-                async fn read(&mut self, _: &Walk) -> logkeeper_contract::ReadResult<logkeeper_contract::SegmentRef> {
+                async fn read(&mut self, _: &Walk) -> logkeeper_proto::ReadResult<logkeeper_proto::SegmentRef> {
                     *self.0 += 1;
                     std::future::pending().await
                 }
@@ -940,18 +938,18 @@ mod tests {
             world.lock().unwrap().identities(), rtdb_effects::system::monotonic(), ClockBounds::DEFAULT,
         );
         revocations.serve(DB, SegmentId(5), Lsn(1), claim(1)).await.unwrap();
-        // Inject a definite `Refusal::Expired` on the next served-log append, matching segment
+        // Inject a definite `Cause::Expired` on the next served-log append, matching segment
         // lifetime expiry on a long-lived node.
         faults.inject(
             logkeeper_testkit::LogCall::Append,
-            logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::Expired),
+            logkeeper_proto::WriteFailure::Definite(logkeeper_proto::Cause::Expired),
         );
         revocations
             .serve(DB, SegmentId(5), Lsn(1), claim(2))
             .await
             .expect("an expired served-log segment must reseal and retry transparently");
-        faults.inject(logkeeper_testkit::LogCall::Append, logkeeper_contract::Refusal::Expired.into());
-        faults.inject(logkeeper_testkit::LogCall::Reseal, logkeeper_contract::Refusal::Busy.into());
+        faults.inject(logkeeper_testkit::LogCall::Append, logkeeper_proto::Cause::Expired.into());
+        faults.inject(logkeeper_testkit::LogCall::Reseal, logkeeper_proto::Cause::Busy.into());
         revocations.serve(DB, SegmentId(5), Lsn(1), claim(3)).await.unwrap_err();
         assert!(revocations.log.lock().await.is_none());
         revocations.serve(DB, SegmentId(5), Lsn(1), claim(2)).await.unwrap();
@@ -985,21 +983,21 @@ mod tests {
         assert_eq!(revocations.broken(), None);
         assert!(revocations.segment().await.unwrap().is_some(), "the head of an open served log names its segment");
 
-        faults.inject(logkeeper_testkit::LogCall::Append, logkeeper_contract::Refusal::Busy.into());
+        faults.inject(logkeeper_testkit::LogCall::Append, logkeeper_proto::Cause::Busy.into());
         let refused = revocations.serve(DB, SegmentId(5), Lsn(1), claim(2)).await.unwrap_err();
         let first = revocations.broken().expect("a failed append breaks the log");
         assert_eq!(first.code, Some(refused.code.name));
         assert!(futures::poll!(Box::pin(revocations.owed())).is_ready(), "the settler is told of the break");
 
         // Nothing is owed, and the pass still opens the log. A pass that fails leaves the same break.
-        faults.inject(logkeeper_testkit::LogCall::Seal, logkeeper_contract::Refusal::Busy.into());
+        faults.inject(logkeeper_testkit::LogCall::Seal, logkeeper_proto::Cause::Busy.into());
         revocations.settle_owed(segments.as_ref()).await.unwrap_err();
         assert_eq!(revocations.broken().map(|standing| standing.number), Some(first.number));
         revocations.settle_owed(segments.as_ref()).await.unwrap();
         assert_eq!(revocations.broken(), None);
 
         // A later break is another one.
-        faults.inject(logkeeper_testkit::LogCall::Append, logkeeper_contract::Refusal::Busy.into());
+        faults.inject(logkeeper_testkit::LogCall::Append, logkeeper_proto::Cause::Busy.into());
         revocations.serve(DB, SegmentId(5), Lsn(1), claim(3)).await.unwrap_err();
         assert!(revocations.broken().unwrap().number > first.number);
     }

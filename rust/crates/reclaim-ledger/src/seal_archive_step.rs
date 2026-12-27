@@ -25,16 +25,6 @@ pub(crate) fn valid_pack_name(canonical: bool, first: u64, last: u64) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (retry_ended != Some(false)),
-))]
-pub(crate) fn debt_overdue(retry_ended: Option<bool>) -> bool {
-    match retry_ended {
-        None => true,
-        Some(ended) => ended,
-    }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if sum + bytes > u64::MAX { u64::MAX } else { (sum + bytes) as u64 },
 ))]
 pub(crate) fn accumulate_bytes(sum: u64, bytes: u64) -> u64 {

@@ -1,8 +1,7 @@
 {
-  "summary": "Pure decisions for the family directory and keeper handovers.",
+  "summary": "Pure decisions for the family directory.",
   "caller_sources": [
-    "rust/crates/typed-memory/src/memory/family.rs",
-    "rust/crates/reclaim-ledger/src/collection/keeper_release.rs"
+    "rust/crates/typed-memory/src/memory/family.rs"
   ],
   "flags": [
     "--edition",

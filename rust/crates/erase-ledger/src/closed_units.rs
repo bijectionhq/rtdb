@@ -26,7 +26,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_core::erasure::{ReadingPage, RunsOfUnits};
 use rtdb_format::{timeseries::PackedBits, trie::{read_filter, write_filter}};
 use rtdb_store::ObjectRead;
-use rtdb_keys::keyrings::{LeaseClock, PublicationKeys};
+use rtdb_keys::keyrings::{KeyLeaseTime, PublicationKeys};
 use rtdb_unit_store::{scoped_path::ScopedObjectPath, unit_store::UnitStore};
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}, format_tag, ordered_hex::{parse_simple_uuid, parse_u64_hex16}};
 use std::{collections::BTreeMap, fmt, sync::{Arc, Mutex, MutexGuard, PoisonError}};
@@ -365,7 +365,7 @@ impl Drop for Joined {
 /// has ended are. Then the slot is free at once, and the next question starts another fetch.
 struct Fetch {
     answers: Arc<Answers>,
-    clock: Arc<dyn LeaseClock>,
+    clock: Arc<dyn KeyLeaseTime>,
     unit: [u8; 32],
     found: Option<bool>,
 }
@@ -380,7 +380,7 @@ pub(crate) struct OpenRuns {
     closed: Arc<ClosedUnits>,
     relied: Relied,
     answers: Arc<Answers>,
-    clock: Arc<dyn LeaseClock>,
+    clock: Arc<dyn KeyLeaseTime>,
     /// Shared across refreshes that keep these answers. Tasks hold the answers but never this group.
     fetches: Arc<TaskGroup>,
 }
@@ -389,7 +389,7 @@ impl OpenRuns {
     /// Opens the runs of `issuer` for the reading that counted `relied`. `known` are those of the reading before.
     /// `memory` pays for the answers.
     pub(crate) async fn open(
-        store: &UnitStore, domain: &str, issuer: Uuid, relied: Relied, known: Option<&Self>, clock: Arc<dyn LeaseClock>,
+        store: &UnitStore, domain: &str, issuer: Uuid, relied: Relied, known: Option<&Self>, clock: Arc<dyn KeyLeaseTime>,
         memory: Option<&Arc<MemoryBudget>>,
     ) -> Result<Self> {
         let closed = ClosedUnits::open(store, domain, issuer, relied, known.map(|known| known.closed.as_ref())).await?;
@@ -433,7 +433,7 @@ async fn read_once(closed: &ClosedUnits, relied: Relied, answers: &Arc<Answers>,
     }).await
 }
 
-fn millis(clock: &dyn LeaseClock) -> u64 { u64::try_from(clock.now().as_millis()).unwrap_or(u64::MAX) }
+fn millis(clock: &dyn KeyLeaseTime) -> u64 { u64::try_from(clock.now().as_millis()).unwrap_or(u64::MAX) }
 
 impl fmt::Debug for OpenRuns {
     fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -962,7 +962,7 @@ mod tests {
         crate::run(async {
             let ledger = Ledger::of(1..=2).await;
             ledger.close(1, true).await.unwrap();
-            let clock: Arc<dyn LeaseClock> = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
+            let clock: Arc<dyn KeyLeaseTime> = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
             let open = async |known: Option<&OpenRuns>| {
                 let relied = relied_on(DatabaseId(*ISSUER.as_bytes()), &[10, 20], Some(20), 2, None).ok().unwrap();
                 OpenRuns::open(&ledger.store, DOMAIN, ISSUER, relied, known, Arc::clone(&clock), None).await.unwrap()
@@ -989,7 +989,7 @@ mod tests {
             let ledger = Ledger::of(1..=1).await;
             ledger.close(1, true).await.unwrap();
             let relied = relied_on(DatabaseId(*ISSUER.as_bytes()), &[10], Some(10), 1, None).ok().unwrap();
-            let clock: Arc<dyn LeaseClock> = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
+            let clock: Arc<dyn KeyLeaseTime> = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
             let runs = OpenRuns::open(&ledger.store, DOMAIN, ISSUER, relied, None, clock, None).await.unwrap();
             let answers = Arc::clone(&runs.answers);
             assert_eq!(runs.ask(&unit(1)), None);

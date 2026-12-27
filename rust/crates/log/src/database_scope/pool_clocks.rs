@@ -5,7 +5,7 @@
 
 use std::{collections::BTreeMap, sync::Mutex};
 
-use logkeeper_contract::ClockBounds;
+use logkeeper_law::ClockBounds;
 use rtdb_domain::placement::PoolId;
 
 use crate::clock_envelope::ClockEnvelope;

@@ -2,7 +2,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use logkeeper_contract::Sealed;
+use logkeeper_proto::Sealed;
 use parking_lot::Mutex;
 use rtdb_database::{DatabaseHandle, attached::LocalAttachments};
 use rtdb_history::attachment::{placement::AttachmentGeneration, access::AttachmentAccess};
@@ -94,7 +94,7 @@ impl SeatKeeper {
     }
 
     async fn seat(&self, won: Won) -> Result<Arc<Seated>> {
-        let feed_key = won.segment().genesis.feed_key.as_bytes().to_vec();
+        let feed_key = rtdb_log::feed_key::at_birth(&[], self.storage.database);
         let writer = Arc::new(self.storage.opener.writer_database(self.storage.database).await?);
         writer.open_writer_with_grant(won, SeatGrant::default()).await?;
         let Role::Writer(WriterEpoch(epoch)) = writer.status().role else { return Err(rtdb_log::no_writer()) };

@@ -42,7 +42,6 @@ REGISTRY = "rust/crates/crypto/src/signing_domain.rs"
 RAW_CHECKS = (
     "rust/crates/cell-registers/src/records/founder_authority.rs",
     "rust/crates/typed-memory/src/memory/local_receipt.rs",
-    "rust/crates/dr-recovery/src/family_head/recovery.rs",
 )
 # The primitives themselves.
 PRIMITIVES = "rust/crates/crypto/src/"
@@ -190,7 +189,7 @@ def selftest():
             row("rtdb/purge/v2\\0", "A purge."),
         ],
     }
-    checker, local, foreign = RAW_CHECKS
+    checker, local = RAW_CHECKS
     registry = ('macro_rules! signing_domains { ($x:tt) => {} }\n\nsigning_domains! {\n    cose {\n        // Old = "rtdb.a/old/v1",\n'
                 '        Answer = "rtdb.a/answer/v1",\n        #[cfg(test)]\n        Test = "rtdb.a/test/v1",\n        Due = "rtdb.a/due/v1",\n    }\n'
                 '    raw {\n        Founder = "rtdb.control/founder/v2\\0",\n        Frame = "rtdb/frame/v2\\0",\n'
@@ -199,7 +198,6 @@ def selftest():
         REGISTRY: registry,
         local: "fn f() { LocalKey::verify(a, b, c); }\n",
         checker: "fn f() { key.verify_der_signature(a, b); }\n",
-        foreign: "fn f() { signed.verify_in_context(a, b); }\n",
         "rust/crates/a/src/lib.rs": "#[cfg(test)]\nmod tests { fn f() { key.verify_der_signature(a, b); } }\n",
     }
 

@@ -1,8 +1,8 @@
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use bytes::Bytes;
-use logkeeper::{Condition, KeeperSet, Log, LogConfig, MemoryRegisters, Objects, RegisterError, Tag};
-use logkeeper_contract::{Birth, BoxFuture, EvidenceVerifier, Head, NodeId, Record, Refusal, Versioned, WriteResult, root_digest};
+use {bijection_object_store::{Condition, Objects, RegisterError, Tag}, logkeeper::{KeeperSet, Log, LogConfig}, logkeeper_testkit::MemoryRegisters};
+use {logkeeper_proto::{Birth, BoxFuture, Head, Versioned, WriteResult}, logkeeper_contract::{EvidenceVerifier, NodeId, Record, root_digest}};
 use logkeeper_testkit::{CountingPort, CountingRegisters, MemoryKeepers, MemorySegmentKeys};
 use crate::protocol::{decode::data::FootprintQuery, proto};
 use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, Principal};
@@ -90,80 +90,67 @@ impl Objects for ChangingRegisters {
     }
 }
 
-impl rtdb_log::scoped_head::FeedKeyLookup for ChangingRegisters {
-    fn feed_key<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, std::result::Result<Vec<u8>, RegisterError>> {
-        Box::pin(async move { Ok(db.db.as_bytes().to_vec()) })
-    }
+/// The write-ahead log of the pool's one keeper as the feed pulls it: the commits that a test names, numbered from 1. What a
+/// database holds comes from its own log.
+#[derive(Default)]
+pub(super) struct NamedCommits {
+    commits: std::sync::Mutex<Vec<logkeeper_proto::CommittedSeal>>,
+    /// The commits up to this one are gone.
+    trimmed: std::sync::atomic::AtomicU64,
+    pub(super) reads: std::sync::atomic::AtomicUsize,
+    pool: std::sync::OnceLock<(Arc<dyn PoolLogs>, rtdb_cell_registers::records::ControlRecords)>,
 }
 
-#[derive(Default)]
-pub(super) struct EmptyAdvanceSource {
-    pub(super) complete_through_us: Option<i64>,
-    pub(super) reads: std::sync::atomic::AtomicUsize,
-    pub(super) waits: std::sync::atomic::AtomicUsize,
-    pub(super) advance: tokio::sync::Notify,
-    pub(super) elapsed: tokio::sync::Notify,
+impl NamedCommits {
+    pub(super) fn name(&self, db: Db, segment: logkeeper_contract::SegmentId, end: u64) {
+        self.commits.lock().unwrap().push(logkeeper_proto::CommittedSeal {
+            log: log_address::log_id(db.0), segment, end_lsn: logkeeper_contract::Lsn(end), seal_digest: [0; 32],
+        });
+    }
+
+    /// Forgets every commit named so far.
+    pub(super) fn trim(&self) {
+        self.trimmed.store(self.commits.lock().unwrap().len() as u64, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn pool(&self) -> &(Arc<dyn PoolLogs>, rtdb_cell_registers::records::ControlRecords) { self.pool.get().unwrap() }
 }
 
 #[async_trait::async_trait]
-impl rtdb_pool_feed::KeeperAdvanceSource for EmptyAdvanceSource {
-    async fn lookup(
-        &self,
-        selection: &[rtdb_log::feed_key::FeedInterval],
-    ) -> std::result::Result<Vec<rtdb_pool_feed::RangeRef>, Refusal> {
-        let range_id = rtdb_pool_feed::RangeId {
-            interval: selection[0].clone(),
-            birth_view: 1,
-        };
-        Ok(vec![rtdb_pool_feed::RangeRef {
-            start_cursor: rtdb_pool_feed::RangeCursor {
-                range_id: range_id.clone(),
-                at: 0u64.to_be_bytes().to_vec(),
-            },
-            range_id,
-        }])
+impl rtdb_pool_feed::CommitSource for NamedCommits {
+    async fn keepers(&self) -> Result<rtdb_pool_feed::KeeperRoster> {
+        Ok(rtdb_pool_feed::KeeperRoster { keepers: vec![logkeeper_contract::KeeperId(1)], complete: true })
     }
 
-    async fn read(
-        &self,
-        cursor: &rtdb_pool_feed::RangeCursor,
-        _limit: usize,
-    ) -> std::result::Result<rtdb_pool_feed::RangePage, rtdb_pool_feed::ReadRangeError> {
-        self.reads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        Ok(rtdb_pool_feed::RangePage {
-            complete_through_us: self.complete_through_us,
-            entries: Vec::new(),
-            end: rtdb_pool_feed::RangePageEnd::More { next_cursor: cursor.clone() },
+    async fn read_commits(
+        &self, _keeper: logkeeper_contract::KeeperId, since: u64, max: u32,
+    ) -> logkeeper_proto::ReadResult<logkeeper_proto::CommitPage> {
+        use std::sync::atomic::Ordering;
+
+        self.reads.fetch_add(1, Ordering::Relaxed);
+        let commits = self.commits.lock().unwrap();
+        let trimmed = self.trimmed.load(Ordering::Relaxed);
+        let from = if since < trimmed || since > commits.len() as u64 { trimmed } else { since };
+        let told: Vec<_> = commits.iter().skip(from as usize).take(max as usize).cloned().collect();
+        Ok(logkeeper_proto::CommitPage {
+            store: logkeeper_contract::StoreIncarnation(1), from_wal_seq: from, next_wal_seq: from + told.len() as u64, commits: told,
         })
     }
 
-    async fn replay(
-        &self,
-        cursor: &rtdb_pool_feed::RangeCursor,
-        _span: &rtdb_pool_feed::ReplaySpan<'_>,
-    ) -> std::result::Result<rtdb_pool_feed::ReplayOutcome, rtdb_pool_feed::ReadRangeError> {
-        Ok(rtdb_pool_feed::ReplayOutcome::Page {
-            examined: 0,
-            page: rtdb_pool_feed::RangePage {
-                complete_through_us: None,
-                entries: Vec::new(),
-                end: rtdb_pool_feed::RangePageEnd::More { next_cursor: cursor.clone() },
-            },
-        })
+    async fn feed_key(&self, db: Uuid) -> Result<Option<Bytes>> {
+        let named = self.pool().1.named(&Cell::new("cell"), Db(db)).await?;
+        Ok(named.map(|record| rtdb_log::feed_key::at_birth(&record.value.feed_key, db).into()))
     }
 
-    async fn await_advance(
-        &self,
-        _cursor: &rtdb_pool_feed::RangeCursor,
-        bound: std::time::Duration,
-    ) -> std::result::Result<rtdb_pool_feed::AdvanceWait, rtdb_pool_feed::ReadRangeError> {
-        self.waits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        use rtdb_pool_feed::AdvanceWait;
-        Ok(tokio::select! {
-            _ = self.advance.notified() => AdvanceWait::Advanced,
-            _ = self.elapsed.notified() => AdvanceWait::Elapsed,
-            _ = tokio::time::sleep(bound) => AdvanceWait::Elapsed,
-        })
+    async fn databases(&self, after: Option<Uuid>, limit: usize) -> Result<rtdb_pool_feed::DatabasePage> {
+        let (databases, more) = self.pool().1.pool_databases_after(&Cell::new("cell"), &Pool::new("pool"), after.map(Db), limit).await?;
+        Ok(rtdb_pool_feed::DatabasePage { databases: databases.into_iter().map(|db| db.0).collect(), more })
+    }
+
+    async fn observe(
+        &self, db: Uuid, feed_key: Bytes, _claim: Option<(logkeeper_contract::SegmentId, logkeeper_contract::Lsn)>,
+    ) -> Result<Option<rtdb_pool_feed::FeedChange>> {
+        rtdb_cell::head_access::read_feed_change(&self.pool().0.of(&Pool::new("pool")).await?.database(db), feed_key).await
     }
 }
 
@@ -233,7 +220,7 @@ pub fn restored_evidence_record(
 }
 
 pub fn sealed_restore_from_singleton(
-    genesis: &logkeeper_contract::SegmentGenesis,
+    genesis: &logkeeper_proto::SegmentGenesis,
     seal: logkeeper_contract::BatchSeal,
     frame_opening: rtdb_frame_evidence::frame_header::FrameOpening,
     opening: rtdb_frame_evidence::frame_header::RestoredRecordOpening,
@@ -279,7 +266,7 @@ pub struct Fixture {
 }
 
 impl Fixture {
-    pub fn watch_authority(&self) -> (&Arc<rtdb_trust::trust_roots::TrustRootFreshness>, &dyn logkeeper_effects::WallClock) {
+    pub fn watch_authority(&self) -> (&Arc<rtdb_trust::trust_roots::TrustRootFreshness>, &dyn bijection_effects::WallClock) {
         let watch = self.heads.pool_watch.as_ref().unwrap();
         (&watch.roots, watch.wall.as_ref())
     }
@@ -297,27 +284,27 @@ impl Fixture {
     }
 
     pub fn with_parts(registers: DueStore, collaborators: CellHeadsCollaborators) -> Self {
-        Self::with_source(registers, Arc::new(EmptyAdvanceSource::default()), collaborators, None)
+        Self::with_source(registers, Arc::default(), collaborators, None)
     }
 
     pub(super) fn with_pool_envelope(source: rtdb_cell_membership::pool_envelope::PoolEnvelopeSource) -> Self {
         Self::with_access(
-            DueStore::in_memory(), Arc::new(EmptyAdvanceSource::default()), CellHeadsCollaborators::default(), None,
+            DueStore::in_memory(), Arc::default(), CellHeadsCollaborators::default(), None,
             |access| access.with_pool_envelope(source),
         )
     }
 
     /// A fixture whose retained-history reads open through a cut-view opener over the fixture's own pool log.
     pub fn with_sealed_changes(registers: DueStore, opener: rtdb_writer::DatabaseOpener) -> Self {
-        Self::with_source(registers, Arc::new(EmptyAdvanceSource::default()), CellHeadsCollaborators::default(), Some(opener))
+        Self::with_source(registers, Arc::default(), CellHeadsCollaborators::default(), Some(opener))
     }
 
-    pub(super) fn with_advance_source(registers: DueStore, source: Arc<dyn rtdb_pool_feed::KeeperAdvanceSource>) -> Self {
+    pub(super) fn with_commits(registers: DueStore, source: Arc<NamedCommits>) -> Self {
         Self::with_source(registers, source, CellHeadsCollaborators::default(), None)
     }
 
     /// A fixture whose store holds the empty birth root of database `n`, which [`Self::create`] then names in its head.
-    pub(super) async fn with_birth_root(registers: DueStore, source: Arc<dyn rtdb_pool_feed::KeeperAdvanceSource>, n: u128) -> Self {
+    pub(super) async fn with_birth_root(registers: DueStore, source: Arc<NamedCommits>, n: u128) -> Self {
         let database = Uuid::from_u128(n);
         let store = rtdb_unit_store::memory::writer_for(database);
         put_birth_root(store.as_ref(), database, &empty_birth(), None).await.unwrap();
@@ -328,7 +315,7 @@ impl Fixture {
 
     fn with_source(
         registers: DueStore,
-        source: Arc<dyn rtdb_pool_feed::KeeperAdvanceSource>,
+        source: Arc<NamedCommits>,
         collaborators: CellHeadsCollaborators,
         sealed_opener: Option<rtdb_writer::DatabaseOpener>,
     ) -> Self {
@@ -337,7 +324,7 @@ impl Fixture {
 
     fn with_access(
         registers: DueStore,
-        source: Arc<dyn rtdb_pool_feed::KeeperAdvanceSource>,
+        source: Arc<NamedCommits>,
         collaborators: CellHeadsCollaborators,
         sealed_opener: Option<rtdb_writer::DatabaseOpener>,
         completed: impl FnOnce(HeadAccess) -> HeadAccess,
@@ -357,13 +344,14 @@ impl Fixture {
             rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
         ).unwrap());
         scoped_heads.bind_log(&log, placed(), rtdb_log::scoped_head::LogRecords::Frames).unwrap();
-        let feed = Arc::new(rtdb_pool_feed::PoolFeed::new(rtdb_effects::system::monotonic(), source));
+        let feed = Arc::new(rtdb_pool_feed::PoolFeed::new(rtdb_effects::system::monotonic(), source.clone()));
         let destination = Arc::new(std::sync::OnceLock::new());
         let cell_fence = Arc::new(std::sync::OnceLock::new());
         let logs: Arc<dyn PoolLogs> = Arc::new(RouteLogs {
             log: Arc::clone(&log), scoped_heads: Arc::clone(&scoped_heads), verifier: memory.identities(),
             destination: Arc::clone(&destination), cell_fence: Arc::clone(&cell_fence),
         });
+        assert!(source.pool.set((Arc::clone(&logs), registers.control_records())).is_ok(), "a source serves one fixture");
         if let Some(opener) = sealed_opener {
             let pool_log = PoolLog::new(Arc::clone(&log), memory.identities(), rtdb_log::CellLimits::TEST_DEFAULT, placed())
                 .with_scoped_heads(Arc::clone(&scoped_heads));

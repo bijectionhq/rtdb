@@ -5,7 +5,7 @@
 //! has to be settled. The writer above is passive, and the host supplies the log.
 use std::{fmt, io, sync::Arc};
 
-use logkeeper_contract::{AppendExpectation, LossCertificate, LostClaim, Lsn, PlainBatch, Record, SegmentRef};
+use {logkeeper_proto::{AppendExpectation, LossCertificate, LostClaim, SegmentRef}, logkeeper_contract::{Lsn, PlainBatch, Record}};
 use rtdb_value::coord::Version;
 
 use crate::{certificate::SealedFrame, frame_header::{DecisionKind, FrameHeader, FrameOpening, LocalHeader, LocalPlace}};
@@ -107,7 +107,7 @@ impl Claim {
             return None;
         }
         let last_commitment = Self::signed_commitment(records, last)?;
-        let expectation = AppendExpectation::for_records(origin.id, at, records, None)?;
+        let expectation = AppendExpectation::for_records(origin.id, at, records)?;
         let tip = Self::proposed_tip(prior, header, expectation.last(), records.len())?;
         Some(Self { origin, expectation, tip, last_commitment })
     }

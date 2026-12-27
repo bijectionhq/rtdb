@@ -7,7 +7,7 @@ from pathlib import Path
 
 import manifest as release
 from build import locked_logkeeper_revision, selected_logkeeper_revision
-from upstream_evidence import CONTRACT, Contract
+from upstream_evidence import CONTRACT, Contract, linked_contract_ref
 from manifest import CAPABILITIES_LABEL, LOGKEEPER_LABEL, REVISION_LABEL, canonical, check, manifest_digest
 
 REVISION = "a" * 40
@@ -56,13 +56,13 @@ def assumption(contract, function):
     }
 
 
-def source(directory, ledger=LOGKEEPER, version=CONTRACT_VERSION, declared=LOGKEEPER, resolved=LOGKEEPER, fleet=LOGKEEPER, **decided):
+def source(directory, linked=LOGKEEPER, version=CONTRACT_VERSION, declared=LOGKEEPER, resolved=LOGKEEPER, fleet=LOGKEEPER, **decided):
     """The files of a checkout that select a Logkeeper revision or a contract version."""
     repository = Path(directory)
     upstream = "https://github.com/bijectionhq/logkeeper"
     for path, text in {
-        release.PERSISTED: json.dumps({"revision": ledger, "names": {"wire.literal": [f"logkeeper LOG_FORMAT={version}", "logkeeper/fence/v1"]}}),
-        CONTRACT: json.dumps({"keepers_behind": 0, "revisions": {}, "attesters": {}, **decided}),
+        CONTRACT: json.dumps({"linked": {"revision": linked, "version": version}, "keepers_behind": 0, "revisions": {},
+                              "attesters": {}, **decided}),
         "verification/rtdb/lakefile.lean": f'require logkeeper from git "{upstream}" @\n  "{declared}" / "verification/lean"\n',
         "verification/rtdb/lake-manifest.json": json.dumps({"packages": [{
             "url": upstream, "type": "git", "subDir": "verification/lean", "rev": resolved, "inputRev": resolved,
@@ -246,8 +246,8 @@ class ManifestTest(unittest.TestCase):
     def test_the_checked_in_sources_target_one_logkeeper_contract(self):
         revision = selected_logkeeper_revision(release.REPOSITORY)
         contract = Contract(release.REPOSITORY, revision)
-        self.assertEqual(locked_logkeeper_revision(release.REPOSITORY / "bench/Cargo.lock"), revision)
-        self.assertEqual(release.persisted_logkeeper_ref(release.REPOSITORY), revision)
+        self.assertEqual(locked_logkeeper_revision(release.REPOSITORY / "bench/Cargo.lock", {"logkeeper-law"}), revision)
+        self.assertEqual(linked_contract_ref(release.REPOSITORY), revision)
         contract.keeper(release.composed_logkeeper_ref(release.REPOSITORY), "the keeper fleet")
         self.assertEqual(release.proof_target(release.REPOSITORY, contract)["contract"], contract.version)
 
@@ -271,11 +271,11 @@ class ManifestTest(unittest.TestCase):
     def test_a_matching_last_revision_cannot_hide_a_conflicting_first_revision(self):
         with tempfile.TemporaryDirectory() as directory:
             repository = Path(directory)
-            ledger = repository / release.PERSISTED
-            ledger.parent.mkdir(parents=True)
-            ledger.write_text('{"revision": "' + REVISION + '", "revision": "' + LOGKEEPER + '"}')
+            contract = repository / CONTRACT
+            contract.parent.mkdir(parents=True)
+            contract.write_text('{"linked": {"revision": "' + REVISION + '", "revision": "' + LOGKEEPER + '", "version": 34}}')
             with self.assertRaisesRegex(ValueError, "duplicate.*revision"):
-                release.persisted_logkeeper_ref(repository)
+                linked_contract_ref(repository)
 
             proof = repository / "verification/rtdb"
             proof.mkdir(parents=True)

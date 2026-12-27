@@ -319,8 +319,15 @@
 -- A positive missing key answer is final for that key but supplies neither retirement evidence nor a write outcome.
 -- A parent root cache accepts one object store attachment and refuses a second before serving another opener.
 -- A new store starts with fresh root, page and buffer caches, so late reads finish only on their original store.
--- The key home's commit follows the primary revision to the secondary before a create, replace, keep or retire succeeds.
--- So no key is created while the recovery region is out of reach, and a writer stops at its next record keyring, segment or flush.
+-- The key home's commit follows the primary revision to the secondary before a replace, keep or retire succeeds.
+-- A create does so too while the secondary answers. While it does not, the create succeeds once the primary holds the key's first revision, and the secondary is owed it.
+-- So an outage of the recovery region stops neither the start of a node nor a new record keyring, lineage key, segment key or flush. It stops every keyring replacement, erase, closure and retirement.
+-- A task of the key home copies what the primary then holds to the secondary, a tombstone once the key was retired, so an owed copy never brings a retired key back.
+-- What is owed survives a crash without a note: it is what the primary lists and the secondary does not.
+-- A key whose copy is owed is lost if the serving region is lost first.
+-- Before a new key is drawn where the primary has none, the secondary is asked for one. A key there names a lost primary, and it is Diverged. A secondary out of reach says nothing.
+-- A node reads the settings of both key buckets and their KMS keys when it opens. A primary that drifted refuses the open, and so does a secondary that answers with a drift.
+-- A secondary that does not answer within five seconds leaves the open standing. The bucket is then asked before the first put to it, and no erasure is assured and no generation is created or destroyed until it showed its settings.
 -- Each node asks the second bucket every 15 seconds and exports how long it has given no answer.
 -- A lost replacement supplies the current keyring as the next base and settles that revision first.
 -- The keyring payload holds the inclusive swap floor, and every edit of a keyring keeps or raises it.
@@ -330,7 +337,7 @@
 -- Only the primary declares a keyring absent, so an absence at the secondary during an outage is contention and never a missing key.
 -- An erase retry carries the original generation through the slot lock, every new base and every conditional put.
 -- Closing raises the floor in the payload by an exact replacement, or observes a floor that covers it, a permanent tombstone or a destroyed family key.
--- Only a commit that both regions hold yields a receipt, for one keyring and one generation.
+-- Only a commit that both regions hold yields a closure receipt, for one keyring and one generation.
 -- Confirmation follows the primary revision to the secondary again and reads the floor of the copy that both then hold.
 -- A copy whose floor no longer covers a closed generation is corrupt.
 -- A receipt of a keyring that was gone stays true, because no keyring is created under that name again.
@@ -339,23 +346,14 @@
 -- A lineage tombstone survives in both regions and prevents a delayed create from exposing its key there again.
 -- A secondary whose contents disagree with the observed primary fails closed with Diverged.
 
--- One tagged retirement row orders sender admission, withdrawal, terminal work, settlement and the extent for an exact database and segment.
--- A conditional conflict forces a new decision from the newly observed row.
--- First and Withdrawn retain an unsigned 128-bit generation, which never repeats after readmission.
+-- One tagged row for each database says how far its log is given up (LogRetirement in reclamation.allium).
+-- A conditional conflict makes the edit again on the newly read row.
 -- A tag match must identify the expected decoded value. Identical bytes can reuse a tag.
--- The span begins at a positive position and may be empty when its end immediately precedes its base.
--- An authenticated beginning and a local predecessor are exclusive. Neither means the ancestry remains unknown.
--- The predecessor is the exact unsigned 128-bit identity in the checked segment link.
--- The physical collection frontier comes only from the retained segment journal and the witnessed time.
--- Each observed identity, link and settlement refer to the same journal row for the entire decision.
--- Every unsettled segment whose base or end reaches the local beginning caps the frontier at its base, including empty segments.
--- A journal without an authenticated beginning leaves the first unproved position at one.
--- Every identity is unique and the index accepts at most one beginning and one successor per parent.
--- Rows with no beginning or predecessor still count toward the all-copy bound.
--- Each linked position must be observed in the journal and match the requested predecessor identity and expected span boundary.
--- Settlement is required before dropping a successor and lease expiry is additionally required before certifying physical collection.
--- A whole-log tile ends at the exact terminal identity and position and accounts for every settled row even when several empty segments have equal spans.
--- The stored terminal deadline is a witnessed deadline from one of those rows and preserves every future expiry decision on the tile.
+-- The span of a segment begins at a positive position and may be empty when its end immediately precedes its base.
+-- The physical collection frontier comes only from that row and the witnessed time: the newest key lease that has passed, and below the first position of the oldest copy that is still owed.
+-- A database without the row has its first unproved position at one.
+-- The end of a whole log is recorded once. Another end of the same log is refused.
+-- The deadline of an ended log is witnessed after the last of its keys is retired, and nothing replaces it.
 
 -- No shipped build runs the family head, the recovery witness or any other step of a regional recovery, because RecoveryActivation is closed.
 -- The passive family-head protocol prepares identical digest-addressed contents and all referenced material in both regions before the witness compares the predecessor and appends the successor.
@@ -405,6 +403,9 @@
 -- A recovery certificate binds an independent base, the contiguous suffix and the writer's keeper-authenticated tenure.
 -- The certificate's parent prefix contains the entire signed object inventory for that database cut.
 -- Preparation and restore refuse object keys outside the certificate prefix and references to the certificate itself.
+-- The certificate and the tenure statement that the witness records are both signed with the source pool's signing key.
+-- A reader takes the present and former public keys of that pool from its own installation, never from the witness or the certificate, and refuses a signature of any other key.
+-- A former key stays listed until the last bucket certified under it expires, and a key known to others is left out at once.
 -- Recovery opens the certified family revision from the witness and follows its committed chain to a fresh quorum-confirmed tip.
 -- Certificate preparation and restore open the exact bucket key and immutable class window from the recovery authority before regional object I/O.
 -- The authority checks the live destruction journal before it issues the key.
@@ -637,8 +638,9 @@ value KeyGeneration {
 
 -- A hosted cell's storage domain has one home account and one serving region in a residency regime.
 -- The home account owns the registers, data bucket, key buckets and domain KMS key including its recovery replica.
--- Logkeeper's heads, hints and pool directories lie in a registers bucket of their own, and segment keys and their pool KEKs in a key home of their own under its own multi-Region KMS key.
--- A keeper writes hints and directories in Logkeeper's registers bucket, reads segment key objects in the log's key home, and in RTDB's registers bucket reads the pools' domain bindings alone.
+-- Logkeeper's heads and hints lie in a registers bucket of their own, and segment keys and their pool KEKs in a key home of their own under its own multi-Region KMS key.
+-- A keeper writes hints in Logkeeper's registers bucket and reads segment key objects in the log's key home. It holds no right in RTDB's registers bucket, and it lists no bucket.
+-- The rights of a node, a follower and a keeper on Logkeeper's objects and KMS key are the statements that Logkeeper's own client_rights states for a client of that access. RTDB adds none to them.
 -- Workers and Control hold no grant on the log's key home or its KMS key.
 -- Each member account uses the home domain under the same conditional-write and process-role restrictions.
 -- Direct member access is scoped by the exact cell OU account set and the owning account's pool namespace.
@@ -646,8 +648,8 @@ value KeyGeneration {
 -- The home issuer holds point-read grants only, with no list grant, so a denied read is a definite storage denial and never confirmed absent.
 -- Only the home Control role can conditionally write a member account record, and closure records cannot be deleted.
 -- Only home administers the domain KMS key and the log's KMS key.
--- Nodes read, create if absent and replace if the tag matches under head/<cell-domain>/* in Logkeeper's registers bucket, and there at the three maintenance cursors of Logkeeper alone below head-annex/<cell-domain>/: retirement-directory, and retirement-after and orphan-after of each log.
--- What RTDB keeps about a log beside its head is RTDB's: installed-keepers, seal-preparations, held-votes and evidence/<digest> below registers/rtdb/keepers/<domain>/<database>/ in RTDB's registers bucket, under RTDB's KMS key.
+-- Nodes read, create if absent and replace if the tag matches under head/<cell-domain>/* in Logkeeper's registers bucket, and there below head-annex/<cell-domain>/*, where Logkeeper keeps the annex objects of each head.
+-- What RTDB keeps about a log beside its head is RTDB's: restore-staging, seal-preparations, held-votes and evidence/<digest> below registers/rtdb/keepers/<domain>/<database>/ in RTDB's registers bucket, under RTDB's KMS key.
 -- Nodes read and write those registers in the cell's domain and delete none; followers read them; Control, which disposes of a database, lists, reads and deletes the evidence alone, a delete only against a named tag; no worker and no keeper reads any.
 -- RTDB's registers bucket refuses every principal a replacement of an evidence object, so evidence is created once.
 -- Logkeeper wraps every key it seals with the encryption context key scope, in the log's key home and in RTDB's own, and RTDB wraps its token and recovery-bucket keys with domain; each grant on a KMS key names the context that its caller uses.
@@ -737,7 +739,7 @@ entity PublicationReceipt {
 -- wrapping nonces use the provider's entropy. A refusal before generation creation leaves it absent.
 -- A fresh keyring lease starts before the key home read and admits the reply only before the lease ends.
 -- Wrapped generation data keys and local domain-key ciphertexts use Record envelopes bound to their exact contexts.
--- An unwrapped generation master key may be cached for at most L_KEY from before the bucket read.
+-- An unwrapped generation master key may be cached for at most KEY_LEASE from before the bucket read.
 -- A serving-region generation tombstone prevents a fresh unwrap, and a node with a prior lease stops using its master key when that lease ends.
 -- A fresh keyring lease, including one issued for a publication assignment, starts before the key home read and admits the reply only before the lease ends.
 -- Each node bounds its generation master, keyring, lineage key, and pool KEK caches and evicts expired key material.
@@ -746,8 +748,8 @@ entity PublicationReceipt {
 -- Companion key destruction uses conditional tombstone writes on the same AWS object port and retries from fresh evidence after contention.
 -- A lineage pool key read may fall back to the recovery bucket when the primary reports a retryable Busy disposition.
 -- A creator needs the primary, and a definite refusal is propagated.
--- Destroying a lineage overwrites its key with a tombstone, first in the primary and then in the secondary bucket, and answers only once both hold it. No key object is ever deleted.
--- Both buckets were never versioned, which each open of the key home checks, so the overwritten key leaves no readable version.
+-- Destroying a lineage overwrites its key with a tombstone, first in the primary and then in the secondary bucket, and answers only once both hold it, also after an outage. No key object is ever deleted.
+-- Both buckets were never versioned, which the key home checks before it puts anything there, so the overwritten key leaves no readable version.
 -- Each HTTPS exchange requires an Infrastructure grant for the exact origin and authenticates the server with the grant's pinned trust anchors.
 -- A region change or an SDK endpoint override can reach only another origin already admitted by the grant.
 -- A reserved fork uses its due-armed staging register as the upload intent.
@@ -1030,12 +1032,10 @@ entity PublicationReceipt {
 -- Terminal disposal punctures staged payload custody while the birth record still identifies its lineage.
 -- Writer, recovery, loss and disposal retire each staged payload under an unbounded witnessed key lease.
 -- They refresh it after regional settlement before removing that custody record, so a failed refresh leaves durable retry evidence.
--- Lease custody and sweep cursor updates defer with Busy after eight compare-and-set attempts.
+-- Lease custody updates defer with Busy after eight compare-and-set attempts.
 -- Full custody allows retries of registered identities and refuses new sends until a slot is released.
--- RetiredKeyLeases keeps at most 64 pending residual segment identities per database alongside the scoped deadlines.
--- An unresolved identity holds every erase and disposal until a fresh witnessed deadline taken after positive regional retirement replaces it in one compare-and-set.
--- KeySweepCursor binds live progress to the writer epoch, checkpoint identity, root, cut and drop limit as well as head and barrier.
--- Segment journals survive until the prepared disposal receipt can establish the final log extent and lease deadline.
+-- RetiredKeyLeases keeps at most 64 scoped deadlines for each database. Above that they become one that holds every erase.
+-- The log retirement stays after the disposal, so a node that was suspended over it finds the log ended and gone.
 -- Receipt and retirement retries require identical contents at the existing name.
 rule PublishSealedUnit {
     -- UnitStore derives the frame salt from the key locator, object name, plaintext digest and layout.

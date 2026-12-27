@@ -2,11 +2,14 @@ import Std
 
 namespace RTDB.Cell.StoreAdmission
 
-/-- Last representable instant when a slow keeper may accept an older generation's append. -/
+/-- Last representable instant, by a slow keeper's clock, at which an observation of an older generation can still serve a check.
+The process that made the observation judges this, and no keeper refuses for it. So the end of the wait says that no
+append is acknowledged under that generation any more. It excludes late writes only together with the fence that the seal of an
+admitted successor places on the segment. -/
 def acceptanceEnd (upper : Int) (term behind : Nat) : Int :=
   min (upper + (term : Int) + (behind : Int)) 9223372036854775807
 
-/-- Every instant through the inclusive deadline must precede the new round. -/
+/-- Every instant through the inclusive deadline must precede the new round. This alone permits nothing. -/
 def waitComplete (lower closes : Int) : Prop :=
   ∀ accepted : Int, accepted ≤ closes → accepted < lower
 

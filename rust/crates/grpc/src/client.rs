@@ -23,7 +23,7 @@ pub async fn channel(endpoint: Endpoint, stream: NetStream) -> Result<Channel, E
 
 #[cfg(test)]
 mod tests {
-    use logkeeper_net::{SeededWire, SharedFaults, SimWireFaults, WireStall, sim_wire_pair};
+    use logkeeper_wire_sim::{SeededWire, SharedFaults, SimWireFaults, WireStall, sim_wire_pair};
     use rtdb_crypto::ConnectionProof;
     use rtdb_net::NetAddress;
     use tokio_util::sync::CancellationToken;

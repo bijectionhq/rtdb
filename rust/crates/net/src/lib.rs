@@ -2,9 +2,9 @@
 //! same rustls mTLS over duplex streams, deterministic stream decorator [`faulty::Faulty`], and
 //! the `contract` suite that every implementation passes in its tests (Pass O §2, §3.2, N5).
 //!
-//! A [`NetStream`] is the byte-stream seam (`logkeeper_effects::WireStream`) every RTDB protocol codec and
+//! A [`NetStream`] is the byte-stream seam (`logkeeper_net::WireStream`) every RTDB protocol codec and
 //! session takes: pgwire, gRPC and Flight SQL, cell ingress, health. Sockets are the leaves of
-//! [`TcpNetwork`]; [`faulty::Faulty`] drops the one deterministic pipe (`logkeeper_net::SimWire`) under
+//! [`TcpNetwork`]; [`faulty::Faulty`] drops the one deterministic pipe (`logkeeper_wire_sim::SimWire`) under
 //! every stream it accepts or dials.
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
@@ -37,7 +37,7 @@ use std::{
 
 use async_trait::async_trait;
 use rtdb_crypto::ConnectionProof;
-use logkeeper_effects::{Monotonic, Pause, Tick, WallClock, WallTime, WireStream};
+use {bijection_effects::{Monotonic, Pause, Tick, WallClock, WallTime}, logkeeper_net::WireStream};
 use rtdb_effects::HeldSince;
 use rtdb_value::{error::{Anomaly, Result}, stated::Stated};
 use rustls_pki_types::CertificateDer;

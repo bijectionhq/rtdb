@@ -10,10 +10,10 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["logkeeper-effects/verus", "rtdb-blob/verus", "rtdb-frame-evidence/verus", "rtdb-keys/verus", "rtdb-unit-store/verus", "rtdb-value/verus"]
+verus = ["bijection-effects/verus", "rtdb-blob/verus", "rtdb-frame-evidence/verus", "rtdb-keys/verus", "rtdb-unit-store/verus", "rtdb-value/verus"]
 
 [dependencies]
-logkeeper-effects.workspace = true
+bijection-effects.workspace = true
 rtdb-blob.workspace = true
 rtdb-frame-evidence.workspace = true
 rtdb-keys.workspace = true
@@ -27,6 +27,7 @@ uuid.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+logkeeper-proto.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
 logkeeper-contract.workspace = true
 rtdb-keys = { workspace = true, features = ["test-support"] }

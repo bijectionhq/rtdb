@@ -26,7 +26,7 @@ pub(super) fn context(lineage: [u8; 16], origin: [u8; 16], group: [u8; 16]) -> V
 mod tests {
     use std::sync::Arc;
 
-    use keyhome::{Error, Key32, MemoryKeyBucket, MemoryKms};
+    use {keyhome::{Error, MemoryKeyBucket, MemoryKms}, logkeeper_primitives::Key32};
 
     use super::super::{LineageId, LineageSecrets, PublicationKeyHome};
 

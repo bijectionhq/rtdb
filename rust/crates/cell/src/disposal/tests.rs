@@ -62,7 +62,7 @@ impl DatabaseHeads for LogHeads {
         match self.0.database(db.0).head().await {
             Ok(head) => Ok(Some(ObservedHead::Head { head, drop: None })),
             Err(refusal) if is_retired_unborn(&refusal) => Ok(Some(ObservedHead::RetiredUnborn)),
-            Err(Refusal::NotFound) => Ok(None),
+            Err(Cause::NotFound) => Ok(None),
             Err(error) => Err(log_error(error)),
         }
     }
@@ -130,9 +130,9 @@ async fn register_disposal_collects_only_unselected_terminal_evidence() {
 async fn keep_beside_heads(
     store: &RegisterStore, address: &rtdb_domain::placement::DbRef, kind: rtdb_log::EvidenceKind, body: bytes::Bytes,
 ) -> rtdb_log::EvidenceDigest {
-    use logkeeper::Objects as _;
+    use bijection_object_store::Objects as _;
     use rtdb_log::scoped_head::{ScopedHeadRegisters, sidecar_key};
-    let kept = Arc::new(logkeeper::MemoryRegisters::new());
+    let kept = Arc::new(logkeeper_testkit::MemoryRegisters::new());
     let digest = ScopedHeadRegisters::new(kept.clone()).keep_evidence(address, kind, body).await.unwrap();
     let key = sidecar_key(address, &format!("evidence/{}", rtdb_value::ordered_hex::hex_bytes(digest.bytes())));
     let (object, _) = kept.get(&key).await.unwrap().unwrap();
@@ -143,22 +143,22 @@ async fn keep_beside_heads(
 
 /// The registers of a node as it reads them: the heads of Logkeeper, and the cell's own registers beside them.
 struct NodeObjects {
-    heads: Arc<dyn logkeeper::Objects>,
+    heads: Arc<dyn bijection_object_store::Objects>,
     beside: BesideHeads,
 }
 
-impl logkeeper::Objects for NodeObjects {
+impl bijection_object_store::Objects for NodeObjects {
     fn get<'a>(
         &'a self, key: &'a str,
-    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<(bytes::Bytes, logkeeper::Tag)>, logkeeper::RegisterError>> {
+    ) -> logkeeper_proto::BoxFuture<'a, std::result::Result<Option<(bytes::Bytes, bijection_object_store::Tag)>, bijection_object_store::RegisterError>> {
         let beside = key.strip_prefix(self.beside.0.prefix().as_str()).is_some_and(|below| below.starts_with('/'));
-        if beside { logkeeper::Objects::get(&self.beside, key) } else { self.heads.get(key) }
+        if beside { bijection_object_store::Objects::get(&self.beside, key) } else { self.heads.get(key) }
     }
 
     fn put_if<'a>(
-        &'a self, key: &'a str, bytes: bytes::Bytes, condition: logkeeper::Condition,
-    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper::Tag, logkeeper::RegisterError>> {
-        logkeeper::Objects::put_if(&self.beside, key, bytes, condition)
+        &'a self, key: &'a str, bytes: bytes::Bytes, condition: bijection_object_store::Condition,
+    ) -> logkeeper_proto::BoxFuture<'a, std::result::Result<bijection_object_store::Tag, bijection_object_store::RegisterError>> {
+        bijection_object_store::Objects::put_if(&self.beside, key, bytes, condition)
     }
 }
 
@@ -187,8 +187,8 @@ async fn an_ended_head_keeps_its_evidence_through_the_disposal_and_answers_the_s
     records.create_named(&cell, db, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
     let address = CellLogs::scope().db(db.0);
     let bucket = rtdb_keys::memory::register_bucket("heads");
-    let slot = logkeeper::locator::head_key(&log_address::log_ref(&address));
-    bucket.put_if(&slot, logs.head_bytes(db.0).await, logkeeper::Condition::Absent).await.unwrap();
+    let slot = logkeeper_proto::locator::head_key(&log_address::log_ref(&address));
+    bucket.put_if(&slot, logs.head_bytes(db.0).await, bijection_object_store::Condition::Absent).await.unwrap();
     let heads = HeadRegisters::new(cell.clone(), Arc::new(HeadCensus::new(bucket.clone())), registers.control_records());
     let marker = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
     registers.timers().arm(&marker, "node").await.unwrap();
@@ -266,7 +266,7 @@ mod drop_record_tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use logkeeper_contract::{BoxFuture, Clock, GroupRef, ReadResult, Refusal, Witnessed as KeeperWitnessed};
+    use {logkeeper_proto::{BoxFuture, Clock, ReadResult, Cause, Witnessed as KeeperWitnessed}, logkeeper_contract::GroupRef};
     use rtdb_log::{CellLimits, DatabaseLog, KeeperTime, memory::KeeperCell};
     use rtdb_store::register::{Db, Pool, RegisterStore};
 
@@ -280,7 +280,7 @@ mod drop_record_tests {
 
     impl Clock for UnreachableClock {
         fn witness<'a>(&'a self, _group: &'a GroupRef) -> BoxFuture<'a, ReadResult<KeeperWitnessed>> {
-            Box::pin(async { Err(Refusal::Unreachable) })
+            Box::pin(async { Err(Cause::Unreachable) })
         }
     }
 

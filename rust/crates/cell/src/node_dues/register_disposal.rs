@@ -12,7 +12,7 @@ use rtdb_value::error::public;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use logkeeper_effects::WallClock;
+use bijection_effects::WallClock;
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::maintenance::due_queue::DueMarker;

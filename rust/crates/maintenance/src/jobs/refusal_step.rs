@@ -6,7 +6,7 @@
 //! each is tried.
 #![allow(unexpected_cfgs)]
 
-use logkeeper_effects::Tick;
+use bijection_effects::Tick;
 #[cfg(all(verus_keep_ghost, refused_files_model))]
 use vstd::prelude::*;
 

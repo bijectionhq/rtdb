@@ -72,9 +72,9 @@ impl HostedCell {
     ) -> Self {
         let effects = simulated.cloned().unwrap_or_else(rtdb_effects::system::effects);
         struct ClosureWall(Arc<dyn Fn() -> Timestamp + Send + Sync>);
-        impl logkeeper_effects::WallClock for ClosureWall {
-            fn now(&self) -> logkeeper_effects::WallTime {
-                logkeeper_effects::WallTime::from_micros((self.0)().0)
+        impl bijection_effects::WallClock for ClosureWall {
+            fn now(&self) -> bijection_effects::WallTime {
+                bijection_effects::WallTime::from_micros((self.0)().0)
             }
         }
         let memory = MemoryBudget::new(64 << 20);

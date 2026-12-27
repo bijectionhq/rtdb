@@ -3,7 +3,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use logkeeper_contract::{Checkpoint, digest_eq};
+use {logkeeper_contract::Checkpoint, logkeeper_primitives::digest_eq};
 #[cfg(verus_keep_ghost)]
 use logkeeper_contract::NO_ROOT;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]

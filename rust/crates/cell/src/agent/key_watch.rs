@@ -9,8 +9,8 @@ use key_watch_step as step;
 use std::{collections::BTreeMap, time::Duration};
 
 use futures::StreamExt;
-use logkeeper_effects::Tick;
-use logkeeper_contract::{KEY_WATCH, L_KEY, SegmentId};
+use bijection_effects::Tick;
+use {logkeeper_primitives::{KEY_WATCH, L_KEY}, logkeeper_contract::SegmentId};
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::WriterPeer};
 use rtdb_observe::Incident;
 use rtdb_store::register::Db;

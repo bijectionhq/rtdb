@@ -23,7 +23,7 @@ use rtdb_blob::{
     key::ObjectKey,
 };
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use logkeeper_effects::Monotonic;
+use bijection_effects::Monotonic;
 use tokio::{
     io::AsyncWriteExt,
     sync::{mpsc, oneshot},
@@ -295,7 +295,7 @@ struct ActiveRegion {
 struct DiskWriter {
     commands: Mutex<Option<mpsc::Sender<WriterCommand>>>,
     finished: tokio::sync::Mutex<Option<oneshot::Receiver<()>>>,
-    pending: Mutex<Option<logkeeper_effects::Task>>,
+    pending: Mutex<Option<bijection_effects::Task>>,
     tasks: std::sync::OnceLock<rtdb_effects::task::TaskGroup>,
 }
 
@@ -307,12 +307,12 @@ impl DiskWriter {
             let mut active = None;
             while let Some(cmd) = rx.recv().await {
                 let disk = Arc::clone(&shared);
-                active = logkeeper_effects::run_offloaded(runtime.as_ref(), move || {
+                active = bijection_effects::run_offloaded(runtime.as_ref(), move || {
                     Self::handle(&disk, &mut active, cmd);
                     active
                 }).await;
             }
-            logkeeper_effects::run_offloaded(runtime.as_ref(), move || Self::seal(&mut active)).await;
+            bijection_effects::run_offloaded(runtime.as_ref(), move || Self::seal(&mut active)).await;
             let _ = done.send(());
         };
         let writer = Self {
@@ -747,7 +747,7 @@ impl DiskCache {
         #[cfg(feature = "sim")]
         shared.check_io(key, CacheIo::Read).ok()?;
         let lock = Arc::clone(&self._lock);
-        logkeeper_effects::run_offloaded(self.monotonic.as_ref(), move || {
+        bijection_effects::run_offloaded(self.monotonic.as_ref(), move || {
             let _lock = lock;
             // The reservation must outlive the blocking read even if its caller is cancelled.
             let _retained_owner = retained_owner;
@@ -809,7 +809,7 @@ impl DiskCache {
         };
         let path = self.staging.clone();
         let lock = Arc::clone(&self._lock);
-        let file = logkeeper_effects::run_offloaded(self.monotonic.as_ref(), move || {
+        let file = bijection_effects::run_offloaded(self.monotonic.as_ref(), move || {
             let _lock = lock;
             tempfile::tempfile_in(&path).map_err(|error| Error::io(path, error))
         }).await?;

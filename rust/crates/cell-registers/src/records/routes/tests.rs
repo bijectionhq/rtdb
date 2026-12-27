@@ -460,6 +460,20 @@ async fn a_damaged_route_is_told_as_unread_and_hides_no_other() {
 }
 
 #[tokio::test]
+async fn the_databases_of_a_pool_are_listed_in_order_from_any_of_them() {
+    let (records, cell) = records();
+    let pool = Pool::new("p1");
+    for n in [3u128, 1, 2] {
+        records.bind_name(&cell, &pool, &format!("db{n}"), db(n), RouteClaim::Claim).await.unwrap();
+    }
+    let page = async |after, limit| records.pool_databases_after(&cell, &pool, after, limit).await.unwrap();
+    assert_eq!(page(None, 2).await, (vec![db(1), db(2)], true));
+    assert_eq!(page(Some(db(2)), 2).await, (vec![db(3)], false));
+    assert_eq!(page(Some(db(3)), 2).await, (Vec::new(), false));
+    assert_eq!(records.pool_databases_after(&cell, &Pool::new("p2"), None, 2).await.unwrap(), (Vec::new(), false));
+}
+
+#[tokio::test]
 async fn a_pool_stays_while_a_route_that_may_name_it_does_not_decode() {
     let (records, cell) = records();
     let pool = Pool::new("p1");

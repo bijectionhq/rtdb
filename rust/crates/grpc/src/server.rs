@@ -136,7 +136,7 @@ impl<S> Clone for ConnectionIngress<S> {
 }
 
 impl<S> ConnectionIngress<S> {
-    fn serve(&self, clock: Arc<dyn logkeeper_effects::Monotonic>, stream: S, origin: RequestOrigin, mut extensions: http::Extensions) -> Result<()> {
+    fn serve(&self, clock: Arc<dyn bijection_effects::Monotonic>, stream: S, origin: RequestOrigin, mut extensions: http::Extensions) -> Result<()> {
         let connection = AnswerConnection::under(&self.cancellation);
         let ended = connection.ended().clone();
         extensions.insert(origin);
@@ -190,7 +190,7 @@ struct ConnectionIo<S> {
     ended: Pin<Box<dyn Future<Output = ()> + Send>>,
     extensions: ConnectionExtensions,
     /// The deadline of the connection preface and the bytes of it still to come, until it has arrived.
-    opening: Option<(logkeeper_effects::Pause<'static>, usize)>,
+    opening: Option<(bijection_effects::Pause<'static>, usize)>,
 }
 
 impl<S> Connected for ConnectionIo<S> {

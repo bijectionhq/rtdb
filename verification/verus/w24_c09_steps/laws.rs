@@ -55,34 +55,38 @@ proof fn an_ordinal_names_one_operation(one: usize, other: usize)
 {
 }
 
-/// A build that the newest observation excludes is lent no more time than any other observation lends.
-proof fn an_excluded_build_is_lent_no_time(admitted: bool, lower: i64, held: i64, term: i64)
-    ensures
-        store_admission_step::ceiling(false, held, term) <= store_admission_step::ceiling(admitted, lower, term),
-        store_admission_step::ceiling(false, held, term) == store_admission_step::allowed_until(None),
+/// While an observation serves checks, the term that its keeper round started runs for every process that began it later. So a
+/// record that excludes the build and waits out one term from a later round finds no check that still passes.
+proof fn a_live_observation_keeps_its_build_admitted(lower: int, upper: int, term: int, passed: int, age: u64, life: u64)
+    requires
+        life as int <= store_admission_step::left(lower, upper, term),
+        passed <= age,
+        store_admission_step::live(age, life),
+    ensures upper + passed < lower + term,
 {
+    store_admission_step::a_live_observation_is_within_its_term(lower, upper, term, passed, age, life);
 }
 
-/// A later keeper round never lowers the ceiling of an admitted build.
-proof fn a_later_round_keeps_the_ceiling(earlier: i64, later: i64, term: i64)
-    requires earlier <= later,
-    ensures store_admission_step::ceiling(true, earlier, term) <= store_admission_step::ceiling(true, later, term),
+/// A keeper round that says less about its time lends no longer an observation.
+proof fn a_slower_round_lives_no_longer(lower: int, upper: int, slower: int, term: int)
+    requires upper <= slower,
+    ensures store_admission_step::left(lower, slower, term) <= store_admission_step::left(lower, upper, term),
 {
 }
 
 /// An observation that is over does not come to life again as it grows older.
-proof fn an_ended_observation_stays_ended(admitted: bool, age: u128, older: u128, life: u128)
+proof fn an_ended_observation_stays_ended(admitted: bool, age: u64, older: u64, life: u64)
     requires
         age <= older,
-        store_admission_step::verdict(Some((admitted, age)), life) is Unobserved,
-    ensures store_admission_step::verdict(Some((admitted, older)), life) is Unobserved,
+        store_admission_step::verdict(Some((admitted, age, life))) is Unobserved,
+    ensures store_admission_step::verdict(Some((admitted, older, life))) is Unobserved,
 {
 }
 
 /// In a cell without a record every live observation admits the write.
-proof fn a_cell_without_a_record_admits(age: u128, life: u128)
+proof fn a_cell_without_a_record_admits(age: u64, life: u64)
     requires store_admission_step::live(age, life),
-    ensures store_admission_step::verdict(Some((store_admission_step::admits(None), age)), life) is Admitted,
+    ensures store_admission_step::verdict(Some((store_admission_step::admits(None), age, life))) is Admitted,
 {
 }
 

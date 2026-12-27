@@ -5,7 +5,7 @@ set_option autoImplicit false
 /-!
 # RTDB's side of Logkeeper's successor-cut contract
 
-Logkeeper's `SuccessorCut.RtdbContract` asks two clauses of RTDB when it replaces a writer:
+Logkeeper's `SuccessorCut.ConsumerContract` asks two clauses of its consumer when it replaces a writer:
 `onlySeal`, every replacement goes through `Heads::seal`, and `heldBound`, a recovery seal passed
 to `Heads::seal` ends at or after the highest end RTDB recorded as acknowledged.
 
@@ -19,8 +19,8 @@ So a new way to replace a head needs a new case there and here. The shell rules 
 bind the call and forbid another holder of the handle. A node's served log is another database, which
 Logkeeper opens and seals itself (`served.rs`).
 
-RTDB asks Logkeeper for an `Absence` through `OwnKeepers::ask_empty` (`keeper_release.rs`).
-It is a read. It changes no head and chooses no cut. `LogCalls` records it separately from head operations.
+`DatabaseLog::certify_unreadable` (`database_scope/retirement.rs`) asks Logkeeper to prove that a range is unreadable.
+It is a read. It changes no head and chooses no cut.
 
 **The held seal.** Two routes pass a recovery seal. `recover_hot_at` is called only by the
 quarantine path (`cell/src/lifecycle/seats/quarantine.rs`, `install_quarantine_successor`), whose
@@ -648,11 +648,11 @@ theorem Admitted.ofReport {M : Type} {r : Replacement M} {held sentPrevious : Na
   (⟨sentPrevious, reaches, writerBound final reported⟩ :
     ∃ sentPrevious, reachesAcknowledged held sentPrevious = true ∧ WriterBound r.acked sentPrevious)
 
-/-- `RtdbContract.onlySeal`. -/
+/-- `ConsumerContract.onlySeal`. -/
 theorem onlySeal (route : Route) : route.entry = .seal := by
   cases route <;> rfl
 
-/-- `RtdbContract.heldBound`. -/
+/-- `ConsumerContract.heldBound`. -/
 theorem heldBound {M : Type} {r : Replacement M} {route : Route} (admitted : Admitted r route) :
     ∀ h, route.held = some h → r.acked ≤ h := by
   intro h held
@@ -670,7 +670,7 @@ theorem heldBound {M : Type} {r : Replacement M} {route : Route} (admitted : Adm
 
 /-- RTDB satisfies Logkeeper's contract on every admitted route. -/
 theorem contract {M : Type} {r : Replacement M} {route : Route} (admitted : Admitted r route) :
-    RtdbContract r route.held route.entry :=
+    ConsumerContract r route.held route.entry :=
   ⟨onlySeal route, heldBound admitted⟩
 
 /-- With Logkeeper's seal obligations, every member an RTDB replacement repairs converges on one

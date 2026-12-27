@@ -1,5 +1,5 @@
 {
-  "summary": "What an erase waits for after a key is destroyed: every lease that a process can still hold on it. A merge of the recorded leases loses none that runs, also where there are too many of them, and a segment key whose end nobody confirmed holds everything. Premises: judge calls a deadline past only at a keeper-witnessed time after it, and the row changes by compare and swap.",
+  "summary": "What an erase waits for after a key is destroyed: every lease that a process can still hold on it. A merge of the recorded leases loses none that runs, also where there are too many of them. Premises: judge calls a deadline past only at a keeper-witnessed time after it, and the row changes by compare and swap.",
   "flags": [
     "--edition",
     "2024",
@@ -24,7 +24,6 @@
     "proof::key_leases::erase_waits": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
     "proof::key_leases::every_erase_waits": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
     "proof::laws::a_merge_frees_no_erase": "verification/verus/key_leases/laws.rs",
-    "proof::laws::an_unconfirmed_key_holds_everything": "verification/verus/key_leases/laws.rs",
     "proof::laws::a_lease_without_a_place_holds_every_erase": "verification/verus/key_leases/laws.rs",
     "proof::laws::after_the_latest_deadline_nothing_is_held": "verification/verus/key_leases/laws.rs",
     "proof::laws::no_scope_is_every_scope": "verification/verus/key_leases/laws.rs"
@@ -179,40 +178,6 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
           "function": "merged",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_unconfirmed_key_holds_no_erase": {
-      "defect": "An erase is done while a segment key waits for its confirmation.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
-          "find": "    if pending { return true; }\n    let mut i: usize = 0;\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant\n            i <= rows@.len(), projects(past, ended@),\n            forall|k: int| 0 <= k < i ==> !reaches(",
-          "replace": "    let _ = pending;\n    let mut i: usize = 0;\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant\n            i <= rows@.len(), projects(past, ended@),\n            forall|k: int| 0 <= k < i ==> !reaches("
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
-          "function": "erase_waits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_unconfirmed_key_lets_every_erase_go": {
-      "defect": "Whoever asks for every erase does not wait for a segment key without its confirmation.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
-          "find": "    if pending { return true; }\n    let mut i: usize = 0;\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant\n            i <= rows@.len(), projects(past, ended@),\n            forall|k: int| 0 <= k < i ==> !((#[trigger] rows@[k]).scope is Unbounded)",
-          "replace": "    let _ = pending;\n    let mut i: usize = 0;\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant\n            i <= rows@.len(), projects(past, ended@),\n            forall|k: int| 0 <= k < i ==> !((#[trigger] rows@[k]).scope is Unbounded)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
-          "function": "every_erase_waits",
           "category": "postcondition not satisfied"
         }
       ]

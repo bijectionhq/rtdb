@@ -4,7 +4,7 @@ use rtdb_seal_history::{ChainEnd, HistoryError, HistoryStart, RestoreChainPage, 
 use rtdb_unit_store::unit_store::UnitStore;
 use std::sync::Arc;
 
-use logkeeper_contract::{BatchSeal, Digest32, Lsn, SegmentGenesis, SegmentId, chain_base};
+use {logkeeper_contract::{BatchSeal, Digest32, Lsn, SegmentId, chain_base}, logkeeper_proto::SegmentGenesis};
 use rtdb_reclaim_ledger::seal_archive::Archive;
 use rtdb_log::{DatabaseLog, log_address::names, log_error, segment_continuity::SegmentContinuation};
 use rtdb_value::coord::Version;
@@ -65,7 +65,7 @@ impl StoredSealHistory {
         log: &DatabaseLog, registers: &rtdb_cell_registers::registers::Registers,
         here: (&rtdb_store::register::Cell, &rtdb_store::register::Pool),
     ) -> Result<rtdb_log::scoped_head::HeadObservation, HistoryError<RouteGeneration>> {
-        use logkeeper_contract::Head;
+        use logkeeper_proto::Head;
         let observed = log.observe_head().await.map_err(log_error)?;
         log.check_head(&observed.head.value).map_err(log_error)?;
         let ended = match &observed.head.value {
@@ -311,9 +311,7 @@ fn links(log: &DatabaseLog, prior: &PageAnchor, genesis: &SegmentGenesis, seal: 
             opened == genesis, seal.previous == chain_base(genesis.id()),
         )),
     };
-    if !page_step::same_history(
-        names(&genesis.log_ref, &log.db), genesis.well_formed(), prior.genesis.feed_key == genesis.feed_key,
-    ) {
+    if !page_step::same_history(names(&genesis.log_ref, &log.db), genesis.well_formed()) {
         return Ok(false);
     }
     let before = batch(prior)?;

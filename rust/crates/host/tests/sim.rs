@@ -27,7 +27,7 @@ use std::{
 use bytes::Bytes;
 use rtdb_auth::{AuthConfig, Secret};
 use rtdb_columnar::read_value;
-use logkeeper_effects::{Skew, Skewed, WallClock, WallTime};
+use bijection_effects::{Skew, Skewed, WallClock, WallTime};
 use rtdb_buggify::{BuggifyConfig, BuggifyGuard, BuggifyReport, BuggifySweepStats};
 use rtdb_effects::{deterministic::CallFault, deterministic::CallPolicy, deterministic::CallRule, deterministic::DeterministicEffects, deterministic::FaultPlan, deterministic::Occurrence, deterministic::ProcessIdentity, deterministic::Seed, deterministic::SiteFilter, deterministic::StreamPolicy, deterministic::TraceEntry, deterministic::TraceKind, deterministic::TraceOutcome, deterministic::replay};
 use rtdb_host::{
@@ -292,7 +292,7 @@ fn keeper_restart_retained_with_skew_and_node_kill_preserve_assembled_cell_lifec
         let mut control_spec = sim_control_spec(101);
         if let Role::Control(ref mut sections) = control_spec.role {
             sections.genesis_databases.clear();
-            sections.clock_bounds = logkeeper_contract::ClockBounds::DEFAULT;
+            sections.clock_bounds = logkeeper_law::ClockBounds::DEFAULT;
         }
         let (control, control_driver) = assemble(
             control_spec,
@@ -341,7 +341,7 @@ fn identical_seed_and_fault_plan_reproduce_identical_decision_traces() {
 
 #[test]
 fn cell_media_decorates_follower_ingress_and_segment_key_ports() {
-    use logkeeper_contract::{ClusterId, GroupId, HeadVersion, Key32, LogId, LogRef, OwnerGroup, ScopeId, SegmentId};
+    use {logkeeper_contract::{ClusterId, GroupId, HeadVersion, LogId, LogRef, OwnerGroup, ScopeId, SegmentId}, logkeeper_primitives::Key32};
 
     let refused_code = Code::new(
         "rtdb.test/seg-key-refused",
@@ -618,12 +618,12 @@ fn sim_worker_spec(zone: &str) -> ProcessSpec {
     }
 }
 
-fn sim_clock_bounds() -> logkeeper_contract::ClockBounds {
+fn sim_clock_bounds() -> logkeeper_law::ClockBounds {
     // Simulated keepers advance strictly on the deterministic virtual monotonic and wall clocks
     // (`SimKeeperStore` passes `clock = None`), so production `ClockBounds::DEFAULT` (500ms behind,
     // 1.5s ahead, 500 ppm) enforces the real X-7 envelope without inflating `Witnessed` intervals
     // and `Seat::settle_live` undecided deadlines to hundreds of virtual seconds.
-    logkeeper_contract::ClockBounds::DEFAULT
+    logkeeper_law::ClockBounds::DEFAULT
 }
 
 fn sim_control_spec(seed: u64) -> ProcessSpec {
@@ -2422,7 +2422,7 @@ fn sim_storage_corrupt_object_bytes_fail_closed() {
 
 #[test]
 fn seeded_dynamic_faults_over_cell_media_replay_identical_trace_and_shrink() {
-    use logkeeper_contract::{ClusterId, GroupId, HeadVersion, Key32, LogId, LogRef, OwnerGroup, ScopeId, SegmentId};
+    use {logkeeper_contract::{ClusterId, GroupId, HeadVersion, LogId, LogRef, OwnerGroup, ScopeId, SegmentId}, logkeeper_primitives::Key32};
 
     let refused = Anomaly::from_code(
         Code::new(

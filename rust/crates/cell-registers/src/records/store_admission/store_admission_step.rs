@@ -1,4 +1,5 @@
-//! The numbers that an admission record takes at its birth and at each keeper round, and how a settling ends.
+//! The numbers that an admission record takes at its birth and at each keeper round, and how a settling ends. They tell which
+//! observations are over. That permits nothing by itself: only the fence of a segment ends the late writes to it.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

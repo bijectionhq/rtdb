@@ -3,8 +3,9 @@
 //! The object stands where Logkeeper keeps the head of a born database, and carries a tag of RTDB, so no reader takes it for
 //! one. The client verifies the same bytes in a discard receipt.
 
-use logkeeper_contract::{Digest32, FeedKey};
+use logkeeper_contract::Digest32;
 use rtdb_domain::placement::{DbRef, PoolId};
+use rtdb_domain::birth::FeedKey;
 use rtdb_value::field;
 use uuid::Uuid;
 
@@ -48,7 +49,7 @@ impl UnbornFenceReceipt {
     }
 }
 
-/// A name has at most 63 bytes and a feed key at most [`logkeeper_contract::MAX_FEED_KEY_BYTES`], so every length fits.
+/// A name has at most 63 bytes and a feed key at most [`rtdb_domain::birth::MAX_FEED_KEY`], so every length fits.
 fn put(out: &mut Vec<u8>, part: &[u8]) {
     out.extend_from_slice(&step::length_bytes(part.len()));
     out.extend_from_slice(part);
@@ -99,7 +100,7 @@ mod tests {
 
     #[test]
     fn a_head_of_logkeeper_is_no_receipt() {
-        assert_eq!(UnbornFenceReceipt::decode(logkeeper_contract::HEAD_TAG), None);
+        assert_eq!(UnbornFenceReceipt::decode(logkeeper_proto::HEAD_TAG), None);
     }
 
     #[test]

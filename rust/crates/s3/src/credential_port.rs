@@ -4,7 +4,7 @@
 //! [`crate::aws_credentials`] implements it over a provider that the process bound.
 
 use async_trait::async_trait;
-use logkeeper_effects::WallTime;
+use bijection_effects::WallTime;
 use rtdb_value::error::Result;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 

@@ -5,7 +5,7 @@
 
 use std::{pin::Pin, sync::Arc, time::Duration};
 
-use logkeeper_effects::WallClock;
+use bijection_effects::WallClock;
 use parking_lot::Mutex;
 use rtdb_domain::typed_tables::IndexStageExpiry;
 use rtdb_value::error::{Anomaly, Result};
@@ -185,7 +185,7 @@ impl DueReporter for Dues {
 mod tests {
     use std::sync::atomic::{AtomicI64, Ordering};
 
-    use logkeeper_effects::WallTime;
+    use bijection_effects::WallTime;
 
     use super::*;
 

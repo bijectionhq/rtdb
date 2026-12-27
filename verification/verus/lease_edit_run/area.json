@@ -1,5 +1,5 @@
 {
-  "summary": "How the row of a database's key leases is changed. The hint by which a collector finds the row is written before the row gets its first segment, so a cleaner that took an older hint has moved the row first, and the registration starts anew. Nobody hears of a change before the row holds it.",
+  "summary": "How the row of a database's key leases is changed. The change goes over the row that was read, so another writer that was faster makes it start anew. Nobody hears of a change before the row holds it.",
   "flags": [
     "--edition",
     "2024",
@@ -14,8 +14,6 @@
     "proof::lease_edit_run::begin": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
     "proof::lease_edit_run::LeaseEditRun::on": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
     "proof::lease_edit_run::LeaseEditRun::step": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
-    "proof::laws::a_first_segment_follows_its_hint": "verification/verus/lease_edit_run/laws.rs",
-    "proof::laws::a_lost_hint_stores_no_row": "verification/verus/lease_edit_run/laws.rs",
     "proof::laws::a_row_that_moved_is_read_again": "verification/verus/lease_edit_run/laws.rs"
   },
   "controls": {
@@ -41,31 +39,14 @@
       "mutate": [
         {
           "file": "verification/verus/lease_edit_run/laws.rs",
-          "find": "other => other,\n    };\n    match asked {\n        Next::Ask(_, run) => run.on(Told::Moved),",
-          "replace": "other => other,\n    };\n    match asked {\n        Next::Ask(_, run) => run.on(Told::Stored),"
+          "find": "Next::Ask(_, run) => run.on(Told::Moved),",
+          "replace": "Next::Ask(_, run) => run.on(Told::Stored),"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/lease_edit_run/laws.rs",
           "function": "a_row_that_moved_is_read_again",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_hint_that_was_lost_counts_as_the_same": {
-      "defect": "The hint of the law hears that the row stays as it is.",
-      "mutate": [
-        {
-          "file": "verification/verus/lease_edit_run/laws.rs",
-          "find": "Told::Changed { first: true, row });\n    match asked {\n        Next::Ask(_, run) => run.on(Told::Moved),",
-          "replace": "Told::Changed { first: true, row });\n    match asked {\n        Next::Ask(_, run) => run.on(Told::Same),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/lease_edit_run/laws.rs",
-          "function": "a_lost_hint_stores_no_row",
           "category": "postcondition not satisfied"
         }
       ]
@@ -83,40 +64,6 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
           "function": "begin",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_first_segment_has_no_hint": {
-      "defect": "A segment waits for collection in a row that no collector finds.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
-          "find": "Next::Ask(Act::Hint(row), LeaseEditRun { stage: Stage::Hinting })",
-          "replace": "Next::Ask(Act::Store(row), LeaseEditRun { stage: Stage::Storing })"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
-          "function": "on",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_lost_hint_is_enough": {
-      "defect": "Another writer changed the hint, and the caller hears that its change stands.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
-          "find": "(Stage::Hinting, Told::Moved) => Next::Done(Err(Unfinished::Moved))",
-          "replace": "(Stage::Hinting, Told::Moved) => Next::Done(Ok(()))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
-          "function": "on",
           "category": "postcondition not satisfied"
         }
       ]

@@ -2,8 +2,7 @@
 
 use std::sync::Arc;
 
-use keyhome::{Key32, KeyRuntime, Kms, Result};
-use logkeeper_proto::Bucket;
+use {logkeeper_primitives::Key32, bijection_object_store::Bucket, keyhome::{KeyRuntime, Kms, Result}};
 use rtdb_domain::names::{CellName, DomainName, PoolName};
 
 use crate::pool_keys::{PoolKeyPurpose, PoolKeys};
@@ -28,7 +27,7 @@ impl DueSigningKeys {
         Self { keys: PoolKeys::new(&DUE_SIGNING, domain, cell, pool, primary, replica, kms, runtime) }
     }
 
-    /// Stages a key in both buckets before its public key can be published.
+    /// Stages a key in the key home before its public key can be published.
     pub async fn stage(&self, version: u64) -> Result<Key32> {
         self.keys.stage(version).await
     }
@@ -40,8 +39,7 @@ impl DueSigningKeys {
 
 #[cfg(test)]
 mod tests {
-    use keyhome::{Change, Error};
-    use logkeeper_proto::Objects as _;
+    use {keyhome::{Change, Error}, bijection_object_store::Objects as _};
 
     use super::*;
     use crate::pool_keys::test_support::{TestCustody, runtime};
@@ -64,7 +62,7 @@ mod tests {
         assert_eq!(at.replica.get(path).await.unwrap().unwrap().0, stored);
         let home = at.home().await;
         let relative = first.keys.path(1);
-        let held = home.read(&relative).await.unwrap().unwrap();
+        let held = home.storage().read(&relative).await.unwrap().unwrap();
         let ciphertext = held.payload().strip_prefix(DUE_SIGNING.format).unwrap();
         assert!(at.kms.unwrap(&first.keys.context(&relative), ciphertext).await.is_ok());
         assert!(at.kms.unwrap(&first.keys.context(&first.keys.path(2)), ciphertext).await.is_err());
@@ -76,7 +74,7 @@ mod tests {
         let keys = keys(&at);
         let path = keys.keys.path(1);
         let unframed = at.kms.wrap(&keys.keys.context(&path), &Key32::new([5; 32])).await.unwrap();
-        at.home().await.commit(&path, Change::Create(&unframed)).await.unwrap();
+        at.home().await.storage().commit(&path, Change::Create(&unframed)).await.unwrap();
         assert!(matches!(keys.open(1).await, Err(Error::Corrupt(_))));
         assert!(matches!(keys.stage(1).await, Err(Error::Corrupt(_))));
     }
@@ -86,7 +84,7 @@ mod tests {
         let at = TestCustody::new();
         let keys = keys(&at);
         keys.stage(1).await.unwrap();
-        at.home().await.commit(&keys.keys.path(1), Change::Retire).await.unwrap();
+        at.home().await.storage().commit(&keys.keys.path(1), Change::Retire).await.unwrap();
         assert!(matches!(keys.stage(1).await, Err(Error::Punctured)));
         assert!(matches!(keys.open(1).await, Err(Error::Punctured)));
     }

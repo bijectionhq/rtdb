@@ -10,7 +10,7 @@ use rtdb_domain::scope::DecisionScope;
 use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 
 use bytes::Bytes;
-use logkeeper_contract::{Head, Lsn};
+use {logkeeper_proto::Head, logkeeper_contract::Lsn};
 use rtdb_adapter_services::protocol::{
     decode::data::{DecodedRead, DecodedSealedChanges},
     proto::{
@@ -65,8 +65,36 @@ impl rtdb_adapter_services::data::adapter::AdapterIngress for DirectoryIngress {
     }
 }
 
+/// A node that holds no placement of any database.
+#[derive(Debug)]
+struct UnplacedIngress;
+
+#[async_trait::async_trait]
+impl rtdb_adapter_services::data::adapter::AdapterIngress for UnplacedIngress {
+    fn pool(&self) -> &str { "pool" }
+
+    async fn reader(
+        &self, _: &str, _: &Principal, _: rtdb_grpc::origin::RequestOrigin, _: rtdb_history::attachment::read_bound::ReplicaRead,
+    ) -> Result<rtdb_adapter_services::data::adapter::ReaderTarget> {
+        Err(Anomaly::from_code(rtdb_value::errors::FOLLOWER_UNAVAILABLE, "No node serves this database"))
+    }
+
+    async fn writer(
+        &self, _: &str, _: &Principal, _: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_services::data::adapter::WriterPurpose,
+    ) -> Result<rtdb_adapter_services::data::adapter::WriterTarget> {
+        panic!("an exact read asks for no writer")
+    }
+}
+
 async fn serve_directory(
     heads: Arc<NodeHeads>, grants: &[(&str, rtdb_auth::PolicyGrant)],
+) -> (serving_fixture::Running, rtdb_adapter_api::DataClient<tonic::transport::Channel>) {
+    serve_pool(Arc::new(DirectoryIngress), heads, grants).await
+}
+
+async fn serve_pool(
+    ingress: Arc<dyn rtdb_adapter_services::data::adapter::AdapterIngress>, heads: Arc<NodeHeads>,
+    grants: &[(&str, rtdb_auth::PolicyGrant)],
 ) -> (serving_fixture::Running, rtdb_adapter_api::DataClient<tonic::transport::Channel>) {
     use rtdb_adapter_services::data::service::{DataRoutes, PoolData};
     use rtdb_flight_sql::{FlightPorts, FlightTransport};
@@ -77,7 +105,7 @@ async fn serve_directory(
         rules: vec![MethodRule::any(Method::Password)],
         grants: grants.iter().map(|(name, grant)| ((*name).into(), [("orders".into(), grant.clone())].into())).collect(),
     };
-    let data = DataRoutes::Pool(PoolData { ingress: Arc::new(DirectoryIngress), heads });
+    let data = DataRoutes::Pool(PoolData { ingress, heads });
     let running = serving_fixture::Running::start_with_grpc(
         None, FlightTransport::default(), FlightPorts::default(),
         serving_fixture::Grpc { data: Some(data), auth: Some(auth), ..Default::default() }, &[],
@@ -324,7 +352,7 @@ async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log
     let through = receipt.basis.position();
     let oid = writer.confirmed_head().await.unwrap().snapshot().table_entry(&table().table_ref()).unwrap().oid;
     let parked = writer.park_cold().await.unwrap();
-    assert!(matches!(writer.seal_parked(parked).await.unwrap().value, logkeeper_contract::Head::Sealed { .. }));
+    assert!(matches!(writer.seal_parked(parked).await.unwrap().value, logkeeper_proto::Head::Sealed { .. }));
     drop(writer);
 
     let logs = Arc::new(CellLogs(cell.logs().clone()));
@@ -394,10 +422,10 @@ impl ParkedOwner {
     async fn park(&self, writer: rtdb_writer::WriterHandle) {
         let log = self.log();
         let Head::Open { genesis, .. } = log.head().await.unwrap().value else { panic!("a serving writer's head is hot") };
-        let segment = logkeeper_contract::SegmentRef::new(genesis);
+        let segment = logkeeper_proto::SegmentRef::new(genesis);
         let parked = writer.park_cold().await.unwrap();
         let cold = writer.seal_parked(parked).await.unwrap();
-        writer.drop_parked_history(&log, &segment, cold.value.checkpoint().unwrap()).await.unwrap();
+        writer.drop_parked_history(&log, cold.value.checkpoint().unwrap()).await.unwrap();
     }
 
     /// Suspends the parked database and answers the log position of its fence.
@@ -627,7 +655,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
         None, DecisionScope::unrestricted()).await.unwrap().0.basis.position();
 
     let parked = writer.park_cold().await.unwrap();
-    assert!(matches!(writer.seal_parked(parked).await.unwrap().value, logkeeper_contract::Head::Sealed { .. }));
+    assert!(matches!(writer.seal_parked(parked).await.unwrap().value, logkeeper_proto::Head::Sealed { .. }));
     drop(writer);
 
     let retain_until = Timestamp(1_000_000_000);
@@ -864,7 +892,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
         None, DecisionScope::unrestricted()).await.unwrap().0.basis.position();
 
     let parked = child.park_cold().await.unwrap();
-    assert!(matches!(child.seal_parked(parked).await.unwrap().value, logkeeper_contract::Head::Sealed { .. }));
+    assert!(matches!(child.seal_parked(parked).await.unwrap().value, logkeeper_proto::Head::Sealed { .. }));
     drop(child);
 
     let follower = Arc::new(DatabaseHandle::follow(std::sync::Arc::new(cell.reader(child_db.0).await)).await.unwrap());
@@ -1261,6 +1289,65 @@ fn count_at(db: Db, at: u64) -> proto::ReadRequest {
     }
 }
 
+/// The archive answers with the seal evidence of its whole cut, so an account of one place gets nothing from it.
+#[tokio::test]
+async fn an_exact_read_of_a_sealed_database_is_refused_to_a_reader_of_one_place() {
+    use proto::read_reply::Outcome;
+    use rtdb_adapter_services::protocol::status::decode_status_refusal;
+
+    let cell = HostedCell::new(Arc::new(|| Timestamp(100))).with_scoped_heads();
+    let registers = DueStore::in_memory();
+    let logs = Arc::new(CellLogs(cell.logs().clone()));
+    let heads = NodeHeads::new(
+        HeadAccess::new(registers.clone(), Arc::clone(&logs) as Arc<dyn PoolLogs>, None, Cell::new("cell")),
+        rtdb_host::database_runtime::install().frame_facts(),
+        rtdb_adapter_services::cell::heads::collaborators::CellHeadsCollaborators {
+            sealed_changes_reader: Some(sealed_changes_reader(&cell)), ..Default::default()
+        },
+    );
+    let (db, successor) = (Db(Uuid::from_u128(31)), Db(Uuid::from_u128(32)));
+    register_database(&registers, "orders", db).await;
+    cell.create(db.0).await;
+    let writer = cell.writer(db.0, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let at = writer.adapter_submit(epoch, [4; 32], adapter::Submit {
+        fence_lineage: None, blinding: None,
+        database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![1; 16]).unwrap(),
+        guards: vec![], ops: vec![define(), put(b"held", b"value", b"unit")], within: None,
+    }, None, DecisionScope::unrestricted()).await.unwrap().0.basis.position();
+    let parked = writer.park_cold().await.unwrap();
+    assert!(matches!(writer.seal_parked(parked).await.unwrap().value, Head::Sealed { .. }));
+    drop(writer);
+    cell.logs().set_time(500_000_000);
+    seal_with_hold(&logs, &registers, "orders", db, successor, Some((at, 100)), Some(Timestamp(1_000_000_000))).await;
+
+    let read = RightSet::only(Right::Read).with(Right::ReadProtected);
+    let (running, mut client) = serve_pool(Arc::new(UnplacedIngress), heads, &[
+        ("full", rtdb_auth::PolicyGrant::rights(read)),
+        ("home", rtdb_auth::PolicyGrant::scoped(read, rtdb_domain::scope::ScopeGrant {
+            read: [PLACE.to_vec()].into(), ..Default::default()
+        })),
+    ]).await;
+    let exact = proto::ReadRequest { database: "orders".into(), report_work: false, ..count_at(db, at) };
+
+    let reply = client.read(directory_request("full", exact.clone())).await.unwrap().into_inner().message().await.unwrap().unwrap();
+    let Some(Outcome::Page(page)) = reply.outcome else { panic!("the archive answers a reader of every row: {reply:?}") };
+    assert_eq!(counted(&page), 1);
+    assert!(page.evidence.is_some(), "a page of the archive carries the evidence of its cut");
+
+    let refused = |status: tonic::Status| decode_status_refusal(&status).unwrap().reason.unwrap();
+    let witnessed = client.read(directory_request("home", exact.clone())).await.err().expect("a witnessed read is refused");
+    assert_eq!(refused(witnessed), Reason::Unsupported(proto::refusal::Unsupported {
+        feature: rtdb_trust::principal::ROW_VISIBILITY.into(),
+    }));
+    // The request that this reader may ask of a live database finds no placement, and the archive adds nothing to that.
+    let admitted = client.read(directory_request("home", proto::ReadRequest { unwitnessed: true, ..exact }))
+        .await.err().expect("no page of the archive is sent");
+    assert_eq!(refused(admitted), Reason::Unavailable(Empty {}));
+    running.stop().await;
+}
+
 fn counted(page: &proto::ReadPage) -> u64 {
     match page.answers[0].answer {
         Some(proto::answer::Answer::Count(count)) => count,
@@ -1327,7 +1414,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
     let tail = write(6, vec![data(b"old-tail", old), data(b"new-tail", new)]).await;
     let reverted = write(7, vec![grant(old)]).await;
     let parked = writer.park_cold().await.unwrap();
-    assert!(matches!(writer.seal_parked(parked).await.unwrap().value, logkeeper_contract::Head::Sealed { .. }));
+    assert!(matches!(writer.seal_parked(parked).await.unwrap().value, logkeeper_proto::Head::Sealed { .. }));
     cell.logs().set_time(500_000_000);
     let terminal = seal_with_hold(&logs, &registers, "orders", db, successor, None, Some(Timestamp(1_000_000_000))).await;
     assert!(reverted <= terminal);

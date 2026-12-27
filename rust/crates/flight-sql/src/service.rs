@@ -9,7 +9,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_crypto::symmetric::same_secret;
 use rtdb_session::{host::SessionHost, node_runtime::Node};
 use rtdb_auth::{Right};
-use logkeeper_effects::WallClock;
+use bijection_effects::WallClock;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming};

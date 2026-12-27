@@ -137,8 +137,8 @@ pub const POOL_DOMAIN_UNKNOWN: Code = Code::new("rtdb.multi/pool-domain-unknown"
 /// A rotation named a KEK generation that is not the pool's newest one, or that no other can follow. It changed nothing,
 /// unless the error says that the outcome is unknown: a later rotation then came after its order was recorded.
 pub const POOL_KEK_GENERATION: Code = Code::new("rtdb.cell/pool-kek-generation", Kind::Conflict(ConflictKind::Conflict));
-/// An operator's statement that a keeper's store is destroyed is empty or too long.
-pub const DESTROYED_STORE_STATEMENT: Code = Code::new("rtdb.cell/destroyed-store-statement", Kind::Incorrect(IncorrectKind::Invalid));
+/// An operator's statement of what an ended node's logs may miss is empty or too long.
+pub const GIVE_UP_STATEMENT: Code = Code::new("rtdb.cell/give-up-statement", Kind::Incorrect(IncorrectKind::Invalid));
 pub const POOL_NOT_EMPTY: Code = public::POOL_NOT_EMPTY.named("rtdb.cell/pool-not-empty");
 pub const POOL_CLOSED: Code = public::POOL_CLOSED.named("rtdb.cell/pool-closed");
 pub const POOL_SCOPE: Code = Code::new("rtdb.auth/pool-scope", Kind::Forbidden(ForbiddenKind::PermissionDenied));

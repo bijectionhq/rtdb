@@ -10,11 +10,10 @@ use std::{fmt, future::Future};
 
 use bytes::Bytes;
 use futures::{StreamExt, stream::FuturesOrdered};
-use logkeeper_contract::{
-    AcceptedPage, AppendExpectation, AppendVerificationError, BatchSeal, Fresh, Lsn, Record as KeeperRecord,
-    Refusal, SegmentId, SegmentRef, Stamps, Tail, Unknown, UnknownCause, VerifiedAppend, VerifiedAppendError,
-    VerifiedPacket, WriteError, WriteResult,
-};
+use {logkeeper_proto::{
+    AcceptedPage, AppendExpectation, AppendVerificationError, Fresh, Cause, SegmentRef, Stamps, Tail, Unknown, UnknownCause,
+    VerifiedAppend, VerifiedAppendError, VerifiedPacket, WriteFailure, WriteResult,
+}, logkeeper_contract::{BatchSeal, Lsn, Record as KeeperRecord, SegmentId}};
 use rtdb_history::Entry as Sections;
 use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, HeaderCommitment, HeaderInput, IdleRefusal, RestoredRecordOpening};
 use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
@@ -30,7 +29,7 @@ use crate::served::ServedStanding;
 /// It never holds the database, so the waiter reads afresh after each wake.
 #[derive(Clone)]
 pub struct AppliedWatch {
-    clock: std::sync::Arc<dyn logkeeper_effects::Monotonic>,
+    clock: std::sync::Arc<dyn bijection_effects::Monotonic>,
     applied: tokio::sync::watch::Receiver<Lsn>,
     db_log: SegmentLog,
 }
@@ -49,8 +48,8 @@ impl AppliedWatch {
         tokio::select! {
             biased;
             changed = self.applied.changed() => changed.map_err(|_| Anomaly::from_code(crate::errors::DATABASE_CLOSED, "The database closed")),
-            held = self.db_log.wait_after(applied, logkeeper_effects::Tick::from_std(until.into_std())), if self.db_log.seat().is_some() => held,
-            _ = self.clock.sleep_until(logkeeper_effects::Tick::from_std(until.into_std())) => Ok(()),
+            held = self.db_log.wait_after(applied, bijection_effects::Tick::from_std(until.into_std())), if self.db_log.seat().is_some() => held,
+            _ = self.clock.sleep_until(bijection_effects::Tick::from_std(until.into_std())) => Ok(()),
         }
     }
 
@@ -144,8 +143,6 @@ pub enum SegmentLogError {
     /// did not give it back. The writer keeps its segment. [`SegmentLog::ready`] asks the key home once more, so the next
     /// send needs no roll, which would need the key home too.
     KeyUnavailable,
-    /// No keeper accepted the proposed ceiling.
-    WallAhead { wall_us: i64 },
     Conflict { head: Lsn },
     /// Below what the log retains: the first readable position is `base`.
     Trimmed { base: Lsn },
@@ -157,15 +154,17 @@ pub enum SegmentLogError {
     Unauthorized,
     /// The caller's authenticated scope does not admit the requested log operation.
     NotInScope,
-    StorageDenied { operation: logkeeper_contract::ObjectOperation, object: String },
+    StorageDenied { access: logkeeper_proto::StorageAccess, object: String },
     NotFound,
     Ended { size: Lsn, split: bool },
     /// A mutation may have taken effect.
     Unavailable,
     /// The keeper definitely refused the request as malformed.
     Malformed,
-    /// The head CAS judge refused publication before writing.
-    JudgeRefused { code: String, detail: String },
+    /// The stored head does not decode, or does not hold together.
+    DamagedHead(String),
+    /// The segment has members of another replication policy than this node runs. A node with that policy reads it.
+    OtherReplication(String),
     /// A sealed frame requires the selected stream interpreter.
     Extension { at: Lsn, kind: ExtensionKind },
     /// Served data failed verification.
@@ -181,31 +180,18 @@ pub enum SegmentLogError {
     Equivocated { held: Option<BatchSeal>, sent: BatchSeal },
 }
 
-/// The log drop or the publication that must precede it failed.
-pub enum DropCoveredError {
-    Log(SegmentLogError),
-    Evidence(Anomaly),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DropDisposition {
-    Dropped,
-    StillNeeded,
-    Pending,
-}
-
 impl SegmentLogError {
     /// What a caller takes from it for good.
     fn word(&self) -> crate::refusal::Word {
         use crate::refusal::Word;
         match self {
-            Self::Corrupted | Self::SplitHistory(_) | Self::Equivocated { .. } => Word::Damaged,
+            Self::Corrupted | Self::DamagedHead(_) | Self::SplitHistory(_) | Self::Equivocated { .. } => Word::Damaged,
             Self::Trimmed { .. } => Word::Retired,
             Self::Ended { .. } => Word::Ended,
-            Self::JudgeRefused { code, .. } => crate::refusal::said(code),
-            Self::Fenced | Self::Expired | Self::Refused | Self::WallAhead { .. } | Self::Conflict { .. } | Self::Unauthorized
+            Self::Fenced | Self::Expired | Self::Refused | Self::Conflict { .. } | Self::Unauthorized
             | Self::NotInScope | Self::StorageDenied { .. } | Self::NotFound | Self::TooLarge { .. } | Self::Full
-            | Self::PastEnd { .. } | Self::Unavailable | Self::KeyUnavailable | Self::Malformed | Self::Extension { .. } => Word::NotKnown,
+            | Self::PastEnd { .. } | Self::Unavailable | Self::KeyUnavailable | Self::Malformed | Self::OtherReplication(_)
+            | Self::Extension { .. } => Word::NotKnown,
         }
     }
 }
@@ -246,9 +232,6 @@ pub use charge::retained_charge;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cover;
 use cover::advance_cover;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod drop_step;
 mod entry;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod frame_step;
@@ -335,20 +318,11 @@ impl SeatedLog {
     pub fn segment(&self) -> SegmentRef { self.writer.segment() }
 
     /// What a round on the seat's own segment says of the head. Records above the commit leave it open.
-    fn answered_head(&self, own: &crate::seat::Stand, query: &logkeeper_contract::Query) -> FreshHead {
+    fn answered_head(&self, own: &crate::seat::Stand, query: &logkeeper_proto::Query) -> FreshHead {
         if !query.committed() { return FreshHead::Uncommitted; }
         FreshHead::Held {
             end: crate::ends::FreshEnd::answered(self.database_id(), own.segment.id.0, self.epoch, query.target.0),
         }
-    }
-
-    /// The latest time that a keeper can stamp an append sent now, whose clock may be `max_behind_us` late: the time that such
-    /// an append takes. `None` where this host's clock may propose none, since it is too far from the keepers' time: the write
-    /// asks them for its time first. So a wrong clock here moves no commit time past the limit that holds for a round.
-    pub fn append_time(&self, local_wall_us: i64, max_behind_us: u64) -> Option<rtdb_value::timestamp::Timestamp> {
-        let ceiling = self.writer.propose_witness_ceiling(local_wall_us)?;
-        let at = segment_log_w41_step::latest_stamp(ceiling, max_behind_us);
-        self.log.reaches(at).then_some(rtdb_value::timestamp::Timestamp(at))
     }
 
     /// The time by which a lapse here is judged, where this host's wall clock reads `wall_us`: the wall, or the keepers' last
@@ -425,9 +399,9 @@ impl SeatedLog {
     /// Check the immutable partition once, then sample revocable authority.
     /// Publication must sample it again after any intervening work.
     pub fn settle_prepared(
-        &self, packets: &[PacketSettlement], records: &[(Lsn, KeeperRecord)], ceiling: Option<i64>,
+        &self, packets: &[PacketSettlement], records: &[(Lsn, KeeperRecord)],
     ) -> SegmentLogResult<Lsn> {
-        let end = PacketSettlement::settled_end(packets, records, ceiling).ok_or(SegmentLogError::Corrupted)?;
+        let end = PacketSettlement::settled_end(packets, records).ok_or(SegmentLogError::Corrupted)?;
         self.require_current()?;
         self.require_sending_authority(packets, self.stand())?;
         Ok(end)
@@ -464,8 +438,8 @@ impl SeatedLog {
     /// read with the stand fixed ([`crate::seat::Seat::observe_head_at`]): an in-place segment roll advances the register
     /// version while retaining the writer's epoch, and a successor's head answers the epoch recorded there. The one owner
     /// of this choice for every scope check: the caller still refuses a head it does not own or a stand seen fenced.
-    pub async fn head_epoch(&self) -> logkeeper_contract::ReadResult<(u64, bool)> {
-        if !self.writer.accepts_epoch(self.epoch.0) { return Err(Refusal::Fenced); }
+    pub async fn head_epoch(&self) -> logkeeper_proto::ReadResult<(u64, bool)> {
+        if !self.writer.accepts_epoch(self.epoch.0) { return Err(Cause::Fenced); }
         if self.has_head_lease() { return Ok((self.epoch.0, true)) }
         let (recorded, owns_head) = self.writer.observe_head_at(&self.log, self.epoch.0).await?;
         Ok((authority::named_epoch(self.epoch.0, recorded.0, owns_head), owns_head))
@@ -475,7 +449,7 @@ impl SeatedLog {
     pub fn leased_head(&self) -> Option<crate::seat::HeadOwnedNow> { self.judged_head(self.has_head_lease()) }
 
     /// This writer's ownership of the head, under its lease or by one read of the register ([`Self::head_epoch`]).
-    pub async fn owned_head(&self) -> logkeeper_contract::ReadResult<Option<crate::seat::HeadOwnedNow>> {
+    pub async fn owned_head(&self) -> logkeeper_proto::ReadResult<Option<crate::seat::HeadOwnedNow>> {
         let (_, owns) = self.head_epoch().await?;
         Ok(self.judged_head(owns))
     }
@@ -483,9 +457,9 @@ impl SeatedLog {
     /// Whether the register still names `segment`, one of this seat's own, read afresh. No successor has sealed over it.
     pub async fn holds_segment(
         &self, segment: logkeeper_contract::SegmentId,
-    ) -> logkeeper_contract::ReadResult<Option<crate::seat::HeadOwnedNow>> {
+    ) -> logkeeper_proto::ReadResult<Option<crate::seat::HeadOwnedNow>> {
         let head = self.log.head().await?;
-        Ok(self.judged_head(matches!(head.value, logkeeper_contract::Head::Open { segment: named, .. } if named == segment)))
+        Ok(self.judged_head(matches!(head.value, logkeeper_proto::Head::Open { segment: named, .. } if named == segment)))
     }
 
     fn judged_head(&self, owns: bool) -> Option<crate::seat::HeadOwnedNow> {
@@ -508,7 +482,7 @@ impl SeatedLog {
     }
 
     /// The exact versioned `Hot` head whose CAS installed this seated writer's active segment.
-    pub fn installed_head(&self) -> Option<logkeeper_contract::Versioned<logkeeper_contract::Head>> {
+    pub fn installed_head(&self) -> Option<logkeeper_proto::Versioned<logkeeper_proto::Head>> {
         self.stand().installed_head.clone()
     }
 
@@ -518,12 +492,11 @@ impl SeatedLog {
         &self,
         group: SealedGroup<'_>,
         kind: AppendKind,
-        max_wall_us: Option<i64>,
     ) -> WriteResult<SeatedPending> {
         let log = self.writer.bind_origin(&self.log, self.epoch.0)?;
         let pending = self
             .writer
-            .send_group(group, kind, max_wall_us, Arc::clone(&log.verifier))
+            .send_group(group, kind, Arc::clone(&log.verifier))
             .await?;
         let origin = AppendOrigin::from_seat(self, log, Arc::clone(pending.stand()), group_digest(&group));
         Ok(SeatedPending { origin, pending })
@@ -536,12 +509,11 @@ impl SeatedLog {
         expected_segment: SegmentId,
         group: SealedGroup<'_>,
         kind: AppendKind,
-        max_wall_us: Option<i64>,
     ) -> WriteResult<SeatedPending> {
         let log = self.writer.bind_origin(&self.log, self.epoch.0)?;
         let pending = self
             .writer
-            .send_group_for_segment(expected_segment, group, kind, max_wall_us, Arc::clone(&log.verifier))
+            .send_group_for_segment(expected_segment, group, kind, Arc::clone(&log.verifier))
             .await?;
         let origin = AppendOrigin::from_seat(self, log, Arc::clone(pending.stand()), group_digest(&group));
         Ok(SeatedPending { origin, pending })
@@ -553,20 +525,19 @@ impl SeatedLog {
         &self,
         group: SealedGroup<'_>,
         kind: AppendKind,
-        max_wall_us: Option<i64>,
     ) -> std::result::Result<VerifiedGroupObservation, VerifiedAppendError> {
         let (at, records) = group.claim()
-            .ok_or(VerifiedAppendError::Write(WriteError::Definite(Refusal::Malformed)))?;
+            .ok_or(VerifiedAppendError::Write(WriteFailure::Definite(Cause::Malformed)))?;
         let count = records.len();
         let expected = Lsn(
             at.0.checked_add(count as u64 - 1)
-                .ok_or(VerifiedAppendError::Write(WriteError::Definite(Refusal::Malformed)))?,
+                .ok_or(VerifiedAppendError::Write(WriteFailure::Definite(Cause::Malformed)))?,
         );
         let log = self.writer.bind_origin(&self.log, self.epoch.0).map_err(VerifiedAppendError::Write)?;
         let sent_digest = logkeeper_contract::chain_fold(logkeeper_contract::EMPTY_CHAIN, records.iter());
         let (sent_stand, outcome) = self
             .writer
-            .append_with_ceiling_stand(at, records, kind, max_wall_us, Arc::clone(&log.verifier))
+            .append_stand(at, records, kind, Arc::clone(&log.verifier))
             .await;
         let verified = outcome?;
         let origin = AppendOrigin::from_seat(self, log, sent_stand, sent_digest);
@@ -639,8 +610,8 @@ impl Drop for Polling<'_> {
 /// Reads the committed position until it passes `applied` or `until` passes, publishing each read to `found`.
 /// Between reads of a caught-up log it pauses with bounded exponential backoff.
 async fn poll_committed<F>(
-    clock: &dyn logkeeper_effects::Monotonic, found: &tokio::sync::watch::Sender<u64>,
-    applied: Lsn, until: logkeeper_effects::Tick, mut read: impl FnMut() -> F,
+    clock: &dyn bijection_effects::Monotonic, found: &tokio::sync::watch::Sender<u64>,
+    applied: Lsn, until: bijection_effects::Tick, mut read: impl FnMut() -> F,
 ) -> Result<()>
 where
     F: Future<Output = Result<Lsn>>,
@@ -664,19 +635,19 @@ where
 /// append rounds under the strongest required live policy floor).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IdleBeaconProjection {
-    pub policy_floor: logkeeper_contract::ClockBounds,
+    pub policy_floor: logkeeper_law::ClockBounds,
     pub lower: rtdb_value::timestamp::Timestamp,
     pub upper: rtdb_value::timestamp::Timestamp,
 }
 
 /// A fresh checked keeper round for one database's idle Beacon, carrying its
-/// authenticated [`VerifiedClockRound`](logkeeper_contract::VerifiedClockRound)
+/// authenticated [`VerifiedClockRound`](logkeeper_proto::VerifiedClockRound)
 /// and an optional strict-advancement guard enforced before sealing.
 pub struct IdleTimeSample {
     opening: crate::seat::Opening,
     database: uuid::Uuid,
     stamps: Stamps,
-    round: logkeeper_contract::VerifiedClockRound,
+    round: logkeeper_proto::VerifiedClockRound,
     min_strict_floor: Option<rtdb_value::timestamp::Timestamp>,
 }
 
@@ -689,19 +660,19 @@ impl IdleTimeSample {
         rtdb_value::timestamp::Timestamp(self.round.latest_begin_us())
     }
 
-    pub fn lower_bound(&self) -> logkeeper_contract::SafeLowerBound {
+    pub fn lower_bound(&self) -> logkeeper_law::SafeLowerBound {
         self.round.lower_bound()
     }
 
-    pub fn policy_floor(&self) -> logkeeper_contract::ClockBounds {
+    pub fn policy_floor(&self) -> logkeeper_law::ClockBounds {
         self.round.policy_floor()
     }
 
-    pub fn signed_bounds(&self) -> logkeeper_contract::ClockBounds {
+    pub fn signed_bounds(&self) -> logkeeper_law::ClockBounds {
         self.round.signed_bounds()
     }
 
-    pub fn effective_bounds(&self) -> logkeeper_contract::ClockBounds {
+    pub fn effective_bounds(&self) -> logkeeper_law::ClockBounds {
         self.round.effective_bounds()
     }
 
@@ -1009,7 +980,7 @@ impl SegmentLog {
     /// asks for another round.
     async fn fresh_round(&self, seat: &SeatedLog, before: &crate::seat::Stand, left: u8) -> SegmentLogResult<Option<FreshHead>> {
         let answered = match seat.log.head_reads().fresh(&seat.log.log_ref()).await {
-            Err(Refusal::Unreachable) => return self.unanswered_head(seat).await.map(Some),
+            Err(Cause::Unreachable) => return self.unanswered_head(seat).await.map(Some),
             answer => hot_answer(answer)?,
         };
         let named = answered.as_ref().map(|(segment, _)| *segment);
@@ -1072,12 +1043,12 @@ impl SegmentLog {
         let active = sealed_end.is_none();
         let page = match (seat.log.segments().read(segment, from, limit).await, sealed_end) {
             (Ok(page), _) => page,
-            (Err(Refusal::Punctured), Some(end)) => {
+            (Err(Cause::Punctured), Some(end)) => {
                 let base = record_step::puncture_floor(end.0).ok_or(SegmentLogError::Corrupted)?;
                 return Err(SegmentLogError::Trimmed { base: Lsn(base) });
             }
-            (Err(Refusal::Trimmed { base }), _) => return Self::trimmed_page(from, base, floor, active, stood),
-            (Err(Refusal::Equivocated { sent, .. }), _) => return Err(self.commitment_fault(segment, from, *sent).await),
+            (Err(Cause::Trimmed { base }), _) => return Self::trimmed_page(from, base, floor, active, stood),
+            (Err(Cause::Equivocated { sent, .. }), _) => return Err(self.commitment_fault(segment, from, *sent).await),
             (Err(error), _) => return Err(log_error(error)),
         };
         let mut tail = Self::opening_tail(&stand, stood, &page);
@@ -1096,8 +1067,8 @@ impl SegmentLog {
     /// Only an active segment can be empty past the checkpoint.
     fn trimmed_page(from: Lsn, base: Lsn, floor: Lsn, active: bool, stood: Option<Tail>) -> SegmentLogResult<Page> {
         use crate::segment_step::{TrimmedPageStep, trimmed_page_step};
-        use logkeeper_contract::TrimmedRead;
-        let read = logkeeper_contract::trimmed_read(from.0, base.0);
+        use logkeeper_law::TrimmedRead;
+        let read = logkeeper_law::trimmed_read(from.0, base.0);
         let below = matches!(read, TrimmedRead::BelowFloor { .. });
         match (trimmed_page_step(below, active, base.0), read) {
             (TrimmedPageStep::BelowFloor, _) => Err(SegmentLogError::Trimmed { base }),
@@ -1145,14 +1116,14 @@ impl SegmentLog {
         Ok(Page { floor, head: page.committed, active, records, ends, tail })
     }
 
-    pub fn watch_applied(&self, clock: std::sync::Arc<dyn logkeeper_effects::Monotonic>, applied: tokio::sync::watch::Receiver<Lsn>) -> AppliedWatch {
+    pub fn watch_applied(&self, clock: std::sync::Arc<dyn bijection_effects::Monotonic>, applied: tokio::sync::watch::Receiver<Lsn>) -> AppliedWatch {
         AppliedWatch { clock, applied, db_log: self.clone() }
     }
 
     /// Waits until `until` for a committed record after `applied`, sharing one
     /// log long poll among this log's concurrent waiters.
     /// A caught-up log holds the waiter until `until`: the poll repeats with bounded exponential backoff, never spinning.
-    pub async fn wait_after(&self, applied: Lsn, until: logkeeper_effects::Tick) -> Result<()> {
+    pub async fn wait_after(&self, applied: Lsn, until: bijection_effects::Tick) -> Result<()> {
         let seat = self.seated_on().map_err(segment_log_error)?;
         let clock = seat.log.monotonic.as_ref();
         let tail = &*self.tail;
@@ -1193,38 +1164,6 @@ impl SegmentLog {
             Err(SegmentLogError::Trimmed { .. }) => Ok(from),
             Err(error) => Err(segment_log_error(error)),
         }
-    }
-
-    /// Attempts the fenced tail segments within the checkpoint and the writer's read bound, oldest first.
-    /// Each drop must obtain admission and settle independently, and the first that does not drop stops the pass.
-    pub async fn drop_covered<Drop>(
-        &self, coverage: &logkeeper_contract::Checkpoint, through: Lsn,
-        drop_segment: impl Fn(SegmentRef, Lsn) -> Drop + Send,
-    ) -> std::result::Result<(), DropCoveredError>
-    where
-        Drop: Future<Output = std::result::Result<DropDisposition, DropCoveredError>> + Send,
-    {
-        let seat = self.seated_on().map_err(DropCoveredError::Log)?;
-        let stand = seat.stand();
-        let nexts = stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment)).map(|segment| segment.genesis.base.0).collect();
-        // Drops stay an oldest-first prefix of the tail: a failover's predecessor walk stops at the first dropped
-        // segment, so a segment left behind an undropped older one would leave no writer's tail holding the older.
-        let mut pass = drop_step::DropPass::begin(nexts, coverage.through.0, through.0);
-        let mut failure = None;
-        while let Some((at, end)) = pass.asks() {
-            let Some(segment) = stand.tail.get(at) else { break };
-            match drop_segment(segment.clone(), Lsn(end)).await {
-                Ok(DropDisposition::Dropped) => pass.went(),
-                Ok(DropDisposition::StillNeeded | DropDisposition::Pending) => break,
-                Err(error) => {
-                    failure = Some(error);
-                    break;
-                }
-            }
-        }
-        let dropped: Vec<_> = stand.tail.iter().take(pass.gone).map(|segment| segment.id).collect();
-        seat.writer.forget(&dropped);
-        failure.map_or(Ok(()), Err)
     }
 
     async fn verify_idle_stamp_chains(seat: &SeatedLog, segment: &SegmentRef, stamps: &Stamps) -> Result<()> {
@@ -1556,7 +1495,7 @@ impl SegmentLog {
 
     /// Destroys the key of `segment`'s record at `at`, which `basis` must cover.
     pub async fn puncture_frame(&self, page: &AcceptedPage, at: Lsn, segment: &SegmentRef, basis: &crate::TrimBasis) -> Result<()> {
-        let released = basis.release(segment, at).ok_or_else(|| crate::log_error(Refusal::InvalidBasis))?;
+        let released = basis.release(segment, at).ok_or_else(|| crate::log_error(Cause::InvalidBasis))?;
         self.puncture_accepted(page, released, segment).await
     }
 
@@ -1640,20 +1579,13 @@ impl SegmentLog {
     /// Retains the caller's exact batch across retries. Only the Logkeeper port needs
     /// owned record descriptors, whose Bytes share the sealed payloads.
     pub async fn send_shared(&self, records: Arc<SealedRows>, kind: AppendKind) -> std::result::Result<Claim, AppendFailure> {
-        let ceiling = self.seated_on().map_err(AppendFailure::Definite)?.log.bounded_append(None);
-        self.send_shared_with_ceiling(records, kind, ceiling).await
-    }
-
-    pub async fn send_shared_with_ceiling(
-        &self, records: Arc<SealedRows>, kind: AppendKind, max_wall_us: Option<i64>,
-    ) -> std::result::Result<Claim, AppendFailure> {
-        self.send_shared_until(records, kind, max_wall_us, std::future::pending()).await
+        self.send_shared_until(records, kind, std::future::pending()).await
     }
 
     /// The same, for a caller that can be asked to stop. A later group that waits for room while none of the batch is in
     /// flight gives up once `stops` resolves. The groups before it landed, so the outcome of the batch is unknown.
     pub async fn send_shared_until(
-        &self, records: Arc<SealedRows>, kind: AppendKind, max_wall_us: Option<i64>,
+        &self, records: Arc<SealedRows>, kind: AppendKind,
         stops: impl Future<Output = ()> + Send + 'static,
     ) -> std::result::Result<Claim, AppendFailure> {
         let seat = self.seated_on().map_err(AppendFailure::Definite)?.clone();
@@ -1666,7 +1598,7 @@ impl SegmentLog {
         let mut refused = None;
         while let Some(range) = groups.next() {
             let group = records.group(range.clone());
-            match seat.send_group(group, kind, max_wall_us).await {
+            match seat.send_group(group, kind).await {
                 Ok(pending) => sent.push(pending),
                 Err(error) => match send_step::opening(untaken(&error), !sent.is_empty()) {
                     send_step::Opening::Unclaimed => return Ok(Claim::Busy),
@@ -1713,8 +1645,8 @@ impl SegmentLog {
                         seat.writer.is_withdrawn(), current_stand.fence_seen(), current_stand.unknown_seen(),
                     ) {
                         send_step::Seat::Sends => None,
-                        send_step::Seat::Gone => Some(WriteError::Definite(Refusal::Fenced)),
-                        send_step::Seat::InDoubt => Some(WriteError::unknown(UnknownCause::Append)),
+                        send_step::Seat::Gone => Some(WriteFailure::Definite(Cause::Fenced)),
+                        send_step::Seat::InDoubt => Some(WriteFailure::unknown(UnknownCause::Append)),
                     };
                     if let Some(error) = ends {
                         let _ = landed.drain(&mut inflight).await;
@@ -1726,7 +1658,7 @@ impl SegmentLog {
                     // seat in order, never waiting for the capability while still holding it.
                     if group.sealed_for().is_bound() {
                         loop {
-                            match seat.send_group(group, kind, max_wall_us).await {
+                            match seat.send_group(group, kind).await {
                                 Ok(pending) => inflight.push_back(pending),
                                 Err(error) => match send_step::refill(untaken(&error), !inflight.is_empty()) {
                                     send_step::Refill::Settle => {
@@ -1740,7 +1672,7 @@ impl SegmentLog {
                                             biased;
                                             () = seat.writer.ready() => {}
                                             () = &mut stops => {
-                                                landed.record_send_error(WriteError::Definite(Refusal::Busy), &seat.stand());
+                                                landed.record_send_error(WriteFailure::Definite(Cause::Busy), &seat.stand());
                                                 return Err(());
                                             }
                                         }
@@ -1758,7 +1690,7 @@ impl SegmentLog {
                         continue;
                     }
                     landed.drain(&mut inflight).await?;
-                    landed.group(seat.append_group(group, kind, max_wall_us).await)?;
+                    landed.group(seat.append_group(group, kind).await)?;
                 }
                 landed.drain(&mut inflight).await
             }.await;
@@ -1788,11 +1720,11 @@ pub enum Claim {
 }
 
 /// Why the seat did not take a group.
-fn untaken(error: &WriteError) -> send_step::Untaken {
+fn untaken(error: &WriteFailure) -> send_step::Untaken {
     match error {
-        WriteError::Definite(Refusal::Busy) => send_step::Untaken::Busy,
-        WriteError::Definite(Refusal::Expired) => send_step::Untaken::Expired,
-        WriteError::Definite(_) | WriteError::Unknown(_) => send_step::Untaken::Other,
+        WriteFailure::Definite(Cause::Busy) => send_step::Untaken::Busy,
+        WriteFailure::Definite(Cause::Expired) => send_step::Untaken::Expired,
+        WriteFailure::Definite(_) | WriteFailure::Unknown(_) => send_step::Untaken::Other,
     }
 }
 
@@ -1859,11 +1791,11 @@ impl fmt::Debug for SegmentPending {
 pub type AppendFailure = landed::Failure<SegmentLogError>;
 
 impl AppendFailure {
-    pub fn of(error: WriteError) -> Self {
+    pub fn of(error: WriteFailure) -> Self {
         let failed = match &error {
-            WriteError::Definite(Refusal::Equivocated { .. }) => send_step::Failed::Equivocated,
-            WriteError::Definite(_) => send_step::Failed::Refused,
-            WriteError::Unknown(_) => send_step::Failed::Unconfirmed,
+            WriteFailure::Definite(Cause::Equivocated { .. }) => send_step::Failed::Equivocated,
+            WriteFailure::Definite(_) => send_step::Failed::Refused,
+            WriteFailure::Unknown(_) => send_step::Failed::Unconfirmed,
         };
         let error = write_error(error);
         if send_step::held_by_none(failed) { Self::Definite(error) } else { Self::Unknown(error) }
@@ -1873,7 +1805,7 @@ impl AppendFailure {
     /// says only that the pipeline has no room, and [`Self::of`] leaves that to the caller.
     pub fn of_verified(error: VerifiedAppendError) -> Self {
         match error {
-            VerifiedAppendError::Write(WriteError::Definite(Refusal::Busy)) => Self::Definite(SegmentLogError::Refused),
+            VerifiedAppendError::Write(WriteFailure::Definite(Cause::Busy)) => Self::Definite(SegmentLogError::Refused),
             VerifiedAppendError::Write(error) => Self::of(error),
             VerifiedAppendError::InvalidAck(AppendVerificationError::EndMismatch { .. }) => {
                 Self::Unknown(SegmentLogError::Unavailable)
@@ -2016,13 +1948,13 @@ impl PacketSettlement {
     /// The prepared records determine every group boundary and commitment.
     /// The final end alone cannot distinguish a missing interior reply.
     /// Only the complete partition yields the end it settles.
-    pub fn settled_end(packets: &[Self], records: &[(Lsn, KeeperRecord)], ceiling: Option<i64>) -> Option<Lsn> {
+    pub fn settled_end(packets: &[Self], records: &[(Lsn, KeeperRecord)]) -> Option<Lsn> {
         #[cfg(verus_keep_ghost)]
         let mut ranges = verus_exec_expr! { Ghost(Seq::empty()) };
         #[cfg(verus_keep_ghost)]
         let mut matched = verus_exec_expr! { Ghost(0nat) };
         prepared::bind(
-            records, packets, logkeeper_contract::EMPTY_CHAIN, ceiling, payload_size,
+            records, packets, logkeeper_contract::EMPTY_CHAIN, payload_size,
             |packets| Self::remaining(packets).is_some(),
             |packet| (packet.stand.segment.id, packet.receipt.expectation(), packet.sent_digest),
             AppendExpectation::for_positioned_records,
@@ -2303,7 +2235,7 @@ pub struct CompletedAppend {
     writer: Arc<crate::seat::Seat>,
     sent_stand: Arc<crate::seat::Stand>,
     landed: Option<Landed>,
-    completed: logkeeper_effects::Tick,
+    completed: bijection_effects::Tick,
 }
 
 impl CompletedAppend {
@@ -2387,15 +2319,15 @@ impl VerifiedPrefix {
 }
 
 impl StoppedCause {
-    fn send(error: &WriteError) -> Self {
+    fn send(error: &WriteFailure) -> Self {
         match error {
-            WriteError::Unknown(Unknown { cause }) => match cause {
+            WriteFailure::Unknown(Unknown { cause }) => match cause {
                 UnknownCause::Append => Self::AppendUnconfirmed,
                 UnknownCause::Register => Self::RegisterUnconfirmed,
                 UnknownCause::Keepers => Self::KeeperActUnconfirmed,
                 UnknownCause::Equivocated { .. } => Self::UncertainSuffix,
             },
-            WriteError::Definite(_) => Self::UncertainSuffix,
+            WriteFailure::Definite(_) => Self::UncertainSuffix,
         }
     }
 
@@ -2410,7 +2342,7 @@ impl StoppedCause {
 }
 
 impl Landed {
-    fn record_send_error(&mut self, error: WriteError, stand: &crate::seat::Stand) {
+    fn record_send_error(&mut self, error: WriteFailure, stand: &crate::seat::Stand) {
         let cause = StoppedCause::send(&error);
         let failure = AppendFailure::of(error);
         if matches!(failure, AppendFailure::Unknown(_)) { stand.mark_unknown(); }
@@ -2517,82 +2449,76 @@ pub fn append_group_ranges(records: &[(Lsn, KeeperRecord)]) -> SegmentLogResult<
 
 /// The open segment that a head round named, with its answer. `None` where the head has no open segment.
 fn hot_answer(
-    answer: logkeeper_contract::ReadResult<Fresh>,
-) -> SegmentLogResult<Option<(SegmentId, logkeeper_contract::Query)>> {
+    answer: logkeeper_proto::ReadResult<Fresh>,
+) -> SegmentLogResult<Option<(SegmentId, logkeeper_proto::Query)>> {
     match answer {
         Ok(Fresh::Hot { segment, query, .. }) => Ok(Some((segment.id, query))),
-        Ok(Fresh::Settled(_)) | Err(Refusal::Fenced) => Ok(None),
+        Ok(Fresh::Settled(_)) | Err(Cause::Fenced) => Ok(None),
         Err(error) => Err(log_error(error)),
     }
 }
 
 /// A seated read's refusal as the log reports it: a fenced segment is a successor's promise above `epoch`.
-pub fn log_error(error: Refusal) -> SegmentLogError {
+pub fn log_error(error: Cause) -> SegmentLogError {
     let error = crate::refusal::read_end(error);
     let proved = crate::refusal::proves(&error);
     let told = error_row(error);
     if crate::refusal::may_tell(proved, told.word()) { told } else { SegmentLogError::Unavailable }
 }
 
-fn error_row_authority(error: Refusal) -> std::result::Result<SegmentLogError, Refusal> {
+fn error_row_authority(error: Cause) -> std::result::Result<SegmentLogError, Cause> {
     match error {
-        Refusal::Fenced => Ok(SegmentLogError::Fenced),
-        Refusal::Expired => Ok(SegmentLogError::Expired),
-        Refusal::WallAhead { wall_us } => Ok(SegmentLogError::WallAhead { wall_us }),
-        Refusal::Gap { accepted } => Ok(SegmentLogError::Conflict { head: accepted }),
-        Refusal::NotWriter => Ok(SegmentLogError::Unauthorized),
-        Refusal::NotInScope => Ok(SegmentLogError::NotInScope),
+        Cause::Fenced => Ok(SegmentLogError::Fenced),
+        Cause::Expired => Ok(SegmentLogError::Expired),
+        Cause::Gap { accepted } => Ok(SegmentLogError::Conflict { head: accepted }),
+        Cause::NotWriter => Ok(SegmentLogError::Unauthorized),
+        Cause::NotInScope => Ok(SegmentLogError::NotInScope),
         other => Err(other),
     }
 }
 
 /// What a caller learns of a log that ended: how far it goes, and whether a split ended it.
-fn ended_error(current: &logkeeper_contract::Versioned<logkeeper_contract::Head>) -> SegmentLogError {
+fn ended_error(current: &logkeeper_proto::Versioned<logkeeper_proto::Head>) -> SegmentLogError {
     SegmentLogError::Ended {
         size: current.value.recorded(),
         split: false,
     }
 }
 
-fn error_row_storage(error: Refusal) -> std::result::Result<SegmentLogError, Refusal> {
+fn error_row_storage(error: Cause) -> std::result::Result<SegmentLogError, Cause> {
     match error {
-        Refusal::StorageDenied { operation, object } => Ok(SegmentLogError::StorageDenied { operation, object }),
-        Refusal::Ended { current } => Ok(ended_error(&current)),
-        Refusal::NotFound => Ok(SegmentLogError::NotFound),
+        Cause::StorageDenied { access, object } => Ok(SegmentLogError::StorageDenied { access, object }),
+        Cause::Ended { current } => Ok(ended_error(&current)),
+        Cause::NotFound => Ok(SegmentLogError::NotFound),
         unborn if crate::refusal::is_retired_unborn(&unborn) => Ok(SegmentLogError::NotFound),
-        Refusal::Trimmed { base } => Ok(SegmentLogError::Trimmed { base }),
-        Refusal::KeyUnavailable => Ok(SegmentLogError::KeyUnavailable),
+        Cause::Trimmed { base } => Ok(SegmentLogError::Trimmed { base }),
+        Cause::KeyUnavailable => Ok(SegmentLogError::KeyUnavailable),
         other => Err(other),
     }
 }
 
-fn error_row_limits(error: Refusal) -> std::result::Result<SegmentLogError, Refusal> {
+fn error_row_limits(error: Cause) -> std::result::Result<SegmentLogError, Cause> {
     match error {
-        Refusal::TooLarge { max } => Ok(SegmentLogError::TooLarge { max }),
-        Refusal::MemoTooLarge { .. } => Ok(SegmentLogError::TooLarge { max: logkeeper_contract::MAX_TERMINAL_MEMO }),
-        Refusal::Full => Ok(SegmentLogError::Full),
-        Refusal::PastEnd { last_allowed, end } => Ok(SegmentLogError::PastEnd { last_allowed, end }),
-        Refusal::Malformed | Refusal::EnvelopeMismatch { .. } | Refusal::InvalidSegmentKey => Ok(SegmentLogError::Malformed),
+        Cause::TooLarge { max } => Ok(SegmentLogError::TooLarge { max }),
+        Cause::MemoTooLarge { .. } => Ok(SegmentLogError::TooLarge { max: logkeeper_proto::MAX_TERMINAL_MEMO }),
+        Cause::Full => Ok(SegmentLogError::Full),
+        Cause::PastEnd { last_allowed, end } => Ok(SegmentLogError::PastEnd { last_allowed, end }),
+        Cause::Malformed | Cause::EnvelopeMismatch { .. } | Cause::InvalidSegmentKey => Ok(SegmentLogError::Malformed),
         other => Err(other),
     }
 }
 
-fn error_row_integrity(error: Refusal) -> SegmentLogError {
+fn error_row_integrity(error: Cause) -> SegmentLogError {
     match error {
-        Refusal::JudgeRefused { code, detail } => SegmentLogError::JudgeRefused { code, detail },
-        Refusal::Corrupted => SegmentLogError::Corrupted,
-        Refusal::DamagedHead { .. } => SegmentLogError::JudgeRefused {
-            code: crate::errors::HEAD_DAMAGED.name.to_owned(), detail: error.to_string(),
-        },
-        Refusal::OtherReplication { .. } => SegmentLogError::JudgeRefused {
-            code: rtdb_frame_evidence::errors::REPLICATION_DIFFERS.name.to_owned(), detail: error.to_string(),
-        },
-        Refusal::Equivocated { held, sent } => SegmentLogError::Equivocated { held: held.map(|held| *held), sent: *sent },
+        Cause::Corrupted => SegmentLogError::Corrupted,
+        Cause::DamagedHead { .. } => SegmentLogError::DamagedHead(error.to_string()),
+        Cause::OtherReplication { .. } => SegmentLogError::OtherReplication(error.to_string()),
+        Cause::Equivocated { held, sent } => SegmentLogError::Equivocated { held: held.map(|held| *held), sent: *sent },
         _ => SegmentLogError::Unavailable,
     }
 }
 
-fn error_row(error: Refusal) -> SegmentLogError {
+fn error_row(error: Cause) -> SegmentLogError {
     let error = match error_row_authority(error) { Ok(mapped) => return mapped, Err(other) => other };
     let error = match error_row_storage(error) { Ok(mapped) => return mapped, Err(other) => other };
     let error = match error_row_limits(error) { Ok(mapped) => return mapped, Err(other) => other };
@@ -2603,13 +2529,13 @@ fn error_row(error: Refusal) -> SegmentLogError {
 /// successor's promise. An unknown outcome (Logkeeper's `Fenced` after the batch was sent, among others) is
 /// `Unavailable`, never `Fenced`: the batch may be in the recovered end, which the writer's reseal settles before anything
 /// is re-sent.
-pub fn write_error(error: WriteError) -> SegmentLogError {
+pub fn write_error(error: WriteFailure) -> SegmentLogError {
     match error {
-        WriteError::Definite(refusal) => log_error(refusal),
-        WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { held, sent } }) => {
+        WriteFailure::Definite(refusal) => log_error(refusal),
+        WriteFailure::Unknown(Unknown { cause: UnknownCause::Equivocated { held, sent } }) => {
             SegmentLogError::Equivocated { held: held.map(|held| *held), sent: *sent }
         }
-        WriteError::Unknown(_) => SegmentLogError::Unavailable,
+        WriteFailure::Unknown(_) => SegmentLogError::Unavailable,
     }
 }
 
@@ -2644,7 +2570,7 @@ pub fn unframe_frame_payload(bytes: &[u8], header: &FrameHeader) -> Result<Frame
 fn idle_intervals(header: &FrameHeader) -> impl Iterator<Item = crate::FoldedWitness> + '_ {
     let folded = header.idle_witness().zip(header.idle_rounds().last()).and_then(|(lo, fresh)| {
         let bounds = header.idle_rounds_clock_bounds()?;
-        let bound = logkeeper_contract::SafeLowerBound::from_widened(lo.0, bounds)?;
+        let bound = logkeeper_law::SafeLowerBound::from_widened(lo.0, bounds)?;
         Some(crate::FoldedWitness::from_idle_lower(fresh.through, bound))
     });
     folded.into_iter()
@@ -2691,7 +2617,6 @@ fn segment_error_authority_code(error: &SegmentLogError) -> Option<rtdb_value::e
     Some(match error {
         SegmentLogError::Fenced | SegmentLogError::Unauthorized => crate::errors::WRITER_FENCED,
         SegmentLogError::NotInScope => crate::errors::LOG_SCOPE,
-        SegmentLogError::WallAhead { .. } => crate::errors::APPEND_OVERDUE,
         SegmentLogError::PastEnd { .. } => crate::errors::REFUSED_CONFLICT,
         SegmentLogError::Expired => crate::errors::SEGMENT_EXPIRED,
         SegmentLogError::Refused => crate::errors::APPEND_REFUSED,
@@ -2725,9 +2650,10 @@ fn segment_error_integrity_code(error: &SegmentLogError) -> rtdb_value::error::C
 pub fn segment_log_error(error: SegmentLogError) -> Anomaly {
     match error {
         SegmentLogError::Extension { kind, .. } => return kind.anomaly(),
-        SegmentLogError::JudgeRefused { code, detail } => return crate::refusal::judge_anomaly(&code, detail),
-        SegmentLogError::StorageDenied { operation, object } => {
-            return crate::log_error(Refusal::StorageDenied { operation, object });
+        SegmentLogError::DamagedHead(detail) => Anomaly::from_code(crate::errors::HEAD_DAMAGED, detail),
+        SegmentLogError::OtherReplication(detail) => Anomaly::from_code(rtdb_frame_evidence::errors::REPLICATION_DIFFERS, detail),
+        SegmentLogError::StorageDenied { access, object } => {
+            return crate::log_error(Cause::StorageDenied { access, object });
         }
         SegmentLogError::Ended { split: true, .. } => return Anomaly::ended(),
         other => {
@@ -2762,17 +2688,17 @@ mod tests {
 
     #[test]
     fn a_sent_append_that_every_member_refused_is_definite_and_names_no_outage() {
-        let refused = AppendFailure::of_verified(VerifiedAppendError::Write(WriteError::Definite(Refusal::Busy)));
+        let refused = AppendFailure::of_verified(VerifiedAppendError::Write(WriteFailure::Definite(Cause::Busy)));
         assert_eq!(refused, AppendFailure::Definite(SegmentLogError::Refused));
         let error = segment_log_error(SegmentLogError::Refused);
         assert_eq!(error.code, crate::errors::APPEND_REFUSED);
         assert_eq!(error.effect(), rtdb_value::error::OutcomeEffect::NotApplied);
-        assert_eq!(AppendFailure::of(WriteError::Definite(Refusal::Busy)), AppendFailure::Definite(SegmentLogError::Unavailable));
+        assert_eq!(AppendFailure::of(WriteFailure::Definite(Cause::Busy)), AppendFailure::Definite(SegmentLogError::Unavailable));
     }
 
     #[test]
     fn a_send_that_waits_for_the_segment_key_is_definite_and_names_no_lost_write() {
-        let refused = AppendFailure::of(WriteError::Definite(Refusal::KeyUnavailable));
+        let refused = AppendFailure::of(WriteFailure::Definite(Cause::KeyUnavailable));
         assert_eq!(refused, AppendFailure::Definite(SegmentLogError::KeyUnavailable));
         let error = segment_log_error(SegmentLogError::KeyUnavailable);
         assert_eq!(error.code, crate::errors::SEGMENT_KEY_UNAVAILABLE);
@@ -2977,10 +2903,9 @@ mod tests {
             at: Lsn,
             last: Lsn,
             times: &[i64],
-            bounds: logkeeper_contract::ClockBounds,
-            max_wall_us: Option<i64>,
+            bounds: logkeeper_law::ClockBounds,
         ) -> std::result::Result<VerifiedGroupObservation, VerifiedAppendError> {
-            let verified = self.verify(at, last, times, bounds, max_wall_us)?;
+            let verified = self.verify(at, last, times, bounds)?;
             VerifiedGroupObservation::bind(self.origin(&Self::records(at, last)), at, last, verified)
         }
 
@@ -2998,8 +2923,8 @@ mod tests {
             at: Lsn,
             last: Lsn,
             times: &[i64],
-            bounds: logkeeper_contract::ClockBounds,
-        ) -> (Vec<KeeperRecord>, logkeeper_contract::Appended) {
+            bounds: logkeeper_law::ClockBounds,
+        ) -> (Vec<KeeperRecord>, logkeeper_proto::Appended) {
             let records = Self::records(at, last);
             let prefix = Self::records(self.segment.genesis.base, Lsn(at.0 - 1));
             let previous = logkeeper_contract::chain_fold(logkeeper_contract::chain_base(self.segment.id), &prefix);
@@ -3009,9 +2934,9 @@ mod tests {
 
         fn sign_records(
             &self, at: Lsn, records: &[KeeperRecord], previous: [u8; 32],
-            times: &[i64], bounds: logkeeper_contract::ClockBounds,
-        ) -> logkeeper_contract::Appended {
-            use logkeeper_contract::{Appended, PositionState, SignedPosition, ZERO_NONCE, chain_fold, plain_root};
+            times: &[i64], bounds: logkeeper_law::ClockBounds,
+        ) -> logkeeper_proto::Appended {
+            use {logkeeper_proto::Appended, logkeeper_contract::{PositionState, SignedPosition, ZERO_NONCE, chain_fold, plain_root}};
 
             let last = Lsn(at.0 + records.len() as u64 - 1);
             let root = plain_root(at, records.iter().map(|record| record.plain_commit)).unwrap();
@@ -3051,12 +2976,11 @@ mod tests {
             at: Lsn,
             last: Lsn,
             times: &[i64],
-            bounds: logkeeper_contract::ClockBounds,
-            max_wall_us: Option<i64>,
+            bounds: logkeeper_law::ClockBounds,
         ) -> std::result::Result<VerifiedAppend, VerifiedAppendError> {
             let (records, appended) = self.build_appended(at, last, times, bounds);
-            let expected = logkeeper_contract::AppendExpectation::for_records(
-                self.segment.id, at, &records, max_wall_us,
+            let expected = logkeeper_proto::AppendExpectation::for_records(
+                self.segment.id, at, &records,
             ).unwrap();
             appended.verify(&self.segment, &expected, &*self.identities)
                 .map_err(VerifiedAppendError::InvalidAck)
@@ -3068,8 +2992,8 @@ mod tests {
         let fixture = VerifiedFixture::new();
         let (release, held) = tokio::sync::oneshot::channel();
         let (started, mut later) = tokio::sync::oneshot::channel();
-        let first_verified = fixture.verify_observation(Lsn(1), Lsn(2), &[10, 20], logkeeper_contract::ClockBounds::DEFAULT, None);
-        let second_verified = fixture.verify_observation(Lsn(3), Lsn(3), &[30, 40], logkeeper_contract::ClockBounds::DEFAULT, None);
+        let first_verified = fixture.verify_observation(Lsn(1), Lsn(2), &[10, 20], logkeeper_law::ClockBounds::DEFAULT);
+        let second_verified = fixture.verify_observation(Lsn(3), Lsn(3), &[30, 40], logkeeper_law::ClockBounds::DEFAULT);
         let first = async move {
             held.await.unwrap();
             first_verified
@@ -3099,14 +3023,14 @@ mod tests {
     #[tokio::test]
     async fn split_append_rejects_short_quorum_after_prefix_preserving_carried_witness_and_bounds() {
         let fixture = VerifiedFixture::new();
-        let wide = logkeeper_contract::ClockBounds::new(10_000_000, 10_000_000, 200).unwrap();
+        let wide = logkeeper_law::ClockBounds::new(10_000_000, 10_000_000, 200).unwrap();
         // Pre-existing pending witness W0 carried by the second physical group (Lsn(6)).
-        let w0 = fixture.verify_observation(Lsn(4), Lsn(4), &[1_000_000, 1_000_010], logkeeper_contract::ClockBounds::DEFAULT, None).unwrap();
+        let w0 = fixture.verify_observation(Lsn(4), Lsn(4), &[1_000_000, 1_000_010], logkeeper_law::ClockBounds::DEFAULT).unwrap();
         let _ = w0.observe();
         assert_eq!(fixture.witnessed.unfolded(Lsn(6)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(4)]);
 
-        let first = fixture.verify_observation(Lsn(5), Lsn(5), &[2_000_000, 2_000_010], logkeeper_contract::ClockBounds::DEFAULT, None);
-        let second = fixture.verify_observation(Lsn(6), Lsn(6), &[3_000_000], wide, None);
+        let first = fixture.verify_observation(Lsn(5), Lsn(5), &[2_000_000, 2_000_010], logkeeper_law::ClockBounds::DEFAULT);
+        let second = fixture.verify_observation(Lsn(6), Lsn(6), &[3_000_000], wide);
         assert!(matches!(second, Err(VerifiedAppendError::InvalidAck(AppendVerificationError::InsufficientQuorum { .. }))));
 
         let mut inflight: FuturesOrdered<std::pin::Pin<Box<dyn Future<Output = Delivery> + Send>>> = FuturesOrdered::new();
@@ -3117,16 +3041,16 @@ mod tests {
         assert_eq!(landed.observe(), Err(AppendFailure::Unknown(SegmentLogError::Corrupted)));
         // Only group 1 (Lsn(5)) folded; W0 (Lsn(4), carried by rejected group 2) is preserved; wide bounds ignored.
         assert_eq!(fixture.witnessed.unfolded(Lsn(7)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(4), Lsn(5)]);
-        assert_eq!(fixture.log.clock_bounds(), logkeeper_contract::ClockBounds::DEFAULT);
+        assert_eq!(fixture.log.clock_bounds(), logkeeper_law::ClockBounds::DEFAULT);
     }
 
     #[tokio::test]
     async fn three_group_split_stops_at_failed_middle_group_without_folding_later_group() {
         let fixture = VerifiedFixture::new();
-        let first = fixture.verify_observation(Lsn(1), Lsn(1), &[10, 20], logkeeper_contract::ClockBounds::DEFAULT, None);
-        let second = fixture.verify_observation(Lsn(2), Lsn(2), &[30], logkeeper_contract::ClockBounds::DEFAULT, None);
-        let third = fixture.verify_observation(Lsn(3), Lsn(3), &[40, 50], logkeeper_contract::ClockBounds::DEFAULT, None);
-        let extra_after_stop = fixture.verify_observation(Lsn(3), Lsn(3), &[40, 50], logkeeper_contract::ClockBounds::DEFAULT, None);
+        let first = fixture.verify_observation(Lsn(1), Lsn(1), &[10, 20], logkeeper_law::ClockBounds::DEFAULT);
+        let second = fixture.verify_observation(Lsn(2), Lsn(2), &[30], logkeeper_law::ClockBounds::DEFAULT);
+        let third = fixture.verify_observation(Lsn(3), Lsn(3), &[40, 50], logkeeper_law::ClockBounds::DEFAULT);
+        let extra_after_stop = fixture.verify_observation(Lsn(3), Lsn(3), &[40, 50], logkeeper_law::ClockBounds::DEFAULT);
 
         let mut inflight: FuturesOrdered<std::pin::Pin<Box<dyn Future<Output = Delivery> + Send>>> = FuturesOrdered::new();
         inflight.push_back(Box::pin(std::future::ready(first)));
@@ -3143,17 +3067,17 @@ mod tests {
 
     #[test]
     fn wrong_end_with_valid_signed_stamps_and_wider_bounds_mutates_no_evidence() {
-        let wide = logkeeper_contract::ClockBounds::new(10_000_000, 10_000_000, 200).unwrap();
+        let wide = logkeeper_law::ClockBounds::new(10_000_000, 10_000_000, 200).unwrap();
         for (actual_at, actual_end) in [(Lsn(6), Lsn(7)), (Lsn(5), Lsn(5))] {
             let fixture = VerifiedFixture::new();
-            let w0 = fixture.verify_observation(Lsn(4), Lsn(4), &[1_000_000, 1_000_010], logkeeper_contract::ClockBounds::DEFAULT, None).unwrap();
+            let w0 = fixture.verify_observation(Lsn(4), Lsn(4), &[1_000_000, 1_000_010], logkeeper_law::ClockBounds::DEFAULT).unwrap();
             let _ = w0.observe();
             assert_eq!(fixture.witnessed.unfolded(Lsn(6)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(4)]);
 
-            let first = fixture.verify_observation(Lsn(5), Lsn(5), &[2_000_000, 2_000_010], logkeeper_contract::ClockBounds::DEFAULT, None);
+            let first = fixture.verify_observation(Lsn(5), Lsn(5), &[2_000_000, 2_000_010], logkeeper_law::ClockBounds::DEFAULT);
             let expected_records = VerifiedFixture::records(Lsn(6), Lsn(6));
-            let expected_for_6 = logkeeper_contract::AppendExpectation::for_records(
-                fixture.segment.id, Lsn(6), &expected_records, None,
+            let expected_for_6 = logkeeper_proto::AppendExpectation::for_records(
+                fixture.segment.id, Lsn(6), &expected_records,
             ).unwrap();
             let (_, wrong_end_ack) = fixture.build_appended(actual_at, actual_end, &[3_000_000, 3_000_010], wide);
             let second = wrong_end_ack
@@ -3176,35 +3100,24 @@ mod tests {
             } if *actual == actual_end));
             assert_eq!(landed.observe(), Err(AppendFailure::Unknown(SegmentLogError::Unavailable)));
             assert_eq!(fixture.witnessed.unfolded(Lsn(8)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(4), Lsn(5)]);
-            assert_eq!(fixture.log.clock_bounds(), logkeeper_contract::ClockBounds::DEFAULT);
+            assert_eq!(fixture.log.clock_bounds(), logkeeper_law::ClockBounds::DEFAULT);
         }
     }
 
     #[test]
-    fn an_empty_over_ceiling_or_unbound_reply_never_acknowledges() {
-        let wide = logkeeper_contract::ClockBounds::new(10_000_000, 10_000_000, 200).unwrap();
+    fn an_empty_or_unbound_reply_never_acknowledges() {
+        let wide = logkeeper_law::ClockBounds::new(10_000_000, 10_000_000, 200).unwrap();
         // 1. Empty stamps
         {
             let fixture = VerifiedFixture::new();
             let mut landed = Landed::open(Lsn(1));
-            let outcome = fixture.verify_observation(Lsn(1), Lsn(1), &[], wide, None);
+            let outcome = fixture.verify_observation(Lsn(1), Lsn(1), &[], wide);
             assert!(landed.group(outcome).is_err());
             assert_eq!(landed.observe(), Err(AppendFailure::Unknown(SegmentLogError::Corrupted)));
             assert_eq!(fixture.witnessed.latest(), None);
-            assert_eq!(fixture.log.clock_bounds(), logkeeper_contract::ClockBounds::DEFAULT);
+            assert_eq!(fixture.log.clock_bounds(), logkeeper_law::ClockBounds::DEFAULT);
         }
-        // 2. Over ceiling (stamp at 20 exceeds ceiling 19)
-        {
-            let fixture = VerifiedFixture::new();
-            let mut landed = Landed::open(Lsn(1));
-            let outcome = fixture.verify_observation(Lsn(1), Lsn(1), &[10, 20], wide, Some(19));
-            assert!(matches!(outcome, Err(VerifiedAppendError::InvalidAck(AppendVerificationError::CeilingExceeded { ceiling: 19, actual: 20 }))));
-            assert!(landed.group(outcome).is_err());
-            assert_eq!(landed.observe(), Err(AppendFailure::Unknown(SegmentLogError::Corrupted)));
-            assert_eq!(fixture.witnessed.latest(), None);
-            assert_eq!(fixture.log.clock_bounds(), logkeeper_contract::ClockBounds::DEFAULT);
-        }
-        // 3. Unbound writer genesis
+        // 2. Unbound writer genesis
         {
             let fixture = VerifiedFixture::new();
             let mut landed = Landed::open(Lsn(1));
@@ -3212,7 +3125,7 @@ mod tests {
             unbound_genesis.writer_binding = logkeeper_testkit::unbound_writer();
             let unbound_segment = SegmentRef::new(unbound_genesis);
             let (records, ack) = fixture.build_appended(Lsn(1), Lsn(1), &[10, 20], wide);
-            let expected = logkeeper_contract::AppendExpectation::for_records(unbound_segment.id, Lsn(1), &records, None).unwrap();
+            let expected = logkeeper_proto::AppendExpectation::for_records(unbound_segment.id, Lsn(1), &records).unwrap();
             let outcome = ack
                 .verify(&unbound_segment, &expected, &*fixture.identities)
                 .map_err(VerifiedAppendError::InvalidAck)
@@ -3221,7 +3134,7 @@ mod tests {
             assert!(landed.group(outcome).is_err());
             assert_eq!(landed.observe(), Err(AppendFailure::Unknown(SegmentLogError::Corrupted)));
             assert_eq!(fixture.witnessed.latest(), None);
-            assert_eq!(fixture.log.clock_bounds(), logkeeper_contract::ClockBounds::DEFAULT);
+            assert_eq!(fixture.log.clock_bounds(), logkeeper_law::ClockBounds::DEFAULT);
         }
     }
 
@@ -3230,7 +3143,7 @@ mod tests {
         let f = VerifiedFixture::new();
         let other = crate::seat::Seat::reading(f.segment.clone(), Vec::new(), std::time::Instant::now);
         let group = |n| f.verify_observation(
-            Lsn(n), Lsn(n), &[10, 20], logkeeper_contract::ClockBounds::DEFAULT, None,
+            Lsn(n), Lsn(n), &[10, 20], logkeeper_law::ClockBounds::DEFAULT,
         ).unwrap();
         let mut settled = SettlementPrefix::default();
         settled.observe(group(1)).unwrap();
@@ -3249,13 +3162,13 @@ mod tests {
     #[test]
     fn adjacent_verified_replies_with_different_chains_do_not_join() {
         let f = VerifiedFixture::new();
-        let bounds = logkeeper_contract::ClockBounds::DEFAULT;
-        let first = f.verify_observation(Lsn(1), Lsn(1), &[10, 20], bounds, None).unwrap();
+        let bounds = logkeeper_law::ClockBounds::DEFAULT;
+        let first = f.verify_observation(Lsn(1), Lsn(1), &[10, 20], bounds).unwrap();
         let (records, mut reply) = f.build_appended(Lsn(2), Lsn(2), &[30, 40], bounds);
-        let logkeeper_contract::Appended::Committed { seal, .. } = &mut reply else { unreachable!() };
+        let logkeeper_proto::Appended::Committed { seal, .. } = &mut reply else { unreachable!() };
         *seal = BatchSeal::sign_batch(&f.signer, f.segment.id, seal.last, seal.previous_last,
             [99; 32], seal.chain, seal.plain_root, seal.commit);
-        let expected = AppendExpectation::for_records(f.segment.id, Lsn(2), &records, None).unwrap();
+        let expected = AppendExpectation::for_records(f.segment.id, Lsn(2), &records).unwrap();
         let verified = reply.verify(&f.segment, &expected, &*f.identities).unwrap();
         let second = VerifiedGroupObservation::bind(f.origin(&records), Lsn(2), Lsn(2), verified).unwrap();
         let mut prefix = VerifiedPrefix::default();
@@ -3268,19 +3181,19 @@ mod tests {
     #[test]
     fn an_acknowledged_packet_extends_only_the_packet_its_signed_chain_continues() {
         let f = VerifiedFixture::new();
-        let bounds = logkeeper_contract::ClockBounds::DEFAULT;
+        let bounds = logkeeper_law::ClockBounds::DEFAULT;
         let end = |observation: VerifiedGroupObservation| ConsumedTo::acknowledged(&observation.observe().packet).unwrap();
-        let group = |n| end(f.verify_observation(Lsn(n), Lsn(n), &[10, 20], bounds, None).unwrap());
+        let group = |n| end(f.verify_observation(Lsn(n), Lsn(n), &[10, 20], bounds).unwrap());
         let (first, second, third) = (group(1), group(2), group(3));
         assert_eq!((first.last(), second.last()), (Lsn(1), Lsn(2)));
         assert!(second.extends(&first) && third.extends(&second));
         assert!(first.is(&group(1)) && !first.is(&second), "a lost acknowledgement settles as the same packet");
 
         let (records, mut reply) = f.build_appended(Lsn(2), Lsn(2), &[30, 40], bounds);
-        let logkeeper_contract::Appended::Committed { seal, .. } = &mut reply else { unreachable!() };
+        let logkeeper_proto::Appended::Committed { seal, .. } = &mut reply else { unreachable!() };
         *seal = BatchSeal::sign_batch(&f.signer, f.segment.id, seal.last, seal.previous_last,
             [99; 32], seal.chain, seal.plain_root, seal.commit);
-        let expected = AppendExpectation::for_records(f.segment.id, Lsn(2), &records, None).unwrap();
+        let expected = AppendExpectation::for_records(f.segment.id, Lsn(2), &records).unwrap();
         let verified = reply.verify(&f.segment, &expected, &*f.identities).unwrap();
         let other = end(VerifiedGroupObservation::bind(f.origin(&records), Lsn(2), Lsn(2), verified).unwrap());
         assert!(!other.extends(&first), "the packet was acknowledged over another record 1");
@@ -3288,11 +3201,11 @@ mod tests {
 
     #[test]
     fn a_shorter_reply_cannot_hide_a_conflicting_covering_seal() {
-        use logkeeper_contract::Appended;
+        use logkeeper_proto::Appended;
         assert!(PacketSettlement::remaining(&[]).is_none());
         let f = VerifiedFixture::new();
-        let bounds = logkeeper_contract::ClockBounds::DEFAULT;
-        let group = |n| f.verify_observation(Lsn(n), Lsn(n), &[10, 20], bounds, None).unwrap();
+        let bounds = logkeeper_law::ClockBounds::DEFAULT;
+        let group = |n| f.verify_observation(Lsn(n), Lsn(n), &[10, 20], bounds).unwrap();
         let first = |conflict: bool| {
             let (records, Appended::Committed { seal, .. }) =
                 f.build_appended(Lsn(1), Lsn(1), &[10, 20], bounds) else { unreachable!() };
@@ -3303,7 +3216,7 @@ mod tests {
             let link = BatchSeal::sign_batch(&f.signer, f.segment.id, third.last, third.previous_last,
                 third.previous, third.chain, if conflict { [99; 32] } else { third.plain_root }, Lsn(1));
             let reply = Appended::Committed { seal, stamps, links: vec![second, link] };
-            let expected = AppendExpectation::for_records(f.segment.id, Lsn(1), &records, None).unwrap();
+            let expected = AppendExpectation::for_records(f.segment.id, Lsn(1), &records).unwrap();
             let verified = reply.verify(&f.segment, &expected, &*f.identities).unwrap();
             VerifiedGroupObservation::bind(f.origin(&records), Lsn(1), Lsn(1), verified).unwrap()
         };
@@ -3322,7 +3235,7 @@ mod tests {
         assert_eq!(PacketSettlement::remaining(&good.packets[..2]).unwrap(), &good.packets[0].links[1..]);
         assert!(PacketSettlement::remaining(&good.packets).unwrap().is_empty());
         assert_ne!(good.packets[0].links[1].commit, good.packets[2].end());
-        let limited = f.verify_observation(Lsn(3), Lsn(3), &[10, 20], bounds, Some(21)).unwrap();
+        let limited = f.verify_observation(Lsn(3), Lsn(3), &[10, 20], bounds).unwrap();
         let mut settled = SettlementPrefix::default();
         settled.observe(first(false)).unwrap();
         settled.observe(group(2)).unwrap();
@@ -3354,7 +3267,7 @@ mod tests {
 
         let f = VerifiedFixture::new();
         let group = f.verify_observation(
-            Lsn(1), Lsn(1), &[10, 20], logkeeper_contract::ClockBounds::DEFAULT, None,
+            Lsn(1), Lsn(1), &[10, 20], logkeeper_law::ClockBounds::DEFAULT,
         ).unwrap();
         let packet = group.reply().packet();
         assert_eq!(advance_index(&[], 3, 2, true, packet, &[]), None);
@@ -3371,7 +3284,7 @@ mod tests {
     fn ordered_delivery_rejects_a_gap_and_a_changed_opening_on_the_same_segment() {
         let f = VerifiedFixture::new();
         let group = |n| f.verify_observation(
-            Lsn(n), Lsn(n), &[10, 20], logkeeper_contract::ClockBounds::DEFAULT, None,
+            Lsn(n), Lsn(n), &[10, 20], logkeeper_law::ClockBounds::DEFAULT,
         );
         let mut landed = Landed::open(Lsn(1));
         landed.group(group(1)).unwrap();
@@ -3382,9 +3295,9 @@ mod tests {
         let f = VerifiedFixture::new();
         let mut settled = SettlementPrefix::default();
         settled.observe(f.verify_observation(Lsn(1), Lsn(1), &[10, 20],
-            logkeeper_contract::ClockBounds::DEFAULT, None).unwrap()).unwrap();
+            logkeeper_law::ClockBounds::DEFAULT).unwrap()).unwrap();
         let mut next = f.verify_observation(Lsn(2), Lsn(2), &[10, 20],
-            logkeeper_contract::ClockBounds::DEFAULT, None).unwrap();
+            logkeeper_law::ClockBounds::DEFAULT).unwrap();
         assert_eq!(settled.next_index(&next), Some(1));
         next.origin.sent_stand = crate::seat::Seat::reading(
             f.segment.clone(), Vec::new(), std::time::Instant::now,
@@ -3398,7 +3311,7 @@ mod tests {
     fn settlement_requires_every_original_packet_and_the_sending_handle() {
         let fixture = VerifiedFixture::new();
         let packet = |f: &VerifiedFixture, n| f.verify_observation(
-            Lsn(n), Lsn(n), &[10, 20], logkeeper_contract::ClockBounds::DEFAULT, None,
+            Lsn(n), Lsn(n), &[10, 20], logkeeper_law::ClockBounds::DEFAULT,
         ).unwrap().observe().packet;
         let first = packet(&fixture, 1);
         let middle = packet(&fixture, 2);
@@ -3412,30 +3325,28 @@ mod tests {
 
         let mut records = vec![(Lsn(1), VerifiedFixture::records(Lsn(1), Lsn(1)).remove(0))];
         let packets = std::slice::from_ref(&first);
-        assert_eq!(PacketSettlement::settled_end(packets, &records, None), Some(Lsn(1)));
-        assert_eq!(PacketSettlement::settled_end(packets, &records, Some(50)), None);
+        assert_eq!(PacketSettlement::settled_end(packets, &records), Some(Lsn(1)));
         records[0].1.plain_commit[0] ^= 1;
-        assert_eq!(PacketSettlement::settled_end(packets, &records, None), None);
+        assert_eq!(PacketSettlement::settled_end(packets, &records), None);
     }
 
     #[test]
     fn prepared_claim_uses_the_original_positions_order_and_limit() {
         let f = VerifiedFixture::new();
         let reply = f.verify_observation(
-            Lsn(1), Lsn(2), &[10, 20], logkeeper_contract::ClockBounds::DEFAULT, Some(21),
+            Lsn(1), Lsn(2), &[10, 20], logkeeper_law::ClockBounds::DEFAULT,
         ).unwrap();
         let packets = [reply.observe().packet];
         let mut records = (1..=2).map(Lsn).zip(VerifiedFixture::records(Lsn(1), Lsn(2))).collect::<Vec<_>>();
-        assert_eq!(PacketSettlement::settled_end(&packets, &records, Some(21)), Some(Lsn(2)));
-        assert_eq!(PacketSettlement::settled_end(&packets, &records, Some(20)), None);
-        assert_eq!(PacketSettlement::settled_end(&packets, &records[..1], Some(21)), None);
+        assert_eq!(PacketSettlement::settled_end(&packets, &records), Some(Lsn(2)));
+        assert_eq!(PacketSettlement::settled_end(&packets, &records[..1]), None);
         records[0].0 = Lsn(2);
         records[1].0 = Lsn(3);
-        assert_eq!(PacketSettlement::settled_end(&packets, &records, Some(21)), None);
+        assert_eq!(PacketSettlement::settled_end(&packets, &records), None);
         records.swap(0, 1);
         records[0].0 = Lsn(1);
         records[1].0 = Lsn(2);
-        assert_eq!(PacketSettlement::settled_end(&packets, &records, Some(21)), None);
+        assert_eq!(PacketSettlement::settled_end(&packets, &records), None);
     }
 
     #[test]
@@ -3452,47 +3363,47 @@ mod tests {
                 logkeeper_contract::chain_base(f.segment.id), records[..i].iter().map(|(_, r)| r),
             );
             let group = std::slice::from_ref(record);
-            let reply = f.sign_records(*at, group, previous, &[10, 20], logkeeper_contract::ClockBounds::DEFAULT);
-            let expected = AppendExpectation::for_records(f.segment.id, *at, group, None).unwrap();
+            let reply = f.sign_records(*at, group, previous, &[10, 20], logkeeper_law::ClockBounds::DEFAULT);
+            let expected = AppendExpectation::for_records(f.segment.id, *at, group).unwrap();
             let verified = reply.verify(&f.segment, &expected, &*f.identities).unwrap();
             VerifiedGroupObservation::bind(f.origin(group), *at, *at, verified).unwrap().observe().packet
         };
         let mut packets = [packet(&local, 0), packet(&local, 1), packet(&local, 2)];
-        assert_eq!(PacketSettlement::settled_end(&packets, &records, None), Some(Lsn(3)));
-        assert_eq!(PacketSettlement::settled_end(&[packets[0].clone(), packets[2].clone()], &records, None), None);
+        assert_eq!(PacketSettlement::settled_end(&packets, &records), Some(Lsn(3)));
+        assert_eq!(PacketSettlement::settled_end(&[packets[0].clone(), packets[2].clone()], &records), None);
         let duplicate = [packets[0].clone(), packet(&local, 0), packets[2].clone()];
-        assert_eq!(PacketSettlement::settled_end(&duplicate, &records, None), None);
+        assert_eq!(PacketSettlement::settled_end(&duplicate, &records), None);
         packets[1] = packet(&other, 1);
-        assert_eq!(PacketSettlement::settled_end(&packets, &records, None), None);
+        assert_eq!(PacketSettlement::settled_end(&packets, &records), None);
     }
 
     #[test]
     fn matching_plain_claim_cannot_substitute_stored_bytes() {
         let f = VerifiedFixture::new();
         let reply = f.verify_observation(
-            Lsn(1), Lsn(2), &[10, 20], logkeeper_contract::ClockBounds::DEFAULT, None,
+            Lsn(1), Lsn(2), &[10, 20], logkeeper_law::ClockBounds::DEFAULT,
         ).unwrap();
         let packets = [reply.observe().packet];
         let mut records = (1..=2).map(Lsn).zip(VerifiedFixture::records(Lsn(1), Lsn(2))).collect::<Vec<_>>();
         assert_eq!(group_digest(&records), logkeeper_contract::chain_fold(
             logkeeper_contract::EMPTY_CHAIN, records.iter().map(|(_, record)| record),
         ));
-        assert_eq!(PacketSettlement::settled_end(&packets, &records, None), Some(Lsn(2)));
+        assert_eq!(PacketSettlement::settled_end(&packets, &records), Some(Lsn(2)));
         records[0].1.bytes = Bytes::from_static(b"x");
-        assert_eq!(PacketSettlement::settled_end(&packets, &records, None), None);
+        assert_eq!(PacketSettlement::settled_end(&packets, &records), None);
     }
 
     #[test]
     fn a_definite_refusal_after_a_committed_group_is_unknown_for_the_batch() {
         let fixture = VerifiedFixture::new();
-        let refusal = || Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Full)));
+        let refusal = || Err(VerifiedAppendError::Write(WriteFailure::Definite(Cause::Full)));
         let mut empty = Landed::open(Lsn(1));
         assert!(empty.group(refusal()).is_err());
         assert_eq!(empty.observe(), Err(AppendFailure::Definite(SegmentLogError::Full)));
         assert_eq!(fixture.witnessed.latest(), None);
 
         let mut split = Landed::open(Lsn(1));
-        let first = fixture.verify_observation(Lsn(1), Lsn(1), &[10, 20], logkeeper_contract::ClockBounds::DEFAULT, None);
+        let first = fixture.verify_observation(Lsn(1), Lsn(1), &[10, 20], logkeeper_law::ClockBounds::DEFAULT);
         split.group(first).unwrap();
         assert!(split.group(refusal()).is_err());
         assert_eq!(fixture.witnessed.latest(), None);
@@ -3517,10 +3428,10 @@ mod tests {
         assert_eq!(groups, [0..MAX_APPEND_RECORDS, MAX_APPEND_RECORDS..valid.len()]);
         for range in groups {
             let group = &valid[range];
-            let actual = AppendExpectation::for_positioned_records(SegmentId(1), group, None);
+            let actual = AppendExpectation::for_positioned_records(SegmentId(1), group);
             let (at, rows) = claim_rows(group, KeeperRecord::clone).unwrap();
             assert!(actual.is_some());
-            assert_eq!(actual, AppendExpectation::for_records(SegmentId(1), at, &rows, None));
+            assert_eq!(actual, AppendExpectation::for_records(SegmentId(1), at, &rows));
         }
     }
 
@@ -3536,9 +3447,9 @@ mod tests {
             assert_eq!(row, input);
             assert_eq!(row.bytes.as_ptr(), input.bytes.as_ptr());
         }
-        let claim = AppendExpectation::for_records(SegmentId(1), at, &rows, Some(99));
+        let claim = AppendExpectation::for_records(SegmentId(1), at, &rows);
         assert!(claim.is_some());
-        assert_eq!(claim, AppendExpectation::for_positioned_records(SegmentId(1), &group, Some(99)));
+        assert_eq!(claim, AppendExpectation::for_positioned_records(SegmentId(1), &group));
         assert!(claim_rows(&[], KeeperRecord::clone).is_none());
         for wrong in [11, 12, 14] {
             group[1].0 = Lsn(wrong);
@@ -3575,20 +3486,20 @@ mod tests {
     }
 
     struct RollingReads {
-        inner: Arc<dyn logkeeper_contract::HeadReads>,
+        inner: Arc<dyn logkeeper_proto::HeadReads>,
         seat: Arc<crate::seat::Seat>,
         during: std::sync::Mutex<Option<DuringRound>>,
         registrar: Arc<GatedRegistrar>,
     }
 
-    impl logkeeper_contract::HeadReads for RollingReads {
+    impl logkeeper_proto::HeadReads for RollingReads {
         fn head<'a>(
             &'a self, log: &'a logkeeper_contract::LogRef,
-        ) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<logkeeper_contract::Versioned<logkeeper_contract::Head>>>> {
+        ) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<Option<logkeeper_proto::Versioned<logkeeper_proto::Head>>>> {
             self.inner.head(log)
         }
 
-        fn fresh<'a>(&'a self, log: &'a logkeeper_contract::LogRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Fresh>> {
+        fn fresh<'a>(&'a self, log: &'a logkeeper_contract::LogRef) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<Fresh>> {
             Box::pin(async move {
                 let during = self.during.lock().unwrap().take();
                 let from = self.seat.segment().id;
@@ -3610,7 +3521,7 @@ mod tests {
                         let seat = Arc::clone(&self.seat);
                         tokio::spawn(async move { seat.roll(from, None).await });
                         self.registrar.entered.notified().await;
-                        Err(Refusal::Unreachable)
+                        Err(Cause::Unreachable)
                     }
                 }
             })
@@ -3618,7 +3529,7 @@ mod tests {
 
         fn feed<'a>(
             &'a self, log: &'a logkeeper_contract::LogRef, from: Lsn, max: usize,
-        ) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Feed>> {
+        ) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_proto::Feed>> {
             self.inner.feed(log, from, max)
         }
     }
@@ -3645,7 +3556,7 @@ mod tests {
     }
 
     async fn log_with_a_roll(during: DuringRound) -> (SegmentLog, Arc<GatedRegistrar>) {
-        use logkeeper_contract::{Birth, Heads, Next, NodeId, Sealed, root_digest};
+        use {logkeeper_proto::{Birth, Heads, Next, Sealed}, logkeeper_contract::{NodeId, root_digest}};
         use logkeeper_testkit::MemoryLog;
 
         let world = MemoryLog::world(std::time::Duration::from_millis(100));
@@ -3654,7 +3565,7 @@ mod tests {
         let db = crate::log_address::log_ref(&scope.db(Uuid::from_u128(7)));
         let born = handle.birth(&db, Birth::empty(db.log, root_digest(b"root"))).await.unwrap();
         let Sealed::Hot { writer, .. } = handle.seal(
-            logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Open { checkpoint: None, last_allowed: None }),
+            logkeeper_proto::SealEnvelope::new(&db, born.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { panic!("expected hot writer") };
         let database = Uuid::from_u128(db.log.0);
         let mut log = {
@@ -3723,7 +3634,7 @@ mod tests {
 
     #[tokio::test]
     async fn delayed_verified_completion_on_rolled_predecessor_observes_cleanly_after_in_place_roll() {
-        use logkeeper_contract::{Birth, Heads, Next, NodeId, Sealed, root_digest};
+        use {logkeeper_proto::{Birth, Heads, Next, Sealed}, logkeeper_contract::{NodeId, root_digest}};
         use logkeeper_testkit::MemoryLog;
 
         let world = MemoryLog::world(std::time::Duration::from_millis(100));
@@ -3732,7 +3643,7 @@ mod tests {
         let db = crate::log_address::log_ref(&scope.db(Uuid::from_u128(7)));
         let born = handle.birth(&db, Birth::empty(db.log, root_digest(b"root"))).await.unwrap();
         let Sealed::Hot { writer, .. } = handle.seal(
-            logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Open { checkpoint: None, last_allowed: None }),
+            logkeeper_proto::SealEnvelope::new(&db, born.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { panic!("expected hot writer") };
         let database = Uuid::from_u128(db.log.0);
         let log = {
@@ -3767,21 +3678,21 @@ mod tests {
         let other_epoch = SeatedLog { epoch: WriterEpoch(2), ..seat.clone() };
         assert_eq!(other_epoch.require_settlement(&observed.packets), Err(SegmentLogError::Unavailable));
         assert_eq!(other_epoch.writer.recover_append(&other_epoch.log, s1.id, 2).await,
-            Err(Refusal::Fenced.into()));
+            Err(Cause::Fenced.into()));
         assert!(matches!(other_epoch.send_group(
             SealedGroup::raw(&[(seat.segment().genesis.base, KeeperRecord::new(Bytes::from_static(b"stale"), [2; 32]))]),
-            AppendKind::Other, None,
-        ).await, Err(WriteError::Definite(Refusal::Fenced))));
+            AppendKind::Other,
+        ).await, Err(WriteFailure::Definite(Cause::Fenced))));
         let other_witness = SeatedLog { witnessed: Arc::new(crate::WitnessedTime::new()), ..seat.clone() };
         assert_eq!(other_witness.require_settlement(&observed.packets), Err(SegmentLogError::Unavailable));
         let retained = observed.packets[0].receipt;
         let prepared = [(s1.genesis.base, KeeperRecord::new(Bytes::from_static(b"r1"), [1; 32]))];
-        assert_eq!(seat.settle_prepared(&observed.packets, &prepared, None), Ok(s1.genesis.base));
+        assert_eq!(seat.settle_prepared(&observed.packets, &prepared), Ok(s1.genesis.base));
         let changed = [(s1.genesis.base, KeeperRecord::new(Bytes::from_static(b"r2"), [1; 32]))];
-        assert_eq!(seat.settle_prepared(&observed.packets, &changed, None), Err(SegmentLogError::Corrupted));
+        assert_eq!(seat.settle_prepared(&observed.packets, &changed), Err(SegmentLogError::Corrupted));
         observed.packets[0].stand.mark_unknown();
-        assert_eq!(PacketSettlement::settled_end(&observed.packets, &prepared, None), Some(s1.genesis.base));
-        assert_eq!(seat.settle_prepared(&observed.packets, &prepared, None), Err(SegmentLogError::Unavailable));
+        assert_eq!(PacketSettlement::settled_end(&observed.packets, &prepared), Some(s1.genesis.base));
+        assert_eq!(seat.settle_prepared(&observed.packets, &prepared), Err(SegmentLogError::Unavailable));
         assert_eq!(observed.packets[0].receipt, retained);
         assert_eq!(observed.packets[0].authority, ObservedAuthority::RolledPredecessor);
         assert_eq!(seat.require_settlement(&observed.packets), Err(SegmentLogError::Unavailable));
@@ -3807,7 +3718,7 @@ mod tests {
 
     #[tokio::test]
     async fn late_verified_reply_after_takeover_settles_originating_prefix_as_historical_only() {
-        use logkeeper_contract::{Birth, Heads, Next, NodeId, Sealed, root_digest};
+        use {logkeeper_proto::{Birth, Heads, Next, Sealed}, logkeeper_contract::{NodeId, root_digest}};
         use logkeeper_testkit::MemoryLog;
 
         let world = MemoryLog::world(std::time::Duration::from_millis(100));
@@ -3817,7 +3728,7 @@ mod tests {
         let db = crate::log_address::log_ref(&scope.db(Uuid::from_u128(17)));
         let born = handle_a.birth(&db, Birth::empty(db.log, root_digest(b"root"))).await.unwrap();
         let Sealed::Hot { head: head_a, writer: writer_a } = handle_a.seal(
-            logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Open { checkpoint: None, last_allowed: None }),
+            logkeeper_proto::SealEnvelope::new(&db, born.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { panic!("expected hot writer A") };
         let database = Uuid::from_u128(db.log.0);
         let log_a = {
@@ -3849,7 +3760,7 @@ mod tests {
         let second_at = Lsn(s1.genesis.base.0 + 2);
         let second = seg_log_a.seated_on().unwrap().send_group(
             SealedGroup::raw(&[(second_at, KeeperRecord::new(Bytes::from_static(b"second"), [3; 32]))]),
-            AppendKind::Other, None,
+            AppendKind::Other,
         ).await.unwrap().await.unwrap();
         assert_eq!(second.authority(), ObservedAuthority::CurrentActive);
         assert!(witnessed_a.unfolded(Lsn(second_at.0 + 1)).is_empty());
@@ -3857,7 +3768,7 @@ mod tests {
         // Writer B takes over after quiet silence and A withdraws its stale capability before observing the late reply.
         world.lock().unwrap().silence([1; 32]);
         let Sealed::Hot { head: head_b, writer: writer_b } = handle_b.seal(
-            logkeeper_contract::SealEnvelope::new(&db, head_a.version, Next::Open { checkpoint: None, last_allowed: None }),
+            logkeeper_proto::SealEnvelope::new(&db, head_a.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { panic!("expected takeover writer B") };
         let _ = seat_a.withdraw().await;
 
@@ -3894,7 +3805,7 @@ mod tests {
         assert!(successor.witnessed.unfolded(next).is_empty());
         let fresh = successor.send_group(
             SealedGroup::raw(&[(next, KeeperRecord::new(Bytes::from_static(b"successor"), [4; 32]))]),
-            AppendKind::Other, None,
+            AppendKind::Other,
         ).await.unwrap().await.unwrap().observe();
         assert_eq!((fresh.packet.end(), fresh.packet.authority), (next, ObservedAuthority::CurrentActive));
         successor.require_settlement(&[fresh.packet]).unwrap();
@@ -3907,22 +3818,22 @@ mod tests {
         let fixture = VerifiedFixture::new();
         let mut inflight: FuturesOrdered<std::pin::Pin<Box<dyn Future<Output = Delivery> + Send>>> = FuturesOrdered::new();
         inflight.push_back(Box::pin(std::future::ready(
-            Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Full))),
+            Err(VerifiedAppendError::Write(WriteFailure::Definite(Cause::Full))),
         )));
         let mut landed = Landed::open(Lsn(1));
         let _ = landed.drain(&mut inflight).await;
         assert!(landed.is_definite_initial_refusal());
-        landed.record_send_error(WriteError::unknown(UnknownCause::Append), &fixture.stand);
+        landed.record_send_error(WriteFailure::unknown(UnknownCause::Append), &fixture.stand);
         assert!(fixture.stand.unknown_seen());
         assert_eq!(landed.observe(), Err(AppendFailure::Unknown(SegmentLogError::Unavailable)));
         assert_eq!(fixture.witnessed.latest(), None);
 
         // Case 2: Group 0 returns definite refusal while Group 1 returns Ok(verified) — Group 1 is discarded, never folded.
         let fixture = VerifiedFixture::new();
-        let ok_group_1 = fixture.verify_observation(Lsn(2), Lsn(2), &[10, 20], logkeeper_contract::ClockBounds::DEFAULT, None);
+        let ok_group_1 = fixture.verify_observation(Lsn(2), Lsn(2), &[10, 20], logkeeper_law::ClockBounds::DEFAULT);
         let mut inflight: FuturesOrdered<std::pin::Pin<Box<dyn Future<Output = Delivery> + Send>>> = FuturesOrdered::new();
         inflight.push_back(Box::pin(std::future::ready(
-            Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Full))),
+            Err(VerifiedAppendError::Write(WriteFailure::Definite(Cause::Full))),
         )));
         inflight.push_back(Box::pin(std::future::ready(ok_group_1)));
         let mut landed = Landed::open(Lsn(1));
@@ -3934,7 +3845,7 @@ mod tests {
 
     #[tokio::test]
     async fn dropping_segment_pending_or_unobserved_completed_append_marks_stand_unknown_immediately() {
-        use logkeeper_contract::{Birth, Heads, Next, NodeId, Sealed, root_digest};
+        use {logkeeper_proto::{Birth, Heads, Next, Sealed}, logkeeper_contract::{NodeId, root_digest}};
         use logkeeper_testkit::MemoryLog;
 
         let world = MemoryLog::world(std::time::Duration::from_millis(100));
@@ -3943,7 +3854,7 @@ mod tests {
         let db = crate::log_address::log_ref(&scope.db(Uuid::from_u128(19)));
         let born = handle.birth(&db, Birth::empty(db.log, root_digest(b"root"))).await.unwrap();
         let Sealed::Hot { head, writer } = handle.seal(
-            logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Open { checkpoint: None, last_allowed: None }),
+            logkeeper_proto::SealEnvelope::new(&db, born.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { panic!("expected hot writer") };
         let database = Uuid::from_u128(db.log.0);
         let log = {
@@ -3988,7 +3899,7 @@ mod tests {
     fn stricter_clock_policy_before_prepare_plain_strengthens_pending_append_witness() {
         let fixture = VerifiedFixture::new();
         let w0 = fixture
-            .verify_observation(Lsn(1), Lsn(1), &[10_000_000, 10_200_000], logkeeper_contract::ClockBounds::DEFAULT, None)
+            .verify_observation(Lsn(1), Lsn(1), &[10_000_000, 10_200_000], logkeeper_law::ClockBounds::DEFAULT)
             .unwrap();
         let _ = w0.observe();
 
@@ -3998,7 +3909,7 @@ mod tests {
             epoch: WriterEpoch(1),
             witnessed: Arc::clone(&fixture.witnessed),
         });
-        let stricter = logkeeper_contract::ClockBounds::new(2_000_000, 4_000_000, 500).unwrap();
+        let stricter = logkeeper_law::ClockBounds::new(2_000_000, 4_000_000, 500).unwrap();
         fixture.log.widen_policy_floor(stricter);
 
         let plain = seg_log.prepare_plain(Lsn(2), WriterEpoch(1), b"entry", true, false).unwrap();
@@ -4009,7 +3920,7 @@ mod tests {
 
     #[tokio::test]
     async fn folded_witness_through_in_collects_framed_witnesses_and_all_idle_rounds() {
-        use logkeeper_contract::{Birth, Heads, Next, NodeId, Sealed, root_digest};
+        use {logkeeper_proto::{Birth, Heads, Next, Sealed}, logkeeper_contract::{NodeId, root_digest}};
         use logkeeper_testkit::MemoryLog;
         use rtdb_frame_evidence::frame_header::{ContinuingTime, FrameCoordinates, HeaderInput};
 
@@ -4020,7 +3931,7 @@ mod tests {
         let db = crate::log_address::log_ref(&scope.db(Uuid::from_u128(9)));
         let born = handle.birth(&db, Birth::empty(db.log, root_digest(b"root"))).await.unwrap();
         let Sealed::Hot { head, writer } = handle.seal(
-            logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Open { checkpoint: None, last_allowed: None }),
+            logkeeper_proto::SealEnvelope::new(&db, born.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { panic!("expected hot writer") };
         let database = Uuid::from_u128(db.log.0);
         let log = {
@@ -4260,7 +4171,7 @@ mod tests {
     #[test]
     fn an_entry_folds_intervals_without_writing_stamps_or_merging_append_groups() {
         use crate::signed_time::test_stamps;
-        let bounds = logkeeper_contract::ClockBounds::DEFAULT;
+        let bounds = logkeeper_law::ClockBounds::DEFAULT;
         let witnessed = vec![
             crate::FoldedWitness::from_stamps_with_bounds(Lsn(3), &test_stamps(Lsn(3), 10_000_700, 10_001_000), 1, bounds),
             crate::FoldedWitness::from_stamps_with_bounds(Lsn(5), &test_stamps(Lsn(5), 10_001_100, 10_001_550), 1, bounds),
@@ -4292,9 +4203,9 @@ mod tests {
     #[test]
     fn a_beacon_keeps_each_signed_round_and_certificate_once() {
         use logkeeper_contract::{
-            FeedKey, KeeperId, LOG_FORMAT, LogId, LogRef, Member, NodeId, PositionState,
-            SegmentHeader, SignedPosition, Zone, EvidenceVerifier as _,
-        };
+    KeeperId, LOG_FORMAT, LogId, LogRef, Member, NodeId, PositionState, SegmentHeader, SignedPosition, Zone,
+    EvidenceVerifier as _,
+};
         use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, HeaderCommitment, IdleRound};
         use rtdb_value::timestamp::Timestamp;
 
@@ -4303,7 +4214,7 @@ mod tests {
         let log_ref = LogRef { cluster: cluster(&named.cell), owner: group_id(&named.pool), log: LogId(1) };
         let genesis = SegmentHeader {
             writer_binding: [5; 32],
-            format: LOG_FORMAT, admission: 0, quiet_ms: 0, feed_key: FeedKey::for_log(log_ref.log), log_ref,
+            format: LOG_FORMAT, admission: 0, quiet_ms: 0, log_ref,
             writer: [1; 32], writer_node: NodeId(1), segment_key: [2; 32], base: Lsn(3),
             predecessor_digest: [3; 32], nonce: 1, last_allowed: Lsn(100),
             members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("az{id}")).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(id)) }).collect(),
@@ -4319,7 +4230,7 @@ mod tests {
                     accepted,
                     [7; 32],
                     time,
-                    logkeeper_contract::ClockBounds::DEFAULT,
+                    logkeeper_law::ClockBounds::DEFAULT,
                     nonce.unwrap_or([0; 32]),
                 )
                 .unwrap()
@@ -4327,7 +4238,7 @@ mod tests {
             IdleRound { through, stamps: Stamps { segment: segment.id(), nonce, stamps } }
         };
         let at = Lsn(9);
-        let bounds = logkeeper_contract::ClockBounds::DEFAULT;
+        let bounds = logkeeper_law::ClockBounds::DEFAULT;
         let raw_lo = 10_001_000_i64;
         let widened_lo = raw_lo - i64::try_from(bounds.max_ahead_us).unwrap();
         let fresh = round(&genesis, at, Lsn(8), Some([8; 32]), raw_lo);
@@ -4337,33 +4248,36 @@ mod tests {
         });
         let singleton = header(vec![fresh.clone()], None);
         let singleton_bytes = singleton.encode().unwrap();
-        let mut prefix = vec![10, 0x41];
+        let mut prefix = vec![10, 0x42];
         prefix.extend(genesis.id().0.to_be_bytes());
         prefix.extend([9; 32]);
         prefix.push(1);
         prefix.extend(widened_lo.to_be_bytes());
-        prefix.extend(logkeeper_contract::ClockBounds::EXACT.to_be_bytes());
+        prefix.extend(logkeeper_law::ClockBounds::EXACT.to_be_bytes());
         prefix.extend(0_u32.to_be_bytes());
         assert!(singleton_bytes.starts_with(&prefix));
-        assert_eq!(singleton_bytes.len(), 638);
+        let vote_bytes = 16 + 16 + 1 + 8 + 32 + 8 + 20 + 1 + 1 + 32 + 2 + 2 + 64;
+        let credentials = 4 + 2 * (4 + 32);
+        let asked = 8 + 16 + 32 + 1 + 2 * vote_bytes;
+        assert_eq!(singleton_bytes.len(), prefix.len() + credentials + 4 + asked);
         assert_eq!(FrameHeader::decode(&singleton_bytes).unwrap(), singleton);
 
         let append = round(&genesis, Lsn(8), Lsn(8), None, raw_lo - 300);
         let same_segment = header(vec![append, fresh.clone()], None);
         let encoded = same_segment.encode().unwrap();
-        assert_eq!(encoded.len(), 995);
+        assert_eq!(encoded.len(), singleton_bytes.len() + 8 + 16 + 1 + 2 * vote_bytes);
         let opening = rtdb_frame_evidence::frame_header::FrameOpening { header: same_segment.clone(), record_leaf: [0; 32] };
         let ciphertext = b"sealed bytes";
         let stored = commitment::StoredFrame { opening, ciphertext }.encode().unwrap();
-        assert_eq!(stored.len() - ciphertext.len(), 1_043);
+        assert_eq!(stored.len() - ciphertext.len(), encoded.len() + 48);
         assert_eq!(FrameHeader::decode(&encoded).unwrap(), same_segment);
         assert_eq!(same_segment.checked_idle_witness(&genesis, at, identities.as_ref()), Some(Timestamp(widened_lo)));
         assert_eq!(
             same_segment.checked_idle_witness_bound(&genesis, at, identities.as_ref()).ok(),
-            logkeeper_contract::SafeLowerBound::from_widened(widened_lo, bounds),
+            logkeeper_law::SafeLowerBound::from_widened(widened_lo, bounds),
         );
         for stamp in &fresh.stamps.stamps {
-            let cert = &stamp.signature.chain()[0];
+            let logkeeper_contract::SignerCredential::RawPublicKey(cert) = stamp.signature.credential() else { panic!("expected keeper key") };
             assert_eq!(encoded.windows(cert.len()).filter(|bytes| *bytes == cert.as_slice()).count(), 1);
         }
 
@@ -4372,7 +4286,6 @@ mod tests {
         let tail = HeaderCommitment::idle_tail([(prior.id(), prior.clone())].into_iter().collect());
         let rolled = header(vec![old_round.clone(), fresh.clone()], tail.clone());
         let rolled_bytes = rolled.encode().unwrap();
-        assert_eq!(rolled_bytes.len(), 1_296);
         assert_eq!(rolled_bytes.len(), encoded.len() + 4 + prior.bytes().len());
         let decoded = FrameHeader::decode(&rolled_bytes).unwrap();
         assert_eq!(decoded, rolled);
@@ -4413,10 +4326,7 @@ mod tests {
 
     #[test]
     fn derive_idle_witness_handles_mixed_inverse_rollover_and_tampering() {
-        use logkeeper_contract::{
-            ClockBounds, FeedKey, KeeperId, LOG_FORMAT, LogId, LogRef, Member, NodeId, PositionState,
-            SegmentHeader, SignedPosition, Zone,
-        };
+        use {logkeeper_law::ClockBounds, logkeeper_contract::{KeeperId, LOG_FORMAT, LogId, LogRef, Member, NodeId, PositionState, SegmentHeader, SignedPosition, Zone}};
         use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, HeaderCommitment, IdleRound, RoundJudge, derive_idle_witness};
         use rtdb_value::timestamp::Timestamp;
 
@@ -4427,7 +4337,6 @@ mod tests {
             writer_binding: [5; 32],
             format: LOG_FORMAT,
             admission: 0, quiet_ms: 0,
-            feed_key: FeedKey::for_log(log_ref.log),
             log_ref,
             writer: [1; 32],
             writer_node: NodeId(1),
@@ -4703,7 +4612,7 @@ mod tests {
     /// The writer that met the votes stays, and the refusal is neither an unreadable record nor an outage.
     #[tokio::test]
     async fn a_beacon_with_two_histories_is_refused_with_both_votes_and_keeps_the_writer() {
-        use logkeeper_contract::{ClockBounds, Next, NodeId, PositionState, Sealed, SignedPosition, root_digest};
+        use {logkeeper_law::ClockBounds, logkeeper_proto::{Next, Sealed}, logkeeper_contract::{NodeId, PositionState, SignedPosition, root_digest}};
         use logkeeper_testkit::{FaultLog, MemoryLog};
         use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameOpening, IdleRound};
 
@@ -4717,10 +4626,10 @@ mod tests {
             rtdb_effects::system::monotonic(), Arc::new(FaultLog::new(inner)), world.lock().unwrap().segment_keys(),
             identities.clone(), crate::CellLimits::TEST_DEFAULT, scope,
         ).database(db);
-        let cold = db_log.heads().birth(&db_log.db, logkeeper_contract::Birth::empty(db_log.log_ref().log, root_digest(b"root0")))
+        let cold = db_log.heads().birth(&db_log.db, logkeeper_proto::Birth::empty(db_log.log_ref().log, root_digest(b"root0")))
             .await.unwrap();
         let Sealed::Hot { head, writer } = db_log.heads().seal(
-            logkeeper_contract::SealEnvelope::new(&db_log.log_ref(), cold.version, Next::Open { checkpoint: None, last_allowed: None }),
+            logkeeper_proto::SealEnvelope::new(&db_log.log_ref(), cold.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let segment = head.value.segment().unwrap();
         let protection = Arc::new(PassthroughProtection::default());
@@ -4800,7 +4709,7 @@ mod tests {
 
     #[tokio::test]
     async fn idle_beacon_seal_reopen_and_offline_verify_agree_across_config_and_observed_bounds() {
-        use logkeeper_contract::{ClockBounds, Next, NodeId, Sealed, root_digest};
+        use {logkeeper_law::ClockBounds, logkeeper_proto::{Next, Sealed}, logkeeper_contract::{NodeId, root_digest}};
         use logkeeper_testkit::{FaultLog, MemoryLog};
         use rtdb_value::timestamp::Timestamp;
         use std::time::Duration;
@@ -4835,10 +4744,10 @@ mod tests {
         ).database(db);
         let cold = db_log.heads().birth(
             &db_log.db,
-            logkeeper_contract::Birth::empty(db_log.log_ref().log, root_digest(b"root0")),
+            logkeeper_proto::Birth::empty(db_log.log_ref().log, root_digest(b"root0")),
         ).await.unwrap();
         let Sealed::Hot { head: first, writer: w1 } = db_log.heads().seal(
-            logkeeper_contract::SealEnvelope::new(&db_log.log_ref(), cold.version, Next::Open { checkpoint: None, last_allowed: None }),
+            logkeeper_proto::SealEnvelope::new(&db_log.log_ref(), cold.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let s1 = first.value.segment().unwrap();
         let epoch = WriterEpoch(first.version.0);
@@ -4938,7 +4847,7 @@ mod tests {
             scope.clone(),
         ).database(db);
         let Sealed::Hot { head: second, writer: w2 } = db_log_reopen.heads().seal(
-            logkeeper_contract::SealEnvelope::new(&db_log_reopen.log_ref(), first.version, Next::Open { checkpoint: None, last_allowed: None }),
+            logkeeper_proto::SealEnvelope::new(&db_log_reopen.log_ref(), first.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let s2 = second.value.segment().unwrap();
         let epoch2 = WriterEpoch(second.version.0);
@@ -5000,7 +4909,7 @@ mod tests {
             scope,
         ).database(db);
         let Sealed::Hot { head: third, writer: w3 } = db_log_wide.heads().seal(
-            logkeeper_contract::SealEnvelope::new(&db_log_wide.log_ref(), second.version, Next::Open { checkpoint: None, last_allowed: None }),
+            logkeeper_proto::SealEnvelope::new(&db_log_wide.log_ref(), second.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let s3 = third.value.segment().unwrap();
         let members = s3.genesis.header().members;
@@ -5042,7 +4951,7 @@ mod tests {
     /// commitment, a frame of another segment and bytes that are no frame, and reads the good frame before each.
     #[tokio::test]
     async fn a_page_refuses_a_frame_that_its_record_does_not_commit() {
-        use logkeeper_contract::{Next, NodeId, Sealed};
+        use {logkeeper_proto::{Next, Sealed}, logkeeper_contract::NodeId};
         use logkeeper_testkit::MemoryLog;
 
         for broken in 0..3_u8 {
@@ -5084,7 +4993,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_lower_read_bound_cannot_turn_a_held_packet_into_missing_history() {
-        use logkeeper_contract::{Next, NodeId, Sealed, root_digest};
+        use {logkeeper_proto::{Next, Sealed}, logkeeper_contract::{NodeId, root_digest}};
         use logkeeper_testkit::{FaultLog, LogCall, MemoryLog};
 
         let world = MemoryLog::world(std::time::Duration::from_millis(50));
@@ -5100,10 +5009,10 @@ mod tests {
             ).database(Uuid::from_u128(908))
         };
         let cold = log.heads().birth(
-            &log.db, logkeeper_contract::Birth::empty(log.log_ref().log, root_digest(b"root0")),
+            &log.db, logkeeper_proto::Birth::empty(log.log_ref().log, root_digest(b"root0")),
         ).await.unwrap();
         let Sealed::Hot { head, writer } = log.heads().seal(
-            logkeeper_contract::SealEnvelope::new(&log.log_ref(), cold.version, Next::Open { checkpoint: None, last_allowed: None }),
+            logkeeper_proto::SealEnvelope::new(&log.log_ref(), cold.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let segment = head.value.segment().unwrap();
         let at = Lsn(3);
@@ -5122,9 +5031,9 @@ mod tests {
         for end in [None, Some(at)] {
             faults.answer_read(low_point.clone());
             assert_eq!(log.retained_frame(&segment, at, end).await.unwrap_err().code, crate::errors::LOG_BUSY);
-            faults.inject(LogCall::Read, Refusal::Uncommitted { commit: Lsn(0) }.into());
-            assert_eq!(log.seal_holding_on(&segment, at, end).await, Err(Refusal::Busy));
-            faults.inject(LogCall::Read, Refusal::NotFound.into());
+            faults.inject(LogCall::Read, Cause::Uncommitted { commit: Lsn(0) }.into());
+            assert_eq!(log.seal_holding_on(&segment, at, end).await, Err(Cause::Busy));
+            faults.inject(LogCall::Read, Cause::NotFound.into());
             assert!(matches!(log.seal_holding_on(&segment, at, end).await, Ok(crate::HistoryRead::Lost(_))));
         }
         assert!(matches!(log.retained_frame(&segment, at, None).await, Ok(crate::HistoryRead::Held(_))));
@@ -5132,7 +5041,7 @@ mod tests {
 
     #[tokio::test]
     async fn page_rejects_not_found_and_active_puncture_without_guessing_trimmed() {
-        use logkeeper_contract::{Next, NodeId, Sealed, root_digest};
+        use {logkeeper_proto::{Next, Sealed}, logkeeper_contract::{NodeId, root_digest}};
         use logkeeper_testkit::{FaultLog, LogCall, MemoryLog};
         use std::time::Duration;
 
@@ -5150,16 +5059,16 @@ mod tests {
         ).database(db);
 
         let cold = db_log.heads().birth(
-            &db_log.db, logkeeper_contract::Birth::empty(db_log.log_ref().log, root_digest(b"root0")),
+            &db_log.db, logkeeper_proto::Birth::empty(db_log.log_ref().log, root_digest(b"root0")),
         ).await.unwrap();
         let Sealed::Hot { head: first, writer: w1 } = db_log.heads().seal(
-            logkeeper_contract::SealEnvelope::new(&db_log.log_ref(), cold.version, Next::Open { checkpoint: None, last_allowed: None }),
+            logkeeper_proto::SealEnvelope::new(&db_log.log_ref(), cold.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let s1 = first.value.segment().unwrap();
         w1.send(Lsn(1), vec![framed(s1.id, b"r1")])
             .unwrap().await.unwrap();
         let Sealed::Hot { head: second, writer: w2 } = db_log.heads().seal(
-            logkeeper_contract::SealEnvelope::new(&db_log.log_ref(), first.version, Next::Open { checkpoint: None, last_allowed: None }),
+            logkeeper_proto::SealEnvelope::new(&db_log.log_ref(), first.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let s2 = second.value.segment().unwrap();
         assert_eq!(s2.genesis.base, Lsn(2));
@@ -5175,47 +5084,47 @@ mod tests {
         });
 
         // Missing keeper history on fenced tail segment s1 MUST return NotFound, never Trimmed.
-        faults.inject(LogCall::Read, logkeeper_contract::WriteError::Definite(Refusal::NotFound));
+        faults.inject(LogCall::Read, logkeeper_proto::WriteFailure::Definite(Cause::NotFound));
         assert_eq!(
             log.page(None, Lsn(1), 16, commitment::OpeningPurpose::Read).await,
             Err(SegmentLogError::NotFound)
         );
 
         // Punctured active segment s2 MUST return Unavailable, never Trimmed { base: from + 1 }.
-        faults.inject(LogCall::Read, logkeeper_contract::WriteError::Definite(Refusal::Punctured));
+        faults.inject(LogCall::Read, logkeeper_proto::WriteFailure::Definite(Cause::Punctured));
         assert_eq!(
             log.page(None, Lsn(2), 16, commitment::OpeningPurpose::Read).await,
             Err(SegmentLogError::Unavailable)
         );
 
         // Punctured fenced tail segment s1 advances to its successor's base (Lsn(2)), not from + 1.
-        faults.inject(LogCall::Read, logkeeper_contract::WriteError::Definite(Refusal::Punctured));
+        faults.inject(LogCall::Read, logkeeper_proto::WriteFailure::Definite(Cause::Punctured));
         assert_eq!(
             log.page(None, Lsn(1), 16, commitment::OpeningPurpose::Read).await,
             Err(SegmentLogError::Trimmed { base: Lsn(2) })
         );
 
         // A trim at or past `from` on fenced tail s1 breaks the trim law: Corrupted.
-        faults.inject(LogCall::Read, logkeeper_contract::WriteError::Definite(Refusal::Trimmed { base: Lsn(1) }));
+        faults.inject(LogCall::Read, logkeeper_proto::WriteFailure::Definite(Cause::Trimmed { base: Lsn(1) }));
         assert_eq!(
             log.page(None, Lsn(1), 16, commitment::OpeningPurpose::Read).await,
             Err(SegmentLogError::Corrupted)
         );
 
         // The same trim on active s2 is past its committed end (`law::TrimmedRead::PastEnd`), never Corrupted (bug #3).
-        faults.inject(LogCall::Read, logkeeper_contract::WriteError::Definite(Refusal::Trimmed { base: Lsn(2) }));
+        faults.inject(LogCall::Read, logkeeper_proto::WriteFailure::Definite(Cause::Trimmed { base: Lsn(2) }));
         let past_end = log.page(None, Lsn(2), 16, commitment::OpeningPurpose::Read).await.unwrap();
         assert_eq!((past_end.head, past_end.records.len()), (Lsn(1), 0));
 
         // Concurrent trim past the requested open end (`floor > end`) returns HISTORY_WINDOW instead of an empty prefix (C15-10).
-        faults.inject(LogCall::Read, logkeeper_contract::WriteError::Definite(Refusal::Trimmed { base: Lsn(3) }));
+        faults.inject(LogCall::Read, logkeeper_proto::WriteFailure::Definite(Cause::Trimmed { base: Lsn(3) }));
         let trimmed = log.read_retained_prefix(Lsn(1), |_, _| Ok(())).await.err().expect("trimmed prefix");
         assert_eq!(trimmed.code, crate::errors::HISTORY_WINDOW);
 
         // A trim to `end + 1` leaves the checkpoint at `end`, which still serves the read at `end`
         // (`Logkeeper.Fold.Fold.clean_reads`): the read restarts at the floor and reads on past `end` to the head the
         // log evidences, where the checkpoint's publication lies (`Controls.trim_serves_the_checkpoint_read`).
-        faults.inject(LogCall::Read, logkeeper_contract::WriteError::Definite(Refusal::Trimmed { base: Lsn(2) }));
+        faults.inject(LogCall::Read, logkeeper_proto::WriteFailure::Definite(Cause::Trimmed { base: Lsn(2) }));
         let (floor, past, end) = log.read_retained_prefix(Lsn(1), |at, _| Ok(at)).await.expect("the checkpoint read restarts");
         assert_eq!(floor, Lsn(2));
         assert!(matches!(end, RetainedEnd::Complete));
@@ -5224,7 +5133,7 @@ mod tests {
 
     #[tokio::test]
     async fn read_retained_prefix_crosses_multiple_segments_to_the_actual_log_head() {
-        use logkeeper_contract::{Next, NodeId, Sealed, root_digest};
+        use {logkeeper_proto::{Next, Sealed}, logkeeper_contract::{NodeId, root_digest}};
         use logkeeper_testkit::{FaultLog, LogCall, MemoryLog};
         use std::time::Duration;
 
@@ -5242,10 +5151,10 @@ mod tests {
         ).database(db);
 
         let cold = db_log.heads().birth(
-            &db_log.db, logkeeper_contract::Birth::empty(db_log.log_ref().log, root_digest(b"root0")),
+            &db_log.db, logkeeper_proto::Birth::empty(db_log.log_ref().log, root_digest(b"root0")),
         ).await.unwrap();
         let Sealed::Hot { head: h1, writer: w1 } = db_log.heads().seal(
-            logkeeper_contract::SealEnvelope::new(&db_log.log_ref(), cold.version, Next::Open { checkpoint: None, last_allowed: None }),
+            logkeeper_proto::SealEnvelope::new(&db_log.log_ref(), cold.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let s1 = h1.value.segment().unwrap();
         w1.send(Lsn(1), vec![
@@ -5255,7 +5164,7 @@ mod tests {
 
         // Single-frame intermediate segment s2 at Lsn(3).
         let Sealed::Hot { head: h2, writer: w2 } = db_log.heads().seal(
-            logkeeper_contract::SealEnvelope::new(&db_log.log_ref(), h1.version, Next::Open { checkpoint: None, last_allowed: None }),
+            logkeeper_proto::SealEnvelope::new(&db_log.log_ref(), h1.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let s2 = h2.value.segment().unwrap();
         assert_eq!(s2.genesis.base, Lsn(3));
@@ -5265,7 +5174,7 @@ mod tests {
 
         // Third segment s3 holding Lsn(4) and Lsn(5) (e.g., where a later RootPublish lives).
         let Sealed::Hot { head: h3, writer: w3 } = db_log.heads().seal(
-            logkeeper_contract::SealEnvelope::new(&db_log.log_ref(), h2.version, Next::Open { checkpoint: None, last_allowed: None }),
+            logkeeper_proto::SealEnvelope::new(&db_log.log_ref(), h2.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let s3 = h3.value.segment().unwrap();
         assert_eq!(s3.genesis.base, Lsn(4));
@@ -5282,7 +5191,7 @@ mod tests {
             witnessed: Arc::new(crate::WitnessedTime::new()),
         });
 
-        faults.inject(LogCall::Read, logkeeper_contract::WriteError::Definite(Refusal::Punctured));
+        faults.inject(LogCall::Read, logkeeper_proto::WriteFailure::Definite(Cause::Punctured));
         assert_eq!(
             log.page(None, Lsn(1), 16, commitment::OpeningPurpose::Read).await,
             Err(SegmentLogError::Trimmed { base: Lsn(3) })
@@ -5308,7 +5217,7 @@ mod tests {
 
         // An empty rolled active segment s4 at Lsn(6) completes only an unpromised probe.
         let Sealed::Hot { head: h4, writer: w4 } = db_log.heads().seal(
-            logkeeper_contract::SealEnvelope::new(&db_log.log_ref(), h3.version, Next::Open { checkpoint: None, last_allowed: None }),
+            logkeeper_proto::SealEnvelope::new(&db_log.log_ref(), h3.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         assert_eq!(h4.value.segment().unwrap().genesis.base, Lsn(6));
         let with_empty_tail = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard)
@@ -5327,7 +5236,7 @@ mod tests {
 
     #[tokio::test]
     async fn idle_beacon_c05_9_mixed_fleet_in_flight_widening_and_pending_intervals() {
-        use logkeeper_contract::{ClockBounds, Next, NodeId, Sealed, root_digest};
+        use {logkeeper_law::ClockBounds, logkeeper_proto::{Next, Sealed}, logkeeper_contract::{NodeId, root_digest}};
         use logkeeper_testkit::{FaultLog, MemoryLog};
         use rtdb_value::timestamp::Timestamp;
         use std::time::Duration;
@@ -5355,12 +5264,12 @@ mod tests {
         .database(db);
         let cold = db_log
             .heads()
-            .birth(&db_log.db, logkeeper_contract::Birth::empty(db_log.log_ref().log, root_digest(b"root0")))
+            .birth(&db_log.db, logkeeper_proto::Birth::empty(db_log.log_ref().log, root_digest(b"root0")))
             .await
             .unwrap();
         let Sealed::Hot { head: first, writer: w1 } = db_log
             .heads()
-            .seal(logkeeper_contract::SealEnvelope::new(
+            .seal(logkeeper_proto::SealEnvelope::new(
                 &db_log.log_ref(),
                 cold.version,
                 Next::Open { checkpoint: None, last_allowed: None },
@@ -5500,7 +5409,7 @@ mod tests {
         .database(db);
         let Sealed::Hot { head: second, writer: w2 } = db_log2
             .heads()
-            .seal(logkeeper_contract::SealEnvelope::new(
+            .seal(logkeeper_proto::SealEnvelope::new(
                 &db_log2.log_ref(),
                 first.version,
                 Next::Open { checkpoint: None, last_allowed: None },
@@ -5584,7 +5493,7 @@ mod tests {
             .database(db);
             let Sealed::Hot { head: next_head, writer: next_writer } = db_log_cfg
                 .heads()
-                .seal(logkeeper_contract::SealEnvelope::new(
+                .seal(logkeeper_proto::SealEnvelope::new(
                     &db_log_cfg.log_ref(),
                     head_version,
                     Next::Open { checkpoint: None, last_allowed: None },

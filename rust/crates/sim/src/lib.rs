@@ -23,4 +23,4 @@ mod trace;
 pub use database::{FaultController, SimConfig, SimDatabase, SimError};
 pub use faults::{DiskFaults, FaultProfile, LinkFaults, PerMille};
 pub use handle::SimHandle;
-pub use trace::{Call, CallEnd, DiskActivity, Effect, EffectKind, EffectTrace};
+pub use trace::{Call, CallEnd, Effect, EffectKind, EffectTrace};

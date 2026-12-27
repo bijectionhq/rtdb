@@ -20,15 +20,12 @@
     "proof::address_history_w42_step::prune": "rust/crates/fold-persisted/src/history/address_history/address_history_w42_step.rs",
     "proof::laws::stored_observation_is_bound": "verification/verus/w42_a04_steps/laws.rs",
     "proof::laws::no_register_for_a_local_head": "verification/verus/w42_a04_steps/laws.rs",
-    "proof::laws::control_requires_parked_predecessor": "verification/verus/w42_a04_steps/laws.rs",
     "proof::laws::selected_control_is_unique": "verification/verus/w42_a04_steps/laws.rs",
     "proof::laws::hidden_drop_identifies_the_reservation": "verification/verus/w42_a04_steps/laws.rs",
     "proof::laws::siblings_survive_pruning": "verification/verus/w42_a04_steps/laws.rs",
     "proof::seat_w42_step::settle_suffix": "rust/crates/writer/src/pipeline/seat/seat_w42_step.rs",
     "proof::laws::only_fences_defer_replay": "verification/verus/w42_a04_steps/laws.rs",
     "proof::scoped_head_w32_step::same_database": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
-    "proof::scoped_head_w32_step::judges_move": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
-    "proof::scoped_head_w32_step::move_check": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
     "proof::seal_preparations_step::same_bytes": "rust/crates/log/src/scoped_head/seal_preparations/seal_preparations_step.rs"
   },
   "controls": {
@@ -130,23 +127,6 @@
         {
           "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
           "function": "same_database",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w42-a04-move-check": {
-      "defect": "Lets a Move adopt a head whose writer is live.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
-          "find": "Posture::Open => MoveCheck::LiveWriter,",
-          "replace": "Posture::Open => MoveCheck::Selected,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
-          "function": "move_check",
           "category": "postcondition not satisfied"
         }
       ]

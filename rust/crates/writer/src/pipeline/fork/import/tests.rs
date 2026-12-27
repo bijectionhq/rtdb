@@ -994,7 +994,7 @@ impl RecoveryAuthority for PartnerEvidence {
         self.0.closure_interval(base, target).await
     }
     async fn register_exposure(&self, _: RecoveryExposure<'_>) -> Result<Exposure> { unreachable!() }
-    async fn inherited_lineage(&self, _: &Bucket, _: logkeeper_contract::OnlineBounds) -> Result<rtdb_keys::keyrings::LineageKey> { unreachable!() }
+    async fn inherited_lineage(&self, _: &Bucket, _: logkeeper_law::OnlineBounds) -> Result<rtdb_keys::keyrings::LineageKey> { unreachable!() }
 }
 
 #[tokio::test]
@@ -1017,7 +1017,7 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
         WitnessTime::new(rtdb_effects::manual::SharedWall::over(source_cell.time.clone()), Duration::ZERO),
     ));
     let material = |region: &str| Arc::new(RegionalFamilyMaterial::new(
-        RegionalMedium::new(region.to_owned(), Arc::new(keyhome::MemoryKeyBucket::new(region))).unwrap(),
+        RegionalMedium::new(region.to_owned(), rtdb_keys::memory::register_bucket(region)).unwrap(),
     ));
     let recovery = material("west");
     let heads = FamilyHeads::new(witness("east"), material("east"), recovery.clone()).unwrap();
@@ -1243,7 +1243,7 @@ async fn a_sealed_replacement_that_never_flushed_holds_its_birth_owed_erases() {
 
     let head = cell.logs.head(REPLACEMENT).await.unwrap();
     assert!(
-        matches!(&head.value, logkeeper_contract::Head::Ended { cut, .. } if *cut == cold.cut()),
+        matches!(&head.value, logkeeper_proto::Head::Ended { cut, .. } if *cut == cold.cut()),
         "the replacement ends retaining its imported birth root",
     );
     use crate::pipeline::seat::TerminalRead;
@@ -1258,7 +1258,7 @@ async fn a_sealed_replacement_that_never_flushed_holds_its_birth_owed_erases() {
     }
 
     let mut broken = head;
-    let logkeeper_contract::Head::Ended { cut, .. } = &mut broken.value else { unreachable!() };
+    let logkeeper_proto::Head::Ended { cut, .. } = &mut broken.value else { unreachable!() };
     cut.opaque_root_digest = [9; 32];
     let mut reader = cell.storage.reader_state(REPLACEMENT).await.unwrap();
     assert!(reader.seat_lifecycle().open_terminal_reader(
@@ -1284,7 +1284,7 @@ async fn recovered_boundary(owes: bool) -> (
 async fn recovered_over(mut image: CertifiedImage, unit: [u8; 32], owes: bool) -> (
     Cell, rtdb_log::DatabaseLog, logkeeper_contract::Checkpoint, Vec<rtdb_dr_recovery::family_head::recovery::image::AppliedClosure>,
 ) {
-    use logkeeper_contract::{Next, Sealed};
+    use logkeeper_proto::{Next, Sealed};
 
     let cell = partner().await;
     if owes {
@@ -1445,7 +1445,7 @@ async fn a_fork_of_an_imported_parent_shows_no_erased_row_whenever_the_parent_re
 /// a fork at the newest version still finds the position it is at, on the line that the birth root states.
 #[tokio::test]
 async fn a_fork_point_of_a_woken_database_is_on_the_line_of_its_birth_root() {
-    use logkeeper_contract::{Head, Lsn};
+    use {logkeeper_proto::Head, logkeeper_contract::Lsn};
     use rtdb_value::coord::Version;
     use crate::{WriterHandle, runtime::{BaseCapabilities, ForkRequest}};
 
@@ -1518,7 +1518,7 @@ async fn a_fork_of_an_imported_database_reads_every_inherited_row_before_and_aft
 async fn restore_unwoken_fork(
     cell: &Cell, owed: &[rtdb_dr_recovery::family_head::recovery::image::AppliedClosure], unit: [u8; 32],
 ) {
-    use logkeeper_contract::{Next, SealEnvelope, Sealed};
+    use logkeeper_proto::{Next, SealEnvelope, Sealed};
     use rtdb_fold_persisted::{durable_roots::put_birth_root, persisted::history::ForkFrom};
     use rtdb_history::lineage::restore::RestoreScopeChange;
     use rtdb_value::coord::TerminalCut;
@@ -1638,7 +1638,7 @@ async fn an_erase_of_a_lost_replacement_reaches_every_unflushed_successor_and_it
 /// loss finds its birth as the durable point, and its imported files stay until the successor that reads them has a root.
 #[tokio::test]
 async fn a_lost_replacement_without_a_root_keeps_its_files_for_the_successor_that_reads_them() {
-    use logkeeper_contract::{Next, SealEnvelope, Sealed};
+    use logkeeper_proto::{Next, SealEnvelope, Sealed};
     use rtdb_erasure::Reclamation;
     use rtdb_gc::loss::LossReleaseRefusal;
     use rtdb_fold_persisted::durable_roots::{durable_point, put_unflushed_loss_successor};

@@ -2,7 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use logkeeper_contract::{Checkpoint, Digest32, LogRef, Lsn, digest_eq};
+use {logkeeper_contract::{Checkpoint, Digest32, LogRef, Lsn}, logkeeper_primitives::digest_eq};
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use crate::collection::{CoveredRoot, ParkAdmission, RegisteredRoot};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]

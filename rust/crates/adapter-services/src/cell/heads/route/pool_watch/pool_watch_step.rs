@@ -183,12 +183,6 @@ pub(super) fn seal_cut(
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (same_database && same_key),
-))]
-pub(super) fn accepts_birth(same_database: bool, same_key: bool) -> bool {
-    same_database && same_key
-}
-
 /// An undelivered prior advance takes precedence even over a missing observation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if overdue { Err(incomplete) } else { Ok(change) },
@@ -351,9 +345,6 @@ mod tests {
         assert!(needs_audience(Some(false), false));
         assert!(!needs_audience(Some(false), true));
         assert!(!needs_audience(Some(true), false));
-        assert!(!accepts_birth(false, true));
-        assert!(!accepts_birth(true, false));
-        assert!(accepts_birth(true, true));
     }
 
     #[test]

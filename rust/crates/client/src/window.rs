@@ -1,7 +1,7 @@
 //! Passive state of one registration window and its recovery budget.
 use std::{collections::BTreeSet, time::Duration};
 
-use logkeeper_effects::Entropy;
+use bijection_effects::Entropy;
 use rtdb_value::error::{Anomaly, Kind, UnavailableKind};
 
 use crate::{DatabaseSession, PageStep, Registration, retry::Sends, window_step};

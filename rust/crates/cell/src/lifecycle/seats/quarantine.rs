@@ -2,7 +2,7 @@
 //! batch's bound is verified against the keepers' recovery, and its exact successor is installed by a direct roll
 //! that continues the held batch, before the quarantine clears.
 
-use logkeeper_contract::{BatchSeal, Head, Lsn, Refusal, SegmentGenesis, SegmentRef, Versioned, WriteError};
+use {logkeeper_contract::{BatchSeal, Lsn}, logkeeper_proto::{Head, Cause, SegmentGenesis, SegmentRef, Versioned, WriteFailure}};
 use rtdb_log::{log_error, no_head, write_error};
 use rtdb_cell_registers::standing::quarantined;
 use rtdb_store::register::Db;
@@ -54,7 +54,7 @@ impl Seats {
         let ended = matches!(decide::place(&head, self.me, &self.pool)?, Place::Ended { .. });
         let on_segment = head.value.segment().as_ref() == Some(&segment);
         let installed = match quarantine_step::installation(head.version.0, expected_version, ended, on_segment) {
-            Installation::Moved => return Err(log_error(Refusal::HeadMoved { current: Box::new(head) })),
+            Installation::Moved => return Err(log_error(Cause::HeadMoved { current: Box::new(head) })),
             Installation::Ended => return Err(super::ended(db)),
             Installation::Recover => self.roll_quarantined(db, &head, held).await?,
             Installation::CheckExisting => head,
@@ -70,7 +70,7 @@ impl Seats {
         let log = self.log(db);
         log.keep_open_votes(&head.value).await;
         let sealed = log.recover_hot_at(head.version, held).ours().await.map_err(|error| match error {
-            WriteError::Definite(Refusal::InvalidFence) => outside_bound(db, held.last),
+            WriteFailure::Definite(Cause::InvalidFence) => outside_bound(db, held.last),
             other => write_error(other),
         })?;
         if !follows(sealed.head().version.0, head.version.0) {

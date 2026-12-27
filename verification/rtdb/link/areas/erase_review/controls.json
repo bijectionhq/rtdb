@@ -175,11 +175,11 @@
     "theorem": "link_debt_spec"
   },
   {
-    "name": "a_pending_segment_needs_no_key_work",
+    "name": "a_missing_archive_record_needs_no_writer",
     "file": "rust/crates/gc/src/history_floor_step.rs",
-    "find": "JournalCheck::Leases { pending } => pending > 0,",
-    "replace": "JournalCheck::Leases { pending } => pending > 1,",
-    "theorem": "link_prune_journal_spec"
+    "find": "LogCheck::Parked { accounted, named } => !(accounted && named),",
+    "replace": "LogCheck::Parked { accounted, named } => !named,",
+    "theorem": "link_prune_log_spec"
   },
   {
     "name": "a_single_retirement_allows_history_review",

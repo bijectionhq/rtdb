@@ -769,9 +769,8 @@ fn claim_round(base: &[u8], retry: [u8; 32]) -> (out: (Vec<u8>, Vec<u8>))
     assert(current.base@ == current.working@);
     assert(current.retry@ == retry@);
     assert(current.base@ == base@);
-    let Some(untouched) = restore::unstarted(&staged) else { assert(false); return (staged, Vec::new()); };
     let mut released = Vec::new();
-    released.extend_from_slice(untouched);
+    released.extend_from_slice(current.base);
     assert(released@ =~= base@);
     let Ok(()) = revision::stamp(Some(&staged), &mut released) else { assert(false); return (staged, released); };
     proof { restore::same_prefix(base@, released@); }
@@ -1005,57 +1004,6 @@ proof fn no_rebinding(
         binding(first, input);
         binding(next, input);
     }
-}
-
-/// The release gate reads the same byte ranges as the working and
-/// public selectors. Even equal-length heads need full comparison.
-fn untouched(write: [u8; 16], pending: &restore::PendingRestore<'_>) -> (out: Option<bool>)
-    ensures
-        out is Some <==> 0 < pending.base@.len() <= u32::MAX
-            && pending.working@.len() > 0
-            && 73 + pending.base@.len()
-                + (if pending.working@ == pending.base@ { 0int } else { pending.working@.len() as int })
-                <= isize::MAX,
-        out matches Some(allowed) ==> allowed == (pending.base@ == pending.working@),
-{
-    let stored = restore::encode(write, pending)?;
-    proof {
-        restore::recover(write@, pending.retry@, pending.base@, pending.working@);
-    }
-    let base = restore::unstarted(&stored);
-    if let Some(selected) = base {
-        assert(selected@ == pending.base@);
-    }
-    Some(base.is_some())
-}
-
-/// The register bytes are identical just before and just after the
-/// singleton append. A caller that sees only the wrapper cannot decide
-/// whether it may give up this attempt, even with its exact current tag.
-fn retry_refusal<I>(
-    write: [u8; 16], pending: &restore::PendingRestore<'_>, id: u128, at: u64,
-    Ghost(project): Ghost<spec_fn(u64) -> I>,
-    Ghost(release): Ghost<spec_fn(I) -> bool>,
-) -> (out: Option<(bool, bool, bool)>)
-    requires
-        0 < at,
-        restore::prior(pending.base@) > 0, pending.base@.len() <= u32::MAX,
-        pending.working@.len() > 0,
-        pending.base@ != pending.working@,
-        73 + pending.base@.len() + pending.working@.len() <= isize::MAX,
-    ensures
-        out == Some((false, true, false)),
-        out matches Some((_, empty, landed))
-            && release(project((at - 1) as u64)) == empty && release(project(at)) == landed
-            ==> project((at - 1) as u64) != project(at),
-{
-    let unstarted = untouched(write, pending)?;
-    let turn = restore::issue(pending)?;
-    let held = (id, at);
-    let empty = restore::empty(at, at - 1)
-        && super::cancel_original(write, pending, &turn, true, held, held, at - 1, true, true)?;
-    let landed = super::cancel_original(write, pending, &turn, true, held, held, at, true, true)?;
-    Some((unstarted, empty, landed))
 }
 
 /// What reaches the quorum of one private segment, in any order and any

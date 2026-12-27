@@ -4,7 +4,7 @@ use std::{future::pending, time::Duration};
 
 use rtdb_cell::head_access::{LiveOwner, OwnerArchive};
 use rtdb_adapter_feeds::read_capture::CapturedHead;
-use logkeeper_effects::{Monotonic, Tick, WallClock, WallTime};
+use bijection_effects::{Monotonic, Tick, WallClock, WallTime};
 use rtdb_trust::{authorization::{Authorized, DatabaseTarget}, trust_roots::DatabaseSession};
 use rtdb_auth::RightSet;
 use rtdb_typed_model::{changes::KeyedSelection, interest::{IndexedSelection, Selection as Rows}};

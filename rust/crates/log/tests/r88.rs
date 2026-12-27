@@ -5,8 +5,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use logkeeper_contract::{ClusterId, EvidenceVerifier, GroupId, LogId, LogRef, NodeId, ScopeId};
-use logkeeper_testkit::conformance::{LogHarness, run_advances, run_moves};
-use logkeeper::{KeeperSet, Log, LogConfig, MemoryRegisters};
+use logkeeper_testkit::conformance::{LogHarness, run_moves};
+use {logkeeper::{KeeperSet, Log, LogConfig}, logkeeper_testkit::MemoryRegisters};
 use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
 
 const QUIET: Duration = Duration::from_secs(1);
@@ -86,16 +86,9 @@ async fn keeper_log_conforms_to_single_slot_moves() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn keeper_log_conforms_to_domain_pool_feed_reads() {
-    run_advances(&KeeperHarness::new()).await;
-}
-
-#[tokio::test(start_paused = true)]
 async fn a_returning_quorum_cannot_serve_above_a_recorded_loss_after_restart() {
     use bytes::Bytes;
-    use logkeeper_contract::{
-        Birth, EndCause, Ending, Head, LossEvidence, Lsn, Next, Record, Refusal, SealEnvelope, WriteError, root_digest,
-    };
+    use {logkeeper_proto::{Birth, EndCause, Ending, Head, LossEvidence, Next, Cause, SealEnvelope, WriteFailure}, logkeeper_contract::{Lsn, Record, root_digest}};
     use rtdb_log::{log_address, served::{LogDomain, node_served_log}};
     use rtdb_served::served::{ClaimDomain, Failure, Revocations, ServedClaim};
     use rtdb_domain::placement::DbRef;
@@ -127,7 +120,7 @@ async fn a_returning_quorum_cannot_serve_above_a_recorded_loss_after_restart() {
         let log = Arc::new(journal.node(2));
         let served = node_served_log(place.cell.clone(), place.pool.clone(), log.node());
         Revocations::<Harness>::over(
-            log.clone(), log.clone(), served, journal.verifier(), log.monotonic().clone(), logkeeper_contract::ClockBounds::DEFAULT,
+            log.clone(), log.clone(), served, journal.verifier(), log.monotonic().clone(), logkeeper_law::ClockBounds::DEFAULT,
         )
     };
     let process = reopen();
@@ -139,7 +132,7 @@ async fn a_returning_quorum_cannot_serve_above_a_recorded_loss_after_restart() {
         durable: None,
     }));
     for keeper in &lost { data.keepers.stop(*keeper); }
-    assert!(matches!(client.seal(declare(vec![lost[0]])).await, Err(WriteError::Definite(Refusal::UnprovenLoss))));
+    assert!(matches!(client.seal(declare(vec![lost[0]])).await, Err(WriteFailure::Definite(Cause::UnprovenLoss))));
     assert_eq!(client.head(&log).await.unwrap().unwrap(), hot);
     let ended = client.seal(declare(lost.clone())).await.unwrap().into_head();
     let Head::Ended { cause: EndCause::Lost { certificate, .. }, .. } = &ended.value

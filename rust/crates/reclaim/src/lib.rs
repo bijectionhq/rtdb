@@ -62,7 +62,7 @@ pub use disposal::{
 };
 pub use due::{DueEvidence, DueItem, due_items};
 pub use evidence::{
-    BirthReference, CatalogRoot, CheckedEnding, ClaimEvidence, ClaimantKind,
+    BirthReference, CatalogRoot, CheckedEnding, ClaimEvidence, ClaimantKind, WriterFence,
     Claims, Coverage, EndingKind, LineageEvidence, RootObjectInfo, RootSet, Witness, admitted_drop_coverage,
 };
 pub use family_end::{CondemnedFamily, FamilyEvidence, FamilyKept, ImportWindow, MemberSeen, NobodyElse, OtherMember};

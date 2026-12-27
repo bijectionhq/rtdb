@@ -8,6 +8,8 @@
 //!   that stays has its reason in that script.
 //! - The registers buckets, RTDB's and Logkeeper's, are here for a keeper only. For every other role [`crate`] is its table, and the policies are
 //!   rendered from it.
+//! - A node's and a follower's rights in the log's key home are Logkeeper's own statements, which [`crate::iam`] renders too. Their acts are here,
+//!   so that one without a grant is still found.
 //! - S3 uses the KMS key of a bucket for every object that it writes or reads there: the log's key in the log's key buckets,
 //!   and the domain key in every other. The script derives those two rights.
 //!
@@ -35,7 +37,7 @@ pub enum Role {
     RecoveryControl,
     /// The session that a recovery node assumes to read the lost cell's history.
     LossReader,
-    /// A keeper of the cell's fleet: Logkeeper's `logkeeper-server`, and `keeper-fleet/keeper.sh` beside it.
+    /// A keeper of the cell's fleet: Logkeeper's `logkeeper-server`. RTDB's own code sends nothing with its credentials.
     Keeper,
 }
 
@@ -72,8 +74,10 @@ pub enum Place {
     DomainKey,
     /// The same key under the context entry `scope`, by which Logkeeper's `AwsKms` names the storage domain.
     KeyHomeKey,
-    /// The KMS key of the log's key home, in both regions, which `AwsKms` alone uses.
+    /// The KMS key of the log's key home in the serving region, which `AwsKms` alone uses.
     LogKey,
+    /// Its replica in the recovery region, which only unwraps what the first one wrapped.
+    LogKeyReplica,
     /// The recovery history bucket, in the recovery region.
     History,
     /// The serving region's recovery bucket.
@@ -98,12 +102,6 @@ pub enum Place {
     SourceWitnessExposures,
     /// `hint/<cell>/...` in Logkeeper's registers bucket: a keeper's own hints, its zone's directory and the cell's admission.
     KeeperHints,
-    /// `dir/<cell>/<domain>/<pool>/...` in Logkeeper's registers bucket.
-    KeeperDirectories,
-    /// The names of the cell's pools in RTDB's registers bucket, which `keeper.sh` lists.
-    PoolNames,
-    /// The domain binding of a pool, which `keeper.sh` looks for and reads.
-    PoolBindings,
 }
 
 /// What `open_probed` asks before a process serves.
@@ -132,8 +130,7 @@ const WRAP: &[Act] = &[Act::Encrypt, Act::Decrypt];
 const WITNESS_READ: &[Act] = &[Act::GetItem];
 const WITNESS_WRITE: &[Act] = &[Act::GetItem, Act::PutItem];
 
-/// Every act that RTDB's own code can send to a place. For a keeper that is `keeper-fleet/keeper.sh` alone, which finds the
-/// pools bound to the cell's domain.
+/// Every act that RTDB's own code can send to a place.
 pub const TABLE: &[(Role, Place, &[Act])] = &[
     (Role::Node, Place::Data, OPEN_STORE),
     (Role::Node, Place::Data, READ_STORE),
@@ -157,6 +154,7 @@ pub const TABLE: &[(Role, Place, &[Act])] = &[
     (Role::Node, Place::DomainKey, WRAP),
     (Role::Node, Place::KeyHomeKey, WRAP),
     (Role::Node, Place::LogKey, WRAP),
+    (Role::Node, Place::LogKeyReplica, UNWRAP),
     (Role::Node, Place::History, OPEN_HISTORY),
     (Role::Node, Place::History, LIST),
     (Role::Node, Place::History, REPLACE),
@@ -194,6 +192,7 @@ pub const TABLE: &[(Role, Place, &[Act])] = &[
     (Role::Follower, Place::DomainKey, UNWRAP),
     (Role::Follower, Place::KeyHomeKey, UNWRAP),
     (Role::Follower, Place::LogKey, UNWRAP),
+    (Role::Follower, Place::LogKeyReplica, UNWRAP),
     (Role::Control, Place::KeyBuckets, OPEN_HOME),
     (Role::Control, Place::KeyBuckets, LIST),
     (Role::Control, Place::DueSigningKeys, CREATE),
@@ -209,14 +208,10 @@ pub const TABLE: &[(Role, Place, &[Act])] = &[
     (Role::RecoveryControl, Place::SourceWitnessCell, WITNESS_WRITE),
     (Role::LossReader, Place::History, LIST),
     (Role::LossReader, Place::History, READ),
-    (Role::Keeper, Place::PoolNames, LIST),
-    (Role::Keeper, Place::PoolBindings, LIST),
-    (Role::Keeper, Place::PoolBindings, READ),
 ];
 
 /// Logkeeper's own table of what `logkeeper-server` sends, in the names of this file. Change it only with Logkeeper's.
 pub const LOGKEEPER_KEEPER: &[(Role, Place, &[Act])] = &[
     (Role::Keeper, Place::KeeperHints, REPLACE),
-    (Role::Keeper, Place::KeeperDirectories, REPLACE),
     (Role::Keeper, Place::SegmentKeys, LABEL),
 ];

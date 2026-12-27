@@ -28,12 +28,12 @@ const IPC_ALIGNMENT: usize = 64;
 
 /// A query's spill files, always sealed under a process-only ephemeral key via [`ScratchRegion`].
 pub struct SpillRegion {
-    runtime: Arc<dyn logkeeper_effects::Monotonic>,
+    runtime: Arc<dyn bijection_effects::Monotonic>,
     scratch: Arc<ScratchRegion>,
 }
 
 impl SpillRegion {
-    pub fn new(parent: &std::path::Path, runtime: Arc<dyn logkeeper_effects::Monotonic>, limit: u64) -> Result<Self> {
+    pub fn new(parent: &std::path::Path, runtime: Arc<dyn bijection_effects::Monotonic>, limit: u64) -> Result<Self> {
         Ok(Self { runtime, scratch: ScratchRegion::new(parent, limit).map_err(io_error)? })
     }
 
@@ -89,7 +89,7 @@ fn spill_limit(message: &str) -> rtdb_value::error::Anomaly {
 }
 
 pub struct SpillFile {
-    runtime: Arc<dyn logkeeper_effects::Monotonic>,
+    runtime: Arc<dyn bijection_effects::Monotonic>,
     file: Option<ScratchFile>,
     run: Arc<()>,
     frame_ends: FundedVec<u64>,
@@ -115,7 +115,7 @@ impl SpillFile {
 impl Drop for SpillFile {
     fn drop(&mut self) {
         if let Some(file) = self.file.take() {
-            logkeeper_effects::release(self.runtime.as_ref(), file);
+            bijection_effects::release(self.runtime.as_ref(), file);
         }
     }
 }
@@ -1273,7 +1273,7 @@ fn sealed_spill_files_hold_no_readable_rows_and_replay_from_any_offset() {
     assert_eq!(memory.used_bytes(), 0);
 }
 
-async fn blocking<T: Send + 'static>(runtime: &dyn logkeeper_effects::Monotonic, work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+async fn blocking<T: Send + 'static>(runtime: &dyn bijection_effects::Monotonic, work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
     rtdb_scratch::offload_blocking(runtime, work)
         .await
         .map_err(|error| invalid(crate::errors::SPILL_IO, error.to_string()))?
@@ -1282,7 +1282,7 @@ async fn blocking<T: Send + 'static>(runtime: &dyn logkeeper_effects::Monotonic,
 // The blocking task owns the cursor until the operation completes. Cancelling its caller retires
 // the cursor on the blocking thread, so a partially advanced reader cannot be used again.
 async fn on_cursor<C: Send + 'static, T: Send + 'static>(
-    runtime: Arc<dyn logkeeper_effects::Monotonic>, cursor: &mut Option<C>, work: impl FnOnce(&mut C) -> Result<T> + Send + 'static,
+    runtime: Arc<dyn bijection_effects::Monotonic>, cursor: &mut Option<C>, work: impl FnOnce(&mut C) -> Result<T> + Send + 'static,
 ) -> Result<T> {
     let mut owned = cursor.take().ok_or_else(|| replay_fault("Spill cursor was retired"))?;
     let (owned, result) = blocking(runtime.as_ref(), move || {
@@ -1332,7 +1332,7 @@ impl Drop for SpillWriter {
         if let Some(BlockingWriter { file, region, .. }) = self.0.take() {
             // Release the manifest and discard unwritten bytes before retiring the scratch file.
             let (scratch, _) = file.into_parts();
-            logkeeper_effects::release(region.runtime.as_ref(), scratch);
+            bijection_effects::release(region.runtime.as_ref(), scratch);
         }
     }
 }
@@ -1361,7 +1361,7 @@ impl SpillReader {
 impl Drop for SpillReader {
     fn drop(&mut self) {
         if let Some(BlockingReader { file, retained, .. }) = self.0.take() {
-            logkeeper_effects::release(retained.runtime.as_ref(), file);
+            bijection_effects::release(retained.runtime.as_ref(), file);
         }
     }
 }

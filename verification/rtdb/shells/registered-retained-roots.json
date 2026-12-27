@@ -1,7 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/tx/src/replay.rs"],
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
       "require": {
         "certified prefix and committed suffix share the coverage fold": "(?s)state\\.inherit_roots\\(root\\.history\\.resume\\(root\\.root_publish\\.through\\.0\\)\\?\\);.*?publication = Some\\(\\(root_publish\\.through\\.0, root_publish\\.root\\)\\);.*?self\\.root_history\\.publish\\(lsn\\.0, root\\)\\?;.*?self\\.root_history\\.cover\\(lsn\\.0, record\\.publication, \\(record\\.through, record\\.root\\)\\)\\?;",
         "replay starts its masking bound from the opened root or the last masking record below its first frame": "let\\s+last_masking\\s+=\\s+decoded\\[\\.\\.below\\]\\.iter\\(\\)\\.rev\\(\\)\\.find\\(\\|frame\\|\\s+frame\\.entry\\.masking\\)\\.map_or\\(predecessor,\\s+\\|frame\\|\\s+frame\\.at\\);[\\s\\S]*?state\\.last_masking\\s+=\\s+last_masking;",
@@ -10,13 +12,17 @@
       }
     },
     {
-      "paths": ["rust/crates/writer/src/pipeline/writer/recovery.rs"],
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/recovery.rs"
+      ],
       "require": {
         "same-seat recovery projects coverage before serving": "(?s)self\\.database\\.catch_up\\(Lsn\\(kept\\.head\\(\\)\\)\\)\\.await\\?;.*?self\\.database\\.resume_root_observations\\(\\)\\.await\\?;\\s+self\\.database\\.flush_read\\(\\)\\.register_roots\\(writer_epoch, None\\)\\.await\\?;.*?self\\.database\\.seat\\.phase\\.serve\\(serving\\)"
       }
     },
     {
-      "paths": ["rust/crates/reclaim-ledger/src/root_history.rs"],
+      "paths": [
+        "rust/crates/reclaim-ledger/src/root_history.rs"
+      ],
       "require": {
         "checkpoint winners are unique and ordered before indexed reuse": "(?s)impl\\s+RootCheckpoint\\s+\\{\\s+pub\\s+fn\\s+resume\\(.*?self\\.open\\(through\\)\\.ok_or_else\\(malformed\\)",
         "wake and takeover resume the installed predecessor after catch up": "(?s)pub\\s+fn\\s+observe_seal.*?let\\s+installed\\s+=\\s+crate::collection::sealed_root\\(database,\\s+root,\\s+seal\\)\\?;\\s+self\\.resume_seal\\(installed\\);",
@@ -24,13 +30,17 @@
       }
     },
     {
-      "paths": ["rust/crates/erasure/src/passes/collection.rs"],
+      "paths": [
+        "rust/crates/erasure/src/passes/collection.rs"
+      ],
       "require": {
         "the retained cut precedes pin enumeration and retains birth reach": "(?s)let\\s+\\(mut\\s+cut,\\s+pending,\\s+fork_pins\\)\\s+=\\s+pinned_cut\\(store,\\s+member,\\s+limit\\)\\.await\\?;\\s+let\\s+Some\\(\\(birth,\\s+word\\)\\)\\s+=\\s+member_birth\\(store,\\s+member,\\s+\\&cut,\\s+disposed\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};\\s+let\\s+\\(unborn,\\s+ended\\)\\s+=\\s+\\(word\\s+==\\s+Word::Rootless,\\s+word\\s+==\\s+Word::Ended\\);\\s+cut\\.live\\.extend\\(birth\\);\\s+admit_entries\\(0,\\s+cut\\.live\\.len\\(\\),\\s+limit\\)\\?;.*?async fn pinned_cut\\(.*?let register = records\\.read_root_register\\(member\\)\\.await\\?;\\s*let pending[^;]+;\\s*let mut cut = retained_cut\\(member, register\\.as_ref\\(\\)\\);.*?let manifest = lineage::lineage\\(store, member\\)\\.await\\?;.*?cut\\.live\\.extend\\(fork_pins\\.iter\\(\\)\\.copied\\(\\)\\);.*?async fn member_birth\\(.*?if\\s+!collection_step::needs_birth\\(disposed,\\s+cut\\.published\\.len\\(\\)\\)\\s+\\|\\|\\s+records\\.has_final_retirement\\(member\\)\\.await\\?\\s+\\{\\s+let\\s+word\\s+=\\s+if\\s+disposed\\s+\\|\\|\\s+cut\\.published\\.is_empty\\(\\)\\s+\\{\\s+Word::Ended\\s+\\}\\s+else\\s+\\{\\s+Word::Rooted\\s+\\};\\s+return\\s+Ok\\(Some\\(\\(None,\\s+word\\)\\)\\);\\s+\\}\\s+read_birth_image\\(store,\\s+member,\\s+cut\\)\\.await.*?fn read_birth_image\\(.*?match covered_image\\(store, member, cut\\)\\.await\\?"
       }
     },
     {
-      "paths": ["rust/crates/writer/src/pipeline/fork/boundary.rs"],
+      "paths": [
+        "rust/crates/writer/src/pipeline/fork/boundary.rs"
+      ],
       "require": {
         "the seat continues the sealed end on the observed segment": "let stand = self\\.db_log\\.seat\\(\\)\\.ok_or_else\\(rtdb_log::no_writer\\)\\?\\.stand\\(\\);\\s+if !step::is_seated\\(&stand\\.segment\\.genesis == hot, end\\.0, hot\\.base\\.0\\) \\{\\s+return Err\\(ambiguous\\([^;]+\\)\\);\\s+\\}\\s+Ok\\(\\(hot, stand\\)\\)",
         "the boundary settles erasure before it derives and publishes its root": "let sealed = Self::sealed_predecessor\\(log, hot, &stand\\)\\.await\\?;\\s+self\\.settle_sealed_erasure\\(log, &head\\.value, epoch\\)\\.await\\?;\\s+self\\.publish_boundary\\(log, hot, &sealed, epoch\\)\\.await",
@@ -43,7 +53,9 @@
       }
     },
     {
-      "paths": ["rust/crates/reclaim-ledger/src/collection.rs"],
+      "paths": [
+        "rust/crates/reclaim-ledger/src/collection.rs"
+      ],
       "require": {
         "retirement keys bind all digest bytes and listing checks the complete identity": "(?s)let root = rtdb_value::ordered_hex::parse_hex_bytes::<32>\\(root_seg\\).*?Self::Retirement \\{ database, identity: \\(at, root\\) \\}.*?CollectionKey::Retirement \\{ database, identity: self.identity\\(\\) \\}.encode\\(\\).*?if record.identity\\(\\) != identity",
         "the register rejects invalid pending sets and competing winners on read and write": "(?s)fn\\s+validate\\(&self\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+!self\\.valid_entries\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::ROOT_REGISTRY,.*?fn\\s+encode\\(&self,\\s+write:\\s+WriteId\\)\\s+->\\s+Result<Bytes>\\s+\\{\\s+self\\.validate\\(\\)\\?;\\s+Ok\\(Bytes::from\\(self\\.to_bytes\\(write\\.as_uuid\\(\\)\\.as_bytes\\(\\)\\)\\)\\).*?let\\s+\\(register,\\s+write\\)\\s+=\\s+Self::stored\\(bytes\\)\\.ok_or_else\\(malformed\\)\\?;\\s+let\\s+write\\s+=\\s+WriteId::from_uuid\\(.*?Ok\\(\\(register,\\s+write\\)\\)",
@@ -53,7 +65,9 @@
       }
     },
     {
-      "paths": ["rust/crates/writer/src/pipeline/flush.rs"],
+      "paths": [
+        "rust/crates/writer/src/pipeline/flush.rs"
+      ],
       "require": {
         "ordinary retirement requires the applied control beyond the opening": "(?s)fn covering\\(state: &Committed\\).*?let newest = state\\.newest_root\\(\\)\\.filter\\(\\|newest\\| newest\\.releases_log\\(\\)\\)\\?;\\s+let publish = &newest\\.root_publish;\\s+\\(state\\.contains_root_publish\\(publish\\) && state\\.root_history\\.covers\\(\\(publish\\.through\\.0, publish\\.root\\)\\)\\)\\s+\\.then\\(\\|\\| publish\\.clone\\(\\)\\).*?covering: SegmentScan::covering\\(self\\.database\\.require_prefix\\(\\)\\?\\)",
         "park registration takes the catalog from the stored image and holds its object to the installed head's checkpoint": "(?s)async\\s+fn\\s+register_parked_root\\([^{]*?\\{\\s+let\\s+db\\s+=\\s+self\\.database\\.options\\.database;\\s+let\\s+StoredCut\\s+\\{\\s+image,\\s+object\\s+\\}\\s+=\\s+stored;\\s+let\\s+published\\s+=\\s+image\\.parked_publication\\(db\\)\\?;\\s+let\\s+checkpoint\\s+=\\s+head\\.value\\.checkpoint\\(\\)[^;]*?;\\s+CollectionRecords::new\\(self\\.database\\.store\\.as_ref\\(\\)\\)\\s+\\.park_checkpoint\\(db,\\s+writer_epoch,\\s+published,\\s+checkpoint,\\s+admission,\\s+object\\)\\.await",
@@ -62,14 +76,18 @@
       }
     },
     {
-      "paths": ["rust/crates/writer/src/pipeline/fork.rs"],
+      "paths": [
+        "rust/crates/writer/src/pipeline/fork.rs"
+      ],
       "require": {
         "the child basis checks publication before selecting the parent checkpoint": "(?s)let\\s+parent\\s+=\\s+rtdb_log::log_address::database_id\\(self\\.parent\\.log_ref\\.log\\);\\s+if\\s+child\\s+!=\\s+self\\.child\\s+\\{\\s+return\\s+Err\\(basis_retired\\(\\)\\);\\s+\\}\\s+RegisteredRetainedRoot::require_fork_pin\\(store,\\s+parent,\\s+child,\\s+self\\.owner,\\s+Lsn\\(self\\.point\\.at\\),\\s+self\\.point\\.root\\)\\s+\\.await\\?\\.at_checkpoint\\(&self\\.parent\\)",
         "awake selection requires publication of the exact digest": "(?s)async fn registered_root\\(.*?RegisteredRetainedRoot::require_published\\(self\\.database\\.store\\.as_ref\\(\\), self\\.database\\.options\\.database, Lsn\\(through\\.0\\), root\\)\\.await"
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/durable_roots/retained.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/durable_roots/retained.rs"
+      ],
       "require": {
         "provisional pins recheck publication before admission": "(?s)let\\s+fresh\\s+=\\s+Self::require_published\\(store,\\s+self\\.database,\\s+self\\.through,\\s+self\\.digest\\)\\.await\\?;\\s+self\\.narrow\\(fresh\\.selection\\).*?let\\s+mut\\s+registered\\s+=\\s+self\\.clone\\(\\);\\s+loop\\s+\\{\\s+let\\s+pin\\s+=\\s+lineage::begin_fork_root_pin\\(store,\\s+self\\.database,\\s+child,\\s+now,\\s+target\\)\\.await\\?;\\s+registered\\s+=\\s+match\\s+registered\\.recheck_published\\(store\\)\\.await\\s+\\{\\s+Ok\\(registered\\)\\s+=>\\s+registered,\\s+Err\\(error\\)\\s+=>\\s+\\{\\s+pin\\.cancel\\(store\\)\\.await\\?;\\s+return\\s+Err\\(error\\);\\s+\\}\\s+\\};\\s+if\\s+let\\s+Some\\(owner\\)\\s+=\\s+pin\\.admit\\(store\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(\\(owner,\\s+registered\\)\\);\\s+\\}"
       }
@@ -174,7 +192,7 @@
         "rust/crates/cell/src/lifecycle/seats/restore.rs"
       ],
       "require": {
-        "cold restore prepares its frontier and resolves time through the registry check": "let cold = self\\.checked_restore_root\\(db, &observed\\.head\\.value\\)\\.await\\?;\\s*let opener = self\\.databases\\.opener\\(\\);[\\s\\S]*?else \\{\\s*opener\\.recorded_reader_at_head\\(log, observed\\.head\\)\\.await\\?[\\s\\S]*?RegisteredRetainedRoot::parked\\([\\s\\S]*?registered\\.bind\\(&image\\)\\?[\\s\\S]*?self\\.checked_restore_root\\(db, &head\\.value\\)\\.await\\?;[\\s\\S]*?storage\\.reader_at_head"
+        "cold restore prepares its frontier and resolves time through the registry check": "let\\s+cold\\s+=\\s+self\\.checked_restore_root\\(db,\\s+&observed\\.head\\)\\.await\\?;\\s+let\\s+opener\\s+=\\s+self\\.databases\\.opener\\(\\);[\\s\\S]*?else\\s+\\{\\s+opener\\.recorded_reader_at_head\\(log,\\s+observed\\.into_head\\(\\)\\)\\.await\\?[\\s\\S]*?RegisteredRetainedRoot::parked\\([\\s\\S]*?registered\\.bind\\(&image\\)\\?[\\s\\S]*?self\\.checked_restore_root\\(db,\\s+head\\)\\.await\\?;\\s+let\\s+storage\\s+=\\s+self\\.databases\\.opener\\(\\);[\\s\\S]*?storage\\.reader_at_head"
       }
     },
     {
@@ -211,31 +229,41 @@
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/durable_roots/retained.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/durable_roots/retained.rs"
+      ],
       "require": {
         "retained rechecks preserve the intersection before using a checkpoint": "(?s)self\\.selection\\s+=\\s+self\\.selection\\.meet\\(evidence\\)\\.ok_or_else\\(unregistered\\)\\?;.*?self\\.clone\\(\\)\\.narrow\\(Selection::Cut\\(checkpoint_cut\\(checkpoint\\)\\)\\).*?let\\s+named\\s+=\\s+match\\s+&self\\.selection\\s+\\{\\s+Selection::Catalog\\s+=>\\s+RootNamed::Catalog\\(self\\.digest\\),\\s+Selection::Object\\(digest\\)\\s+=>\\s+RootNamed::Object\\(\\*digest\\),\\s+Selection::Cut\\(cut\\)\\s+=>\\s+RootNamed::Cut\\(cut\\),\\s+\\};.*?self\\.at_checkpoint\\(image\\.basis\\.own_checkpoint\\(\\)\\.ok_or_else\\(unregistered\\)\\?\\)\\?;"
       }
     },
     {
-      "paths": ["rust/crates/reclaim-ledger/src/root_history.rs"],
+      "paths": [
+        "rust/crates/reclaim-ledger/src/root_history.rs"
+      ],
       "require": {
         "the publication fold resumes and trims at the requested cuts": "(?s)impl\\s+RootCheckpoint.*?self\\.open\\(through\\)\\.ok_or_else\\(malformed\\).*?publication::record\\(&mut\\s+self\\.publications,\\s+\\(at,\\s+root\\)\\)\\.then_some\\(\\(\\)\\)\\.ok_or_else\\(malformed\\).*?coverage::cover\\(&mut\\s+self\\.covered,\\s+&self\\.publications,\\s+at,\\s+publication,\\s+root\\)\\s+\\.then_some\\(\\(\\)\\)\\.ok_or_else\\(malformed\\).*?publication::trim\\(&mut\\s+self\\.publications,\\s+floor\\);\\s+coverage::trim\\(&mut\\s+self\\.covered,\\s+floor\\);"
       }
     },
     {
-      "paths": ["rust/crates/writer/src/pipeline/seat.rs"],
+      "paths": [
+        "rust/crates/writer/src/pipeline/seat.rs"
+      ],
       "require": {
         "a woken writer binds the installed seal to its own database before resuming the register": "(?s)fn\\s+restore_root_history\\(.*?let\\s+database\\s+=\\s+self\\.options\\.database;.*?if\\s+woken\\s+&&\\s+let\\s+RootBasis::Checkpoint\\(seal\\)\\s+=\\s+&image\\.basis\\s+\\{\\s+let\\s+root\\s+=\\s+image\\.parked_publication\\(database\\)\\?;\\s+state\\.root_history\\.observe_seal\\(database,\\s+root,\\s+seal\\)\\?;.*?fn\\s+resume_root_observations\\(.*?\\.read_root_register\\(self\\.options\\.database\\)\\.await\\?.*?register\\.resume_seals\\(&mut\\s+state\\.root_history\\);"
       }
     },
     {
-      "paths": ["rust/crates/writer/src/pipeline/flush.rs"],
+      "paths": [
+        "rust/crates/writer/src/pipeline/flush.rs"
+      ],
       "require": {
         "writer checkpoint and register share the requested floors and segment predecessors": "(?s)fn\\s+root_checkpoint\\(&self,\\s+through:\\s+Lsn\\).*?self\\.opened_roots\\(\\)\\?\\.checkpoint\\(through\\.0\\).*?fn\\s+opened_roots\\(&self\\)\\s+->\\s+Result<WriterRoots<'_>>\\s+\\{\\s+let\\s+state\\s+=\\s+self\\.database\\.require_prefix\\(\\)\\?;\\s+let\\s+replayed\\s+=\\s+state\\.replayed\\(\\)\\.ok_or_else\\(.*?WriterRoots::opened\\(&state\\.root_history,\\s+newest,\\s+replayed\\.head\\(\\),\\s+state\\.log_floor\\.0,\\s+stand\\.as_deref\\(\\)\\).*?fn\\s+register_roots\\(.*?let\\s+opened\\s+=\\s+self\\.opened_roots\\(\\)\\?;.*?opened\\.staging\\(registered\\(publish\\)\\)\\?.*?register_writer_roots\\(\\s+self\\.database\\.options\\.database,\\s+writer_epoch,\\s+&roots,"
       }
     },
     {
-      "paths": ["rust/crates/reclaim-ledger/src/collection/opening.rs"],
+      "paths": [
+        "rust/crates/reclaim-ledger/src/collection/opening.rs"
+      ],
       "require": {
         "one opening derives its required positions from both floors and every live segment": "(?s)pub\\s+fn\\s+opened\\(.*?BTreeSet::from\\(\\[previous_or_first\\(log_floor\\)\\]\\);.*?required\\.insert\\(previous_or_first\\(stand\\.floor\\(\\)\\.0\\)\\);\\s+required\\.extend\\(stand\\.tail\\.iter\\(\\)\\.skip\\(1\\)\\.chain\\(std::iter::once\\(&stand\\.segment\\)\\)\\s+\\.map\\(\\|segment\\|\\s+segment\\.genesis\\.predecessor_end\\(\\)\\.0\\)\\);.*?pub\\s+fn\\s+staging\\(.*?let Some\\(root\\) = crate::root_history::coverage::stage_root\\(root, self\\.head\\) else \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::ROOT_REGISTRY,.*?\\};\\s*Ok\\(Self \\{ staging: Some\\(root\\), \\.\\.self \\}\\).*?self\\.history\\.overtaken\\(self\\.newest,\\s+winner\\).*?self\\.history\\.uncovered_root\\(self\\.newest\\)"
       }
@@ -245,21 +273,13 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "the sweep reuses the trim source for queued drops, predecessors and covered keys": "(?s)let unheld = descriptions\\.source\\(&seat\\.log\\);.*?descriptions, unheld: &unheld,.*?JournalledDrop::Checkpoint =>\\s+self\\.descriptions\\.checkpoint\\(log, self\\.coverage, self\\.unheld\\)\\.await,\\s+JournalledDrop::Recorded => self\\.descriptions\\.recorded\\(log, id, Lsn\\(span\\.base\\), Lsn\\(span\\.end\\), self\\.unheld\\)\\.await,.*?let unheld = self\\.unheld;.*?proven_unless_replaced\\(self\\.database\\.options\\.parent_roots\\.as_ref\\(\\), parked\\)[^;]*;\\s+self\\.descriptions\\.probe_parked\\(self\\.log, parked, root\\.as_ref\\(\\), self\\.unheld\\)\\.await\\s+\\}\\s+_ => self\\.descriptions\\.probe_predecessor\\(self\\.log, &self\\.walk\\.oldest, self\\.unheld\\)\\.await,.*?log\\.authorize_pre_barrier_retirement\\([^;]*held_segments, self\\.unheld,\\s+\\)\\.await\\?;.*?\\.trim_basis\\(log, TrimEvidence::Parked\\(seal\\.clone\\(\\)\\), self\\.unheld\\).*?self\\.records\\.drop_journalled_segment\\(log, &described, end, basis, self\\.unheld, \\|\\| async \\{.*?writes\\.puncture_segment_records\\(log, &described, end, basis, self\\.unheld\\)\\.await",
-        "a residual sweep stops at the end of its trim basis": "(?s)let\\s+unheld\\s+=\\s+descriptions\\.source\\(&seat\\.log\\);\\s+let\\s+decided\\s+=\\s+database\\.write_view\\(\\)\\.trim_decision\\(&seat\\.log,\\s+trimmed,\\s+&unheld\\)\\.await\\?;\\s+let\\s+basis\\s+=\\s+&match\\s+decided\\s+\\{.*?\\};\\s+let\\s+drop_limit\\s+=\\s+basis\\.limit\\(drop_limit\\);"
+        "an upload that can hold a row is claimed to a keeper's deadline or refused": "async fn upload_lease_expires\\(&self\\) -> Result<u64> \\{ Ok\\(self\\.upload_lease\\(\\)\\.await\\?\\.1\\) \\}[\\s\\S]*?async fn upload_lease\\(&self\\) -> Result<\\(rtdb_log::Witnessed, u64\\)> \\{\\s*let now = self\\.upload_time\\(\\)\\?\\.witness_scope\\(\\)\\.await\\?;\\s*let deadline = [^;]+WRITER_UPLOAD_LEASE\\)\\?\\.as_micros\\(\\);\\s*let expires = u64::try_from\\(deadline\\)\\.ok\\(\\)\\.filter\\(\\|expires\\| \\*expires > 0\\)\\.ok_or_else"
       }
     },
     {
       "paths": [
-        "rust/crates/writer/src/pipeline/flush.rs"
+        "rust/crates/writer/src/pipeline/flush/cut_root.rs"
       ],
-      "require": {
-        "an upload that can hold a row is claimed to a keeper's deadline or refused": "async fn upload_lease_expires\\(&self\\) -> Result<u64> \\{ Ok\\(self\\.upload_lease\\(\\)\\.await\\?\\.1\\) \\}[\\s\\S]*?async fn upload_lease\\(&self\\) -> Result<\\(rtdb_log::Witnessed, u64\\)> \\{\\s*let now = self\\.upload_time\\(\\)\\?\\.witness_scope\\(\\)\\.await\\?;\\s*let deadline = [^;]+WRITER_UPLOAD_LEASE\\)\\?\\.as_micros\\(\\);\\s*let expires = u64::try_from\\(deadline\\)\\.ok\\(\\)\\.filter\\(\\|expires\\| \\*expires > 0\\)\\.ok_or_else",
-        "a resumed residual sweep stops at the end of its trim basis": "let\\s+drop_limit\\s+=\\s+self\\.basis\\.limit\\(database\\.drop_limit\\(\\)\\?\\);"
-      }
-    },
-    {
-      "paths": ["rust/crates/writer/src/pipeline/flush/cut_root.rs"],
       "require": {
         "a parked root's pages are written under a claim that ends and outlasts their registration": "let publication = self\\.database\\.flush_read\\(\\)\\.publications_under_leased\\(writer_epoch, upload_expires\\)\\?\\.publication\\(\\);\\s*let image = RootImage::write\\([\\s\\S]*?register_pending\\(writer_epoch, &root_publish, prepared\\)\\.await\\?;\\s*(?://[^\\n]*\\s+)*if !self\\.database\\.flush_read\\(\\)\\.has_upload_lease_margin\\(upload_expires\\)\\.await\\? \\{\\s*return Err"
       }
@@ -327,6 +347,14 @@
       "require": {
         "an edit counts the creates that nobody answered before it sends again": "(?s)ControlFlow::Continue\\(pending\\) => in_doubt = pending,.*?if creates\\.unknown_on_read_error\\(in_doubt\\.is_some\\(\\)\\) \\{\\s*rtdb_store::register::outcome_unknown\\(.*?let unanswered = in_doubt\\.as_ref\\(\\)\\.is_some_and\\(\\|\\(write, _\\)\\| write\\.predecessor\\.is_none\\(\\)\\);\\s*let next = creates\\.read\\(observed\\.is_some\\(\\), unanswered\\);\\s*let prior = in_doubt\\.map\\(\\|\\(write, answer\\)\\| \\(write\\.settle\\(observed\\.as_ref\\(\\)\\), answer\\)\\);\\s*match readback::resume\\(prior, next\\) \\{\\s*readback::Resume::Landed\\(answer\\) => Ok\\(ControlFlow::Break\\(answer\\)\\),\\s*readback::Resume::InFlight => Err\\(rtdb_store::register::outcome_unknown\\(.*?readback::Resume::Exhausted => Err\\(rtdb_store::register::outcome_unknown\\(.*?readback::Resume::Decide => Ok\\(ControlFlow::Continue\\(observed\\)\\),.*?let reply = write\\.send\\(self\\.store, key\\)\\.await;\\s*match key_step::root_reply_step\\(reply, write, answer, open\\) \\{\\s*RootOutcome::Applied\\(answer\\) => Ok\\(ControlFlow::Break\\(answer\\)\\),\\s*RootOutcome::Retry\\(pending\\) => Ok\\(ControlFlow::Continue\\(pending\\)\\),",
         "a refusal after a create that can still land is told as unknown": "(?s)self\\.send_root_edit\\(database, \\&key, epoch, edit, observed, creates\\.is_open\\(\\)\\)\\.await\\?.*?match key_step::root_reply_step\\(reply, write, answer, open\\) \\{.*?RootOutcome::Uncertain\\(error\\) => Err\\(rtdb_store::register::outcome_unknown\\(.*?RootOutcome::Failed\\(error\\) => Err\\(error\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/flush.rs"
+      ],
+      "require": {
+        "the writer gives up nothing past the end of its trim basis": "async\\s+fn\\s+give_up_covered\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+limit\\s+=\\s+drop_end\\(coverage\\.through\\.0,\\s+self\\.database\\.drop_limit\\(\\)\\?\\.0\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+decided\\s+=\\s+records\\.trim_basis\\(log,\\s+evidence,\\s+options\\.parent_roots\\.as_ref\\(\\)\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+through\\s+=\\s+Lsn\\(through\\.unwrap_or\\(0\\)\\.max\\(row\\.through\\(\\)\\.0\\)\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+!basis\\.covers\\(&rtdb_log::log_address::log_ref\\(&log\\.db\\),\\s+through\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+row\\s+=\\s+writes\\.give_up_through\\(log,\\s+&basis,\\s+through\\)\\.await\\?;"
       }
     }
   ]

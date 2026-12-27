@@ -1,8 +1,8 @@
 //! Bind the node's served-claim journal to a checked Logkeeper head.
 use std::{sync::Arc, time::Duration};
 
-use logkeeper_contract::{BoxFuture, Head, Lsn, NodeId, SegmentId};
-use logkeeper_effects::Monotonic;
+use {logkeeper_proto::{BoxFuture, Head}, logkeeper_contract::{Lsn, NodeId, SegmentId}};
+use bijection_effects::Monotonic;
 use rtdb_domain::{names::CellName, placement::{DbRef, PoolId}};
 use rtdb_effects::HeldSince;
 use rtdb_served::served::{ClaimDomain, Failure, Revocations, ServedClaim, ServedLogError, served_step};
@@ -115,7 +115,7 @@ impl crate::PoolLog {
         let log = self.database(db);
         let head = log.head().await.map_err(crate::log_error)?;
         if !log.holds_pool(&head) {
-            return Err(crate::log_error(logkeeper_contract::Refusal::NotInScope));
+            return Err(crate::log_error(logkeeper_proto::Cause::NotInScope));
         }
         crate::checked_head(&log, &head.value)?;
         let hot = head.value.segment().filter(|hot| served_step::same_segment(hot.id.0, segment.0)).ok_or_else(|| Anomaly::from_code(
@@ -171,7 +171,7 @@ mod tests {
     use std::sync::Arc;
 
     use bytes::Bytes;
-    use logkeeper_contract::{ClockBounds, DurablePoint, EndCause, HeadReads, Heads, SealedCut};
+    use {logkeeper_law::ClockBounds, logkeeper_proto::{DurablePoint, EndCause, HeadReads, Heads, SealedCut}};
     use logkeeper_testkit::MemoryLog;
 
     use super::*;
@@ -223,11 +223,11 @@ mod tests {
 
     /// A database lost on segment 5 before its first checkpoint: the frontier is 0.
     fn lost_on_five() -> Head {
-        let certificate = logkeeper_contract::LossCertificate {
+        let certificate = logkeeper_proto::LossCertificate {
             segment: SegmentId(5),
             round: 1,
             members: Vec::new(),
-            evidence: logkeeper_contract::LossEvidence { keepers: Vec::new(), statement: Bytes::new() },
+            evidence: logkeeper_proto::LossEvidence { keepers: Vec::new(), statement: Bytes::new() },
             fences: logkeeper_contract::FenceCertificate::default(),
         };
         Head::Ended { cut: SealedCut::empty([0; 32]), cause: EndCause::Lost { durable: DurablePoint::Empty, certificate } }
@@ -261,9 +261,9 @@ mod tests {
         assert!(!open);
         let Head::Open { genesis, .. } = &head.value else { panic!("the replay leaves a segment of this node") };
         assert_eq!(genesis.writer_node, NodeId(2));
-        let end = logkeeper_contract::Ending::Closed { expected_end: Lsn(genesis.base.0 - 1), memo: Bytes::new() };
+        let end = logkeeper_proto::Ending::Closed { expected_end: Lsn(genesis.base.0 - 1), memo: Bytes::new() };
         let served = log_address::log_ref(&served);
-        heads.seal(logkeeper_contract::SealEnvelope::new(&served, head.version, logkeeper_contract::Next::End(end))).await.unwrap();
+        heads.seal(logkeeper_proto::SealEnvelope::new(&served, head.version, logkeeper_proto::Next::End(end))).await.unwrap();
         assert!(matches!(log.head(&served).await.unwrap().unwrap().value, Head::Ended { .. }));
     }
 

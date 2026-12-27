@@ -1,9 +1,9 @@
 //! Immutable key generations of one pool for one purpose, each wrapped under the storage domain's KMS key and kept in the
-//! domain's key home before it is used (Pass M: pool keys are durable in both replicas).
+//! domain's key home before it is used.
 //!
-//! The key home alone writes below `keys/<domain>/`. The primary bucket decides which key a generation has, the replica only
-//! follows it, and a primary that lost a key is told apart from one that never had it. The replica answers a read only while
-//! the primary cannot be reached.
+//! The key home alone writes below `keys/<domain>/`. The primary bucket decides which key a generation has. The replica only
+//! follows it, and is owed a new key while its region does not answer. A primary that lost a key that the replica has is told
+//! apart from one that never had it. The replica answers a read only while the primary cannot be reached.
 
 #[path = "pool_keys_step.rs"]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -13,9 +13,9 @@ mod pool_keys_step;
 use std::sync::Arc;
 
 use futures::lock::Mutex;
-use keyhome::{Change, Error, Held, Key32, KeyHome, KeyRuntime, Kms, Result};
-use logkeeper_proto::Bucket;
+use {keyhome::{Change, Error, Held, KeyRuntime, Kms, Result}, logkeeper_primitives::Key32, bijection_object_store::Bucket};
 use rtdb_domain::names::{CellName, DomainName, PoolName};
+use crate::keyrings::PublicationKeyHome;
 
 /// What a pool key is for: its path segment under the domain's keys, its envelope format and its wrapping context.
 pub struct PoolKeyPurpose {
@@ -43,8 +43,8 @@ pub(crate) struct PoolKeys {
     replica: Arc<dyn Bucket>,
     kms: Arc<dyn Kms>,
     runtime: KeyRuntime,
-    /// Opened at the first use, because opening asks both buckets whether they keep versions.
-    home: Mutex<Option<Arc<KeyHome>>>,
+    /// Opened at the first use, because opening asks the buckets whether they keep versions.
+    home: Mutex<Option<Arc<PublicationKeyHome>>>,
 }
 
 impl PoolKeys {
@@ -68,25 +68,28 @@ impl PoolKeys {
         [self.purpose.context, path.as_bytes()].concat()
     }
 
-    async fn home(&self) -> Result<Arc<KeyHome>> {
+    async fn home(&self) -> Result<Arc<PublicationKeyHome>> {
         let mut opened = self.home.lock().await;
         if let Some(home) = opened.as_ref() { return Ok(Arc::clone(home)); }
-        let home = KeyHome::open(&self.domain, Arc::clone(&self.primary), Arc::clone(&self.replica), self.runtime.clone()).await?;
+        let home = PublicationKeyHome::open(
+            &self.domain, Arc::clone(&self.primary), Arc::clone(&self.replica), self.runtime.clone(),
+        ).await?;
         Ok(Arc::clone(opened.insert(Arc::new(home))))
     }
 
-    /// Stages generation `version` in both buckets, generating it if the primary never held it: every caller gets the one key.
+    /// Stages generation `version`, generating it if the primary never held it: every caller gets the one key. The replica has it,
+    /// or is owed it.
     pub(crate) async fn stage(&self, version: u64) -> Result<Key32> {
         let (home, path) = (self.home().await?, self.path(version));
-        match home.commit(&path, Change::Keep).await?.held {
+        match home.standing(&path).await? {
             Held::Live(stored) => return self.unwrap(&path, stored.payload()).await,
             Held::Retired => return Err(Error::Punctured),
             Held::Absent => {}
         }
-        let key = Key32::draw(self.runtime.entropy.as_ref())?;
+        let key = self.runtime.entropy.as_ref().draw_key().map_err(|_| keyhome::Error::Unavailable("key entropy unavailable".into()))?;
         let ciphertext = self.kms.wrap(&self.context(&path), &key).await?;
         let wrapped = pool_keys_step::envelope(self.purpose.format, &ciphertext);
-        let settled = home.commit(&path, Change::Create(&wrapped)).await?;
+        let settled = home.storage().commit(&path, Change::Create(&wrapped)).await?;
         if let Some(key) = pool_keys_step::own_key(settled.won, key) { return Ok(key); }
         match settled.held {
             Held::Live(stored) => self.unwrap(&path, stored.payload()).await,
@@ -98,7 +101,7 @@ impl PoolKeys {
     /// Opens staged generation `version`. It writes nothing.
     pub(crate) async fn open(&self, version: u64) -> Result<Key32> {
         let (home, path) = (self.home().await?, self.path(version));
-        let stored = home.read(&path).await?.ok_or_else(|| self.missing())?;
+        let stored = home.storage().read(&path).await?.ok_or_else(|| self.missing())?;
         self.unwrap(&path, stored.payload()).await
     }
 
@@ -138,8 +141,8 @@ pub(crate) mod test_support {
             }
         }
 
-        pub(crate) async fn home(&self) -> KeyHome {
-            KeyHome::open("domain", self.primary.clone(), self.replica.clone(), runtime()).await.unwrap()
+        pub(crate) async fn home(&self) -> PublicationKeyHome {
+            PublicationKeyHome::open("domain", self.primary.clone(), self.replica.clone(), runtime()).await.unwrap()
         }
     }
 

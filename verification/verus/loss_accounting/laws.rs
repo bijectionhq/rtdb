@@ -36,24 +36,4 @@ fn a_descent_goes_down(base: u64, end: u64, next_base: u64, next_end: u64, at: u
     assert(first is Older && next is Holds ==> next_base <= at <= next_end && next_end < base);
 }
 
-/// A segment on record can hold a position below the lost one only if it ends below it.
-fn only_an_older_segment_carries_the_descent_on(base: u64, end: u64, lost_base: u64, at: u64)
-    requires
-        base <= at <= end,
-        at < lost_base,
-{
-    let place = beside_lost(base, end, lost_base);
-    assert(!(place is Newer));
-    assert(place is Older ==> end < lost_base);
-}
-
-/// Silence alone never counts as a destroyed store, and neither does a statement about a member that answers.
-fn only_a_stated_silent_store_is_gone(answered: bool)
-{
-    let silent = owes::<u8>(false, None);
-    assert(silent is Silent);
-    let stated = owes(answered, Some(0u8));
-    assert(stated is Destroyed ==> !answered);
-}
-
 }

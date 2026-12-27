@@ -5,8 +5,7 @@ use rtdb_value::coord::{Cut, Version};
 
 use rtdb_crypto::{SigningKey, signed::Signable as _};
 
-/// A segment writer key lent for writer-tenure statements: it signs `logkeeper/tenure/v1\0 || message`, as
-/// `logkeeper_contract::TenureSigner` does.
+/// A pool signer's key.
 struct TestWriter(SigningKey);
 
 impl Signer for TestWriter {
@@ -15,8 +14,7 @@ impl Signer for TestWriter {
     }
 
     fn sign_cose(&self, message: &[u8]) -> Result<[u8; 64]> {
-        let statement = [logkeeper_contract::SignKind::Tenure.context(), message].concat();
-        self.0.sign_cose(&statement)
+        self.0.sign_cose(message)
     }
 
     fn public_key(&self) -> &PublicKey { self.0.public_key() }
@@ -132,7 +130,7 @@ async fn recovery_image_requires_the_exact_log_cut_and_retirement_coverage_at_th
         }
         async fn closure_interval(&self, _: IssuerMark, _: IssuerMark) -> Result<Vec<ClosureReplay>> { unreachable!() }
         async fn register_exposure(&self, _: RecoveryExposure<'_>) -> Result<Exposure> { unreachable!() }
-        async fn inherited_lineage(&self, _: &Bucket, _: logkeeper_contract::OnlineBounds) -> Result<LineageKey> { unreachable!() }
+        async fn inherited_lineage(&self, _: &Bucket, _: logkeeper_law::OnlineBounds) -> Result<LineageKey> { unreachable!() }
     }
 
     let bucket = bucket();
@@ -257,7 +255,7 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
         async fn tenure(&self, bucket: &Bucket, epoch: NonZeroU64, _: u64) -> Result<Tenure> {
             Ok(Tenure {
                 domain: StorageDomain::new(bucket.domain.as_str())?, database: bucket.database, epoch,
-                start: 5, end: 9, signer: self.signer.clone(),
+                start: 5, end: 9, signers: vec![self.signer.clone()],
             })
         }
 
@@ -270,7 +268,7 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
         }
         async fn closure_interval(&self, _: IssuerMark, _: IssuerMark) -> Result<Vec<ClosureReplay>> { unreachable!() }
         async fn register_exposure(&self, _: RecoveryExposure<'_>) -> Result<Exposure> { unreachable!() }
-        async fn inherited_lineage(&self, _: &Bucket, _: logkeeper_contract::OnlineBounds) -> Result<LineageKey> { unreachable!() }
+        async fn inherited_lineage(&self, _: &Bucket, _: logkeeper_law::OnlineBounds) -> Result<LineageKey> { unreachable!() }
     }
 
     let active = RecoveryActivation(());
@@ -561,7 +559,7 @@ fn keeper_tenure_covers_only_its_database_domain_and_half_open_cut() {
     let mut tenure = Tenure {
         domain: StorageDomain::new("test").unwrap(), database: body.bucket.database,
         epoch: NonZeroU64::MIN, start: 7, end: 8,
-        signer: PublicKey::from_raw(rtdb_crypto::SignatureAlgorithm::Ed25519, &[4; 32]).unwrap(),
+        signers: vec![PublicKey::from_raw(rtdb_crypto::SignatureAlgorithm::Ed25519, &[4; 32]).unwrap()],
     };
     assert!(tenure.covers(&body));
     body.through = 8;
@@ -583,7 +581,7 @@ fn a_sealed_certificate_checks_cose_signer_tenure_and_inventory() {
     let mut tenure = Tenure {
         domain: StorageDomain::new(bucket.domain.clone()).unwrap(),
         database: bucket.database, epoch: NonZeroU64::MIN, start: 2, end: 4,
-        signer: writer.public_key().clone(),
+        signers: vec![test_writer(3).public_key().clone(), writer.public_key().clone()],
     };
     let mut body = CertificateBody {
         open_erase: None,
@@ -615,10 +613,10 @@ fn a_sealed_certificate_checks_cose_signer_tenure_and_inventory() {
     assert!(open(&tenure, &seal(signed.as_bytes())).is_err());
 }
 
-/// The certificate is a writer-tenure statement: the same segment key's bare COSE signature, or its signature under
-/// another Logkeeper context, never opens as one.
+/// The same key's signature over other bytes, as for another system or purpose, never opens as a certificate, and neither does
+/// the certificate that a key outside the tenure signed.
 #[test]
-fn a_certificate_opens_only_as_the_segment_keys_tenure_statement() {
+fn a_certificate_opens_only_as_a_certificate_of_a_key_of_its_tenure() {
     struct Bare(TestWriter, &'static [u8]);
     impl Signer for Bare {
         fn sign(&self, _: &[u8]) -> Result<Vec<u8>> { unreachable!() }
@@ -634,7 +632,7 @@ fn a_certificate_opens_only_as_the_segment_keys_tenure_statement() {
     let tenure = Tenure {
         domain: StorageDomain::new(bucket.domain.clone()).unwrap(),
         database: bucket.database, epoch: NonZeroU64::MIN, start: 2, end: 4,
-        signer: writer.public_key().clone(),
+        signers: vec![test_writer(3).public_key().clone(), writer.public_key().clone()],
     };
     let body = CertificateBody {
         open_erase: None,
@@ -651,7 +649,8 @@ fn a_certificate_opens_only_as_the_segment_keys_tenure_statement() {
         open_certificate(&active, &bucket, &live, &tenure, CERTIFICATE_LOCATOR, &sealed).map(|(body, _)| body)
     };
     assert_eq!(open(&writer).unwrap(), body);
-    for context in [&b""[..], logkeeper_contract::SignKind::Batch.context(), logkeeper_contract::SignKind::Checkpoint.context()] {
+    assert!(open(&test_writer(8)).is_err());
+    for context in [&b"rtdb/another-purpose/v1\0"[..], logkeeper_contract::SignKind::Batch.context(), logkeeper_contract::SignKind::Checkpoint.context()] {
         assert!(open(&Bare(test_writer(7), context)).is_err(), "{context:?}");
     }
 }

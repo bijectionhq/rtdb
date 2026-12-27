@@ -950,7 +950,7 @@ class ReadShellTests(ShellCase):
              "step::check(signed, receipt_digest(receipt), required, receipt.erasure_assurance)",
              ("step::check(signed, signed, required, receipt.erasure_assurance)", "step::check(signed, receipt_digest(receipt), None, receipt.erasure_assurance)")),
             ("a receipt states the assurance of the key custody that the settling store opened",
-             "evidence.erasure_assurance = self.store.keys().lineages().erasure_assurance();", ("",)),
+             "evidence.erasure_assurance = self.store.keys().lineages().erasure_assurance().await?;", ("",)),
         ):
             self.check_rejected_replacements("purge-receipt", law, original, mutants)
         self.check_rejected_replacements(

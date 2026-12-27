@@ -18,7 +18,7 @@ grpc = ["bijection-outbound/grpc", "dep:tonic", "dep:tower"]
 test-support = ["aws", "dep:rcgen", "dep:rtdb-effects"]
 verus = [
     "bijection-outbound/verus",
-    "logkeeper-effects/verus",
+    "bijection-effects/verus",
     "rtdb-budget/verus",
     "rtdb-net/verus",
     "rtdb-value/verus",
@@ -26,7 +26,7 @@ verus = [
 
 [dependencies]
 bijection-outbound.workspace = true
-logkeeper-effects.workspace = true
+bijection-effects.workspace = true
 async-trait.workspace = true
 aws-credential-types = { version = "=1.4.0", optional = true }
 aws-smithy-runtime-api = { version = "1", optional = true, features = ["client", "http-1x"] }

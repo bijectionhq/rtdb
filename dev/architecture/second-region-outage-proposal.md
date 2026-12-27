@@ -1,8 +1,11 @@
 # When the recovery region is out of reach
 
-Status: a proposal for the owner. Built are the metrics in the last section, and the first saving under [What the images cost](#what-the-images-cost).
+Status: choice (b) and the start with a silent second bucket are built, on Logkeeper's `ReplicaPolicy::DeferredFollow`. [storage.md](storage.md) describes what holds now.
+Two parts differ from the text below. There is no limit of 24 hours: a cell makes new keys for as long as the outage lasts, and `RtdbKeyHomeSecondarySilent` tells the operator. And no `owed/` note is written: what is owed is what the primary lists and the second bucket lacks.
+Built are also the metrics and the first saving under [What the images cost](#what-the-images-cost). Choices (c) and (d) are open.
+The rest of this record states the case as it stood before that.
 
-## Today
+## Before
 
 A healthy Cell stops writing soon after its recovery region is out of reach.
 The key home confirms a new key only once the bucket in the second region holds it too. Existing keys go on working, so writes stop at the next new key:

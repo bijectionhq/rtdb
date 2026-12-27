@@ -1,7 +1,9 @@
 //! Which key of a pool wraps or opens a family's key, without the calls.
 //!
-//! A pool's key opens what it wrapped wherever one copy of it can be read. It wraps a new family key only after both regions
-//! held it: the loss of a region would otherwise take the only key of a family that is stored in both.
+//! A pool's key opens what it wrapped wherever one copy of it can be read. It wraps a new family key only after the
+//! key home settled it. Both regions then hold it, or the serving region does and owes the recovery region the key while that
+//! does not answer. A key still owed when the serving region is lost is lost with it, and so is every family key under it. No
+//! other loss of a region takes the only key of a family that is stored in both. "Both regions" below is short for settled.
 //! `verification/verus/kek_run` mounts this file.
 
 #![allow(unexpected_cfgs)]

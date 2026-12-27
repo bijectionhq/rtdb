@@ -402,8 +402,9 @@ It orders route journal pages under a control-provided appender authority and pu
 `rtdb-cell-due` depends on both crates and owns timer invitations, shard scheduling, reports and the fired-due index.
 `DueStore` shares register access with the directory and keeps the timer maps and notices local to the process.
 `rtdb-cell` supplies the timer executor and remote disposal transport, drives lifecycle acts, and supervises writer residency.
-`rtdb-pool-feed` owns the pool change feed over Logkeeper's head-advance stream, including its positions and continuity checks.
-The host supplies the projection from the annex's `Standing` with each keeper advance, and the feed refuses a decode error when it selects the advance.
+`rtdb-pool-feed` owns the pool change feed over the commits that it pulls from single keepers, including its positions and continuity checks.
+`rtdb_cell::head_access::read_feed_change` reads what the feed tells of a database, with the projection from the annex's `Standing`, and a decode error fails the read.
+The host lists the keepers and shares equal reads among its subscribers (`cell-custody/src/logkeeper_logs/commit_reads.rs`).
 `decide` is the pure core of the lifecycle act, with no consumer outside the lifecycle.
 `Seat` supervises one placed writer for the cell's residency, its only consumer.
 
@@ -1465,84 +1466,21 @@ A maintenance permit wait yields at the escalation ceiling and loses its place, 
 Once admitted, failover still needs the ordinary wake basis or a certified predecessor, a successful seal and an accepted serving hold.
 The current writer flushes and replans under tenure, while pool-level Collect can follow an existing key decision without any writer slot.
 
-For one registered segment, `Repair.CollectionWindow.scan` starts with the pre-review deque and the returned directory, rank and held set.
-A directory acquisition, each scanner acquisition and each required promotion separately need at least max(0, n − 63) distinct older departures out of n earlier charges and waits, plus FIFO service.
-Directory room alone supplies no read, and a successful review alone supplies no page.
-After b + 1 eligible local deliveries and a sufficient listing tenure, a batch with p earlier calls and h inherited calls needs max(0, p + h − 1) matching releases plus any required promotion, continuing rank and serviced polls.
-A matching claim CAS and continued lease can then admit `NodePoolDueWork::collect`.
-The keeper wake and regional follow are independent, including when the wake is refused.
-Only an actual follow poll enters the provider budget in `joint_retirement_progress`.
-After a primary installation at P, each disjoint serviced interval that still leaves lag must either spend a loss or strictly increase the secondary revision.
-More intervals than losses plus `Run.lagLimit P` minus the initial lagging revision force closure under the provider and healing premises.
-A caller still needs a clean matching read pair after the required barrier, then the ordinary lease and generation checks.
-An answer lost after the final CAS need not become visible.
+What a log owes is on [one row of the collection ledger](reclamation.md#the-retirement-of-a-log), and nothing walks those rows.
+The stored `Collect` due of the database is the only thing that leads back to one after a crash.
+A writer arms it before it destroys anything and again once the row stands, because a due that fired in between found nothing to do and ended.
+An arm that races a live claim sets its re-arm bit, so the settlement of that claim does not end it.
+Without a reporter, as in an embedded database, the next pass of the writer goes on from the row.
 
-The independent orphan route in `Repair.interrupted_orphan_delivery` never substitutes for writer authority.
-For Logkeeper's eight I/O permits a surviving ticket with n predecessors needs max(0, n − 7) distinct older departures and a repoll.
-After cursor and raw listing time, a yielding inspection gets half the remaining 30-second budget rounded down to nanoseconds, capped at 15 seconds.
-A timely authenticated answer fits when twice the overhead is strictly below that remainder.
-For H reachable identities, d saved links and at most m misses, H − d − 1 + m scoped link cuts leave one identity by `ProtectionPath.finite_interference`.
-Count a landed link once even on reply loss.
-Repeated loss before installation, scope changes or a never-returning final poll can defeat completion.
-The last suffix, full protection check, current installed head, dispatch and provider evaluation are separate from that count.
-Neither scanner pressure nor a cursor grants a delete.
-
-A hosted residual sweep registers each name then awaits Collect admission before the destructive call.
-An arm racing a live claim sets its re-arm bit.
-A missing reporter refuses that send.
-A crash after registration can leave the queue empty, just as if registration had never happened.
-`CollectionRecords::update_key_leases` reads the empty lease tag, conditionally publishes a fresh 16-byte `WriteId` at `collection/segment-demand/<db>`, then compares the lease tag.
-A marker conflict retries from the lease read and a failed marker write stops the attempt.
-A crash before the lease CAS can leave an extra marker.
-While pending is nonempty, additions, retries and rotations reuse that marker.
-The marker contains no route, segment array, deadline or permission.
-Only the ordinary lease CAS following confirmation and keeper time removes a registered identity.
-
-`Agent::run` joins demand discovery independently of writer residency, keeper time and shard rank.
-`segment_collection_due` reads the tagged lease, so a nonempty row needs no second GET before route lookup.
-The current pool (also a node observing no remaining route) can nominate Collect.
-A foreign route waits for its own pool and a late arm still faces move, claim and generation checks.
-For an empty row the cleaner captures the marker tag, fences the sampled lease by rewriting it under a fresh register envelope (create on absence), then deletes only that marker tag.
-A permanent seal already fences all registrations.
-A registration that advertised before the fence either wins the lease CAS first, blocking that fence, or loses its old lease tag.
-A registration reading after the fence replaces the marker identity, blocking any delayed delete.
-Without fresh identities, a content-tagged store could accept a late empty-row CAS or remove a recreated marker.
-A failed fence or delete can cost another visit, never a lost hold under the register contract.
-
-Each non-draining node reads the pool's `DueBuckets/segment-demand` position and lists at most 16 demand names per five-second review.
-It joins their attempts concurrently, then conditionally publishes the next opaque token or wraps under the original tag.
-A sibling advance, even around a full cycle, invalidates a delayed write.
-A single-page cycle writes no cursor.
-LIST failure keeps the position for one retry, then wraps to recover from expired tokens.
-A lost cursor reply counts only if the write landed.
-A crash before publication repeats work and a crash after publication resumes on the next page.
-LIST and each nomination have five-second cooperative timeouts within a fifteen-second pass including cursor I/O.
-Cancellation ends local waiting and does not bound outstanding remote work.
-
-With 9,999 inactive leases before one pending row and full pages, the old walk needed 625 ticks (3,120 seconds from the immediate first tick to the last at ideal cadence), plus any overruns from sequential waits.
-Repeated one-page tenures could miss forever.
-Once stale hints drain, the new case takes one LIST and one lease GET plus cursor read, route and arm per node.
-An empty cycle costs a cursor read and LIST.
-For A pending and S stale names, a full packed traversal takes ceil((A+S)/16) nonempty pages and at most one cursor CAS per page.
-Cleanup adds a marker GET, at most one lease CAS and a tagged delete per stale row.
-First registration adds a marker GET and conditional write per attempt.
-Retained state is one marker per advertised database, one token per pool, and up to 16 concurrent visits per node, in addition to the authoritative rows and provider versions.
-With 10,000 active or stale names the packed cost is still 625 pages.
-The actual bound counts returned pages including short, duplicate and empty pages.
-Progress requires a shared provider namespace with resumable finite coverage of stable names, successful cursor turns through the target and a serviced fresh route and arm.
-Arrivals behind the cursor need wrap.
-Repeated loss before advance, repeated token expiry, omission, unbounded arrivals ahead or unavailable stores defeat progress.
-Neither advancement nor timeout proves a poll of every downstream service, settlement or visible acknowledgement.
-On restart the range directory and announcement repair recover published demand without a writer notification.
-The native keeper wake is volatile and must be offered again after restart.
-Collect reads the post-pass pending array once more and retains its invitation even if the extent journal is empty.
-On NotFound, collection reopens residual names before `collect_after_head`.
+`NodePoolDueWork::collect` runs on any node that holds the claim of the due.
+For a parked database it retires the log below the root that the database parked on and wakes nobody.
+For a database with a writer it arms ordinary `Maintenance` while the row is owed, because only the writer knows a root that is new enough. That invitation must acquire its own permit and tenure.
+For an ended one the disposal or the release of the loss takes the log.
+The pass counts what the row owes, and the due stays until nothing is owed. A keeper that is away therefore costs one more pass at each retry of the due, and no read, erase or writer waits for it.
+A head that cannot be found ends no retirement.
 A refused head or move check can still defer the whole act.
-For remaining work at a Hot or Cold head with a writer route, at most 64 fresh probes seek a Live key and the first requests ordinary Maintenance.
-That invitation must acquire its own permit and tenure.
-Neither the nomination nor the Live observation grants a deletion.
-An ordinary maintenance pass also transfers observed debt to Collect before routing to the writer.
-Neither discovery nor an empty pass proves regional settlement, deadline expiry or delivery.
+A foreign route waits for its own pool, and a late arm still faces move, claim and generation checks.
+None of this grants a deletion. Logkeeper admits each trim and disposal, and the row is compared and swapped.
 
 Only a failed act counts toward escalation (`OnlyAFailedActCountsTowardEscalation`): an act that names its next time (`FireOutcome::Later`, disposal while storage remains) re-fires then, a not-yet or deferred item is re-checked at the escalation ceiling, and a control replica's `REGISTER_DISPOSAL_NOT_OWNER`, a `ForbiddenKind::NotOwner` refusal read by its leaf across the peer protocol (`Disposal::NotOwner`), re-routes the item one shard review ahead; an admitted drop whose head never seals answers `Failed` and escalates.
 A disposed database's cell-scope registers are deleted by the control process for the node holding the `register_disposal` claim (`DisposeRegistersOnlyForTheClaimingShardOwner`); since the claim is the node's own write, the control process also reads the database's head from the claim pool's head register (`HeadRegisters`) and disposes only a database whose head proves its drop (`LogEnded::read`), and only the registers of that pool and of pools the database has left.
@@ -1744,6 +1682,7 @@ The cell and pool modules both render head and annex access from that one domain
 The home bucket matches a member task role to its pool tag, account, organization and cell OU.
 Nodes and followers can read the heads and annexes in the cell's storage domain and the cell's keeper hints.
 A node's head and annex grants require `If-None-Match: *` for creation or `If-Match` for replacement.
+Control can read every head, and can create and read the operator's words about destroyed stores in that domain, which `rtdb destroyed-keeper-store` keeps.
 Changing the pool set leaves the cell policy and existing pool role policies unchanged.
 `rtdb_iam::Root` renders the home register bucket's member grants and the pool roles from the same register declarations.
 Its concrete and Terraform renderers share the storage owners' register prefix, scope, class and family parts.
@@ -1834,19 +1773,24 @@ An excluded node drains, hands its databases to admitted nodes, withdraws its me
 A region loss fences the writer without that drain, and refuses every read ([What a region recovery promises](storage.md#what-a-region-recovery-promises)).
 
 An observation takes a keeper round first and reads the record second.
-Each append made under it carries the round's lower bound plus a 20 second term as its keeper ceiling, and a keeper refuses the append once its own clock is past that ceiling.
-A process that pauses after its last check can therefore not append later than the term.
-An observation that excludes the build gives no ceiling, whatever an earlier one allowed.
+It serves checks only while keeper time is for certain before the round's lower bound plus a 20 second term.
+The process judges this itself, from the round's upper bound and the longest time that can have passed since, on the clock that counts a suspend.
+No append is acknowledged unless its build was admitted before the send and after the quorum answered.
+A process that pauses between the check and the send can still make a record durable later than the term.
+Its outcome is unknown to its caller, and only the fence of that segment by an admitted successor ends such sends.
+An observation that excludes the build serves no check, whatever an earlier one allowed.
 
-`floor` is the generation below which no observation can still carry an append to a keeper.
+`floor` is the generation below which no observation can still carry an acknowledgement.
 Control fixes the closing instant from a keeper round begun after the generation was recorded: its upper bound, the term, and the keepers' largest lag.
 It moves the floor to the generation once a later round's lower bound is strictly past that instant.
 Repeating the request takes these steps, and a cell whose pools give no keeper time keeps its old floor.
 
-The floor bounds new appends of processes that have this fence.
+The floor bounds the acknowledgements of processes that have this fence, not what a keeper stores.
+It permits nothing by itself: no deletion, no format cutover, and no answer that nothing more is written.
+An excluded build is out of a database for good once the floor reached the generation and an admitted writer has fenced the segment.
 A build that predates it ignores the record.
-A batch that a keeper accepted before the floor can still be completed by a later recovery of its segment, which an admitted writer performs.
-Object uploads and deletions of background jobs, head parks and terminal seals, and a node's own served log are outside the append ceiling.
+A batch that a keeper accepted before that fence can still be completed by the recovery of its segment, which an admitted writer performs.
+Object uploads and deletions of background jobs, head parks and terminal seals, and a node's own served log are outside this check.
 While a node cannot read the record or reach keeper time for 15 seconds, it stops writing.
 
 ## Tenure fences

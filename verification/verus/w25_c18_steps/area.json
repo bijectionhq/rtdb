@@ -1,9 +1,8 @@
 {
-  "summary": "Served log exits, deadline reads, lost marks, loss askers, root warnings and per-open root gauges.",
+  "summary": "Served log exits, deadline reads, lost marks, root warnings and per-open root gauges.",
   "caller_sources": [
     "rust/crates/cell-registers/src/records/served_logs.rs",
     "rust/crates/unit-store/src/lineage/lost_mark.rs",
-    "rust/crates/log/src/scoped_head/replaced_members.rs",
     "rust/crates/writer/src/pipeline/flush/root_size.rs",
     "rust/crates/writer/src/root_sizes.rs"
   ],
@@ -28,14 +27,6 @@
     "proof::lost_mark_step::repeat_loss": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
     "proof::lost_mark_step::unsettled": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
     "proof::lost_mark_step::report": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
-    "proof::replaced_members_step::increment": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
-    "proof::replaced_members_step::next_binding": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
-    "proof::replaced_members_step::keep_binding": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
-    "proof::replaced_members_step::same_pool": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
-    "proof::replaced_members_step::same_scope": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
-    "proof::replaced_members_step::same_database": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
-    "proof::replaced_members_step::can_ask": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
-    "proof::replaced_members_step::previous_binding": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
     "proof::root_size_step::fits": "rust/crates/writer/src/pipeline/flush/root_size_step.rs",
     "proof::root_size_step::add_bytes": "rust/crates/writer/src/pipeline/flush/root_size_step.rs",
     "proof::root_size_step::root_bytes": "rust/crates/writer/src/pipeline/flush/root_size_step.rs",
@@ -56,9 +47,6 @@
     "proof::laws::a_new_stamp_wins": "verification/verus/w25_c18_steps/laws.rs",
     "proof::laws::a_live_members_logs_cannot_be_given_up": "verification/verus/w25_c18_steps/laws.rs",
     "proof::laws::suppressing_a_repeat_does_not_hide_silence": "verification/verus/w25_c18_steps/laws.rs",
-    "proof::laws::a_free_handle_survives_the_other_release": "verification/verus/w25_c18_steps/laws.rs",
-    "proof::laws::different_databases_never_share_an_asker": "verification/verus/w25_c18_steps/laws.rs",
-    "proof::laws::both_handle_counters_wrap_without_reusing_the_current_id": "verification/verus/w25_c18_steps/laws.rs",
     "proof::laws::two_open_roots_contribute_in_either_order": "verification/verus/w25_c18_steps/laws.rs",
     "proof::laws::a_saturated_gauge_cannot_grow": "verification/verus/w25_c18_steps/laws.rs",
     "proof::laws::the_total_covers_the_larger_part": "verification/verus/w25_c18_steps/laws.rs",
@@ -282,176 +270,6 @@
         {
           "file": "rust/crates/unit-store/src/lineage/lost_mark_step.rs",
           "function": "report",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c18_replaced_members_increment": {
-      "defect": "Reuses a bound handle.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
-          "find": "    id + 1\n",
-          "replace": "    id\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
-          "function": "increment",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_collision_retries_the_same_handle": {
-      "defect": "A live registration can keep the next bind from advancing at wraparound.",
-      "mutate": [
-        {
-          "file": "verification/verus/w25_c18_steps/laws.rs",
-          "find": "let next = replaced_members_step::next_binding(candidate);",
-          "replace": "let next = candidate;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/w25_c18_steps/laws.rs",
-          "function": "a_free_handle_survives_the_other_release",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "a_different_guard_releases_the_new_handle": {
-      "defect": "Releasing another guard removes the just-allocated handle.",
-      "mutate": [
-        {
-          "file": "verification/verus/w25_c18_steps/laws.rs",
-          "find": "let survives = replaced_members_step::keep_binding(candidate, live);",
-          "replace": "let survives = replaced_members_step::keep_binding(candidate, candidate);"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/w25_c18_steps/laws.rs",
-          "function": "a_free_handle_survives_the_other_release",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "w25_c18_replaced_members_next_binding": {
-      "defect": "Skips zero on wraparound.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
-          "find": "    if id == u64::MAX { 0 } else { increment(id) }\n",
-          "replace": "    if id == u64::MAX { 1 } else { increment(id) }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
-          "function": "next_binding",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c18_replaced_members_keep_binding": {
-      "defect": "Keeps only the released handle.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
-          "find": "    bound != released\n",
-          "replace": "    bound == released\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
-          "function": "keep_binding",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c18_replaced_members_same_pool": {
-      "defect": "Confuses names in different domains.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
-          "find": "    domain && pool\n",
-          "replace": "    pool\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
-          "function": "same_pool",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c18_replaced_members_same_scope": {
-      "defect": "Uses a handle from another cell.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
-          "find": "    cell && same_pool(domain, pool)\n",
-          "replace": "    same_pool(domain, pool)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
-          "function": "same_scope",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c18_replaced_members_same_database": {
-      "defect": "Selects a different database.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
-          "find": "    local == requested\n",
-          "replace": "    local != requested\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
-          "function": "same_database",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c18_replaced_members_can_ask": {
-      "defect": "Ignores the database identifier when choosing a handle.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
-          "find": "    same_scope(cell, domain, pool) && same_database(local, requested)\n",
-          "replace": "    same_scope(cell, domain, pool)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
-          "function": "can_ask",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c18_replaced_members_previous_binding": {
-      "defect": "Starts the search past the last handle.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
-          "find": "    if end == 0 { None } else { Some(end - 1) }\n",
-          "replace": "    if end == 0 { None } else { Some(end) }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
-          "function": "previous_binding",
           "category": "postcondition not satisfied"
         }
       ]

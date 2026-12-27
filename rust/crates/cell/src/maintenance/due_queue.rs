@@ -10,7 +10,6 @@ use crate::maintenance::arm_step::{brings_forward, fires_again_now, signals_owed
 use crate::maintenance::attempt_step::{Failing, Tried, Tries, failing_for, tries_after};
 use crate::maintenance::meet_step::{Meeting, answers, meeting};
 use crate::maintenance::page_step::{earliest, lists_again, writes_minimum};
-use crate::maintenance::pass_step::{Listed, Place, place_after};
 use crate::maintenance::route_step::{closes_route, takes_by_route};
 use crate::maintenance::wait_step::{brought_back, meant_wait, owed_from, wait_taken_along};
 use crate::maintenance::database_dues::DatabaseDue;
@@ -53,7 +52,6 @@ async fn cas_env<T: Serialize>(
 }
 
 const DUE_FORMAT: u32 = 10;
-const COLLECTION_PASS_FORMAT: u32 = 1;
 const BUCKET_MAP_FORMAT: u32 = 2;
 const SUMMARY_FORMAT: u32 = 6;
 
@@ -679,7 +677,7 @@ fn armed_occurrence(index: &MarkerIndex, marker: &DueMarker, item: &str, body: &
 }
 
 pub struct DueRegisters<'a> {
-    pub(super) entropy: &'a dyn logkeeper_effects::Entropy,
+    pub(super) entropy: &'a dyn bijection_effects::Entropy,
     pub(super) store: &'a RegisterStore,
     pub(super) maps: &'a DueBucketMaps,
     pub(super) notices: &'a LocalTimerNotices,
@@ -723,57 +721,7 @@ pub(crate) struct DueRepairPage {
     pub strays: Vec<StrayKey>,
 }
 
-/// Pool-local progress through the store's segment demand directory.
-/// A continuation may expire. Retry it once before beginning a new traversal.
-#[derive(Serialize, Deserialize)]
-enum CollectionPosition {
-    Start,
-    After(rtdb_blob::ListContinuation),
-    Retry(rtdb_blob::ListContinuation),
-}
-
-pub struct CollectionPass {
-    key: String,
-    tag: Option<Tag>,
-    position: CollectionPosition,
-}
-
-impl CollectionPass {
-    pub fn after(&self) -> Option<&rtdb_blob::ListContinuation> {
-        match &self.position {
-            CollectionPosition::Start => None,
-            CollectionPosition::After(token) | CollectionPosition::Retry(token) => Some(token),
-        }
-    }
-}
-
 impl DueRegisters<'_> {
-    pub async fn collection_pass(&self, pool: &Pool) -> Result<CollectionPass> {
-        let key = ControlFamily::DueBuckets.key(pool.as_str(), &["segment-demand"])?.into_string();
-        let (position, tag) = match read_env(self.store, &key, COLLECTION_PASS_FORMAT).await? {
-            Some(row) => (row.value, Some(row.tag)),
-            None => (CollectionPosition::Start, None),
-        };
-        Ok(CollectionPass { key, tag, position })
-    }
-
-    /// A sibling's winning CAS already accounts for this turn. Never retry
-    /// a stale advance against its successor, even across a wrap to Start.
-    pub async fn finish_collection_pass(
-        &self, pass: CollectionPass, listed: Result<Option<rtdb_blob::ListContinuation>>,
-    ) -> Result<()> {
-        let (answer, next, failure) = classify_listed_result(listed);
-        let (place, token) = classify_collection_place(pass.position);
-        let position = match (place_after(place, answer), next, token) {
-            (None, ..) => return finish_pass_outcome(failure),
-            (Some(Place::After), Some(next), _) => CollectionPosition::After(next),
-            (Some(Place::Retry), _, Some(token)) => CollectionPosition::Retry(token),
-            _ => CollectionPosition::Start,
-        };
-        let _cas = cas_env(self.store, Expected::at(&pass.key, pass.tag.as_ref())?, &position, COLLECTION_PASS_FORMAT).await?;
-        finish_pass_outcome(failure)
-    }
-
     fn next_generation(&self) -> Result<uuid::Uuid> {
         rtdb_effects::entropy::uuid_from(self.entropy).map(uuid::Uuid::from_bytes).map_err(|_| rtdb_value::errors::entropy_failed())
     }
@@ -968,7 +916,7 @@ impl DueRegisters<'_> {
             && !index.value.get(&item).is_some_and(|entry| entry.generation == work.generation)
             && cas_env(self.store, Expected::held(&index.tag), &index.value, DUE_FORMAT).await?.applied().is_none()
         {
-            return Err(rtdb_log::log_error(rtdb_log::physical::Refusal::Busy));
+            return Err(rtdb_log::log_error(rtdb_log::physical::Cause::Busy));
         }
         self.publish(pool, shard, key, at).await
     }
@@ -1637,31 +1585,6 @@ impl DueRegisters<'_> {
     }
 }
 
-fn classify_listed_result(
-    listed: Result<Option<rtdb_blob::ListContinuation>>,
-) -> (Listed, Option<rtdb_blob::ListContinuation>, Option<Anomaly>) {
-    match listed {
-        Ok(Some(next)) => (Listed::More, Some(next), None),
-        Ok(None) => (Listed::Ended, None, None),
-        Err(error) => (Listed::Failed, None, Some(error)),
-    }
-}
-
-fn classify_collection_place(position: CollectionPosition) -> (Place, Option<rtdb_blob::ListContinuation>) {
-    match position {
-        CollectionPosition::Start => (Place::Start, None),
-        CollectionPosition::After(token) => (Place::After, Some(token)),
-        CollectionPosition::Retry(token) => (Place::Retry, Some(token)),
-    }
-}
-
-fn finish_pass_outcome(failure: Option<Anomaly>) -> Result<()> {
-    match failure {
-        Some(error) => Err(error),
-        None => Ok(()),
-    }
-}
-
 fn claimed_entry_matches(
     expected: &DueMarker, node: &NodeId, now: Millis, subject: &str, key: &str, entry: IndexedMarker,
 ) -> Option<MarkerBody> {
@@ -1909,32 +1832,6 @@ mod tests {
         assert!(fresh.through.is_none());
         assert_eq!(fresh.work.len(), REPAIR_PAGE);
         assert_eq!(timers.summary(&pool, &bucket).await.unwrap().unwrap().next_due, Some(30));
-    }
-
-    #[tokio::test]
-    async fn collection_pass_survives_restart_and_rejects_a_late_advance_across_wrap() {
-        let store = DueStore::in_memory();
-        let pool = Pool::new("source");
-        let timers = store.timers();
-        let next = ListContinuation::new("next");
-        let first = timers.collection_pass(&pool).await.unwrap();
-        timers.finish_collection_pass(first, Ok(Some(next.clone()))).await.unwrap();
-        let stale = timers.collection_pass(&pool).await.unwrap();
-        let restarted = DueStore::on(store.directory().clone(), rtdb_effects::system::entropy());
-        let timers = restarted.timers();
-        assert!(timers.collection_pass(&Pool::new("destination")).await.unwrap().after().is_none());
-        let resumed = timers.collection_pass(&pool).await.unwrap();
-        assert_eq!(resumed.after(), Some(&next));
-        timers.finish_collection_pass(resumed, Ok(None)).await.unwrap();
-        let start = timers.collection_pass(&pool).await.unwrap();
-        timers.finish_collection_pass(start, Ok(Some(next.clone()))).await.unwrap();
-        timers.finish_collection_pass(stale, Ok(None)).await.unwrap();
-        for _ in 0..2 {
-            let pass = timers.collection_pass(&pool).await.unwrap();
-            assert_eq!(pass.after(), Some(&next));
-            assert!(timers.finish_collection_pass(pass, Err(invalid_key("bad continuation"))).await.is_err());
-        }
-        assert!(timers.collection_pass(&pool).await.unwrap().after().is_none());
     }
 
     #[test]
@@ -2188,7 +2085,7 @@ mod tests {
 
     #[tokio::test]
     async fn arm_and_retime_draw_distinct_generations_from_the_store_port() {
-        use logkeeper_effects::{Entropy, EntropyFailed};
+        use bijection_effects::{Entropy, EntropyFailed};
         struct Sequence(std::sync::atomic::AtomicU8);
         impl Entropy for Sequence {
             fn fill_bytes(&self, dest: &mut [u8]) -> std::result::Result<(), EntropyFailed> {

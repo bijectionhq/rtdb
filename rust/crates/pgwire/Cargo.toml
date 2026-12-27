@@ -10,7 +10,7 @@ publish.workspace = true
 rtdb-tx-contract.workspace = true
 rtdb-schema-vocab.workspace = true
 rtdb-buggify.workspace = true
-logkeeper-effects.workspace = true
+bijection-effects.workspace = true
 rtdb-domain.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }

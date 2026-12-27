@@ -11,7 +11,7 @@ verify = true
 
 [features]
 verus = [
-    "logkeeper-effects/verus",
+    "bijection-effects/verus",
     "rtdb-blob/verus",
     "rtdb-budget/verus",
     "rtdb-catalog/verus",
@@ -38,7 +38,7 @@ verus = [
 
 [dependencies]
 rtdb-buggify.workspace = true
-logkeeper-effects.workspace = true
+bijection-effects.workspace = true
 rtdb-domain.workspace = true
 rtdb-observe.workspace = true
 rtdb-reclaim.workspace = true

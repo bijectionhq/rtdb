@@ -31,15 +31,8 @@ fn an_unsettled_prefix_never_dispatches_settled_maintenance(cut_active: bool, no
     assert(!idle);
 }
 
-/// A forced-stamped or round-needing write never uses an append witness, and skipping deadline
-/// decode requires both a staged decision and no expiry, removal, edit, or retirement side effects.
-fn a_forced_stamp_never_uses_append_witness(
-    batchable: bool, open_time: bool, needs_round: bool, facts: writer_plan::PlainPutFacts,
-) {
-    let forced_w = writer_plan::allows_append_witness(true, batchable, open_time, needs_round);
-    let round_w = writer_plan::allows_append_witness(false, batchable, open_time, true);
-    assert(!forced_w);
-    assert(!round_w);
+/// Skipping deadline decode requires both a staged decision and no expiry, removal, edit, or retirement side effects.
+fn a_skipped_decode_has_nothing_to_decode(facts: writer_plan::PlainPutFacts) {
     let skips = writer_plan::skips_deadline_decode(facts);
     assert(skips ==> (facts.has_decision && facts.no_expiries && facts.no_head_removals
         && facts.no_interest_edits));
@@ -56,19 +49,6 @@ fn a_flush_without_live_work_is_never_due(
     let unmoved = flush_plan::commit_cut_unmoved(false, basis_matches, erasure_current);
     assert(!due);
     assert(!unmoved);
-}
-
-/// An unsettled head projects version zero, a fenced writer stops collection reporting,
-/// and a wrong epoch cannot advance a residual key sweep.
-fn an_unsettled_head_projects_zero_and_fenced_collection_stops(
-    head_version: u64, same_epoch: bool, head_matches: bool, same_segment: bool, matches_observed: bool,
-) {
-    let projected = flush_plan::projected_head_version(false, head_version);
-    let current = flush_plan::collection_report_still_current(same_epoch, head_matches, true);
-    let seat = flush_plan::sweep_seat_valid(false, same_segment, matches_observed);
-    assert(projected == 0);
-    assert(!current);
-    assert(!seat);
 }
 
 /// A rewind record must be masked while a stamp record must be unmasked, a committed page

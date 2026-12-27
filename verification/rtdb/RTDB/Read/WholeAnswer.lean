@@ -1,5 +1,5 @@
-import Logkeeper.PageCursor
 import RTDB.Read.LimitOpen
+import RTDB.Read.PageCursor
 import RTDB.Read.ServedPage
 
 set_option autoImplicit false
@@ -22,7 +22,7 @@ pages give the premises:
 `gone` are the rows that an erase had removed when a page was served. An erase masks its rows at every cut, so a page may
 omit a row that an earlier page would have shown. No row is shown twice for it, and no other row is lost.
 
-`pages_join` is `Logkeeper.PageCursor.pages_join` for a cursor that is a stop, whose unbounded read is the rows not yet at
+`pages_join` is `RTDB.Read.PageCursor.pages_join` for a cursor that is a stop, whose unbounded read is the rows not yet at
 or before it. `reads_are_a_chain` shows that `Reads` with nothing erased is a `PageCursor.Chain`.
 -/
 
@@ -132,22 +132,22 @@ theorem pages_are_the_rows_between {whole : List R} {start last : R → Bool} {p
     rw [given_cons, shown, joined fun q member => kept q (List.mem_cons_of_mem _ member)]
     exact between_joins divides onward (reads_go_on later)
 
-/-- A page as `Logkeeper.PageCursor` has it: the next cursor is the stop. -/
-def asked (p : Page R) : Logkeeper.PageCursor.Page R (R → Bool) := ⟨p.rows, some p.stop⟩
+/-- A page as `RTDB.Read.PageCursor` has it: the next cursor is the stop. -/
+def asked (p : Page R) : RTDB.Read.PageCursor.Page R (R → Bool) := ⟨p.rows, some p.stop⟩
 
-theorem given_asked : ∀ pages : List (Page R), Logkeeper.PageCursor.given (pages.map asked) = given pages
+theorem given_asked : ∀ pages : List (Page R), RTDB.Read.PageCursor.given (pages.map asked) = given pages
   | [] => rfl
   | p :: rest => by
     rw [given_cons, ← given_asked rest]
-    exact Logkeeper.PageCursor.given_cons (asked p) (rest.map asked)
+    exact RTDB.Read.PageCursor.given_cons (asked p) (rest.map asked)
 
 /-- While nothing is erased, the pages are a chain over the rows not yet at or before a stop. -/
 theorem reads_are_a_chain {whole : List R} {start last : R → Bool} {pages : List (Page R)}
     (reads : Reads whole start pages last) (kept : ∀ p, p ∈ pages → ∀ r, p.gone r = false) :
-    Logkeeper.PageCursor.Chain (fun stop : R → Bool => whole.filter fun r => !stop r) (some start) (pages.map asked)
+    RTDB.Read.PageCursor.Chain (fun stop : R → Bool => whole.filter fun r => !stop r) (some start) (pages.map asked)
       (some last) := by
   induction reads with
-  | none => exact Logkeeper.PageCursor.Chain.stay _
+  | none => exact RTDB.Read.PageCursor.Chain.stay _
   | @page start _ p _ rows divides onward _ joined =>
     have here := kept p List.mem_cons_self
     have shown : p.rows = whole.filter fun r => !start r && p.stop r :=
@@ -163,8 +163,8 @@ theorem reads_are_a_chain {whole : List R} {start last : R → Bool} {pages : Li
       cases held : start r with
       | false => rfl
       | true => simp [onward r member held] at ahead
-    have parted := Logkeeper.PageCursor.filter_splits (p := fun r => !start r) (q := fun r => !p.stop r) beyond unread
-    refine Logkeeper.PageCursor.Chain.turn (p := asked p) ?_ (joined fun q member => kept q (List.mem_cons_of_mem _ member))
+    have parted := RTDB.Read.PageCursor.filter_splits (p := fun r => !start r) (q := fun r => !p.stop r) beyond unread
+    refine RTDB.Read.PageCursor.Chain.turn (p := asked p) ?_ (joined fun q member => kept q (List.mem_cons_of_mem _ member))
     show (p.rows ++ whole.filter fun r => !p.stop r) = whole.filter fun r => !start r
     rw [shown]
     simpa only [Bool.not_not] using parted
@@ -174,7 +174,7 @@ has skipped nothing and repeated nothing. -/
 theorem pages_join {whole : List R} {start last : R → Bool} {pages : List (Page R)}
     (reads : Reads whole start pages last) (kept : ∀ p, p ∈ pages → ∀ r, p.gone r = false) :
     (given pages ++ whole.filter fun r => !last r) = whole.filter fun r => !start r := by
-  have joined := Logkeeper.PageCursor.pages_join (reads_are_a_chain reads kept)
+  have joined := RTDB.Read.PageCursor.pages_join (reads_are_a_chain reads kept)
   rw [given_asked] at joined
   exact joined
 
@@ -333,7 +333,7 @@ theorem a_page_from_any_node [DecidableEq K] {log : K → List (Version V)} {vis
       page.answer visible r.key r.start = some r.shown)
     (asymmetric : ∀ a b, before a b → ¬ before b a) (ordered : whole.Pairwise before) (sorted : rows.Pairwise before) :
     rows = whole.filter fun r => (!start r && stop r) && !gone r := by
-  refine Logkeeper.PageCursor.same_rows asymmetric _ _ sorted (List.Pairwise.filter _ ordered) fun r => ?_
+  refine RTDB.Read.PageCursor.same_rows asymmetric _ _ sorted (List.Pairwise.filter _ ordered) fun r => ?_
   have agree : matching r.key r.start → ((!start r && stop r) && !gone r) = true →
       page.answer visible r.key r.start = reference log visible cut r.key r.start := by
     intro matched between

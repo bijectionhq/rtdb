@@ -687,7 +687,7 @@ impl Standing {
         }
     }
 
-    pub async fn read_live(log: &rtdb_log::DatabaseLog, head: &logkeeper_contract::Versioned<logkeeper_contract::Head>) -> Result<Self> {
+    pub async fn read_live(log: &rtdb_log::DatabaseLog, head: &logkeeper_proto::Versioned<logkeeper_proto::Head>) -> Result<Self> {
         if standing_step::live_head_is_ended(matches!(&head.value, rtdb_log::physical::Head::Ended { .. })) {
             return Err(Anomaly::ended());
         }

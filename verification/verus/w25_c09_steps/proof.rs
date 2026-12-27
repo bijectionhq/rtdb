@@ -19,8 +19,6 @@ mod certificate_end_step;
 mod served_claims_step;
 #[path = "../../../rust/crates/geometry/src/predicates/operation_step.rs"]
 mod operation_step;
-#[path = "../../../rust/crates/reclaim-ledger/src/segment_description_step.rs"]
-mod segment_description_step;
 #[path = "../../../rust/crates/catalog/src/derived/entity_history_step.rs"]
 mod entity_history_step;
 

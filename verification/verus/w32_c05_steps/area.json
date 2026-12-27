@@ -39,12 +39,12 @@
   },
   "controls": {
     "w32_c05_journal_domain": {
-      "defect": "Gives a simulated installation the domain of a registered one.",
+      "defect": "Gives an attachment the domain of an installation.",
       "mutate": [
         {
           "file": "rust/crates/local-log/src/journal/journal_step.rs",
-          "find": "        Registration::Simulation => 5,\n    }\n}\n\n/// Whether a journal",
-          "replace": "        Registration::Simulation => 3,\n    }\n}\n\n/// Whether a journal"
+          "find": "        Registration::Attachment => 4,\n    }\n}\n\n/// Whether a journal",
+          "replace": "        Registration::Attachment => 3,\n    }\n}\n\n/// Whether a journal"
         }
       ],
       "expect": [
@@ -60,8 +60,8 @@
       "mutate": [
         {
           "file": "rust/crates/local-log/src/journal/journal_step.rs",
-          "find": "        Registration::Installation | Registration::Attachment => true,\n        Registration::Family | Registration::Simulation => false,",
-          "replace": "        Registration::Installation => true,\n        Registration::Family | Registration::Attachment | Registration::Simulation => false,"
+          "find": "        Registration::Installation | Registration::Attachment => true,\n        Registration::Family => false,",
+          "replace": "        Registration::Installation => true,\n        Registration::Family | Registration::Attachment => false,"
         }
       ],
       "expect": [

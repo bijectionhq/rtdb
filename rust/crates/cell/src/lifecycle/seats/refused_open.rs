@@ -4,7 +4,7 @@
 use rtdb_value::error::public;
 use std::collections::BTreeMap;
 
-use logkeeper_effects::Tick;
+use bijection_effects::Tick;
 use parking_lot::Mutex;
 use rtdb_observe::Incident;
 use rtdb_value::error::{Code, ConflictKind, FaultKind, InterruptedKind, Kind, NotFoundKind, RouteRefusal};

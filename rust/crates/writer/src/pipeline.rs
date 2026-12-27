@@ -9,7 +9,7 @@ use {rtdb_keys::database_keys::DatabaseKeys, rtdb_token_issuer::{StoredTokenKeyR
 use rtdb_format::log_record::ContinuingRecord as Record;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_catalog::{Limits, UnpublishedBudget};
-use logkeeper_contract::{Lsn, Refusal};
+use {logkeeper_contract::Lsn, logkeeper_proto::Cause};
 use rtdb_tx::transact::{TransactState, TransactionRecord};
 use crate::speculation::SpeculativeHead;
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version}, rtdb_budget::memory::MemoryBudget};
@@ -97,8 +97,8 @@ pub const DEFAULT_ERASE_AUDIT_PAGES: usize = 16_384;
 pub struct WriterOptions {
     pub reports: Arc<rtdb_tx::unexplained::Reports>,
     pub head_extension: &'static dyn rtdb_fold_persisted::HeadExtension,
-    pub monotonic: Arc<dyn logkeeper_effects::Monotonic>,
-    pub wall: Arc<dyn logkeeper_effects::WallClock>,
+    pub monotonic: Arc<dyn bijection_effects::Monotonic>,
+    pub wall: Arc<dyn bijection_effects::WallClock>,
     pub database: Uuid,
     /// The bounds of this database's writer memory (bounded-writer-cutover §1).
     pub limits: Limits,
@@ -155,8 +155,6 @@ pub struct WriterOptions {
     /// Whether the roots that a write was admitted under still stand. A writer of no cell has none.
     /// Where the writer makes an equivocation durable before it answers. Without it the report waits for the acting cell.
     pub equivocations: Option<Arc<dyn EquivocationRecorder>>,
-    /// The operator's records of destroyed keeper stores. A segment that no keeper can return is dropped without its records.
-    pub destroyed_stores: Arc<dyn rtdb_log::unread::DestroyedStores>,
     /// The hosted resolver used to construct the owner database runtime.
     /// The node's reclaim incident counters.
     pub incidents: Arc<dyn rtdb_observe::IncidentSink>,
@@ -262,9 +260,9 @@ struct Speculation {
     /// The time that a census of the parked database promised, as the open read it. No batch of this writer is timed below.
     census_fence: Timestamp,
     /// Paces owner-read Beacons after seating, committing a batch or appending a Beacon.
-    idle_since: logkeeper_effects::Tick,
+    idle_since: bijection_effects::Tick,
     /// When the keepers last answered an append of this writer, or when it was seated.
-    answered: logkeeper_effects::Tick,
+    answered: bijection_effects::Tick,
     hold_gate: Option<Arc<rtdb_unit_store::lineage::fork_fence::FenceGate>>,
     /// Every record the writer appends reserves its `Lsn` here.
     next: Lsn,
@@ -359,7 +357,6 @@ pub struct WriterCore {
     space_watch: writer::SpaceWatch,
     catalogs: rtdb_tx::replay::ReplayCatalogs,
     flush_cut: FlushCut,
-    residual_sweep: Option<flush::ResidualSweep>,
     /// Where the newest root was published, once the head could not name its checkpoint. A new root is due.
     unnamed_root: Option<Lsn>,
     /// The published root whose object a collection found damaged. While it is the newest one, a new root is due.
@@ -470,7 +467,6 @@ impl WriterCore {
             space_watch: writer::SpaceWatch::default(),
             catalogs,
             flush_cut,
-            residual_sweep: None,
             unnamed_root: None,
             damaged_root: None,
             row_expiry: expiry::OwnerExpiry::default(),
@@ -614,9 +610,9 @@ impl WriterCore {
         Ok(self.require_prefix()?.transactions.head().meta.history_window())
     }
 
-    pub fn monotonic(&self) -> Arc<dyn logkeeper_effects::Monotonic> { Arc::clone(&self.options.monotonic) }
+    pub fn monotonic(&self) -> Arc<dyn bijection_effects::Monotonic> { Arc::clone(&self.options.monotonic) }
 
-    pub fn wall(&self) -> Arc<dyn logkeeper_effects::WallClock> { Arc::clone(&self.options.wall) }
+    pub fn wall(&self) -> Arc<dyn bijection_effects::WallClock> { Arc::clone(&self.options.wall) }
 
     pub fn database_id(&self) -> [u8; 16] {
         *self.options.database.as_bytes()
@@ -681,7 +677,7 @@ impl WriterCore {
             .ok_or_else(rtdb_log::seal_pack::malformed)?;
         let frame = seat.log.acknowledged_frame(&segment, at, segment_end).await?
             .into_option_or_loss()?
-            .ok_or_else(|| rtdb_log::log_anomaly(Refusal::Unreachable))?;
+            .ok_or_else(|| rtdb_log::log_anomaly(Cause::Unreachable))?;
         let birth = rtdb_log::sealed_frame::SealedBirth::from_frame(frame)?;
         registers.publish_birth(&birth).await.map_err(rtdb_log::log_anomaly)
     }
@@ -910,7 +906,7 @@ impl WriterCore {
     }
 
     /// Records the floor `head` carries after this writer raised it.
-    pub(crate) fn raised_restorable_floor(&self, head: &logkeeper_contract::Versioned<logkeeper_contract::Head>) {
+    pub(crate) fn raised_restorable_floor(&self, head: &logkeeper_proto::Versioned<logkeeper_proto::Head>) {
         self.kept_evidence.floor_raised(head);
         if let Ok(floor) = rtdb_log::restorable_floor::RestorableFloor::from_head(head) {
             self.restorable_floor.send_if_modified(|seen| {
@@ -1097,7 +1093,7 @@ fn follower_unavailable() -> Anomaly {
 pub struct FollowedServices {
     pub archive: crate::cut_evidence::ArchiveSource,
     pub protection: Arc<crate::record_protection::LogRecordProtection>,
-    pub monotonic: Arc<dyn logkeeper_effects::Monotonic>,
+    pub monotonic: Arc<dyn bijection_effects::Monotonic>,
     pub buffers: Arc<rtdb_unit_store::cache::BufferPool>,
     pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
     pub unpublished_bytes: u64,
@@ -1135,7 +1131,7 @@ pub struct FollowerSeed {
 /// Binds the commitment a decision of the wire request `request` signs. Whoever knows the salt can test guesses of an erased
 /// outcome, so it is drawn at random and never derived from the request.
 fn bind_decision(
-    entropy: &dyn logkeeper_effects::Entropy, request: Option<rtdb_value::hash::Digest>,
+    entropy: &dyn bijection_effects::Entropy, request: Option<rtdb_value::hash::Digest>,
 ) -> Result<Option<rtdb_typed_model::submit::decision::Binding>> {
     let Some(request) = request else { return Ok(None) };
     let mut salt = [0; 32];

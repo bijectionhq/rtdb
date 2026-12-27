@@ -160,15 +160,6 @@ pub fn expose_matches_expected(
     owns_pending && same_retry && same_version && same_pool && same_head && same_annex
 }
 
-/// Whether a private seal's proposed head keeps the database and feed key unchanged.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> same_db && same_feed_key,
-))]
-pub fn private_seal_keeps_identity(same_db: bool, same_feed_key: bool) -> bool {
-    same_db && same_feed_key
-}
-
 /// Whether a birth proof is eligible for publication into the head register.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

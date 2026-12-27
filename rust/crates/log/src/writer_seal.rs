@@ -1,6 +1,6 @@
 //! A writer seal with the genesis of its segment, the form a reply's seal evidence and a kept seal take.
 
-use logkeeper_contract::{BatchSeal, Checkpoint, Lsn, SegmentGenesis};
+use {logkeeper_contract::{BatchSeal, Checkpoint, Lsn}, logkeeper_proto::SegmentGenesis};
 use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

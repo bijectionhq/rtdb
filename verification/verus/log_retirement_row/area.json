@@ -1,0 +1,180 @@
+{
+  "summary": "What the row of a log retirement lets a reader conclude. A record is unreadable only where its key is retired and no copy that is still owed reaches down to it, a later pass takes nothing back, and an ended log is gone only with its last copy. Premises: the deadlines were compared with a witnessed time before they are used here, the row is replaced by its tag, and Logkeeper's receipts say truly which keys are retired.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/reclaim-ledger/src/collection.rs",
+    "rust/crates/reclaim-ledger/src/collection/log_retirement.rs"
+  ],
+  "required_functions": {
+    "proof::log_retirement_step::given_up_through": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+    "proof::log_retirement_step::frontier": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+    "proof::log_retirement_step::key_is_gone": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+    "proof::log_retirement_step::is_unreadable": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+    "proof::log_retirement_step::held": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+    "proof::log_retirement_step::is_gone": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+    "proof::laws::an_unreadable_record_has_no_key_and_no_copy": "verification/verus/log_retirement_row/laws.rs",
+    "proof::laws::a_later_pass_takes_nothing_back": "verification/verus/log_retirement_row/laws.rs",
+    "proof::laws::a_key_that_is_gone_stays_gone": "verification/verus/log_retirement_row/laws.rs"
+  },
+  "controls": {
+    "a_lower_cut_replaces_a_higher_one": {
+      "defect": "A pass with a lower cut takes back what an earlier one gave up.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "        Some(end) if end > recorded => end,",
+          "replace": "        Some(end) => end,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "given_up_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_frontier_covers_an_owed_copy": {
+      "defect": "The first record of a copy that is still owed is called unreadable.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "first.saturating_sub(1)",
+          "replace": "first"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "frontier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_log_waits_for_a_position": {
+      "defect": "Where every key is retired, a segment above the last trim is said to have its key.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "{ whole || end <= gone }",
+          "replace": "{ let _ = whole; end <= gone }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "key_is_gone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_record_past_the_frontier_is_unreadable": {
+      "defect": "The record right after the frontier is called unreadable.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "{ at <= unreadable }",
+          "replace": "{ unreadable == u64::MAX || at <= unreadable + 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "is_unreadable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_record_is_called_retiring": {
+      "defect": "A record that nothing gave up is said to be retiring.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "(false, _) => Held::Kept,",
+          "replace": "(false, _) => Held::Retiring,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_log_is_gone_with_a_copy": {
+      "defect": "An ended log is called gone while the recovery history has a copy.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "{ disposed && copies == 0 }",
+          "replace": "{ let _ = copies; disposed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "is_gone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_overlooks_the_copy": {
+      "defect": "The frontier is asked for without the oldest copy.",
+      "mutate": [
+        {
+          "file": "verification/verus/log_retirement_row/laws.rs",
+          "find": "frontier(keys, copy)",
+          "replace": "frontier(keys, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/log_retirement_row/laws.rs",
+          "function": "an_unreadable_record_has_no_key_and_no_copy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_forgets_the_first_pass": {
+      "defect": "The second pass starts from the row before the first.",
+      "mutate": [
+        {
+          "file": "verification/verus/log_retirement_row/laws.rs",
+          "find": "given_up_through(given_up, second)",
+          "replace": "given_up_through(recorded, second)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/log_retirement_row/laws.rs",
+          "function": "a_later_pass_takes_nothing_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_asks_for_a_later_segment": {
+      "defect": "The later question is about the segment that follows.",
+      "mutate": [
+        {
+          "file": "verification/verus/log_retirement_row/laws.rs",
+          "find": "key_is_gone(end, later, whole))",
+          "replace": "key_is_gone(u64::MAX, later, whole))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/log_retirement_row/laws.rs",
+          "function": "a_key_that_is_gone_stays_gone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

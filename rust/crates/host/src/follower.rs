@@ -119,7 +119,7 @@ struct MemberNodes {
     cell: Cell,
     pool: Pool,
     records: ControlRecords,
-    wall: Arc<dyn logkeeper_effects::WallClock>,
+    wall: Arc<dyn bijection_effects::WallClock>,
 }
 
 #[async_trait::async_trait]

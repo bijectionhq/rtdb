@@ -37,7 +37,6 @@
     "proof::reads_w40_step::may_open": "rust/crates/typed-memory/src/memory/reads/reads_w40_step.rs",
     "proof::reads_w40_step::is_of_cut": "rust/crates/typed-memory/src/memory/reads/reads_w40_step.rs",
     "proof::reads_w40_step::is_primary_page": "rust/crates/typed-memory/src/memory/reads/reads_w40_step.rs",
-    "proof::collection_w40_step::turn": "rust/crates/reclaim-ledger/src/collection/collection_w40_step.rs",
     "proof::observation_w40_step::is_page": "rust/crates/typed-model/src/replication/observation/observation_w40_step.rs",
     "proof::observation_w40_step::is_of_scope": "rust/crates/typed-model/src/replication/observation/observation_w40_step.rs",
     "proof::observation_w40_step::is_reached": "rust/crates/typed-model/src/replication/observation/observation_w40_step.rs",
@@ -49,48 +48,29 @@
     "proof::laws::the_service_groups_have_two_names": "verification/verus/w40_c05_steps/laws.rs",
     "proof::laws::an_undone_head_has_one_end": "verification/verus/w40_c05_steps/laws.rs",
     "proof::laws::a_higher_floor_leaves_no_time_in": "verification/verus/w40_c05_steps/laws.rs",
-    "proof::laws::a_circle_is_refused": "verification/verus/w40_c05_steps/laws.rs",
-    "proof::laws::a_scan_stays_within_its_interval": "verification/verus/w40_c05_steps/laws.rs",
-    "proof::laws::a_checkpoint_lasts_twice_as_long": "verification/verus/w40_c05_steps/laws.rs",
     "proof::laws::an_empty_page_is_the_only_one": "verification/verus/w40_c05_steps/laws.rs",
     "proof::laws::a_page_before_the_last_is_full": "verification/verus/w40_c05_steps/laws.rs"
   },
   "controls": {
     "w40_c05_interest_names_deadline": {
       "defect": "Takes an address with an empty key.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w40_c05_interest_begins_place": {
       "defect": "Refuses a family prefix of the greatest length.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w40_c05_interest_is_on": {
       "defect": "Tells an interest of a table of the same name in another schema.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w40_c05_interest_does_nothing": {
       "defect": "Drops a new registry when no slot changes with it.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w40_c05_messages_is_same": {
       "defect": "Takes a name of another length for the one that was asked for.",
@@ -432,40 +412,15 @@
         }
       ]
     },
-    "w40_c05_collection_turn": {
-      "defect": "Never lengthens the interval, so a longer circle is never found.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/collection_w40_step.rs",
-          "find": "Turn::Checkpoint { interval: lap.interval * 2 }",
-          "replace": "Turn::Checkpoint { interval: lap.interval }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/collection_w40_step.rs",
-          "function": "turn",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w40_c05_interests_takes_nothing": {
       "defect": "Overlooks an erase that took only samples.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w40_c05_interests_is_slot_of": {
       "defect": "Ends an interest for the slot of another row.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w40_c05_observation_is_page": {
       "defect": "Takes an empty page after the first.",

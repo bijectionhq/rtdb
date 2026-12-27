@@ -377,7 +377,7 @@ mod tests {
     use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 
     use bytes::Bytes;
-    use logkeeper_contract::ClockBounds;
+    use logkeeper_law::ClockBounds;
     use parking_lot::Mutex;
     use rtdb_blob::{
         BlobMeta, BlobStore, CreateOutcome, DeleteOutcome, ListContinuation, ListPage, NamespaceId,
@@ -1165,7 +1165,7 @@ mod tests {
                     keepers.port([1; 32], KeeperNodeId(1), group.cluster, group.owner),
                     rtdb_log::keeper::Placement::Static(keepers.members()),
                 ),
-                Arc::new(logkeeper::MemoryRegisters::new()),
+                Arc::new(logkeeper_testkit::MemoryRegisters::new()),
                 scope.cell.clone(),
                 scope.pool.clone(),
                 1_000,

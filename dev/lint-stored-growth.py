@@ -32,6 +32,7 @@ ALLOWED = {
     "CreateThenDelete": {"deleted", "stays", "unused"},
 }
 ROW = re.compile(r"^\| `((?:KeyFamily::|collection/|register/|witness/)[^`]+)` \| ([^|]*) \|", re.M)
+COMMENT = re.compile(r"^\s*//.*$", re.M)
 TEST_MODULE = re.compile(r"\n\s*#\[cfg\(test\)\]\n\s*(?:pub(?:\([^)]*\))? )?mod \w+ \{")
 
 
@@ -149,6 +150,7 @@ def selftest():
     for bad in (good.replace("stays", "deleted"), good.replace("`register/b`", "`register/c`"), good + good,
                 "| `register/a` | stays | x |\n"):
         assert compare(code, bad, []), bad
+    assert COMMENT.sub("", '/// x "slot"\nlet a = 1;') == "\nlet a = 1;"
     assert call("f(a, (b), c) d", 1) == "a, (b), c"
 
 

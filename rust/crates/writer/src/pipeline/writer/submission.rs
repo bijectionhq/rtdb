@@ -174,16 +174,6 @@ fn mutations(request: &GuardedWrite) -> u64 {
     intake_step::mutation_cost(records)
 }
 
-impl Work {
-    /// Without the evidence of a decision that was withdrawn, and with a time that only a round gives.
-    fn decided_again(mut self) -> Self {
-        self.force_stamped = true;
-        self.prefetched = None;
-        self.preparation = Preparation::Pinned;
-        self
-    }
-}
-
 impl Staged {
     fn estimated_cost(&self) -> (u64, u64) {
         let count = mutations(&self.work.request);
@@ -664,7 +654,7 @@ fn abort_burst<'a>(
     waiters: Vec<Work>,
     error: AttemptError,
     time: &'a mut BurstTime,
-    clock: &'a dyn logkeeper_effects::Monotonic,
+    clock: &'a dyn bijection_effects::Monotonic,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>> {
     Box::pin(async move {
         if submission_step::abort_needs_abandon(flight.is_empty(), unclaimed.is_empty(), pending_waiters.is_empty()) {
@@ -677,8 +667,8 @@ fn abort_burst<'a>(
 
 async fn drain_failed_appends(
     database: &WriterCore, flight: &mut VecDeque<InFlight>, waiters: Vec<Work>, failed: AppendFailed,
-    claimed: Option<(WriterEpoch, Lsn)>, time: &mut BurstTime, clock: &dyn logkeeper_effects::Monotonic,
-) -> (Vec<(Vec<Work>, AppendFailed)>, Vec<Ended>, Option<i64>) {
+    claimed: Option<(WriterEpoch, Lsn)>, time: &mut BurstTime, clock: &dyn bijection_effects::Monotonic,
+) -> (Vec<(Vec<Work>, AppendFailed)>, Vec<Ended>) {
     // Every later batch in flight fails behind it, in position order (API-v1 §5.4).
     let mut failures = vec![(waiters, failed)];
     while let Some(InFlight { waiters, sent, sent_at, .. }) = flight.pop_front() {
@@ -698,17 +688,7 @@ async fn drain_failed_appends(
     } else {
         FrontierEvent::Unknown.report(database, claimed);
     }
-    let wall_ahead = latest_refused_wall(&failures);
-    (failures, ends, wall_ahead)
-}
-
-fn latest_refused_wall(failures: &[(Vec<Work>, AppendFailed)]) -> Option<i64> {
-    failures.iter().filter_map(|(_, failure)| match failure {
-        AppendFailed::Definite {
-            error: AttemptError::SegmentLog(SegmentLogError::WallAhead { wall_us }), batch,
-        } => submission_step::retry_wall(*wall_us, batch.member_ceiling.is_some()),
-        _ => None,
-    }).max()
+    (failures, ends)
 }
 
 async fn reopen_after_refusal(
@@ -752,7 +732,7 @@ async fn withdraw_failed_tail(
     (waiters, failed)
 }
 
-/// Handles a failed in-flight append batch: drains later in-flight batches, retries definite refusals / wall-ahead
+/// Handles a failed in-flight append batch: drains later in-flight batches, retries definite refusals
 /// once per burst, or fails the burst cleanly. Returns `true` to continue the burst loop.
 #[cold]
 #[allow(clippy::too_many_arguments)]
@@ -770,23 +750,16 @@ fn handle_append_failure<'a>(
     claimed: Option<(WriterEpoch, Lsn)>,
     resent: &'a mut bool,
     time: &'a mut BurstTime,
-    clock: &'a dyn logkeeper_effects::Monotonic,
+    clock: &'a dyn bijection_effects::Monotonic,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + 'a>> {
     Box::pin(async move {
-        let (failures, ends, wall_ahead) = drain_failed_appends(database, flight, waiters, failed, claimed, time, clock).await;
-        if sends_again(&ends, wall_ahead.is_some(), *resent, stage.is_stopped()) {
+        let (failures, ends) = drain_failed_appends(database, flight, waiters, failed, claimed, time, clock).await;
+        if sends_again(&ends, *resent, stage.is_stopped()) {
             reopen_after_refusal(database, stage, unclaimed).await;
             let again: Vec<_> = failures.into_iter().filter_map(|(waiters, failed)| match failed {
                 AppendFailed::Definite { batch, .. } => Some((waiters, *batch)),
                 AppendFailed::Unknown(_) => None,
             }).collect();
-            if let Some(wall_us) = wall_ahead {
-                let pending_waiters = stage.drain_pending_waiters(|prep| prep.waiters);
-                return retry_wall_ahead(
-                    database, status, staged, joined, unclaimed, side,
-                    again, pending_waiters, wall_us, time, clock,
-                ).await;
-            }
             *resent = true;
             for batch in again.into_iter().rev() {
                 unclaimed.push_front(batch);
@@ -797,60 +770,6 @@ fn handle_append_failure<'a>(
         fail(database, status, staged, joined, waiters, failed.into_error()).await;
         false
     })
-}
-
-/// Rewinds and re-stages a burst after a definite `WallAhead` refusal on a one-RTT append.
-/// Returns `true` to continue the burst loop, or `false` if rewind failed and callers were failed.
-#[cold]
-#[allow(clippy::too_many_arguments)]
-async fn retry_wall_ahead(
-    database: &mut WriterCore,
-    status: &Observations,
-    staged: &mut VecDeque<Staged>,
-    joined: &mut JoinedRetries,
-    unclaimed: &mut VecDeque<(Vec<Work>, Prepared)>,
-    side: &mut SideRefresh,
-    again: Vec<(Vec<Work>, Prepared)>,
-    pending_waiters: Vec<Work>,
-    wall_us: i64,
-    time: &mut BurstTime,
-    clock: &dyn logkeeper_effects::Monotonic,
-) -> bool {
-    status.snapshot.send_replace(None);
-    // The writes they were judged on are decided again, so they never held.
-    joined.withdraw_held();
-    let first = again.first().and_then(|(_, batch)| batch.first_version());
-    let decided_wall_us = again.iter().filter_map(|(_, batch)| batch.decided_wall_us).min();
-
-    // Drop every seal and admission before reserving room again, in original order.
-    let retry = again.into_iter().chain(unclaimed.drain(..))
-        .flat_map(|(waiters, _)| waiters)
-        .chain(pending_waiters)
-        .chain(staged.drain(..).map(|item| item.work))
-        .map(Work::decided_again).collect();
-    tracing::debug!(target: "rtdb::writer::burst", one_rtt_wall_ahead_retries = 1u64);
-    let rewinding = clock.now();
-    let rewound = match first {
-        Some(first) => database.writes().rewind_wall_ahead(first, decided_wall_us, wall_us).await,
-        None => Err(order_error("A refused batch holds no write")),
-    };
-    if let Err(error) = rewound {
-        side.withdraw().await;
-        fail(database, status, staged, joined, retry, AttemptError::BeforeAppend(error)).await;
-        return false;
-    }
-    status.publish(database);
-    let retry_start = clock.now();
-    let mut retry = joined.rejoin(retry);
-    prepare_rewound(database, &mut retry).await;
-    tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
-        rewind_us = (retry_start - rewinding).as_micros() as u64,
-        rebuild_reads_us = (clock.now() - retry_start).as_micros() as u64, retry_writes = retry.len());
-    stage_batch(database, staged, joined, retry, side).await;
-    time.stage(clock.now() - retry_start, 0);
-    publish_decided(database, status, staged);
-    FrontierEvent::Decided.report(database, None);
-    true
 }
 
 fn ended(failed: &AppendFailed) -> Ended {
@@ -895,7 +814,7 @@ async fn abandon(
     unclaimed: &mut VecDeque<(Vec<Work>, Prepared)>,
     pending_waiters: Vec<Work>,
     time: &mut BurstTime,
-    clock: &dyn logkeeper_effects::Monotonic,
+    clock: &dyn bijection_effects::Monotonic,
 ) {
     while let Some(InFlight { waiters, sent, sent_at, .. }) = flight.pop_front() {
         let waiting = clock.now();
@@ -914,36 +833,6 @@ async fn abandon(
         joined.fail(work, withdrawn());
     }
     withdraw_unclaimed(joined, unclaimed);
-}
-
-async fn prepare_rewound_chunk(
-    database: &WriterCore,
-    snapshot: &DecisionSnapshot,
-    chunk: &mut [Work],
-) {
-    let seat = database.db_log.seat();
-    let features = database.write_view().write_features();
-    let memory = &database.write_state.prefetch_memory;
-    let reads = logkeeper_effects::join_all(chunk.iter().map(|work| {
-        work.prepare(snapshot, seat, database.options.wall.as_ref(), features, &database.buffers, memory)
-    })).await;
-    for (work, result) in chunk.iter_mut().zip(reads) {
-        work.prefetched = match result { Ok(p) => Some(p), Err(_) => None };
-    }
-}
-
-/// A definite WallAhead breaks the old stand. Rebuild only the read evidence,
-/// after the rewind, on one immutable snapshot. The ordering pass acquires
-/// the new stamp and decides the original sequence, including any read miss.
-async fn prepare_rewound(database: &WriterCore, retry: &mut [Work]) {
-    let Some(writer) = database.seat.phase.serving() else { return };
-    let Ok(snapshot) = writer.pipeline.decision_snapshot() else { return };
-    let width = submission_step::rewound_prepare_width(database.options.monotonic.parallel(), PREPARE_WIDTH);
-    for chunk in retry.chunks_mut(width) {
-        prepare_rewound_chunk(database, &snapshot, chunk).await;
-    }
-    tracing::debug!(target: "rtdb::writer::burst", rewound_writes = retry.len(),
-        rewound_prepared = retry.iter().filter(|work| work.prefetched.is_some()).count());
 }
 
 fn decision_window(database: &WriterCore, slots: usize) -> usize {
@@ -1165,7 +1054,7 @@ struct Refresh {
     _task: AbortOnDropHandle<()>,
     batches: mpsc::Receiver<Vec<Work>>,
     remaining: usize,
-    clock: Arc<dyn logkeeper_effects::Monotonic>,
+    clock: Arc<dyn bijection_effects::Monotonic>,
     blocked_since: Option<Tick>,
     hold_tail: bool,
 }
@@ -1226,7 +1115,6 @@ impl SideRefresh {
         };
         let buffers = Arc::clone(&database.buffers);
         let memory = Arc::clone(&database.write_state.prefetch_memory);
-        let wall = Arc::clone(&database.options.wall);
         let features = database.write_view().write_features();
         let seat = database.db_log.seat().cloned();
         let Some(members) = std::num::NonZeroUsize::new(deferred.len()) else { return };
@@ -1236,9 +1124,9 @@ impl SideRefresh {
         let task = AbortOnDropHandle::new(rtdb_effects::task::spawn(async move {
             use futures::StreamExt;
             let mut prepared = futures::stream::iter(deferred.into_iter().map(|(mut work, partial)| {
-                let (snapshot, cohort, wall, buffers, memory) = (&snapshot, &cohort, &wall, &buffers, &memory);
+                let (snapshot, cohort, buffers, memory) = (&snapshot, &cohort, &buffers, &memory);
                 async move {
-                    work.prefetched = work.refresh(snapshot, cohort, partial, wall.as_ref(), features, buffers, memory).await.ok();
+                    work.prefetched = work.refresh(snapshot, cohort, partial, features, buffers, memory).await.ok();
                     work.preparation = work.preparation.after_refresh(work.prefetched.is_some());
                     work
                 }
@@ -1352,17 +1240,8 @@ fn group_inputs<'a>(database: &WriterCore, queued: &'a mut [Work]) -> Vec<decisi
     if let Some(writer) = database.seat.phase.serving() {
         advance_prepared_receipts(&writer.pipeline, queued);
     }
-    let append_context = database.seat.phase.serving().zip(database.db_log.seat()).and_then(|(writer, seat)| {
-        let lower = writer.keeper_time.lower();
-        Some((lower, append_ceiling(seat, database.options.wall.as_ref())?, writer.pipeline.meta()))
-    });
     queued.iter_mut()
         .map(|work| decisions::DecisionInput {
-            append_witness: append_context.as_ref().is_some_and(|(lower, ceiling, meta)| {
-                work.prefetched.as_ref().is_some_and(|p| {
-                    p.witness.is_none() && work.can_use_append_witness(&p.durable, *lower, *ceiling, meta)
-                })
-            }),
             request: &work.request,
             prefetched: &mut work.prefetched,
             order: work.origin.transaction(),
@@ -1681,18 +1560,6 @@ impl JoinedRetries {
         }
     }
 
-    /// These writes are decided again. Each retry that joined one follows it in the order: it joins again when the write is
-    /// staged again, and is decided on its own when the write now ends without an append.
-    fn rejoin(&mut self, works: Vec<Work>) -> Vec<Work> {
-        works.into_iter().flat_map(|work| {
-            let key = work.key();
-            // The write is staged again under the lease of that time, or answers without an append.
-            self.unleased.remove(&key);
-            let retries = self.retries.remove(&key).unwrap_or_default();
-            std::iter::once(work).chain(retries.into_iter().map(Work::decided_again))
-        }).collect()
-    }
-
     async fn answer_parts(
         &mut self,
         database: &WriterCore,
@@ -1834,7 +1701,7 @@ mod tests {
             options: AdapterSubmitOptions { basis_generation: Some(basis), ..Default::default() },
             reply,
         };
-        (Work { request, claims: VerifiedClaims::default(), origin, prefetched: None, timing: None, force_stamped: false, preparation: Preparation::Pinned }, result)
+        (Work { request, claims: VerifiedClaims::default(), origin, prefetched: None, timing: None, preparation: Preparation::Pinned }, result)
     }
 
     #[tokio::test]
@@ -1940,7 +1807,7 @@ mod tests {
             let (reply, result) = oneshot::channel();
             (Work {
                 request, claims: VerifiedClaims::default(), origin: Origin::Local(reply),
-                prefetched: None, timing: None, force_stamped: false, preparation: Preparation::Pinned,
+                prefetched: None, timing: None, preparation: Preparation::Pinned,
             }, result)
         };
         let mut successor = cell.writer(DATABASE, 2).await;
@@ -1961,106 +1828,6 @@ mod tests {
         joined.fail(leased, withdrawn());
         assert!(!reply.await.unwrap().unwrap_err().prior_use_unknown());
         assert!(joined_reply.await.unwrap().unwrap_err().prior_use_unknown(), "the retry that joined had no lookup of its own");
-
-        let (again, reply) = local(put(3, 3, "decided again under a lease"));
-        joined.unleased.insert(again.key());
-        let again = joined.rejoin(vec![again]).pop().unwrap();
-        joined.fail(again, withdrawn());
-        assert!(!reply.await.unwrap().unwrap_err().prior_use_unknown(), "only the last decision's lookup counts");
-    }
-
-    #[tokio::test]
-    async fn rewound_reads_keep_order_and_leave_the_new_stamp_to_the_writer() {
-        let cell = Cell::new();
-        cell.create(DATABASE).await;
-        let mut db = cell.writer(DATABASE, 1).await;
-        let epoch = db.writes().adapter_writer().await.unwrap().epoch;
-        let basis = db.seat.phase.serving().unwrap().pipeline.generation();
-        let mut retry: Vec<_> = (1..=4).map(|id| {
-            let (mut work, _) = work(put(id, id.into(), "retry"), epoch, basis);
-            work.force_stamped = true;
-            work
-        }).collect();
-        let keys: Vec<_> = retry.iter().map(Work::key).collect();
-        let seat = db.db_log.seat().unwrap();
-        let rounds = seat.stamp_rounds();
-        prepare_rewound(&db, &mut retry).await;
-        assert_eq!(rounds, seat.stamp_rounds());
-        assert_eq!(retry.iter().map(Work::key).collect::<Vec<_>>(), keys);
-        for work in retry {
-            let prepared = work.prefetched.unwrap();
-            assert_eq!(prepared.mark.generation, basis);
-            assert!(prepared.witness.is_none());
-            assert!(work.force_stamped);
-        }
-    }
-
-    #[tokio::test]
-    async fn a_refused_group_redecides_in_order_and_keeps_joined_waiters() {
-        let cell = Cell::new();
-        cell.create(DATABASE).await;
-        let database = cell.writer(DATABASE, 1).await;
-        let seat = database.db_log.seat().unwrap().clone();
-        let writer = WriterHandle::new(database);
-        cell.at(1_000);
-        cell.set_keeper_interval(500_000, 500_000);
-        let (first, original) = oneshot::channel();
-        let (second, later) = oneshot::channel();
-        let (retry, duplicate) = oneshot::channel();
-        let request = put(1, 1, "first");
-        writer.enqueue_ready_writes([
-            (request.clone(), Origin::Local(first)),
-            (put(2, 2, "second"), Origin::Local(second)),
-            (request, Origin::Local(retry)),
-        ]).await;
-        let original = original.await.unwrap().unwrap();
-        let later = later.await.unwrap().unwrap();
-        let duplicate = duplicate.await.unwrap().unwrap();
-        assert!(seat.writer.propose_witness_ceiling(1_000).unwrap() > 500_000);
-        assert!(original.system_time < later.system_time);
-        assert_eq!(later.basis.position(), original.basis.position() + 1);
-        assert_eq!(duplicate, Receipt { replayed: true, ..original });
-    }
-
-    /// The keepers' clock is past the window of the first write, so the second decision refuses it, and the unit that the
-    /// second write takes is never there. The retry of the second write joined it when both were still to be applied.
-    #[tokio::test]
-    async fn a_retry_is_answered_when_the_write_it_joined_is_decided_again_and_refused() {
-        use super::super::decisions::tests::{typed_items_def, typed_items_table, typed_put, typed_submit};
-        use rtdb_typed_model::submit::{Evidence, AtomicAdd, HistoryWindow, Mutation, Refusal, WindowSide};
-        let cell = Cell::new();
-        cell.create(DATABASE).await;
-        let mut database = cell.writer(DATABASE, 1).await;
-        cell.at(1_000);
-        let epoch = database.writes().adapter_writer().await.unwrap().epoch;
-        let id = database.database_id();
-        let vis = rtdb_domain::scope::DecisionScope::unrestricted();
-        for setup in [
-            typed_submit(id, 1, vec![Mutation::Define(typed_items_def())], None),
-            typed_submit(id, 2, vec![typed_put(b"p", b"hot", b"same", 0)], None),
-        ] {
-            database.writes().adapter_submit(epoch, [4; 32], setup, vis.clone()).await.unwrap();
-        }
-        let writer = WriterHandle::new(database);
-        cell.set_keeper_interval(60_000_000, 60_000_000);
-        let change = |key, delta, within| {
-            let delta = Mutation::AtomicAdd(AtomicAdd {
-                table: typed_items_table(), place: b"p".to_vec(), id: b"hot".to_vec(), column: "count".into(),
-                delta, min: Some(0), max: None,
-            });
-            let (reply, result) = oneshot::channel();
-            let origin = Origin::Typed { epoch, grant: None, options: AdapterSubmitOptions::default(), reply };
-            ((GuardedWrite::adapter_admitted([4; 32], typed_submit(id, key, vec![delta], within), vis.clone()), origin), result)
-        };
-        let (add, added) = change(3, 1, Some(HistoryWindow::Before(Timestamp(30_000_000))));
-        let (take, taken) = change(4, -1, None);
-        let (retry, retried) = change(4, -1, None);
-        writer.enqueue_ready_writes([add, take, retry]).await;
-        assert_eq!(added.await.unwrap().unwrap().0.adapter, Some(Evidence::Refused(Refusal::OutsideWindow(WindowSide::Late))));
-        for reply in [taken, retried] {
-            let refused = reply.await.expect("the writer answers each caller").unwrap().0;
-            assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::CounterBound { mutation: 0 })));
-        }
     }
 
     #[tokio::test]
@@ -2251,7 +2018,6 @@ mod tests {
             cell.at(at);
             item.preparation = Preparation::Initial;
             let mut reads = writer.writes().prefetch_at_snapshot(&item.request, &item.claims).await.unwrap();
-            item.force_stamped = true;
             reads.witness = Some(writer.db_log.seat().unwrap().prepare_witness().await.unwrap());
             item.prefetched = Some(reads);
         }
@@ -2537,13 +2303,13 @@ mod tests {
 
         /// Hands in the queued submissions at the first reading of the clock, which the decision of the first write takes.
         struct Arrivals {
-            wall: Arc<dyn logkeeper_effects::WallClock>,
+            wall: Arc<dyn bijection_effects::WallClock>,
             input: mpsc::Sender<Submission>,
             queued: Mutex<Vec<Submission>>,
         }
 
-        impl logkeeper_effects::WallClock for Arrivals {
-            fn now(&self) -> logkeeper_effects::WallTime {
+        impl bijection_effects::WallClock for Arrivals {
+            fn now(&self) -> bijection_effects::WallTime {
                 for submission in self.queued.lock().unwrap().drain(..) {
                     self.input.try_send(submission).unwrap();
                 }
@@ -3042,46 +2808,6 @@ mod tests {
         assert!(second.system_time < third.system_time);
     }
 
-    /// The first group is refused while the second is still being prepared. The second holds room for its writes until its
-    /// preparation ends, so neither write is prepared again before that.
-    #[tokio::test]
-    async fn a_refused_group_is_decided_again_only_after_the_group_in_preparation_ended() {
-        use std::{num::NonZeroUsize, time::Duration};
-        use crate::pipeline::test_support::gated::Gate;
-
-        let cell = Cell::new();
-        cell.create(DATABASE).await;
-        let gate = Gate::new();
-        let mut sent = gate.sent.subscribe();
-        let database = cell.logs.gated_writer(DATABASE, 1, NonZeroUsize::new(2).unwrap(), &gate).await.unwrap();
-        let preparations = Arc::clone(&database.write_state.preparations);
-        let mut started = preparations.started.subscribe();
-        let seat = database.db_log.seat().unwrap().clone();
-        let writer = WriterHandle::new(database);
-        cell.at(1_000);
-        cell.set_keeper_interval(500_000, 500_000);
-        assert!(seat.writer.propose_witness_ceiling(1_000).unwrap() < 500_000, "the keepers refuse the first group by their clock");
-
-        gate.arm();
-        let (first, first_reply) = oneshot::channel();
-        let (second, second_reply) = oneshot::channel();
-        writer.enqueue_ready_writes([(put(1, 1, "first"), Origin::Local(first))]).await;
-        tokio::time::timeout(Duration::from_secs(5), sent.wait_for(|groups| *groups >= 1)).await.unwrap().unwrap();
-        preparations.arm();
-        writer.enqueue_ready_writes([(put(2, 2, "second"), Origin::Local(second))]).await;
-        tokio::time::timeout(Duration::from_secs(5), started.wait_for(|started| *started >= 1)).await.unwrap().unwrap();
-
-        gate.open();
-        assert!(tokio::time::timeout(Duration::from_millis(100), started.wait_for(|started| *started >= 2)).await.is_err(),
-            "nothing is prepared again while the second group is");
-        preparations.release();
-        let first = tokio::time::timeout(Duration::from_secs(5), first_reply).await.unwrap().unwrap().unwrap();
-        let second = tokio::time::timeout(Duration::from_secs(5), second_reply).await.unwrap().unwrap().unwrap();
-        assert!(*started.borrow() >= 2);
-        assert!(first.system_time >= rtdb_value::timestamp::Timestamp(500_000), "the first group was refused and decided again");
-        assert!(second.basis.position() > first.basis.position());
-    }
-
     #[tokio::test]
     async fn burst_stage_drain_pending_cancels_preparing_task_and_returns_waiters() {
         let cell = Cell::new();
@@ -3140,7 +2866,6 @@ mod tests {
         #[derive(Clone, Debug)]
         struct SimBatch {
             lsns: Vec<u64>,
-            has_ceiling: bool,
         }
         #[derive(Debug)]
         struct SimPrep {
@@ -3157,7 +2882,6 @@ mod tests {
         enum SimErr {
             Local,
             Unreachable,
-            WallAhead,
             Unknown,
         }
 
@@ -3227,7 +2951,6 @@ mod tests {
             let mut next_lsn = 1u64;
             let mut total_admitted = 0usize;
             let mut resent = false;
-            let mut wall_rewinds = 0usize;
             let mut flush_due = false;
 
             let initial = 1 + rng.pick(4);
@@ -3266,7 +2989,6 @@ mod tests {
                             }
                             let batch = SimBatch {
                                 lsns,
-                                has_ceiling: rng.chance(3, 4),
                             };
                             if !flight.is_empty() {
                                 assert!(stage.start_preparing(|_auth| SimPrep { waiters, batch }));
@@ -3376,9 +3098,8 @@ mod tests {
                                 }
                             }
                             8 | 9 => {
-                                // Definite failure (Unreachable or WallAhead)
-                                let is_wall = landed.batch.has_ceiling && wall_rewinds < 3 && rng.chance(1, 2);
-                                let mut failures = vec![(landed.waiters, landed.batch, if is_wall { SimErr::WallAhead } else { SimErr::Unreachable })];
+                                // Definite failure
+                                let mut failures = vec![(landed.waiters, landed.batch, SimErr::Unreachable)];
                                 let mut all_definite = true;
                                 while let Some(later) = flight.pop_front() {
                                     if rng.chance(1, 6) {
@@ -3388,10 +3109,9 @@ mod tests {
                                         failures.push((later.waiters, later.batch, SimErr::Unreachable));
                                     }
                                 }
-                                let wall_ahead = all_definite && failures.iter().any(|(_, b, e)| matches!(e, SimErr::WallAhead) && b.has_ceiling);
-                                if all_definite && (wall_ahead || (!resent && !stage.is_stopped())) {
+                                if all_definite && !resent && !stage.is_stopped() {
                                     stage.reopen_gate();
-                                    if !wall_ahead && let Some((prep, gate)) = stage.take_preparing() {
+                                    if let Some((prep, gate)) = stage.take_preparing() {
                                         let outcome = if rng.chance(1, 6) {
                                             Ok((SimAuth, Err(SimErr::Local)))
                                         } else {
@@ -3399,25 +3119,9 @@ mod tests {
                                         };
                                         stage.finish_preparing(gate, prep.waiters, outcome, &mut unclaimed);
                                     }
-                                    if wall_ahead {
-                                        wall_rewinds += 1;
-                                        let pending = stage.drain_pending_waiters(|p| p.waiters);
-                                        let retry: Vec<usize> = failures.into_iter().map(|(w, _, _)| w)
-                                            .chain(unclaimed.drain(..).map(|(w, _)| w))
-                                            .flatten()
-                                            .chain(pending)
-                                            .chain(staged.drain(..).map(|(id, _)| id))
-                                            .collect();
-                                        next_lsn = committed_lsn + 1;
-                                        for id in retry {
-                                            staged.push_back((id, next_lsn));
-                                            next_lsn += 1;
-                                        }
-                                    } else {
-                                        resent = true;
-                                        for (w, b, _) in failures.into_iter().rev() {
-                                            unclaimed.push_front((w, b));
-                                        }
+                                    resent = true;
+                                    for (w, b, _) in failures.into_iter().rev() {
+                                        unclaimed.push_front((w, b));
                                     }
                                 } else {
                                     let mut iter = failures.into_iter();
@@ -3466,7 +3170,7 @@ mod tests {
         use std::sync::Mutex;
         use std::sync::atomic::{AtomicU64, Ordering};
         use std::time::Duration;
-        use logkeeper_contract::{Next, SealEnvelope, Sealed};
+        use logkeeper_proto::{Next, SealEnvelope, Sealed};
         use crate::pipeline::test_support::gated::{Gate, GatedWriter};
         use rtdb_log::{PoolLog, append_capacity::AppendCapacity};
 
@@ -3481,15 +3185,15 @@ mod tests {
             }
         }
 
-        impl logkeeper_effects::Monotonic for StepClock {
+        impl bijection_effects::Monotonic for StepClock {
             fn now(&self) -> Tick {
                 self.origin + Duration::from_millis(self.offset_ms.load(Ordering::Acquire))
             }
-            fn sleep_until(&self, deadline: Tick) -> logkeeper_effects::Pause<'_> {
+            fn sleep_until(&self, deadline: Tick) -> bijection_effects::Pause<'_> {
                 Box::pin(tokio::time::sleep_until(tokio::time::Instant::from_std(deadline.into_std())))
             }
-            fn yield_now(&self) -> logkeeper_effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
-            fn cooperate(&self) -> logkeeper_effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
+            fn yield_now(&self) -> bijection_effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
+            fn cooperate(&self) -> bijection_effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
         }
 
         let cell = Cell::new();
@@ -3500,7 +3204,7 @@ mod tests {
         });
         let capacity = Arc::new(AppendCapacity::new(
             NonZeroUsize::new(2).unwrap(),
-            Arc::clone(&step_clock) as Arc<dyn logkeeper_effects::Monotonic>,
+            Arc::clone(&step_clock) as Arc<dyn bijection_effects::Monotonic>,
         ));
         let log = PoolLog::over(
             rtdb_effects::system::monotonic(),
@@ -3519,7 +3223,7 @@ mod tests {
         let mut sent_rx = gate.sent.subscribe();
         let gated = Box::new(GatedWriter { inner: writer, gate: Arc::clone(&gate) });
         let mut database = cell.storage.writer_state(DATABASE).await.unwrap();
-        database.options.monotonic = Arc::clone(&step_clock) as Arc<dyn logkeeper_effects::Monotonic>;
+        database.options.monotonic = Arc::clone(&step_clock) as Arc<dyn bijection_effects::Monotonic>;
         database.flush_cut = crate::pipeline::flush::FlushCut::new(
             &database.options.limits, Duration::MAX, Arc::clone(&database.options.memory),
         );
@@ -3591,7 +3295,7 @@ mod tests {
         tokio::time::timeout(
             Duration::from_secs(10),
             async {
-                logkeeper_effects::join2(
+                bijection_effects::join2(
                     burst(&mut database, &status, &mut receive, &mut barrier, &mut controls, &mut pending, &mut revocations,
                         first, Turn::Foreground(None)),
                     driver,
@@ -3624,7 +3328,7 @@ mod tests {
             drop(input);
         };
         tokio::time::timeout(Duration::from_secs(10), async {
-            logkeeper_effects::join2(
+            bijection_effects::join2(
                 burst(&mut database, &status, &mut receive, &mut barrier, &mut controls, &mut pending, &mut revocations,
                     terminal, Turn::Foreground(None)),
                 split,
@@ -3643,7 +3347,7 @@ mod tests {
         use std::sync::Mutex;
         use std::sync::atomic::{AtomicU64, Ordering};
         use std::time::Duration;
-        use logkeeper_contract::{Next, SealEnvelope, Sealed};
+        use logkeeper_proto::{Next, SealEnvelope, Sealed};
         use crate::pipeline::test_support::gated::{Gate, GatedWriter};
         use rtdb_log::{PoolLog, append_capacity::AppendCapacity};
 
@@ -3654,15 +3358,15 @@ mod tests {
         impl StepClock {
             fn advance_ms(&self, ms: u64) { self.offset_ms.fetch_add(ms, Ordering::AcqRel); }
         }
-        impl logkeeper_effects::Monotonic for StepClock {
+        impl bijection_effects::Monotonic for StepClock {
             fn now(&self) -> Tick {
                 self.origin + Duration::from_millis(self.offset_ms.load(Ordering::Acquire))
             }
-            fn sleep_until(&self, deadline: Tick) -> logkeeper_effects::Pause<'_> {
+            fn sleep_until(&self, deadline: Tick) -> bijection_effects::Pause<'_> {
                 Box::pin(tokio::time::sleep_until(tokio::time::Instant::from_std(deadline.into_std())))
             }
-            fn yield_now(&self) -> logkeeper_effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
-            fn cooperate(&self) -> logkeeper_effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
+            fn yield_now(&self) -> bijection_effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
+            fn cooperate(&self) -> bijection_effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
         }
 
         let cell = Cell::new();
@@ -3673,7 +3377,7 @@ mod tests {
         });
         let capacity = Arc::new(AppendCapacity::new(
             NonZeroUsize::new(16).unwrap(),
-            Arc::clone(&step_clock) as Arc<dyn logkeeper_effects::Monotonic>,
+            Arc::clone(&step_clock) as Arc<dyn bijection_effects::Monotonic>,
         ));
         let log = PoolLog::over(
             rtdb_effects::system::monotonic(),
@@ -3692,7 +3396,7 @@ mod tests {
         let mut sent_rx = gate.sent.subscribe();
         let gated = Box::new(GatedWriter { inner: writer, gate: Arc::clone(&gate) });
         let mut database = cell.storage.writer_state(DATABASE).await.unwrap();
-        database.options.monotonic = Arc::clone(&step_clock) as Arc<dyn logkeeper_effects::Monotonic>;
+        database.options.monotonic = Arc::clone(&step_clock) as Arc<dyn bijection_effects::Monotonic>;
         database.flush_cut = crate::pipeline::flush::FlushCut::new(
             &database.options.limits, Duration::MAX, Arc::clone(&database.options.memory),
         );

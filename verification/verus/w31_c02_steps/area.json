@@ -1,8 +1,7 @@
 {
-  "summary": "Pure decisions for writer registers, departing keeper pools and ranked seed pages.",
+  "summary": "Pure decisions for writer registers and ranked seed pages.",
   "caller_sources": [
     "rust/crates/typed-memory/src/memory/family/register.rs",
-    "rust/crates/reclaim-ledger/src/collection/keeper_release.rs",
     "rust/crates/typed-engine/src/maintained/ranked_state.rs"
   ],
   "flags": [
@@ -19,10 +18,6 @@
     "proof::register_w31_step::opens": "rust/crates/typed-memory/src/memory/family/register/register_w31_step.rs",
     "proof::register_w31_step::takes_orders": "rust/crates/typed-memory/src/memory/family/register/register_w31_step.rs",
     "proof::register_w31_step::is_next_writer": "rust/crates/typed-memory/src/memory/family/register/register_w31_step.rs",
-    "proof::keeper_release_w31_step::attempts": "rust/crates/reclaim-ledger/src/collection/keeper_release/keeper_release_w31_step.rs",
-    "proof::keeper_release_w31_step::needs_prefix": "rust/crates/reclaim-ledger/src/collection/keeper_release/keeper_release_w31_step.rs",
-    "proof::keeper_release_w31_step::stays_blocked": "rust/crates/reclaim-ledger/src/collection/keeper_release/keeper_release_w31_step.rs",
-    "proof::keeper_release_w31_step::page_end": "rust/crates/reclaim-ledger/src/collection/keeper_release/keeper_release_w31_step.rs",
     "proof::ranked_state_w31_step::vector_evidence": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_w31_step.rs",
     "proof::ranked_state_w31_step::text_evidence": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_w31_step.rs",
     "proof::ranked_state_w31_step::seed_row_fits": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_w31_step.rs",
@@ -129,74 +124,6 @@
         {
           "file": "rust/crates/typed-memory/src/memory/family/register/register_w31_step.rs",
           "function": "is_next_writer",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w31_c02_keeper_release_attempts": {
-      "defect": "A public pass leaves an installation out.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/keeper_release_w31_step.rs",
-          "find": "        None => true,",
-          "replace": "        None => false,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/keeper_release_w31_step.rs",
-          "function": "attempts",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w31_c02_keeper_release_needs_prefix": {
-      "defect": "A later attempt hides that an earlier one needs a proof.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/keeper_release_w31_step.rs",
-          "find": "    before || walks\n",
-          "replace": "    walks\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/keeper_release_w31_step.rs",
-          "function": "needs_prefix",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w31_c02_keeper_release_stays_blocked": {
-      "defect": "A clear page hides what blocked an earlier one.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/keeper_release_w31_step.rs",
-          "find": "if before { true } else { page }",
-          "replace": "if before { page } else { page }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/keeper_release_w31_step.rs",
-          "function": "stays_blocked",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w31_c02_keeper_release_page_end": {
-      "defect": "A local pass fences the pool.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/keeper_release_w31_step.rs",
-          "find": "if local { PageEnd::LocalDone } else { PageEnd::Fence }\n}\n",
-          "replace": "PageEnd::Fence\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/keeper_release_w31_step.rs",
-          "function": "page_end",
           "category": "postcondition not satisfied"
         }
       ]

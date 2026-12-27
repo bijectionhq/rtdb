@@ -1,6 +1,6 @@
 //! The successor of a declared loss, compared with the point that it was born from. Its fields are private to this module.
 
-use logkeeper_contract::{DurablePoint, Refusal};
+use logkeeper_proto::{DurablePoint, Cause};
 use rtdb_log::{RootBasis, log_error, proven_root::{ProvenRoot, RootReadBack, RootedCheckpoint}, succession::Successor};
 use rtdb_store::register::Db;
 use rtdb_value::{coord::DatabaseId, error::Result};
@@ -18,7 +18,7 @@ impl ProvenPoint {
         let durable = match basis.own_checkpoint() {
             Some(checkpoint) => {
                 let root = ProvenRoot::of_checkpoint(roots, checkpoint).await.map_err(log_error)?;
-                Some(root.rooted(checkpoint.clone()).ok_or_else(|| log_error(Refusal::Corrupted))?)
+                Some(root.rooted(checkpoint.clone()).ok_or_else(|| log_error(Cause::Corrupted))?)
             }
             None => None,
         };

@@ -450,7 +450,6 @@ rust/crates/cell/src/maintenance/marker_token.rs	rust/crates/cell	kernel+test	10
 rust/crates/cell/src/maintenance/meet_step.rs	rust/crates/cell	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	due_meeting
 rust/crates/cell/src/maintenance/pacing.rs	rust/crates/cell	kernel+test	4	2	0	0	0	0	0	0	2	0	2	0	due_pacing
 rust/crates/cell/src/maintenance/page_step.rs	rust/crates/cell	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	due_walk
-rust/crates/cell/src/maintenance/pass_step.rs	rust/crates/cell	kernel+test	4	1	0	0	0	0	0	0	1	2	1	0	due_pass
 rust/crates/cell/src/maintenance/route_step.rs	rust/crates/cell	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	due_route
 rust/crates/cell/src/maintenance/selected_move.rs	rust/crates/cell	kernel	7	0	0	5	0	2	0	0	0	0	0	0	-
 rust/crates/cell/src/maintenance/wait_step.rs	rust/crates/cell	kernel+test	7	6	0	0	0	0	0	0	1	0	6	0	due_wait
@@ -477,8 +476,6 @@ rust/crates/cell-registers/src/departure.rs	rust/crates/cell-registers	kernel	3	
 rust/crates/cell-registers/src/ended_name.rs	rust/crates/cell-registers	kernel+test	6	2	0	0	0	0	0	0	1	3	2	0	ended_name
 rust/crates/cell-registers/src/errors.rs	rust/crates/cell-registers	kernel	3	0	0	1	0	0	0	2	0	0	0	0	-
 rust/crates/cell-registers/src/extension.rs	rust/crates/cell-registers	kernel	6	0	0	3	0	0	0	3	0	0	0	0	-
-rust/crates/cell-registers/src/feed_keys.rs	rust/crates/cell-registers	kernel+test	5	0	0	1	0	0	0	2	2	0	0	0	-
-rust/crates/cell-registers/src/feed_keys/step.rs	rust/crates/cell-registers	kernel	4	0	2	0	0	0	0	0	0	2	2	0	-
 rust/crates/cell/src/floor_evidence.rs	rust/crates/cell	kernel	4	0	0	0	0	1	0	2	0	1	0	0	-
 rust/crates/cell-records/src/gone_answer.rs	rust/crates/cell-records	kernel	3	1	0	0	0	0	0	0	0	2	1	0	gone_answer
 rust/crates/cell-registers/src/grant_roots.rs	rust/crates/cell-registers	kernel+test	45	0	0	2	0	0	0	28	15	0	0	0	-
@@ -516,8 +513,6 @@ rust/crates/cell-registers/src/records/founder_authority.rs	rust/crates/cell-reg
 rust/crates/cell-registers/src/records/founder_authority/founder_authority_step.rs	rust/crates/cell-registers	kernel	11	10	0	0	0	0	0	0	0	1	10	0	w13_c09_steps
 rust/crates/cell-registers/src/records/founder_step.rs	rust/crates/cell-registers	kernel+test	14	4	4	0	0	0	0	0	1	5	8	0	founder_entry
 rust/crates/cell-registers/src/records/history_window.rs	rust/crates/cell-registers	kernel	2	0	2	0	0	0	0	0	0	0	2	0	-
-rust/crates/cell-registers/src/records/keeper_release.rs	rust/crates/cell-registers	kernel+test	16	0	0	2	0	1	0	9	4	0	0	0	-
-rust/crates/cell-registers/src/records/keeper_release/release_step.rs	rust/crates/cell-registers	kernel	2	2	0	0	0	0	0	0	0	0	2	0	w21_c08_steps
 rust/crates/cell-registers/src/records/kek_order_step.rs	rust/crates/cell-registers	kernel	6	4	1	0	0	0	0	0	0	1	5	0	control_words;w25_c04_steps
 rust/crates/cell-registers/src/records/key_page.rs	rust/crates/cell-registers	kernel+test	9	5	0	0	0	0	0	0	4	0	5	0	whole_walk
 rust/crates/cell-registers/src/records/life_step.rs	rust/crates/cell-registers	kernel	8	8	0	0	0	0	0	0	0	0	8	0	record_life
@@ -667,8 +662,6 @@ rust/crates/adapter-services/src/idle_owner/call_step.rs	rust/crates/adapter-ser
 rust/crates/cell/src/head_access/route_view.rs	rust/crates/cell	kernel+test	16	0	0	1	0	0	2	6	7	0	0	0	-
 rust/crates/cell/src/head_evidence.rs	rust/crates/cell	kernel+test	31	0	0	0	0	3	0	21	3	4	0	0	-
 rust/crates/cell/src/head_evidence_step.rs	rust/crates/cell	kernel	16	10	0	0	0	0	0	0	0	6	10	0	w18_c07_steps
-rust/crates/cell-custody/src/keeper_releases.rs	rust/crates/cell-custody	kernel	9	0	0	1	0	2	0	6	0	0	0	0	-
-rust/crates/cell-custody/src/keeper_releases_step.rs	rust/crates/cell-custody	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w22_c17_steps
 rust/crates/cell/src/lib.rs	rust/crates/cell	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
 rust/crates/cell/src/lifecycle.rs	rust/crates/cell	kernel+test	3	0	0	0	0	1	0	1	1	0	0	0	-
 rust/crates/cell/src/lifecycle/acts.rs	rust/crates/cell	kernel	49	0	0	11	0	1	0	23	0	14	0	0	-
@@ -1335,7 +1328,6 @@ rust/crates/erasure/src/passes/erasure/expiry_names.rs	rust/crates/erasure	kerne
 rust/crates/erasure/src/passes/erasure/expiry_names/expiry_step.rs	rust/crates/erasure	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w19_c04_steps;w20_c05_steps
 rust/crates/erasure/src/passes/erasure/content.rs	rust/crates/erasure	kernel	7	0	0	1	0	0	0	6	0	0	0	0	-
 rust/crates/erasure/src/passes/erasure/deadline.rs	rust/crates/erasure	kernel+test	7	2	2	0	0	0	0	0	3	0	4	0	erase_deadline
-rust/crates/erasure/src/passes/erasure/drops.rs	rust/crates/erasure	kernel	2	1	0	0	0	0	0	0	0	1	1	0	covered_drops
 rust/crates/erasure/src/passes/erasure/ended_issuer.rs	rust/crates/erasure	kernel	6	0	0	0	0	1	0	5	0	0	0	0	-
 rust/crates/erasure/src/passes/erasure/erasure_step.rs	rust/crates/erasure	kernel+test	19	8	7	0	0	0	0	0	3	1	15	0	w9_we_steps
 rust/crates/erasure/src/passes/erasure/extent.rs	rust/crates/erasure	kernel+test	11	4	0	0	0	0	0	0	4	3	4	0	log_extent
@@ -2435,8 +2427,6 @@ rust/crates/telemetry/src/logging/logging_step.rs	rust/crates/telemetry	kernel	1
 rust/crates/telemetry/src/logging/template.rs	rust/crates/telemetry	kernel+test	80	0	0	1	0	0	0	66	5	8	0	0	-
 rust/crates/telemetry/src/logging/template/template_step.rs	rust/crates/telemetry	kernel	24	15	0	0	0	0	0	0	0	9	15	0	w14_c05_steps
 rust/crates/cell-custody/src/logkeeper_logs.rs	rust/crates/cell-custody	kernel	58	0	0	4	0	2	2	49	0	1	0	0	-
-rust/crates/cell-custody/src/logkeeper_logs/advance_reads.rs	rust/crates/cell-custody	kernel+test	10	0	0	0	0	5	1	3	1	0	0	0	-
-rust/crates/cell-custody/src/logkeeper_logs/advance_reads/tests.rs	rust/crates/cell-custody	test	18	0	0	0	0	0	0	0	18	0	0	0	-
 rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	rust/crates/cell-custody	kernel	8	0	0	0	0	6	2	0	0	0	0	0	-
 rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/tests.rs	rust/crates/cell-custody	test	4	0	0	0	0	0	0	0	4	0	0	0	-
 rust/crates/cell-custody/src/logkeeper_logs/give_up.rs	rust/crates/cell-custody	kernel	7	3	0	0	0	0	0	0	0	4	2	0	served_exit
@@ -2895,20 +2885,11 @@ rust/crates/log/src/clock_envelope.rs	rust/crates/log	kernel	6	6	0	0	0	0	0	0	0	0
 rust/crates/log/src/contract.rs	rust/crates/log	kernel+test	3	0	0	0	0	1	0	0	2	0	0	0	-
 rust/crates/log/src/database_scope.rs	rust/crates/log	kernel+test	264	0	0	43	0	8	0	188	12	13	0	0	-
 rust/crates/log/src/database_scope/change_step.rs	rust/crates/log	kernel	8	6	0	0	0	0	0	0	0	2	6	0	moved_head
-rust/crates/log/src/database_scope/dead_keys.rs	rust/crates/log	kernel	4	0	0	0	0	1	0	3	0	0	0	0	-
 rust/crates/log/src/database_scope/end_step.rs	rust/crates/log	kernel	20	9	1	0	0	0	0	0	0	10	10	0	head_gives_way;w26_c11_steps
 rust/crates/log/src/database_scope/head_acts.rs	rust/crates/log	kernel+test	11	0	0	2	0	0	0	6	3	0	0	0	-
 rust/crates/log/src/database_scope/head_acts_step.rs	rust/crates/log	kernel	8	8	0	0	0	0	0	0	0	0	8	0	head_gives_way;w26_c11_steps
 rust/crates/log/src/database_scope/history_step.rs	rust/crates/log	kernel	9	5	0	0	0	0	0	0	0	4	5	0	refused_read
-rust/crates/log/src/database_scope/keeper_release.rs	rust/crates/log	kernel+test	21	0	0	2	0	1	0	13	4	1	0	0	-
-rust/crates/log/src/database_scope/keeper_release_step.rs	rust/crates/log	kernel+test	14	5	6	0	0	0	0	0	2	1	11	0	w19_c19_steps
-rust/crates/log/src/database_scope/key_step.rs	rust/crates/log	kernel	24	13	0	0	0	0	0	0	0	11	13	0	dead_key_sweep;older_keys
-rust/crates/log/src/database_scope/older_keys.rs	rust/crates/log	kernel	7	4	0	0	0	0	0	0	0	3	4	0	older_keys
-rust/crates/log/src/database_scope/release_step.rs	rust/crates/log	kernel+test	16	8	1	0	0	0	0	0	1	6	9	0	release_walk;w19_c19_steps
-rust/crates/log/src/database_scope/terminal_segments.rs	rust/crates/log	kernel	14	0	0	1	0	1	0	10	0	2	0	0	-
-rust/crates/log/src/database_scope/terminal_segments_step.rs	rust/crates/log	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w21_c15_steps
 rust/crates/log/src/database_scope/walk_step.rs	rust/crates/log	kernel	6	3	0	0	0	0	0	0	0	3	3	0	segment_walk
-rust/crates/log/src/database_scope/whole_chain.rs	rust/crates/log	kernel	1	1	0	0	0	0	0	0	0	0	1	0	whole_chain
 rust/crates/log/src/end_order.rs	rust/crates/log	kernel+test	6	0	0	0	0	0	0	2	4	0	0	0	-
 rust/crates/log/src/end_order/choice.rs	rust/crates/log	kernel	5	1	0	0	0	0	0	0	0	4	1	0	seat_ownership
 rust/crates/log/src/ended.rs	rust/crates/log	kernel+test	31	0	0	8	0	0	0	12	9	2	0	0	-
@@ -2983,14 +2964,10 @@ rust/crates/log/src/scoped_head/cut_walk.rs	rust/crates/log	kernel	12	7	0	0	0	0	
 rust/crates/log/src/scoped_head/draft_step.rs	rust/crates/log	kernel	14	9	0	0	0	0	0	0	0	5	9	0	seal_draft
 rust/crates/log/src/scoped_head/evidence.rs	rust/crates/log	kernel	8	8	0	0	0	0	0	0	0	0	8	0	restore_spans;segment_collection
 rust/crates/log/src/scoped_head/head_step.rs	rust/crates/log	kernel	15	9	1	0	0	0	0	0	0	5	10	0	head_step
-rust/crates/log/src/scoped_head/installed_keepers.rs	rust/crates/log	kernel+test	30	0	0	0	0	0	0	20	8	2	0	0	-
-rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs	rust/crates/log	kernel	8	5	1	0	0	0	0	0	0	2	6	0	w22_c02_steps
 rust/crates/log/src/scoped_head/marks.rs	rust/crates/log	kernel	11	10	0	0	0	0	0	0	0	1	10	0	restore_spans
 rust/crates/log/src/scoped_head/own_log.rs	rust/crates/log	kernel	5	3	0	0	0	0	0	0	0	2	3	0	own_log
 rust/crates/log/src/scoped_head/ownership.rs	rust/crates/log	kernel+test	31	8	12	0	0	0	0	0	8	3	20	0	seat_ownership
 rust/crates/log/src/scoped_head/replaced.rs	rust/crates/log	kernel	13	0	0	7	0	0	2	4	0	0	0	0	-
-rust/crates/log/src/scoped_head/replaced_members.rs	rust/crates/log	kernel+test	5	0	0	0	0	0	0	4	1	0	0	0	-
-rust/crates/log/src/scoped_head/replaced_members_step.rs	rust/crates/log	kernel	8	7	1	0	0	0	0	0	0	0	8	0	w25_c18_steps
 rust/crates/log/src/scoped_head/replaced_step.rs	rust/crates/log	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w25_c19_steps
 rust/crates/log/src/scoped_head/restore.rs	rust/crates/log	kernel	32	24	6	0	0	0	0	0	0	2	30	0	segment_collection
 rust/crates/log/src/scoped_head/restore_debt.rs	rust/crates/log	kernel+test	3	1	0	0	0	0	0	0	1	1	1	0	restore_spans
@@ -3025,7 +3002,6 @@ rust/crates/log/src/segment_log/commitment.rs	rust/crates/log	kernel+test	45	0	0
 rust/crates/log/src/segment_log/commitment/commitment_step.rs	rust/crates/log	kernel	12	10	0	0	0	0	0	0	0	2	10	0	w13_c02_steps
 rust/crates/log/src/segment_log/consumed.rs	rust/crates/log	kernel	6	0	0	1	0	1	0	4	0	0	0	0	-
 rust/crates/log/src/segment_log/cover.rs	rust/crates/log	kernel	6	5	0	0	0	0	0	0	0	1	5	0	packet_cover
-rust/crates/log/src/segment_log/drop_step.rs	rust/crates/log	kernel	4	0	4	0	0	0	0	0	0	0	4	0	-
 rust/crates/log/src/segment_log/frame_step.rs	rust/crates/log	kernel	12	5	3	0	0	0	0	0	0	4	8	0	frame_lookup
 rust/crates/log/src/segment_log/groups.rs	rust/crates/log	kernel	2	2	0	0	0	0	0	0	0	0	2	0	append_groups
 rust/crates/log/src/segment_log/image_end.rs	rust/crates/log	kernel+test	6	1	3	0	0	0	0	0	1	1	4	0	image_end;packet_end
@@ -3071,8 +3047,6 @@ rust/crates/log/src/unread.rs	rust/crates/log	kernel+test	45	0	0	1	0	0	0	31	8	5	
 rust/crates/log/src/unread/accounting.rs	rust/crates/log	kernel	6	4	0	0	0	0	0	0	0	2	4	0	asked_history;loss_accounting;segment_account;uncovered_extent;uncovered_walk;w19_c19_steps
 rust/crates/log/src/unread/asked.rs	rust/crates/log	kernel	3	2	0	0	0	0	0	0	0	1	2	0	asked_history;segment_account;uncovered_extent;uncovered_walk
 rust/crates/log/src/unread/descent.rs	rust/crates/log	kernel	5	2	1	0	0	0	0	0	0	2	3	0	loss_accounting;uncovered_extent
-rust/crates/log/src/unread/extent_read.rs	rust/crates/log	kernel	15	7	0	0	0	0	0	0	0	8	6	0	uncovered_extent
-rust/crates/log/src/unread/nowhere.rs	rust/crates/log	kernel	7	3	0	0	0	0	0	0	0	4	2	0	stored_nowhere
 rust/crates/log/src/unread/segment_read.rs	rust/crates/log	kernel	7	4	0	0	0	0	0	0	0	3	3	0	segment_account
 rust/crates/log/src/unread/unread_step.rs	rust/crates/log	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w16_c08_steps
 rust/crates/log/src/unread/walk.rs	rust/crates/log	kernel	14	5	0	5	0	0	0	0	0	4	5	0	segment_account;uncovered_extent;uncovered_walk
@@ -3578,18 +3552,12 @@ rust/crates/reclaim-ledger/src/collection/basis.rs	rust/crates/reclaim-ledger	ke
 rust/crates/reclaim-ledger/src/collection/boundary.rs	rust/crates/reclaim-ledger	kernel	16	14	2	0	0	0	0	0	0	0	16	0	segment_collection
 rust/crates/reclaim-ledger/src/collection/codec.rs	rust/crates/reclaim-ledger	kernel	10	10	0	0	0	0	0	0	0	0	10	0	segment_collection
 rust/crates/reclaim-ledger/src/collection/create_doubt.rs	rust/crates/reclaim-ledger	kernel	5	4	0	0	0	0	0	0	0	1	4	0	create_doubt;segment_collection
-rust/crates/reclaim-ledger/src/collection/demand_run.rs	rust/crates/reclaim-ledger	kernel	9	5	0	0	0	0	0	0	0	4	4	0	demand_run
 rust/crates/reclaim-ledger/src/collection/disposal_step.rs	rust/crates/reclaim-ledger	kernel	11	8	1	0	0	0	0	0	0	2	9	0	disposal_step
-rust/crates/reclaim-ledger/src/collection/drop_gate.rs	rust/crates/reclaim-ledger	kernel	6	4	0	0	0	0	0	0	0	2	4	0	drop_gate
 rust/crates/reclaim-ledger/src/collection/drop_step.rs	rust/crates/reclaim-ledger	kernel	19	12	0	0	0	0	0	0	0	7	12	0	collection_steps
 rust/crates/reclaim-ledger/src/collection/edit.rs	rust/crates/reclaim-ledger	kernel	14	11	0	1	0	0	0	0	0	2	11	0	segment_collection
 rust/crates/reclaim-ledger/src/collection/ending.rs	rust/crates/reclaim-ledger	kernel	5	0	0	3	0	0	0	2	0	0	0	0	-
-rust/crates/reclaim-ledger/src/collection/frontier.rs	rust/crates/reclaim-ledger	kernel	17	17	0	0	0	0	0	0	0	0	17	0	reclaim_kernel;segment_collection
-rust/crates/reclaim-ledger/src/collection/keeper_release.rs	rust/crates/reclaim-ledger	kernel+test	36	0	0	2	0	0	0	28	6	0	0	0	-
-rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs	rust/crates/reclaim-ledger	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w18_c09_steps
 rust/crates/reclaim-ledger/src/collection/key_leases.rs	rust/crates/reclaim-ledger	kernel	10	9	0	0	0	0	0	0	0	1	9	0	key_leases
 rust/crates/reclaim-ledger/src/collection/key_step.rs	rust/crates/reclaim-ledger	kernel	13	12	0	0	0	0	0	0	0	1	12	0	collection_steps
-rust/crates/reclaim-ledger/src/collection/key_sweep.rs	rust/crates/reclaim-ledger	kernel	10	5	4	0	0	0	0	0	0	1	9	0	key_sweep
 rust/crates/reclaim-ledger/src/collection/late_claim.rs	rust/crates/reclaim-ledger	kernel+test	8	1	2	0	0	0	0	0	2	3	3	0	late_claim
 rust/crates/reclaim-ledger/src/collection/late_key.rs	rust/crates/reclaim-ledger	kernel+test	13	0	4	0	0	0	0	0	4	5	4	0	-
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	rust/crates/reclaim-ledger	kernel	8	0	0	0	0	0	0	7	0	1	0	0	-
@@ -3600,10 +3568,6 @@ rust/crates/reclaim-ledger/src/collection/parked.rs	rust/crates/reclaim-ledger	k
 rust/crates/reclaim-ledger/src/collection/parked/identity.rs	rust/crates/reclaim-ledger	kernel	3	2	0	0	0	0	0	0	0	1	2	0	segment_collection
 rust/crates/reclaim-ledger/src/collection/readback.rs	rust/crates/reclaim-ledger	kernel	4	3	0	0	0	0	0	0	0	1	3	0	segment_collection
 rust/crates/reclaim-ledger/src/collection/register.rs	rust/crates/reclaim-ledger	kernel	16	12	0	0	0	0	0	2	0	2	12	0	segment_collection
-rust/crates/reclaim-ledger/src/collection/release.rs	rust/crates/reclaim-ledger	kernel	8	5	0	0	0	0	0	0	0	3	5	0	reclaim_kernel;release_row_run
-rust/crates/reclaim-ledger/src/collection/release_row_run.rs	rust/crates/reclaim-ledger	kernel	7	3	0	0	0	0	0	0	0	4	2	0	release_row_run
-rust/crates/reclaim-ledger/src/collection/retirement.rs	rust/crates/reclaim-ledger	kernel	15	6	5	0	0	0	0	0	0	4	11	0	drop_gate;drop_scope;reclaim_kernel;segment_collection;send_drop_run
-rust/crates/reclaim-ledger/src/collection/send_drop_run.rs	rust/crates/reclaim-ledger	kernel	11	5	0	0	0	0	0	0	0	6	4	0	send_drop_run
 rust/crates/reclaim-ledger/src/collection/staged_payload.rs	rust/crates/reclaim-ledger	kernel+test	8	0	0	0	0	0	0	6	2	0	0	0	-
 rust/crates/reclaim-ledger/src/collection/staged_payload/unit_order.rs	rust/crates/reclaim-ledger	kernel	1	0	1	0	0	0	0	0	0	0	1	0	-
 rust/crates/reclaim-ledger/src/collection/trim.rs	rust/crates/reclaim-ledger	kernel	2	0	0	0	0	0	0	1	0	1	0	0	-
@@ -3624,8 +3588,6 @@ rust/crates/reclaim-ledger/src/seal_archive.rs	rust/crates/reclaim-ledger	kernel
 rust/crates/reclaim-ledger/src/seal_archive/index_step.rs	rust/crates/reclaim-ledger	kernel	6	5	0	0	0	0	0	0	0	1	5	0	seal_index
 rust/crates/reclaim-ledger/src/seal_archive/kept.rs	rust/crates/reclaim-ledger	kernel+test	11	5	0	0	0	0	0	0	6	0	5	0	seal_index;segment_collection
 rust/crates/reclaim-ledger/src/seal_archive_step.rs	rust/crates/reclaim-ledger	kernel	12	8	4	0	0	0	0	0	0	0	12	0	w13_c01_steps
-rust/crates/reclaim-ledger/src/segment_description.rs	rust/crates/reclaim-ledger	kernel	15	0	0	1	0	0	0	14	0	0	0	0	-
-rust/crates/reclaim-ledger/src/segment_description_step.rs	rust/crates/reclaim-ledger	kernel+test	13	4	3	0	0	0	0	0	3	3	7	0	w25_c09_steps
 rust/crates/reclaim-ledger/tests/adapter_evidence.rs	rust/crates/reclaim-ledger	test	1	0	0	0	0	0	0	0	1	0	0	0	-
 rust/crates/record-payload/tests/record_payload.rs	rust/crates/record-payload	test	12	0	0	0	0	0	0	0	12	0	0	0	-
 rust/crates/reclaim/src/admission.rs	rust/crates/reclaim	kernel	5	0	0	2	0	2	0	0	0	1	0	0	-
@@ -5191,7 +5153,6 @@ rust/crates/writer/src/pipeline/flush/root_run.rs	rust/crates/writer	kernel	7	3	
 rust/crates/writer/src/pipeline/flush/root_size.rs	rust/crates/writer	kernel+test	11	0	0	1	0	0	0	5	5	0	0	0	-
 rust/crates/writer/src/pipeline/flush/root_size_step.rs	rust/crates/writer	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w25_c18_steps
 rust/crates/writer/src/pipeline/flush/root_step.rs	rust/crates/writer	kernel	6	5	0	0	0	0	0	0	0	1	5	0	root_step
-rust/crates/writer/src/pipeline/flush/segment_sweep.rs	rust/crates/writer	kernel+test	18	7	0	0	0	0	0	0	3	8	6	0	segment_sweep
 rust/crates/writer/src/pipeline/flush/turn_step.rs	rust/crates/writer	kernel	4	4	0	0	0	0	0	0	0	0	4	0	w17_c02_steps
 rust/crates/writer/src/pipeline/fork.rs	rust/crates/writer	kernel+test	55	0	0	7	0	7	0	33	8	0	0	0	-
 rust/crates/writer/src/pipeline/fork/boundary.rs	rust/crates/writer	kernel	15	0	0	0	0	0	0	15	0	0	0	0	-
@@ -5242,7 +5203,6 @@ rust/crates/restore-plan/src/give_up_run.rs	rust/crates/restore-plan	kernel	6	2	
 rust/crates/restore-plan/src/judge_step.rs	rust/crates/restore-plan	kernel	6	3	0	0	0	0	0	0	0	3	3	0	restore_judge
 rust/crates/restore-plan/src/mark_run.rs	rust/crates/restore-plan	kernel	6	2	0	0	0	0	0	0	0	4	1	0	mark_run
 rust/crates/restore-plan/src/order_step.rs	rust/crates/restore-plan	kernel+test	5	1	1	0	0	0	0	0	2	1	2	0	restore_order;rewind_run
-rust/crates/restore-plan/src/parked_drop_run.rs	rust/crates/restore-plan	kernel	7	2	0	0	0	0	0	0	0	5	1	0	parked_drop_run
 rust/crates/restore-plan/src/path_step.rs	rust/crates/restore-plan	kernel	10	5	0	0	0	0	0	0	0	5	5	0	restore_path
 rust/crates/restore-plan/src/plan_step.rs	rust/crates/restore-plan	kernel	16	16	0	0	0	0	0	0	0	0	16	0	writer_pipeline_steps
 rust/crates/restore-plan/src/port_step.rs	rust/crates/restore-plan	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w19_c02_steps
@@ -5314,8 +5274,6 @@ rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs	rust/crates/wr
 rust/crates/writer/src/pipeline/writer/decisions/member_step.rs	rust/crates/writer	kernel	15	8	5	0	0	0	0	0	0	2	13	0	group_member
 rust/crates/writer/src/pipeline/writer/desk_step.rs	rust/crates/writer	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w15_c09_steps
 rust/crates/writer/src/pipeline/writer/duty_step.rs	rust/crates/writer	kernel	7	5	0	0	0	0	0	0	0	2	5	0	w17_c06_steps
-rust/crates/writer/src/pipeline/writer/erase_hold.rs	rust/crates/writer	kernel+test	9	0	0	0	0	1	0	2	6	0	0	0	-
-rust/crates/writer/src/pipeline/writer/erase_hold/hold_step.rs	rust/crates/writer	kernel	4	0	2	0	0	0	0	0	0	2	2	0	-
 rust/crates/writer/src/pipeline/writer/future_size_tests.rs	rust/crates/writer	test	2	0	0	0	0	0	0	0	2	0	0	0	-
 rust/crates/writer/src/pipeline/writer/inquiry.rs	rust/crates/writer	kernel	1	1	0	0	0	0	0	0	0	0	1	0	segment_boundary
 rust/crates/writer/src/pipeline/writer/leave.rs	rust/crates/writer	kernel+test	6	0	0	0	0	0	1	4	1	0	0	0	-
@@ -5380,7 +5338,6 @@ rust/crates/writer-retention/src/reclaim.rs	rust/crates/writer-retention	kernel+
 rust/crates/writer/src/record_protection.rs	rust/crates/writer	kernel+test	23	0	0	1	0	0	0	18	4	0	0	0	-
 rust/crates/writer/src/record_protection_step.rs	rust/crates/writer	kernel+test	12	3	3	0	0	0	0	0	5	1	6	0	w21_c01_steps
 rust/crates/writer/src/recovery.rs	rust/crates/writer	kernel+test	44	0	0	3	0	4	0	28	8	1	0	0	-
-rust/crates/writer/src/recovery/older_run.rs	rust/crates/writer	kernel	7	2	0	0	0	0	0	0	0	5	1	0	older_run
 rust/crates/writer/src/recovery/recovery_step.rs	rust/crates/writer	kernel	14	13	0	0	0	0	0	0	0	1	13	0	w14_c06_steps
 rust/crates/writer/src/recovery/step.rs	rust/crates/writer	kernel+test	9	2	0	0	0	0	0	0	3	4	2	0	recovery_tail
 rust/crates/writer/src/recovery/tail.rs	rust/crates/writer	kernel	3	3	0	0	0	0	0	0	0	0	3	0	recovery_tail

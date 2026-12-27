@@ -5,14 +5,19 @@
 //! A seat checks it before each keeper send and before it releases the acknowledgement, so work admitted, relayed or
 //! queued under an earlier generation meets the current one at the append.
 //!
-//! One loop observes the record for every database of the node. Each observation starts with a keeper round, and the
-//! appends made under it carry that round's lower bound plus one term as their keeper ceiling. A process that pauses
-//! between its last check and its send is therefore refused by the keepers.
+//! One loop observes the record for every database of the node. Each observation starts with a keeper round, and it
+//! serves checks only while keeper time is for certain before that round's lower bound plus one term. The process judges
+//! this itself, from the upper bound of the same round and the longest time that can have passed since, on the clock that
+//! counts a suspend. No keeper takes part.
+//!
+//! So no append is acknowledged unless the build was admitted before its send and after its quorum answered. A process that
+//! pauses between the check and the send can still make a record durable past the term. That record is never
+//! acknowledged, its outcome is unknown, and only the fence of the segment by an admitted successor ends such sends.
 
 use std::{sync::Arc, time::Duration};
 
-use logkeeper_effects::{Monotonic, Tick};
-use logkeeper_contract::{BoxFuture, ReadResult, Refusal};
+use bijection_effects::{Monotonic, RelayAnchor};
+use {logkeeper_proto::{BoxFuture, Cause, ReadResult}, logkeeper_law::rate_max_elapsed_us};
 use rtdb_cell_registers::records::{ControlRecords, STORE_ADMISSION_TERM_MICROS};
 use rtdb_domain::names::CellName;
 use rtdb_log::{KeeperTime, database_scope::CellWriteFence};
@@ -31,15 +36,17 @@ use store_admission_step::{self as step, Judgment};
 /// How often a node observes the record.
 const OBSERVE_EVERY: Duration = Duration::from_secs(1);
 const OBSERVE_WITHIN: Duration = Duration::from_secs(5);
-/// How long one observation serves checks while later ones fail. The rest of the term covers the keepers' clock error.
-const OBSERVATION_LIVES: Duration = Duration::from_secs(15);
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Observation {
     generation: u64,
     admitted: bool,
-    begun: Tick,
-    append_ceiling: i64,
+    /// Read before the keeper round.
+    begun: RelayAnchor,
+    /// The true time after `begun` for which the observation serves checks.
+    lives_us: u64,
+    /// The rate error that this host's clock may have.
+    rate_ppm: u32,
 }
 
 /// Monitor: the newest observation of the cell's admission record, shared by every seat of the node.
@@ -74,12 +81,12 @@ impl StoreAdmission {
     /// Observes the record once. The keeper round precedes the read, so an observation of an older generation holds a
     /// keeper time from before the newer one was recorded.
     pub async fn observe(&self, time: &KeeperTime) -> Result<()> {
-        let begun = self.monotonic.now();
+        let begun = RelayAnchor::sample(&self.monotonic);
         let round = async {
-            let lower = time.witness().await?.lower().0;
-            Ok::<_, Anomaly>((lower, self.records.read_store_admission(&self.cell).await?))
+            let witnessed = time.witness().await?;
+            Ok::<_, Anomaly>((witnessed, self.records.read_store_admission(&self.cell).await?))
         };
-        let (lower, record) = tokio::select! {
+        let (witnessed, record) = tokio::select! {
             observed = round => observed?,
             () = self.monotonic.sleep(OBSERVE_WITHIN) => {
                 return Err(Anomaly::from_code(rtdb_log::errors::UNWITNESSED, "The store admission could not be observed in time"));
@@ -87,8 +94,9 @@ impl StoreAdmission {
         };
         let generation = step::generation_of(record.as_ref().map(|record| record.generation));
         let admitted = step::is_admitted(record.map(|record| record.admits(&self.revision)));
-        let append_ceiling = step::append_ceiling(admitted, lower, STORE_ADMISSION_TERM_MICROS);
-        self.observed.send_replace(Some(Observation { generation, admitted, begun, append_ceiling }));
+        let lives_us = step::lives_us(witnessed.lower().0, witnessed.upper().0, STORE_ADMISSION_TERM_MICROS);
+        let rate_ppm = witnessed.clock_bounds().max_rate_ppm;
+        self.observed.send_replace(Some(Observation { generation, admitted, begun, lives_us, rate_ppm }));
         self.admitted.send_if_modified(|current| step::turns(std::mem::replace(current, admitted), admitted));
         Ok(())
     }
@@ -103,18 +111,21 @@ impl StoreAdmission {
         }), cancellation.cancelled()).await;
     }
 
+    /// A host without a clock that counts a suspend knows no age, so its observation serves nothing.
     fn judge(&self) -> ReadResult<()> {
-        let observation = *self.observed.borrow();
-        let aged = observation.map(|observed| {
-            (observed.admitted, self.monotonic.now().saturating_duration_since(observed.begun).as_nanos())
+        let observation = self.observed.borrow().clone();
+        let aged = observation.as_ref().and_then(|observed| {
+            let (_, _, elapsed) = observed.begun.observe(&self.monotonic)?;
+            let age_us = rate_max_elapsed_us(step::counted_us(elapsed.as_nanos())?, observed.rate_ppm)?;
+            Some((observed.admitted, age_us, observed.lives_us))
         });
-        match step::judged(aged, OBSERVATION_LIVES.as_nanos()) {
+        match step::judged(aged) {
             Judgment::Admitted => Ok(()),
-            Judgment::Unobserved => Err(Refusal::Unreachable),
+            Judgment::Unobserved => Err(Cause::Unreachable),
             Judgment::Fenced => {
                 let generation = step::generation_of(observation.map(|observed| observed.generation));
                 tracing::warn!(revision = %self.revision, generation, "This build may no longer write in its cell");
-                Err(Refusal::Fenced)
+                Err(Cause::Fenced)
             }
         }
     }
@@ -129,15 +140,10 @@ impl CellWriteFence for StoreAdmission {
                 enrollment.await?;
             }
             if !own {
-                return Err(Refusal::Fenced);
+                return Err(Cause::Fenced);
             }
             self.judge()
         })
-    }
-
-    /// Before the first observation no instant is allowed.
-    fn append_ceiling(&self) -> Option<i64> {
-        Some(step::newest_ceiling((*self.observed.borrow()).map(|observed| observed.append_ceiling)))
     }
 
     fn region(&self) -> Option<rtdb_domain::region_answer::RegionAnswer> {

@@ -4,7 +4,7 @@
 
 use std::{convert::Infallible, num::NonZeroU64};
 
-use logkeeper_contract::{Head, Versioned};
+use logkeeper_proto::{Head, Versioned};
 use rtdb_effects::plan::drive;
 use rtdb_identity::issuer_records::PoolDomainRecord;
 use rtdb_store::register::{Cell, Db, Pool};

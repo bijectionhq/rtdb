@@ -12,7 +12,7 @@ use vstd::prelude::*;
 verus! {
 
 /// A wave has one witness for all its members, and decides none of them itself.
-pub(super) open spec fn joins(same: bool, stamped: bool, prepared: bool) -> bool { same && prepared && !stamped }
+pub(super) open spec fn joins(stamped: bool, prepared: bool) -> bool { prepared && !stamped }
 
 }
 
@@ -33,10 +33,10 @@ pub(super) fn after_failure(lent: bool) -> Failed {
     if lent { Failed::Waits } else { Failed::Answers }
 }
 
-/// Whether a member fits the wave: it has the `same` witness as the first one and none of its own, and its decision is prepared.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> joins(same, stamped, prepared)))]
-pub(super) fn fits_wave(same: bool, stamped: bool, prepared: bool) -> bool {
-    same && !stamped && prepared
+/// Whether a member fits the wave: it brings no witness of its own (`stamped`), and its decision is prepared.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> joins(stamped, prepared)))]
+pub(super) fn fits_wave(stamped: bool, prepared: bool) -> bool {
+    !stamped && prepared
 }
 
 /// Whether a rebuilt payload still fits the room that its member holds.

@@ -4,7 +4,6 @@ use std::{
     time::Duration,
 };
 
-use keyhome::MemoryKeyBucket;
 use rtdb_effects::manual::SharedWall;
 use uuid::Uuid;
 
@@ -22,7 +21,7 @@ fn family() -> FamilyAddress {
 
 fn material(region: &str) -> Arc<RegionalFamilyMaterial> {
     Arc::new(RegionalFamilyMaterial::new(
-        RegionalMedium::new(region.into(), Arc::new(MemoryKeyBucket::new(region))).unwrap(),
+        RegionalMedium::new(region.into(), rtdb_keys::memory::register_bucket(region)).unwrap(),
     ))
 }
 

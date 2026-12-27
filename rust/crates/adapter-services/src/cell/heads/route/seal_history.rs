@@ -1,7 +1,6 @@
 use rtdb_log::physical::Lsn;
 use rtdb_seal_history::{HistoryError, HistoryStart};
 use rtdb_frame_evidence::retained::PAGE_RESTORES;
-use rtdb_log::feed_key;
 use rtdb_value::coord::TerminalCut;
 
 use super::page_step::{
@@ -14,27 +13,27 @@ use crate::protocol::seal_evidence::exact_evidence;
 const PAGE_SEALS: usize = 32;
 
 impl BoundHeads {
-    /// The proof, the pool and the birth key of `id`, once its audience and the caller's capability admit a read of all its
+    /// The proof and the pool of `id`, once its audience and the caller's capability admit a read of all its
     /// rows. `None` for a configured principal, which the caller resolves by name.
-    async fn confirmed_capability(&self, id: uuid::Uuid) -> Reply<Option<(AdmittedDatabase, String, Vec<u8>)>> {
+    async fn confirmed_capability(&self, id: uuid::Uuid) -> Reply<Option<(AdmittedDatabase, String)>> {
         let watch = match history_access(self.principal.is_capability(), self.heads.pool_watch.as_ref()) {
             HistoryAccess::Resolve => return Ok(None),
             HistoryAccess::Unavailable => return Err(Reason::Unavailable(Empty {})),
             HistoryAccess::Confirm(watch) => watch,
         };
         let confirmed = watch.confirm_interval(&self.heads, &self.principal, id).await;
-        let (admitted, interval) = self.heads.confirmed_or_end(watch, &self.principal, id, confirmed).await?;
-        Ok(Some((admitted, watch.serving_pool().to_owned(), interval.start)))
+        let (admitted, _) = self.heads.confirmed_or_end(watch, &self.principal, id, confirmed).await?;
+        Ok(Some((admitted, watch.serving_pool().to_owned())))
     }
 
     pub(super) async fn seal_history(&self, request: DecodedSealsAfter) -> Reply<proto::SealsAfterPage> {
         let id = uuid::Uuid::from_bytes(request.database.0);
-        let (admitted, pool, key) = if let Some(confirmed) = self.confirmed_capability(id).await? {
+        let (admitted, pool) = if let Some(confirmed) = self.confirmed_capability(id).await? {
             confirmed
         } else {
-            let Binding { database: admitted, pool, feed_key: key, .. } = self.heads.resolve_database(&self.principal, id)
+            let Binding { database: admitted, pool, .. } = self.heads.resolve_database(&self.principal, id)
                 .await.map_err(|error| refusal(&error))??;
-            (admitted, pool, feed_key::at_birth(&key, id))
+            (admitted, pool)
         };
         let history = self.heads.seal_history.get().ok_or(Reason::Unavailable(Empty {}))?;
         let log = self.heads.access.seal_history_read(&pool, admitted).await.map_err(|error| refusal(&error))?;
@@ -44,7 +43,7 @@ impl BoundHeads {
         if let HistoryStart::After(after) = &start {
             if !history_opens(
                 after.seal.as_ref().map(|seal| seal.last.0), through,
-                rtdb_log::log_address::names(&after.genesis.log_ref, log.address()), after.genesis.feed_key.as_bytes() == key.as_slice(),
+                rtdb_log::log_address::names(&after.genesis.log_ref, log.address()),
             ) {
                 return Err(invalid());
             }
@@ -68,8 +67,8 @@ impl BoundHeads {
 
     pub(super) async fn restore_chain_page(&self, request: DecodedRestoreChain) -> Reply<proto::RestoreChainPage> {
         let id = uuid::Uuid::from_bytes(request.database.0);
-        let (admitted, pool) = if let Some((admitted, pool, _)) = self.confirmed_capability(id).await? {
-            (admitted, pool)
+        let (admitted, pool) = if let Some(confirmed) = self.confirmed_capability(id).await? {
+            confirmed
         } else {
             let Binding { database: admitted, pool, .. } = self.heads.resolve_database(&self.principal, id)
                 .await.map_err(|error| refusal(&error))??;

@@ -7,7 +7,7 @@
 //! the directory drops its keys, and what is left of it opens nothing.
 use std::{io, sync::Arc};
 
-use logkeeper_effects::Entropy;
+use bijection_effects::Entropy;
 use bytes::Bytes;
 use logkeeper_contract::{Checkpoint, Digest32, root_digest};
 use logkeeper_local::{PayloadError, PayloadId, SealedPayload};
@@ -268,7 +268,7 @@ impl Manifest {
 #[cfg(test)]
 mod tests {
     use logkeeper::NodePorts;
-    use logkeeper_contract::Key32;
+    use logkeeper_primitives::Key32;
 
     use super::*;
     use crate::{client::Opening, site::{Medium, Shelf}};

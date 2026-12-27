@@ -1,6 +1,6 @@
 //! Consequences of combining the source, control, custody and posting decisions.
 
-use crate::{ArchiveError, archive::Refusal, ended_w42_step, seat_w42_step, address_history_w42_step::{pruning, Prune}, scoped_head_w32_step::{Posture, move_check, same_database, source_matches}, seal_preparations_step::same_bytes};
+use crate::{ArchiveError, archive::Refusal, ended_w42_step, seat_w42_step, address_history_w42_step::{pruning, Prune}, scoped_head_w32_step::{same_database, source_matches}, seal_preparations_step::same_bytes};
 use vstd::prelude::*;
 
 verus! {
@@ -16,13 +16,6 @@ fn stored_observation_is_bound(same_log: bool, scoped: bool, owner: bool, same_k
 fn no_register_for_a_local_head(scoped: bool, owner: bool, key: bool) {
     let accepted = source_matches(false, scoped, owner, key);
     assert(accepted ==> !scoped);
-}
-
-/// Only a parked head at the exact predecessor can ask for its selected control.
-fn control_requires_parked_predecessor(moving: bool, current: u64, expected: u64, head: Posture) {
-    let check = move_check(moving, current, expected, head);
-    let open = move_check(moving, current, expected, Posture::Open);
-    assert(check is Selected ==> moving && current == expected && head is Sealed && open is LiveWriter);
 }
 
 /// A single Move input cannot consume two different control digests.

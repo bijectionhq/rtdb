@@ -48,7 +48,7 @@ use rtdb_typed_model::interest::{IndexedSelection, Selection};
 use rtdb_typed_engine::interest::PlaceFamilyRows;
 use rtdb_typed_model::changes::KeyedSelection;
 use rtdb_budget::memory::MemoryReservation;
-use logkeeper_effects::WallTime;
+use bijection_effects::WallTime;
 use rtdb_typed_model::model::TableName;
 use rtdb_domain::scope::ScopeFilter;
 use tonic::Status;

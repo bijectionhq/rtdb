@@ -13,7 +13,7 @@
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "a fork is born on its registered birth root, which names its parent cut (R79 §6)": "let\\s+registered\\s+=\\s+self\\.registered_fork_image\\(child,\\s+&image\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+folded\\s+=\\s+self\\.fold_fork_birth\\(&registered\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+occupied\\s+=\\s+match\\s+log\\.create_with_feed_key\\(image\\.root,\\s+super::birth::unpublished\\(&log,\\s+roots\\)\\?,\\s+feed_key\\)\\.ours\\(\\)\\.await"
+        "a fork is born on its registered birth root, which names its parent cut (R79 §6)": "let\\s+registered\\s+=\\s+self\\.registered_fork_image\\(child,\\s+&image\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+folded\\s+=\\s+self\\.fold_fork_birth\\(&registered\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+occupied\\s+=\\s+match\\s+log\\.create_with_deadlines\\(image\\.root,\\s+super::birth::unpublished\\(&log,\\s+roots\\)\\?\\)\\.ours\\(\\)\\.await"
       }
     }
   ]

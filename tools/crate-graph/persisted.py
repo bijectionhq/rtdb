@@ -14,10 +14,9 @@ Extracted from production source (test code, test targets and the test crates ar
   metric       dotted metric names in the metrics crate and in files that build `CatalogMetric`s
   error.code   namespaced `rtdb…/code` anomaly codes
   wire.literal frozen idle-owner ALPN and RPC path
-  External namespaces and formats are recorded against their exact dependency revision. Of the names that
-  `logkeeper-persisted.json` lists, only those of formats that RTDB decodes itself or shares a store or an endpoint with are
-  names of RTDB. LOGKEEPER_OWN names the rest: a keeper alone reads and writes them, so a new version of one is a
-  deployment matter of Logkeeper and no change of an RTDB format.
+  Of Logkeeper, one name is recorded: `logkeeper LOG_FORMAT=<version>`, the contract version of the linked revision, as
+  `rust/release/logkeeper-contract.json` states it. It moves with every break of a form that Logkeeper stores or sends, and
+  RTDB decodes none of those forms itself, so their own names are not names of RTDB.
 
 Names are keyed by the name itself (with its owning type for serde and prost), never by file, so moving code does
 not change the snapshot. Under the per-family schema model (Pass B §3.3, X5), `--check` fails when a snapshot name
@@ -627,26 +626,15 @@ def schema_evolved(old_schemas, cur_schemas, retired_ids, kind, entry):
 
 # driver -------------------------------------------------------------------------------------------------------------
 
-# The version of a keeper's own disk, and the version byte between Logkeeper's client and its keepers. No RTDB code reads or
-# writes either: RTDB links Logkeeper's client, and the pin moves both ends together.
-LOGKEEPER_OWN = frozenset({'logkeeper STORE_VERSION', 'logkeeper segment wire'})
-
-
-def shared_with_logkeeper(name):
-    return name.partition('=')[0] not in LOGKEEPER_OWN
-
-
 def external_names(root, add):
-    path = Path(root) / 'tools/crate-graph/logkeeper-persisted.json'
+    path = Path(root) / 'rust/release/logkeeper-contract.json'
     if not path.is_file():
         return
-    record = json.loads(path.read_text(encoding='utf-8'))
+    linked = json.loads(path.read_text(encoding='utf-8'))['linked']
     manifest = tomllib.loads((Path(root) / 'Cargo.toml').read_text(encoding='utf-8'))
-    if record['revision'] != manifest['workspace']['dependencies']['logkeeper']['rev']:
-        raise ValueError('Logkeeper persisted names must record the active pin')
-    for kind, names in record['names'].items():
-        for name in filter(shared_with_logkeeper, names):
-            add(kind, name)
+    if linked['revision'] != manifest['workspace']['dependencies']['logkeeper']['rev']:
+        raise ValueError('rust/release/logkeeper-contract.json must state the contract of the active pin')
+    add('wire.literal', f"logkeeper LOG_FORMAT={linked['version']}")
 
 
 def extract(root, crates):

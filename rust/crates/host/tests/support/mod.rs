@@ -7,10 +7,9 @@ pub mod history_law;
 
 use std::sync::Arc;
 
-use logkeeper_contract::{
-    BoxFuture, HeadVersion, Key32, ListedSegmentKey, LogId, LogRef, ScopeId, SegmentId, SegmentKey, SegmentKeyError,
-    SegmentKeyObservationError, SegmentKeyRetirement, SegmentKeys,
-};
+use {logkeeper_proto::{
+    BoxFuture, ListedSegmentKey, SegmentKey, SegmentKeyError, SegmentKeyObservationError, SegmentKeyRetirement, SegmentKeys,
+}, logkeeper_contract::{HeadVersion, LogId, LogRef, ScopeId, SegmentId}, logkeeper_primitives::Key32};
 use rtdb_effects::Effects;
 use rtdb_effects::deterministic::{
     CallSite, Consultation, DeterministicEffects, FaultPlan, ProcessIdentity, Seed, TraceEntry,
@@ -31,7 +30,7 @@ use rustls::pki_types::CertificateDer;
 
 /// Passive deterministic fault decorator over any [`SegmentKeys`] handle.
 struct FaultySegmentKeys {
-    clock: Arc<dyn logkeeper_effects::Monotonic>,
+    clock: Arc<dyn bijection_effects::Monotonic>,
     inner: Arc<dyn SegmentKeys>,
     consultation: Consultation,
     process: ProcessIdentity,
@@ -50,13 +49,13 @@ impl FaultySegmentKeys {
 
 struct FaultyInventory<'a> {
     keys: &'a FaultySegmentKeys,
-    inner: Box<dyn logkeeper_contract::RetirementInventory + 'a>,
+    inner: Box<dyn logkeeper_proto::RetirementInventory + 'a>,
 }
 
-impl logkeeper_contract::RetirementInventory for FaultyInventory<'_> {
+impl logkeeper_proto::RetirementInventory for FaultyInventory<'_> {
     fn unretired_page(
         &self, log: logkeeper_contract::LogId, after: Option<SegmentId>, limit: usize,
-    ) -> BoxFuture<'_, std::result::Result<logkeeper_contract::UnretiredSegmentPage, SegmentKeyObservationError>> {
+    ) -> BoxFuture<'_, std::result::Result<logkeeper_proto::UnretiredSegmentPage, SegmentKeyObservationError>> {
         Box::pin(async move {
             let site = CallSite::new("segment-keys", "unretired_page", log.0.to_string());
             let lose_ack = self.keys.consultation.consult_call_async(&self.keys.process, &site).await
@@ -75,7 +74,7 @@ impl logkeeper_contract::RetirementInventory for FaultyInventory<'_> {
 impl SegmentKeys for FaultySegmentKeys {
     fn retirement_inventory<'a>(
         &'a self, scope: &'a logkeeper_contract::ScopeId,
-    ) -> std::result::Result<Option<Box<dyn logkeeper_contract::RetirementInventory + 'a>>, SegmentKeyObservationError> {
+    ) -> std::result::Result<Option<Box<dyn logkeeper_proto::RetirementInventory + 'a>>, SegmentKeyObservationError> {
         let Some(inner) = self.inner.retirement_inventory(scope)? else { return Ok(None) };
         Ok(Some(Box::new(FaultyInventory { keys: self, inner })))
     }
@@ -128,7 +127,7 @@ impl SegmentKeys for FaultySegmentKeys {
 
     fn delete<'a>(
         &'a self,
-        key: &'a logkeeper_contract::DeadKey,
+        key: &'a logkeeper_proto::DeadKey,
     ) -> BoxFuture<'a, std::result::Result<(), SegmentKeyError>> {
         Box::pin(async move {
             let site = CallSite::new("segment-keys", "delete", format!("{}/{:?}", key.log_ref().log.0, key.segment()));
@@ -149,7 +148,7 @@ impl SegmentKeys for FaultySegmentKeys {
 
     fn retirement_log<'a>(
         &'a self, scope: &'a logkeeper_contract::ScopeId, after: Option<logkeeper_contract::LogId>,
-    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<logkeeper_contract::LogId>, logkeeper_contract::SegmentKeyObservationError>> {
+    ) -> logkeeper_proto::BoxFuture<'a, std::result::Result<Option<logkeeper_contract::LogId>, logkeeper_proto::SegmentKeyObservationError>> {
         Box::pin(async move {
             let site = CallSite::new("segment-keys", "retirement_log", scope.as_str().to_owned());
             let lose_ack = self.consultation.consult_call_async(&self.process, &site).await
@@ -166,7 +165,7 @@ impl SegmentKeys for FaultySegmentKeys {
 
     fn list_page<'a>(
         &'a self, log: logkeeper_contract::LogId, after: Option<logkeeper_contract::SegmentId>, limit: usize, remaining: std::time::Duration,
-    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_contract::ListedSegmentKeyPage, logkeeper_contract::SegmentKeyError>> {
+    ) -> logkeeper_proto::BoxFuture<'a, std::result::Result<logkeeper_proto::ListedSegmentKeyPage, logkeeper_proto::SegmentKeyError>> {
         Box::pin(async move {
             let start = self.clock.now();
             let site = CallSite::new("segment-keys", "list_page", log.0.to_string());
@@ -185,7 +184,7 @@ impl SegmentKeys for FaultySegmentKeys {
 
     fn inspect_live<'a>(
         &'a self, log: logkeeper_contract::LogId, segment: logkeeper_contract::SegmentId,
-    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<logkeeper_contract::ListedSegmentKey>, logkeeper_contract::SegmentKeyError>> {
+    ) -> logkeeper_proto::BoxFuture<'a, std::result::Result<Option<logkeeper_proto::ListedSegmentKey>, logkeeper_proto::SegmentKeyError>> {
         Box::pin(async move {
             let site = CallSite::new("segment-keys", "inspect_live", format!("{}/{:?}", log.0, segment));
             let lose_ack = self.consultation.consult_call_async(&self.process, &site).await
@@ -202,7 +201,7 @@ impl SegmentKeys for FaultySegmentKeys {
 
     fn retirement_candidates<'a>(
         &'a self, scope: &'a logkeeper_contract::ScopeId, log: logkeeper_contract::LogId, after: Option<logkeeper_contract::SegmentId>, limit: usize,
-    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<(Vec<logkeeper_contract::SegmentId>, Option<logkeeper_contract::SegmentId>), logkeeper_contract::SegmentKeyObservationError>> {
+    ) -> logkeeper_proto::BoxFuture<'a, std::result::Result<(Vec<logkeeper_contract::SegmentId>, Option<logkeeper_contract::SegmentId>), logkeeper_proto::SegmentKeyObservationError>> {
         Box::pin(async move {
             let site = CallSite::new("segment-keys", "retirement_candidates", log.0.to_string());
             let lose_ack = self.consultation.consult_call_async(&self.process, &site).await
@@ -416,20 +415,20 @@ impl CellMedia {
     /// A cell on `seed` under `faults`; a fault-free scenario passes `FaultPlan::empty()`.
     pub fn new(seed: Seed, faults: FaultPlan) -> Result<Self> {
         let scheduler = DeterministicEffects::new(seed, faults)?;
-        let media = MemoryMedia::simulated(scheduler.effects(), logkeeper_contract::ClockBounds::DEFAULT)?;
+        let media = MemoryMedia::simulated(scheduler.effects(), logkeeper_law::ClockBounds::DEFAULT)?;
         Ok(Self { scheduler, media })
     }
 
     /// A cell on `seed` anchored at `epoch` under `faults`.
-    pub fn with_epoch(seed: Seed, epoch: logkeeper_effects::WallTime, faults: FaultPlan) -> Result<Self> {
-        Self::with_epoch_and_clock_bounds(seed, epoch, logkeeper_contract::ClockBounds::DEFAULT, faults)
+    pub fn with_epoch(seed: Seed, epoch: bijection_effects::WallTime, faults: FaultPlan) -> Result<Self> {
+        Self::with_epoch_and_clock_bounds(seed, epoch, logkeeper_law::ClockBounds::DEFAULT, faults)
     }
 
     /// A cell on `seed` anchored at `epoch` with explicit keeper X-7 `clock_bounds` under `faults`.
     pub fn with_epoch_and_clock_bounds(
         seed: Seed,
-        epoch: logkeeper_effects::WallTime,
-        clock_bounds: logkeeper_contract::ClockBounds,
+        epoch: bijection_effects::WallTime,
+        clock_bounds: logkeeper_law::ClockBounds,
         faults: FaultPlan,
     ) -> Result<Self> {
         let scheduler = DeterministicEffects::with_epoch(seed, epoch, faults)?;

@@ -19,7 +19,7 @@ rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-value.workspace = true
 async-trait.workspace = true
 logkeeper-durable.workspace = true
-logkeeper-effects.workspace = true
+bijection-effects.workspace = true
 bytes.workspace = true
 parking_lot.workspace = true
 serde.workspace = true
@@ -30,6 +30,7 @@ uuid.workspace = true
 libc = "0.2"
 
 [dev-dependencies]
+rtdb-buggify = { workspace = true, features = ["deterministic"] }
 rtdb-blob = { workspace = true, features = ["test-support"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 tokio.workspace = true

@@ -1,12 +1,12 @@
 use rtdb_erase_ledger::{erase_ledger::MaskingMarks, masking_mark::{ClosedMark, MarkStanding}};
 use rtdb_keys::KeyRetirement;
 use futures::future::BoxFuture;
-use rtdb_log::physical::Refusal;
+use rtdb_log::physical::Cause;
 use rtdb_log::{DatabaseLog, KeeperTime, Witnessed};
 use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd, DisposalSettled, LateWrites};
 use rtdb_reclaim::{AwaitReason, CheckedEnding, DisposalVerdict, StatementDigest, MarkCloseAdmission, OrderedHolds, Witness, retention_hold_active};
 use rtdb_unit_store::{lineage::{self, unconfirmed_holds::{HoldRelease, UnconfirmedHolds}, owed_erase::OwedErase}, birth_records};
-use rtdb_log::{ended::{EndKind, LogEnded}, unread::{DestroyedStores, NoneDestroyed}};
+use rtdb_log::{ended::{EndKind, LogEnded}};
 use rtdb_value::{error::{Anomaly, Result}, outcome::Turn, timestamp::Timestamp};
 use uuid::Uuid;
 
@@ -20,8 +20,6 @@ pub struct DropOrder<'a> {
     pub holds: OrderedHolds,
     /// Whether the End took a committed restore with it. That restore may have stored its one record after the end.
     pub over_restore: bool,
-    /// The operator's records of keeper stores that no longer exist.
-    pub destroyed: &'a dyn DestroyedStores,
     /// Publishes the erase that the ended log may still owe its relatives.
     pub owed: &'a dyn OwedErases,
     /// The orders under which other databases were dropped.
@@ -54,7 +52,7 @@ impl RuledDrops for NoDrops {
 impl DropOrder<'_> {
     /// No order was read, which counts as a legal hold.
     pub fn unknown() -> Self {
-        Self { holds: OrderedHolds::Unknown, over_restore: false, destroyed: &NoneDestroyed, owed: &NoPublisher, dropped: &NoDrops }
+        Self { holds: OrderedHolds::Unknown, over_restore: false, owed: &NoPublisher, dropped: &NoDrops }
     }
 }
 
@@ -156,7 +154,7 @@ impl Collector {
         lineage::close_to_readers(self.storage.store().as_ref(), database).await?;
         // The mark closes before anything is judged. Read open, it could still rise for an erase under way at the End.
         let mark = self.settle_issuer(log, ended, &order).await?;
-        let inquiry = UnreadInquiry { log, ended, holds: order.holds, over_restore: order.over_restore, mark, destroyed: order.destroyed, dropped: order.dropped };
+        let inquiry = UnreadInquiry { log, ended, holds: order.holds, over_restore: order.over_restore, mark, dropped: order.dropped };
         let (mut verdict, mut finding) = disposal_evidence::ordered_verdict(&reclamation, &inquiry).await?;
         if let DisposalVerdict::RecordUnread(admission) = verdict {
             let Some(Finding::Incident(incident)) = finding.filter(|finding| {

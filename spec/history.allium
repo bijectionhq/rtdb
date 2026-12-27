@@ -805,8 +805,8 @@ entity RetainedHistory {
     -- A root whose image names a cold run with a version from before the raised floor holds collection back: pruning replaces live files alone, and an archived run keeps every version it was given.
     -- A cold run whose first version starts at the floor or after it holds no version that ended before the floor, and holds nothing back.
     -- The owner reports its settled physical prefix up to the first retained archive opening.
-    -- A withdrawn segment drop holds the collection boundary at the start of its unsettled extent, including when another segment's settled extent overlaps it.
-    -- That boundary is about readability. The keepers may still store unreadable bytes until KeeperRelease settles.
+    -- A copy in the recovery history holds the collection boundary below its first position until it is deleted.
+    -- That boundary is about readability. The keepers may still store unreadable bytes until Logkeeper has the segment off its record.
     -- The signed RetainedFloor serves as the completion receipt when collected_before reaches the admitted raise.
     -- Until then the read reports the last certified boundary and collection is pending.
     -- With no collection evidence the certified boundary is zero.

@@ -1,4 +1,4 @@
-//! Pure witness, plain-put, maintenance, cut-completion and epoch decisions of the writer loop.
+//! Pure plain-put, maintenance, cut-completion and epoch decisions of the writer loop.
 //!
 //! `verification/verus/writer_pipeline_steps` mounts this file.
 
@@ -6,14 +6,6 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-
-/// Whether the append itself can witness the write's time before checking the window ceiling.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (!force_stamped && batchable && open_time && !needs_round),
-))]
-pub(super) fn allows_append_witness(force_stamped: bool, batchable: bool, open_time: bool, needs_round: bool) -> bool {
-    !force_stamped && batchable && open_time && !needs_round
-}
 
 /// How a queued submission relates to an unsettled prefix during maintenance admission.
 #[derive(Clone, Copy)]
@@ -146,12 +138,6 @@ pub(super) fn router_purge_settled(subject_present: bool, unlogged: bool) -> boo
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (has_erasure && same_database)))]
 pub(super) fn tells_own_erase(has_erasure: bool, same_database: bool) -> bool {
     has_erasure && same_database
-}
-
-/// Whether a segment drop refusal forces the writer to withdraw its seat.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (ends_writer || is_conflict)))]
-pub(super) fn should_withdraw_on_drop_refusal(ends_writer: bool, is_conflict: bool) -> bool {
-    ends_writer || is_conflict
 }
 
 /// Bounded burst capacity: expands the default limit to `adaptive_cap` and caps at `max_cap`.

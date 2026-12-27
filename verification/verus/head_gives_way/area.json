@@ -1,5 +1,5 @@
 {
-  "summary": "When a head may give way to another. Each route writes only the kind of head it stands for (admits), carrying the exact held batch, roll source or park fence when the route has one (dispatch). A park that carries a decision goes only over the exact head that the caller read, except under a restore, whose committed record must not stay hidden (parks). An earlier send counts as this wake only in its own epoch and pool (is_this_wake). A restore that another caller left is withdrawn without a question only if it never named a writer (standing, a_restore_with_a_writer_is_asked).",
+  "summary": "When a head may give way to another. Each route writes only the kind of head it stands for (admits), carrying the exact held batch or roll source when the route has one (dispatch). A park that carries a decision goes only over the exact head that the caller read, except under a restore, whose committed record must not stay hidden (parks). An earlier send counts as this wake only in its own epoch and pool (is_this_wake). A restore that another caller left is withdrawn without a question only if it never named a writer (standing, a_restore_with_a_writer_is_asked).",
   "flags": [
     "--edition",
     "2024",
@@ -32,23 +32,6 @@
           "file": "rust/crates/log/src/database_scope/end_step.rs",
           "find": "Route::EndHeld(batch) => held(Act::End, after, batch),",
           "replace": "Route::EndHeld(_) => direct(Act::End, after),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/end_step.rs",
-          "function": "dispatch",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_retained_fence_authorizes_a_move": {
-      "defect": "A private park fence authorizes a pool move instead of a park.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/end_step.rs",
-          "find": "Route::ParkFromFence(fence) => cold(Act::Park, after, Some(fence)),",
-          "replace": "Route::ParkFromFence(fence) => if move_pool(after) { Some(Delivery::ParkFromFence(fence)) } else { None },"
         }
       ],
       "expect": [

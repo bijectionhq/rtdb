@@ -216,15 +216,6 @@ fn an_unproven_parent_cannot_learn_of_loss_or_spend_an_unread_id() {
     assert_eq!(replay_end(7, unrelated, false, false), EndReplay::Spent);
 }
 
-/// Whether a signed fork birth matches the discard target's feed key and branch point.
-#[cfg_attr(verus_keep_ghost, verus_spec(same =>
-    ensures
-        same == (feed_key_matches && point_matches),
-))]
-pub fn shown_fork_from_birth(feed_key_matches: bool, point_matches: bool) -> bool {
-    feed_key_matches && point_matches
-}
-
 /// Whether an imported declared-loss birth belongs to the current restore receipt.
 #[cfg_attr(verus_keep_ghost, verus_spec(valid =>
     ensures

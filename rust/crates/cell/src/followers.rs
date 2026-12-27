@@ -185,7 +185,7 @@ impl StandingScope {
         Ok(())
     }
 
-    pub(crate) async fn checked_head(&self, writer_epoch: u64) -> Result<logkeeper_contract::Versioned<logkeeper_contract::Head>> {
+    pub(crate) async fn checked_head(&self, writer_epoch: u64) -> Result<logkeeper_proto::Versioned<logkeeper_proto::Head>> {
         let (observed, standing) = self.live_head().await?;
         standing.require_reader_scope(&self.log.db, observed.writer_epoch, writer_epoch)?;
         Ok(observed.into_head())
@@ -193,7 +193,7 @@ impl StandingScope {
 
     /// The head of a database that a suspension stands over. No epoch is asked for, because the epoch of a suspended database
     /// serves nobody.
-    pub(crate) async fn suspended_head(&self) -> Result<logkeeper_contract::Versioned<logkeeper_contract::Head>> {
+    pub(crate) async fn suspended_head(&self) -> Result<logkeeper_proto::Versioned<logkeeper_proto::Head>> {
         let (observed, standing) = self.live_head().await?;
         standing.require_unquarantined(Db(self.log.db.db))?;
         if !standing.is_suspended() {
@@ -206,7 +206,7 @@ impl StandingScope {
         let observed = self.log.observe_head().await.map_err(unobserved)?;
         rtdb_log::checked_head(&self.log, &observed.head.value)?;
         if !self.log.holds_pool(&observed.head) {
-            return Err(rtdb_log::log_error(logkeeper_contract::Refusal::NotInScope));
+            return Err(rtdb_log::log_error(logkeeper_proto::Cause::NotInScope));
         }
         require_live(&observed.head)?;
         // read_live checks the move fence on this exact head before decoding the annex.
@@ -216,15 +216,15 @@ impl StandingScope {
 }
 
 /// Why a database has no head to observe.
-fn unobserved(refusal: logkeeper_contract::Refusal) -> Anomaly {
+fn unobserved(refusal: logkeeper_proto::Cause) -> Anomaly {
     match refusal {
-        logkeeper_contract::Refusal::NotFound => Anomaly::gone("The database does not exist"),
+        logkeeper_proto::Cause::NotFound => Anomaly::gone("The database does not exist"),
         refusal => rtdb_log::log_error(refusal),
     }
 }
 
 /// Refuses a head that ended.
-fn require_live(head: &logkeeper_contract::Versioned<logkeeper_contract::Head>) -> Result<()> {
+fn require_live(head: &logkeeper_proto::Versioned<logkeeper_proto::Head>) -> Result<()> {
     if rtdb_log::ended::feed_end(head)?.is_some() {
         return Err(Anomaly::gone("The database has ended"));
     }
@@ -236,7 +236,7 @@ fn require_live(head: &logkeeper_contract::Versioned<logkeeper_contract::Head>) 
 pub(crate) struct CheckedReader {
     pub(crate) seat: rtdb_writer::WriterHandle,
     pub(crate) scope: Arc<StandingScope>,
-    pub(crate) head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
+    pub(crate) head: logkeeper_proto::Versioned<logkeeper_proto::Head>,
 }
 
 /// Opens a read-only seat at the database's live head register, or at the live version `observed` when the caller
@@ -247,7 +247,7 @@ pub(crate) struct CheckedReader {
 /// again, [`HEAD_READS`] times in all, and the last refusal says that nobody was found to write the database. An `observed`
 /// head refuses at once, because its caller goes on with that version.
 pub(crate) async fn checked_reader(
-    pool: &Pool, log: &PoolLog, opener: &DatabaseOpener, db_id: DatabaseId, observed: Option<logkeeper_contract::Versioned<logkeeper_contract::Head>>,
+    pool: &Pool, log: &PoolLog, opener: &DatabaseOpener, db_id: DatabaseId, observed: Option<logkeeper_proto::Versioned<logkeeper_proto::Head>>,
 ) -> Result<CheckedReader> {
     let db = Db(db_id.uuid());
     let read = log.database(db.0);
@@ -268,10 +268,10 @@ pub(crate) async fn checked_reader(
 const HEAD_READS: usize = 4;
 
 async fn checked_at(
-    pool: &Pool, log: &PoolLog, opener: &DatabaseOpener, db: Db, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
+    pool: &Pool, log: &PoolLog, opener: &DatabaseOpener, db: Db, head: logkeeper_proto::Versioned<logkeeper_proto::Head>,
 ) -> Result<CheckedReader> {
     let read = log.database(db.0);
-    if !read.holds_pool(&head) { return Err(log_error(logkeeper_contract::Refusal::NotInScope)); }
+    if !read.holds_pool(&head) { return Err(log_error(logkeeper_proto::Cause::NotInScope)); }
     rtdb_log::checked_head(&read, &head.value)?;
     Standing::read_live(&read, &head).await?.require_unquarantined(db)?;
     let buffers = opener.buffers();
@@ -372,7 +372,7 @@ impl PushFollowedReplica {
         step::replica_ended(applied.ended, applied.fault.is_some())
     }
 
-    pub async fn admitted(&self, min_cut: u64, until: logkeeper_effects::Tick) -> Result<rtdb_fold_persisted::head::HeadState> {
+    pub async fn admitted(&self, min_cut: u64, until: bijection_effects::Tick) -> Result<rtdb_fold_persisted::head::HeadState> {
         self.replica.admitted(min_cut, until).await
     }
 
@@ -399,7 +399,7 @@ pub async fn open_push_replica(
     let read = log.database(db.0);
     let head = read.head().await.map_err(log_error)?;
     if !read.holds_pool(&head) {
-        return Err(log_error(logkeeper_contract::Refusal::NotInScope));
+        return Err(log_error(logkeeper_proto::Cause::NotInScope));
     }
     rtdb_log::checked_head(&read, &head.value)?;
     Standing::read_live(&read, &head).await?.require_unquarantined(db)?;

@@ -16,7 +16,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use logkeeper_proto::{Bucket, Condition, RegisterError};
+use bijection_object_store::{Bucket, Condition, RegisterError};
 use rtdb_crypto::cbor::{Reader, Writer};
 use rtdb_value::{
     error::{Anomaly, Result},

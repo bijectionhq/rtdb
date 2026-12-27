@@ -74,7 +74,7 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/unread/segment_read.rs",
-          "find": "Next::Ask(Ask::Loss { at: self.at }, SegmentRead { closed: true, ..self })",
+          "find": "Next::Ask(Ask::Loss { at: self.at, last: self.last }, SegmentRead { closed: true, ..self })",
           "replace": "Next::Done(Ok(SegmentAccount { through: self.last, unread: None, owes_erase: self.owes_erase }))"
         }
       ],

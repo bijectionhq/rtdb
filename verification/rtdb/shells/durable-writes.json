@@ -101,24 +101,11 @@
     },
     {
       "paths": [
-        "rust/crates/*/src/**/*.rs"
-      ],
-      "exclude": [
-        "rust/crates/*/src/**/tests.rs",
-        "rust/crates/*/src/**/*_tests.rs",
-        "rust/crates/*/src/**/tests/**/*.rs",
-        "rust/crates/*/src/**/test_support/**/*.rs",
-        "rust/crates/*/src/**/test_support.rs",
-        "rust/crates/log/src/seat.rs",
-        "rust/crates/log/src/memory.rs",
-        "rust/crates/log/src/memory/**/*.rs",
-        "rust/crates/host/src/memory.rs",
-        "rust/crates/host/src/memory/**/*.rs",
-        "rust/crates/log/src/keeper/faulty.rs",
-        "rust/crates/writer/src/pipeline/restore.rs"
+        "rust/crates/log/src/database_scope.rs",
+        "rust/crates/writer/src/recovery.rs"
       ],
       "forbid": {
-        "a record is appended by the seat and by a restore": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\.\\s*append_with_ceiling\\("
+        "beside the seat and a restore, nothing that holds a segment's writer appends with it": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\.\\s*append\\("
       }
     },
     {

@@ -20,7 +20,7 @@ use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_dr_recovery::family_head::recovery::{
     RecoveryActivation, RecoveryAuthority, RecoveryCustody, cell::KeeperClock,
     buckets::{BucketGenerations, BucketSchedule}, family_state::FamilyHeads,
-    witness::{RecoveryWitness, authority::WriterTenures, tenure::KeeperTenures},
+    witness::{RecoveryWitness, tenure::PoolTenures},
 };
 use rtdb_recovery_proof::cell::CellRecoveryRead;
 use rtdb_log::database_scope::PoolLog;
@@ -35,9 +35,9 @@ use super::{
     partner::{PartnerRecovery, PartnerRecoveryPorts, PoolKeeperClock, ReplacementPlane},
     buckets::RecoveryBuckets,
     shipping::{HeldImagePorts, HeldImages, ImageHolders, ImageShipper, ShipperPorts},
-    source::{WitnessCaptureBinding, WriterImageSource},
+    source::{HeldPoolSigner, ResidentTenures, StatedTenures, WitnessCaptureBinding, WriterImageSource},
 };
-use crate::databases::WriterDatabases;
+use crate::{databases::WriterDatabases, residency::Residency};
 
 /// What deploy opens on every node of a Cell that ships recovery images.
 pub struct ShippingRecoveryPorts {
@@ -93,8 +93,8 @@ pub struct SourceRecoveryPorts {
     pub custody: Arc<dyn RecoveryCustody>,
     pub heads: Arc<FamilyHeads>,
     pub generations: Arc<BucketGenerations>,
-    /// The reading half of the Cell's writer tenures; the host lends this node's own seats' signers over it.
-    pub keeper: Arc<KeeperTenures>,
+    /// The writer tenures that the Cell's nodes stated, under the keys of its pool signer. They hold no private key.
+    pub tenures: Arc<PoolTenures>,
     pub domain: StorageDomain,
     pub schedule: BucketSchedule,
     pub class: String,
@@ -106,15 +106,17 @@ pub struct SourceRecoveryPorts {
 }
 
 impl SourceRecoveryPorts {
-    /// This node's [`HeldImages`] over its own writer tenures, pool log, databases and Control records: it captures from
-    /// its own seats' durable state and signs only under the tenures those seats hold.
+    /// This node's [`HeldImages`] over its own seats, pool signer, pool log, databases and Control records: it captures
+    /// from its own seats' durable state and signs only for the holds of those seats.
     pub fn held_images(
-        &self, entropy: Arc<dyn logkeeper_effects::Entropy>,
-        tenures: Arc<dyn WriterTenures>, cell: Cell, logs: PoolLog, databases: Arc<dyn WriterDatabases>,
+        &self, entropy: Arc<dyn bijection_effects::Entropy>,
+        residency: Arc<Residency>, signer: Arc<dyn HeldPoolSigner>, cell: Cell, logs: PoolLog, databases: Arc<dyn WriterDatabases>,
         records: ControlRecords,
     ) -> Result<HeldImages> {
+        let stated = Arc::new(StatedTenures::new(self.tenures.clone(), signer));
+        let resident = Arc::new(ResidentTenures::new(stated.clone(), logs.clone(), residency));
         let binding = WitnessCaptureBinding::new(
-            self.witness.clone(), self.heads.clone(), tenures, databases.clone(), self.domain.clone(), self.class.clone(),
+            self.witness.clone(), self.heads.clone(), resident, databases.clone(), self.domain.clone(), self.class.clone(),
             Arc::new(PoolKeeperClock::new(logs.clone())),
         )?;
         let source = WriterImageSource::new(cell.clone(), logs, databases, records, binding);
@@ -125,7 +127,7 @@ impl SourceRecoveryPorts {
             entropy,
             journal: self.witness.clone(),
             source,
-            keeper: self.keeper.clone(),
+            stated,
             custody: self.custody.clone(),
             authority: self.authority.clone(),
         })
@@ -147,7 +149,7 @@ impl SourceRecovery {
         databases: Arc<dyn WriterDatabases>, records: ControlRecords, own: PoolLog,
     ) -> Result<Self> {
         let SourceRecoveryPorts {
-            active, witness, authority, custody, heads: _, generations, keeper: _, domain: _, schedule, class: _,
+            active, witness, authority, custody, heads: _, generations, tenures: _, domain: _, schedule, class: _,
             placement, designated: _, shipper_period, bucket_period,
         } = ports;
         let monotonic = Arc::clone(own.monotonic());

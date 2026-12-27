@@ -254,7 +254,7 @@ The prior witnessed wait remains applicable because an ordinary later revision p
 A new attempt changes the digest even on the same ring.
 A later follow does not reveal the outcome of an ambiguous send.
 The final review independently requires regional confirmation, reader expiry, frame destruction and image retirement.
-Every [segment retirement](reclamation.md#pending-segment-attempts) lacking a settled deadline can hold a frame, including a terminal operation awaiting regional confirmation.
+A frame stays readable until the [log retirement](reclamation.md#the-retirement-of-a-log) of its database says that nobody reads its position again, so a key without a passed lease or a copy in the recovery history holds the erase.
 The shared subject index handles claims, backoff and moves, while the existing shard summaries and queue supply restart discovery.
 No restart pass lists receipts, issuers or ledgers.
 An exact visit reads one committed cut and reviews its current digest and covered and lost members, even behind a blocked retirement prefix or with removal disabled.
@@ -968,10 +968,10 @@ It needs all of these:
   In both cases a last segment that opens keeps the database: this pass failed to certify it, and the next one can.
 - `DisposedUnread` is stored, after a copy for each living relative where part of the range is lost.
 
-A range is lost for good if the segment's key is tombstoned, or if every store that the segment's genesis named says itself that it stores nothing.
+A range is lost for good once Logkeeper proves it unreadable (`DatabaseLog::certify_unreadable`) for exactly these positions and the leases on the keys that it retired have ended.
+For that it asks every store that the segment was given to.
 A lost segment held the chain's only link to the older ones, and proves nothing about them.
-The installed-keepers record names their members, so each older segment is opened, or proven lost itself, or the disposal waits for it.
-That answer is a `SignedDrop`, which names the store.
+Logkeeper's own record of the segments of the log still has their members, so each older segment is opened, or proven lost itself, or the disposal waits for it.
 A keeper that restarted on another volume runs another store, so its answer leaves the lost store silent.
 A silent keeper keeps the disposal waiting, because it can come back with the frames.
 
@@ -980,10 +980,9 @@ A pass also waits while uploads of the database are not settled (`UnreadWait::Up
 The purge receipt of an erase waits in the same way for each upload that began before it and did not end, so a crash of the writer can delay it by up to about 15 minutes.
 Its incident names the segment, the silent keepers with their stores, and what ends the wait.
 It also says when nothing in RTDB can end the wait: the database lost its mark, which also leaves a standing fence instance unsettled, or it lost its birth record, so nobody knows its family and lineage key.
-Only if that exact store no longer exists, an operator records it with `rtdb destroyed-keeper-store`.
+Only if that exact store no longer exists, an operator signs that with `rtdb destroyed-keeper-store` and the operator key. Logkeeper counts the word only if the deployment names the key (`keepers.operatorKey`).
 A keeper that refused its disk moved the store's data to `refused-<number>` in its data directory, so the operator deletes that first.
-The statement is copied into the incident.
-Until the retirement is written, a keeper that answers again outranks the statement.
+A store that answers again outranks the word.
 After it, a returning keeper can serve nothing: the log has ended, and the key sweep tombstones every key of the log, including those of segments that no keeper described.
 
 An operator repeats an erase on a flagged relative from the record at `lineage/<relative>/unread-relatives/<dropped>`.

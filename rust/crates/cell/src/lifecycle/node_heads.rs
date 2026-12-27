@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use logkeeper_effects::{Monotonic, WallClock};
+use bijection_effects::{Monotonic, WallClock};
 use rtdb_cell_bridge::standing_admission::StandingAdmission;
 use rtdb_store::register::{Db, Pool};
 use rtdb_value::counter::next_u64;
@@ -280,7 +280,7 @@ impl HeadAuthority for NodeHeads {
                     }
                 };
                 let due = self.seats.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
-                let successor = next_u64(version, || rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
+                let successor = next_u64(version, || rtdb_log::log_error(logkeeper_proto::Cause::Exhausted))?;
                 self.seats.report_due(db, ReportPosition::cover(successor), &due).await?;
                 Ok(self.heads.drop_selected(db, version, evidence, ledgers).await?)
             }

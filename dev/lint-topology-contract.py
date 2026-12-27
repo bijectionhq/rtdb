@@ -344,8 +344,8 @@ keep_memory_off_disk() {
         only("aws_launch_template", "keeper"),
         block(FLEET, 'resource "aws_launch_template" "keeper"', 'http_tokens = "required"'),
     ),
-    # Every right of the role is in the fleet's own policies, where each put is in one of the statements below, or in the
-    # policy that the cell gives the fleet, which the fleet admits only as reads.
+    # Every right of the role is in the fleet's own policies, where each put is in one of the statements below. The cell gives
+    # it none.
     "keeper-writes-key-objects": (
         only("aws_iam_policy"),
         only("aws_iam_role_policy_attachment", "execution"),
@@ -356,12 +356,6 @@ keep_memory_off_disk() {
              r'"kms:', r'"iam:', r'"\*:', r'"s3:[^"]*\*', r'"s3:(?!GetObject"|PutObject"|if-)',
              r'Action = "\*"', r'Action = \["\*', r"\bNot(?:Action|Resource|Principal)\b"),
         none((KEEPERS,), r'\bresource "aws_iam_'),
-        has(KEEPERS, 'policy = jsonencode({ Version = "2012-10-17", Statement = local.registers_policy.keeper })'),
-        block(FLEET_IDENTITY, 'resource "aws_iam_role_policy" "keeper_pool_bindings"', "policy = var.pool_bindings.policy"),
-        has(FLEET_VARIABLES, """
-          condition = alltrue([for statement in jsondecode(var.pool_bindings.policy).Statement :
-            statement.Effect == "Allow" && length(setsubtract(flatten([statement.Action]), ["s3:GetObject", "s3:ListBucket"])) == 0
-          ])"""),
         block(FLEET_IDENTITY, 'resource "aws_iam_role" "keeper"', '"sts:AssumeRole"'),
         has(FLEET_IDENTITY, 'keeper_prefix = "hint/${var.cluster}/"', '"sts:AssumeRole"', """
       {
@@ -377,16 +371,12 @@ keep_memory_off_disk() {
         Resource  = "${local.registers_arn}/*"
         Condition = { Null = { "s3:if-none-match" = "true", "s3:if-match" = "true" } }
       }""", """
-      {
-        Sid      = "KeeperAdvanceDirectory"
-        Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:PutObject"]
-        Resource = [for scope in var.key_buckets.scopes : "${local.registers_arn}/dir/${var.cluster}/${scope}/*"]
-      }""", """
       Sid    = "KeeperSegmentKeys"
       Effect = "Allow"
       Action = "s3:GetObject"
-      Resource = [for object in setproduct([var.key_buckets.primary, var.key_buckets.secondary], var.key_buckets.scopes) :"""),
+      Resource = flatten([for scope, home in var.key_buckets : [for bucket in [home.primary, home.secondary] :
+        "arn:${local.partition}:s3:::${bucket}/keys/${scope}/log/*/seg/*"
+      ]])"""),
     ),
     "key-deletes-allowed": KEY_BOUNDARY + (
         has(STORAGE, """
@@ -696,7 +686,8 @@ CONTROLS = (
     ("keeper-writes-key-objects", FLEET_IDENTITY,
      '      Sid    = "KeeperSegmentKeys"\n      Effect = "Allow"\n      Action = "s3:GetObject"',
      '      Sid    = "KeeperSegmentKeys"\n      Effect = "Allow"\n      Action = ["s3:GetObject", "s3:PutObject"]'),
-    ("keeper-writes-key-objects", FLEET_VARIABLES, '["s3:GetObject", "s3:ListBucket"]', '["s3:GetObject", "s3:ListBucket", "s3:PutObject"]'),
+    ("keeper-writes-key-objects", FLEET_IDENTITY, '"${local.registers_arn}/${local.keeper_prefix}*"', '"${local.registers_arn}/*"'),
+    ("keeper-writes-key-objects", KEEPERS, "module \"keepers\" {", "resource \"aws_iam_role_policy\" \"keeper\" {\n}\nmodule \"keepers\" {"),
     ("key-deletes-allowed", STORAGE, '"s3:DeleteObject*", ', ""),
     ("key-deletes-allowed", STORAGE, 'local.key_write_boundary : statements if name == "replica_${each.key}"',
      'local.key_write_boundary : statements if name == "primary_${each.key}"'),

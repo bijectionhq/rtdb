@@ -4,7 +4,7 @@
 mod registers_w44_step;
 
 use std::sync::Arc;
-use logkeeper_effects::Monotonic;
+use bijection_effects::Monotonic;
 use std::time::Duration;
 
 use aws_sdk_s3::{
@@ -65,7 +65,7 @@ impl IssuerRegisterStore for RegisterReader {
         if !valid_size(declared) {
             return Err(unavailable("Invalid issuer register size"));
         }
-        let record = logkeeper_effects::within(self.clock.as_ref(), BODY_LIMIT, whole_record(object.body, valid_size)).await
+        let record = bijection_effects::within(self.clock.as_ref(), BODY_LIMIT, whole_record(object.body, valid_size)).await
             .ok_or_else(|| unavailable("The register's body did not end in time"))??;
         if i64::try_from(record.len()).ok() != declared {
             return Err(unavailable("The register body differs from its declared length"));

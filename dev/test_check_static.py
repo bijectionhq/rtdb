@@ -39,7 +39,6 @@ class StaticChecks(unittest.TestCase):
             ROOT / "rust/release/manifest.py",
             ROOT / "rust/release/release_support.py",
             ROOT / "rust/release/upstream_evidence.py",
-            ROOT / "rust/release/logkeeper-contract.json",
         ):
             target = cls.tree / source.relative_to(ROOT)
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -53,7 +52,7 @@ class StaticChecks(unittest.TestCase):
             for name in ("logkeeper", "logkeeper-contract")
         )
         cls.write("Cargo.lock", lock)
-        cls.write("bench/Cargo.lock", lock)
+        cls.write("bench/Cargo.lock", lock.replace('"logkeeper-contract"', '"logkeeper-law"'))
         cls.write("aws/terraform/rtdb-cell/keepers.tf", 'module "keepers" {\n  source = "./keeper-fleet"\n}\n')
         cls.write(
             "aws/terraform/rtdb-cell/keeper-fleet/UPSTREAM",
@@ -67,8 +66,8 @@ class StaticChecks(unittest.TestCase):
             "url": LOGKEEPER, "type": "git", "subDir": "verification/lean", "rev": PIN, "name": "logkeeper",
             "inputRev": PIN, "inherited": False,
         }]}))
-        cls.write("tools/crate-graph/logkeeper-persisted.json", json.dumps({
-            "revision": PIN, "names": {"wire.literal": ["logkeeper LOG_FORMAT=7"]},
+        cls.write("rust/release/logkeeper-contract.json", json.dumps({
+            "linked": {"revision": PIN, "version": 7}, "keepers_behind": 0, "revisions": {}, "attesters": {},
         }))
         for name in MAP:
             crate = f"rust/crates/{name.removeprefix('rtdb-')}"
@@ -156,7 +155,7 @@ class StaticChecks(unittest.TestCase):
             ("aws/terraform/rtdb-cell/keeper-fleet/UPSTREAM", "aws/terraform/rtdb-cell/keeper-fleet/UPSTREAM"),
             ("verification/rtdb/lakefile.lean", "verification/rtdb/lakefile.lean and lake-manifest.json"),
             ("verification/rtdb/lake-manifest.json", "verification/rtdb/lakefile.lean and lake-manifest.json"),
-            ("tools/crate-graph/logkeeper-persisted.json", "tools/crate-graph/logkeeper-persisted.json"),
+            ("rust/release/logkeeper-contract.json", "rust/release/logkeeper-contract.json"),
         ):
             with self.subTest(site=site):
                 path = self.tree / site

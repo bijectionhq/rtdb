@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::cut_views::CutView;
-use logkeeper_contract::Head;
+use logkeeper_proto::Head;
 use rtdb_database::delivery::cleared::Cleared;
 use rtdb_adapter_feeds::{read_capture::{CapturedHead, UnopenedHead}, read_files::DatabaseFiles};
 use rtdb_frame_evidence::certificate::{SealedFrame, Selection, SingleLogTimeWitness, VerifiedOwnerPage};

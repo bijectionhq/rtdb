@@ -1,6 +1,6 @@
 #![allow(unexpected_cfgs)]
 
-use logkeeper_contract::{AppendCommitment, BatchSeal, VerifiedPacket};
+use {logkeeper_proto::{AppendCommitment, VerifiedPacket}, logkeeper_contract::BatchSeal};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

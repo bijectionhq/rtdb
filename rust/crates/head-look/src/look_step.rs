@@ -24,7 +24,8 @@ pub(crate) enum BirthDecode {
     SignedOwn,
     SignedForeign,
     Absent,
-    JudgeRefused,
+    /// The birth is whole, and this build can't read it.
+    Unread,
     OtherError,
 }
 
@@ -44,7 +45,7 @@ pub(crate) enum HeadState {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum BirthResolution {
     ReturnSigned,
-    ReturnJudgeRefused,
+    ReturnUnread,
     ReturnNeverBorn,
     ReturnDamaged,
     ReturnUnsigned,
@@ -94,13 +95,13 @@ pub(crate) fn birth_exit_code(kind: BirthKind) -> u8 {
 /// Immediate birth resolution before consulting the head record itself.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == Some(BirthResolution::ReturnSigned) <==> decode is SignedOwn,
-    out == Some(BirthResolution::ReturnJudgeRefused) <==> decode is JudgeRefused,
+    out == Some(BirthResolution::ReturnUnread) <==> decode is Unread,
     out is None <==> (decode is SignedForeign || decode is Absent || decode is OtherError),
 ))]
 pub(crate) fn birth_decode_immediate(decode: BirthDecode) -> Option<BirthResolution> {
     match decode {
         BirthDecode::SignedOwn => Some(BirthResolution::ReturnSigned),
-        BirthDecode::JudgeRefused => Some(BirthResolution::ReturnJudgeRefused),
+        BirthDecode::Unread => Some(BirthResolution::ReturnUnread),
         BirthDecode::SignedForeign | BirthDecode::Absent | BirthDecode::OtherError => None,
     }
 }
@@ -112,7 +113,7 @@ pub(crate) fn birth_decode_immediate(decode: BirthDecode) -> Option<BirthResolut
 pub(crate) fn birth_decode_damaged(decode: BirthDecode) -> bool {
     match decode {
         BirthDecode::SignedForeign | BirthDecode::OtherError => true,
-        BirthDecode::SignedOwn | BirthDecode::Absent | BirthDecode::JudgeRefused => false,
+        BirthDecode::SignedOwn | BirthDecode::Absent | BirthDecode::Unread => false,
     }
 }
 

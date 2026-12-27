@@ -10,10 +10,10 @@ use rtdb_observe::CatalogMetric;
 use rtdb_value::error::{Anomaly, Result};
 use super::{MetricPublisher, points::{Point, Points, Unit}};
 
-pub(super) struct CloudWatch { clock: Arc<dyn logkeeper_effects::Monotonic>, client: Client, namespace: String, memory: Arc<MemoryBudget>, _reservation: Arc<MemoryReservation> }
+pub(super) struct CloudWatch { clock: Arc<dyn bijection_effects::Monotonic>, client: Client, namespace: String, memory: Arc<MemoryBudget>, _reservation: Arc<MemoryReservation> }
 impl CloudWatch {
     /// A publisher over the process's bound CloudWatch use: its scoped transport, region and explicit credentials.
-    pub fn open(namespace: &str, memory: Arc<MemoryBudget>, scope: &rtdb_outbound::AwsScope, clock: Arc<dyn logkeeper_effects::Monotonic>) -> Result<Self> {
+    pub fn open(namespace: &str, memory: Arc<MemoryBudget>, scope: &rtdb_outbound::AwsScope, clock: Arc<dyn bijection_effects::Monotonic>) -> Result<Self> {
         let reservation = memory.reserve(step::publisher_bytes(namespace.len()).ok_or_else(|| invalid("CloudWatch namespace allocation size overflow"))?)?;
         let configuration = aws_config::SdkConfig::builder()
             .behavior_version(aws_config::BehaviorVersion::latest())
@@ -44,7 +44,7 @@ impl CloudWatch {
     async fn send_batch(&self, points: &[Point], timestamp: i64) -> Option<Anomaly> {
         let data = points.iter().map(|point| datum(point, timestamp)).collect();
         let request = self.client.put_metric_data().namespace(&self.namespace).set_metric_data(Some(data)).send();
-        match logkeeper_effects::within(self.clock.as_ref(), Duration::from_secs(10), request).await {
+        match bijection_effects::within(self.clock.as_ref(), Duration::from_secs(10), request).await {
             Some(result) => result.err().map(|error| invalid(format!("CloudWatch PutMetricData failed: {error}"))),
             None => Some(invalid("CloudWatch request deadline expired")),
         }

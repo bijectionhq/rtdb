@@ -9,10 +9,10 @@ use vstd::prelude::*;
 
 /// The full bounded metadata accompanies the initial cold image.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (version == 1 && cold && length <= logkeeper_contract::MAX_HEAD_ANNEX),
+    ensures out == (version == 1 && cold && length <= logkeeper_law::MAX_HEAD_ANNEX),
 ))]
 pub(super) fn birth(version: u64, cold: bool, length: usize) -> bool {
-    version == 1 && cold && length <= logkeeper_contract::MAX_HEAD_ANNEX
+    version == 1 && cold && length <= logkeeper_law::MAX_HEAD_ANNEX
 }
 
 /// A single seal or direct edit always takes the next version of an
@@ -33,7 +33,7 @@ pub(super) fn exposes(current: u64, next: u64, ended: bool, same_owner: bool) ->
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (
-        !ended && same_owner && same_feed && same_head
+        !ended && same_owner && same_head
         && next.1 == current.1 && next.0 == current.0 + 1
     ),
 ))]
@@ -42,58 +42,12 @@ pub(super) fn accepts(
     next: (u64, u128),
     ended: bool,
     same_owner: bool,
-    same_feed: bool,
     same_head: bool,
 ) -> bool {
     same_owner
-        && same_feed
         && same_head
         && next.1 == current.1
         && successor(current.0, next.0, ended)
-}
-
-#[cfg(verus_keep_ghost)]
-verus! {
-/// Whether one of the two heads that a register object holds, the public one and a private working one, has `segment` open.
-pub(super) open spec fn opens(heads: (Option<u128>, Option<u128>), segment: u128) -> bool {
-    heads.0 == Some(segment) || heads.1 == Some(segment)
-}
-
-pub(super) open spec fn known(segment: Option<u128>, held: (Option<u128>, Option<u128>), recorded: Option<u128>) -> bool {
-    segment matches Some(segment) ==> opens(held, segment) || recorded == Some(segment)
-}
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (named == Some(segment)),))]
-fn is(named: Option<u128>, segment: u128) -> bool {
-    match named {
-        Some(named) => named == segment,
-        None => false,
-    }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == known(segment, held, recorded),))]
-fn accounted(segment: Option<u128>, held: (Option<u128>, Option<u128>), recorded: Option<u128>) -> bool {
-    match segment {
-        None => true,
-        Some(segment) => is(held.0, segment) || is(held.1, segment) || is(recorded, segment),
-    }
-}
-
-/// Whether a write may put the segments that `next` has open into the register. Each was open in the object that the write
-/// replaces, or its keepers are on record. This is the `gate` of `Move.log` in `RTDB.Reclaim.SegmentCustody`: a segment
-/// installed without it could hold records that no keeper is ever asked to drop.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (forall|segment: u128| #[trigger] opens(next, segment) ==>
-        opens(held, segment) || recorded == Some(segment)),
-))]
-pub(super) fn installs(next: (Option<u128>, Option<u128>), held: (Option<u128>, Option<u128>), recorded: Option<u128>) -> bool {
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        if let Some(segment) = next.0 { assert(opens(next, segment)); }
-        if let Some(segment) = next.1 { assert(opens(next, segment)); }
-    }
-    accounted(next.0, held, recorded) && accounted(next.1, held, recorded)
 }
 
 /// The protected fields of a decoded head. The enclosing decoder

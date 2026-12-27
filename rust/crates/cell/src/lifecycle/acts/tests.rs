@@ -122,7 +122,7 @@ impl DueReporter for Trace {
 impl Trace {
     fn require_visible_head(&self) -> Result<()> {
         if *self.pending_restore.lock() {
-            return Err(rtdb_log::log_error(logkeeper_contract::Refusal::Busy));
+            return Err(rtdb_log::log_error(logkeeper_proto::Cause::Busy));
         }
         Ok(())
     }
@@ -325,7 +325,7 @@ impl HeadAuthority for Trace {
                 let not_silent = { let mut refusals = self.not_silent_seats.lock(); (!refusals.is_empty()).then(|| refusals.remove(0)) };
                 if let Some(remaining_ms) = not_silent {
                     self.events.lock().push(format!("not-silent:{remaining_ms}"));
-                    return Err(crate::lifecycle::seats::seat_refused(_db, logkeeper_contract::Refusal::NotSilent { remaining_ms }).into());
+                    return Err(crate::lifecycle::seats::seat_refused(_db, logkeeper_proto::Cause::NotSilent { remaining_ms }).into());
                 }
                 if *self.lost_erase_entry.lock() {
                     return Err(Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, "an entry is lost").into());
@@ -2598,7 +2598,7 @@ async fn a_self_wake_refused_not_silent_waits_seals_again_and_never_redirects_to
     let started = tokio::time::Instant::now();
     let woken = acts.wake(db, super::WakeBasis::Ordinary, crate::seat::SeatKind::Serving).await.unwrap();
     assert_eq!(woken, rtdb_cell_records::outcome::Outcome::Writing { db });
-    assert!(started.elapsed() >= logkeeper_contract::fence_retry_after(700), "the wake waited out the keepers' report");
+    assert!(started.elapsed() >= logkeeper_proto::fence_retry_after(700), "the wake waited out the keepers' report");
     assert_eq!(*trace.events.lock(), vec!["not-silent:700", "seat:v5:e1", "exact:v5", "hygiene"]);
 
     let (trace, acts, _, _) = harness((4, 10, Standing::default()));
@@ -2606,7 +2606,7 @@ async fn a_self_wake_refused_not_silent_waits_seals_again_and_never_redirects_to
     *trace.not_silent_seats.lock() = vec![900; crate::decide::SILENCE_WAITS + 1];
     let refused = acts.wake(db, super::WakeBasis::Ordinary, crate::seat::SeatKind::Serving).await.unwrap_err();
     assert_eq!(refused.code, rtdb_cell_registers::errors::WRITER_NOT_SILENT);
-    assert_eq!(refused.retry_after(), Some(logkeeper_contract::fence_retry_after(900)));
+    assert_eq!(refused.retry_after(), Some(logkeeper_proto::fence_retry_after(900)));
     assert_eq!(trace.events.lock().len(), crate::decide::SILENCE_WAITS + 1, "each wait is followed by one seal, then the answer");
     assert!(trace.events.lock().iter().all(|event| event == "not-silent:900"), "nothing was seated");
 }

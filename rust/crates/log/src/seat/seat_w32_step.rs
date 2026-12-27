@@ -1,4 +1,4 @@
-//! What an append is bounded and charged by, which claims a stand retains, and when a roll has ended.
+//! What an append is charged by, which claims a stand retains, and when a roll has ended.
 //!
 //! `verification/verus/w32_c06_steps` mounts this file.
 
@@ -7,38 +7,6 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-
-#[cfg(verus_keep_ghost)]
-verus! {
-
-/// `sum` where a signed time can hold it, and else the nearest one that can be held.
-pub(super) open spec fn clamped(sum: int) -> int {
-    if sum > i64::MAX { i64::MAX as int } else if sum < i64::MIN { i64::MIN as int } else { sum }
-}
-
-}
-
-/// The sum of two times. It stops at the ends of the range, and never wraps to the other side.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == clamped(time + shift)))]
-pub(super) fn clamped_sum(time: i64, shift: i64) -> i64 {
-    if shift >= 0 {
-        if time > i64::MAX - shift { i64::MAX } else { time + shift }
-    } else if time < i64::MIN - shift {
-        i64::MIN
-    } else {
-        time + shift
-    }
-}
-
-/// The bound that an append proposes on the time of its witnesses: the local clock, moved by its known offset, and a margin.
-/// None is proposed while the offset is `unknown`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is None <==> offset == unknown,
-    out matches Some(ceiling) ==> ceiling == clamped(clamped(local + offset) + margin),
-))]
-pub(super) fn witness_ceiling(local: i64, offset: i64, margin: i64, unknown: i64) -> Option<i64> {
-    if offset == unknown { None } else { Some(clamped_sum(clamped_sum(local, offset), margin)) }
-}
 
 /// Whether a stand retains a claim whose outcome is unknown. A claim of another segment, or of no record, is none of its own.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> same_segment && !empty))]

@@ -1,4 +1,4 @@
-//! What the handle of a node's own logs may do.
+//! What the handle of a node's own log may do.
 //!
 //! `verification/verus/node_reach` mounts this file.
 
@@ -18,9 +18,9 @@ pub(super) enum Act {
 
 pub(super) enum Reach {
     Allowed,
-    /// The log is not one of the two of this node.
+    /// The log is not the one of this node.
     OtherLog,
-    /// A running node only bears and rolls its logs, and an ended one bears none.
+    /// A running node only bears and rolls its log, and an ended one bears none.
     WrongLife,
 }
 
@@ -37,7 +37,7 @@ pub(super) open spec fn in_life(ended: bool, act: Act) -> bool {
 
 }
 
-/// `own` says that the log is one of the two of this node, and `ended` that the node has ended.
+/// `own` says that the log is the one of this node, and `ended` that the node has ended.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Allowed <==> own && in_life(ended, act),
@@ -51,11 +51,6 @@ pub(super) fn reach(own: bool, ended: bool, act: Act) -> Reach {
         Act::Close => ended,
     };
     if fits { Reach::Allowed } else { Reach::WrongLife }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (served || probe)))]
-pub(super) fn own_log(served: bool, probe: bool) -> bool {
-    served || probe
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

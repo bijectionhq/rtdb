@@ -110,7 +110,7 @@ impl Seats {
         if before.head.version.0 != expected_version || !log.holds_pool(&before.head) || identity.database_id != db.0 {
             return Err(head_moved(db, "the head to suspend has changed"));
         }
-        if log.scoped_heads().is_none() { return Err(log_error(Refusal::InvalidBasis)); }
+        if log.scoped_heads().is_none() { return Err(log_error(Cause::InvalidBasis)); }
         log.require_not_moving(&before.head).await.map_err(log_error)?;
         let standing = Standing::read_live(log, &before.head).await?;
         self.require_suspendable_writer(db, before, identity, standing)
@@ -139,7 +139,7 @@ impl Seats {
         &self, db: Db, log: &DatabaseLog, before: &HeadObservation, identity: SuspensionId, standing: Standing,
     ) -> Result<Versioned<Head>> {
         let at = before.head.value.recorded().0;
-        let successor = next_u64(before.head.version.0, || log_error(Refusal::Exhausted))?;
+        let successor = next_u64(before.head.version.0, || log_error(Cause::Exhausted))?;
         let recorded = if has_batch(at) { before.cut } else { Default::default() };
         let parked = ParkedCut {
             head_position: at, head_version: successor,
@@ -246,7 +246,7 @@ impl Seats {
                 Told::Kept(sealed)
             }
             Act::Drop(sealed) => {
-                if let Some(segment) = &sealed.cut.ready.segment { self.drop_parked_segment(segment, &sealed.head).await?; }
+                if sealed.cut.ready.segment.is_some() { self.drop_parked_segment(db, &sealed.head).await?; }
                 Told::Dropped(sealed)
             }
             Act::Roll | Act::Prepare(_) | Act::Cut(_) | Act::Seal(_) | Act::Last(_) | Act::Pause(_) | Act::Release
@@ -387,7 +387,7 @@ impl Seats {
         // arming maintenance or reporting a cover ranked above the head, so a superseded writer cannot pollute its successor.
         let current = self.still_cut(db, ready).await?;
         if parked.owes_maintenance { self.arm_maintenance(db).await?; }
-        let successor = next_u64(current.head.version.0, || log_error(Refusal::Exhausted))?;
+        let successor = next_u64(current.head.version.0, || log_error(Cause::Exhausted))?;
         self.report_due(db, ReportPosition::cover(successor), &parked.due).await?;
         let cut = parked_cut(parked, successor);
         let control =
@@ -457,16 +457,15 @@ impl Seats {
         keep_parked_seal(&self.registers, &self.cell, db, &ParkedSeal::Exact { writer_epoch, sealed }).await
     }
 
-    /// The parker is the dropper of the segment a park leaves behind (IDEAL §0.1): once the `Sealed` head is
-    /// confirmed, Logkeeper's `drop_segment` deletes the segment under the park's own checkpoint as coverage. The
-    /// drop fails closed and its refusal is the park's: the head stays `Sealed`, and the next writer drops it.
-    async fn drop_parked_segment(&self, segment: &SegmentRef, parked: &Versioned<Head>) -> Result<()> {
+    /// The parker gives up the log that its park leaves behind (IDEAL §0.1), once the `Sealed` head is confirmed. The seal is the
+    /// fence, and the park's own checkpoint replaces the records. A refusal is the park's: the head stays `Sealed`, and the next
+    /// writer or a collection goes on.
+    async fn drop_parked_segment(&self, db: Db, parked: &Versioned<Head>) -> Result<()> {
         let Head::Sealed { .. } = &parked.value else { return Ok(()) };
-        let coverage = parked.value.checkpoint()
+        let seal = parked.value.checkpoint()
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_registers::errors::PARK_UNCHECKED, "A park from a Hot head carries no checkpoint"))?;
-        let log = self.own.database(log_address::database_id(segment.log_ref().log));
-        let reader = self.databases.reader_database(DatabaseId::from(log.database())).await?;
-        reader.drop_parked_history(&log, segment, coverage).await
+        let reader = self.databases.reader_database(DatabaseId::from(db.0)).await?;
+        reader.drop_parked_history(&self.own.database(db.0), seal).await
     }
 }
 

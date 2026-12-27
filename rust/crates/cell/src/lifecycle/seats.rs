@@ -20,10 +20,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use logkeeper_contract::{
-    Checkpoint, CheckpointEvidence, Head, HeadVersion, KeyDigest, Lsn, Next, Predecessor, Refusal,
-    SealSettlement, SegmentRef, Sealed, Versioned, WriteError, Writer as LogWriter,
-};
+use {logkeeper_contract::{Checkpoint, CheckpointEvidence, HeadVersion, KeyDigest, Lsn}, logkeeper_proto::{Head, Next, Predecessor, Cause, SegmentRef, Sealed, Versioned, WriteFailure, Writer as LogWriter}, logkeeper_law::Settlement as SealSettlement};
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_cell_membership::membership::{HotWriter, Membership, NamedWriter};
 use rtdb_cell_registers::standing::errors::STANDING_STATE;
@@ -123,7 +120,7 @@ const SEAL_ATTEMPTS: u32 = 3;
 /// machine is suspended. So an attempt on a machine that was suspended can write after its timer fired, and nobody takes that
 /// back.
 ///
-/// [`Monotonic::sleep`]: logkeeper_effects::Monotonic::sleep
+/// [`Monotonic::sleep`]: bijection_effects::Monotonic::sleep
 pub(super) const BIRTH_BOUND: Duration = Duration::from_secs(420);
 
 /// How long a storage request that an attempt sent last may still land after the attempt gave up.
@@ -244,33 +241,33 @@ fn ended(db: Db) -> Anomaly {
 /// the keepers still hear (S1) answers [`WRITER_NOT_SILENT`](rtdb_cell_registers::errors::WRITER_NOT_SILENT), with
 /// Logkeeper's wait before a fence can land as its `retry_after`: the wake decides from where the head is whether that
 /// writer is another node's or a process of this node's own ([`crate::decide::wake_refused`]).
-pub fn seat_refused(db: Db, refusal: Refusal) -> Anomaly {
-    seat_refused_with_rate(db, refusal, logkeeper_contract::DEFAULT_MAX_RATE_PPM)
+pub fn seat_refused(db: Db, refusal: Cause) -> Anomaly {
+    seat_refused_with_rate(db, refusal, logkeeper_law::DEFAULT_MAX_RATE_PPM)
 }
 
-fn log_refusal_tag(refusal: &Refusal) -> seats_step::LogRefusalTag {
+fn log_refusal_tag(refusal: &Cause) -> seats_step::LogRefusalTag {
     match refusal {
-        Refusal::HeadMoved { .. } => seats_step::LogRefusalTag::HeadMoved,
-        Refusal::Ended { .. } => seats_step::LogRefusalTag::Ended,
-        Refusal::NotSilent { .. } => seats_step::LogRefusalTag::NotSilent,
-        Refusal::NotWriter | Refusal::Fenced => seats_step::LogRefusalTag::NotWriterOrFenced,
+        Cause::HeadMoved { .. } => seats_step::LogRefusalTag::HeadMoved,
+        Cause::Ended { .. } => seats_step::LogRefusalTag::Ended,
+        Cause::NotSilent { .. } => seats_step::LogRefusalTag::NotSilent,
+        Cause::NotWriter | Cause::Fenced => seats_step::LogRefusalTag::NotWriterOrFenced,
         _ => seats_step::LogRefusalTag::Other,
     }
 }
 
 /// Rate-parameterized counterpart of [`seat_refused`], sizing the `NotSilent`
 /// `retry_after` wait with the pool's actual `ClockBounds::max_rate_ppm` (never
-/// shorter than Logkeeper's baseline [`logkeeper_contract::fence_retry_after`]).
-pub fn seat_refused_with_rate(db: Db, refusal: Refusal, max_rate_ppm: u32) -> Anomaly {
+/// shorter than Logkeeper's baseline [`logkeeper_proto::fence_retry_after`]).
+pub fn seat_refused_with_rate(db: Db, refusal: Cause, max_rate_ppm: u32) -> Anomaly {
     match (seats_step::seat_refusal_class(log_refusal_tag(&refusal)), refusal) {
-        (seats_step::SeatRefusalClass::HeadMoved, Refusal::HeadMoved { current }) => {
+        (seats_step::SeatRefusalClass::HeadMoved, Cause::HeadMoved { current }) => {
             head_moved(db, format!("found version {}", current.version.0))
         }
-        (seats_step::SeatRefusalClass::EndedHeadMoved, Refusal::Ended { .. }) => head_moved(db, "it ended"),
-        (seats_step::SeatRefusalClass::NotSilent, Refusal::NotSilent { remaining_ms }) => {
+        (seats_step::SeatRefusalClass::EndedHeadMoved, Cause::Ended { .. }) => head_moved(db, "it ended"),
+        (seats_step::SeatRefusalClass::NotSilent, Cause::NotSilent { remaining_ms }) => {
             Anomaly::from_code(rtdb_cell_registers::errors::WRITER_NOT_SILENT,
                 format!("{db}: the keepers heard its segment's writer within q; a fence lands in {remaining_ms} ms at the earliest"))
-                .with_retry_after(logkeeper_contract::fence_retry_after_with_rate(remaining_ms, max_rate_ppm))
+                .with_retry_after(logkeeper_proto::fence_retry_after_with_rate(remaining_ms, max_rate_ppm))
         }
         (seats_step::SeatRefusalClass::NotHeld, _) => not_held(db),
         (_, refusal) => log_error(refusal),
@@ -362,7 +359,7 @@ impl Seats {
         let log = self.log(db);
         let observed = match log.observe_head().await {
             Ok(observed) => observed,
-            Err(Refusal::NotFound) => return Ok(None),
+            Err(Cause::NotFound) => return Ok(None),
             Err(error) => return Err(log_error(error)),
         };
         rtdb_log::checked_head(&log, &observed.head.value)?;
@@ -586,7 +583,7 @@ impl Seats {
     /// The permit to seal over the `Open` head of `db` at `version` that names `writer`, if one exact read of that writer's own
     /// advertisement proves it gone. A live, unreadable or unverifiable writer is not gone.
     pub(super) async fn writer_gone(
-        &self, db: Db, version: u64, writer: KeyDigest, wall: &dyn logkeeper_effects::WallClock,
+        &self, db: Db, version: u64, writer: KeyDigest, wall: &dyn bijection_effects::WallClock,
     ) -> Result<Option<Permit>> {
         let Some(observed) = self.observe(db).await? else { return Ok(None) };
         let Some(subject) = HotWriter::bound(&self.log(db), &observed.head) else { return Ok(None) };
@@ -703,7 +700,7 @@ pub(crate) fn sealed_at_park(segment: &SegmentRef, parked: &Head) -> Option<Writ
 pub(crate) async fn keep_parked_fence(
     registers: &DueStore, cell: &Cell, log: &DatabaseLog, head: &Versioned<Head>, writer_epoch: u64,
 ) -> Result<()> {
-    let Head::Sealed { cut: logkeeper_contract::SealedCut { through, .. }, .. } = &head.value else { return Ok(()) };
+    let Head::Sealed { cut: logkeeper_proto::SealedCut { through, .. }, .. } = &head.value else { return Ok(()) };
     let Some(checkpoint) = head.value.checkpoint() else { return Ok(()) };
     let (is_sealed, genesis_base) = match &checkpoint.evidence {
         CheckpointEvidence::Sealed { genesis, .. } => (true, genesis.base.0),
@@ -734,7 +731,7 @@ pub(super) use terminal::{can_pass, counters_pending, counters_unread};
 #[cfg(test)]
 mod tests {
     use super::*;
-    use logkeeper_contract::DurablePoint;
+    use logkeeper_proto::DurablePoint;
     use rtdb_cell_registers::standing::{Quarantine, TerminalDecision};
 
     fn granted(standing: &Standing, kind: SeatKind) -> Result<SeatGrant> {
@@ -829,19 +826,19 @@ mod tests {
             owner: logkeeper_testkit::test_group("pool"),
             version: HeadVersion(3),
             value: Head::Sealed {
-                cut: logkeeper_contract::SealedCut { through: Lsn(2), chain: [0; 32], opaque_root_digest: [1; 32] },
+                cut: logkeeper_proto::SealedCut { through: Lsn(2), chain: [0; 32], opaque_root_digest: [1; 32] },
                 proof: DurablePoint::Empty,
             },
             annex: Bytes::new(),
         };
-        assert_eq!(seat_refused(db, Refusal::HeadMoved { current: Box::new(parked.clone()) }).code.name, HEAD_MOVED);
-        assert_eq!(seat_refused(db, Refusal::Ended { current: Box::new(parked) }).code.name, HEAD_MOVED);
-        assert_eq!(seat_refused(db, Refusal::NotWriter).code.name, NOT_HELD);
-        assert_eq!(seat_refused(db, Refusal::Fenced).code.name, NOT_HELD);
-        let silent = seat_refused(db, Refusal::NotSilent { remaining_ms: 900 });
+        assert_eq!(seat_refused(db, Cause::HeadMoved { current: Box::new(parked.clone()) }).code.name, HEAD_MOVED);
+        assert_eq!(seat_refused(db, Cause::Ended { current: Box::new(parked) }).code.name, HEAD_MOVED);
+        assert_eq!(seat_refused(db, Cause::NotWriter).code.name, NOT_HELD);
+        assert_eq!(seat_refused(db, Cause::Fenced).code.name, NOT_HELD);
+        let silent = seat_refused(db, Cause::NotSilent { remaining_ms: 900 });
         assert_eq!(silent.code, rtdb_cell_registers::errors::WRITER_NOT_SILENT, "NotSilent keeps its wait, never NotHere");
         assert!(!silent.is_not_here());
-        assert_eq!(silent.retry_after(), Some(logkeeper_contract::fence_retry_after(900)));
+        assert_eq!(silent.retry_after(), Some(logkeeper_proto::fence_retry_after(900)));
     }
 }
 

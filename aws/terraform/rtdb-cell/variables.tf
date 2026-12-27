@@ -198,6 +198,9 @@ variable "keepers" {
     - `max_q_ms`: the longest `q` that the keepers admit, their `quiet_ms`. Null, the default, is `q_ms`. To raise `q_ms`,
       raise this first and refresh the keepers of all zones (README, "Changing the writer silence").
     - `segment_expiry_secs`: every keeper's segment expiry, at least 60 · `max_q_ms`.
+    - `operator_key`: the Ed25519 public key, in 64 lowercase hex digits, of the operator who says that a store of a
+      keeper was destroyed (`rtdb destroyed-keeper-store`), the deployment's `keepers.operatorKey`. Null, the default,
+      names none: then no operator's word counts, and what a lost keeper stored stays owed (README, "Keepers").
   EOT
   type = object({
     subnet_ids            = list(string)
@@ -210,6 +213,7 @@ variable "keepers" {
     q_ms                  = optional(number, 10000)
     max_q_ms              = optional(number)
     segment_expiry_secs   = optional(number, 21600)
+    operator_key          = optional(string)
     metrics = optional(object({
       workspace_arn         = string
       image_repository_name = string
@@ -239,6 +243,11 @@ variable "keepers" {
   validation {
     condition     = floor(var.keepers.segment_expiry_secs) == var.keepers.segment_expiry_secs && var.keepers.segment_expiry_secs * 1000 >= 60 * coalesce(var.keepers.max_q_ms, var.keepers.q_ms)
     error_message = "Give keepers.segment_expiry_secs as whole seconds of at least 60 · the longer of q_ms and max_q_ms."
+  }
+  # `rtdb_deploy::deployment::Keepers::resolved_operator_key` reads the same form.
+  validation {
+    condition     = var.keepers.operator_key == null ? true : can(regex("^[0-9a-f]{64}$", var.keepers.operator_key))
+    error_message = "Give keepers.operator_key as an Ed25519 public key in 64 lowercase hex digits."
   }
 }
 

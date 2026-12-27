@@ -48,7 +48,9 @@
       }
     },
     {
-      "paths": ["rust/crates/cell-registers/src/records.rs"],
+      "paths": [
+        "rust/crates/cell-registers/src/records.rs"
+      ],
       "require": {
         "drop creation drives each act against the same register, key and record": "let port = \\|act\\| async move \\{\\s*Ok::<_, std::convert::Infallible>\\(\\s*create_row_act\\(register, key, value, act\\)\\.await\\.unwrap_or_else\\(create_row_run::Told::Failed\\),\\s*\\)\\s*\\};\\s*let Ok\\(end\\) = rtdb_effects::plan::drive\\(create_row_run::begin\\(\\), port\\)\\.await;\\s*end\\s*\\}",
         "a refused create reads its key and an uncertain create settles its prepared write": "Act::Create => \\{\\s*let mut prepared = register\\.prepare_create\\(key, value\\)\\?;\\s*match register\\.send\\(&mut prepared\\)\\.await\\? \\{\\s*SendOutcome::Applied\\(tag\\) => Told::Created\\(tag\\),\\s*SendOutcome::NotApplied => Told::Occupied,\\s*SendOutcome::Unknown => Told::Unknown\\(prepared\\),\\s*\\}\\s*\\}\\s*Act::Read => read_created_row\\(register, key\\)\\.await\\?,\\s*Act::Settle\\(prepared\\) => settle_created_row\\(register, &prepared\\)\\.await,",
@@ -57,7 +59,9 @@
       }
     },
     {
-      "paths": ["rust/crates/cell-registers/src/records/create_row_run.rs"],
+      "paths": [
+        "rust/crates/cell-registers/src/records/create_row_run.rs"
+      ],
       "require": {
         "only a confirmed create wins and both conflict paths keep the competing row": "match \\(self\\.stage, told\\) \\{\\s*\\(Stage::Creating, Told::Created\\(place\\)\\) => Next::Done\\(Ok\\(Created::Mine\\(place\\)\\)\\),\\s*\\(Stage::Settling, Told::Created\\(place\\)\\) => Next::Done\\(Ok\\(Created::Mine\\(place\\)\\)\\),\\s*\\(Stage::Creating, Told::Occupied\\) => Next::Ask\\(Act::Read, CreateRowRun \\{ stage: Stage::Reading \\}\\),\\s*\\(Stage::Creating, Told::Unknown\\(write\\)\\) =>\\s*Next::Ask\\(Act::Settle\\(write\\), CreateRowRun \\{ stage: Stage::Settling \\}\\),\\s*\\(Stage::Reading, Told::Found\\(row\\)\\) => Next::Done\\(Ok\\(Created::Theirs\\(row\\)\\)\\),\\s*\\(Stage::Settling, Told::Found\\(row\\)\\) => Next::Done\\(Ok\\(Created::Theirs\\(row\\)\\)\\),\\s*\\(Stage::Reading, Told::Missing\\) => Next::Done\\(Err\\(Unfinished::Vanished\\)\\),\\s*\\(Stage::Settling, Told::Unsettled\\) => Next::Done\\(Err\\(Unfinished::Unsettled\\)\\),\\s*\\(_, Told::Failed\\(why\\)\\) => Next::Done\\(Err\\(Unfinished::Failed\\(why\\)\\)\\),\\s*\\(_, _\\) => Next::Done\\(Err\\(Unfinished::Mismatch\\)\\),\\s*\\}"
       }

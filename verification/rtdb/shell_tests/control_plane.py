@@ -377,10 +377,10 @@ class ControlPlaneShellTests(ShellCase):
             ("keeper-certified-zones", "in-process signatures verify with the zone provisioned for the signing key",
              "then(|| zone.clone())", 'then(|| Zone::new("euw1-az9").unwrap())'),
             ("scoped-head-cas", "the ambiguous scoped head is won only on exact readback",
-             "Some(object) => Condition::Matches(self.published(object.clone()).await?.tag),", "Some(_) => Condition::Absent,"),
+             "let condition = Condition::Matches(self.published(object.clone()).await?.tag);", "let condition = Condition::Absent;"),
             ("scoped-head-cas", "the ambiguous scoped head is won only on exact readback",
-             "condition => put_if_exact(self.store.as_ref(), key, stored.clone(), condition).await?,",
-             "condition => put_if(self.store.as_ref(), key, stored.clone(), condition).await?,"),
+             "put_if_exact(self.store.as_ref(), key, stored.clone(), condition).await?",
+             "self.store.put_if(key, stored.clone(), condition).await?"),
             ("scoped-head-cas", "only a create-only gate can start provisioning and ambiguity requires the exact published head",
              "if observed == initial => Ok(tag),", "=> Ok(tag),"),
             ("scoped-head-cas", "a helper creates only generation markers and activates their tags under the same birth",
@@ -1349,8 +1349,8 @@ class ControlPlaneShellTests(ShellCase):
     def test_logical_predecessor_is_authenticated(self):
         shell = "founder-authority"
         for law, original, mutants in (
-            ("the head binds its logical predecessor from its keeper seal and retains it across physical rolls",
-             "let birth = if rolls.is_some() { birth } else { birth.after_seal(&next.head, epoch) };",
+            ("a roll keeps the stored predecessor of its epoch and every other seal records the one that it opens",
+             "let birth = if rolls { birth } else { birth.after_seal(&next.head, epoch) };",
              ("let birth = birth.after_seal(&next.head, epoch);",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
@@ -1549,12 +1549,14 @@ class ControlPlaneShellTests(ShellCase):
              "for unread in &snapshot.unread { self.passes_over(unread.database, pool); }", ("",)),
             ("a hold on a pool is named by its key alone",
              "if self.pool_segment_hold_key(pool, database)?.as_str() != key {", ("if false {",)),
-            ("one bounded lookahead turn survives saturation without advancing ordinary admission",
-             "let traversal = if free == 0 { &mut self.overflow.traversal } else { &mut self.admission };",
-             ("let traversal = &mut self.admission;",)),
-            ("each departure keeps its original tag through promotion and only completion permits release",
-             "if let Err(error) = releases.records.release_pool_segments(&held).await {",
-             ("releases.records.release_pool_segments(&held).await?; if false {",)),
+            ("a hold on a pool ends by the tag that was judged, and only once nothing that the pool wrote is on record",
+             "Ok(false) => return,", ("Ok(false) => self.records.release_pool_segments(held).await.map(drop),",)),
+            ("a hold on a pool ends by the tag that was judged, and only once nothing that the pool wrote is on record",
+             ".is_on_record_here().await.map(|here| !here).map_err(rtdb_log::log_error)", (".is_on_record_here().await.map(|here| !here).or(Ok(true))",)),
+            ("a hold on a pool ends by the tag that was judged, and only once nothing that the pool wrote is on record",
+             ".log_retirement(database.0).await?.is_gone()", (".log_retirement(database.0).await?.is_owed()",)),
+            ("the hold review pages through every hold of its own pool and skips none for an earlier one",
+             "walk.advance(next, None)?;", ("break;",)),
         ):
             self.check_rejected_replacements("route-journal", law, original, mutants)
 
@@ -2501,8 +2503,8 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "the RTDB keeper transport uses Logkeeper's directory",
-            "logkeeper_net::connect(transport_identity, directory.discovery().clone())",
-            ("logkeeper_net::connect(transport_identity, direct_addresses)",),
+            "transport_identity, directory.discovery().clone(), Arc::clone(effects.monotonic()),",
+            ("transport_identity, direct_addresses, Arc::clone(effects.monotonic()),",),
         )
         self.check_forbidden_replacements(
             shell, "RTDB has no keeper family fallback",
@@ -2513,28 +2515,15 @@ class ControlPlaneShellTests(ShellCase):
     def test_logkeeper_head_writes_stay_within_the_nodes_storage_domain(self):
         shell = "logkeeper-head-domains"
         for law, original, mutant in (
-            ("head resources derive only from the registered domain",
-             'Self::DomainHeads => vec![scope_prefixes(cluster, scope).heads.pattern()]',
-             'Self::DomainHeads => vec![cluster_prefixes(cluster).heads.pattern()]'),
-            ("the node swap is an If-Match put of only heads in its domain",
-             'vec![Resource::DomainHeads, Resource::DomainMaintenanceCursors], Some(Condition::CompareAndSwap)',
-             'vec![Resource::AllHeadObjects], Some(Condition::CompareAndSwap)'),
-            ("the node create requires absence within its registered domain",
-             'vec![Resource::DomainHeads, Resource::DomainMaintenanceCursors], Some(Condition::CreateOnly)',
-             'vec![Resource::AllHeadObjects], Some(Condition::CreateOnly)'),
             ("the cell IAM domain comes from the declared storage domain",
              'domain      = var.storage.domain', 'domain      = "other"'),
             ("the cell renders member head grants in its single storage domain",
              'domain        = local.domain', 'domain        = "other"'),
-            ("the cell renders member head grants in its single storage domain",
-             'node     = local.registers_policy.member_node\n', 'node     = local.registers_policy.node\n'),
             ("member register grants preserve action conditions and match the account scoped role",
              'op => merge(try(jsondecode(grants[0].rule).Condition[op], {}), try(local.member_conditions[jsondecode(grants[0].roles)[0]][op], {}))',
              'op => try(jsondecode(grants[0].rule).Condition[op], {})'),
             ("member register grants preserve action conditions and match the account scoped role",
              'jsonencode([grant.rule, grant.roles]) => grant...', 'jsonencode([grant.rule]) => grant...'),
-            ("pool task role head grants inherit the cell domain",
-             'domain        = var.cell.domain', 'domain        = "other"'),
             ("pool domain inspection reads the durable binding",
              'let binding = records.pool_domain(&pool).await?.ok_or_else(||',
              'let binding = Some(Domain::new("main")).ok_or_else(||'),
@@ -2554,34 +2543,31 @@ class ControlPlaneShellTests(ShellCase):
              'if !self.enter(&cancellation).await? { return Ok(()); }', 'let _ = self.enter(&cancellation).await;'),
             ("a node replays its served log and settles its claims only after it entered its pool",
              'if let Err(error) = served.recover_served().await {', 'if let Err(error) = served.run_served(cancellation.clone()).await {'),
-            ("a node retires keys only after it entered its pool",
-             'driver.spawn(async move { retiring.start_retirements() });', 'retiring.start_retirements()?;'),
             ("no component starts before the process entered its pool",
              '() = entered.cancelled() => {}', '() = std::future::ready(()) => {}'),
             ("only an entry, or a process that enters no pool, lets the components start",
              'if !self.enters { self.entered.cancel(); }', 'self.entered.cancel();'),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
-
-        self.check_forbidden_replacements(
-            shell, "cell and pool IAM do not enumerate a Terraform pool inventory",
-            'node     = local.registers_policy.member_node\n',
-            ('node     = concat(local.registers_policy.member_node, var.node_pools)\n',),
+        self.check_rejected_replacements(
+            shell, "an unconditional put of a head, its annex or a key is denied",
+            '"Condition":{"Null":{"s3:if-match":["true"],"s3:if-none-match":["true"]}},"Effect":"Deny","Resource":["arn:${partition}:s3:::${log_registers}/head/${domain}/*"',
+            ('"Condition":{"Null":{"s3:if-match":["true"]}},"Effect":"Deny","Resource":["arn:${partition}:s3:::${log_registers}/head/${domain}/*"',
+             '"Condition":{"Null":{"s3:if-match":["true"],"s3:if-none-match":["true"]}},"Effect":"Deny","Resource":["arn:${partition}:s3:::${log_registers}/head/*"'),
         )
-
-        swap_condition = (
-            '["${log_registers}/head/${domain}/*"], ["${log_registers}/head-annex/${domain}/retirement-directory", '
-            '"${log_registers}/head-annex/${domain}/*/*-after"]))}, '
-            '"Condition": {"Null": {"s3:if-match": "false"')
-        for root in ("cell", "pool"):
-            self.check_rejected_replacements(
-                shell, f"the rendered {root} swap targets only the registered domain", swap_condition,
-                (swap_condition.replace("${domain}/", ""), swap_condition.replace('"false"', '"true"')),
-            )
-            self.check_forbidden_replacements(
-                shell, f"a rendered {root} allow cannot write wildcard head prefixes",
-                swap_condition, (swap_condition.replace("${domain}/", ""),),
-            )
+        for law, original, mutant in (
+            ("the log's grants are rendered for the registered domain alone",
+             "for role, statements in jsondecode(templatefile(local.log_policy_document, merge(local.log_facts, {\n      primary_key",
+             "for role, statements in jsondecode(templatefile(local.log_policy_document, merge(local.registers_facts, {\n      primary_key"),
+            ("the log's grants are Logkeeper's own statements over the registered domain",
+             "scope: Part::Id(&scope),", 'scope: Part::Token("*"),'),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+        self.check_forbidden_replacements(
+            shell, "a rendered cell allow cannot write wildcard head prefixes",
+            '"Action": ["s3:GetObject"], "Resource": ${jsonencode(["${log_registers}/head/*"])}',
+            ('"Action": ["s3:PutObject"], "Resource": ${jsonencode(["${log_registers}/head/*"])}',),
+        )
 
     def test_member_storage_authority_stays_with_the_cell_and_account(self):
         for law, original, mutant in (
@@ -2676,8 +2662,11 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "pool-feed", "subscription endings route every keeper fault and only cancellation suppresses the refusal",
-            "FeedEnd::Corrupted | FeedEnd::MalformedFrame { .. } => FeedFault::Corrupted,",
-            ("FeedEnd::Corrupted | FeedEnd::MalformedFrame { .. } => return None,",),
+            "FeedEnd::Corrupted => FeedFault::Corrupted,", ("FeedEnd::Corrupted => return None,",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed", "subscription endings route every keeper fault and only cancellation suppresses the refusal",
+            "FeedEnd::Unread(error) => return Some(refusal(&error)),", ("FeedEnd::Unread(_) => return None,",),
         )
 
     def test_pool_envelope_preserves_the_cell_gate_and_the_published_estimates(self):
@@ -2703,16 +2692,6 @@ class ControlPlaneShellTests(ShellCase):
     def test_pool_feed_horizons_are_scoped_to_delivered_shards(self):
         for law, original, mutant in (
             (
-                "only a drained keeper range supplies a page horizon",
-                "is_some_and(|held| !sampled.contains_key(&held.range_id))",
-                "is_none()",
-            ),
-            (
-                "the horizon vector includes live and waiting successor ranges without inventing timestamps",
-                ".chain(&position.pending_merges).map(|cursor|",
-                ".map(|cursor|",
-            ),
-            (
                 "a page claims completeness only with a sweep's claim",
                 "named_in_pages: claim.as_ref().map(Claim::pages),",
                 "named_in_pages: None,",
@@ -2729,8 +2708,8 @@ class ControlPlaneShellTests(ShellCase):
             ),
             (
                 "only a consumed change with authenticated cursor and matching birth can trigger a due probe",
-                "log_address::names(&birth.witness.genesis.log_ref, &change.db),",
-                "true,",
+                "if !log_address::names(&birth.witness.genesis.log_ref, &change.db) {",
+                "if false {",
             ),
             (
                 "only a consumed change with authenticated cursor and matching birth can trigger a due probe",
@@ -2789,51 +2768,54 @@ class ControlPlaneShellTests(ShellCase):
             ),
             (
                 "a full subscription page carries no horizon from its undelivered tail",
-                "shard_horizons: Vec::new(), not_covered: Vec::new(),",
-                "shard_horizons: wire_horizons(&feed_page.horizons, sweeps), not_covered: Vec::new(),",
+                "shard_horizons: Vec::new(), not_covered: Vec::new(),\n                                        }, full,",
+                "shard_horizons: wire_horizons(&ranges, sweeps), not_covered: Vec::new(),\n                                        }, full,",
             ),
             (
                 "a full subscription page carries no horizon from its undelivered tail",
                 "}, full, delivered.as_ref(), delivered.as_ref()).await;",
                 "}, full, delivered.as_ref(), Some(&feed_page.position)).await;",
             ),
-            (
-                "repair keeps its original span pinned until its final page",
-                "at: next,",
-                "at: encode_cursor_token(&through_cursor, &through_vec),",
-            ),
         ):
             self.check_rejected_replacements("pool-feed", law, original, (mutant,))
 
-    def test_pool_feed_moves_cursors_per_range_and_drains_and_expands_closed_ranges(self):
-        more = "a More page advances only its own range's cursor"
-        self.check_rejected_replacements("pool-feed", more, "if &next_cursor.range_id != range_id {", ("if false {",))
-        self.check_rejected_replacements("pool-feed", more, "*slot = next_cursor;", ("next.cursors.push(next_cursor);",))
-        drained = "a range leaves the position only as the drained one, after its terminal page is decoded"
-        self.check_rejected_replacements(
-            "pool-feed", drained, "next.cursors.retain(|c| &c.range_id != drained_id);", ("next.cursors.clear();",))
-        self.check_rejected_replacements(
-            "pool-feed", drained, "if !position.cursors.iter().any(|c| &c.range_id == drained_id) {", ("if false {",))
-        self.check_rejected_replacements(
-            "pool-feed", drained, "decode_advances(selection, page.entries, &mut changes)?;",
-            ("if matches!(page.end, RangePageEnd::More { .. }) { decode_advances(selection, page.entries, &mut changes)?; }",),
-        )
-        successors = "every successor in the interval is held live or pending at its exact start cursor"
-        self.check_rejected_replacements(
-            "pool-feed", successors, "next.pending_merges.push(cursor.clone());", ("let _ = cursor;",))
-        self.check_rejected_replacements(
-            "pool-feed", successors, "if !intersects_selection(&cursor.range_id.interval, selection) {", ("if true {",))
-        merge = "a merged successor is activated only once no live cursor overlaps it"
-        self.check_rejected_replacements("pool-feed", merge, "if blocked_by_live {", ("if false {",))
-        busy = "a keeper refusal or malformed answer fails the page"
-        self.check_rejected_replacements(
-            "pool-feed", busy, "Err(error) => Err(error),\n        };\n        answer.map(RangeRead::Replay)",
-            ("Err(_) => unreachable!(),\n        };\n        answer.map(RangeRead::Replay)",),
-        )
-        self.check_rejected_replacements(
-            "pool-feed", busy, "ReadRangeError::KeeperRefused(r) => FeedPollError::KeeperRefused(r),",
-            ("ReadRangeError::KeeperRefused(_) => unreachable!(),",),
-        )
+    def test_pool_feed_reads_every_head_after_a_gap_and_a_page_carries_what_it_passes(self):
+        gap = "a page moves only the cursor of its keeper, and one that does not go on from there leaves every head to read"
+        gone = "a keeper that leaves while it refuses leaves every head to read"
+        ring = "the reading after a gap passes only the databases that its page reads"
+        named = "every selected database that a commit or a gap names is read before the page carries its position"
+        end = "a feed page reports More unless no head is left to read and every keeper that answered had nothing more"
+        refused = "a refused keeper moves no cursor, and a page that no keeper answered fails"
+        wait = "a wait moves the position only past commits that the selection does not tell of, so it can be cancelled anywhere"
+        for law, original, mutants in (
+            (gap, "        if !continued {\n", ("        if false {\n",)),
+            (gap, "KeeperPoint::Joined => page.from_wal_seq == 0,", ("KeeperPoint::Joined => true,",)),
+            (gap, "KeeperPoint::At { store, wal_seq } => page.continues(store, wal_seq),",
+             ("KeeperPoint::At { wal_seq, .. } => page.from_wal_seq == wal_seq,",)),
+            (gap, "self.cursors.iter_mut().find(|held| held.keeper == keeper)", ("self.cursors.first_mut()",)),
+            (gone, "                self.position.owe_heads();\n", ("",)),
+            (gone, "} else if self.current.contains(&keeper) {", ("} else {",)),
+            (ring, "position.set_ring(ring_step::taken(ring, next));", ("position.set_ring(None);",)),
+            (named, "let changes = self.tell(selection, wanted).await?;",
+             ("let changes = self.tell(selection, wanted).await.unwrap_or_default();",)),
+            (named, "changes.extend(told.map_err(FeedPollError::Unread)?.into_iter().flatten());",
+             ("changes.extend(told.into_iter().flatten().flatten());",)),
+            (named, "wanted.extend(reading.named.iter().map(|(db, named)| (*db, Some(*named))));", ("",)),
+            (named, "owed.into_iter().map(|db| (db, None)).collect();", ("BTreeMap::new();",)),
+            (end, "!reading.position.owes_heads() && reading.open().is_empty()",
+             ("reading.open().is_empty()", "!reading.position.owes_heads()", "changes.is_empty()")),
+            (end, "        if page.is_current() {\n            self.current.insert(keeper);",
+             ("        if page.commits.is_empty() {\n            self.current.insert(keeper);",)),
+            ("a page that goes backwards or holds too many commits is no answer",
+             "page.next_wal_seq < page.from_wal_seq || page.commits.len() > max as usize",
+             ("page.next_wal_seq < page.from_wal_seq", "page.commits.len() > max as usize")),
+            (refused, "self.refused.insert(keeper, cause);", ("self.current.insert(keeper);",)),
+            (refused, "return Err(FeedPollError::KeeperRefused(cause));\n        }\n        reading.dismiss",
+             ("tracing::warn!(?cause);\n        }\n        reading.dismiss",)),
+            (wait, "if !cursor.is_continued_by(&page) || self.names_selected(selection, &page).await? {",
+             ("if !cursor.is_continued_by(&page) {", "if self.names_selected(selection, &page).await? {")),
+        ):
+            self.check_rejected_replacements("pool-feed", law, original, mutants)
 
     def test_an_oversized_cell_item_settles_alone_unless_it_exceeds_transport(self):
         law = "a Cell page accepts an oversized first item and defers the next unless the item alone exceeds transport"
@@ -2845,44 +2827,16 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_a_cell_byte_spill_keeps_the_initial_live_keeper_sample(self):
         self.check_rejected_replacements(
-            "pool-feed", "a byte spill narrows the original live keeper sample",
-            "            Some(&sampled)\n        } else {", ("            None\n        } else {",),
+            "pool-feed", "a byte spill reads again from the same sample of the keepers with a smaller limit",
+            "read.feed.read_page(&selection, Some(&from), limit)", ("read.feed.read_page(&selection, start, limit)",),
         )
 
-    def test_keeper_replay_keeps_its_exact_ceiling(self):
-        self.check_rejected_replacements(
-            "pool-feed", "keeper replay validates the exact nested ceiling and source order before routing",
-            "after.owner == through.owner && after.generation == through.generation && after.seq > through.seq", ("false",),
-        )
-
-    def test_pool_feed_replays_losses_as_explicit_reset_and_never_skips_entries(self):
-        replay = "a hole in retained entries refuses replay"
-        gap = "a gap is delivered as Continuity::Reset { Gap } and never advanced past silently"
-        prefix = "a settled position preserves even an empty prefix before a gap"
-        for law, original, mutant in (
-            (replay, "self.source.replay(cursor, &span).await", "self.source.replay(cursor, &ReplaySpan { to: None, ..span }).await"),
-            (replay, "page.end, (examined, from_replay),", "page.end, (examined, false),"),
-            (gap, "if page_step::settle_before_gap(advanced, changes.len()) {", "if false {"),
-            (prefix, "page_step::settle_before_gap(advanced, changes.len())", "page_step::settle_before_gap(false, changes.len())"),
-            (prefix, "return Ok((pos, true));", "return Ok((pos, false));"),
-            (prefix, "let moved = next_pos != pos;", "let moved = false;"),
-            (prefix, "advanced |= moved;", "advanced = moved;"),
-            ("a keeper page with examined work cannot reuse its continuing cursor",
-             "page_step::stationary(examined, from_replay)", "page_step::stationary(0, from_replay)"),
-            (gap, "reason: ResetReason::Gap {\n                    range: gap.range,",
-             "reason: ResetReason::Gap {\n                    range: pos.cursors[0].range_id.clone(),"),
-            (gap, "continuity: Continuity::Continuous,\n                end: FeedPageEnd::More,",
-             "continuity: Continuity::Continuous,\n                end: FeedPageEnd::CaughtUp,"),
-            ("a feed page reports More unless every live cursor reported no further advance",
-             "end: if page_step::has_budget(remaining) { FeedPageEnd::CaughtUp } else { FeedPageEnd::More },",
-             "end: FeedPageEnd::CaughtUp,"),
-        ):
-            self.check_rejected_replacements("pool-feed", law, original, (mutant,))
+    def test_pool_feed_never_stands_past_a_change_it_does_not_carry(self):
         self.check_rejected_replacements(
             "pool-feed",
             "a poll page never stands past a change it does not carry",
             "limit = pool_watch_step::retry_limit(index, limit).ok_or_else(incomplete)?;",
-            ("let _ = index;\n            return Ok(AppliedPage { changes, from, horizons: page.horizons, position: page.position, continuity: page.continuity, end: page.end });",),
+            ("let _ = index;\n            return Ok(AppliedPage { changes, from, position: page.position, end: page.end });",),
         )
         self.check_rejected_replacements(
             "pool-feed",
@@ -2912,81 +2866,6 @@ class ControlPlaneShellTests(ShellCase):
             "*delivered = Some(feed_page.position.clone());",
             ("let _ = &delivered;",),
         )
-        self.check_rejected_replacements(
-            "pool-feed",
-            "every selected head or lifecycle transition reaches the replay page",
-            "let kind = classify_head(&adv.head, &annex, &standing, adv.previous_fired_root).map_err(|e| {\n            FeedPollError::MalformedFrame { detail: e.to_string() }\n        })?;\n        out.push(FeedChange {",
-        )
-        self.check_rejected_replacements(
-            "pool-feed",
-            "every selected head or lifecycle transition reaches the replay page",
-            "decode_advances(selection, page.entries, &mut changes)?;",
-            ("let _ = (selection, page.entries);",),
-        )
-        self.check_rejected_replacements(
-            "pool-feed",
-            "the pinned span refuses a position below its durable replay floor",
-            "Err(Refusal::CursorExpired { .. } | Refusal::NotFound) => {",
-            (
-                "Err(Refusal::NotFound) => {",
-                "Err(Refusal::CursorExpired { .. } | Refusal::NotFound | Refusal::Corrupted) => {",
-            ),
-        )
-        self.check_rejected_replacements(
-            "pool-feed",
-            "the pinned span refuses a position below its durable replay floor",
-            "log.advance_replay_vector(&floor)\n                        .await\n                        .map_err(ReadRangeError::KeeperRefused)?",
-            ("log.advance_replay_vector(&floor).await.unwrap_or_default()",),
-        )
-        self.check_rejected_replacements(
-            "pool-feed",
-            "the pinned span refuses a position below its durable replay floor",
-            "return Err(ReadRangeError::CursorExpired {\n                    keeper_floor: encode_cursor_token(&floor, &floor_vec),\n                });",
-            ("return Ok(RangePage { entries: Vec::new(), end: RangePageEnd::More { next_cursor: cursor.clone() } });",),
-        )
-        replay_law = "keeper replay stops before selected coordinates without a historical opening"
-        self.check_rejected_replacements(
-            "pool-feed", replay_law,
-            "span.selection.iter().any(|interval| interval.contains(change.feed_key.as_bytes()))",
-            ("false", "true"),
-        )
-        self.check_forbidden_replacements(
-            "pool-feed", "keeper repair substituting a mutable head register for a historical transition",
-            "let next = if page.more {",
-            ("let _ = self.tier.scoped_heads();\n        let next = if page.more {",),
-        )
-        self.check_rejected_replacements(
-            "pool-feed", "keeper replay charges excluded coordinates before settling a position",
-            "remaining = left;", ("remaining -= changes.len();",),
-        )
-        ceiling_law = "keeper replay validates the exact nested ceiling and source order before routing"
-        self.check_rejected_replacements(
-            "pool-feed", ceiling_law, "resume.through.as_slice() != to_bytes", ("false",),
-        )
-        self.check_rejected_replacements(
-            "pool-feed", ceiling_law,
-            "through_vec.get(source).copied().unwrap_or(0) < after",
-            ("through_vec.get(source).copied().unwrap_or(0) <= after", "false"),
-        )
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            source = (ROOT / "rust/crates/pool-feed/src/lib.rs").read_text()
-            target = root / "rust/crates/pool-feed/src/lib.rs"
-            target.parent.mkdir(parents=True, exist_ok=True)
-            mutated = source.replace(
-                "let read_result = self.source.read(cursor, read_limit).await;",
-                "let _ = self.source.current_head(cursor);\n            let read_result = self.source.read(cursor, read_limit).await;",
-                1,
-            )
-            self.assertNotEqual(mutated, source)
-            target.write_text(mutated)
-            manifest = root / "pool-feed.json"
-            check = next(check for check in json.loads((RULES / "pool-feed.json").read_text())["checks"]
-                         if "a writer, keeper, or current head lookup in range replay" in check.get("forbid", {}))
-            manifest.write_text(json.dumps({"checks": [{"paths": check["paths"], "forbid": check["forbid"]}]}))
-            failures = check_shell(SourceTree(root), manifest)
-            self.assertEqual(len(failures), 1, failures)
-            self.assertIn("forbidden a writer, keeper, or current head lookup in range replay", failures[0])
 
     def test_drop_deadlines_state_the_configured_bound(self):
         shell = "drop-deadline"
@@ -3838,32 +3717,13 @@ class ControlPlaneShellTests(ShellCase):
             ("saturation defers only unstarted maintenance",
              "            permit = permit(&self.wake_permits) => Some(permit),\n            () = self.monotonic.sleep(self.config.escalation_ceiling) => None,",
              "            permit = permit(&self.wake_permits) => Some(permit),"),
-            ("ordinary node startup revisits lease pages without a writer",
-             "self.restore_collections(cancellation.clone()),", ""),
-            ("lease discovery pages the register family",
-             "self.store.list_page(&directory, after, 16)", "self.store.list_page(&directory, None, 16)"),
-            ("first demand is advertised under a fresh identity before lease publication",
-             "if self.advertise_segment_demand(database).await? { Told::Hinted(row) } else { Told::Moved }", "Told::Hinted(row)"),
-            ("cleanup fences the empty lease before deleting just the sampled marker",
-             "demand_run::open_row(leases.pending_segments.len(), (leases, tag))", "demand_run::open_row(0, (leases, tag))"),
-            ("cleanup fences the empty lease before deleting just the sampled marker",
-             "let installed = self.publish_lease_row(&key, tag.as_ref(), LeaseRow::Open(leases)).await?;", "let installed = true;"),
-            ("cleanup fences the empty lease before deleting just the sampled marker",
-             "demand_run::fence_result(installed, observed)", "demand_run::fence_result(true, observed)"),
-            ("cleanup fences the empty lease before deleting just the sampled marker",
-             "demand_run::hint_step(self.store.get_tagged(&hint).await?.map(|(_, tag)| tag))", "demand_run::hint_step(None)"),
-            ("demand traversal retries a failed continuation and compares the original pool tag",
-             "Expected::at(&pass.key, pass.tag.as_ref())?, &position, COLLECTION_PASS_FORMAT", "Expected::at(&pass.key, None)?, &position, COLLECTION_PASS_FORMAT"),
-            ("restore reads the lease before a bounded routed arm",
-             "arm_member_drops(registers, cell, pool, db, db, &[DueKind::Collect]).await", "Ok(())"),
-            ("live pending names request a writer pass",
-             "log.segment_key_state(&log.db, segment).await, rtdb_log::SegmentKeyState::Live",
-             "log.segment_key_state(&log.db, segment).await, rtdb_log::SegmentKeyState::Missing"),
-            ("missing head still reopens registered decisions",
-             "CollectionRecords::new(self.storage.store().as_ref()).recover_segment_leases(log).await?;", ""),
-            ("idle collection counts the remaining segment names after recovery",
-             "collected.pending += records.retired_key_leases(db).await?.pending_segments.len();", ""),
-            ("a keeper wake cannot settle outstanding collection",
+            ("a missing head still counts what the log owes",
+             "collected.pending += usize::from(row.is_owed());", ""),
+            ("idle collection counts what the log still owes",
+             "        collected.pending += pending_keys;\n", ""),
+            ("idle collection counts what the log still owes",
+             "usize::from(self.retire_parked_log(log, head).await?)", "0"),
+            ("outstanding collection is never told as done",
              "_ if collected.pending != 0 => FireOutcome::NotYet,", ""),
             ("a tenure asks whether it still ranks first before every fire of a batch, and ends when it does not",
              "self.batch.front().map(|_| self.ranks_first(self.now()))", "self.batch.front().map(|_| true)"),
@@ -4104,7 +3964,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a begun act neither polls the departed caller nor stops for it",
              "if !goes_on(begun, asked)", "if !asked"),
             ("only a definite refusal takes a write to Logkeeper back",
-             "matches!(answer, Err(WriteError::Definite(_)))", "answer.is_err()"),
+             "matches!(answer, Err(WriteFailure::Definite(_)))", "answer.is_err()"),
             ("an End counts as sent until every send of it is refused",
              "Ok((Err(end_run::Unfinished::Refused(_) | end_run::Unfinished::Passed(_)), _))", "Ok((Err(_), _))"),
             ("the park of a Suspend and of a Move counts as a write of the order",
@@ -4401,8 +4261,8 @@ class ControlPlaneShellTests(ShellCase):
              "Some(held) if held == receipt => Ok(RetireUnbornOutcome::RetiredUnborn(receipt)),",
              "Some(_) => Ok(RetireUnbornOutcome::RetiredUnborn(receipt)),"),
             ("the retirement names the child, its reserved feed key and the order's reservation and decision",
-             "feed_key: feed_key.clone(), reservation: order.reservation, decision: order.decision,",
-             "feed_key: feed_key.clone(), reservation: order.decision, decision: order.decision,"),
+             "feed_key, reservation: order.reservation, decision: order.decision,",
+             "feed_key, reservation: order.decision, decision: order.decision,"),
             ("an unborn end keeps its distinct checked ending",
              "EndKind::Unborn => Ok(CheckedEnding::unborn(db)),",
              "EndKind::Unborn => Ok(CheckedEnding::dropped(db, end, None)),"),
@@ -4447,39 +4307,33 @@ class ControlPlaneShellTests(ShellCase):
     def test_a_shards_collected_prefix_is_evidence_on_homes_line_for_every_storage_incarnation(self):
         shell = "floor-evidence"
         for law, original, mutant in (
-            ("the lease seal rejects late registration and preserves the bound before sweeping",
+            ("the lease seal rejects late registration and preserves the bound before the receipt",
              "let LeaseRow::Open(current) = row else { return Ok(Told::Sealed) };", "let LeaseRow::Open(current) = row else { return Ok(Told::Same) };"),
-            ("the lease seal rejects late registration and preserves the bound before sweeping",
-             "let joined = bound.joined(!leases.pending_segments.is_empty(),", "let joined = bound.joined(false,"),
-            ("the lease seal rejects late registration and preserves the bound before sweeping",
+            ("the lease seal rejects late registration and preserves the bound before the receipt",
+             "let made = bound.joined(leases.last_micros());", "let made = bound;"),
+            ("the lease seal rejects late registration and preserves the bound before the receipt",
              "bound = made;", "bound = Completion::from(record);"),
-            ("the lease seal rejects late registration and preserves the bound before sweeping",
+            ("the lease seal rejects late registration and preserves the bound before the receipt",
              "if self.publish_lease_row(&key, tag.as_ref(), LeaseRow::Sealed).await? {", "if true {"),
-            ("the lease seal rejects late registration and preserves the bound before sweeping",
+            ("the lease seal rejects late registration and preserves the bound before the receipt",
              "lease_deadline: ready.lease_deadline", "lease_deadline: rtdb_log::WitnessedDeadline::from_micros(0)"),
-            ("the lease seal rejects late registration and preserves the bound before sweeping",
-             "leases.last_micros());\n            let Some(made)", "None);\n            let Some(made)"),
-            ("the marker publication requires prepared evidence and absence of tombstones, final retirement and roots",
-             "let Some(bound) = self.seal_disposal_leases(database, record).await? else { return Ok(None) };",
-             "let bound = Completion::from(record);"),
-            ("the marker publication requires prepared evidence and absence of tombstones, final retirement and roots",
-             "disposal_step::publication_step(bound, fresh.map(Completion::from))", "Some(bound)"),
-            ("the lease seal rejects late registration and preserves the bound before sweeping",
-             "return Ok(Some(made));", "return Ok(Some(Completion::from(record)));"),
-            ("the marker publication requires prepared evidence and absence of tombstones, final retirement and roots",
+            ("the marker publication requires prepared evidence, a log that is gone and absence of tombstones, final retirement and roots",
+             "let bound = self.seal_disposal_leases(database, record).await?;", "let bound = Completion::from(record);"),
+            ("the marker publication requires prepared evidence, a log that is gone and absence of tombstones, final retirement and roots",
+             "if !disposal_step::publishable(bound, Completion::from(record)) {", "if false {"),
+            ("the lease seal rejects late registration and preserves the bound before the receipt",
+             "return Ok(made);", "return Ok(Completion::from(record));"),
+            ("the marker publication requires prepared evidence, a log that is gone and absence of tombstones, final retirement and roots",
              "if self.is_disposed(database).await?\n            || self.has_final_retirement(database).await?",
              "if self.has_final_retirement(database).await?"),
-            ("the marker publication requires prepared evidence and absence of tombstones, final retirement and roots",
+            ("the marker publication requires prepared evidence, a log that is gone and absence of tombstones, final retirement and roots",
              "|| self.has_final_retirement(database).await?", ""),
-            ("the marker publication requires prepared evidence and absence of tombstones, final retirement and roots",
+            ("the marker publication requires prepared evidence, a log that is gone and absence of tombstones, final retirement and roots",
              '|| !self.store.list(Some(&Passthrough::roots(database)?)).await?.is_empty()', ""),
-            ("terminal disposal and declared loss check the exact last identity",
-             "ended_log_deadline(end, lost, &retirements, None)",
-             "ended_log_deadline(end, retirements[0].0, &retirements, None)"),
-            ("terminal disposal and declared loss check the exact last identity",
-             "let terminal = local.first().map(", "let terminal = local.last().map("),
-            ("terminal disposal and declared loss check the exact last identity",
-             "ended_log_deadline(end, last, &rows, None)", "ended_log_deadline(end, rows[0].0, &rows, None)"),
+            ("the marker publication requires prepared evidence, a log that is gone and absence of tombstones, final retirement and roots",
+             "if !self.log_is_gone(database).await? { return Ok(None); }", ""),
+            ("one log is given up at one end",
+             "Some(_) => Err(malformed_retirement()),", "Some(_) => Ok(()),"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_rejected_replacements(
@@ -4624,7 +4478,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a serving capture checks the recorded segment and its key then confirms the same tenure after assembly",
              "self.confirm_capture(at, &segment).await?;", ""),
             ("a serving capture checks the recorded segment and its key then confirms the same tenure after assembly",
-             "writer.public_key().raw() != segment.genesis.segment_key.as_slice()", "false"),
+             "if !generation.is_of(segment.id) {", "if false {"),
             ("a serving barrier supplies the bucket time and only a park reads the keeper floor",
              "Some(time) => time,", "Some(_) => Timestamp(0),"),
             ("only the same occupied writer seat can lend its signer after tenure recording",
@@ -4888,11 +4742,10 @@ class ControlPlaneShellTests(ShellCase):
     def test_loss_and_restore_validate_the_exact_annex_before_register_writes(self):
         for law, original, mutant in (
             ("declare loss validates the exact head annex replaced by its CAS",
-             "                HeadAnnex::decode(&current.annex).ok_or_else(malformed)?;",
-             "HeadAnnex::decode(&next.annex).ok_or_else(malformed)?;"),
+             "if ending && !own { self.admit_end(head, next).await?; }", ""),
             ("cold restore validates the exact base annex before the register claim",
-             "HeadAnnex::decode(&base.annex).ok_or(Refusal::Corrupted)?;\n        // No mark or resolution",
-             "// No mark or resolution"),
+             "let annex = Self::require_unfenced_annex(&base.annex).map_err(read_error)?;",
+             "let annex = HeadAnnex::default();"),
             ("cold restore validates the exact base annex before the register claim",
              "if Self::marked(&annex).map_err(read_error)? {", "if false {"),
         ):
@@ -5076,7 +4929,7 @@ class ControlPlaneShellTests(ShellCase):
              "match seal_end(log, db, committed.head.version, LogEnding::Drop { through }, masking, envelope, bound).await? {",
              ("match seal_end(log, db, committed.head.version, LogEnding::Drop { through }, masking, envelope, None).await? {",)),
             ("a Drop without a corroborated held batch binds its incident and ends only at a tail that Logkeeper certifies",
-             "Err(Refusal::InvalidFence) if guessed => Ok(place_run::Told::NotLast),",
+             "Err(Cause::InvalidFence) if guessed => Ok(place_run::Told::NotLast),",
              ("Err(_) if guessed => Ok(place_run::Told::NotLast),",)),
             ("an undisputed Drop from Open fences the segment and is admitted only where no writer can park",
              "let late = order_may_precede_commits(committed, unparkable, evidence, tail.as_ref());", ("let late = false;",)),
@@ -5244,47 +5097,34 @@ class ControlPlaneShellTests(ShellCase):
             ("the private attachment verifies the same genesis, batch and cut before preparation",
              "check_park_birth(&current.value, masked_through(&current.annex)?, parked, masked_through(annex)?, cut, proof)?;", ""),
             ("the private attachment verifies the same genesis, batch and cut before preparation",
-             "cut::reopen(parked.through.0, register_input.is_some(), body)",
+             "cut::reopen(parked.through.0, ticket.is_some(), body)",
              "cut::reopen(parked.through.0, true, body)"),
             ("the register preserves the full optional cut time",
              "cut::append(&mut bytes, cut);", "cut::append(&mut bytes, RecordedCut::default());"),
             ("the staged Park cut binds the database revision root position chain and annex",
-             "cut::prepare(parked.through.0, private, cut, &attachment)", "cut::prepare(0, private, cut, &attachment)"),
+             "Next::Park { cut: *cut }).with_annex(annex.clone()).digest();", "Next::Park { cut: *cut }).digest();"),
+            ("the staged Park cut binds the database revision root position chain and annex",
+             ".chain_update(PRIVATE_PARK).chain_update(ticket)", ".chain_update(PRIVATE_PARK)"),
             ("park installs its cut under the same database version and through",
              "registers.prepare_park_cut(&envelope, cut, birth.map(|proof| (&observed.head, proof))).await?;", ""),
-            ("park installs its cut under the same database version and through",
-             "Route::ParkFromFence(Box::new(kept.checkpoint().clone()))", "Route::Park"),
             ("publication only takes the parked time at the matching cut",
-             "self.open_park_cut(&next.db, current.version, image, &next.annex, register_input).await;",
-             "self.open_park_cut(&next.db, next.version, image, &next.annex, register_input).await;"),
-            ("the staged Park cut binds the database revision root position chain and annex",
-             "let envelope = SealEnvelope::new(log, expected, Next::Park { cut: *cut }).with_annex(annex.clone());",
-             "let envelope = SealEnvelope::new(log, expected, Next::Park { cut: *cut });"),
-            ("the staged Park cut binds the database revision root position chain and annex",
-             "Some(input) => envelope.with_register_input(input.clone()).digest(),",
-             "Some(_) => envelope.digest(),"),
+             "self.open_park_cut(&next.log_ref, current.version, parked, &next.annex, ticket).await?;",
+             "self.open_park_cut(&next.log_ref, next.version, parked, &next.annex, ticket).await?;"),
             ("a contender cannot overwrite or borrow a different prepared Park cut",
              "                draft_step::Once::Conflict => Err(malformed()),\n                draft_step::Once::First => {",
              "                draft_step::Once::Conflict | draft_step::Once::First => {"),
             ("no write puts other bytes under the name of kept evidence, and a read refuses them",
-             "Ok(Some(_)) => Err(Refusal::Corrupted.into()),", "Ok(Some(_)) => Ok(digest),"),
-            ("no write puts other bytes under the name of kept evidence, and a read refuses them",
-             "if !same_bytes(&digest_of(&object).0, &digest.0) { return Err(Refusal::Corrupted); }", ""),
+             "Ok(Some(_)) => Err(Cause::Corrupted.into()),", "Ok(Some(_)) => Ok(digest),"),
         ):
             self.check_rejected_replacements("terminal-successor", law, original, (mutant,))
 
     def test_terminal_adoption_uses_the_moved_cut_time_and_digest(self):
-        matching = "sealed rehome changes placement by CAS and keeps the image, feed key and annex"
+        matching = "sealed rehome changes placement by CAS and keeps the image and the annex"
         for law, original, replacement in (
-            (matching, "if !head.log_ref.same_log(&next.log_ref) { return Err(malformed()); }", ""),
-            (matching, "if !annex_step::birth(next.version.0, matches!(&next.head, Head::Sealed { .. }), next.annex.len()) {",
+            ("a birth is admitted by its version, its head and its annex before it is stored",
+             "if !annex_step::birth(next.version.0, matches!(&next.head, Head::Sealed { .. }), next.annex.len()) {",
              "if false {"),
-            (matching, 'let Some(seal) = envelope else { return Err(judge_refusal("Only a Move seal changes the pool of a head")); };', ""),
-            (matching, "if envelope.is_some_and(|seal| head.version != seal.expected()) { return Err(RegisterError::Lost); }",
-             "if envelope.is_some_and(|seal| head.version < seal.expected()) { return Err(RegisterError::Lost); }"),
-            (matching, "keeps_annex: matches!(seal.annex(), SealAnnex::Keep),", "keeps_annex: true,"),
-            (matching, "consumes: input.as_ref().is_some_and(|input| input.consumes(&control)),", "consumes: true,"),
-            (matching, "annex: head.annex == next.annex,", "annex: true,"),
+            (matching, "            annex: head.annex == next.annex,\n            image:", "            annex: true,\n            image:"),
             (matching, "(Head::Sealed { .. }, Head::Sealed { .. }) if head.head == next.head", "(Head::Sealed { .. }, Head::Sealed { .. })"),
             ("adoption verifies the inherited proof for the recorded origin under the empty annex",
              "if !has_floor { return Err(invalid()); }", ""),
@@ -5299,9 +5139,6 @@ class ControlPlaneShellTests(ShellCase):
             ("pool adoption passes its checked source head for cut evidence",
              "log.adopt_move_at(old, fence.id()?).ours().await",
              "from_log.adopt_move_at(old, fence.id()?).ours().await"),
-            ("a moved cut retains its time and digest from the checked source observation",
-             "let encoded = encode_with_birth(epoch, cut, &bytes, birth, next.version)?;",
-             "let encoded = encode_with_birth(epoch, RecordedCut::default(), &bytes, birth, next.version)?;"),
         ):
             self.check_rejected_replacements("terminal-successor", law, original, (replacement,))
 
@@ -5414,10 +5251,11 @@ class ControlPlaneShellTests(ShellCase):
             ("the scoped register reads and writes one verified evidence prefix",
              "evidence::header([0; HEADER_SIZE], epoch, birth)", "evidence::header([0; HEADER_SIZE], epoch, BirthEvidence::default())"),
             ("a pool move carries the source's birth slot to the destination head",
-             "split_birth(replaced).ok_or_else(malformed)?.0", "BirthEvidence::default()"),
+             "current, evidence, next, record, epoch, rolls: rolls.is_some(), recovers: said.recovers, moves, ticket: None,",
+             "current, evidence: BirthEvidence::default(), next, record, epoch, rolls: rolls.is_some(), recovers: said.recovers, moves, ticket: None,"),
             ("a pool move carries the source's birth slot to the destination head",
-             "let encoded = encode_with_birth(epoch, cut, &bytes, birth, next.version)?;",
-             "let encoded = encode_with_birth(epoch, cut, &bytes, BirthEvidence::default(), next.version)?;"),
+             "Ok((encode_with_birth(epoch, cut, record, birth, next.version)?, wakes))",
+             "Ok((encode_with_birth(epoch, cut, record, BirthEvidence::default(), next.version)?, wakes))"),
         ):
             self.check_rejected_replacements("inherited-restore", law, original, (replacement,))
         for law, original, replacement in (
@@ -5570,8 +5408,9 @@ class ControlPlaneShellTests(ShellCase):
              ("if !held { self.work.erase(db).await?; }\n                Ok(FireOutcome::Done)",
               "self.work.erase(db).await?;\n                Ok(FireOutcome::Done)")),
             ("a collect timer runs the collection pass regardless of lifecycle",
-             "let collected = self.work.collect(db).await?;",
-             ("let HeadFireState::Hot = self.classify_head(db).await? else { return Ok(FireOutcome::Superseded) };\n"
+             "DuePurpose::Collect { .. } => {\n                let collected = self.work.collect(db).await?;",
+             ("DuePurpose::Collect { .. } => {\n"
+              "                let HeadFireState::Hot = self.classify_head(db).await? else { return Ok(FireOutcome::Superseded) };\n"
               "                let collected = self.work.collect(db).await?;",)),
             ("the predicate job completes from the exact retained terminal root",
              "decision.expected.position == through", ("decision.expected.position >= through",)),
@@ -5654,7 +5493,7 @@ class ControlPlaneShellTests(ShellCase):
              "QuorumFenced::Unknown => Ok(Some(ConfirmedSegmentFence { database: db, predecessor: Handed { version: subject.version(), last_writer: subject.writer() } })),"),
             (evidence, "QuorumFenced::Certified { segment, end, chain } if segment == subject.segment() => {",
              "QuorumFenced::Certified { segment, end, chain } => {"),
-            (evidence, "QuorumFenced::Certified { .. } => Err(log_error(Refusal::Corrupted)),",
+            (evidence, "QuorumFenced::Certified { .. } => Err(log_error(Cause::Corrupted)),",
              "QuorumFenced::Certified { .. } => Ok(None),"),
             (recovered, "certified_predecessor(db, &subject, fenced)?.map(AwakeAct::Recover)",
              "Some(AwakeAct::Wake(WakeBasis::Reevaluate))"),

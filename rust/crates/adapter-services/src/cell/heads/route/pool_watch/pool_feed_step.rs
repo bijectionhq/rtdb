@@ -1,4 +1,4 @@
-//! Pool feed sampling, sweep clock bounds and eligibility of individual head reads.
+//! Sweep clock bounds and eligibility of individual head reads.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -16,14 +16,6 @@ pub open spec fn bounded(time: int) -> int {
 
 pub open spec fn before(bound: int) -> int {
     bounded(bound - 1)
-}
-
-pub open spec fn sample(empty: Option<bool>) -> bool {
-    empty != Some(false)
-}
-
-pub open spec fn keep_sample(empty: bool) -> bool {
-    empty == false
 }
 }
 
@@ -43,23 +35,6 @@ pub(super) fn earliest_clock(now: i64, spread: i64) -> i64 {
 pub(super) fn sweep_cut(now: i64, spread: i64) -> i64 {
     let bound = earliest_clock(now, spread);
     if bound == i64::MIN { bound } else { bound - 1 }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == sample(empty),
-))]
-pub(crate) fn sample_tail(empty: Option<bool>) -> bool {
-    match empty {
-        None => true,
-        Some(is_empty) => is_empty,
-    }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == keep_sample(empty),
-))]
-pub(crate) fn retain_sample(empty: bool) -> bool {
-    !empty
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

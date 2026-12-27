@@ -15,7 +15,7 @@ use rcgen::{
     DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, KeyUsagePurpose, SanType, SerialNumber,
     string::Ia5String,
 };
-use logkeeper_effects::WallClock;
+use bijection_effects::WallClock;
 use rtdb_value::error::{Anomaly, Result};
 use rustls::pki_types::{CertificateDer, CertificateSigningRequestDer};
 use time::OffsetDateTime;
@@ -51,7 +51,7 @@ impl LocalAuthority {
     /// Builds a regional in-memory CA issuing certificates valid for `lifetime` on `wall`, for a cell that serves no
     /// clients.
     pub fn new(
-        entropy: &dyn logkeeper_effects::Entropy,
+        entropy: &dyn bijection_effects::Entropy,
         wall: Arc<dyn WallClock>,
         lifetime: Duration,
         codec: impl SubjectCodec + 'static,
@@ -63,7 +63,7 @@ impl LocalAuthority {
     /// names `p.<clients>`, so a node presents its own renewed identity to its clients
     /// ([`crate::NodeIdentity::client_listener_config`]), and clients trust [`Self::root`].
     pub fn serving(
-        entropy: &dyn logkeeper_effects::Entropy,
+        entropy: &dyn bijection_effects::Entropy,
         wall: Arc<dyn WallClock>,
         lifetime: Duration,
         codec: impl SubjectCodec + 'static,
@@ -87,7 +87,7 @@ impl LocalAuthority {
     }
 
     fn build(
-        entropy: &dyn logkeeper_effects::Entropy,
+        entropy: &dyn bijection_effects::Entropy,
         wall: Arc<dyn WallClock>,
         lifetime: Duration,
         codec: impl SubjectCodec + 'static,
@@ -162,7 +162,7 @@ impl LocalAuthority {
         }
     }
 
-    pub fn operator(&self, entropy: &dyn logkeeper_effects::Entropy, subject: crate::OperatorSubject) -> Result<crate::OperatorIdentity> {
+    pub fn operator(&self, entropy: &dyn bijection_effects::Entropy, subject: crate::OperatorSubject) -> Result<crate::OperatorIdentity> {
         let now = self.wall.now().to_system_time().ok_or_else(|| crate::subject::invalid("Invalid CA clock"))?;
         let expiry = now.checked_add(self.lifetime).ok_or_else(|| crate::subject::invalid("Invalid operator lifetime"))?;
         let key = NodeKey::generate(entropy)?;
@@ -248,7 +248,7 @@ impl LocalIdentityPort {
             .wall
             .now()
             .checked_add(self.authority.lifetime)
-            .and_then(logkeeper_effects::WallTime::to_system_time)
+            .and_then(bijection_effects::WallTime::to_system_time)
             .ok_or_else(|| crate::subject::invalid("The local certificate expiry is outside the clock range"))?;
         self.authority.sign(&key.csr()?, &IssuableSubject::task(self.subject.clone())?, not_after)
     }

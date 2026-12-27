@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use logkeeper_effects::{Tick, WallTime};
+use bijection_effects::{Tick, WallTime};
 use {rtdb_value::error::Result, rtdb_domain::scope::{DecisionScope, ScopeFilter}};
 use rtdb_domain::{names::{CellName, PoolName}, tenant::{TenantMember, PrincipalIdentity}};
 

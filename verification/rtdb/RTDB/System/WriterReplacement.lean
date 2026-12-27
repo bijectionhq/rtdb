@@ -320,7 +320,7 @@ theorem contract_of_run {t : Execution W R X} (native : Native H d0 t) (hash : C
     (won : t.event e = .seal q S F E nx destination) {M : Type}
     {r : _root_.Logkeeper.SuccessorCut.Replacement M} {route : SuccessorCut.Route}
     (acked : Committed (t.state e) S r.acked) (ends : ∀ h, route.held = some h → E = h) :
-    _root_.Logkeeper.SuccessorCut.RtdbContract r route.held route.entry :=
+    _root_.Logkeeper.SuccessorCut.ConsumerContract r route.held route.entry :=
   ⟨SuccessorCut.onlySeal route, fun h held =>
     Nat.le_trans (seal_keeps_admitted native hash inside won acked) (Nat.le_of_eq (ends h held))⟩
 

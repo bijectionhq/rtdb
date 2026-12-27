@@ -13,7 +13,7 @@ mod stamped;
 
 use std::convert::Infallible;
 
-use self::send_step::{Timely, ends_claim, timely};
+use self::send_step::{Timely, claim_holds, timely};
 use super::*;
 use super::commit_run::{self, Ask, Refusal, Told};
 use super::stages::{Published, binding, publish_order};
@@ -22,7 +22,6 @@ use rtdb_effects::plan::{drive, lent};
 use rtdb_history::LogWork;
 use rtdb_log::segment_log::{CapturedFrame, PreparedFrame};
 use rtdb_unit_store::lineage::fork_fence::{FenceGate, GateCheck, GateTicket};
-use rtdb_value::tighter_limit::tighter_limit;
 
 impl Append {
     /// Compare the ordered request as the record keeps it: the arm it applied, and the commitments to its guards and its
@@ -97,7 +96,7 @@ pub(in crate::pipeline) struct Authority {
     pub(super) memory: Arc<rtdb_budget::memory::MemoryBudget>,
     pub(super) due_reporter: Option<Arc<dyn rtdb_fold_persisted::obligations::DueReporter>>,
     pub(super) row_expiry: super::super::expiry::OwnerExpiry,
-    pub(super) wall: Arc<dyn logkeeper_effects::WallClock>,
+    pub(super) wall: Arc<dyn bijection_effects::WallClock>,
     pub(in crate::pipeline) writer_epoch: AppendAuthority,
     pub(super) next: Lsn,
     /// The writer's stream map, which places each frame it appends on the version line.
@@ -110,7 +109,7 @@ pub(in crate::pipeline) struct Authority {
     /// The writer's runtime port: where a grouped append seals its frames. Sealing can await key assignment, so a
     /// large group is sealed by tasks the port runs beside the writer; a port without an executor (a paused
     /// current-thread runtime) runs none and the writer seals on its own task (RTDB #10).
-    pub(super) runtime: Arc<dyn logkeeper_effects::Monotonic>,
+    pub(super) runtime: Arc<dyn bijection_effects::Monotonic>,
     #[cfg(test)]
     pub(super) preparations: Arc<crate::pipeline::test_support::gated::Preparations>,
 }
@@ -202,7 +201,7 @@ async fn encode_one_captured(
 /// Join contiguous chunks in submission order, even when a later seal finishes first.
 /// Record protection can await key assignment, so each chunk is a task the runtime port runs beside the writer.
 async fn encode_group(
-    runtime: &dyn logkeeper_effects::Monotonic, inputs: Vec<(Append, CapturedFrame)>, last: Lsn,
+    runtime: &dyn bijection_effects::Monotonic, inputs: Vec<(Append, CapturedFrame)>, last: Lsn,
 ) -> Result<Vec<Sealed>> {
     let count = inputs.len();
     if append_step::empty_group(count) {
@@ -219,7 +218,7 @@ async fn encode_group(
 }
 
 async fn encode_group_parallel(
-    runtime: &dyn logkeeper_effects::Monotonic, inputs: Vec<(Append, CapturedFrame)>, last: Lsn,
+    runtime: &dyn bijection_effects::Monotonic, inputs: Vec<(Append, CapturedFrame)>, last: Lsn,
 ) -> Result<Vec<Sealed>> {
     const MAX_WORKERS: usize = 8;
     let count = inputs.len();
@@ -229,7 +228,7 @@ async fn encode_group_parallel(
     let mut tasks = Vec::new();
     while !inputs.as_slice().is_empty() {
         let chunk = inputs.by_ref().take(chunk_size).collect::<Vec<_>>();
-        tasks.push(logkeeper_effects::spawn_joined(runtime, async move {
+        tasks.push(bijection_effects::spawn_joined(runtime, async move {
             let mut sealed = Vec::with_capacity(chunk.len());
             for (write, capture) in chunk {
                 sealed.push(encode_one_captured(write, capture, last).await?);
@@ -238,7 +237,7 @@ async fn encode_group_parallel(
         }));
     }
     let mut sealed = Vec::with_capacity(count);
-    for chunk in logkeeper_effects::join_all(tasks).await {
+    for chunk in bijection_effects::join_all(tasks).await {
         sealed.extend(chunk.ok_or_else(pipeline_closed)??);
     }
     tracing::debug!(target: "rtdb::writer::burst", encode_offloaded_frames = count as u64);
@@ -346,9 +345,7 @@ impl Authority {
         self.next = next(expected).map_err(AttemptError::Local)?;
         self.budget = budget;
         self.erasures_past_limit.set(budget.erasures_past_limit);
-        let witness_ceiling = frames.iter().filter_map(|frame| frame.write.witness_ceiling).min();
-        let decided_wall_us = frames.iter().filter_map(|frame| frame.write.decided_wall_us).min();
-        Ok(Prepared { witness_ceiling, member_ceiling: witness_ceiling, claim_ceiling: None, decided_wall_us, records: Arc::new(records), cut, frames, tail, restore_opening })
+        Ok(Prepared { claim: None, records: Arc::new(records), cut, frames, tail, restore_opening })
     }
 
     fn group_charge(&self, frames: &[Frame<Append>], application_batch: bool) -> std::result::Result<LogAppend, AttemptError> {
@@ -581,9 +578,18 @@ impl Authority {
             return Sending::Refused(AttemptError::BeforeAppend(no_writer()), batch);
         };
         let sending = seat.clone();
-        // Read before the seat's own check. A batch sent again takes the bound of its new send.
+        // No keeper judges the time of an append, so the writer asks for the time itself. A batch sent again asks anew.
         let mut batch = batch;
-        batch.refresh_ceilings(seat);
+        batch.claim = match batch.frames.iter().filter_map(|frame| frame.write.claim_end).min() {
+            None => None,
+            Some(end) => match ClaimWatch::begin(seat, end, Arc::clone(&self.runtime)).await {
+                Ok(watch) => Some(watch),
+                Err(error) => {
+                    if let Some(ticket) = ticket { ticket.unsent(); }
+                    return Sending::Refused(AttemptError::BeforeAppend(error), batch);
+                }
+            },
+        };
         let reply = self.claim_batch(&batch, kind).await;
         match send_step::ticket_action(reply) {
             send_step::TicketAction::Release(reason) => {
@@ -620,10 +626,9 @@ impl Authority {
         &self, batch: &Prepared, kind: AppendKind,
     ) -> send_step::ClaimReply<rtdb_log::segment_log::SegmentPending, SegmentLogError> {
         use send_step::ClaimReply;
-        match self.db_log.send_shared_until(Arc::clone(&batch.records), kind, batch.witness_ceiling, self.leave.asked()).await {
+        match self.db_log.send_shared_until(Arc::clone(&batch.records), kind, self.leave.asked()).await {
             Ok(Claim::Sent(pending)) => ClaimReply::Sent(pending),
             Ok(Claim::Busy) => ClaimReply::Busy,
-            Err(AppendFailure::Definite(error @ SegmentLogError::WallAhead { .. })) => ClaimReply::WallAhead(error),
             Err(AppendFailure::Definite(error)) => ClaimReply::Definite(error),
             Err(AppendFailure::Unknown(error)) => ClaimReply::Unknown(error),
         }
@@ -633,13 +638,6 @@ impl Authority {
         match reason {
             send_step::Unsent::Busy => Sending::Busy(batch),
             send_step::Unsent::Refused(error) => Sending::Refused(AttemptError::SegmentLog(error), batch),
-            send_step::Unsent::Ordered(error) => {
-                // Order an immediate refusal behind any earlier claims, just like a pending refusal.
-                let landed = async move {
-                    Err(AppendFailed::Definite { error: AttemptError::SegmentLog(error), batch: Box::new(batch) })
-                };
-                Sending::Sent(Sent { holds: true, landed: Box::pin(landed) })
-            }
         }
     }
 
@@ -720,17 +718,40 @@ fn drive_claim<T: Send + 'static>(
     }
 }
 
+/// The earliest end of the claims on the objects that a group names, and what a round said of the time before the group was sent.
+/// From that end on, a collector can take the objects.
+struct ClaimWatch {
+    end: Timestamp,
+    /// The latest time that it can have been when the round ended.
+    upper: Timestamp,
+    /// Read before the round, so what passed since then, a suspension of the host included, is never too little.
+    since: bijection_effects::RelayAnchor,
+    clock: Arc<dyn bijection_effects::Monotonic>,
+}
+
+impl ClaimWatch {
+    /// Asks the keepers for the time, and refuses a claim that can have ended.
+    async fn begin(
+        seat: &rtdb_log::segment_log::SeatedLog, end: Timestamp, clock: Arc<dyn bijection_effects::Monotonic>,
+    ) -> Result<Self> {
+        let since = bijection_effects::RelayAnchor::sample(&clock);
+        let upper = rtdb_log::KeeperTime::seated(seat).witness().await?.upper();
+        let watch = Self { end, upper, since, clock };
+        if watch.holds() { Ok(watch) } else { Err(missed_deadline()) }
+    }
+
+    fn holds(&self) -> bool {
+        self.since.observe(&self.clock)
+            .map(|(_, _, passed)| rtdb_domain::lapse::rate_inflated(passed, rtdb_domain::lapse::HOST_SLOWEST_RATE_PPM))
+            .and_then(|passed| u64::try_from(passed.as_micros()).ok())
+            .is_some_and(|passed| claim_holds(self.upper.0, passed, self.end.0))
+    }
+}
+
 /// A batch encoded and checked for the log by [`Authority::prepare`], not yet claimed.
 pub(in crate::pipeline) struct Prepared {
-    /// The bound the keepers judge: `member_ceiling` and `claim_ceiling`, within what the cell's write fence allows at the
-    /// newest send.
-    pub(super) witness_ceiling: Option<i64>,
-    /// The bound the members' decisions need. A keeper past it makes the writer decide them again.
-    pub(super) member_ceiling: Option<i64>,
-    /// The bound the claims on the named objects need, as of the newest send. A keeper past it ends the batch: a collector
-    /// can take the objects, whatever is decided again.
-    claim_ceiling: Option<i64>,
-    pub(super) decided_wall_us: Option<i64>,
+    /// The claims on the objects that the records name, as of the newest send.
+    claim: Option<ClaimWatch>,
     pub(super) records: Arc<rtdb_log::segment_log::SealedRows>,
     pub(super) cut: acknowledged::Cut,
     frames: Vec<Frame<Append>>,
@@ -739,14 +760,6 @@ pub(in crate::pipeline) struct Prepared {
 }
 
 impl Prepared {
-    fn refresh_ceilings(&mut self, seat: &rtdb_log::segment_log::SeatedLog) {
-        self.claim_ceiling = self.frames.iter().filter_map(|frame| frame.write.claim_end).min()
-            .map(|end| super::decisions::claim_ceiling(end, seat.log.clock_bounds()));
-        self.witness_ceiling = seat.log.bounded_append(tighter_limit(self.member_ceiling, self.claim_ceiling));
-    }
-
-    pub(super) fn first_version(&self) -> Option<Version> { self.frames.first().map(|frame| frame.write.version) }
-
     /// The bytes the group was admitted for. `LogBudget::admit` summed them without overflow before the group existed.
     pub(super) fn charge(&self) -> u64 { self.frames.iter().map(|frame| frame.charge).sum() }
 
@@ -758,8 +771,12 @@ impl Prepared {
     pub(super) fn frame_digest(&self, index: usize) -> [u8; 32] { self.frames[index].digest }
 
     fn acknowledge(self, packets: Vec<rtdb_log::segment_log::PacketSettlement>, seat: &rtdb_log::segment_log::SeatedLog) -> std::result::Result<Appended, AppendFailed> {
-        let head = seat.settle_prepared(&packets, &self.records, self.witness_ceiling)
+        let head = seat.settle_prepared(&packets, &self.records)
             .map_err(|error| AppendFailed::Unknown(AttemptError::MayHold(error)))?;
+        // The record is on the log, but a collector can already have taken what it names. So nothing is told of it.
+        if self.claim.as_ref().is_some_and(|claim| !claim.holds()) {
+            return Err(AppendFailed::Unknown(AttemptError::Local(missed_deadline())));
+        }
         let Self { cut, frames, tail, restore_opening, records, .. } = self;
         let batch = super::submitted::bind_settled(
             cut, head, frames, tail, records.as_slice(), |(at, record)| (*at, record.plain_commit),
@@ -797,7 +814,7 @@ impl std::future::Future for Sent {
 
 /// How a sent batch failed (Logkeeper API-v1 §5.4).
 pub(in crate::pipeline) enum AppendFailed {
-    /// No member holds any of it. WallAhead requires re-decision before retry.
+    /// No member holds any of it.
     Definite { error: AttemptError, batch: Box<Prepared> },
     /// It, or part of it, may be held, or it landed and what follows its append failed: only the writer's recovery
     /// settles it. Unknown on any member of a batch is unknown for the whole batch.
@@ -807,8 +824,6 @@ pub(in crate::pipeline) enum AppendFailed {
 impl AppendFailed {
     pub(super) fn into_error(self) -> AttemptError {
         match self {
-            Self::Definite { error: AttemptError::SegmentLog(SegmentLogError::WallAhead { wall_us }), batch }
-                if ends_claim(wall_us, batch.claim_ceiling) => AttemptError::Local(missed_deadline()),
             Self::Definite { error, .. } => error,
             Self::Unknown(error) => error.unresolved(),
         }
@@ -829,7 +844,7 @@ enum Publication {
 impl Publication {
     fn install(
         self, pipeline: &mut SpeculativeHead, stream: FrameCoordinates, through: Lsn,
-        runtime: &dyn logkeeper_effects::Monotonic,
+        runtime: &dyn bijection_effects::Monotonic,
     ) -> Result<Vec<Receipt>> {
         let before = pipeline.durable_position();
         let bound = Arc::clone(&pipeline.durable().head().meta);
@@ -929,7 +944,7 @@ impl PublicationClaim {
     }
 
     fn observe_group(
-        &self, database: &WriterCore, cut: &acknowledged::Cut, frames: &[Frame<Append>],
+        &self, database: &WriterCore, cut: &acknowledged::Cut,
     ) -> Result<rtdb_log::segment_log::Observed> {
         self.still_owned(database)?;
         // The served identity of this group is the segment and end its own send and poll verified.
@@ -938,14 +953,8 @@ impl PublicationClaim {
         if !acknowledged::belongs_to(cut, database.db_log.database_id(), self.writer_epoch.epoch) {
             return Err(order_error("The acknowledged group belongs to a different database log or writer epoch"));
         }
-        // A closed path has no ceiling left to learn from, so there every accepted append says whether the clocks meet again.
-        let proposes_none = database.db_log.seat().is_some_and(|seat| seat.writer.proposes_no_ceiling());
-        if append_w33_step::tells_clocks(proposes_none, frames.iter().any(|frame| frame.write.witness_ceiling.is_some())) {
-            let writer = database.seat.phase.writer().ok_or_else(no_writer)?;
-            let decided_wall_us = frames.iter().filter_map(|frame| frame.write.decided_wall_us).min()
-                .unwrap_or_else(|| database.options.wall.now().as_micros());
-            writer.keeper_time.observe_append(decided_wall_us);
-            tracing::debug!(target: "rtdb::writer::burst", one_rtt_groups = 1u64, one_rtt_writes = frames.len() as u64);
+        if let Some(writer) = database.seat.phase.writer() {
+            writer.keeper_time.observe_append();
         }
         Ok(observed)
     }
@@ -1105,7 +1114,7 @@ impl Writes<'_> {
         let group = batch.settled();
         let (cut, frames, tail) = batch.into_parts();
         let claim = PublicationClaim { group, packets, tail, writer_epoch };
-        let observed = claim.observe_group(self.database, &cut, &frames)?;
+        let observed = claim.observe_group(self.database, &cut)?;
         let through = cut.through;
         let effects = PublicationEffects::collect_effects(&frames);
         let anchors = self.group_anchors(through, &frames).await?;
@@ -1340,7 +1349,7 @@ mod tests {
             &self, _: rtdb_log::ReleasedRecord, _: &FrameOpening, _: &[u8], _: &dyn rtdb_format::log_record::RecordFacts,
         ) -> Result<()> { unreachable!() }
 
-        async fn fault(&self, _: &logkeeper_contract::SegmentRef, _: Lsn, _: logkeeper_contract::BatchSeal) { unreachable!() }
+        async fn fault(&self, _: &logkeeper_proto::SegmentRef, _: Lsn, _: logkeeper_contract::BatchSeal) { unreachable!() }
 
         async fn split_history(&self, _: Lsn, _: &rtdb_frame_evidence::frame_header::SplitHistory) { unreachable!() }
     }
@@ -1390,23 +1399,22 @@ mod tests {
         let writes = (0..2).map(|_| writer.writes().reserve_control(epoch, Record::Beacon).unwrap()).collect();
         let Ok(batch) = authority.prepare(writes).await else { panic!("prepare pair") };
         let records = Arc::clone(&batch.records);
-        let ceiling = batch.witness_ceiling;
         let Sending::Sent(pending) = authority.send(batch, AppendKind::Other).await else { panic!("send pair") };
         let Ok(appended) = pending.await else { panic!("acknowledge pair") };
         let seat = authority.db_log.seat().unwrap();
         let packets = &appended.accepted.packets;
         assert_eq!(packets.len(), 1);
         assert!(seat.require_settlement(packets).unwrap().holds(seat.database_id(), seat.epoch, records[1].0));
-        assert_eq!(seat.settle_prepared(packets, &records, ceiling).unwrap(), records[1].0);
+        assert_eq!(seat.settle_prepared(packets, &records).unwrap(), records[1].0);
 
         let mut changed = records.to_vec();
         let mut bytes = changed[0].1.bytes.to_vec();
         bytes[0] ^= 1;
         changed[0].1.bytes = Bytes::from(bytes);
-        assert!(matches!(seat.settle_prepared(packets, &changed, ceiling), Err(SegmentLogError::Corrupted)));
+        assert!(matches!(seat.settle_prepared(packets, &changed), Err(SegmentLogError::Corrupted)));
 
         drop(seat.writer.withdraw().await);
-        assert!(matches!(seat.settle_prepared(packets, &records, ceiling), Err(SegmentLogError::Fenced)));
+        assert!(matches!(seat.settle_prepared(packets, &records), Err(SegmentLogError::Fenced)));
         assert_eq!(cell.committed(DATABASE).await, records[1].0);
     }
 
@@ -1567,42 +1575,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn each_send_takes_the_bound_the_cell_allows_at_that_send() {
-        use std::sync::atomic::{AtomicI64, Ordering};
-        use logkeeper_contract::{BoxFuture, ReadResult};
-
-        struct Until(AtomicI64);
-
-        impl rtdb_log::database_scope::CellWriteFence for Until {
-            fn check(&self, _: &rtdb_domain::names::CellName) -> BoxFuture<'_, ReadResult<()>> { Box::pin(async { Ok(()) }) }
-
-            fn append_ceiling(&self) -> Option<i64> { Some(self.0.load(Ordering::SeqCst)) }
-        }
-
-        let cell = TestCell::new();
-        cell.create(DATABASE).await;
-        let mut writer = cell.writer(DATABASE, 1).await;
-        let epoch = writer.authority().unwrap();
-        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
-        let until = Arc::new(Until(AtomicI64::new(i64::MIN)));
-        let mut seat = authority.db_log.seat().unwrap().clone();
-        seat.log = seat.log.pool().with_cell_write_fence(until.clone()).database(DATABASE);
-        authority.db_log = authority.db_log.seated(seat);
-        let write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
-        let Ok(batch) = authority.prepare(vec![write]).await else { panic!("prepare") };
-        assert_eq!(batch.member_ceiling, None);
-
-        let Sending::Sent(late) = authority.send(batch, AppendKind::Other).await else { panic!("claim") };
-        let Err(AppendFailed::Definite { error, batch }) = late.await else { panic!("a keeper past the bound refuses") };
-        assert!(matches!(error, AttemptError::SegmentLog(SegmentLogError::WallAhead { .. })));
-        until.0.store(i64::MAX, Ordering::SeqCst);
-        let Sending::Sent(again) = authority.send(*batch, AppendKind::Other).await else { panic!("claim again") };
-        assert!(again.await.is_ok());
-    }
-
-    #[tokio::test]
     async fn busy_and_definite_retries_send_the_same_sealed_group() {
-        use logkeeper_contract::{Refusal, WriteError};
+        use logkeeper_proto::{Cause, WriteFailure};
         use logkeeper_testkit::{FaultLog, LogCall};
 
         let cell = TestCell::new();
@@ -1632,7 +1606,7 @@ mod tests {
         };
         assert!(Arc::ptr_eq(&records, &batch.records));
         assert!(pending.await.is_ok());
-        faults.inject(LogCall::Append, WriteError::Definite(Refusal::Unreachable));
+        faults.inject(LogCall::Append, WriteFailure::Definite(Cause::Unreachable));
         let Sending::Sent(failed) = authority.send(batch, AppendKind::Other).await else { panic!("claim after busy") };
         let Err(AppendFailed::Definite { batch, .. }) = failed.await else { panic!("definite refusal") };
         assert!(Arc::ptr_eq(&records, &batch.records));
@@ -1786,7 +1760,7 @@ mod tests {
         let epoch = writer.authority().unwrap();
         let claims = VerifiedClaims::default();
         let decisions = writer.writes().decide_group(vec![DecisionInput {
-            append_witness: false, request: &request, prefetched: &mut None, order: TransactionOrder::Local,
+            request: &request, prefetched: &mut None, order: TransactionOrder::Local,
             premises: rtdb_tx_contract::premises::FreshPremises::NONE, preparation: Preparation::Pinned, claims: &claims,
         }]).await;
         let Some(GroupDecision::Decided(Ok(Planned::Append(mut write)))) = decisions.into_iter().next() else {
@@ -1906,7 +1880,7 @@ mod tests {
         let seat = authority.db_log.seat().unwrap();
         let latest = seat.witnessed.latest().expect("append records witness");
         assert!(latest.is_online());
-        let raw_lo = latest.online_raw().expect("online append retains raw reading").lo;
+        let raw_lo = 10_000_000;
         let max_ahead = seat.log.clock_bounds().max_ahead_us;
         let safe_lo = Timestamp(latest.safe_lower().as_micros());
         assert_eq!(safe_lo.0, raw_lo - i64::try_from(max_ahead).unwrap());
@@ -1932,33 +1906,15 @@ mod tests {
         assert!(!writer.seat.phase.recovering());
     }
 
-    /// The writer stops between its own check and its send, and hears no keeper meanwhile.
-    #[tokio::test]
-    async fn a_keeper_refuses_a_record_whose_claim_ended_while_its_writer_was_stopped() {
-        let cell = TestCell::new();
-        cell.create(DATABASE).await;
-        cell.at(10_000_000);
-        let mut writer = cell.writer(DATABASE, 1).await;
-        let epoch = writer.authority().unwrap();
-        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
-        let end = 20_000_000;
-        let behind = i64::try_from(authority.db_log.seat().unwrap().log.clock_bounds().max_behind_us).unwrap();
+    fn claimed_until(writer: &mut WriterCore, epoch: AppendAuthority, end: i64) -> Append {
         let mut write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
         write.admit_before = Some(Timestamp(end));
         write.claim_end = Some(Timestamp(end));
-        let Ok(batch) = authority.prepare(vec![write]).await else { panic!("the claim still holds") };
-
-        cell.at(end - behind);
-        let Sending::Sent(late) = authority.send(batch, AppendKind::Other).await else { panic!("claim") };
-        let Err(failed) = late.await else { panic!("the true time can be the end of the claim") };
-        let AppendFailed::Definite { error: AttemptError::SegmentLog(SegmentLogError::WallAhead { .. }), .. } = &failed else {
-            panic!("no keeper holds the record")
-        };
-        assert!(matches!(failed.into_error(), AttemptError::Local(error) if error.code == crate::errors::SHARD_LATE));
+        write
     }
 
     #[tokio::test]
-    async fn a_keeper_takes_a_record_up_to_the_last_instant_of_its_claim() {
+    async fn a_group_whose_claim_can_have_ended_since_it_was_prepared_is_not_sent() {
         let cell = TestCell::new();
         cell.create(DATABASE).await;
         cell.at(10_000_000);
@@ -1967,12 +1923,65 @@ mod tests {
         let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
         let end = 20_000_000;
         let behind = i64::try_from(authority.db_log.seat().unwrap().log.clock_bounds().max_behind_us).unwrap();
-        let mut write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
-        write.claim_end = Some(Timestamp(end));
+        let write = claimed_until(&mut writer, epoch, end);
+        let committed = cell.committed(DATABASE).await;
+        let Ok(batch) = authority.prepare(vec![write]).await else { panic!("the claim still holds") };
+
+        cell.at(end - behind);
+        let Sending::Refused(AttemptError::BeforeAppend(error), _) = authority.send(batch, AppendKind::Other).await else {
+            panic!("the true time can be the end of the claim")
+        };
+        assert_eq!(error.code, crate::errors::SHARD_LATE);
+        assert_eq!(cell.committed(DATABASE).await, committed);
+    }
+
+    #[tokio::test]
+    async fn a_group_is_sent_and_acknowledged_while_its_claim_holds() {
+        let cell = TestCell::new();
+        cell.create(DATABASE).await;
+        cell.at(10_000_000);
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.authority().unwrap();
+        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+        let write = claimed_until(&mut writer, epoch, 600_000_000);
         let Ok(batch) = authority.prepare(vec![write]).await else { panic!("prepare") };
-        cell.at(end - behind - 1);
         let Sending::Sent(sent) = authority.send(batch, AppendKind::Other).await else { panic!("claim") };
         assert!(sent.await.is_ok());
+    }
+
+    /// The system's clock, on a host that was suspended for some seconds.
+    struct Suspended {
+        system: Arc<dyn bijection_effects::Monotonic>,
+        seconds: std::sync::atomic::AtomicU64,
+    }
+
+    impl bijection_effects::Monotonic for Suspended {
+        fn now(&self) -> bijection_effects::Tick { self.system.now() }
+        fn sleep_until(&self, deadline: bijection_effects::Tick) -> bijection_effects::Pause<'_> { self.system.sleep_until(deadline) }
+        fn yield_now(&self) -> bijection_effects::Pause<'_> { self.system.yield_now() }
+        fn cooperate(&self) -> bijection_effects::Pause<'_> { self.system.cooperate() }
+
+        fn through_suspend(&self) -> Option<std::time::Duration> {
+            let suspended = std::time::Duration::from_secs(self.seconds.load(std::sync::atomic::Ordering::SeqCst));
+            Some(self.system.through_suspend()? + suspended)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_group_answered_after_its_claim_can_have_ended_is_not_acknowledged() {
+        let cell = TestCell::new();
+        cell.create(DATABASE).await;
+        cell.at(10_000_000);
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.authority().unwrap();
+        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+        let clock = Arc::new(Suspended { system: rtdb_effects::system::monotonic(), seconds: Default::default() });
+        authority.runtime = clock.clone();
+        let write = claimed_until(&mut writer, epoch, 600_000_000);
+        let Ok(batch) = authority.prepare(vec![write]).await else { panic!("prepare") };
+        let Sending::Sent(sent) = authority.send(batch, AppendKind::Other).await else { panic!("claim") };
+        clock.seconds.store(600, std::sync::atomic::Ordering::SeqCst);
+        assert!(matches!(sent.await, Err(AppendFailed::Unknown(AttemptError::Local(error))) if error.code == crate::errors::SHARD_LATE));
     }
 
     /// F15-P8-3 negative control: writer prediction (`pending_lower()`) and the
@@ -2072,7 +2081,7 @@ mod tests {
         use std::collections::VecDeque;
         use std::sync::Mutex;
 
-        use logkeeper_contract::{Heads, Next, SealEnvelope, Sealed, UnknownCause, WriteError};
+        use logkeeper_proto::{Heads, Next, SealEnvelope, Sealed, UnknownCause, WriteFailure};
         use rtdb_log::{
             PoolLog,
             seat::test_support::{AckRewrite, InterceptAck},
@@ -2134,7 +2143,7 @@ mod tests {
         assert!(seat.stand().unknown_seen());
         assert_eq!(
             seat.writer.roll(seat.segment().id, None).await,
-            Err(WriteError::unknown(UnknownCause::Append).into()),
+            Err(WriteFailure::unknown(UnknownCause::Append).into()),
         );
     }
 
@@ -2162,7 +2171,7 @@ mod tests {
             Some(9_300_000),
         );
 
-        let stricter = logkeeper_contract::ClockBounds::new(1_000_000, 2_000_000, 500).unwrap();
+        let stricter = logkeeper_law::ClockBounds::new(1_000_000, 2_000_000, 500).unwrap();
         seat.log.widen_policy_floor(stricter);
         let predicted = seat
             .witnessed

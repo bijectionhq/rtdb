@@ -23,7 +23,7 @@ pub use super::masking_mark::MaskingMark;
 use super::masking_mark::{LostMark, MaskingMarkRegisters, decision::{Counted, ProvedMark, closes_the_record, counted, is_held, is_later, is_whole, may_enter, same_resolutions}, missing, skipped, unconfigured};
 use super::{closed_units::{OpenRuns, Relied, Uncounted, relied_on}, failed_read::FailedRead, finished, looked_up::OwnAnswers, mark_age::{self, MarkSource}, retirement, settled::{Kept, Root, RootPastErases, Settled, opening}};
 use rtdb_unit_store::unit_name::UnitName;
-use rtdb_keys::keyrings::{L_KEY, LeaseClock};
+use rtdb_keys::keyrings::{L_KEY, KeyLeaseTime};
 use rtdb_value::page_layout::FIXED;
 use rtdb_fold_core::erasure::{
     Closes, EraseInflight, EraseMark, ErasedSubjects, LedgerMark, LineageErasures,
@@ -302,7 +302,7 @@ pub use crate::mark_age::AncestorMarks;
 pub struct MaskingMarks {
     registers: rtdb_store::register::RegisterStore,
     domain: String,
-    clock: Arc<dyn LeaseClock>,
+    clock: Arc<dyn KeyLeaseTime>,
     /// Each database's mark as last read, with the end of its lease.
     held: Arc<std::sync::Mutex<BTreeMap<Uuid, (MaskingMark, Duration)>>>,
     /// Through which erase each database is known to have settled every one. A published receipt is final, so this only rises.
@@ -322,7 +322,7 @@ pub enum Unsettled {
 }
 
 impl MaskingMarks {
-    pub fn new(registers: rtdb_store::register::RegisterStore, domain: String, clock: Arc<dyn LeaseClock>) -> Self {
+    pub fn new(registers: rtdb_store::register::RegisterStore, domain: String, clock: Arc<dyn KeyLeaseTime>) -> Self {
         Self { registers, domain, clock, held: Arc::default(), settled: Arc::default() }
     }
 

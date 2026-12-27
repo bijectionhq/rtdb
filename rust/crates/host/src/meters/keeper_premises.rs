@@ -10,20 +10,10 @@ use rtdb_log::wall_gap::WallGap;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_value::error::Result;
 
-const DESTROYED_STORE_ANSWERED_TOTAL: &str = "rtdb_destroyed_store_answered_total";
 const WALL_BEHIND_SECONDS: &str = "rtdb_host_wall_behind_seconds";
 const WALL_AHEAD_SECONDS: &str = "rtdb_host_wall_ahead_seconds";
 const TIME_BEYOND_REACH_TOTAL: &str = "rtdb_keeper_time_beyond_reach_total";
 const NODE_CLOCK_BEHIND_TOTAL: &str = "rtdb_node_clock_behind_total";
-
-/// Exports how often a keeper store that is recorded as destroyed answered this process (premise X-4).
-pub(crate) fn register_destroyed_store_answers(metrics: &rtdb_telemetry::metrics::Registry) -> Result<rtdb_observe::registry::MetricRegistration> {
-    metrics.register_observed_counters(
-        step::single(rtdb_observe::registry::ObservedSeries { name: DESTROYED_STORE_ANSWERED_TOTAL, tags: Default::default() }),
-        Arc::new(|| step::single(rtdb_cell::destroyed_store_answers())),
-        rtdb_observe::registry::MetricScope::Process,
-    )
-}
 
 struct WallGapMetrics {
     gap: Arc<WallGap>,

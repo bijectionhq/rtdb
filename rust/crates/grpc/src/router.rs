@@ -9,7 +9,7 @@ use std::{
     task::{Context, Poll}, time::Duration,
 };
 
-use logkeeper_effects::Monotonic;
+use bijection_effects::Monotonic;
 
 use rtdb_value::{ending::WriteState, error::Anomaly};
 use rtdb_wire::pool_relay::{authorized_pool_feature, ingress_only_path};

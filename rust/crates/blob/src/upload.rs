@@ -1,6 +1,6 @@
 //! What a provider's observation proves of one exact staged or fork upload.
 
-use logkeeper_proto::{ImmutableSettlement, TaggedSettlement};
+use logkeeper_primitives::{ImmutableSettlement, TaggedSettlement};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -51,7 +51,7 @@ pub fn staged_upload_operation(settlement: StagedUploadSettlement) -> TaggedSett
 #[cfg(test)]
 mod tests {
     use super::*;
-    use logkeeper_proto::{settle_immutable, settle_tagged_mutation};
+    use logkeeper_primitives::{settle_immutable, settle_tagged_mutation};
 
     #[test]
     fn upload_observations_preserve_both_content_and_operation_identity() {

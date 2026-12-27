@@ -28,7 +28,6 @@ pub enum HomeErrorTag {
     Versioned,
     Invalid,
     NotFound,
-    Refused,
 }
 
 /// Coarse storage error class produced by `home_error`.
@@ -112,7 +111,7 @@ pub enum UnnamedWithdrawAction {
             tag is Corrupt || tag is Diverged || tag is Unsupported || tag is Versioned || tag is Invalid
         ),
         out is Protocol <==> (
-            tag is Punctured || tag is Denied || tag is NotFound || tag is Refused
+            tag is Punctured || tag is Denied || tag is NotFound
         ),
 ))]
 pub fn home_error_class(tag: HomeErrorTag) -> HomeErrorClass {
@@ -125,7 +124,7 @@ pub fn home_error_class(tag: HomeErrorTag) -> HomeErrorClass {
         | HomeErrorTag::Unsupported
         | HomeErrorTag::Versioned
         | HomeErrorTag::Invalid => HomeErrorClass::Integrity,
-        HomeErrorTag::Punctured | HomeErrorTag::Denied | HomeErrorTag::NotFound | HomeErrorTag::Refused => {
+        HomeErrorTag::Punctured | HomeErrorTag::Denied | HomeErrorTag::NotFound => {
             HomeErrorClass::Protocol
         }
     }

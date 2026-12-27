@@ -146,7 +146,7 @@ pub(super) enum Birth {
     Stands,
     /// The head bears another birth. A database is born once.
     Refused,
-    /// The head is not the open one of the database with that birth.
+    /// The head is not the open one of the database.
     Busy,
 }
 
@@ -154,14 +154,14 @@ pub(super) enum Birth {
     ensures
         out is Stands <==> held is Same,
         out is Refused <==> held is Other,
-        out is Write <==> held is Nothing && hot && same_database && same_key,
-        out is Busy <==> held is Nothing && !(hot && same_database && same_key),
+        out is Write <==> held is Nothing && hot && same_database,
+        out is Busy <==> held is Nothing && !(hot && same_database),
 ))]
-pub(super) fn birth_over(held: Held, hot: bool, same_database: bool, same_key: bool) -> Birth {
+pub(super) fn birth_over(held: Held, hot: bool, same_database: bool) -> Birth {
     match held {
         Held::Same => Birth::Stands,
         Held::Other => Birth::Refused,
-        Held::Nothing => if hot && same_database && same_key { Birth::Write } else { Birth::Busy },
+        Held::Nothing => if hot && same_database { Birth::Write } else { Birth::Busy },
     }
 }
 
@@ -170,12 +170,12 @@ pub(super) fn birth_over(held: Held, hot: bool, same_database: bool, same_key: b
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Stands <==> prior@.len() > 0 && prior@ == evidence@,
-        out is Write <==> prior@.len() == 0 && opening == Some((true, true, true)),
+        out is Write <==> prior@.len() == 0 && opening == Some((true, true)),
         out is Refused <==> (prior@.len() > 0 && prior@ != evidence@)
             || (prior@.len() == 0 && opening is None),
-        out is Busy <==> prior@.len() == 0 && opening is Some && opening != Some((true, true, true)),
+        out is Busy <==> prior@.len() == 0 && opening is Some && opening != Some((true, true)),
 ))]
-pub(super) fn publication(prior: &[u8], evidence: &[u8], opening: Option<(bool, bool, bool)>) -> Birth {
+pub(super) fn publication(prior: &[u8], evidence: &[u8], opening: Option<(bool, bool)>) -> Birth {
     let held = if prior.is_empty() {
         Held::Nothing
     } else {
@@ -188,7 +188,7 @@ pub(super) fn publication(prior: &[u8], evidence: &[u8], opening: Option<(bool, 
         if equal { Held::Same } else { Held::Other }
     };
     match opening {
-        Some((hot, database, key)) => birth_over(held, hot, database, key),
+        Some((hot, database)) => birth_over(held, hot, database),
         None => match held {
             Held::Same => Birth::Stands,
             Held::Other | Held::Nothing => Birth::Refused,

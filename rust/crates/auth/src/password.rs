@@ -5,8 +5,8 @@ use std::{
 };
 
 use argon2::{Algorithm, Argon2, Params, PasswordHasher, PasswordVerifier, Version, password_hash::{PasswordHash as PhcHash, SaltString}};
-use logkeeper_effects::Monotonic;
-use logkeeper_effects::Entropy;
+use bijection_effects::Monotonic;
+use bijection_effects::Entropy;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_effects::HeldSince;
 use rtdb_value::error::{Anomaly, Result};
@@ -243,7 +243,7 @@ impl PasswordAdmission {
         #[cfg(test)]
         self.kdf_calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         // A cancelled caller leaves the turn and the memory with the running hash.
-        let verified = logkeeper_effects::run_offloaded(self.monotonic.as_ref(), move || {
+        let verified = bijection_effects::run_offloaded(self.monotonic.as_ref(), move || {
             let _turn = turn;
             hash.verify(&password, &memory)
         }).await?;

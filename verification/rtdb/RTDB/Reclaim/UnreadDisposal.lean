@@ -801,8 +801,8 @@ def Keeper.reply (k : Keeper) : Reply :=
 /-- `signed_answer` retains Logkeeper’s `MemberAbsence::Empty` proof. Only the store named in the genesis settles its member. -/
 def Settled (k : Keeper) : Prop := k.reply = .empty k.named
 
-/-- `stored_nowhere`. A silent member whose exact store an operator recorded as destroyed enters as one that holds
-nothing, on the operator's word. A member whose own store answers is judged by that answer alone (`settled_members`). -/
+/-- `Maintenance.certify_unreadable`. A silent member whose exact store an operator's signed word calls destroyed enters as one
+that holds nothing, on that word. A member whose own store answers is judged by that answer alone (`settled_members`). -/
 def StoredNowhere (members : List Keeper) : Prop := ∀ k, k ∈ members → Settled k
 
 theorem settled_store_is_empty {k : Keeper} (settled : Settled k) : k.holds k.named = false := by

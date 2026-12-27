@@ -30,9 +30,7 @@
     "proof::frames_step::takes_record": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
     "proof::frames_step::rewrites_marker": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
     "proof::frames_step::may_bound": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
-    "proof::frames_step::any_pending": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
     "proof::frames_step::lost_hold": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
-    "proof::frames_step::segment_hold": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
     "proof::frames_step::unbounded_hold": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
     "proof::frames_step::kept_hold": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
     "proof::derive_step::term_bytes": "rust/crates/tx/src/index_derive/derive_step.rs",
@@ -326,23 +324,6 @@
         }
       ]
     },
-    "w17_c07_frames_any_pending": {
-      "defect": "Finds a sent drop among none.",
-      "mutate": [
-        {
-          "file": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
-          "find": "        at += 1;\n    }\n    false\n",
-          "replace": "        at += 1;\n    }\n    true\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
-          "function": "any_pending",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w17_c07_frames_lost_hold": {
       "defect": "Hides a drop that was sent.",
       "mutate": [
@@ -356,23 +337,6 @@
         {
           "file": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
           "function": "lost_hold",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w17_c07_frames_segment_hold": {
-      "defect": "Takes unread history for a sealed segment.",
-      "mutate": [
-        {
-          "file": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
-          "find": "Segment::Undescribed => Hold::HistoryUnread",
-          "replace": "Segment::Undescribed => Hold::Undropped"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
-          "function": "segment_hold",
           "category": "postcondition not satisfied"
         }
       ]

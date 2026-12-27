@@ -55,17 +55,15 @@ pub(super) fn root_reply_step<W, A, E>(reply: Result<RootSend, E>, write: W, ans
     }
 }
 
-/// Encoding and decoding use the same choice among the three families without a record name.
-/// Only a key outside all three needs a name.
+/// Encoding and decoding use the same choice between the two families without a record name.
+/// Only a key outside both needs a name.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is None <==> (register is None && cursor is None && disposal is None),
+    out is None <==> (register is None && disposal is None),
     register is Some ==> out == register,
-    register is None && cursor is Some ==> out == cursor,
-    register is None && cursor is None ==> out == disposal,
+    register is None ==> out == disposal,
 ))]
-pub(crate) fn unit_key_step<T>(register: Option<T>, cursor: Option<T>, disposal: Option<T>) -> Option<T> {
+pub(crate) fn unit_key_step<T>(register: Option<T>, disposal: Option<T>) -> Option<T> {
     if register.is_some() { return register; }
-    if cursor.is_some() { return cursor; }
     disposal
 }
 
@@ -94,14 +92,6 @@ pub(crate) fn keep_recorded_seal(in_retired: bool, is_unit: bool) -> bool {
     in_retired && is_unit
 }
 
-/// Whether a decoded `LeaseRow::Open` pending-segment list respects both the page bound and uniqueness.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (len <= max_page && unique_len == len),
-))]
-pub(crate) fn lease_pending_well_formed(len: usize, unique_len: usize, max_page: usize) -> bool {
-    len <= max_page && unique_len == len
-}
-
 /// Whether a committed log-tail projection version replaces the version-0 provisional claim.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (projected != 0u64),
@@ -116,17 +106,6 @@ pub(crate) fn should_commit_log_tail(projected: u64) -> bool {
 ))]
 pub(crate) fn should_retire_disposed_payloads(is_disposed: bool, awaits_cut: bool) -> bool {
     is_disposed && !awaits_cut
-}
-
-/// Whether an already-present `LogKeysRetired` record agrees with the end position being recorded.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (held_end == Some(record_end)),
-))]
-pub(crate) fn log_keys_conflict_ok(held_end: Option<u64>, record_end: u64) -> bool {
-    match held_end {
-        Some(end) => end == record_end,
-        None => false,
-    }
 }
 
 /// Whether installing a test root register must first remove an existing register whose newest cut is higher.
@@ -179,68 +158,5 @@ pub(crate) fn classify_root_send(ok_applied: Option<bool>, is_unknown_write: boo
                 RootSendReply::Fatal
             }
         }
-    }
-}
-
-/// Only an unsettled name consumes a first poll.
-/// Rotate a proper prefix exactly when this poll exhausts the pass.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    match out {
-        Some((count, rotate)) => unsettled && count == used + 1 && count <= limit
-            && (rotate <==> (count == limit && cursor < len)),
-        None => !unsettled || used >= limit,
-    },
-))]
-pub(crate) fn follow_step(unsettled: bool, used: usize, limit: usize, cursor: usize, len: usize) -> Option<(usize, bool)> {
-    if !unsettled || used >= limit { return None; }
-    let count = used + 1;
-    Some((count, count == limit && cursor < len))
-}
-
-/// A cursor carries its exclusive position and the dirty prefix together.
-/// A different log ending starts a clean scan from the beginning.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == match saved {
-        Some((true, after, dirty)) => (after, dirty),
-        Some((false, _, _)) | None => (None, false),
-    },
-))]
-pub(crate) fn terminal_cursor_step<T>(saved: Option<(bool, Option<T>, bool)>) -> (Option<T>, bool) {
-    if let Some((same_end, after, dirty)) = saved {
-        if same_end { return (after, dirty); }
-    }
-    (None, false)
-}
-
-#[cfg(all(test, not(verus_keep_ghost)))]
-mod tests {
-    use super::{RootOutcome, RootSend, follow_step, root_reply_step, terminal_cursor_step};
-
-    #[test]
-    fn readback_keeps_only_the_uncertain_write_and_an_open_create_masks_a_later_failure() {
-        let step = |reply, open| root_reply_step(reply, 3, 5, open);
-        assert_eq!(step(Ok(RootSend::Applied), false), RootOutcome::Applied(5));
-        assert_eq!(step(Ok(RootSend::Refused), true), RootOutcome::Retry(None));
-        assert_eq!(step(Ok(RootSend::Unknown), false), RootOutcome::Retry(Some((3, 5))));
-        assert_eq!(step(Err(7), true), RootOutcome::Uncertain(7));
-        assert_eq!(step(Err(7), false), RootOutcome::Failed(7));
-    }
-
-    #[test]
-    fn only_a_matching_end_resumes_the_position_and_dirty_prefix() {
-        assert_eq!(terminal_cursor_step::<u64>(None), (None, false));
-        assert_eq!(terminal_cursor_step(Some((false, Some(7), true))), (None, false));
-        assert_eq!(terminal_cursor_step(Some((true, Some(7), true))), (Some(7), true));
-        assert_eq!(terminal_cursor_step::<u64>(Some((true, None, true))), (None, true));
-    }
-
-    #[test]
-    fn only_the_last_available_follow_rotates_a_proper_prefix() {
-        assert_eq!(follow_step(false, 0, 2, 1, 4), None);
-        assert_eq!(follow_step(true, 0, 2, 2, 4), Some((1, false)));
-        assert_eq!(follow_step(true, 1, 2, 3, 4), Some((2, true)));
-        assert_eq!(follow_step(true, 1, 2, 4, 4), Some((2, false)));
-        assert_eq!(follow_step(true, 2, 2, 4, 4), None);
-        assert_eq!(follow_step(true, usize::MAX, usize::MAX, 1, 2), None);
     }
 }

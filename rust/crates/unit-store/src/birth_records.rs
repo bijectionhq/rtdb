@@ -371,7 +371,7 @@ pub async fn database_destroyed(store: &UnitStore, secrets: &KeyHomeLineageSecre
 
 #[cfg(test)]
 mod tests {
-    use keyhome::{Key32, MemoryKeyBucket, MemoryKms};
+    use {logkeeper_primitives::Key32, keyhome::{MemoryKeyBucket, MemoryKms}};
     use rtdb_keys::keyrings::PublicationKeyHome;
     use {rtdb_value::id::{EntityId, TableRef}, rtdb_keys::{DataKey, lineage::{LineageKeys, LineageSecrets as _}}};
 

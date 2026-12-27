@@ -1,7 +1,7 @@
-//! What a node answers when another one asks whether the pool's keepers take a new segment.
+//! What a node answers when another one asks whether a new segment of the pool would find what it needs.
 //!
 //! Many nodes can ask one healthy node at once, so it asks its keepers at most once a minute and gives each of them the
-//! same answer with its age. A roll that began and has no answer yet, or whose question was cut off, counts as a failed
+//! same answer with its age. A probe that began and has no answer yet, or whose question was cut off, counts as a failed
 //! one. `verification/verus/served_exit` mounts this file.
 
 #![allow(unexpected_cfgs)]
@@ -9,17 +9,17 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// How long one roll of the probe log answers for.
+/// How long one probe answers for.
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
-pub const ROLL_EVERY_MILLIS: u64 = 60_000;
+pub const PROBE_EVERY_MILLIS: u64 = 60_000;
 
-/// The last roll of the probe log.
+/// The last probe.
 #[derive(Clone, Copy)]
-pub struct LastRoll {
+pub struct LastProbe {
     /// How long ago it began.
     pub age: u64,
-    /// A quorum created the segment and the head names it.
-    pub took: bool,
+    /// The keepers, the head store and the key home answered.
+    pub answered: bool,
 }
 
 /// What the asked node does.
@@ -29,9 +29,9 @@ pub struct LastRoll {
 pub enum Reply {
     /// Its own served log doesn't work, so its word on the keepers is worth nothing.
     Refuse,
-    /// The last roll answers.
-    Repeat { took: bool },
-    Roll,
+    /// The last probe answers.
+    Repeat { answered: bool },
+    Probe,
 }
 
 /// `works`: the node's own served log takes records.
@@ -39,16 +39,16 @@ pub enum Reply {
     ensures
         !works ==> out is Refuse,
         works ==> out == match last {
-            Some(roll) => if roll.age < ROLL_EVERY_MILLIS { Reply::Repeat { took: roll.took } } else { Reply::Roll },
-            None => Reply::Roll,
+            Some(probe) => if probe.age < PROBE_EVERY_MILLIS { Reply::Repeat { answered: probe.answered } } else { Reply::Probe },
+            None => Reply::Probe,
         },
 ))]
-pub fn reply(works: bool, last: Option<LastRoll>) -> Reply {
+pub fn reply(works: bool, last: Option<LastProbe>) -> Reply {
     if !works {
         return Reply::Refuse;
     }
     match last {
-        Some(LastRoll { age, took }) if age < ROLL_EVERY_MILLIS => Reply::Repeat { took },
-        _ => Reply::Roll,
+        Some(LastProbe { age, answered }) if age < PROBE_EVERY_MILLIS => Reply::Repeat { answered },
+        _ => Reply::Probe,
     }
 }

@@ -6,7 +6,7 @@ use crate::names::{KeyName as ServiceGeneration, KeySeries};
 use rtdb_effects::deterministic::{Consultation, ProcessIdentity};
 use rtdb_value::{coord::SpaceId, error::{Anomaly, Result}};
 
-use logkeeper_effects::Entropy;
+use bijection_effects::Entropy;
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed};
 use zeroize::Zeroizing;
 

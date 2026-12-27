@@ -13,7 +13,7 @@ use std::{
 
 use bytes::Bytes;
 use http_body::{Frame, SizeHint};
-use logkeeper_effects::Monotonic;
+use bijection_effects::Monotonic;
 use rtdb_wire::whole_stream::whole_answer;
 use rtdb_effects::HeldSince;
 use rtdb_value::error::Anomaly;
@@ -174,7 +174,7 @@ mod tests {
     use std::{sync::atomic::{AtomicU64, Ordering}, time::Duration};
 
     use futures::future::poll_fn;
-    use logkeeper_effects::{Pause, Tick};
+    use bijection_effects::{Pause, Tick};
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
 
     use super::*;

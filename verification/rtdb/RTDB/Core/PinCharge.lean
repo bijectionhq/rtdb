@@ -453,6 +453,31 @@ theorem overbooked_quotas_refuse :
 
 def allClasses : List Class := [.read, .durable, .system]
 
+open _root_.Logkeeper.Budget (classes slots slotOf slots_admit_one classes_fits_iff classes_admit_one
+  classes_add_apply) in
+/-- Use the request's scan only in its own class. Other classes retain their
+installed settlement bounds, even while their raw live counts overlap.
+An already excessive scan refuses without assuming that it fits. -/
+theorem classes_scan_one {C : Type} [DecidableEq C] {all : List C} {limit reserved : C → Nat}
+    (fits : (classes all limit).fits reserved = true) {c : C} (hc : c ∈ all) (scan : Nat) :
+    (classes all limit).admit (fun x => if x = c then scan else reserved x) (slotOf c) = true ↔
+      (slots (limit c)).admit scan 1 = true := by
+  rw [slots_admit_one]
+  by_cases within : scan ≤ limit c
+  · have fit : (classes all limit).fits (fun x => if x = c then scan else reserved x) = true := by
+      apply (classes_fits_iff ..).mpr
+      intro x hx
+      by_cases eq : x = c
+      · simpa [eq] using within
+      · simpa [eq] using (classes_fits_iff ..).mp fits x hx
+    simpa using classes_admit_one fit hc
+  · constructor
+    · intro ok
+      have bound := (classes_fits_iff ..).mp ok c hc
+      simp [classes_add_apply, slotOf] at bound
+      omega
+    · omega
+
 /-- At replacement the backstop is checked for all classes. A subsequent
 request pays the actual scan, including unrelated overlap in its class. -/
 theorem installed_scan (limit : Class → Nat) (ps : Class → List Pin) (keys : Class → List Req)
@@ -460,7 +485,7 @@ theorem installed_scan (limit : Class → Nat) (ps : Class → List Pin) (keys :
     (Logkeeper.Budget.classes allClasses limit).admit
       (fun x => if x = c then count else reserve (ps x) (keys x)) (Logkeeper.Budget.slotOf c) = true ↔
       (Logkeeper.Budget.slots (limit c)).admit count 1 = true := by
-  apply Logkeeper.Budget.classes_scan_one (reserved := fun x => reserve (ps x) (keys x))
+  apply classes_scan_one (reserved := fun x => reserve (ps x) (keys x))
   · exact (Logkeeper.Budget.classes_fits_iff ..).mpr (fun x _ => checked x)
   · cases c <;> simp [allClasses]
 

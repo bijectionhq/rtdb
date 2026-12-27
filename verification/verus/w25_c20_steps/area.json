@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/cell/src/cut_views.rs",
     "rust/crates/cell/src/databases.rs",
-    "rust/crates/log/src/probe.rs",
+    "rust/crates/cell-registers/src/probe.rs",
     "rust/crates/log/src/restorable_floor.rs",
     "rust/crates/writer/src/pipeline/quarantine.rs",
     "rust/crates/writer/src/pipeline/writer/leave.rs"
@@ -32,14 +32,10 @@
     "proof::databases_step::hex_digit": "rust/crates/cell/src/databases_step.rs",
     "proof::databases_step::catalog_pair": "rust/crates/cell/src/databases_step.rs",
     "proof::databases_step::selected_worker": "rust/crates/cell/src/databases_step.rs",
-    "proof::probe_step::empty_end": "rust/crates/log/src/probe_step.rs",
-    "proof::probe_step::after_birth": "rust/crates/log/src/probe_step.rs",
-    "proof::probe_step::named_writer": "rust/crates/log/src/probe_step.rs",
-    "proof::probe_step::installed": "rust/crates/log/src/probe_step.rs",
-    "proof::probe_step::millis": "rust/crates/log/src/probe_step.rs",
-    "proof::probe_step::repeat": "rust/crates/log/src/probe_step.rs",
-    "proof::probe_step::started": "rust/crates/log/src/probe_step.rs",
-    "proof::probe_step::confirmed": "rust/crates/log/src/probe_step.rs",
+    "proof::probe_step::millis": "rust/crates/cell-registers/src/probe/probe_step.rs",
+    "proof::probe_step::repeat": "rust/crates/cell-registers/src/probe/probe_step.rs",
+    "proof::probe_step::started": "rust/crates/cell-registers/src/probe/probe_step.rs",
+    "proof::probe_step::confirmed": "rust/crates/cell-registers/src/probe/probe_step.rs",
     "proof::restorable_floor_step::empty_floor": "rust/crates/log/src/restorable_floor_step.rs",
     "proof::restorable_floor_step::empty_history": "rust/crates/log/src/restorable_floor_step.rs",
     "proof::restorable_floor_step::archive_allowed": "rust/crates/log/src/restorable_floor_step.rs",
@@ -66,7 +62,6 @@
     "proof::leave_step::finish": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
     "proof::laws::configured_limits_are_stable": "verification/verus/w25_c20_steps/laws.rs",
     "proof::laws::catalog_and_evidence_agree": "verification/verus/w25_c20_steps/laws.rs",
-    "proof::laws::a_named_segment_has_only_one_writer": "verification/verus/w25_c20_steps/laws.rs",
     "proof::laws::clamping_age_preserves_expiry": "verification/verus/w25_c20_steps/laws.rs",
     "proof::laws::the_origin_has_no_archive_or_settled_prefix": "verification/verus/w25_c20_steps/laws.rs",
     "proof::laws::raising_preserves_a_settled_prefix": "verification/verus/w25_c20_steps/laws.rs",
@@ -347,103 +342,35 @@
         }
       ]
     },
-    "w25_c20_probe_empty_end": {
-      "defect": "Allows a record into the empty probe segment.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/probe_step.rs",
-          "find": "    Some(0)\n}",
-          "replace": "    Some(1)\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/probe_step.rs",
-          "function": "empty_end",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c20_probe_after_birth": {
-      "defect": "Refuses a birth recovered by read-back.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/probe_step.rs",
-          "find": "    match read { Some(head) => Ok(head), None => Err(failure) }\n}",
-          "replace": "    match read { Some(head) => Err(failure), None => Err(failure) }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/probe_step.rs",
-          "function": "after_birth",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c20_probe_named_writer": {
-      "defect": "Accepts a writer other than the installed segment.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/probe_step.rs",
-          "find": "    match writer { Some(id) => named == Some(id), None => false }\n}",
-          "replace": "    match writer { Some(id) => named != Some(id), None => false }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/probe_step.rs",
-          "function": "named_writer",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c20_probe_installed": {
-      "defect": "Reports an unconfirmed writer as installed.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/probe_step.rs",
-          "find": "    if named_writer(named, writer) { writer } else { None }\n}",
-          "replace": "    if named_writer(named, writer) { writer } else { writer }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/probe_step.rs",
-          "function": "installed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w25_c20_probe_millis": {
       "defect": "Makes an unrepresentably old roll fresh again.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/probe_step.rs",
+          "file": "rust/crates/cell-registers/src/probe/probe_step.rs",
           "find": "    if elapsed > u64::MAX as u128 { u64::MAX } else { elapsed as u64 }\n}",
           "replace": "    if elapsed > u64::MAX as u128 { 0 } else { elapsed as u64 }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/probe_step.rs",
+          "file": "rust/crates/cell-registers/src/probe/probe_step.rs",
           "function": "millis",
           "category": "postcondition not satisfied"
         }
       ]
     },
     "w25_c20_probe_repeat": {
-      "defect": "Repeats a failed roll as evidence.",
+      "defect": "Repeats the answer of an earlier probe after one that failed.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/probe_step.rs",
-          "find": "    if took { last } else { None }\n}",
-          "replace": "    if !took { last } else { None }\n}"
+          "file": "rust/crates/cell-registers/src/probe/probe_step.rs",
+          "find": "    if answered { last } else { None }\n}",
+          "replace": "    if !answered { last } else { None }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/probe_step.rs",
+          "file": "rust/crates/cell-registers/src/probe/probe_step.rs",
           "function": "repeat",
           "category": "postcondition not satisfied"
         }
@@ -453,14 +380,14 @@
       "defect": "Treats a cancelled roll as successful.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/probe_step.rs",
+          "file": "rust/crates/cell-registers/src/probe/probe_step.rs",
           "find": "    (began, false)\n}",
           "replace": "    (began, true)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/probe_step.rs",
+          "file": "rust/crates/cell-registers/src/probe/probe_step.rs",
           "function": "started",
           "category": "postcondition not satisfied"
         }
@@ -470,14 +397,14 @@
       "defect": "Forgets a confirmed placement.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/probe_step.rs",
+          "file": "rust/crates/cell-registers/src/probe/probe_step.rs",
           "find": "    (began, true)\n}",
           "replace": "    (began, false)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/probe_step.rs",
+          "file": "rust/crates/cell-registers/src/probe/probe_step.rs",
           "function": "confirmed",
           "category": "postcondition not satisfied"
         }

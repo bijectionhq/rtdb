@@ -17,8 +17,11 @@
   ],
   "required_functions": {
     "proof::page_step::page_budget": "rust/crates/pool-feed/src/page_step.rs",
-    "proof::page_step::range_limit": "rust/crates/pool-feed/src/page_step.rs",
-    "proof::page_step::waits_on_range": "rust/crates/pool-feed/src/page_step.rs",
+    "proof::page_step::commit_budget": "rust/crates/pool-feed/src/page_step.rs",
+    "proof::page_step::commits_each": "rust/crates/pool-feed/src/page_step.rs",
+    "proof::ring_step::owe": "rust/crates/pool-feed/src/ring_step.rs",
+    "proof::ring_step::takes": "rust/crates/pool-feed/src/ring_step.rs",
+    "proof::ring_step::taken": "rust/crates/pool-feed/src/ring_step.rs",
     "proof::page_step::gives_seals": "rust/crates/pool-feed/src/page_step.rs",
     "proof::page_step::window_below": "rust/crates/pool-feed/src/page_step.rs",
     "proof::page_step::pause_factor": "rust/crates/pool-feed/src/page_step.rs",
@@ -33,7 +36,8 @@
     "proof::worker_step::cache_bytes": "rust/crates/host/src/worker_step.rs",
     "proof::worker_step::has_reader": "rust/crates/host/src/worker_step.rs",
     "proof::placed::contains_at": "rust/crates/frame-evidence/src/audit/placed.rs",
-    "proof::laws::a_page_begins_with_a_read_inside_its_budget": "verification/verus/w28_c13_steps/laws.rs",
+    "proof::laws::a_page_after_a_gap_reads_an_owed_head": "verification/verus/w28_c13_steps/laws.rs",
+    "proof::laws::a_page_reads_an_owed_database_or_leaves_it_owed": "verification/verus/w28_c13_steps/laws.rs",
     "proof::laws::adjoining_parts_have_the_room_of_the_whole": "verification/verus/w28_c13_steps/laws.rs",
     "proof::laws::only_a_declaration_is_unknown_without_a_history": "verification/verus/w28_c13_steps/laws.rs",
     "proof::laws::replacement_ignores_the_order_of_legs": "verification/verus/w28_c13_steps/laws.rs",
@@ -61,36 +65,87 @@
         }
       ]
     },
-    "w28_c13_page_range_limit": {
-      "defect": "Asks a range for no advance.",
+    "w28_c13_page_commit_budget": {
+      "defect": "Leaves no room for the heads that a gap left to read.",
       "mutate": [
         {
           "file": "rust/crates/pool-feed/src/page_step.rs",
-          "find": "    if short { 1 } else { remaining }\n",
-          "replace": "    if short { 0 } else { remaining }\n"
+          "find": "    if owed { budget / 2 } else { budget }\n",
+          "replace": "    budget\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/pool-feed/src/page_step.rs",
-          "function": "range_limit",
+          "function": "commit_budget",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w28_c13_page_waits_on_range": {
-      "defect": "Waits on a position without a range.",
+    "w28_c13_page_commits_each": {
+      "defect": "Asks each keeper for all that the page takes.",
       "mutate": [
         {
           "file": "rust/crates/pool-feed/src/page_step.rs",
-          "find": "    live > 0\n",
-          "replace": "    live == 0\n"
+          "find": "    if short { 1 } else { share }\n",
+          "replace": "    if short { 1 } else { left }\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/pool-feed/src/page_step.rs",
-          "function": "waits_on_range",
+          "function": "commits_each",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c13_ring_owe": {
+      "defect": "Forgets the databases before the place where a second gap was found.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/ring_step.rs",
+          "find": "Ring { after: Some(at), until: Until::Wrap(at) },\n        Some(Ring { after: None",
+          "replace": "Ring { after: Some(at), until: Until::End },\n        Some(Ring { after: None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/ring_step.rs",
+          "function": "owe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c13_ring_takes": {
+      "defect": "Leaves out the last database of the ring.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/ring_step.rs",
+          "find": "        Until::At(end) => db <= end,\n    }\n}\n\n/// What the ring owes",
+          "replace": "        Until::At(end) => db < end,\n    }\n}\n\n/// What the ring owes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/ring_step.rs",
+          "function": "takes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c13_ring_taken": {
+      "defect": "Ends at the last database of the pool without the ones before its start.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/ring_step.rs",
+          "find": "(Until::Wrap(end), None) => Some(Ring { after: None, until: Until::At(end) }),",
+          "replace": "(Until::Wrap(_), None) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/ring_step.rs",
+          "function": "taken",
           "category": "postcondition not satisfied"
         }
       ]
@@ -329,40 +384,6 @@
         {
           "file": "rust/crates/frame-evidence/src/audit/placed.rs",
           "function": "contains_at",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "queue_successor_while_live": {
-      "defect": "`queue_successor` no longer asks for `!live`.",
-      "mutate": [
-        {
-          "file": "rust/crates/pool-feed/src/page_step.rs",
-          "find": "!live && !pending\n}",
-          "replace": "!pending\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pool-feed/src/page_step.rs",
-          "function": "queue_successor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "settle_before_gap_inverts_change_presence": {
-      "defect": "`settle_before_gap` compares `changes != 0` with `==` in place of `!=`.",
-      "mutate": [
-        {
-          "file": "rust/crates/pool-feed/src/page_step.rs",
-          "find": "advanced || changes != 0\n}",
-          "replace": "advanced || changes == 0\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pool-feed/src/page_step.rs",
-          "function": "settle_before_gap",
           "category": "postcondition not satisfied"
         }
       ]

@@ -6,7 +6,7 @@
 use rtdb_value::error::public;
 use std::{future::Future, pin::{Pin, pin}, time::Duration};
 
-use logkeeper_effects::{Monotonic, Tick};
+use bijection_effects::{Monotonic, Tick};
 use parking_lot::Mutex;
 use rtdb_client_api::{Decision, SubmitError};
 use rtdb_value::error::{Anomaly, Kind, RouteRefusal};

@@ -35,6 +35,8 @@ pub use interests::{COMMANDS_IN_FLIGHT, CursorEnd, InterestEvent, InterestPage, 
 pub use read::{Answered, Ask, Continuation, JoinRequest, JoinedPage, ReadAt, ReadPage, ReadRequest};
 pub use schema::{IndexBuild, Schema, SchemaError, SchemaStatus, TableSchema, TableState};
 pub use view::{ViewPage, ViewRequest};
+/// The position of a record in the log of a database.
+pub use rtdb_frame_evidence::Lsn;
 /// The strength of a [`CommitReceipt`].
 pub use rtdb_frame_evidence::writer_evidence::CommitEvidence;
 /// What [`Database::raise_floor`] speaks of, so that a caller names no storage crate.

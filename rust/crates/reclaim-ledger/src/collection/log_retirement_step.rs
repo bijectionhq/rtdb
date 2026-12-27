@@ -1,0 +1,107 @@
+//! What the row of a database's log retirement lets a reader conclude.
+//!
+//! `verification/verus/log_retirement_row` mounts this file and `rust/crates/reclaim-ledger` verifies it in place.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Where a live log is given up to: the newest segment end at or below the cut, or what an earlier pass recorded, if that is
+/// higher. What was given up stays given up.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out >= recorded,
+        out == recorded || newest_end == Some(out),
+        newest_end matches Some(end) ==> out >= end,
+))]
+pub(super) fn given_up_through(recorded: u64, newest_end: Option<u64>) -> u64 {
+    match newest_end {
+        Some(end) if end > recorded => end,
+        _ => recorded,
+    }
+}
+
+/// The last position below which every key and every copy is gone. `keys` is where the newest key lease that has passed
+/// reaches, and `copy` the first position of the oldest copy that is still owed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <= keys,
+        copy matches Some(first) ==> out < first || out == 0,
+        copy is None ==> out == keys,
+))]
+pub(super) fn frontier(keys: u64, copy: Option<u64>) -> u64 {
+    match copy {
+        Some(first) if first <= keys => first.saturating_sub(1),
+        _ => keys,
+    }
+}
+
+/// Whether a segment that ends at `end` lost its key, where the keys through `gone` are retired, or all of them.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (whole || end <= gone)))]
+pub(super) fn key_is_gone(end: u64, gone: u64, whole: bool) -> bool { whole || end <= gone }
+
+/// Whether nobody reads the record at `at` again, where that holds through `unreadable`. Records start at one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (at <= unreadable)))]
+pub(super) fn is_unreadable(at: u64, unreadable: u64) -> bool { at <= unreadable }
+
+/// Why a record can still be read.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum Held {
+    /// Nothing gave it up.
+    Kept,
+    /// It was given up, and its key or its copy in the recovery history is not confirmed to be gone.
+    Retiring,
+    /// Its key is gone, and a lease on that is not over.
+    Leased,
+}
+
+/// What holds a record that can still be read. `lease_over` says of a key that is gone whether its lease has passed. With
+/// the lease over, a copy is what is left.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Kept <==> !given_up,
+        out is Leased <==> given_up && lease_over == Some(false),
+))]
+pub(super) fn held(given_up: bool, lease_over: Option<bool>) -> Held {
+    match (given_up, lease_over) {
+        (false, _) => Held::Kept,
+        (true, Some(false)) => Held::Leased,
+        (true, Some(true) | None) => Held::Retiring,
+    }
+}
+
+/// Whether an ended log is gone: Logkeeper owes none of it, and the recovery history has no copy.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (disposed && copies == 0)))]
+pub(super) fn is_gone(disposed: bool, copies: usize) -> bool { disposed && copies == 0 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_lower_cut_takes_nothing_back() {
+        assert_eq!(given_up_through(0, None), 0);
+        assert_eq!(given_up_through(5, Some(9)), 9);
+        assert_eq!(given_up_through(9, Some(5)), 9);
+        assert_eq!(given_up_through(9, None), 9);
+    }
+
+    #[test]
+    fn a_copy_that_is_still_there_holds_the_frontier_below_its_first_position() {
+        assert_eq!(frontier(9, None), 9);
+        assert_eq!(frontier(9, Some(10)), 9);
+        assert_eq!(frontier(9, Some(4)), 3);
+        assert_eq!(frontier(9, Some(1)), 0);
+    }
+
+    #[test]
+    fn an_ended_log_is_gone_only_with_its_last_copy() {
+        assert!(is_gone(true, 0));
+        assert!(!is_gone(true, 1) && !is_gone(false, 0));
+        assert!(key_is_gone(7, 7, false) && !key_is_gone(8, 7, false) && key_is_gone(8, 7, true));
+    }
+}

@@ -117,7 +117,7 @@ fn a_superseded_writer_withholds_clock_and_maintenance_answers() {
 
 #[test]
 fn declared_loss_preserves_coverage_without_deciding_packet_admission() {
-    use logkeeper_contract::{FenceCertificate, LossCertificate, LossEvidence, LostClaim, SegmentId};
+    use {logkeeper_contract::{FenceCertificate, SegmentId}, logkeeper_proto::{LossCertificate, LossEvidence, LostClaim}};
     use rtdb_typed_memory::durable::SubmissionFailure;
 
     // Transport the evidence through both error layers. Logkeeper owns verification.
@@ -306,7 +306,7 @@ fn a_database_at_its_limit_refuses_to_grow_and_goes_on() {
 
 #[test]
 fn directory_keeper_uses_the_supplied_timeline_even_when_it_has_no_executor() {
-    use logkeeper_effects::{Monotonic, Pause, Tick};
+    use bijection_effects::{Monotonic, Pause, Tick};
     use std::sync::atomic::{AtomicUsize, Ordering};
     struct Clock(std::sync::Arc<dyn Monotonic>, AtomicUsize);
     impl Monotonic for Clock {

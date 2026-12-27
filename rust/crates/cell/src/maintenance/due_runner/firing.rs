@@ -54,13 +54,13 @@ impl DueRunner {
         &self,
         act: impl std::future::Future<Output = Result<FireOutcome>>,
         mut held: DueWork,
-        mut last_confirmed_send: logkeeper_effects::Tick,
+        mut last_confirmed_send: bijection_effects::Tick,
         mut last_confirmed_boot: Option<Duration>,
     ) -> Option<(FireOutcome, DueWork)> {
         let timers = self.registers.timers();
         let ceiling = self.config.escalation_ceiling;
         let bounds = self.config.clock_bounds;
-        let elapsed_since = |send_tick: logkeeper_effects::Tick, send_boot: Option<Duration>| {
+        let elapsed_since = |send_tick: bijection_effects::Tick, send_boot: Option<Duration>| {
             rtdb_domain::lapse::held_for(
                 self.monotonic.now().saturating_duration_since(send_tick),
                 send_boot,
@@ -177,7 +177,7 @@ impl DueRunner {
         self.claim_and_fire(work, now, claim_send, claim_boot).await
     }
 
-    async fn claim_and_fire(&self, work: &DueWork, now: Millis, claim_send: logkeeper_effects::Tick, claim_boot: Option<Duration>) -> Result<()> {
+    async fn claim_and_fire(&self, work: &DueWork, now: Millis, claim_send: bijection_effects::Tick, claim_boot: Option<Duration>) -> Result<()> {
         let timers = self.registers.timers();
         let ceiling = self.config.escalation_ceiling;
         if rtdb_buggify::buggify!("cell_due.runner.yield_before_claim", 100_000) {
@@ -481,7 +481,9 @@ fn act_outcome(answer: Result<FireOutcome>, stopped_short: bool) -> FireOutcome 
             if firing_step::owes_rest(stopped_short, went_on) { FireOutcome::Later { at: 0 } } else { outcome }
         }
         Err(error) => {
-            let unsettled = [rtdb_log::errors::MOVING, rtdb_log::errors::RESUMING].contains(&error.code);
+            let unsettled = error.code.is_one_of(&[
+                rtdb_log::errors::MOVING, rtdb_log::errors::RESUMING, rtdb_log::errors::REFUSED_BUSY, rtdb_log::errors::LOG_BUSY,
+            ]);
             match firing_step::refused_as(error.code == rtdb_cell_registers::errors::TURN_KEPT, unsettled) {
                 Refused::NotYet => FireOutcome::NotYet,
                 Refused::Deferred => FireOutcome::Deferred,

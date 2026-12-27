@@ -176,12 +176,6 @@ proof fn a_wider_spread_cannot_advance_a_sweep(now: i64, narrow: i64, wide: i64)
 {
 }
 
-proof fn a_retained_sample_prevents_resampling(empty: bool)
-    requires pool_feed_step::keep_sample(empty),
-    ensures !pool_feed_step::sample(Some(empty)),
-{
-}
-
 proof fn a_file_lookup_populates_only_its_own_cache_entry(address: usize, other: usize, slot: usize)
     requires address != other,
     ensures sources_step::cached(sources_step::resolved(address, Some(slot)), address) == Some(slot),

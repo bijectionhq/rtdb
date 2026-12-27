@@ -4,9 +4,10 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
 use futures::FutureExt;
-use keyhome::{BootClock, Key32, MemoryKeyBucket, MemoryKms};
+use {logkeeper_primitives::Key32, bijection_object_store::Bucket, keyhome::{MemoryKeyBucket, MemoryKms}};
 use crate::keyrings::{LineageSecrets, PublicationKeyHome};
-use logkeeper_proto::Bucket;
+#[cfg(any(test, feature = "test-support"))]
+use {bijection_object_store::Objects as _};
 use parking_lot::Mutex;
 use rtdb_blob::error::{Error, Result as BlobResult};
 use crate::names::KeyName as ServiceGeneration;
@@ -14,7 +15,7 @@ use rtdb_value::error::Result;
 
 use crate::{
     DataKey, GenerationState, KeyFailure, KeyRetirement, KeyService, Qualification, ServiceId, key_state,
-    keyrings::{LeaseClock, UnitKeyrings},
+    keyrings::{KeyLeaseTime, UnitKeyrings},
     random_key, unwrap_wrapped_key, wrap_with_key,
 };
 
@@ -54,20 +55,20 @@ fn refused(slot: Option<&Slot>) -> KeyFailure {
 /// cell's one set of key media.
 #[derive(Clone)]
 pub struct LocalKeyService {
-    entropy: Arc<dyn logkeeper_effects::Entropy>,
+    entropy: Arc<dyn bijection_effects::Entropy>,
     service_id: ServiceId,
     keys: Arc<Mutex<BTreeMap<ServiceGeneration, Slot>>>,
 }
 
 impl LocalKeyService {
-    pub fn new(entropy: Arc<dyn logkeeper_effects::Entropy>) -> Self {
+    pub fn new(entropy: Arc<dyn bijection_effects::Entropy>) -> Self {
         Self { service_id: ServiceId::new(), entropy, keys: Arc::default() }
     }
 
     /// Forks an independent snapshot of all live and destroyed key generations under `entropy`,
     /// preserving the service identity so existing wrapped envelopes unwrap identically while
     /// future creates/destroys stay isolated between multiverse branches.
-    pub fn fork_snapshot(&self, entropy: Arc<dyn logkeeper_effects::Entropy>) -> Self {
+    pub fn fork_snapshot(&self, entropy: Arc<dyn bijection_effects::Entropy>) -> Self {
         let snapshot = self.keys.lock().clone();
         Self {
             entropy,
@@ -113,7 +114,7 @@ impl LocalKeyService {
 
 #[async_trait]
 impl KeyService for LocalKeyService {
-    fn entropy(&self) -> &dyn logkeeper_effects::Entropy { self.entropy.as_ref() }
+    fn entropy(&self) -> &dyn bijection_effects::Entropy { self.entropy.as_ref() }
 
     fn service_id(&self) -> ServiceId {
         self.service_id
@@ -178,18 +179,75 @@ impl KeyService for LocalKeyService {
 }
 
 /// A listable register bucket for tests that also need a head census.
-#[cfg(feature = "test-support")]
-pub fn register_bucket(name: &str) -> Arc<dyn Bucket> {
+#[cfg(any(test, feature = "test-support"))]
+pub fn register_bucket(name: &str) -> Arc<dyn bijection_object_store::Bucket> {
     Arc::new(MemoryKeyBucket::new(name))
 }
 
+/// A bucket of a key home whose region a test puts out of reach.
+#[cfg(any(test, feature = "test-support"))]
+pub struct SeveredKeyBucket {
+    pub bucket: MemoryKeyBucket,
+    severed: std::sync::atomic::AtomicBool,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl SeveredKeyBucket {
+    pub fn new(name: &str) -> Self {
+        Self { bucket: MemoryKeyBucket::new(name), severed: std::sync::atomic::AtomicBool::new(false) }
+    }
+
+    /// While `severed`, the bucket does nothing and says [`bijection_object_store::RegisterError::Busy`].
+    pub fn sever(&self, severed: bool) { self.severed.store(severed, std::sync::atomic::Ordering::SeqCst); }
+
+    fn reached<'a, T: Send + 'a>(
+        &'a self, answer: impl FnOnce() -> SeveredReply<'a, T> + Send + 'a,
+    ) -> SeveredReply<'a, T> {
+        if self.severed.load(std::sync::atomic::Ordering::SeqCst) {
+            return Box::pin(async { Err(bijection_object_store::RegisterError::Busy) });
+        }
+        answer()
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+type SeveredReply<'a, T> = futures::future::BoxFuture<'a, std::result::Result<T, bijection_object_store::RegisterError>>;
+
+#[cfg(any(test, feature = "test-support"))]
+impl bijection_object_store::Objects for SeveredKeyBucket {
+    fn get<'a>(&'a self, path: &'a str) -> SeveredReply<'a, Option<(bytes::Bytes, bijection_object_store::Tag)>> {
+        self.reached(move || self.bucket.get(path))
+    }
+
+    fn put_if<'a>(
+        &'a self, path: &'a str, bytes: bytes::Bytes, condition: bijection_object_store::Condition,
+    ) -> SeveredReply<'a, bijection_object_store::Tag> {
+        self.reached(move || self.bucket.put_if(path, bytes, condition))
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl Bucket for SeveredKeyBucket {
+    fn name(&self) -> &str { self.bucket.name() }
+
+    fn versioning(&self) -> SeveredReply<'_, bijection_object_store::Versioning> { self.reached(|| self.bucket.versioning()) }
+
+    fn list<'a>(&'a self, prefix: &'a str) -> SeveredReply<'a, bijection_object_store::BucketEntries> {
+        self.reached(move || self.bucket.list(prefix))
+    }
+
+    fn list_page<'a>(&'a self, prefix: &'a str, after: Option<&'a str>, limit: usize) -> SeveredReply<'a, bijection_object_store::BucketListPage> {
+        self.reached(move || self.bucket.list_page(prefix, after, limit))
+    }
+}
+
 /// Keyrings in an in-memory key home under an in-memory KMS.
-pub fn memory_keyrings(clock: Arc<dyn LeaseClock>) -> BlobResult<Arc<UnitKeyrings>> {
+pub fn memory_keyrings(clock: Arc<dyn KeyLeaseTime>) -> BlobResult<Arc<UnitKeyrings>> {
     memory_keyrings_on(clock, &rtdb_effects::system::effects())
 }
 
 /// Explicit simulation ports for a memory key home.
-pub fn memory_keyrings_on(clock: Arc<dyn LeaseClock>, effects: &rtdb_effects::Effects) -> BlobResult<Arc<UnitKeyrings>> {
+pub fn memory_keyrings_on(clock: Arc<dyn KeyLeaseTime>, effects: &rtdb_effects::Effects) -> BlobResult<Arc<UnitKeyrings>> {
     let (home, kms) = memory_home("memory", effects)?;
     let lineages = Arc::new(LineageSecrets::with_clock(home, kms, Arc::clone(&clock)));
     Ok(Arc::new(UnitKeyrings::with_clock(lineages, clock)))
@@ -197,24 +255,21 @@ pub fn memory_keyrings_on(clock: Arc<dyn LeaseClock>, effects: &rtdb_effects::Ef
 
 /// Open the keeper segment key service over a fresh pair of memory buckets.
 #[cfg(feature = "test-support")]
-pub fn memory_segment_keys(domain: &str) -> BlobResult<Arc<dyn logkeeper_contract::SegmentKeys>> {
+pub fn memory_segment_keys(domain: &str) -> BlobResult<Arc<dyn logkeeper_proto::SegmentKeys>> {
     let (home, kms) = memory_home(domain, &rtdb_effects::system::effects())?;
-    Ok(Arc::new(keyhome::SegmentKeys::new(home.storage().clone(), kms)))
+    Ok(Arc::new(logkeeper_segment_keys::SegmentKeys::new(home.segments().clone(), kms)))
 }
 
 fn memory_home(domain: &str, effects: &rtdb_effects::Effects) -> BlobResult<(Arc<PublicationKeyHome>, Arc<MemoryKms>)> {
-    let (primary, secondary): (Arc<dyn Bucket>, Arc<dyn Bucket>) = (
-        Arc::new(MemoryKeyBucket::new("primary")),
-        Arc::new(MemoryKeyBucket::new("secondary")),
-    );
+    let (primary, secondary) = (Arc::new(MemoryKeyBucket::new("primary")), Arc::new(MemoryKeyBucket::new("secondary")));
     // MemoryKeyBucket::versioning is an immediate read. Poll the ordinary
     // validated open once, including inside a driven task, without starting
     // another executor or silently accepting a pending validation.
-    let home = PublicationKeyHome::open(domain, primary, secondary, crate::keyrings::key_runtime(effects))
+    let home = PublicationKeyHome::open_in_memory(domain, primary, secondary, crate::keyrings::key_runtime(effects))
         .now_or_never()
         .ok_or_else(|| Error::Task("Memory key home validation unexpectedly suspended".into()))?
         .map_err(|error| Error::Task(format!("The memory key home does not open: {error}")))?;
-    let key = Key32::draw(effects.entropy().as_ref()).map_err(|error| Error::Task(error.to_string()))?;
+    let key = effects.entropy().as_ref().draw_key().map_err(|_| Error::Task("key entropy unavailable".into()))?;
     let kms = Arc::new(MemoryKms::new(key, effects.entropy().clone()));
     Ok((Arc::new(home), kms))
 }
@@ -222,7 +277,7 @@ fn memory_home(domain: &str, effects: &rtdb_effects::Effects) -> BlobResult<(Arc
 /// Opens [`memory_keyrings`] on the boot clock for synchronous callers.
 #[allow(clippy::expect_used, reason = "A memory bucket answers its first poll and has no fault to give. No deployment opens memory media.")]
 pub fn boot_clock_keyrings() -> Arc<UnitKeyrings> {
-    memory_keyrings(Arc::new(BootClock))
+    memory_keyrings(crate::keyrings::key_lease_time(&keyhome::KeyRuntime::host()))
         .expect("a key home in memory opens")
 }
 
@@ -273,7 +328,7 @@ impl ManualLeaseClock {
     }
 }
 
-impl LeaseClock for ManualLeaseClock {
+impl KeyLeaseTime for ManualLeaseClock {
     fn now(&self) -> std::time::Duration {
         *self.0.lock()
     }
@@ -295,9 +350,9 @@ mod tests {
     #[test]
     fn a_manual_lease_clock_moves_only_when_advanced() {
         let clock = ManualLeaseClock::default();
-        assert_eq!(LeaseClock::now(&clock), std::time::Duration::ZERO);
+        assert_eq!(KeyLeaseTime::now(&clock), std::time::Duration::ZERO);
         clock.advance(std::time::Duration::from_secs(3));
-        assert_eq!(LeaseClock::now(&clock), std::time::Duration::from_secs(3));
+        assert_eq!(KeyLeaseTime::now(&clock), std::time::Duration::from_secs(3));
     }
 
     #[tokio::test]

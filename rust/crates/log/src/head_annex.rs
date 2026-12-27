@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use bytes::Bytes;
-use logkeeper_contract::{Digest32, Lsn, MAX_HEAD_ANNEX, Refusal};
+use {logkeeper_contract::{Digest32, Lsn}, logkeeper_law::MAX_HEAD_ANNEX, logkeeper_proto::Cause};
 use {rtdb_value::{coord::Version, field, format_tag}, rtdb_domain::end_order::EndOrder};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -171,13 +171,10 @@ impl HeadAnnex {
 
     /// Adds `namespace` to the ledger's marks, and answers whether it was absent. A full set refuses one more for good, with
     /// [`crate::errors::LINEAGE_STAMPS_FULL`], and nothing else of the database is refused by it.
-    pub fn stamp_lineage(&mut self, namespace: [u8; 32]) -> Result<bool, Refusal> {
+    pub fn stamp_lineage(&mut self, namespace: [u8; 32]) -> Result<bool, crate::refusal::HeadRefusal> {
         match stamp(self.lineage_stamps.contains(&namespace), self.lineage_stamps.len(), MAX_LINEAGE_STAMPS) {
             Stamp::Stands => Ok(false),
-            Stamp::Full => Err(Refusal::JudgeRefused {
-                code: crate::errors::LINEAGE_STAMPS_FULL.name.to_owned(),
-                detail: format!("This database already keeps the fences of {MAX_LINEAGE_STAMPS} lineages"),
-            }),
+            Stamp::Full => Err(crate::refusal::Ruling::LineageStampsFull.into()),
             Stamp::Added => Ok(self.lineage_stamps.insert(namespace)),
         }
     }
@@ -190,12 +187,12 @@ impl HeadAnnex {
 
     /// The body of the control of the required kind. An annex without a control has the default standing, whose body is empty.
     /// A Terminal has no body here.
-    pub fn control_body(&self, kind: ControlKind) -> Result<Bytes, Refusal> {
+    pub fn control_body(&self, kind: ControlKind) -> Result<Bytes, Cause> {
         match (&self.control, kind) {
             (None, ControlKind::Standing) => Ok(Bytes::new()),
             (Some(Control::Standing(body)), ControlKind::Standing) | (Some(Control::Move(body)), ControlKind::Move)
             | (Some(Control::Resume(body)), ControlKind::Resume) => Ok(body.clone()),
-            _ => Err(Refusal::Corrupted),
+            _ => Err(Cause::Corrupted),
         }
     }
 
@@ -210,12 +207,12 @@ impl HeadAnnex {
         ordered && !default_standing && self.succession.as_ref().is_none_or(|_| ending)
     }
 
-    /// The annex's bytes. [`Refusal::TooLarge`] where they pass [`MAX_HEAD_ANNEX`], and [`Refusal::InvalidBasis`] where the
+    /// The annex's bytes. [`Cause::TooLarge`] where they pass [`MAX_HEAD_ANNEX`], and [`Cause::InvalidBasis`] where the
     /// sections disagree: an annex that cannot be read back is never written.
-    pub fn encode(&self) -> Result<Bytes, Refusal> {
-        if !self.admissible() { return Err(Refusal::InvalidBasis); }
+    pub fn encode(&self) -> Result<Bytes, Cause> {
+        if !self.admissible() { return Err(Cause::InvalidBasis); }
         if *self == Self::default() { return Ok(Bytes::new()); }
-        let too_large = || Refusal::TooLarge { max: MAX_HEAD_ANNEX };
+        let too_large = || Cause::TooLarge { max: MAX_HEAD_ANNEX };
         if self.lineage_stamps.len() > MAX_LINEAGE_STAMPS { return Err(too_large()); }
         let mut out = TAG.to_vec();
         out.extend_from_slice(&self.floor.position.to_be_bytes());
@@ -317,7 +314,7 @@ mod tests {
 
     #[test]
     fn an_annex_that_passes_the_limit_of_a_head_is_refused_and_not_shortened() {
-        let too_large = Err(Refusal::TooLarge { max: MAX_HEAD_ANNEX });
+        let too_large = Err(Cause::TooLarge { max: MAX_HEAD_ANNEX });
         let room = MAX_HEAD_ANNEX - HeadAnnex { control: Control::standing(Bytes::from_static(b"s")), ..HeadAnnex::default() }.encode().unwrap().len() + 1;
         let with = |length: usize| HeadAnnex { control: Control::standing(vec![1; length].into()), ..HeadAnnex::default() };
         assert_eq!(with(room).encode().unwrap().len(), MAX_HEAD_ANNEX);
@@ -340,7 +337,7 @@ mod tests {
         let bytes = annex.encode().unwrap();
         assert_eq!(HeadAnnex::decode(&bytes), Some(annex));
         let over = HeadAnnex { lineage_stamps: stamps(MAX_LINEAGE_STAMPS + 1), ..HeadAnnex::default() };
-        assert_eq!(over.encode(), Err(Refusal::TooLarge { max: MAX_HEAD_ANNEX }));
+        assert_eq!(over.encode(), Err(Cause::TooLarge { max: MAX_HEAD_ANNEX }));
         let at = bytes.windows(2).rposition(|count| count == (MAX_LINEAGE_STAMPS as u16).to_be_bytes()).unwrap();
         let last = at + 2 + 32 * MAX_LINEAGE_STAMPS;
         let more = [&bytes[..at], &(MAX_LINEAGE_STAMPS as u16 + 1).to_be_bytes(), &bytes[at + 2..last], &[255; 32], &bytes[last..]].concat();
@@ -382,12 +379,12 @@ mod tests {
 
     #[test]
     fn a_raised_floor_keeps_its_physical_archive_bound() {
-        let head = logkeeper_contract::Versioned {
+        let head = logkeeper_proto::Versioned {
             owner: logkeeper_testkit::test_group("pool"),
             version: logkeeper_contract::HeadVersion(10),
             annex: full().encode().unwrap(),
-            value: logkeeper_contract::Head::Sealed {
-                cut: logkeeper_contract::SealedCut::empty([1; 32]), proof: logkeeper_contract::DurablePoint::Empty,
+            value: logkeeper_proto::Head::Sealed {
+                cut: logkeeper_proto::SealedCut::empty([1; 32]), proof: logkeeper_proto::DurablePoint::Empty,
             },
         };
         assert_eq!(RestorableFloor::recorded_lsn(&head), Ok(Some(Lsn(5))));
@@ -409,13 +406,13 @@ mod tests {
     fn the_default_standing_has_one_encoding_and_a_control_answers_only_for_its_kind() {
         assert_eq!(Control::standing(Bytes::new()), None);
         let explicit = Control::Standing(Bytes::new());
-        assert_eq!(HeadAnnex { control: Some(explicit), ..HeadAnnex::default() }.encode(), Err(Refusal::InvalidBasis));
+        assert_eq!(HeadAnnex { control: Some(explicit), ..HeadAnnex::default() }.encode(), Err(Cause::InvalidBasis));
         assert_eq!(HeadAnnex::default().control_body(ControlKind::Standing), Ok(Bytes::new()));
-        assert_eq!(HeadAnnex::default().control_body(ControlKind::Resume), Err(Refusal::Corrupted));
+        assert_eq!(HeadAnnex::default().control_body(ControlKind::Resume), Err(Cause::Corrupted));
         let moving = Control::moving(Uuid::from_u128(4), b"fence");
         let annex = HeadAnnex { control: Some(moving.clone()), ..HeadAnnex::default() };
         assert_eq!(annex.selected_control(ControlKind::Move).and_then(Control::as_move), Some((Uuid::from_u128(4), Bytes::from_static(b"fence"))));
-        assert_eq!(annex.control_body(ControlKind::Standing), Err(Refusal::Corrupted));
+        assert_eq!(annex.control_body(ControlKind::Standing), Err(Cause::Corrupted));
         let resume = Control::Resume(annex.control_body(ControlKind::Move).unwrap());
         assert_eq!(resume.as_move(), None);
         assert_ne!(resume.digest(), moving.digest(), "the digest names the kind");

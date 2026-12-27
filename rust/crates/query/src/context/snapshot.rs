@@ -361,7 +361,7 @@ impl CatalogSnapshot {
     }
 
     #[allow(clippy::indexing_slicing, reason = "The catalog holds its default database by construction.")]
-    pub(crate) fn monotonic(&self) -> &Arc<dyn logkeeper_effects::Monotonic> {
+    pub(crate) fn monotonic(&self) -> &Arc<dyn bijection_effects::Monotonic> {
         self.databases[&self.default_database].storage.monotonic()
     }
     pub(crate) fn database_snapshots(&self) -> impl Iterator<Item = (&String, &DatabaseSnapshot)> {

@@ -192,7 +192,7 @@ impl Seats {
                 }
                 _ => {
                     // A database created empty has no basis to be a fork of.
-                    let succession = succession.ok_or_else(|| log_error(Refusal::Corrupted))?;
+                    let succession = succession.ok_or_else(|| log_error(Cause::Corrupted))?;
                     let registered = self.registered_fork_image(db, &image).await?;
                     let folded = self.fold_fork_birth(&registered).await?;
                     Ok(log.create_with_standing(image.root, unpublished(&log)?).ours().await)
@@ -205,14 +205,14 @@ impl Seats {
 
     /// The head that stands once the log answered `created`. The errors are those of [`Self::found_birth`].
     async fn founded<T>(
-        &self, Bearing { db, admission, .. }: Bearing<'_>, created: Result<std::result::Result<T, WriteError>>,
+        &self, Bearing { db, admission, .. }: Bearing<'_>, created: Result<std::result::Result<T, WriteFailure>>,
     ) -> Result<Result<HeadObservation>> {
         use crate::lifecycle::acts::BirthAdmission;
         Ok(match created {
             Err(why) => Err(why),
-            Ok(Ok(_)) => Ok(self.observe(db).await?.ok_or_else(|| log_error(Refusal::Corrupted))?),
-            Ok(Err(WriteError::Definite(Refusal::Exists))) => {
-                let existing = self.observe(db).await?.ok_or_else(|| log_error(Refusal::Corrupted))?;
+            Ok(Ok(_)) => Ok(self.observe(db).await?.ok_or_else(|| log_error(Cause::Corrupted))?),
+            Ok(Err(WriteFailure::Definite(Cause::Exists))) => {
+                let existing = self.observe(db).await?.ok_or_else(|| log_error(Cause::Corrupted))?;
                 if admission == BirthAdmission::Fresh || matches!(existing.head.value, Head::Ended { .. }) {
                     Err(decide::claim_refused(&db.to_string(), db, &existing.head.value))
                 } else {

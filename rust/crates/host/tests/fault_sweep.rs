@@ -20,7 +20,7 @@ mod storage_law;
 use std::collections::BTreeMap;
 
 use history_law::{Act, Answer, Attempt, Clause, CutObservation, History, Linearized, Read, Receipt, Row, Version};
-use logkeeper_contract::{DeadlineVerdict, Lease, Stamp, Verdict as Settled, judge_witness, stamp, witness_before};
+use {logkeeper_law::{DeadlineVerdict, Lease, Stamp, judge_witness, stamp, witness_before}, logkeeper_primitives::Verdict as Settled};
 use storage_law::{Law, LeaseJudgement, LeaseSide, LeaseWatch, SettlementWatch, SplitReads, TimeJudgement, TimeWatch};
 
 /// SplitMix64: the whole schedule of a run is a function of its seed and its control.
@@ -590,7 +590,7 @@ fn loss_run(rng: &mut Rng, plant: Option<Fault>) -> Judged {
         acknowledged.push(storage_law::LossWrite { key: i64::try_from(key).unwrap_or(0), value: format!("w{key}"), position });
     }
     let cut = acknowledged[rng.index(acknowledged.len() - 1)].position;
-    let surviving = |write: &&storage_law::LossWrite| logkeeper_contract::claim_survives_loss(cut, write.position);
+    let surviving = |write: &&storage_law::LossWrite| logkeeper_law::claim_survives_loss(cut, write.position);
     let mut rows: BTreeMap<i64, String> =
         acknowledged.iter().filter(surviving).map(|write| (write.key, write.value.clone())).collect();
     let all: BTreeMap<i64, String> = acknowledged.iter().map(|write| (write.key, write.value.clone())).collect();
@@ -790,7 +790,7 @@ fn witnesses(rng: &mut Rng) -> Vec<Sample> {
     samples
 }
 
-/// The probe deadlines armed from the first witness's stamp (01's `logkeeper_contract::stamp`, `Stamp::arm`), judged by
+/// The probe deadlines armed from the first witness's stamp (01's `logkeeper_law::stamp`, `Stamp::arm`), judged by
 /// `judge_witness` at every witness. The plants stamp at the witness floor (`NC-STAMP`, caught by
 /// `Stamp.cutoff_not_early` at the tight witness), judge one deadline by a fast host clock (`NC-CLOCKCMP`) or by the
 /// ceiling with no error bound (`NC-LAMBDA`), or, after every deadline passed, judge them on a witness a reboot forgot
@@ -949,13 +949,13 @@ fn lease_run(rng: &mut Rng, plant: Option<Fault>) -> Judged {
             Some(Fault::Lease) if far => (sample.ceiling, samples[0].decided_at < lease.fence),
             // NC-L4: the far holder judges the stale witness it held, after its fence passed in true time.
             Some(Fault::L4) if far => (held_ceiling, witness_before(Some(held_ceiling), lease.fence)),
-            _ => (sample.ceiling, lease.usable(logkeeper_contract::WitnessedTime::at_most(sample.ceiling))),
+            _ => (sample.ceiling, lease.usable(logkeeper_law::WitnessedTime::at_most(sample.ceiling))),
         };
         let judged = judge(&mut watch, sample, &lease, LeaseSide::Holder, false, used, ceiling, sample.begun);
         if judged.is_err() {
             return Judged::one(judged);
         }
-        lease = lease.expire(logkeeper_contract::WitnessedTime::at_least(sample.floor), ());
+        lease = lease.expire(logkeeper_law::WitnessedTime::at_least(sample.floor), ());
         let ended = lease.end != Settled::Pending || (plant == Some(Fault::ActivateUnaddressedDirect) && index == early_end);
         let judged = judge(&mut watch, sample, &lease, LeaseSide::Granter, false, ended, sample.ceiling, sample.begun);
         if judged.is_err() {

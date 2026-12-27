@@ -387,6 +387,7 @@ pub struct Vote {
     pub chain: [u8; 32],
     pub at_us: i64,
     pub clock_bounds: [u8; 20],
+    pub credential: [u8; 1],
     pub certificates: Listed<[u8; 32], 1>,
     pub scheme: u16,
     pub signature: Text<2>,
@@ -568,7 +569,7 @@ mod tests {
     fn vote(certificates: usize) -> Vote {
         Vote {
             keeper: 1, store: 2, state: [3], accepted: 4, chain: [5; 32], at_us: -1, clock_bounds: [6; 20],
-            certificates: Listed::new(vec![[7; 32]; certificates]).unwrap(), scheme: 8, signature: Text::new(vec![9; 3]).unwrap(),
+            credential: [0], certificates: Listed::new(vec![[7; 32]; certificates]).unwrap(), scheme: 8, signature: Text::new(vec![9; 3]).unwrap(),
         }
     }
 
@@ -583,7 +584,7 @@ mod tests {
     fn vote_bytes(certificates: u8) -> Vec<u8> {
         [
             &1_u128.to_be_bytes()[..], &2_u128.to_be_bytes(), &[3], &4_u64.to_be_bytes(), &[5; 32], &[255; 8], &[6; 20],
-            &[certificates], &vec![7; 32 * usize::from(certificates)], &[0, 8], &[0, 3, 9, 9, 9],
+            &[0, certificates], &vec![7; 32 * usize::from(certificates)], &[0, 8], &[0, 3, 9, 9, 9],
         ].concat()
     }
 

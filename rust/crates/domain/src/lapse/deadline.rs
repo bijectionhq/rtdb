@@ -4,7 +4,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_value::timestamp::Timestamp;
-use logkeeper_law::{Lease, Verdict, WitnessedTime};
+use {logkeeper_law::{Lease, WitnessedTime}, logkeeper_primitives::Verdict};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

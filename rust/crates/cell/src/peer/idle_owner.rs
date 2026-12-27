@@ -1,7 +1,7 @@
 //! Authenticated opening and routing for the idle-owner port.
 
 use std::sync::Arc;
-use logkeeper_effects::Monotonic;
+use bijection_effects::Monotonic;
 use rtdb_identity::{Certified, PoolAddress, PoolRole, network_caps::CellChannel};
 use rtdb_net::NetStream;
 use rtdb_store::register::Db;

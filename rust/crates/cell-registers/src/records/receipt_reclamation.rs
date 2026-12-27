@@ -874,7 +874,7 @@ impl ControlRecords {
 }
 
 /// Waits before a claim that lost its `attempt` is tried again.
-async fn pause_claim(clock: &dyn logkeeper_effects::Monotonic, attempt: usize) {
+async fn pause_claim(clock: &dyn bijection_effects::Monotonic, attempt: usize) {
     if let Some(micros) = reclamation_step::pause_after(attempt, DEFAULT_CAS_BUDGET) {
         clock.sleep(std::time::Duration::from_micros(micros)).await;
     }
@@ -882,7 +882,7 @@ async fn pause_claim(clock: &dyn logkeeper_effects::Monotonic, attempt: usize) {
 
 #[cfg(test)]
 mod tests {
-    use logkeeper_contract::ClockBounds;
+    use logkeeper_law::ClockBounds;
     use rtdb_store::register::{Db, RegisterStore};
     use uuid::Uuid;
 

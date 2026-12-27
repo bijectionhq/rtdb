@@ -11,17 +11,14 @@ use std::{
 };
 
 use logkeeper::{KeeperPort, PortError};
-use logkeeper_contract::{
-    BatchSeal, Digest32, Lsn, SegmentId, BoxFuture, Caller, ClockBounds, ClusterId, IdentitySignature, EvidenceVerifier, KeeperId,
-    KeyDigest, Member, NodeId, Role, SignKind, Signer, StoreIncarnation,
-};
-use logkeeper_keeper::{
-    ClockReading, Held, KeeperIdentity, RetiredKey, SegmentKeyName, SimAppendTicket, SimDisk, SimDiskFaults,
-    SimDiskStats, SimKeeperConfig, SimKeeperStore, SimWalMode, StoreMint,
-};
+use {logkeeper_contract::{
+    BatchSeal, Digest32, Lsn, SegmentId, Caller, ClusterId, IdentitySignature, EvidenceVerifier, KeeperId, KeyDigest, Member,
+    NodeId, Role, SignKind, Signer, StoreIncarnation,
+}, logkeeper_proto::BoxFuture, logkeeper_law::ClockBounds};
+use {logkeeper_law::ClockReading, logkeeper_keeper::{Held, KeeperIdentity, RetiredKey, SegmentKeyName, StoreMint}, logkeeper_keeper::sim_internals::{SimAppendTicket, SimDisk, SimDiskFaults, SimDiskStats, SimKeeperConfig, SimKeeperStore, SimWalMode}};
 use logkeeper_proto::{SegRefusal, SegReply, SegRequest};
 use parking_lot::{Mutex, RwLock};
-use logkeeper_effects::{Entropy, Monotonic, Skew, Skewed, Tick, WallClock};
+use bijection_effects::{Entropy, Monotonic, Skew, Skewed, Tick, WallClock};
 use rtdb_domain::{names::CellName, placement::PoolId};
 use rtdb_effects::Effects;
 use rtdb_value::error::{Anomaly, Result};
@@ -94,7 +91,7 @@ impl KeeperSet {
 
     /// Interrupt checkpoint publication on a private copy so recovery must read the closed WAL
     /// and the slot images. Prove the same image opens cleanly before testing damaged copies.
-    pub fn verify_corrupt_controls(&self, keeper: KeeperId) -> Result<logkeeper_keeper::SimCorruptReport> {
+    pub fn verify_corrupt_controls(&self, keeper: KeeperId) -> Result<logkeeper_keeper::sim_internals::SimCorruptReport> {
         let KeeperBackend::Simulated(sim) = &self.backend else {
             return Err(Anomaly::from_code(crate::errors::KEEPER_MEDIA, "Corruption controls require simulated media"));
         };
@@ -373,7 +370,7 @@ impl SimulatedKeepers {
             let slot = slot.lock();
             let (running, disk) = match &slot.running {
                 Some(live) => {
-                    let store = live.store.fork_snapshot_with_entropy(effects.entropy().clone())
+                    let store = live.store.fork_snapshot()
                         .map_err(|err| Anomaly::from_code(
                             crate::errors::KEEPER_OPEN,
                             format!("Could not fork simulated keeper {}: {err}", keeper.0),
@@ -762,14 +759,14 @@ impl KeeperPort for SimulatedKeeperPort {
             .shared
             .writer_authority
             .sign(kind, &scoped_message(&identity, bytes));
-        IdentitySignature::new(vec![identity], logkeeper_contract::ED25519, signature.to_vec())
+        IdentitySignature::new(logkeeper_contract::SignerCredential::CertChain(vec![identity]), logkeeper_contract::ED25519, signature.to_vec())
     }
 
     fn call_member<'a>(
         &'a self,
         member: &Member,
         request: SegRequest,
-        _progress: &'a logkeeper::ReplyProgress,
+        _progress: &'a logkeeper_proto::ReplyProgress,
     ) -> BoxFuture<'a, std::result::Result<SegReply, PortError>> {
         if !self.shared.verifier.routes(member) {
             return Box::pin(async { Err(PortError::Unreachable) });
@@ -815,17 +812,12 @@ impl KeeperPort for SimulatedKeeperPort {
                                 reply => return Ok(reply),
                             }
                         }
-                        Held::Wait(wake) => tokio::select! {
-                            biased;
-                            () = clock.sleep_until(deadline) => break,
-                            _ = wake => {}
-                        },
                     }
                 }
             }
             match self.shared.step(&process, &self.caller, keeper, request, None)? {
                 Held::Answer(reply) => Ok(reply),
-                Held::Wait(_) | Held::Key(_) => unreachable!("a step without registration cannot wait"),
+                Held::Key(_) => unreachable!("a step without a bound names no key"),
             }
         })
     }
@@ -849,8 +841,8 @@ fn simulated_member_delivery_requires_the_certified_zone() {
     let members = keepers.members();
     let wrong = Member { zone: members[1].zone.clone(), ..members[0].clone() };
     let request = SegRequest::Witness { cluster: sim.cluster.clone(), nonce: [1; 32] };
-    assert!(matches!(port.call_member(&wrong, request.clone(), &logkeeper::ReplyProgress::default()).await, Err(PortError::Unreachable)));
-    assert!(port.call_member(&members[0], request, &logkeeper::ReplyProgress::default()).await.is_ok());
+    assert!(matches!(port.call_member(&wrong, request.clone(), &logkeeper_proto::ReplyProgress::default()).await, Err(PortError::Unreachable)));
+    assert!(port.call_member(&members[0], request, &logkeeper_proto::ReplyProgress::default()).await.is_ok());
     });
 }
 

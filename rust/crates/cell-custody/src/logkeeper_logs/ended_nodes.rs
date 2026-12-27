@@ -1,4 +1,4 @@
-//! Settles the own logs of nodes that ended ([`super::settle_node`] says in which order).
+//! Settles the served logs of nodes that ended ([`super::settle_node`] says in which order).
 //!
 //! Every node of the pool looks at the rows once a minute, and the membership names one of them for each ended node. The
 //! name changes every few hours, so a node that can't do the work doesn't keep it. Two that work at once take the log from
@@ -12,31 +12,29 @@ use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::Duration;
 
-use logkeeper_effects::WallClock;
+use bijection_effects::WallClock;
 use rtdb_cell_membership::membership::Membership;
 use rtdb_cell_registers::records::ControlRecords;
 use rtdb_effects::HeldSince;
 use rtdb_effects::plan::{drive, lent};
 use rtdb_log::PoolLog;
-use rtdb_log::ended_node::{Claims, EndedNodeLogs, NodeLog, Standing};
+use rtdb_log::ended_node::{Claims, EndedNodeLogs, Standing};
 use rtdb_log::served::LogDomain;
 use rtdb_served::served::Revocations;
-use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_store::register::{Cell, NodeId, Pool};
-use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::{Anomaly, Result, Retry};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::LogkeeperLogs;
-use super::settle_node::{Act, Stays, Told, Which, begin};
+use super::settle_node::{Act, Stays, Told, begin};
 
 #[cfg(test)]
 mod tests;
 
 const LOOK_EVERY: Duration = Duration::from_secs(60);
 /// How long a node has to be seen without a lease. A start writes the row before the node joins its pool, and takes less.
-/// A node that comes back later finds its logs ended. It then keeps no claim, and ends itself ([`super::leaving`]).
+/// A node that comes back later finds its log ended. It then keeps no claim, and ends itself ([`super::leaving`]).
 const GONE_AFTER: Duration = Duration::from_secs(600);
 /// How long one step takes at most. Without keepers a log can wait for ever, and nobody knows then whether the step was done.
 const STEP_WITHIN: Duration = Duration::from_secs(60);
@@ -65,14 +63,13 @@ pub struct EndedNodes {
     pub logs: Arc<LogkeeperLogs>,
     /// The log of the node's own pool, with its keepers.
     pub own_log: PoolLog,
-    pub store: Arc<UnitStore>,
     pub records: ControlRecords,
     pub membership: Arc<Membership>,
     pub cell: Cell,
     pub pool: Pool,
     pub node: NodeId,
     pub wall: Arc<dyn WallClock>,
-    pub clock: Arc<dyn logkeeper_effects::Monotonic>,
+    pub clock: Arc<dyn bijection_effects::Monotonic>,
 }
 
 impl EndedNodes {
@@ -90,7 +87,7 @@ impl EndedNodes {
         loop {
             self.clock.sleep(LOOK_EVERY).await;
             if let Err(error) = self.pass(&mut seen).await {
-                tracing::warn!(pool = %self.pool, code = %error.code.name, "Could not list the nodes whose own logs are left");
+                tracing::warn!(pool = %self.pool, code = %error.code.name, "Could not list the nodes whose served logs are left");
             }
         }
     }
@@ -153,7 +150,7 @@ impl EndedNodes {
         };
         match result {
             Ok(Ok(())) => {
-                tracing::info!(pool = %self.pool, node = %node.as_str(), "The own logs of an ended node are settled and gone");
+                tracing::info!(pool = %self.pool, node = %node.as_str(), "The served log of an ended node is settled and gone");
                 return true;
             }
             // Its database still writes the segment. That ends by itself.
@@ -183,7 +180,7 @@ impl EndedNodes {
         let Some((logs, claims)) = &ended.logs else { return Ok(Err(Stays::NotDone)) };
         let plan = lent(begin(given_up), None::<Anomaly>);
         let Ok((end, failure)) = drive(plan, |(act, mut failure)| async move {
-            let done = logkeeper_effects::within(self.clock.as_ref(), STEP_WITHIN, self.carry_out(node, logs, claims, act)).await;
+            let done = bijection_effects::within(self.clock.as_ref(), STEP_WITHIN, self.carry_out(node, logs, claims, act)).await;
             let told = match done {
                 Some(Ok(told)) => told,
                 Some(Err(error)) => {
@@ -204,21 +201,19 @@ impl EndedNodes {
 
     async fn carry_out(&self, node: &NodeId, logs: &EndedNodeLogs, claims: &Revocations<LogDomain>, act: Act) -> Result<Told> {
         Ok(match act {
-            Act::Look { log } => found(logs.standing(named(log)).await?),
-            Act::Spend { log } => ended_nodes_step::answer(logs.spend(named(log)).await?, Told::Spent, Told::Open),
+            Act::Look => found(logs.standing().await?),
+            Act::Spend => ended_nodes_step::answer(logs.spend().await?, Told::Spent, Told::Open),
             Act::Settle => claimed(logs.settle(claims, &self.own_log).await?),
-            Act::End { log: Which::Served, given_up } => end_served(node, logs, claims, given_up).await?,
-            Act::End { log: Which::Probe, .. } => end_probe(logs).await?,
-            Act::Release { log } => self.release(node, logs, log).await?,
+            Act::End { given_up } => end_served(node, logs, claims, given_up).await?,
+            Act::Release => self.release(node, logs).await?,
             Act::Forget => self.forget(node).await?,
         })
     }
 
-    /// Retires the keys and waits for the pool to settle the keeper journal before forgetting this node.
-    async fn release(&self, node: &NodeId, logs: &EndedNodeLogs, log: Which) -> Result<Told> {
-        let log = self.own_log.database(logs.database(named(log)).db);
-        let ledger = CollectionRecords::new(self.store.as_ref());
-        Ok(ended_nodes_step::answer(ledger.release_own_log(&log, log_node(node)?).await?, Told::Released, Told::Not))
+    /// Destroys the ended log, its keys first. A keeper that is away leaves it for a later pass.
+    async fn release(&self, node: &NodeId, logs: &EndedNodeLogs) -> Result<Told> {
+        let disposed = self.own_log.database(logs.database().db).dispose_node_log(log_node(node)?).await?;
+        Ok(ended_nodes_step::answer(disposed.retirement.is_complete(), Told::Released, Told::Not))
     }
 
     async fn forget(&self, node: &NodeId) -> Result<Told> {
@@ -229,7 +224,7 @@ impl EndedNodes {
     /// Tells an operator once in this process when the work has got nowhere for [`TOLD_AFTER`].
     fn stays(&self, node: &NodeId, ended: &mut Ended, why: &str) {
         let since = *ended.stuck.get_or_insert_with(|| HeldSince::now(self.clock.as_ref()));
-        tracing::warn!(pool = %self.pool, node = %node.as_str(), why, "The own logs of an ended node stay for now");
+        tracing::warn!(pool = %self.pool, node = %node.as_str(), why, "The served log of an ended node stays for now");
         if !ended_nodes_step::tells_operator(ended.told, since.elapsed(self.clock.as_ref()).as_nanos(), TOLD_AFTER.as_nanos()) {
             return;
         }
@@ -237,7 +232,7 @@ impl EndedNodes {
         let open = ended.logs.as_ref().map(|(_, claims)| claims.open_databases()).unwrap_or_default();
         tracing::error!(
             target: "rtdb::incident", cell = %self.cell, pool = %self.pool, node = %node.as_str(), databases = ?open, why,
-            "The own logs of an ended node can't be settled, so reads that a declared loss took back may stay untold for these databases. If the keepers of the logs or the history of a database are gone for good, record it with rtdb ended-node-logs",
+            "The served log of an ended node can't be settled, so reads that a declared loss took back may stay untold for these databases. If the keepers of the logs or the history of a database are gone for good, record it with rtdb ended-node-logs",
         );
     }
 }
@@ -265,18 +260,6 @@ async fn end_served(node: &NodeId, logs: &EndedNodeLogs, claims: &Revocations<Lo
         tracing::warn!(node = %node.as_str(), databases = ?open, "An operator gave up what the served log of an ended node still held");
     }
     Ok(ended_nodes_step::answer(logs.end_served(claims, given_up).await?, Told::Ended, Told::Not))
-}
-
-async fn end_probe(logs: &EndedNodeLogs) -> Result<Told> {
-    logs.end_probe().await?;
-    Ok(Told::Ended)
-}
-
-fn named(log: Which) -> NodeLog {
-    match log {
-        Which::Served => NodeLog::Served,
-        Which::Probe => NodeLog::Probe,
-    }
 }
 
 /// The node as the logs name it.

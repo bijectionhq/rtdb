@@ -8,11 +8,6 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
-// lean-link: writer_burst = RTDB.Writer.Burst.checkRegister
-pub open spec fn check_register_spec(same_head: bool, same_limit: bool) -> bool {
-    same_limit && same_head
-}
-
 // lean-link: writer_burst = RTDB.Writer.Burst.retainedCut
 pub open spec fn retained_cut_spec(proposed: u64, current: u64, loss: Option<u64>) -> u64 {
     match loss {
@@ -44,15 +39,6 @@ pub open spec fn boundary_matches_spec(base: u64, first: u64, sealed: u64, end: 
 }
 
 } // verus!
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> check_register_spec(same_head, same_limit),
-        out <==> same_head && same_limit,
-))]
-pub(super) fn check_register(same_head: bool, same_limit: bool) -> bool {
-    same_head && same_limit
-}
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

@@ -5,23 +5,24 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::atomic::{AtomicI64, AtomicUsize, Ordering}, time::Duration};
 
+use logkeeper_contract::Lsn;
 use parking_lot::Mutex;
 use crate::maintenance::due_store::DueStore;
 use rtdb_cell_registers::records::NamedRecord;
-use rtdb_crypto::Signer;
 use rtdb_effects::manual::SharedWall;
 use rtdb_fold_persisted::persisted::{ReadKey, prefetch};
 use rtdb_format::event::StoredOperation;
 use rtdb_history::lineage::BirthStatement;
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_dr_recovery::{
-    family_head::{FamilyAddress, recovery::{Tenure, activation_for_test, buckets::{BucketGenerations, BucketSchedule}, cell::{JournalWriterAuthority, keeper_rounds::KeeperAt}, custody::RegionalCustody, family_state::{FamilyHeads, RegionalFamilyMaterial, RegionalMedium}, witness::{RecoveryWitness, WitnessTime, authority::{MaterialEvidence, WitnessRecoveryAuthority, WriterTenures}, memory::MemoryWitnessTable, tenure::{KeeperTenures, WriterTenureSigner}}}},
+    family_head::{FamilyAddress, recovery::{activation_for_test, buckets::{BucketGenerations, BucketSchedule}, cell::{JournalWriterAuthority, keeper_rounds::KeeperAt}, custody::RegionalCustody, family_state::{FamilyHeads, RegionalFamilyMaterial, RegionalMedium}, witness::{RecoveryWitness, WitnessTime, authority::{MaterialEvidence, WitnessRecoveryAuthority}, memory::MemoryWitnessTable, tenure::{PoolSignerKeys, PoolTenures}}}},
     memory::regional_key_home,
 };
 use rtdb_recovery_proof::{Bucket, Window, cell::{BarrierDatabase, CellBarrier, DatabaseCut}};
 use rtdb_keys::{memory::register_bucket, names::LineageId};
 use rtdb_log::PoolLog;
 use rtdb_store::register::{CasOutcome, Cell, Db, Pool};
+use rtdb_trust::capability::PoolSigner;
 use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window as WriteWindow};
 use {rtdb_value::{coord::{Version, WriterEpoch}, error::ConflictKind, id::{EntityId, TableRef}, value::Value}, rtdb_domain::retry_identity::RetryIdentity};
 use rtdb_writer::{DatabaseOpener, WriterHandle};
@@ -46,24 +47,27 @@ const REPLACEMENTS: [Uuid; 2] = [Uuid::from_u128(71), Uuid::from_u128(72)];
 
 /// The seats of the source Cell's writers.
 struct Seats {
-    keeper: Arc<KeeperTenures>,
+    stated: Arc<StatedTenures>,
+    logs: PoolLog,
     held: Mutex<BTreeMap<Uuid, Arc<WriterHandle>>>,
 }
 
 #[async_trait]
-impl WriterTenures for Seats {
-    async fn tenure(&self, bucket: &Bucket, epoch: NonZeroU64, through: u64) -> Result<Tenure> {
-        self.keeper.tenure(bucket, epoch, through).await
-    }
-
-    async fn signer(&self, bucket: &Bucket, epoch: NonZeroU64, through: u64) -> Result<Arc<dyn Signer>> {
-        let held = self.held.lock().get(&bucket.database).cloned();
+impl LendTenure for Seats {
+    async fn lend(&self, database: Uuid, epoch: NonZeroU64, through: u64) -> Result<LentTenure> {
+        let held = self.held.lock().get(&database).cloned();
         let writer = held.ok_or_else(|| Anomaly::from_code(Kind::Conflict(ConflictKind::Fenced).code(), "No seat is held"))?;
-        let (signer, evidence) = writer.tenure(WriterEpoch(epoch.get())).await?;
-        let domain = StorageDomain::new(bucket.domain.as_str())?;
-        self.keeper.record(&domain, bucket.database, epoch, through, &evidence).await?;
-        Ok(Arc::new(WriterTenureSigner::new(signer)?))
+        let (generation, checkpoint) = writer.committed_tenure(WriterEpoch(epoch.get()), Lsn(through)).await?;
+        let log = self.logs.database(database);
+        let signer = self.stated.state(&checkpoint, &generation, epoch, through, log.verifier.as_ref()).await?;
+        Ok(LentTenure { generation, signer })
     }
+}
+
+struct PoolKey(Arc<PoolSigner>);
+
+impl HeldPoolSigner for PoolKey {
+    fn held(&self) -> Result<Arc<PoolSigner>> { Ok(self.0.clone()) }
 }
 
 /// Reserves the committed cut of every database, at the barrier that the test's clock numbers.
@@ -148,7 +152,7 @@ impl RegionalSource for Surviving {
 
 fn docs() -> TableRef { TableRef::new("public", "docs") }
 
-fn put(id: i64) -> GuardedWrite {
+pub(super) fn put(id: i64) -> GuardedWrite {
     GuardedWrite {
         key: RetryIdentity::perpetual([u8::try_from(id).unwrap(); 16]).unwrap(), require: vec![],
         window: WriteWindow::default(), requires: vec![], guards: vec![],
@@ -205,9 +209,12 @@ async fn after_the_loss_of_a_region_exactly_the_newest_cut_of_each_database_come
     ).unwrap();
     let generations = BucketGenerations::new(domain.clone(), keys.retirement.clone());
     let records = DueStore::in_memory().control_records();
-    let verifier = source.logs().verifier();
-    let keeper = Arc::new(KeeperTenures::new(witness.clone(), verifier.clone()));
-    let seats = Arc::new(Seats { keeper: keeper.clone(), held: Mutex::default() });
+    let signer = Arc::new(PoolSigner::new(1, &[7; 32]));
+    let pool_keys = PoolSignerKeys::new(signer.slot().key().clone(), []);
+    let tenures = Arc::new(PoolTenures::new(witness.clone(), pool_keys.clone()));
+    let stated = Arc::new(StatedTenures::new(tenures.clone(), Arc::new(PoolKey(signer))));
+    let logs = source.logs().observer_pool();
+    let seats = Arc::new(Seats { stated: stated.clone(), logs: logs.clone(), held: Mutex::default() });
     let write = async |id: i64| for database in DATABASES {
         let writer = seats.held.lock().get(&database).cloned().unwrap();
         writer.transact(put(id)).await.unwrap();
@@ -230,20 +237,19 @@ async fn after_the_loss_of_a_region_exactly_the_newest_cut_of_each_database_come
     ).unwrap());
     let authority = Arc::new(WitnessRecoveryAuthority::new(
         witness.clone(), SOURCE_CELL.into(), SERVING.into(), Arc::new(keys.serving),
-        Arc::new(MaterialEvidence::new(keeper.clone(), material)),
+        Arc::new(MaterialEvidence::new(tenures, material)),
     ));
     let custody = Arc::new(RegionalCustody::new(serving, recovery.clone()).unwrap());
     let databases = Databases::of(&source);
     let binding = WitnessCaptureBinding::new(
         witness.clone(), heads, seats.clone(), databases.clone(), domain, CLASS.into(), Arc::new(KeeperAt(clock.clone())),
     ).unwrap();
-    let logs = source.logs().observer_pool();
     let held = HeldImages::new(
         active.clone(), SOURCE_CELL.into(), Pool::new("recovery"), "recovery/source/park".into(), PERIOD,
         HeldImagePorts {
             entropy: rtdb_effects::system::entropy(), journal: witness.clone(),
             source: WriterImageSource::new(Cell::new(SOURCE_CELL), logs.clone(), databases, records, binding),
-            keeper, custody: custody.clone(), authority: authority.clone(),
+            stated, custody: custody.clone(), authority: authority.clone(),
         },
     ).unwrap();
     let asked = Arc::new(AtomicUsize::new(0));
@@ -323,7 +329,7 @@ async fn after_the_loss_of_a_region_exactly_the_newest_cut_of_each_database_come
         authority: Arc::new(WitnessRecoveryAuthority::new(
             partner_witness.clone(), SOURCE_CELL.into(), RECOVERY.into(), Arc::new(keys.recovery),
             Arc::new(MaterialEvidence::new(
-                Arc::new(KeeperTenures::new(partner_witness.clone(), verifier)),
+                Arc::new(PoolTenures::new(partner_witness.clone(), pool_keys)),
                 Arc::new(RegionalFamilyMaterial::new(recovery.clone())),
             )),
         )),

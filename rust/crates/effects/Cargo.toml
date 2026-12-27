@@ -10,13 +10,13 @@ publish.workspace = true
 verify = true
 
 [features]
-host = ["dep:tokio", "dep:libc", "logkeeper-effects/host"]
+host = ["dep:tokio", "dep:libc", "bijection-effects/host"]
 deterministic = ["host", "tokio/test-util", "rtdb-buggify/deterministic"]
-verus = ["logkeeper-effects/verus", "rtdb-domain/verus", "rtdb-value/verus"]
+verus = ["bijection-effects/verus", "rtdb-domain/verus", "rtdb-value/verus"]
 
 [dependencies]
 rtdb-buggify.workspace = true
-logkeeper-effects.workspace = true
+bijection-effects.workspace = true
 libc = { version = "0.2", optional = true }
 rtdb-domain.workspace = true
 rtdb-value.workspace = true
@@ -24,7 +24,7 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 tokio = { version = "1", optional = true, features = ["macros", "rt", "sync", "time"] }
 
 [dev-dependencies]
-logkeeper-effects = { workspace = true, features = ["host"] }
+bijection-effects = { workspace = true, features = ["host"] }
 libc = "0.2"
 rtdb-buggify = { workspace = true, features = ["deterministic"] }
 tokio = { version = "1", features = ["macros", "rt", "sync", "time", "test-util"] }

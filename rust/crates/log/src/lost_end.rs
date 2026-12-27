@@ -6,10 +6,9 @@ use lost_end_step as step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lost_end_w39_step;
 
-use logkeeper_contract::{
-    Checkpoint, CheckpointEvidence, Digest32, DurablePoint, EMPTY_CHAIN, EndCause, EvidenceVerifier, Head, HeadVersion, LossCertificate, Lsn,
-    Member, ReadResult, Refusal, SegmentGenesis, SegmentId, SegmentRef, Versioned,
-};
+use {logkeeper_contract::{Checkpoint, CheckpointEvidence, Digest32, EMPTY_CHAIN, EvidenceVerifier, HeadVersion, Lsn, SegmentId}, logkeeper_proto::{
+    DurablePoint, EndCause, Head, LossCertificate, ReadResult, Cause, SegmentGenesis, SegmentRef, UnreadableProof, Versioned,
+}};
 use rtdb_domain::placement::DbRef;
 use rtdb_frame_evidence::{ended::EndedIssuer, frame_header::FrameCoordinates};
 use rtdb_value::coord::Version;
@@ -179,35 +178,23 @@ impl LostSegment {
     pub fn open(&self) -> Option<SegmentRef> { SegmentGenesis::decode(&self.0).map(SegmentRef::new) }
 }
 
-/// The segment before the lost one, when the loss gives it up as well: what is lost of it, and what each of its keepers
-/// did when it was asked just before the End. The End's control record holds it. Only
+/// The segment before the lost one, when the loss gives it up as well, and what is lost of it. Logkeeper proved just before
+/// the End that no store it was placed on can give its records back. The End's control record holds this. Only
 /// [`crate::DatabaseLog::account_replaced`] makes one.
 ///
 /// ```compile_fail
-/// let given_up = rtdb_log::lost_end::GivenUp {
-///     segment: String::new(), from: 1, through: 2, silent: vec![], absent: vec![],
-/// };
+/// let given_up = rtdb_log::lost_end::GivenUp { segment: String::new(), from: 1, through: 2, proven_ms: 3 };
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GivenUp {
-    /// Ids are in hexadecimal, because this lies in an untagged record and serde buffers no 128-bit number.
+    /// In hexadecimal, because this lies in an untagged record and serde buffers no 128-bit number.
     segment: String,
     /// The first and last position whose acknowledged records are gone.
     from: u64,
     through: u64,
-    /// Members that did not answer. Only the operator's statement says that their stores are gone.
-    silent: Vec<GoneStore>,
-    /// Members that signed that they store nothing of the segment.
-    absent: Vec<GoneStore>,
-}
-
-/// One keeper and the exact store that the segment's genesis named.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct GoneStore {
-    keeper: String,
-    store: String,
+    /// When the node that asked every store signed the proof, Unix ms.
+    proven_ms: u64,
 }
 
 fn hex_id(id: u128) -> String {
@@ -220,33 +207,20 @@ fn hex_id(id: u128) -> String {
     text
 }
 
-impl GoneStore {
-    fn of(member: &Member) -> Self {
-        Self { keeper: hex_id(member.keeper.0), store: hex_id(member.store.0) }
-    }
-}
-
 impl GivenUp {
-    /// `silent` are the members of the segment that ends at `end` which did not answer. Every other one signed its absence.
-    pub(crate) fn of(end: &Checkpoint, from: Lsn, silent: &[Member]) -> Self {
-        let header = end.genesis();
-        Self {
-            segment: hex_id(header.id().0),
-            from: from.0,
-            through: end.through.0,
-            silent: silent.iter().map(GoneStore::of).collect(),
-            absent: header.members.iter().filter(|member| step::absent(silent.contains(member))).map(GoneStore::of).collect(),
-        }
+    /// `proof` is of the positions from `from` to `end`. `None` when it does not cover them.
+    pub(crate) fn of(end: &Checkpoint, from: Lsn, proof: &UnreadableProof) -> Option<Self> {
+        proof.covers(&end.log_ref, from, end.through).then(|| Self {
+            segment: hex_id(end.genesis().id().0), from: from.0, through: end.through.0, proven_ms: proof.at_ms(),
+        })
     }
 
-    /// Whether this accounts for every member of the segment that ends at `end`, from the position after `survivor`.
+    /// Whether this gives up the segment that ends at `end`, from the position after `survivor`.
     pub(crate) fn accounts_for(&self, end: &Checkpoint, survivor: Survivor) -> bool {
-        let header = end.genesis();
         step::given_up_range(
-            step::same_end(self.segment == hex_id(header.id().0), self.through, end.through.0),
-            evidence::complete(survivor.position_in(database_id(end.log_ref.log)), self.from, self.silent.len(), self.absent.len(), header.members.len()),
-        ) && header.members.iter().map(GoneStore::of)
-            .all(|store| step::accounted(self.silent.contains(&store), self.absent.contains(&store)))
+            step::same_end(self.segment == hex_id(end.genesis().id().0), self.through, end.through.0),
+            evidence::follows(survivor.position_in(database_id(end.log_ref.log)), self.from),
+        )
     }
 }
 
@@ -269,10 +243,10 @@ impl crate::DatabaseLog {
         let Some(registers) = self.scoped_heads() else { return Ok(FrameCoordinates::default()) };
         // This checks the record against the head.
         if self.lost_segment(head).await.map_err(crate::log_error)?.is_none() {
-            return Err(crate::log_error(Refusal::InvalidBasis));
+            return Err(crate::log_error(Cause::InvalidBasis));
         }
         let record = registers.terminal_evidence(&self.db, &head.annex).await.map_err(crate::log_error)?;
-        let record: LossRecord = serde_json::from_slice(&record).map_err(|_| crate::log_error(Refusal::Corrupted))?;
+        let record: LossRecord = serde_json::from_slice(&record).map_err(|_| crate::log_error(Cause::Corrupted))?;
         FrameCoordinates::aligned_at(Lsn(record.survivor.position_in(self.database())), record.start_version)
     }
 }
@@ -280,13 +254,19 @@ impl crate::DatabaseLog {
 impl LossRecord {
     pub(crate) fn survivor(&self) -> Survivor { self.survivor }
 
+    /// The first position that the loss gives up of the segment that ends at `end`. `None` when the record gives up another
+    /// segment or none.
+    pub(crate) fn gives_up_from(&self, end: &Checkpoint) -> Option<Lsn> {
+        self.given_up.as_ref().filter(|given_up| given_up.accounts_for(end, self.survivor)).map(|given_up| Lsn(given_up.from))
+    }
+
     /// The lost segment, once the loss that a head records is certified. Kept evidence. `end` is the position of the ended cut,
     /// and `durable` and `certificate` are of its [`EndCause::Lost`].
     pub(crate) fn checked_segment(
         &self, db: &DbRef, version: HeadVersion, end: Lsn, durable: &DurablePoint, certificate: &LossCertificate,
         verifier: &dyn EvidenceVerifier,
     ) -> ReadResult<SegmentRef> {
-        let segment = self.segment.open().ok_or(Refusal::Corrupted)?;
+        let segment = self.segment.open().ok_or(Cause::Corrupted)?;
         verifier.now().replication().refuse_other(segment.members())?;
         let unrooted = unrooted(durable);
         let reach = evidence::Reach {
@@ -302,7 +282,7 @@ impl LossRecord {
             || !segment.genesis.verify_kept_writer_binding(verifier)
             || !evidence::holds(reach)
         {
-            return Err(Refusal::InvalidBasis);
+            return Err(Cause::InvalidBasis);
         }
         certificate.verify_kept(&segment, HeadVersion(self.predecessor), verifier)?;
         Ok(segment)
@@ -397,14 +377,14 @@ mod tests {
         };
         let kept = record(&genesis, survivor);
         assert_eq!(open(&kept, 5, &certificate).unwrap().id, segment.id);
-        assert!(matches!(open(&kept, 6, &certificate), Err(Refusal::InvalidBasis)));
+        assert!(matches!(open(&kept, 6, &certificate), Err(Cause::InvalidBasis)));
         let above = record(&genesis, born_on(fenced(&genesis, 1, [1; 32])));
-        assert!(matches!(open(&above, 5, &certificate), Err(Refusal::InvalidBasis)), "no successor starts above the End");
-        assert!(matches!(open(&record(&self::genesis(2), survivor), 5, &certificate), Err(Refusal::InvalidBasis)));
+        assert!(matches!(open(&above, 5, &certificate), Err(Cause::InvalidBasis)), "no successor starts above the End");
+        assert!(matches!(open(&record(&self::genesis(2), survivor), 5, &certificate), Err(Cause::InvalidBasis)));
         let other = DbRef { db: Uuid::from_u128(8), ..db.clone() };
-        assert!(matches!(kept.checked_segment(&other, HeadVersion(5), Lsn(0), &durable, &certificate, &verifier), Err(Refusal::InvalidBasis)));
+        assert!(matches!(kept.checked_segment(&other, HeadVersion(5), Lsn(0), &durable, &certificate, &verifier), Err(Cause::InvalidBasis)));
         certificate.members.swap(0, 1);
-        assert!(matches!(open(&kept, 5, &certificate), Err(Refusal::InvalidBasis)));
+        assert!(matches!(open(&kept, 5, &certificate), Err(Cause::InvalidBasis)));
     }
 
     /// A fork that is lost before its first root of its own hands its successor the root that it was born on. That root lies in the
@@ -422,7 +402,7 @@ mod tests {
         let kept = record(&genesis, inherited);
         assert!(kept.checked_segment(&db, HeadVersion(5), Lsn(0), &durable, &certificate, &verifier).is_ok());
         let rooted = DurablePoint::Checkpoint(Box::new(fenced(&genesis, 3, [1; 32])));
-        assert!(matches!(kept.checked_segment(&db, HeadVersion(5), Lsn(3), &rooted, &certificate, &verifier), Err(Refusal::InvalidBasis)),
+        assert!(matches!(kept.checked_segment(&db, HeadVersion(5), Lsn(3), &rooted, &certificate, &verifier), Err(Cause::InvalidBasis)),
             "a root of its own survives");
     }
 

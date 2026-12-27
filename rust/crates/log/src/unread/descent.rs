@@ -54,39 +54,3 @@ pub fn descend(above: Option<u64>, base: u64, end: u64, at: u64) -> Descent {
         Descent::Broken
     }
 }
-
-/// What a segment on record is for a position below a lost segment.
-#[derive(Clone, Copy)]
-pub enum BesideLost {
-    /// It is newer than the lost one. A head swap that lost left it on record, and it holds nothing.
-    Newer,
-    /// It holds positions of the lost segment, which one log cannot have.
-    Overlaps,
-    /// It ends before the lost one begins.
-    Older,
-}
-
-/// A segment on record from `base` through `end`, beside a lost one that begins at `lost_base`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Newer <==> base > lost_base,
-        out is Older <==> base <= lost_base && end < lost_base,
-))]
-pub fn beside_lost(base: u64, end: u64, lost_base: u64) -> BesideLost {
-    if base > lost_base {
-        BesideLost::Newer
-    } else if end >= lost_base {
-        BesideLost::Overlaps
-    } else {
-        BesideLost::Older
-    }
-}
-
-/// Whether the older segment that ends at `end` carries the descent on in place of the one held so far.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (held matches Some(held) ==> held < end)))]
-pub fn carries_on(held: Option<u64>, end: u64) -> bool {
-    match held {
-        Some(held) => held < end,
-        None => true,
-    }
-}

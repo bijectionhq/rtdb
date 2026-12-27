@@ -18,7 +18,6 @@
   ],
   "required_functions": {
     "proof::floors_w41_step::wrote_nothing": "rust/crates/cell/src/head_access/floors/floors_w41_step.rs",
-    "proof::segment_log_w41_step::latest_stamp": "rust/crates/log/src/segment_log/segment_log_w41_step.rs",
     "proof::segment_log_w41_step::is_foreign": "rust/crates/log/src/segment_log/segment_log_w41_step.rs",
     "proof::column_type_w41_step::zone_or": "rust/crates/value/src/column_type/column_type_w41_step.rs",
     "proof::reads_w41_step::course": "rust/crates/cell/src/lifecycle/acts/reads/reads_w41_step.rs",
@@ -42,23 +41,6 @@
         {
           "file": "rust/crates/cell/src/head_access/floors/floors_w41_step.rs",
           "function": "wrote_nothing",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41_c06_segment_log_latest_stamp": {
-      "defect": "Forgets how late the clock of a keeper may be.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/segment_log/segment_log_w41_step.rs",
-          "find": "    } else {\n        ceiling + late\n    }\n",
-          "replace": "    } else {\n        ceiling\n    }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/segment_log/segment_log_w41_step.rs",
-          "function": "latest_stamp",
           "category": "postcondition not satisfied"
         }
       ]

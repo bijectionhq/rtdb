@@ -2,8 +2,6 @@
 
 #[path = "../../../rust/crates/typed-engine/src/read/held/held_step.rs"]
 mod held_step;
-#[path = "../../../rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs"]
-mod keepers_step;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/timeseries_store/series_masks/masks_step.rs"]
 mod masks_step;
 #[path = "../../../rust/crates/unit-store/src/scoped_path/scoped_path_step.rs"]

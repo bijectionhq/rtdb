@@ -3,7 +3,6 @@
   "caller_sources": [
     "rust/crates/writer/src/pipeline/cut_evidence.rs",
     "rust/crates/cell/src/lifecycle/desk/admission.rs",
-    "rust/crates/log/src/database_scope/terminal_segments.rs",
     "rust/crates/writer/src/recovery.rs",
     "rust/crates/domain/src/table_versions.rs",
     "rust/crates/session/src/connection/write_retry.rs"
@@ -19,7 +18,6 @@
     "proof::cut_evidence_w41_step::votes_reach": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w41_step.rs",
     "proof::cut_evidence_w41_step::votes_fit": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w41_step.rs",
     "proof::admission_w41_step::standing_plan": "rust/crates/cell/src/lifecycle/desk/admission/admission_w41_step.rs",
-    "proof::terminal_segments_w41_step::shown_head": "rust/crates/log/src/database_scope/terminal_segments/terminal_segments_w41_step.rs",
     "proof::recovery_w41_step::proven_root": "rust/crates/writer/src/recovery/recovery_w41_step.rs",
     "proof::recovery_w41_step::walk_refusal": "rust/crates/writer/src/recovery/recovery_w41_step.rs",
     "proof::table_versions_w41_step::version_in_effect": "rust/crates/domain/src/table_versions/table_versions_w41_step.rs",
@@ -89,23 +87,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_w41_step.rs",
           "function": "standing_plan",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41-c04-terminal-segments-shown-head": {
-      "defect": "Tells a head that could not be read as an absent one.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/terminal_segments/terminal_segments_w41_step.rs",
-          "find": "pub(super) fn shown_head<T, E>(read: Result<T, E>, absent: bool) -> Result<Option<T>, E> {\n    match read {\n        Ok(head) => Ok(Some(head)),\n        Err(error) => if absent { Ok(None) } else { Err(error) },\n",
-          "replace": "pub(super) fn shown_head<T, E>(read: Result<T, E>, absent: bool) -> Result<Option<T>, E> {\n    match read {\n        Ok(head) => Ok(Some(head)),\n        Err(_) => Ok(None),\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/terminal_segments/terminal_segments_w41_step.rs",
-          "function": "shown_head",
           "category": "postcondition not satisfied"
         }
       ]

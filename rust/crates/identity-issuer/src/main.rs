@@ -36,7 +36,7 @@ use bytes::Bytes;
 use http_body_util::{BodyExt as _, Full, Limited};
 use hyper::{Method, Request, Response, body::Incoming};
 use hyper_util::{client::legacy::{Client, connect::HttpConnector}, rt::TokioExecutor};
-use logkeeper_effects::WallClock;
+use bijection_effects::WallClock;
 
 use rtdb_identity::{PoolAddress, issuance::Issuance};
 use rtdb_domain::cell_account::AccountId;

@@ -4,7 +4,7 @@
 //! of a `Sealed` one. A head that names the disputed segment, or whose direct predecessor is another segment, proves
 //! nothing, and nothing proven quarantines ([`excludes_dispute`] answers `false`).
 
-use logkeeper_contract::{BatchSeal, DurablePoint, EvidenceVerifier, Head, Refusal, SegmentGenesis};
+use {logkeeper_contract::{BatchSeal, EvidenceVerifier}, logkeeper_proto::{DurablePoint, Head, Cause, SegmentGenesis}};
 use rtdb_cell_registers::records::QuarantineEvidenceRecord;
 use rtdb_log::segment_continuity::SegmentContinuation as _;
 use rtdb_store::register::Db;
@@ -64,14 +64,14 @@ pub(super) fn continues_held(
 
 /// Whether `refusal` answers a fence whose signed replies cannot lie on one history, or are not the writer's. A fence
 /// that is only late, unreachable or beaten by another seal answers otherwise.
-pub(crate) fn contradicts(refusal: &Refusal) -> bool {
-    matches!(refusal, Refusal::InvalidFence | Refusal::Corrupted | Refusal::Equivocated { .. })
+pub(crate) fn contradicts(refusal: &Cause) -> bool {
+    matches!(refusal, Cause::InvalidFence | Cause::Corrupted | Cause::Equivocated { .. })
 }
 
 /// Raises an incident, at every attempt, for a takeover that the keepers of the `Open` segment of `head` refused so. The
 /// head stays unmarked: one keeper with a forged batch must not end a database. The takeover succeeds once a quorum
 /// without that keeper answers.
-pub(crate) fn report_contradicted_fence(db: Db, head: &Head, refusal: &Refusal) {
+pub(crate) fn report_contradicted_fence(db: Db, head: &Head, refusal: &Cause) {
     let Some(segment) = head.segment() else { return };
     if contradicts(refusal) {
         tracing::error!(target: "rtdb::incident", %db, segment = %segment.id.0, ?refusal,

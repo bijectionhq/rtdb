@@ -15,19 +15,23 @@ stream = ["logkeeper/stream", "dep:logkeeper-net"]
 # The in-process keeper set (`memory::in_process*`): Logkeeper's production `KeeperStore` over temporary media.
 # Only an embedding with a database in memory (rtdb-ffi-ephemeral through `rtdb-engine-memory`) and tests enable it.
 memory = ["dep:logkeeper-keeper", "dep:rtdb-scratch"]
-# Virtual-clock keepers (`memory::in_process_simulated`) over `logkeeper_keeper::SimKeeperStore` and `SimDisk`.
+# Virtual-clock keepers (`memory::in_process_simulated`) over `logkeeper_keeper::sim_internals::SimKeeperStore` and `SimDisk`.
 # Deterministic simulation and tests enable it; no production build does.
-sim = ["memory", "logkeeper-keeper/sim", "logkeeper/sim"]
-test-fixtures = ["sim"]
-verus = ["rtdb-served/verus", "logkeeper-effects/verus", "logkeeper-contract/verus", "logkeeper-law/verus", "rtdb-domain/verus", "rtdb-effects/verus", "rtdb-format/verus", "rtdb-history/verus", "rtdb-store/verus", "rtdb-value/verus", "rtdb-frame-evidence/verus"]
+sim = ["memory", "logkeeper-keeper/sim", "logkeeper-contract/sim"]
+test-fixtures = ["sim", "dep:logkeeper-testkit", "dep:logkeeper-objects", "dep:logkeeper-objects-fs"]
+verus = ["logkeeper-primitives/verus", "bijection-object-store/verus", "rtdb-served/verus", "bijection-effects/verus", "logkeeper-contract/verus", "logkeeper-law/verus", "rtdb-domain/verus", "rtdb-effects/verus", "rtdb-format/verus", "rtdb-history/verus", "rtdb-store/verus", "rtdb-value/verus", "rtdb-frame-evidence/verus"]
 
 [dependencies]
+logkeeper-primitives.workspace = true
+logkeeper-objects-fs = { workspace = true, optional = true }
+logkeeper-objects = { workspace = true, optional = true }
+bijection-object-store.workspace = true
+logkeeper-testkit = { workspace = true, optional = true }
 rtdb-register-schema.workspace = true
 rtdb-served.workspace = true
-rtdb-cell-evidence.workspace = true
 rtdb-reclaim.workspace = true
 rtdb-buggify.workspace = true
-logkeeper-effects.workspace = true
+bijection-effects.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 rtdb-blob.workspace = true
@@ -56,6 +60,8 @@ uuid.workspace = true
 zstd.workspace = true
 
 [dev-dependencies]
+logkeeper-objects-fs.workspace = true
+logkeeper-objects.workspace = true
 logkeeper = { workspace = true, features = ["stream"] }
 logkeeper-net.workspace = true
 rtdb-scratch.workspace = true

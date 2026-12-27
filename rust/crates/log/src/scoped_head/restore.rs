@@ -309,34 +309,6 @@ pub(super) fn owns(
     }
 }
 
-/// A park on a fence must carry the private input of this handle.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match supplied {
-        Some(bytes) => same_database && issued@ == bytes@,
-        None => false,
-    },
-))]
-pub(super) fn park_input(same_database: bool, issued: &[u8], supplied: Option<&[u8]>) -> bool {
-    let Some(bytes) = supplied else { return false; };
-    let equal = issued == bytes;
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        if equal { assert(issued@ =~= bytes@); }
-        if issued@ == bytes@ { assert(equal); }
-    }
-    same_database && equal
-}
-
-/// Validate a private seal before fencing only on the predecessor it names.
-/// A later head must remain readable for settlement after a lost comparison.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (ending == Some(false) && observed == expected),
-))]
-// lean-link: seat_ownership = RTDB.System.PrivateRestore.checksSeal
-pub(super) fn checks_seal(ending: Option<bool>, observed: u64, expected: u64) -> bool {
-    matches!(ending, Some(false)) && observed == expected
-}
-
 /// After the ticket is checked, the caller must still name this precise working image.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (held@ == retry@ && working == expected && same_pool && same_head && same_annex),
@@ -703,19 +675,6 @@ pub(super) fn untouched(pending: &PendingRestore<'_>) -> bool {
         }
     }
     unchanged
-}
-
-/// Releasing without a fence is permitted only while the working head
-/// is byte-for-byte identical to its parked base.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Some <==> fits(bytes@) && original(bytes@) == current(bytes@),
-        out matches Some(base) ==> base@ == original(bytes@),
-))]
-pub(super) fn unstarted(bytes: &[u8]) -> Option<&[u8]> {
-    let pending = decode(bytes)?;
-    let unchanged = bytes[20] == CLAIM;
-    if unchanged { Some(pending.base) } else { None }
 }
 
 /// A parked head has no appender. A hot head is usable for capture

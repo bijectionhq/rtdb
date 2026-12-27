@@ -56,7 +56,7 @@ fn the_decisions_are_written_for_tlc() {
     let failures: Vec<_> = every_end().iter().flat_map(|ends| [false, true].map(|resent| {
         let names: Vec<_> = ends.iter().map(Tla::tla).collect();
         format!("  [ends |-> <<{}>>, resent |-> {}, again |-> {}, none_held |-> {}]", names.join(", "), flag(resent),
-            flag(sends_again(ends, false, resent, false)), flag(holds_none(ends)))
+            flag(sends_again(ends, resent, false)), flag(holds_none(ends)))
     })).collect();
     let told: Vec<_> = ENDS.iter().map(|end| {
         let effect = match write_state(*end).effect() {

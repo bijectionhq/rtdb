@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use logkeeper_effects::{Monotonic, Tick};
+use bijection_effects::{Monotonic, Tick};
 use rtdb_effects::HeldSince;
 use rtdb_reclaim::plaintext_hold::{PlaintextPlace, owner_fits, within_micros};
 
@@ -63,7 +63,7 @@ impl LastSeen {
 mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
-    use logkeeper_effects::Pause;
+    use bijection_effects::Pause;
     use rtdb_reclaim::plaintext_hold::{LONGEST_PLAINTEXT_HOLD, fits, longest_hold_seconds};
 
     use super::*;

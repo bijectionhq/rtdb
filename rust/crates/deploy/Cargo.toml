@@ -11,18 +11,20 @@ description = "RTDB deployment assembly: the configuration document, the real pr
 verify = true
 
 [features]
-verus = [
+verus = ["logkeeper-primitives/verus", "logkeeper-pki/verus", "logkeeper-objects-fs/verus", "logkeeper-law/verus", "logkeeper-durable/verus", "bijection-object-store/verus",
     "rtdb-cell-custody/verus",
     "rtdb-cell-ingress/verus",
     "rtdb-deploy-config/verus",
     "logkeeper-contract/verus",
-    "logkeeper-effects/verus",
+    "bijection-effects/verus",
     "rtdb-adapter-services/verus",
+    "logkeeper-segment-keys/verus",
     "rtdb-auth/verus",
     "rtdb-blob/verus",
     "rtdb-budget/verus",
     "rtdb-cell/verus",
     "rtdb-cell-registers/verus",
+    "rtdb-crypto/verus",
     "rtdb-domain/verus",
     "rtdb-dr-recovery/verus",
     "rtdb-head-look/verus",
@@ -40,14 +42,19 @@ verus = [
 ]
 
 [dependencies]
+logkeeper-primitives.workspace = true
+logkeeper-pki.workspace = true
+logkeeper-objects-fs.workspace = true
+logkeeper-law.workspace = true
+logkeeper-durable.workspace = true
+bijection-object-store = { workspace = true, features = ["s3", "fs"] }
 rtdb-cell-custody.workspace = true
 rtdb-cell-ingress.workspace = true
 rtdb-cell-records.workspace = true
 rtdb-deploy-config.workspace = true
-rtdb-cell-evidence.workspace = true
 rtdb-aws-dr.workspace = true
 rtdb-telemetry.workspace = true
-logkeeper-effects.workspace = true
+bijection-effects.workspace = true
 rtdb-domain.workspace = true
 async-trait.workspace = true
 rtdb-budget.workspace = true
@@ -60,17 +67,20 @@ aws-sdk-dynamodb.workspace = true
 aws-sdk-kms.workspace = true
 aws-sdk-s3.workspace = true
 aws-sdk-sts = { version = "=1.134.0", default-features = false, features = ["rt-tokio"] }
+base64.workspace = true
 bytes.workspace = true
-keyhome = { workspace = true, features = ["aws", "local"] }
+keyhome = { workspace = true, features = ["aws"] }
 logkeeper-proto.workspace = true
 logkeeper.workspace = true
 logkeeper-contract.workspace = true
-logkeeper-net = { workspace = true, features = ["s3"] }
+logkeeper-net.workspace = true
 rtdb-adapter-services.workspace = true
+logkeeper-segment-keys.workspace = true
 rtdb-auth.workspace = true
 rtdb-blob.workspace = true
 rtdb-cell.workspace = true
 rtdb-cell-registers.workspace = true
+rtdb-crypto.workspace = true
 rtdb-effects.workspace = true
 rtdb-host.workspace = true
 rtdb-identity.workspace = true
@@ -91,15 +101,16 @@ serde_json.workspace = true
 serde_yaml.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+uuid.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+logkeeper-testkit.workspace = true
 aws-smithy-runtime-api = { version = "1", features = ["client"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-iam.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
-uuid.workspace = true
 
 [lints]
 workspace = true

@@ -14,7 +14,7 @@ verify = true
 test-support = ["rtdb-adapter-feeds/test-support", "rtdb-effects/deterministic", "rtdb-keys/test-support", "rtdb-log/test-fixtures", "rtdb-log/sim", "rtdb-writer/test-support"]
 verus = [
     "rtdb-adapter-feeds/verus",
-    "logkeeper-effects/verus",
+    "bijection-effects/verus",
     "rtdb-budget/verus",
     "rtdb-domain/verus",
     "rtdb-erase-ledger/verus",
@@ -33,7 +33,7 @@ verus = [
 [dependencies]
 rtdb-adapter-feeds.workspace = true
 rtdb-buggify.workspace = true
-logkeeper-effects.workspace = true
+bijection-effects.workspace = true
 rtdb-domain = { workspace = true, features = ["arrow"] }
 rtdb-frame-evidence.workspace = true
 rtdb-reclaim-ledger.workspace = true
@@ -70,6 +70,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-buggify = { workspace = true, features = ["deterministic"] }
 rtdb-adapter-feeds = { workspace = true, features = ["test-support"] }
 rtdb-catalog = { workspace = true, features = ["test-support"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }

@@ -18,13 +18,17 @@ use seal_preparations_step as preparations_step;
 pub(super) use preparations_step::{same_bytes, tagged_record};
 
 const PREPARATIONS: &[u8] = format_tag::named(b"rtdb/seal-preparations/v1\0");
+const PRIVATE_PARK: &[u8] = format_tag::named(b"rtdb/private-park/v1\0");
 
 /// Where RTDB keeps what belongs to the head of a database and is no part of it. The key names the storage domain and the
 /// database, so a move to another pool keeps it.
 pub fn sidecar_key(db: &rtdb_domain::placement::DbRef, name: &str) -> String { log_sidecar_key(&log_address::log_ref(db), name) }
 
-pub(crate) fn log_sidecar_key(log: &LogRef, name: &str) -> String {
-    format!("registers/rtdb/keepers/{}/{}/{name}", log.owner.scope, log_address::database_id(log.log))
+pub(crate) fn log_sidecar_key(log: &LogRef, name: &str) -> String { format!("{}/{name}", sidecar_directory(log)) }
+
+/// All that [`sidecar_key`] names of one database lies in this directory, and nothing of another one does.
+pub(super) fn sidecar_directory(log: &LogRef) -> String {
+    format!("registers/rtdb/keepers/{}/{}", log.owner.scope, log_address::database_id(log.log))
 }
 
 /// `value` as JSON behind `tag`.
@@ -61,14 +65,15 @@ impl SealPreparations {
     }
 }
 
-/// The cut's address binds the exact head revision, the parked cut with its root, the annex and the Restore input.
-fn parked_cut_digest(
-    log: &LogRef, expected: HeadVersion, cut: &SealedCut, annex: &Bytes, register_input: Option<&Bytes>,
-) -> Digest32 {
-    let envelope = SealEnvelope::new(log, expected, Next::Park { cut: *cut }).with_annex(annex.clone());
-    match register_input {
-        Some(input) => envelope.with_register_input(input.clone()).digest(),
-        None => envelope.digest(),
+/// The cut's address binds the exact head revision, the parked cut with its root and the annex. Under a restore it binds the
+/// ticket of that restore too, so neither a public park nor another restore at the same version finds the cut.
+fn parked_cut_digest(log: &LogRef, expected: HeadVersion, cut: &SealedCut, annex: &Bytes, ticket: Option<&[u8]>) -> Digest32 {
+    use sha2::{Digest, Sha256};
+
+    let envelope = SealEnvelope::new(log, expected, Next::Park { cut: *cut }).with_annex(annex.clone()).digest();
+    match ticket {
+        None => envelope,
+        Some(ticket) => Sha256::new().chain_update(PRIVATE_PARK).chain_update(ticket).chain_update(envelope).finalize().into(),
     }
 }
 
@@ -87,14 +92,14 @@ pub(super) fn check_park_birth(
     ));
     match draft_step::birth_cut(genesis.is_some(), genesis == Some(&proof.witness.genesis), stamped) {
         draft_step::BirthCut::Proven => Ok(()),
-        draft_step::BirthCut::NotHot => Err(Refusal::InvalidBasis),
-        draft_step::BirthCut::Corrupted => Err(Refusal::Corrupted),
+        draft_step::BirthCut::NotHot => Err(Cause::InvalidBasis),
+        draft_step::BirthCut::Corrupted => Err(Cause::Corrupted),
     }
 }
 
 /// The mark that `annex` states.
 pub(super) fn masked_through(annex: &[u8]) -> ReadResult<Lsn> {
-    Ok(HeadAnnex::decode(annex).ok_or(Refusal::Corrupted)?.last_masking)
+    Ok(HeadAnnex::decode(annex).ok_or(Cause::Corrupted)?.last_masking)
 }
 
 pub(super) fn told<T>(put: &Result<T, RegisterError>) -> draft_step::Put {
@@ -121,10 +126,7 @@ impl ScopedHeadRegisters {
 
     pub(super) fn birth_slots(&self, db: &LogRef) -> Result<Vec<(String, Bytes)>, RegisterError> {
         self.require_served(db)?;
-        Ok(vec![
-            (preparations_key(db), tagged_json(PREPARATIONS, &SealPreparations::default())?),
-            installed_keepers::birth_slot(db)?,
-        ])
+        Ok(vec![(preparations_key(db), tagged_json(PREPARATIONS, &SealPreparations::default())?)])
     }
 
     async fn update_preparations(
@@ -214,31 +216,41 @@ impl ScopedHeadRegisters {
         &self, envelope: &SealEnvelope, cut: RecordedCut, birth: Option<(&Versioned<Head>, &SealedBirth)>,
     ) -> ReadResult<()> {
         let (Next::Park { cut: parked }, SealAnnex::Set(annex)) = (envelope.next(), envelope.annex()) else {
-            return Err(Refusal::InvalidBasis);
+            return Err(Cause::InvalidBasis);
         };
-        let digest = parked_cut_digest(envelope.log_ref(), envelope.expected(), parked, annex, envelope.register_input());
-        let private = envelope.register_input().is_some();
+        // The base under a mark is parked already, so a park while one stands is that of the restore.
+        let head = self.head_object(&head_key(envelope.log_ref())).await.map_err(read_error)?.ok_or(Cause::NotFound)?;
+        let ticket = if restore::marked(head.bytes()) {
+            let mark = restore::decode(head.bytes()).ok_or(Cause::Corrupted)?;
+            Some(restore::issue(&mark).ok_or(Cause::Corrupted)?)
+        } else {
+            None
+        };
+        let ticket = ticket.as_ref().map(<[u8; restore::TURN]>::as_slice);
+        let digest = parked_cut_digest(envelope.log_ref(), envelope.expected(), parked, annex, ticket);
+        let private = ticket.is_some();
         let attachment = if let Some((current, proof)) = birth {
             if !private || envelope.log_ref() != &proof.witness.genesis.log_ref {
-                return Err(Refusal::InvalidBasis);
+                return Err(Cause::InvalidBasis);
             }
             check_park_birth(&current.value, masked_through(&current.annex)?, parked, masked_through(annex)?, cut, proof)?;
-            proof.encode().map_err(|_| Refusal::Corrupted)?
+            proof.encode().map_err(|_| Cause::Corrupted)?
         } else {
             Vec::new()
         };
-        let bytes = cut::prepare(parked.through.0, private, cut, &attachment).ok_or(Refusal::InvalidBasis)?;
+        let bytes = cut::prepare(parked.through.0, private, cut, &attachment).ok_or(Cause::InvalidBasis)?;
         self.prepare_seal_record(envelope.log_ref(), envelope.expected(), digest, &bytes).await.map_err(read_error)
     }
 
+    /// The cut that was prepared for this park. A park without one is a mistake of its sender, unless the head moved: the seal
+    /// that won retires these records, so the caller compares the head again.
     pub(super) async fn open_park_cut(
-        &self, log: &LogRef, expected: HeadVersion, parked: &SealedCut, annex: &Bytes, register_input: Option<&Bytes>,
-    ) -> Result<(RecordedCut, Vec<u8>), RegisterError> {
-        let digest = parked_cut_digest(log, expected, parked, annex, register_input);
+        &self, log: &LogRef, expected: HeadVersion, parked: &SealedCut, annex: &Bytes, ticket: Option<&[u8]>,
+    ) -> Result<(RecordedCut, Vec<u8>), Unwritten> {
+        let digest = parked_cut_digest(log, expected, parked, annex, ticket);
         let (records, _) = self.read_preparations(&preparations_key(log)).await?;
-        // Nothing was written yet. The caller compares the head again, because the seal that won retires these records.
-        let body = records.get(expected, digest).ok_or_else(|| judge_refusal("The Park seal has no prepared cut"))?;
-        let (cut, attachment) = cut::reopen(parked.through.0, register_input.is_some(), body).ok_or_else(malformed)?;
+        let body = records.get(expected, digest).ok_or(Cause::Malformed)?;
+        let (cut, attachment) = cut::reopen(parked.through.0, ticket.is_some(), body).ok_or_else(malformed)?;
         Ok((cut, attachment.to_vec()))
     }
 
@@ -248,8 +260,8 @@ impl ScopedHeadRegisters {
 
     pub(super) async fn require_prepared_resume(
         &self, envelope: &SealEnvelope, control: &Control,
-    ) -> Result<(), RegisterError> {
-        if self.prepared_resume(envelope, control).await? { Ok(()) } else { Err(resume_register_refusal()) }
+    ) -> Result<(), Unwritten> {
+        if self.prepared_resume(envelope, control).await? { Ok(()) } else { Err(Ruling::Resuming.into()) }
     }
 
     pub(crate) async fn prepared_resume(
@@ -280,16 +292,16 @@ mod tests {
 
     async fn publish_empty_head(registers: &ScopedHeadRegisters, log: &LogRef) {
         let birth = Birth::empty(log.log, [7; 32]);
-        let (initial, feed_key) = birth.initial_head(log).unwrap();
+        let initial = birth.initial_head(log).unwrap();
         let head = HeadRecord {
-            log_ref: log.clone(), feed_key, version: initial.version, nonce: 1, annex: initial.annex, head: initial.value,
+            log_ref: log.clone(), version: initial.version, nonce: 1, annex: initial.annex, head: initial.value,
         };
-        logkeeper::HeadRegister::put_if(registers, &head_key(log), head.bytes().into(), Condition::Absent).await.unwrap();
+        bijection_object_store::Objects::put_if(registers, &head_key(log), head.bytes().into(), Condition::Absent).await.unwrap();
     }
 
     #[tokio::test]
     async fn the_objects_beside_a_head_follow_its_database_through_a_move_and_stay_outside_the_census() {
-        let store = Arc::new(logkeeper::MemoryRegisters::new());
+        let store = Arc::new(logkeeper_testkit::MemoryRegisters::new());
         let registers = ScopedHeadRegisters::new(store.clone());
         let (db, moved, sibling) = (log("d1", "p1"), log("d1", "p2"), log("d12", "p1"));
         publish_empty_head(&registers, &db).await;
@@ -307,12 +319,12 @@ mod tests {
         assert_eq!(heads, [head_key(&db)]);
         let prefix = "registers/rtdb/keepers/d1/00000000-0000-0000-0000-000000000001/";
         let names: Vec<_> = beside.iter().map(|key| key.strip_prefix(prefix).unwrap().split('/').next().unwrap()).collect();
-        assert_eq!(names, ["evidence", "installed-keepers", "seal-preparations"]);
+        assert_eq!(names, ["evidence", "seal-preparations"]);
     }
 
     #[tokio::test]
     async fn prepared_park_cut_is_immutable_and_bound_to_its_transition_and_annex() {
-        let registers = ScopedHeadRegisters::new(Arc::new(logkeeper::MemoryRegisters::new()));
+        let registers = ScopedHeadRegisters::new(Arc::new(logkeeper_testkit::MemoryRegisters::new()));
         let log = log("d1", "pool");
         publish_empty_head(&registers, &log).await;
         let expected = HeadVersion(7);
@@ -326,12 +338,15 @@ mod tests {
         assert!(registers.prepare_park_cut(&envelope, RecordedCut::parked(None, [8; 32]), None).await.is_err());
 
         assert_eq!(registers.open_park_cut(&log, expected, &parked, &annex, None).await, Ok((cut, Vec::new())));
-        let unprepared = Err(judge_refusal("The Park seal has no prepared cut"));
-        let private = Bytes::from_static(&[2; restore::TURN]);
-        assert_eq!(registers.open_park_cut(&log, expected, &parked, &annex, Some(&private)).await, unprepared);
+        let unprepared = Err(Unwritten::from(Cause::Malformed));
+        let database = log_address::database(&log).unwrap();
+        let (_, _, claim) = registers.begin_restore(&database, HeadVersion(1), [2; 32], 1).await.unwrap();
+        let ticket = claim.turn(&registers, &database).unwrap().mark().clone();
+        assert_eq!(registers.open_park_cut(&log, expected, &parked, &annex, Some(&ticket)).await, unprepared);
         let staged = RecordedCut::parked(Some(11), [8; 32]);
-        registers.prepare_park_cut(&envelope.with_register_input(private.clone()), staged, None).await.unwrap();
-        assert_eq!(registers.open_park_cut(&log, expected, &parked, &annex, Some(&private)).await, Ok((staged, Vec::new())));
+        registers.prepare_park_cut(&envelope, staged, None).await.unwrap();
+        assert_eq!(registers.open_park_cut(&log, expected, &parked, &annex, Some(&ticket)).await, Ok((staged, Vec::new())));
+        assert_eq!(registers.open_park_cut(&log, expected, &parked, &annex, Some(&[9; restore::TURN])).await, unprepared);
         assert_eq!(registers.open_park_cut(&log, expected, &parked, &annex, None).await, Ok((cut, Vec::new())));
         assert_eq!(registers.open_park_cut(&log, HeadVersion(8), &parked, &annex, None).await, unprepared);
         assert_eq!(registers.open_park_cut(&log, expected, &parked, &Bytes::new(), None).await, unprepared);

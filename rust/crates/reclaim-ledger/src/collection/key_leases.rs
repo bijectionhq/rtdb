@@ -322,21 +322,19 @@ pub(super) fn merged<D: Copy, P: Fn(D) -> bool, M: Fn(D) -> i64 + Copy>(
     one
 }
 
-/// Whether an erase reflected at `reflected_at` still waits, where the oldest kept root lies at `bound`. `pending` says that a
-/// segment key is to be destroyed and nobody has confirmed it, and such a key can open anything.
+/// Whether an erase reflected at `reflected_at` still waits, where the oldest kept root lies at `bound`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires total(past),
-    ensures out <==> pending || exists|i: int| 0 <= i < rows@.len() && reaches((#[trigger] rows@[i]).scope, reflected_at, bound)
+    ensures out <==> exists|i: int| 0 <= i < rows@.len() && reaches((#[trigger] rows@[i]).scope, reflected_at, bound)
         && !result_of(past)(rows@[i].lease_deadline),
 ))]
 pub(super) fn erase_waits<D: Copy, P: Fn(D) -> bool>(
-    pending: bool, rows: &[Lease<D>], reflected_at: u64, bound: u64, past: P,
+    rows: &[Lease<D>], reflected_at: u64, bound: u64, past: P,
 ) -> bool {
     #[cfg(verus_keep_ghost)]
     let ended: Ghost<Reading<D, bool>> = verus_exec_expr! { Ghost(result_of(past)) };
     #[cfg(verus_keep_ghost)]
     proof! { total_projects(past); }
-    if pending { return true; }
     let mut i: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -351,20 +349,19 @@ pub(super) fn erase_waits<D: Copy, P: Fn(D) -> bool>(
     false
 }
 
-/// Whether a lease that holds every erase still runs, or a segment key waits for its confirmation.
+/// Whether a lease that holds every erase still runs.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires total(past),
-    ensures out <==> pending || exists|i: int| 0 <= i < rows@.len() && (#[trigger] rows@[i]).scope is Unbounded
+    ensures out <==> exists|i: int| 0 <= i < rows@.len() && (#[trigger] rows@[i]).scope is Unbounded
         && !result_of(past)(rows@[i].lease_deadline),
 ))]
 pub(super) fn every_erase_waits<D: Copy, P: Fn(D) -> bool>(
-    pending: bool, rows: &[Lease<D>], past: P,
+    rows: &[Lease<D>], past: P,
 ) -> bool {
     #[cfg(verus_keep_ghost)]
     let ended: Ghost<Reading<D, bool>> = verus_exec_expr! { Ghost(result_of(past)) };
     #[cfg(verus_keep_ghost)]
     proof! { total_projects(past); }
-    if pending { return true; }
     let mut i: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant

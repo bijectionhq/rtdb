@@ -4,9 +4,9 @@
 use std::{future::Future, sync::Arc};
 
 use bytes::Bytes;
-use logkeeper::{Condition, KeeperPort, PortError, RegisterError, Objects, Tag};
-use logkeeper_contract::{BoxFuture, KeeperId, KeyDigest, Member, NodeId};
-use logkeeper_proto::TaggedObject;
+use {bijection_object_store::{Condition, RegisterError, Objects, Tag}, logkeeper::{KeeperPort, PortError}};
+use {logkeeper_proto::BoxFuture, logkeeper_contract::{KeeperId, KeyDigest, Member, NodeId}};
+use bijection_object_store::TaggedObject;
 use logkeeper_proto::{SegReply, SegRequest};
 use rtdb_effects::deterministic::{CallSite, Consultation, ProcessIdentity};
 
@@ -85,7 +85,7 @@ impl<K: KeeperPort + Send + Sync> KeeperPort for Faulty<K> {
         self.call_with(keeper, request, move |request| self.inner.call(keeper, request))
     }
 
-    fn call_member<'a>(&'a self, member: &Member, request: SegRequest, progress: &'a logkeeper::ReplyProgress) -> BoxFuture<'a, Result<SegReply, PortError>> {
+    fn call_member<'a>(&'a self, member: &Member, request: SegRequest, progress: &'a logkeeper_proto::ReplyProgress) -> BoxFuture<'a, Result<SegReply, PortError>> {
         let member = member.clone();
         self.call_with(member.keeper, request, move |request| self.inner.call_member(&member, request, progress))
     }
@@ -117,7 +117,7 @@ impl KeeperPort for ArcKeeperPort {
         self.0.call(keeper, request)
     }
 
-    fn call_member<'a>(&'a self, member: &Member, request: SegRequest, progress: &'a logkeeper::ReplyProgress) -> BoxFuture<'a, Result<SegReply, PortError>> {
+    fn call_member<'a>(&'a self, member: &Member, request: SegRequest, progress: &'a logkeeper_proto::ReplyProgress) -> BoxFuture<'a, Result<SegReply, PortError>> {
         self.0.call_member(member, request, progress)
     }
 }
@@ -165,7 +165,7 @@ impl<R: Objects + Send + Sync> FaultyRegisters<R> {
 }
 
 /// Every [`Objects`] method reaches the inner store under the same fault plan. The decorated store is a plain object
-/// store: a register that judges seal inputs implements [`logkeeper::HeadRegister`] over it, above this decorator.
+/// store: a register that judges seal inputs implements [`bijection_object_store::Objects`] over it, above this decorator.
 impl<R: Objects + Send + Sync> Objects for FaultyRegisters<R> {
     fn get<'a>(
         &'a self,

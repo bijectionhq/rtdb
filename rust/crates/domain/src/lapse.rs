@@ -43,7 +43,7 @@ mod clock_step;
 
 /// The lease composition and its settlement line, for every RTDB lease whose fence is not a timestamp (a read witness's
 /// cut: `rtdb_reclaim_ledger::held_answers`).
-pub use logkeeper_law::{Lease, Verdict, WitnessedTime};
+pub use {logkeeper_law::{Lease, WitnessedTime}, logkeeper_primitives::Verdict};
 
 use rtdb_value::timestamp::Timestamp;
 
@@ -258,6 +258,11 @@ pub fn stamp(ceiling: Option<Timestamp>, floor: Timestamp) -> Option<Stamp> {
 pub fn expired_deadline(time: Timestamp, retention: Duration, witnessed: Option<WitnessedLower>) -> Option<Timestamp> {
     deadline::expired_deadline(time, parts(retention), witnessed.map(WitnessedLower::as_timestamp))
 }
+
+/// The slowest rate Premise ledger X-5 admits a host's monotonic clock, two thirds of true time, as Logkeeper's rate
+/// bound: `1_000_000 - 333_334 = 666_666` counted µs per true million, just under two thirds, so a count never stands
+/// for less true time than it may have taken.
+pub const HOST_SLOWEST_RATE_PPM: u32 = 333_334;
 
 /// The true-time wait covering a local monotonic/boot clock duration `duration` (rounded up to whole microseconds):
 /// inflated by `max_rate_ppm` plus [`LEASE_PRECISION_US`] (`logkeeper_law::key_lease_wait_us`), saturating at

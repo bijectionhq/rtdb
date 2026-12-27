@@ -3,7 +3,7 @@ use rtdb_value::coord::HOME_OWNER;
 use rtdb_frame_evidence::commit_proof::CommitRequirement;
 use rtdb_domain::scope::DecisionScope;
 use bytes::Bytes;
-use logkeeper_contract::{HeadVersion, Heads, Next, SegmentReads, Sealed};
+use {logkeeper_contract::HeadVersion, logkeeper_proto::{Heads, Next, SegmentReads, Sealed}};
 use rtdb_fold_persisted::census::Totals;
 use crate::recovery::Won;
 use rtdb_typed_model::model::COUNT;
@@ -2205,7 +2205,7 @@ async fn an_atomic_add_changes_its_counter_column_and_dates_the_census_by_its_co
     let mut dated = Timestamp::MIN;
     for (retry, delta, keeper_ts) in [(1, -3, 10_000_i64), (2, 10, 25_000), (3, -1, 40_000)] {
         cell.logs.set_time(keeper_ts);
-        let upper = keeper_ts + i64::try_from(logkeeper_contract::ClockBounds::DEFAULT.max_behind_us).unwrap();
+        let upper = keeper_ts + i64::try_from(logkeeper_law::ClockBounds::DEFAULT.max_behind_us).unwrap();
         let marker = submission_with_current_clocks(&writer, retry + 10, vec![], vec![put_value(&[retry], b"clock")]);
         assert_eq!(submit(&mut writer, epoch, marker).await.system_time, Timestamp(upper));
         let request = submission_with_current_clocks(&writer, retry, vec![], vec![add(b"account", delta, -10, 10)]);
@@ -2749,7 +2749,7 @@ async fn a_basis_from_another_incarnation_takes_no_position_and_emits_no_decided
     let (rejected_progress, rejected) = tokio::sync::oneshot::channel();
     let (accepted_progress, accepted) = tokio::sync::oneshot::channel();
     let (refused_mark, applied_mark) = (rtdb_tx_contract::adapter::AppendMark::default(), rtdb_tx_contract::adapter::AppendMark::default());
-    let (refusal, receipt) = logkeeper_effects::join2(
+    let (refusal, receipt) = bijection_effects::join2(
         writer.adapter_submit_ordered(epoch, PRINCIPAL, stale, None,
             DecisionScope::unrestricted(), Default::default(), None, AdapterSubmitOptions {
                 basis_generation: Some(old), decided: Some(Box::new(move |place| drop(rejected_progress.send(place)))), append: refused_mark.clone(), ..Default::default()
@@ -3823,7 +3823,7 @@ async fn a_quorum_request_reaches_past_writer_commits_and_refuses_a_missing_ledg
 
 #[tokio::test]
 async fn a_short_page_reaches_live_votes_and_its_prefix_can_prove_stored_votes_during_an_outage() {
-    use logkeeper_contract::Refusal;
+    use logkeeper_proto::Cause;
     use logkeeper_testkit::FaultLog;
     use rtdb_frame_evidence::writer_evidence::CommitEvidence;
 
@@ -3859,12 +3859,12 @@ async fn a_short_page_reaches_live_votes_and_its_prefix_can_prove_stored_votes_d
     check(&proved, live);
     let prefix = proved.commit.links.iter().position(|link| link.last == stored).unwrap() + 1;
     faults.plan_seal_page(Ok(prefix));
-    faults.plan_seal_page(Err(Refusal::Unreachable));
+    faults.plan_seal_page(Err(Cause::Unreachable));
     let retained = writer.write_view().commit_shown(frame.clone(), requirement).await.unwrap();
     check(&retained, stored);
     for (failure, code) in [
-        (Refusal::Corrupted, rtdb_log::errors::REFUSED_FAULT),
-        (Refusal::NotInScope, rtdb_log::errors::LOG_SCOPE),
+        (Cause::Corrupted, rtdb_log::errors::REFUSED_FAULT),
+        (Cause::NotInScope, rtdb_log::errors::LOG_SCOPE),
     ] {
         faults.plan_seal_page(Ok(prefix));
         faults.plan_seal_page(Err(failure));
@@ -3875,7 +3875,7 @@ async fn a_short_page_reaches_live_votes_and_its_prefix_can_prove_stored_votes_d
 
 #[tokio::test]
 async fn a_quorum_retry_reads_its_archived_segment_without_opening_a_damaged_successor_pack() {
-    use logkeeper_contract::{Lsn, Refusal};
+    use {logkeeper_contract::Lsn, logkeeper_proto::Cause};
     use logkeeper_testkit::{FaultLog, LogCall};
     use rtdb_frame_evidence::{commit_proof::MAX_LINKS, writer_evidence::CommitEvidence};
     use rtdb_reclaim_ledger::seal_archive::Archive;
@@ -3905,7 +3905,7 @@ async fn a_quorum_retry_reads_its_archived_segment_without_opening_a_damaged_suc
     assert!(archive.seals_after(seal.last, head, MAX_LINKS).await.is_err());
 
     let requirement = CommitRequirement::KeeperQuorum;
-    faults.inject(LogCall::Read, Refusal::Unreachable.into());
+    faults.inject(LogCall::Read, Cause::Unreachable.into());
     let proved = writer.write_view().commit_shown(frame.clone(), requirement).await.unwrap();
     assert_eq!(faults.pending(LogCall::Read), 0);
     assert_eq!(proved.commit.links.last().unwrap().last, voted);
@@ -3913,7 +3913,7 @@ async fn a_quorum_retry_reads_its_archived_segment_without_opening_a_damaged_suc
         &frame.witness.genesis, &seal, frame.position().unwrap(), cell.logs.verifier().as_ref(),
     ).unwrap(), CommitEvidence::KeeperQuorum);
 
-    faults.inject(LogCall::Read, Refusal::NotInScope.into());
+    faults.inject(LogCall::Read, Cause::NotInScope.into());
     let error = writer.write_view().commit_shown(frame, requirement).await.unwrap_err();
     assert_eq!(error.code, rtdb_log::errors::LOG_SCOPE);
 }
@@ -3942,7 +3942,7 @@ async fn a_short_page_does_not_restart_the_quorum_link_budget() {
 
 #[tokio::test]
 async fn unavailable_links_allow_only_independently_verified_votes_at_the_original_batch() {
-    use logkeeper_contract::{Refusal, WriteError};
+    use logkeeper_proto::{Cause, WriteFailure};
     use logkeeper_testkit::{FaultLog, LogCall};
     use rtdb_frame_evidence::writer_evidence::CommitEvidence;
 
@@ -3961,7 +3961,7 @@ async fn unavailable_links_allow_only_independently_verified_votes_at_the_origin
     submit(&mut writer, epoch, later).await;
 
     let requirement = CommitRequirement::KeeperQuorum;
-    faults.inject(LogCall::Read, WriteError::Definite(Refusal::Unreachable));
+    faults.inject(LogCall::Read, WriteFailure::Definite(Cause::Unreachable));
     let proved = writer.write_view().commit_shown(frame.clone(), requirement).await.unwrap();
     assert_eq!(faults.pending(LogCall::Read), 0);
     assert!(proved.commit.links.is_empty());
@@ -3970,16 +3970,16 @@ async fn unavailable_links_allow_only_independently_verified_votes_at_the_origin
     ).unwrap(), CommitEvidence::KeeperQuorum);
 
     for (failure, code) in [
-        (Refusal::Corrupted, rtdb_log::errors::REFUSED_FAULT),
-        (Refusal::NotInScope, rtdb_log::errors::LOG_SCOPE),
+        (Cause::Corrupted, rtdb_log::errors::REFUSED_FAULT),
+        (Cause::NotInScope, rtdb_log::errors::LOG_SCOPE),
     ] {
-        faults.inject(LogCall::Read, WriteError::Definite(failure));
+        faults.inject(LogCall::Read, WriteFailure::Definite(failure));
         let error = writer.write_view().commit_shown(frame.clone(), requirement).await.unwrap_err();
         assert_eq!(error.code, code);
     }
 
     writer.db_log.seat().unwrap().writer.keep_votes().await;
-    faults.inject(LogCall::Read, WriteError::Definite(Refusal::Unreachable));
+    faults.inject(LogCall::Read, WriteFailure::Definite(Cause::Unreachable));
     let error = writer.write_view().commit_shown(frame, requirement).await.unwrap_err();
     assert_eq!(error.code, rtdb_log::errors::REFUSED_UNAVAILABLE);
     assert_eq!(faults.pending(LogCall::Read), 0);
@@ -3987,7 +3987,7 @@ async fn unavailable_links_allow_only_independently_verified_votes_at_the_origin
 
 #[tokio::test]
 async fn an_exact_submit_opens_the_original_frame_after_the_commit_beacon() {
-    use logkeeper_contract::WriteError;
+    use logkeeper_proto::WriteFailure;
     use logkeeper_testkit::{FaultLog, LogCall};
 
     let cell = Cell::new();
@@ -4000,7 +4000,7 @@ async fn an_exact_submit_opens_the_original_frame_after_the_commit_beacon() {
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
 
     // The writer proves its own acknowledged record from memory, so the keepers' refusal waits for the read below.
-    faults.inject(LogCall::Read, WriteError::Definite(logkeeper_contract::Refusal::NotFound));
+    faults.inject(LogCall::Read, WriteFailure::Definite(logkeeper_proto::Cause::NotFound));
     let (receipt, recent) = writer.write_view().submit_seal(receipt, CommitRequirement::Standard).await.unwrap();
     let recent = recent.unwrap();
     assert_eq!(faults.pending(LogCall::Read), 1, "a fresh reply reads no keeper");
@@ -4380,7 +4380,7 @@ async fn a_typed_submit_bound_to_a_departed_epoch_is_fenced_without_failing_its_
     let current = submission(&cell, &writer, 2, vec![], vec![put_value(b"current", b"y")]);
     let pipeline = crate::WriterHandle::new(writer);
 
-    let (stale, current) = logkeeper_effects::join2(
+    let (stale, current) = bijection_effects::join2(
         pipeline.adapter_submit(epoch + 1, PRINCIPAL, stale, None, DecisionScope::unrestricted()),
         pipeline.adapter_submit(epoch, PRINCIPAL, current, None, DecisionScope::unrestricted()),
     ).await;
@@ -4783,7 +4783,7 @@ async fn a_handoff_fences_the_old_writer_so_the_successors_seal_lands_at_once() 
     assert_eq!(again.effect(), OutcomeEffect::MayHaveApplied, "a repeat never says that the epoch was not handed off");
 
     let claimed = cell.logs.handle(2)
-        .seal(logkeeper_contract::SealEnvelope::new(&segment.genesis.log_ref, HeadVersion(handed.version), Next::Open { checkpoint: None, last_allowed: None })).await
+        .seal(logkeeper_proto::SealEnvelope::new(&segment.genesis.log_ref, HeadVersion(handed.version), Next::Open { checkpoint: None, last_allowed: None })).await
         .expect("the successor's seal does not wait for the keepers to find the old writer silent");
     assert_eq!(claimed.head().version, HeadVersion(handed.version + 1));
     assert_eq!(writer.seat_status().occupancy(), crate::SeatOccupancy::HandedOff, "a successor's seal elsewhere leaves this database handed off");
@@ -4791,7 +4791,7 @@ async fn a_handoff_fences_the_old_writer_so_the_successors_seal_lands_at_once() 
 
 #[tokio::test]
 async fn a_handoff_whose_fence_has_no_answer_may_have_applied() {
-    use logkeeper_contract::{Refusal, WriteError};
+    use logkeeper_proto::{Cause, WriteFailure};
     use logkeeper_testkit::{FaultLog, LogCall};
 
     let cell = Cell::new();
@@ -4803,7 +4803,7 @@ async fn a_handoff_whose_fence_has_no_answer_may_have_applied() {
 
     let elsewhere = writer.seat_lifecycle().adapter_handoff(Some(epoch + 1)).await.unwrap_err();
     assert_eq!(elsewhere.effect(), OutcomeEffect::NotApplied, "nothing is fenced for another epoch");
-    faults.inject(LogCall::Fence, WriteError::Definite(Refusal::Unreachable));
+    faults.inject(LogCall::Fence, WriteFailure::Definite(Cause::Unreachable));
     let open = writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap_err();
     assert_eq!(faults.pending(LogCall::Fence), 0);
     assert_eq!(open.effect(), OutcomeEffect::MayHaveApplied);
@@ -4820,7 +4820,7 @@ async fn a_writer_woken_again_on_a_handed_off_database_is_no_longer_handed_off()
     let handed = writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap();
 
     let log = cell.logs.database_log(Arc::new(cell.logs.handle(1)), DATABASE);
-    let Sealed::Hot { head: sealed, writer: keeper_writer } = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.log_ref(), HeadVersion(handed.version), Next::Open { checkpoint: None, last_allowed: None })).await.unwrap()
+    let Sealed::Hot { head: sealed, writer: keeper_writer } = log.heads().seal(logkeeper_proto::SealEnvelope::new(&log.log_ref(), HeadVersion(handed.version), Next::Open { checkpoint: None, last_allowed: None })).await.unwrap()
     else { panic!("a seal to Hot returns the writer") };
     let won = Won::failover(log, keeper_writer, cell.store.as_ref(), sealed).await.unwrap();
     writer.seat_lifecycle().open_writer(won).await.unwrap();
@@ -4830,7 +4830,7 @@ async fn a_writer_woken_again_on_a_handed_off_database_is_no_longer_handed_off()
 
 #[tokio::test]
 async fn an_equivocation_of_unknown_outcome_quarantines_keyed_retries_across_writer_replacement() {
-    use logkeeper_contract::{UnknownCause, WriteError};
+    use logkeeper_proto::{UnknownCause, WriteFailure};
     use logkeeper_testkit::{FaultLog, LogCall};
     use rtdb_value::error::{AnomalyCategory, WRITER_QUARANTINED};
 
@@ -4844,7 +4844,7 @@ async fn an_equivocation_of_unknown_outcome_quarantines_keyed_retries_across_wri
     let before = cell.incidents.count(crate::incidents::WRITER_EQUIVOCATED_TOTAL);
 
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
-    faults.inject(LogCall::Append, WriteError::unknown(UnknownCause::Equivocated { held: Some(Box::new(seal)), sent: Box::new(seal) }));
+    faults.inject(LogCall::Append, WriteFailure::unknown(UnknownCause::Equivocated { held: Some(Box::new(seal)), sent: Box::new(seal) }));
     let interrupted = writer.writes().adapter_submit(epoch, PRINCIPAL, write.clone(), rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap_err();
     assert_eq!((interrupted.category(), interrupted.code.name), (AnomalyCategory::Interrupted, rtdb_log::errors::WRITER_EQUIVOCATED.name),
         "{interrupted:?}");
@@ -6320,7 +6320,7 @@ async fn a_section_beside_a_version_that_a_fork_ended_before_its_mask_is_punctur
 /// both resolutions empty, and a follower that resumes past one would keep the row.
 #[tokio::test(start_paused = true)]
 async fn a_root_recovered_without_a_writer_keeps_the_row_a_pending_family_erase_must_name() {
-    use logkeeper_contract::SealEnvelope;
+    use logkeeper_proto::SealEnvelope;
     use rtdb_fold_persisted::{durable_roots::ColdRoot, persisted::history::ForkFrom};
 
     for declared in [false, true] {

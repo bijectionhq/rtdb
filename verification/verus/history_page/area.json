@@ -182,14 +182,31 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "find": "    same_database && well_formed\n}",
-          "replace": "    well_formed\n}"
+          "find": "pub(super) fn usable_genesis(same_database: bool, well_formed: bool) -> bool {\n    same_database && well_formed\n}",
+          "replace": "pub(super) fn usable_genesis(same_database: bool, well_formed: bool) -> bool {\n    well_formed\n}"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/cell/src/seal_history/page_step.rs",
           "function": "usable_genesis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_changes_database": {
+      "defect": "A segment of another database continues the history.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "find": "pub(super) fn same_history(same_database: bool, well_formed: bool) -> bool {\n    same_database && well_formed\n}",
+          "replace": "pub(super) fn same_history(same_database: bool, well_formed: bool) -> bool {\n    well_formed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "function": "same_history",
           "category": "postcondition not satisfied"
         }
       ]
@@ -360,23 +377,6 @@
         {
           "file": "rust/crates/cell/src/seal_history/page_step.rs",
           "function": "opens",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "history_changes_feed": {
-      "defect": "A segment from a different feed continues the history.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "find": "    same_database && well_formed && same_feed",
-          "replace": "    same_database && well_formed"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/seal_history/page_step.rs",
-          "function": "same_history",
           "category": "postcondition not satisfied"
         }
       ]

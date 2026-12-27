@@ -1,5 +1,5 @@
 {
-  "summary": "The heads that the register takes for a node's served log and for its probe log. No keeper takes a record of a probe log's segment, because its header ends the segment before its first position. A probe log can always be tried again. Neither log takes an annex, an input, an image or a head over another database. Only the log of an ended node ends, and none of its logs is born any more.",
+  "summary": "The heads that the register takes for the log that a node keeps for itself. It takes no annex, no input, no image and no head over another database. Only the log of an ended node ends, and none is born any more.",
   "flags": [
     "--edition",
     "2024",
@@ -12,14 +12,11 @@
   ],
   "required_functions": {
     "proof::own_log::admits": "rust/crates/log/src/scoped_head/own_log.rs",
-    "proof::laws::a_probe_log_takes_no_record": "verification/verus/own_log/laws.rs",
-    "proof::laws::a_probe_log_can_always_roll": "verification/verus/own_log/laws.rs",
     "proof::laws::an_own_log_imports_nothing": "verification/verus/own_log/laws.rs",
     "proof::laws::only_an_ended_node_s_log_ends": "verification/verus/own_log/laws.rs",
     "proof::laws::an_ended_node_bears_no_log": "verification/verus/own_log/laws.rs",
-    "proof::own_log::here": "rust/crates/log/src/scoped_head/own_log.rs",
     "proof::own_log::whose": "rust/crates/log/src/scoped_head/own_log.rs",
-    "proof::laws::a_running_node_ends_no_log_of_its_own": "verification/verus/own_log/laws.rs"
+    "proof::laws::a_running_node_does_not_end_its_log": "verification/verus/own_log/laws.rs"
   },
   "controls": {
     "a_node_that_runs_counts_as_ended": {
@@ -27,8 +24,8 @@
       "mutate": [
         {
           "file": "verification/verus/own_log/laws.rs",
-          "find": "admits(log, true, bare, held, Opens::Empty)",
-          "replace": "admits(log, false, bare, held, Opens::Empty)"
+          "find": "admits(true, bare, held, Opens::Empty)",
+          "replace": "admits(false, bare, held, Opens::Empty)"
         }
       ],
       "expect": [
@@ -44,8 +41,8 @@
       "mutate": [
         {
           "file": "verification/verus/own_log/laws.rs",
-          "find": "admits(log, gone, bare, held, Opens::End)",
-          "replace": "admits(log, gone, bare, held, Opens::Empty)"
+          "find": "admits(gone, bare, held, Opens::End)\n}\n\n/// **No log",
+          "replace": "admits(gone, bare, held, Opens::Empty)\n}\n\n/// **No log"
         }
       ],
       "expect": [
@@ -61,99 +58,14 @@
       "mutate": [
         {
           "file": "verification/verus/own_log/laws.rs",
-          "find": "admits(log, gone, true, Some(false), opens)",
-          "replace": "admits(log, gone, true, Some(true), opens)"
+          "find": "admits(gone, true, Some(false), opens)",
+          "replace": "admits(gone, true, Some(true), opens)"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/own_log/laws.rs",
           "function": "an_own_log_imports_nothing",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "the_served_log_is_asked_as_a_probe": {
-      "defect": "The rule is asked about the log that serves, and not about the probe log.",
-      "mutate": [
-        {
-          "file": "verification/verus/own_log/laws.rs",
-          "find": "admits(OwnLog::Probe, gone, bare, held, Opens::Segment { base, last_allowed })",
-          "replace": "admits(OwnLog::Served, gone, bare, held, Opens::Segment { base, last_allowed })"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/own_log/laws.rs",
-          "function": "a_probe_log_takes_no_record",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_probe_segment_that_takes_a_record_is_a_roll": {
-      "defect": "The next segment of a probe log has room for a record.",
-      "mutate": [
-        {
-          "file": "verification/verus/own_log/laws.rs",
-          "find": "Opens::Segment { base: 1, last_allowed: 0 }",
-          "replace": "Opens::Segment { base: 1, last_allowed: 1 }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/own_log/laws.rs",
-          "function": "a_probe_log_can_always_roll",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_probe_segment_has_room_for_a_record": {
-      "defect": "A segment of the probe log can hold one record, and then the log is no longer empty.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/own_log.rs",
-          "find": "OwnLog::Probe => base == 1 && last_allowed == 0,",
-          "replace": "OwnLog::Probe => base == 1 && last_allowed <= 1,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/own_log.rs",
-          "function": "admits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_probe_segment_starts_past_a_record": {
-      "defect": "The probe log continues after a record, so an earlier segment of it took one.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/own_log.rs",
-          "find": "OwnLog::Probe => base == 1 && last_allowed == 0,",
-          "replace": "OwnLog::Probe => last_allowed == 0,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/own_log.rs",
-          "function": "admits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "the_probe_log_is_taken_for_the_served_one": {
-      "defect": "The rule of the served log decides for the probe log.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/own_log.rs",
-          "find": "OwnLog::Probe => base == 1 && last_allowed == 0,",
-          "replace": "OwnLog::Probe => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/own_log.rs",
-          "function": "admits",
           "category": "postcondition not satisfied"
         }
       ]
@@ -180,8 +92,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/own_log.rs",
-          "find": "=> own && match log {",
-          "replace": "=> match log {"
+          "find": "        (Opens::Segment, Some(own)) => own,\n        (Opens::End, Some(own)) => own && gone,\n        _ => false,\n    }\n}\n\n/// Whether a database",
+          "replace": "        (Opens::Segment, Some(_)) => true,\n        (Opens::End, Some(own)) => own && gone,\n        _ => false,\n    }\n}\n\n/// Whether a database"
         }
       ],
       "expect": [
@@ -197,8 +109,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/own_log.rs",
-          "find": "            OwnLog::Probe => base == 1 && last_allowed == 0,\n        },\n        (Opens::End, Some(own)) => own && gone,",
-          "replace": "            OwnLog::Probe => base == 1 && last_allowed == 0,\n        },\n        (Opens::End, Some(own)) => own,"
+          "find": "        (Opens::End, Some(own)) => own && gone,\n        _ => false,\n    }\n}\n\n/// Whether a database",
+          "replace": "        (Opens::End, Some(own)) => own,\n        _ => false,\n    }\n}\n\n/// Whether a database"
         }
       ],
       "expect": [
@@ -214,8 +126,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/own_log.rs",
-          "find": "        (Opens::Empty, None) => !gone,\n        (Opens::Segment { base, last_allowed }, Some(own)) => own && match log {",
-          "replace": "        (Opens::Empty, None) => true,\n        (Opens::Segment { base, last_allowed }, Some(own)) => own && match log {"
+          "find": "        (Opens::Empty, None) => !gone,\n        (Opens::Segment, Some(own)) => own,\n        (Opens::End, Some(own)) => own && gone,\n        _ => false,\n    }\n}\n\n/// Whether a database",
+          "replace": "        (Opens::Empty, None) => true,\n        (Opens::Segment, Some(own)) => own,\n        (Opens::End, Some(own)) => own && gone,\n        _ => false,\n    }\n}\n\n/// Whether a database"
         }
       ],
       "expect": [
@@ -226,30 +138,13 @@
         }
       ]
     },
-    "the_probe_log_counts_as_served": {
-      "defect": "The probe log may take records.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/own_log.rs",
-          "find": "        Some(OwnLog::Probe)\n",
-          "replace": "        Some(OwnLog::Served)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/own_log.rs",
-          "function": "here",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_log_of_this_node_counts_as_ended": {
       "defect": "A log of the running node may be ended.",
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/own_log.rs",
-          "find": "(Some(log), _) => Some((log, false)),",
-          "replace": "(Some(log), _) => Some((log, true)),"
+          "find": "    if here {\n        Some(false)",
+          "replace": "    if here {\n        Some(true)"
         }
       ],
       "expect": [
@@ -265,8 +160,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/own_log.rs",
-          "find": "(None, Some(log)) => Some((log, true)),",
-          "replace": "(None, Some(log)) => Some((log, false)),"
+          "find": "    } else if ended {\n        Some(true)",
+          "replace": "    } else if ended {\n        Some(false)"
         }
       ],
       "expect": [
@@ -277,19 +172,19 @@
         }
       ]
     },
-    "the_list_of_ended_nodes_comes_first": {
-      "defect": "A running node ends its own log because a list names it.",
+    "a_node_takes_its_own_log_for_an_ended_one": {
+      "defect": "A node takes its own log for that of an ended one.",
       "mutate": [
         {
           "file": "verification/verus/own_log/laws.rs",
-          "find": "whose(here(served, probe), ended)",
-          "replace": "whose(ended, here(served, probe))"
+          "find": "whose(true, listed)",
+          "replace": "whose(false, listed)"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/own_log/laws.rs",
-          "function": "a_running_node_ends_no_log_of_its_own",
+          "function": "a_running_node_does_not_end_its_log",
           "category": "postcondition not satisfied"
         }
       ]

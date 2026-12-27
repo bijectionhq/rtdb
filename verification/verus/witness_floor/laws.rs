@@ -1,6 +1,6 @@
-// What a run of appends keeps of its keepers' readings (`rtdb_log::signed_time::WitnessedTime`).
+// What a run of rounds keeps of its keepers' readings (`rtdb_log::signed_time::WitnessedTime`).
 use crate::witness_step::{
-    Taken, Waited, beyond, bounds, enclosing, floor, in_reach, joined, latest, learned, offset_of, raised, reference, shown, taken, vouched,
+    Taken, Waited, bounds, enclosing, floor, in_reach, latest, raised, reference, taken, vouched,
 };
 use vstd::prelude::*;
 
@@ -29,31 +29,6 @@ pub fn an_accurate_wall_reports_no_gap(before: i64, after: i64, span: (i64, i64)
     ensures out.behind_us == 0, out.ahead_us == 0,
 {
     crate::witness_step::wall_error(before, after, span.0, span.1)
-}
-
-/// Over any run of quorums the lower end is at or above every instant that one of them read as its lower end, whatever
-/// order the lagging ones came in, and the span is never inverted.
-pub fn no_quorum_takes_an_instant_back(first: (i64, i64), rounds: &[(i64, i64)]) -> (out: (i64, i64))
-    requires first.0 <= first.1,
-    ensures
-        out.0 <= out.1,
-        out.0 >= first.0,
-        forall|i: int| 0 <= i < rounds@.len() ==> out.0 >= (#[trigger] rounds@[i]).0,
-{
-    let mut span = joined(None, first);
-    let mut at = 0usize;
-    while at < rounds.len()
-        invariant
-            at <= rounds@.len(),
-            span.0 <= span.1,
-            span.0 >= first.0,
-            forall|i: int| 0 <= i < at ==> span.0 >= (#[trigger] rounds@[i]).0,
-        decreases rounds@.len() - at,
-    {
-        span = joined(Some(span), rounds[at]);
-        at = at + 1;
-    }
-    span
 }
 
 /// What a round reports after it met a retained floor is true of its own span and of the earlier one together: the floor
@@ -117,21 +92,6 @@ pub fn no_wrong_wall_ends_a_live_turn(
         lapse <= known + waited.least ==> ended,
 {
     vouched(wall, known, waited, most) >= lapse
-}
-
-/// One wrong keeper opens no far ceiling. The least reading of a quorum and the wall that a quorum passed are both at or
-/// below what some right clock read, `right`, so the offset is no more than the right clock's own, or the usual one.
-pub fn one_keeper_moves_no_offset_far(
-    local: i64, lo: i64, hi: i64, wall: i64, usual: u64, margin: u64, most: u64, Ghost(right): Ghost<int>,
-) -> (out: (Option<i64>, Option<i64>))
-    requires lo <= right, wall <= right, usual <= most, most <= i64::MAX, margin <= i64::MAX - most,
-    ensures
-        out.0 matches Some(offset) ==> 0 <= offset <= most
-            && (offset <= usual || offset <= beyond(right, local as int)),
-        out.1 matches Some(offset) ==> 0 <= offset <= most + margin
-            && offset <= beyond(right, local as int) + margin,
-{
-    (shown(local, lo, hi, usual, most), learned(local, wall, margin, most))
 }
 
 /// The upper end of a round covers its lower end and every one of its readings.

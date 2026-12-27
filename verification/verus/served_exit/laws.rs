@@ -104,20 +104,20 @@ proof fn two_exits_are_ten_minutes_apart(row: Option<Row>, tries: Seq<Try>, by: 
 ghost struct Question {
     /// The node's clock, in milliseconds.
     at: int,
-    /// Whether a roll would succeed now. A cut off one doesn't.
-    takes: bool,
+    /// Whether a probe would be answered now. A cut off one isn't.
+    answers: bool,
 }
 
 /// What the asked node knows. `serves` is its own served log.
 ghost struct Asked {
     serves: bool,
     last: Option<(int, bool)>,
-    rolls: Seq<int>,
+    probes: Seq<int>,
 }
 
-spec fn seen(asked: Asked, at: int) -> Option<LastRoll> {
+spec fn seen(asked: Asked, at: int) -> Option<LastProbe> {
     match asked.last {
-        Some((began, took)) => Some(LastRoll { age: (at - began) as u64, took }),
+        Some((began, answered)) => Some(LastProbe { age: (at - began) as u64, answered }),
         None => None,
     }
 }
@@ -125,15 +125,15 @@ spec fn seen(asked: Asked, at: int) -> Option<LastRoll> {
 /// `replied` is what the code answers.
 spec fn questioned(asked: Asked, question: Question, replied: Reply) -> Asked {
     match replied {
-        Reply::Roll => Asked { last: Some((question.at, question.takes)), rolls: asked.rolls.push(question.at), ..asked },
+        Reply::Probe => Asked { last: Some((question.at, question.answers)), probes: asked.probes.push(question.at), ..asked },
         _ => asked,
     }
 }
 
-/// **A failed probe leaves the asked node serving as before, and nobody makes it roll twice in a minute.** The probe log is
-/// another database than the served one (the area `own_log`), so what is left to change is this node's own knowledge.
+/// **A failed probe leaves the asked node serving as before, and nobody makes it probe twice in a minute.** A probe
+/// writes nothing to the served log, so what is left to change is this node's own knowledge.
 fn an_asked_node_serves_on(
-    last: Option<LastRoll>, Ghost(asked): Ghost<Asked>, Ghost(question): Ghost<Question>, works: bool,
+    last: Option<LastProbe>, Ghost(asked): Ghost<Asked>, Ghost(question): Ghost<Question>, works: bool,
 ) -> (out: Reply)
     requires
         works == asked.serves,
@@ -142,8 +142,8 @@ fn an_asked_node_serves_on(
     ensures
         questioned(asked, question, out).serves == asked.serves,
         !works ==> questioned(asked, question, out) == asked,
-        out is Roll ==> (asked.last matches Some((began, _)) ==> question.at - began >= 60_000),
-        out matches Reply::Repeat { took } ==> asked.last matches Some((_, known)) && took == known,
+        out is Probe ==> (asked.last matches Some((began, _)) ==> question.at - began >= 60_000),
+        out matches Reply::Repeat { answered } ==> asked.last matches Some((_, known)) && answered == known,
 {
     reply(works, last)
 }

@@ -86,7 +86,7 @@ impl RecordProtection for StoppedKeys {
     ) -> Result<()> {
         if self.left.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_err() {
             self.refused.fetch_add(1, Ordering::SeqCst);
-            return Err(rtdb_log::log_error(Refusal::Unreachable));
+            return Err(rtdb_log::log_error(Cause::Unreachable));
         }
         self.keys.puncture(released, opening, sealed, facts).await
     }
@@ -118,7 +118,7 @@ impl StoppedKeyService {
     async fn destroy(&self, generation: KeyName) -> Result<()> {
         if self.left.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_err() {
             self.refused.fetch_add(1, Ordering::SeqCst);
-            return Err(rtdb_log::log_error(Refusal::Unreachable));
+            return Err(rtdb_log::log_error(Cause::Unreachable));
         }
         self.keys.destroy_fixture_generation(generation).await
     }
@@ -128,7 +128,7 @@ impl StoppedKeyService {
 impl KeyService for StoppedKeyService {
     fn service_id(&self) -> ServiceId { self.keys.service_id() }
 
-    fn entropy(&self) -> &dyn logkeeper_effects::Entropy { self.keys.entropy() }
+    fn entropy(&self) -> &dyn bijection_effects::Entropy { self.keys.entropy() }
 
     fn qualification(&self) -> Qualification { self.keys.qualification() }
 
@@ -238,7 +238,7 @@ impl World {
         let parked = self.handle.head().await.unwrap();
         let root = self.cell.storage.parent_roots().image_of_head(&self.handle.db, &parked).await.map_err(told)?.expect("a parked root");
         let next = Next::Open { checkpoint: None, last_allowed: None };
-        let envelope = logkeeper_contract::SealEnvelope::new(&self.handle.log_ref(), parked.version, next);
+        let envelope = logkeeper_proto::SealEnvelope::new(&self.handle.log_ref(), parked.version, next);
         let Sealed::Hot { head, writer } = self.handle.heads().seal(envelope).await.map_err(told)? else {
             panic!("an opening seal installs a writer")
         };
@@ -347,7 +347,7 @@ async fn stops_after_every_durable_step(act: Act) {
     }
     for call in CALLS {
         let mut world = World::before(act).await;
-        world.faults.inject(call, WriteError::unknown(UnknownCause::Keepers));
+        world.faults.inject(call, WriteFailure::unknown(UnknownCause::Keepers));
         let ended = world.run(act).await;
         world.check(act, ended.is_ok(), &format!("{act:?}, the log does not answer {call:?}")).await;
     }

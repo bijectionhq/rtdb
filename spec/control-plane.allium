@@ -38,7 +38,7 @@
 -- Control-plane subsystem: class-based registers, Standing in the head annex, LifecycleDesk
 -- receipt idempotence, passive LifecycleActs over Seats and PoolHeads, DueRunner with
 -- NodeDueExecutor, MembershipAgent and the published PoolView's three-valued lookups, the pool membership log, restore with writer epoch handoff,
--- suspension, LKVIEW-v1 pool feed,
+-- suspension, the pool feed over single keepers' commits,
 -- and due-queue ownership: only the current queue partition holder reconciles and fires its invitations under claims.
 -- Heads decodes up to 1024 distinct database identities and answers in request order.
 -- Each birth carries an immutable Shared or DedicatedFifo ordering provision for that exact database.
@@ -348,18 +348,20 @@ enum SuspensionPartyKind {
 
 }
 
-value RangeCursor {
-    range_id: String
-    at: Integer
-    closed: Boolean
-    drained: Boolean
+value KeeperCursor {
+    -- How far a reader has read the write-ahead log of one keeper.
+    -- `store` is null for a keeper that joined the pool's segments after the reader began and that was not read yet.
+    -- Such a keeper hides nothing only if its log still begins with its first row.
+    keeper: String
+    store: String?
+    wal_seq: Integer
 }
 
 value FeedPosition {
-    -- Opaque resume positions are written in compact v2 binary form and still accept the legacy v1 JSON form.
-    -- Both versions preserve the opaque keeper cursor bytes for live ranges and pending merge successors.
-    cursors: List<RangeCursor>
-    needs_reset: Boolean
+    -- Opaque resume positions are written in the v3 binary form, and no other form is read.
+    -- A position holds one cursor for each keeper, and how far the reading of all heads got that a gap left to do.
+    cursors: List<KeeperCursor>
+    owes_heads: Boolean
 }
 
 entity LifecycleDesk {
@@ -1021,56 +1023,55 @@ entity PoolEnvelopeReader {
 }
 
 entity PoolFeed {
-    -- Lookup validates every cursor identity and keeps the first start per selected range in range order.
-    -- The first identity mismatch refuses lookup even on a duplicate or an excluded range.
-    -- Restart selects live and pending occurrences separately from the borrowed position before testing merge blockers.
-    -- Ready successors join the live ranges in stable range order and blocked successors keep their pending order.
-    -- A failed or cancelled read leaves the restart position intact for the caller.
-    -- A live page reads the first unsampled live range in range order while its examination budget remains.
-    -- A moving More retains its turn, and a stationary live More samples the range even without a timestamp.
-    -- Only a sampled prefix may be skipped, and activation reopens the search at any earlier successor.
-    -- Pending merges do not take turns, and each new page starts without samples.
-    -- Exhausting the budget reports More even on the last range.
+    -- The feed pulls from each keeper the commits that this keeper holds of the pool (`KeeperCommits::read_keeper_commits`), and pushes nothing.
+    -- One keeper's word proves nothing. It names a database to read, and what a page tells comes from that database's head register and a quorum of its segment's keepers.
+    -- One commit can be named by several keepers and more than once, and a page tells each database once, at its present head.
+    -- Only the birth record says which feed key a database was born with, so the feed selects by that record. No segment and no head carries a key.
+    -- A database without a birth record is not told.
+    -- No keeper names the others. The node learns them from the members of open segments: of every head that a subscriber reads, and of a pass over all heads of the pool that reads up to 1024 every 30 s.
+    -- The first pass takes no pauses. A pass that could not read a head leaves the list of keepers incomplete.
+    -- A keeper that is no longer listed is left once it told everything. One that refuses then leaves every head to read, and only a complete list ends a reading.
+    -- A page asks for at most 128 commits of a keeper at once, and keepers that a page did not reach come first on the next.
+    -- A lookup starts at the end of what each keeper holds.
+    -- A page fails only if no keeper answered. A refusal that another attempt can change stands before a definite one.
     -- The feed classifies ended heads for lifecycle notifications and carries the keeper's head details.
-    -- Terminal replay verifies the selected terminal evidence.
-    -- A selected advance with malformed standing data fails the feed read.
+    -- An advance with malformed standing data fails the feed read.
     position: FeedPosition
-    keeper_floor: Integer
-    replayed_without_skip: Boolean
+    gap_seen: Boolean
+    heads_read_since_gap: Boolean
 
-    invariant NoSilentGapOnReplay {
-        -- Amendment 11 (LKVIEW-v1): replay never skips [at, keeper_floor); a gap sets needs_reset explicitly.
-        replayed_without_skip or position.needs_reset
+    invariant NoSilentGap {
+        -- `CommitPage::continues`: a page of another store, or one that begins after the position asked for, can hide commits of any database.
+        (gap_seen and not heads_read_since_gap) implies position.owes_heads
     }
 }
 
 entity FeedSubscription {
     -- One subscriber of the pool feed (Pass C T29): no broker, notice or node-local signal wakes it.
-    -- Subscribers of one node at the same cursor may share one keeper read in flight, whose answer is never kept for a later wait.
-    -- NotInScope from routes, tail discovery, a read, replay, a replay cursor lookup or a held wait ends the subscription as permission denied without retry.
+    -- Subscribers of one node with the same question share one keeper read in flight, and the end of a keeper's log answers for it for 250 ms.
+    -- NotInScope from every keeper ends the subscription as permission denied without retry.
     -- Adapter polling and the terminal stream both report a keeper scope denial as Forbidden.
-    -- Expiry repair requires the replay vector for a nonzero floor and propagates a refusal of that lookup.
-    -- A keeper reply that fails its integrity checks ends the subscription with incomplete history.
-    -- An owner-feed Malformed ends the subscription as an internal fault without retry.
-    -- Unreachable uses the consecutive-failure budget shared by the read and held wait.
+    -- Replies that all fail their integrity checks end the subscription with incomplete history, and a page that goes backwards is such a reply.
+    -- Malformed ends the subscription as an internal fault without retry.
+    -- Unreachable uses the consecutive-failure budget shared by the read and the wait.
     caught_up: Boolean
     cancelled: Boolean
-    waiting_on_keeper: Boolean
-    tail_past_cursor: Boolean
+    waiting_for_commit: Boolean
+    commit_named: Boolean
     bound_elapsed: Boolean
 
-    invariant CaughtUpWaitsOnlyOnTheKeeper {
-        -- A caught-up subscriber waits on the bounded owner-addressed advance read of its own ranges, or has ended on cancellation.
-        -- The wait only paces the subscriber: after any answer, including one that elapsed unchanged, it rechecks authority and routing and reads a page before waiting again.
-        -- An owner that reports no advance therefore delays a delivery by one wait and cannot hide it by its wait alone.
-        (caught_up and not cancelled) implies waiting_on_keeper
+    invariant CaughtUpWaitsOnlyForCommits {
+        -- A caught-up subscriber asks every keeper again each 250 ms, for at most 30 s, or has ended on cancellation.
+        -- The wait passes over commits of databases outside the selection. It ends at a commit of a selected one, at a gap, and where a keeper joined or left.
+        -- The wait only paces the subscriber: after any answer, including one that elapsed unchanged, it rechecks authority and reads a page before waiting again.
+        (caught_up and not cancelled) implies waiting_for_commit
     }
 }
 
 entity FollowedDatabase {
     -- One database a subscriber follows: named by its subscription, by the cursors it resumed with, by a delivered page or by id.
-    -- Its head register and a quorum of its segment's keepers say how far it has come. No range owner takes part.
-    -- A database that no page ever named and no reader asked for is not followed: its discovery stays the range owner's word.
+    -- Its head register and a quorum of its segment's keepers say how far it has come, whatever single keepers named.
+    -- A database that no page ever named and no reader asked for is not followed. A quorum of keepers holds each of its commits, so it is named while one of those answers.
     -- A streaming pool feed takes at most 1024 databases by id, reads the head of each at once after its position and then once a period, and delivers the first head it reads.
     -- It serves one only if the head answers and a database subscription would (`covered_birth`: the database's audience and the capability's Read on its birth) and its birth lies in the feed's intervals.
     -- A page tells an advance only of a database whose audience admits the reader, by the same question, and leaves another out without a word. PoolWatch does the same.
@@ -1090,44 +1091,45 @@ entity FollowedDatabase {
         (seen_version != null and periods_since_seen >= 1 and not told_incomplete)
             implies (delivered_version >= seen_version and delivered_position >= seen_position)
     }
-    -- The heads are read once every 30 s. An advance that its owner hides is thus delivered by the first read after its commit, or the subscriber is told by the second.
+    -- The heads are read once every 30 s. An advance that no keeper names is thus delivered by the first read after its commit, or the subscriber is told by the second.
     -- A head that cannot be read delays both, and holds every claim of completeness back until it can.
     -- An event of a database subscription carries no such claim, so two reads in a row that give no head end that subscription with their refusal (`HeadReads::unread`).
 }
 
-entity NodeAdvanceReads {
-    -- The keeper advance reads one node shares among its pool-feed subscribers (Bijection audit 7 S10).
-    -- The owner holds the read and answers it on its own append (Logkeeper's held AdvancePosition): nothing polls a tail.
-    held_reads_per_owner_cursor: Integer
-    head_reads_per_advance: Integer
+entity NodeCommitReads {
+    -- The reads that one node shares among its pool-feed subscribers.
+    -- A read is polled by those who wait for it, and the last of them to go drops it.
+    page_reads_per_question: Integer
+    head_reads_per_commit: Integer
 
-    invariant OneHeldReadPerOwnerCursor {
-        -- Every subscriber on the node waiting at one (owner, stream, cursor) joins one held read and is woken by its answer; the last subscriber to drop it cancels it at the keeper.
-        held_reads_per_owner_cursor <= 1
+    invariant OnePageReadPerQuestion {
+        -- Subscribers that ask one keeper for the same page while a read of it is in flight share that read.
+        page_reads_per_question <= 1
     }
 
-    invariant OneHeadReadPerAdvance {
-        -- Every subscriber on the node reading one advance (database, segment, sealed position) while its head read is in flight shares that one head-register read.
-        head_reads_per_advance <= 1
+    invariant OneHeadReadPerCommit {
+        -- Subscribers that follow one commit (database, segment, end) share the head read in flight, which began after that commit.
+        -- A head that is read without a commit is never shared, because nothing says that the read in flight is recent enough.
+        head_reads_per_commit <= 1
     }
 }
 
 entity PoolFeedShardHorizon {
-    -- One entry per live or pending keeper range in the selection, identified by its interval and birth view.
-    intersects_selection: Boolean
-    drained_at_delivered_position: Boolean
+    -- One entry for each interval that the subscriber registered. No keeper serves an interval, so all of them carry the same claim.
+    in_selection: Boolean
+    followed_heads_delivered: Boolean
     complete_through_us: Integer?
     named_in_pages: Integer?
 
-    invariant OnlySelectedRangesReportHorizons {
-        intersects_selection
+    invariant OnlySelectedIntervalsReportHorizons {
+        in_selection
     }
 
     invariant HorizonNeverPassesAnUndeliveredChange {
-        complete_through_us != null implies drained_at_delivered_position
+        complete_through_us != null implies followed_heads_delivered
     }
 
-    -- `rtdb_pool_feed::HeadSweeps` (Verus `feed_freshness`): the range owner's word is passed on only up to the start of the last sweep that read every followed head and found each one delivered.
+    -- `rtdb_pool_feed::HeadSweeps` (Verus `feed_freshness`): a claim reaches up to the start of the last sweep that read every followed head and found each one delivered. No keeper's word adds to it.
     -- The start is taken back by the error of two clocks, so a change that any clock within its bounds saw acknowledged by then is one the sweep read.
     -- The claim is about the time of acknowledgement: a later page can carry a change with an earlier commit time, and no later sweep corrects a claim.
     -- A poll reads no heads and claims nothing.
@@ -1137,13 +1139,11 @@ entity PoolFeedShardHorizon {
     }
 
     -- The claim covers the databases that the request resumed and those named by the first `named_in_pages` pages of the subscription, which are the ones the sweep read.
-    -- It does not cover any other database, also not one that lies in the range.
+    -- It does not cover any other database, also not one that lies in the interval.
 }
 
--- A selection is complete through the least certified timestamp of its intersecting keeper ranges.
--- An uncovered interval or an intersecting range without a timestamp leaves completeness unknown.
--- A stalled or unavailable range outside the selection cannot reduce its completeness.
--- An idle keeper can advance a subscription's completeness without a head change.
+-- A selection is complete through the time that its horizons claim, and without a claim its completeness is unknown.
+-- An idle subscription can advance its completeness without a head change.
 
 ---- Cell plane (rtdb.cell.v1)
 
@@ -2348,19 +2348,11 @@ rule RetirePoolAtTheSettledRouteTip {
     -- An empty result from the pool's reference prefix authorizes closure only under that same pool's journal CAS tag.
     -- A database that moved away leaves its earlier segments on this pool's keepers, and only this pool's nodes may ask for them to be dropped.
     -- The source node records a hold under the pool before it fences the database for the move, while the route still names the pool.
-    -- The hold covers every installed-keepers entry naming that pool, including attempts that never reached the public chain.
-    -- Seven departures can retain their original hold tags and scan positions. Every pass refills vacant slots in listing order.
-    -- While full, a separate cursor retains one later hold for two passes, preserving its original tag on promotion.
-    -- If a hold exhausted that allowance, the next lookahead traversal doubles it. Ordinary admission resets it.
-    -- Expiry yields the slot without advancing ordinary admission. An incomplete visit cannot lift the hold.
-    -- Independent bounded route-reference scans discover unadmitted reservations, unmatched public swaps and abandoned private attempts on Cold or Hot databases even before the first move.
-    -- The live node also reconciles its two route-free logs without consulting the ended-node inventory or changing node liveness.
-    -- A route reference grants no release authority. These scans never lift a pool hold.
-    -- Inspection and release require the original node cell and pool. Routing a read within the domain cannot transfer either authority.
-    -- Failure to discover new holds does not cancel already admitted departures.
-    -- RTDB records the release in the journal and pending index before removing the installation entry.
-    -- Cleanup checks the live chain, then installed-keepers, then the pending index.
-    -- It keeps the hold if any read fails or any of the three still names work for this pool.
+    -- The hold covers every segment of the database that this pool wrote and Logkeeper still has on record, including attempts that never reached the public chain.
+    -- Logkeeper keeps that record (its segment inventory), and forgets a segment only when its key and every store of it are settled. RTDB keeps no list of installed keepers.
+    -- A node of the pool judges every hold each 30 seconds and destroys nothing (cell/src/pool_holds.rs). Whoever holds the database now trims or disposes of the segments.
+    -- It lifts the hold once no segment that this pool wrote is on record, or once nothing of the log is left.
+    -- A read that fails is no answer, and the hold stands.
     -- A declared loss records the same hold before its End, because the lost segment stays on this pool's keepers after the route is gone.
     -- Each leaving writes the hold anew, and a release removes only the hold that it read before it found the pool empty, so a release that lands late leaves the hold of a later leaving.
     -- A pool with such a hold refuses PoolNotEmpty too, and this check follows the one of the route references.
@@ -2937,57 +2929,50 @@ rule MembershipGossipShipsLogEntries {
             follower.summary_version = peer_log.summary_version
 }
 
-rule PoolFeedExpandDrainedSuccessors {
-    -- Amendment 11 (LKVIEW-v1): a range closes only on a terminal Successors page, and a merge successor starts only after every intersecting predecessor is drained.
-    when: SuccessorsExpanded(feed, next_cursors)
-    requires: not feed.position.needs_reset
-        and (for c in feed.position.cursors: c.closed implies c.drained)
+rule KeeperPageMovesTheCursor {
+    -- A page moves the cursor of its keeper also where it names nothing. A gap leaves every head of the pool to read, and a second one before those were read starts over.
+    when: KeeperPageTaken(feed, next_cursors, continues)
 
     ensures:
         feed.position.cursors = next_cursors
+        if not continues:
+            feed.gap_seen = true
+            feed.heads_read_since_gap = false
+            feed.position.owes_heads = true
 }
 
-rule PoolFeedLosslessRepairOrReset {
+rule GapIsRepairedFromTheHeads {
+    -- The repair lists the pool's databases in the order of their ids, reads their heads and tells each selected one, so it costs reads and passes over no change.
+    -- The position keeps how far it got, so a reader that resumes goes on there.
+    -- A subscription to one database reads only that head.
     -- FeedPosition admits a typed pool and distinct ordered request intervals before lookup.
     -- The adapter checks feed authority over those intervals and returns them in the position it opens.
-    -- A range transition without an exact retained opening leaves a gap over its intersection with the selection.
-    -- The compared range identities and birth views belong to the Logkeeper control stream.
-    -- Keeper repair keeps the exact original ceiling across continuation pages and checks that ceiling before source work.
-    -- A continuation cannot serve as a ceiling, and the ceiling's source vector must cover the starting vector.
-    -- A selected replay coordinate without the historical transition and seal is a gap at the last proved position.
     -- A first projected watch change larger than the page byte target settles alone if it fits the hard transport limit.
     -- A nonfitting later change stays beyond the delivered boundary.
-    -- Narrowing a live page on a byte spill keeps its original keeper starting sample.
     -- A projected change larger than the hard transport limit is a definite page-byte refusal naming the admitted transition.
-    -- Coordinates outside the admitted selection need no historical projection, but consume the same examination budget.
-    -- If a gap follows an advance in the retained position, the owner settles that prefix with More even when every consumed change was excluded.
-    -- A stationary range's watermark alone leaves the position at the gap and does not defer Reset.
-    -- A continuing source page that examines entries must advance its cursor even when the entries are outside the selection.
+    -- A follower whose held segment and the present one are not neighbours is told that its history is incomplete.
     -- For a gap between signed hot batches, replay starts at the authenticated cursor or segment seed.
     -- Every inspected keeper batch must link to the current position and chain, authenticate under
     -- the same genesis and strictly advance without crossing the requested predecessor.
     -- Stop at the first exact link into the notification. A missing page waits, a bad link refuses.
     -- Page boundaries do not change the answer and the position gap bounds the number of accepted batches.
-    -- Reusing that cursor after examined work is a malformed keeper response and the owner releases no page.
-    -- Amendment 11 (LKVIEW-v1): when a cursor falls behind keeper_floor, repair replays from exact cursor position or signals explicit Reset on gap.
-    when: PoolFeedRepaired(feed, gap_encountered)
-    requires: feed.keeper_floor >= 0
+    when: LastHeadAfterGapRead(feed)
+    requires: feed.position.owes_heads
 
     ensures:
-        if gap_encountered:
-            feed.position.needs_reset = true
-            feed.replayed_without_skip = false
-        else:
-            feed.replayed_without_skip = true
+        feed.heads_read_since_gap = true
+        feed.position.owes_heads = false
 }
 
 rule FeedSubscriptionReadsAgainOnAdvance {
     -- PeerPort.PoolWatch admits a typed selection and starting position.
+rule FeedSubscriptionReadsAgainAfterItsWait {
+    -- PoolWatch and a streaming Watch pool feed admit the same typed selection and starting position.
     -- Even without a previous observation, the feed requires Logkeeper to authenticate each retained genesis.
     -- A roll carries the prior writer's final packet or the empty initial chain, a fence at the same end and chain, and verified evidence for any handover.
     -- The feed also checks its pool and compares the certified end with any predecessor and seal it already holds.
     -- The evidence route checks the current cell and selection against that position under the feed grant.
-    -- A database subscription keeps the applied feed cursor for both its next read and its keeper wait.
+    -- A database subscription keeps the applied feed cursor for both its next read and its wait.
     -- A database subscription without a sampled feed position starts at the feed's tail, so it then asks for the committed end in a round sent after that sample.
     -- It reports that end when it lies past the client's starting cut, or the end of a database that already ended, before any later feed change.
     -- The starting cut and every reported end are versions. The feed, the head register and seals name log positions.
@@ -2999,22 +2984,22 @@ rule FeedSubscriptionReadsAgainOnAdvance {
     -- A streaming pool feed without a starting position samples one before its first page, so each part of a split page names the position to resume from.
     -- Every page of either form names the feed position it starts after, so a client accepts a page only where it stands and refuses a skipped one.
     -- The pool signer states the registered intervals, the start, the position, the horizons and every change of the page together.
-    -- That the page left no change out stays the word of that node and of the keeper range owners it asked, and only the head reads of followed databases bound it.
+    -- That the page left no change out stays the word of that node, and only the head reads of followed databases bound it.
     -- R83: a database subscription emits a resume cursor only within the Subscribe frame budget with the full credential and cut fields.
-    -- The keeper answers a caught-up wait once a range's tail at the cursor's owner passes the cursor, or once the wait's bound elapses.
+    -- A caught-up wait ends once a keeper names a selected commit, or once its bound elapses.
     -- Either answer makes the subscriber read again, so a later append is always delivered and never waits on a signal nothing fires.
-    when: AdvanceWaitAnswered(subscription)
-    requires: subscription.waiting_on_keeper
+    when: CommitWaitAnswered(subscription)
+    requires: subscription.waiting_for_commit
         and not subscription.cancelled
-        and (subscription.tail_past_cursor or subscription.bound_elapsed)
+        and (subscription.commit_named or subscription.bound_elapsed)
 
     ensures:
-        subscription.waiting_on_keeper = false
+        subscription.waiting_for_commit = false
         subscription.caught_up = false
 }
 
 rule FollowedHeadIsReadEveryPeriod {
-    -- `HEAD_READ_PERIOD` (30 s) after the subscription starts, or at once if it asks for databases by id, and then once a period, whatever the range owners answered.
+    -- `HEAD_READ_PERIOD` (30 s) after the subscription starts, or at once if it asks for databases by id, and then once a period, whatever the keepers named.
     -- A head ahead of the cursor is delivered from the log through the ordinary continuity checks, at the feed's own position, which it does not move.
     -- When the writer moved to a new segment, the rest of the held segment is delivered first.
     -- A head that cannot be read is read again the next period. A database subscription ends with the refusal if that read gives no head either.
@@ -3034,26 +3019,14 @@ rule FollowedHeadIsReadEveryPeriod {
             database.seen_position = null
 }
 
-rule HeldAdvanceReadRoutesAgainOnBusy {
-    -- The owner answers Busy when it moved, no longer serves the view, or holds as many reads as it may.
-    -- The node looks the stream's routes up again: an owner gone from the stream makes the subscriber read again at once, and changed routes hold the read again at once.
-    -- Busy on unchanged routes is the owner's cap: the subscriber's bounded backoff reads and waits again.
-    when: HeldAdvanceBusy(subscription, owner_left_stream, routes_changed)
-    requires: subscription.waiting_on_keeper and not subscription.cancelled
-
-    ensures:
-        subscription.waiting_on_keeper = (routes_changed and not owner_left_stream)
-        subscription.caught_up = (routes_changed and not owner_left_stream)
-}
-
 rule FeedSubscriptionCancellationWins {
-    -- Cancellation ends a subscription at once, whether it is reading or waiting on the keeper.
+    -- Cancellation ends a subscription at once, whether it is reading or waiting for a commit.
     -- A pending page read races the cancellation signal and releases its source future without settling a page on cancellation.
     when: FeedSubscriptionCancelled(subscription)
 
     ensures:
         subscription.cancelled = true
-        subscription.waiting_on_keeper = false
+        subscription.waiting_for_commit = false
 }
 
 entity ClientFront {
@@ -3145,14 +3118,9 @@ entity ScopeDueAdvance {
 -- The cursor is local to the tenure and proves neither ownership nor completion.
 -- A fire batch admits at most 64 items and rechecks ownership before each fire.
 -- A malformed key in the running queue fails closed with the typed invalid-due-key refusal.
--- Each non-draining node resumes the pool's segment-demand directory pass even with no writer or timer shard.
--- Each five-second review admits one LIST of at most 16 names and joins their nominations concurrently.
--- LIST and each fresh lease read through route and Collect arm have separate one-interval timeouts inside a three-interval pass timeout.
--- A current foreign route defers to that pool's pass and a missing route still permits nomination here.
--- Only after the join may a CAS against the sampled pool position record the next token or wrap.
--- A failed LIST retries the token once before wrap, and a lost cursor write may have landed.
--- An unchanged single-page pass needs no cursor write.
--- Failed nominations do not stop the page or settle the lease.
+-- Nothing walks the rows of log retirements (LogRetirement in reclamation.allium). The stored Collect due of a database is what leads back to one after a crash.
+-- A writer arms that due before it destroys anything of its log and again once the row stands.
+-- The due stays while the row owes something. For a database with a writer its collection also arms Maintenance, because only that writer knows a root that is new enough.
 -- A stale successful fire cannot clear a rearmed claim or another generation.
 -- A Home scope job uses one hold-close key per issuer.
 
@@ -3200,11 +3168,14 @@ entity ScopeDueAdvance {
 -- An edit is the next generation by compare-and-set; repeating it answers its record, and an edit naming an older generation changes nothing.
 -- A rollback is a later generation that lists the earlier commit again.
 -- Every writing process compares its own compiled commit with the newest record it observed, before each keeper send, before each acknowledgement, and before a roll, a Hot seal or a live resumption; what a caller accepts takes no part.
--- An observation orders a keeper round before its read of the record; an append made under it carries that round's lower bound plus one term as its keeper ceiling, and an observation that excludes the process gives none.
+-- An observation orders a keeper round before its read of the record, and serves checks only while keeper time is for certain before that round's lower bound plus one term. An observation that excludes the process serves none.
+-- The process judges that age itself, from the round's upper bound and the longest time that can have passed since, on a clock that counts a suspend. No keeper takes part.
+-- So no append is acknowledged unless the build was admitted before its send and after its quorum answered.
 -- A process that cannot renew its observation stops writing.
 -- The floor reaches a generation only on a keeper lower bound strictly above the upper bound of a round begun after that generation was recorded, plus one term, plus the keepers' largest lag.
--- From then on no keeper accepts a new append made under an observation of an older generation, wherever its process paused.
--- A batch some keeper accepted earlier can still be completed by the recovery of its segment, which only an admitted writer performs.
+-- From then on no append made under an observation of an older generation is acknowledged, wherever its process paused.
+-- Such a process can still make a record durable, with an unknown outcome, until an admitted successor fences its segment. The exclusion is complete after the floor and that fence.
+-- A batch that some keeper accepted before the fence can be completed by the recovery of its segment, which only an admitted writer performs.
 -- An excluded process answers existing receipts, drains, and exits; an excluded build does not start.
 -- Move, Drain and FinishBlock require a live operator permit naming the target node and pool.
 -- Control resolves the current registration and verifies the peer before dispatch on the internal maintenance protocol.

@@ -19,11 +19,10 @@ pub fn no_handle_bears_and_closes(own: (bool, bool), ended: bool) -> (both: bool
 }
 
 /// A hot successor is the only seal a running node may send.
-fn seal_permission(served: bool, probe: bool, ended: bool, hot: bool) {
-    let own = own_log(served, probe);
+fn seal_permission(own: bool, ended: bool, hot: bool) {
     let act = seal_act(hot);
     let allowed = passes(own, ended, act);
-    assert(allowed == ((served || probe) && (hot || ended)));
+    assert(allowed == (own && (hot || ended)));
 }
 
 }

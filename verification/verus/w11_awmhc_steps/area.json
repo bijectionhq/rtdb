@@ -55,7 +55,6 @@
     "proof::laws::an_unrelated_fork_cannot_disclose_its_end": "verification/verus/w11_awmhc_steps/laws.rs",
     "proof::laws::a_signed_parent_preserves_its_end_even_before_publication": "verification/verus/w11_awmhc_steps/laws.rs",
     "proof::hosted_step::discard_another_is_forbidden": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
-    "proof::hosted_step::shown_fork_from_birth": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
     "proof::hosted_step::restore_import_valid": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
     "proof::hosted_step::suspension_anchor_is_genesis": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
     "proof::hosted_step::standing_quarantine_refused": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
@@ -668,23 +667,6 @@
         {
           "file": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
           "function": "discard_another_is_forbidden",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_hosted_step_shown_fork_from_birth_ignores_point": {
-      "defect": "shown_fork_from_birth ignores branch point equality.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
-          "find": "pub fn shown_fork_from_birth(feed_key_matches: bool, point_matches: bool) -> bool {\n    feed_key_matches && point_matches\n}",
-          "replace": "pub fn shown_fork_from_birth(feed_key_matches: bool, point_matches: bool) -> bool {\n    feed_key_matches\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
-          "function": "shown_fork_from_birth",
           "category": "postcondition not satisfied"
         }
       ]

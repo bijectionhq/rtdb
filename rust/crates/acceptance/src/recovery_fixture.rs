@@ -28,6 +28,8 @@ use crate::{PgwireTls, ServiceEndpoints};
 const CELL: &str = "local-recovery";
 const POOL: &str = "local";
 const ZONE: &str = "local1-az1";
+/// The role of a certificate that no pool owns: a keeper serves every pool of its cluster.
+const KEEPERS: &str = "keepers";
 const HOSTNAME: &str = "local.recovery.test";
 const DATABASE: &str = "rtdb";
 const USER: &str = "rtdb";
@@ -72,7 +74,7 @@ impl RecoveryFixture {
         std::fs::write(&ca_path, &trust_pem)?;
 
         let keeper_id = Uuid::new_v4();
-        let keeper_identity = write_identity(root, "keeper", keeper_id, "keepers", &issuer)?;
+        let keeper_identity = write_identity(root, "keeper", keeper_id, KEEPERS, &issuer)?;
         let keeper_config = root.join("keeper.json");
         std::fs::write(
             &keeper_config,
@@ -244,11 +246,10 @@ fn write_identity(
     } else {
         Vec::new()
     })?;
-    for (kind, name) in [
-        ("node", id.to_string()),
-        ("cluster", CELL.into()),
-        ("group", pool.into()),
-    ] {
+    let mut names = vec![("node", id.to_string()), ("cluster", CELL.into())];
+    // A keeper serves the whole cluster, so its certificate states no group.
+    if pool != KEEPERS { names.push(("group", pool.into())); }
+    for (kind, name) in names {
         params
             .subject_alt_names
             .push(SanType::URI(Ia5String::try_from(format!(
@@ -258,7 +259,7 @@ fn write_identity(
     // A data-pool node states its access (B29): this fixture's node writes.
     let scope: &[(&str, &str)] = match pool {
         POOL => &[("scope", POOL), ("role", "writer")],
-        "keepers" => &[("zone", ZONE)],
+        KEEPERS => &[("role", "keeper"), ("zone", ZONE)],
         _ => &[],
     };
     for (kind, name) in scope {

@@ -4,7 +4,7 @@ mod change_feed_step;
 
 use std::sync::Arc;
 
-use logkeeper_effects::WallTime;
+use bijection_effects::WallTime;
 use rtdb_database::delivery::cleared::Cleared;
 use rtdb_typed_engine::read::ReadReport;
 

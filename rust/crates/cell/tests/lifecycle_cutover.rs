@@ -1033,7 +1033,7 @@ fn due_harness_recording(
         node: rtdb_store::register::NodeId::new("n1"),
         monotonic: rtdb_effects::system::monotonic(),
         wall: rtdb_effects::system::wall(),
-        config: rtdb_cell::maintenance::due_runner::DueRunnerConfig::standard(logkeeper_contract::ClockBounds::DEFAULT).unwrap(),
+        config: rtdb_cell::maintenance::due_runner::DueRunnerConfig::standard(logkeeper_law::ClockBounds::DEFAULT).unwrap(),
         registers,
         executor: executor.clone(),
         ownership: Arc::new(EveryShard),

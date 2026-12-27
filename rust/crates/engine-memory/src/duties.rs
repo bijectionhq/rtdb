@@ -3,13 +3,12 @@
 use std::{collections::BTreeSet, panic::AssertUnwindSafe, sync::Arc, time::Duration};
 
 use futures::FutureExt as _;
-use logkeeper_contract::SegmentId;
 use rtdb_erase_ledger::erase_ledger;
 use rtdb_erasure::{
     ArchiveVisit, Collector, Drive, FramesHeld, HistoryWriter, ImagesHeld, Standing, progress::{EraseProgress, EraseProgressRecords},
 };
 use rtdb_recovery_proof::replaced::ReplacedRegion;
-use rtdb_log::{DatabaseLog, KeeperTime, SegmentKeyState, log_error};
+use rtdb_log::{DatabaseLog, KeeperTime, log_error};
 use rtdb_maintenance::jobs::{PlanningTurns, ReceiptWork};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_domain::typed_tables::IndexStageExpiry;
@@ -142,11 +141,8 @@ impl DutyRunner {
 
     async fn collect(&self) -> Result<Left> {
         let Storage { pool, opener, collection, .. } = self.storage.as_ref();
-        // Refused keepers do not hold the collection back.
-        let woken = pool.wake_retirements(self.database());
         let collected = collection.collect_parked(&opener.domain_floor(), pool, self.database()).await;
         let collected = self.arming_damaged(collected).await?;
-        woken?;
         if collected.pending > 0 {
             self.follow_collection().await?;
             return Ok(self.later());
@@ -163,13 +159,9 @@ impl DutyRunner {
         let Storage { opener, collection, dispatcher, .. } = self.storage.as_ref();
         let log = self.log();
         let head = log.head().await.map_err(log_error)?;
-        for id in CollectionRecords::new(opener.store().as_ref()).retired_key_leases(self.database()).await?.pending_segments {
-            if matches!(log.segment_key_state(&log.db, SegmentId(id.as_u128())).await, SegmentKeyState::Live) {
-                self.dues.arm(Duty::Pass, NOW);
-                break;
-            }
-        }
-        let needed = collection.history_writer_needed(&opener.domain_floor(), &log, &head, opener.destroyed_stores()).await?;
+        // The log of a running writer is that writer's to give up.
+        if CollectionRecords::new(opener.store().as_ref()).log_retirement(self.database()).await?.is_owed() { self.dues.arm(Duty::Pass, NOW); }
+        let needed = collection.history_writer_needed(&opener.domain_floor(), &log, &head).await?;
         if matches!(needed, HistoryWriter::NotNeeded) { return Ok(()); }
         let seated = self.held.seated()?;
         seated.writer.flush().await?;
@@ -184,12 +176,8 @@ impl DutyRunner {
     }
 
     async fn pass(&self) -> Result<Left> {
-        let Storage { pool, opener, dispatcher, .. } = self.storage.as_ref();
+        let dispatcher = &self.storage.dispatcher;
         let seated = self.held.seated()?;
-        if !CollectionRecords::new(opener.store().as_ref()).retired_key_leases(self.database()).await?.pending_segments.is_empty() {
-            self.dues.arm(Duty::Collect, NOW);
-        }
-        pool.wake_retirements(self.database())?;
         seated.writer.apply_lineage_masks().await?;
         seated.writer.flush().await?;
         // A pass that failed does not hold the receipts back. Its error ends the run after them.

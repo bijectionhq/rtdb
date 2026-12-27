@@ -5,13 +5,13 @@ mod residency_w34_step;
 use rtdb_value::error::public;
 use std::{sync::{Arc, Weak, atomic::{AtomicU64, Ordering}}, time::Duration};
 
-use logkeeper_contract::{Head, HeadVersion, KeyDigest, SegmentId};
+use {logkeeper_proto::Head, logkeeper_contract::{HeadVersion, KeyDigest, SegmentId}};
 use futures::future::BoxFuture;
 use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
 use rtdb_identity::Standing;
 use rtdb_log::{PoolLog, log_error};
 use rtdb_store::register::{Db, Pool};
-use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Kind, Result, UnsupportedKind}}, logkeeper_effects::Monotonic};
+use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Kind, Result, UnsupportedKind}}, bijection_effects::Monotonic};
 use crate::residency::{Holdings, JobInputs, JobPlan, Residency, ResidencyOverload, ServingAttachment, Usage, needs_reseal};
 use crate::residency::occupancy;
 use crate::residency::held_step::{Asking, AskingAct, AskingNews};
@@ -320,11 +320,11 @@ impl NodeServing {
     }
 
     pub(super) fn incidents(&self) -> &Arc<dyn rtdb_observe::IncidentSink> { self.databases.collection().incidents() }
-    pub(super) fn entropy(&self) -> &dyn logkeeper_effects::Entropy {
+    pub(super) fn entropy(&self) -> &dyn bijection_effects::Entropy {
         self.databases.opener().store().keys().entropy().as_ref()
     }
 
-    pub(super) fn monotonic(&self) -> &dyn logkeeper_effects::Monotonic { self.monotonic.as_ref() }
+    pub(super) fn monotonic(&self) -> &dyn bijection_effects::Monotonic { self.monotonic.as_ref() }
     pub(super) fn next_deadline(&self) -> Option<Instant> { self.residency.holdings.lock().next_due() }
     pub(super) async fn rescheduled(&self) { self.residency.rescheduled.notified().await; }
 
@@ -1251,8 +1251,9 @@ impl NodeServing {
     }
 
     /// Releases every seat whose head no read has found here for [`SEAT_UNREAD_FOR`]: another node may have sealed over
-    /// it, and an erase that node applies never reaches the live rows held here. Such a writer can append nothing, so
-    /// the next wake loses nothing by opening afresh. This runs beside the visits, which wait for the keepers one
+    /// it, and an erase that node applies never reaches the live rows held here. The time that passed proves nothing about
+    /// the head or about what the keepers still take from this writer. The release only drops memory of this process, and it
+    /// is safe either way: the next wake opens through a seal, which fences the segment and keeps what a quorum has. This runs beside the visits, which wait for the keepers one
     /// database at a time, and each release runs on its own, so none waits for another.
     pub(super) fn release_unread(self: &Arc<Self>) {
         let now = Instant::from_std(self.monotonic.now().into_std());
@@ -1272,7 +1273,7 @@ impl NodeServing {
     }
 
     /// The right of a caller whose certificate ends at `deadline`.
-    pub(crate) fn right_until(&self, deadline: logkeeper_effects::Tick) -> DispatchBudget {
+    pub(crate) fn right_until(&self, deadline: bijection_effects::Tick) -> DispatchBudget {
         DispatchBudget::until(&self.monotonic, deadline)
     }
 
@@ -1722,7 +1723,7 @@ async fn lru_idle_victims_orders_oldest_idle_first_and_skips_active_and_parking_
 #[cfg(test)]
 #[tokio::test]
 async fn owned_segment_tenure_rejects_same_node_reincarnation_and_isolates_replacement_callbacks() {
-    use logkeeper_contract::{Next, SealEnvelope, Sealed};
+    use logkeeper_proto::{Next, SealEnvelope, Sealed};
     use rtdb_value::coord::WriterEpoch;
 
     let cell = crate::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(10)));
@@ -1779,7 +1780,7 @@ mod handoff_tests {
     use std::time::Duration;
 
     use bytes::Bytes;
-    use logkeeper_contract::{Heads, KeyDigest, Maintenance, Next};
+    use {logkeeper_proto::{Heads, Maintenance, Next}, logkeeper_contract::KeyDigest};
     use rtdb_store::register::Db;
     use rtdb_log::{PoolLog, memory::KeeperCell};
 
@@ -1799,7 +1800,7 @@ mod handoff_tests {
         let db = Db(uuid::Uuid::from_u128(99));
         let (old_db, successor_db) = (old.database(db.0), successor.database(db.0));
         let created = old_db.create(Bytes::from_static(b"empty")).await.expect("create");
-        let woken = old.heads().seal(logkeeper_contract::SealEnvelope::new(&old_db.log_ref(), created.version, Next::Open { checkpoint: None, last_allowed: None })).await.expect("wake");
+        let woken = old.heads().seal(logkeeper_proto::SealEnvelope::new(&old_db.log_ref(), created.version, Next::Open { checkpoint: None, last_allowed: None })).await.expect("wake");
         let segment = woken.head().value.segment().expect("hot");
         // The old node keeps its capability until its handoff withdrew it; dropping it here fences nothing.
         let (woken, _old_writer) = woken.into_parts();
@@ -1807,7 +1808,7 @@ mod handoff_tests {
         old_db.fence(&segment).await.expect("fence");
         assert_eq!(handed_off_writer(&old, db, old_key).await.expect("head"), None, "not held: retry");
         // The successor seals over the handed-off version.
-        successor.heads().seal(logkeeper_contract::SealEnvelope::new(&successor_db.log_ref(), woken.version, Next::Open { checkpoint: None, last_allowed: None })).await.expect("seal");
+        successor.heads().seal(logkeeper_proto::SealEnvelope::new(&successor_db.log_ref(), woken.version, Next::Open { checkpoint: None, last_allowed: None })).await.expect("seal");
         assert_eq!(handed_off_writer(&old, db, old_key).await.expect("head"), Some(new_key), "redirected to the successor");
     }
 }

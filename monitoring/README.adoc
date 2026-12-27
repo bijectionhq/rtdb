@@ -137,7 +137,7 @@ Host CPU is unavailable on systems without Linux `/proc/stat`.
 |The bytes of each section of a root, by the label `section`, in the database of this node where that section is largest. Only databases that are open to write here count, each with its newest root. No label names a database or a table. The names are `row_addresses`, `text_counts`, `instant_series`, `globals`, `owner_counters`, `erases`, `definitions`, `retention`, `tables`, `statistics` and `other`, and `rtdb_root_page_large_total` below says what makes each smaller. The deadlines of rows and the state of keyed wakeups are not among them, because they lie on pages of their own.
 
 |`rtdb_key_home_secondary_silent_seconds`
-|The time since the key bucket in the recovery region last answered this node. The node asks it every 15 seconds. While it is silent no new key is confirmed, and writes stop at the next new key. A refused condition counts as an answer. `RtdbKeyHomeSecondarySilent` alerts on it.
+|The time since the key bucket in the recovery region last answered this node. The node asks it every 15 seconds. While it is silent a new key has its one copy in the serving region, and the node copies it later. A key that is replaced or destroyed waits for this bucket, so erases wait. A refused condition counts as an answer. `RtdbKeyHomeSecondarySilent` alerts on it.
 
 |`rtdb_key_home_secondary_failures_total`
 |Requests of this node to that bucket that failed or got no answer, since the node started. It rises alone, without silence, when reads work and writes are refused, for example after a change of a grant or of the KMS key. The same alert covers it.
@@ -147,9 +147,6 @@ Host CPU is unavailable on systems without Linux `/proc/stat`.
 
 |`rtdb_writer_key_rival_batches_total`
 |Repairs in which a keeper held another batch signed by the same writer key, since the node started. Any increase means that the key is in other hands.
-
-|`rtdb_destroyed_store_answered_total`
-|Answers of a keeper store that an operator recorded with `rtdb destroyed-keeper-store`, since the node started. The record was wrong, or the store came back. Declare no loss on it. If one was declared, the batches it gave up can still exist: keep that keeper's disk and compare its segments with the declared End before anything drops them. The log line names the member and the statement. Only a look at an unread segment asks the keepers, so a store that returns after the loss has ended can stay unseen. `RtdbDestroyedStoreAnswered` alerts on it.
 
 |`rtdb_host_wall_behind_seconds`, `rtdb_host_wall_ahead_seconds`
 |How far this host's wall clock is behind or ahead of the keepers' time at the last verified round. Only the part that neither the length of the round nor the keepers' allowed error can explain is told, so 0 does not prove an exact clock. A host that is behind by more than 0.5 seconds uses certificates past their end, and one that is ahead stops using them early. Repair the time service of the host. If all hosts show the same gap, look at the keepers' clocks first. A node exports neither before its first round. `RtdbHostClockOff` alerts on both.
@@ -574,11 +571,6 @@ With `rtdb.multi/erase-birth-under-way` the erase waits for a database whose bir
 |`rtdb_erasure_suspended_segment_unread_total`
 |A suspended database has not dropped a log segment that holds an erase open within the margin of its deadline.
 |`RtdbErasureSuspendedSegmentUnread`
-
-|`rtdb_erasure_segment_undropped_total`
-|A log segment below the restorable floor is still not dropped a day after the last retry could need it. Its key lives, and the archive keeps its packs and every later one, because they describe the segment if its keepers are lost. A pass counts it again about once a day.
-The error log names the database and the segment. If one of its keepers is lost for good, record that with `rtdb destroyed-keeper-store`: the next visit of a writer then drops the segment. If all of them answer, look for the error of the drop in the log of the writer.
-|`RtdbErasureSegmentUndropped`
 
 |`rtdb_erasure_object_unsettled_total`
 |An object that collection has to delete does not decode, or is gone although no removal of it began. What replaced it is therefore unknown. The object and what leads to it stay, all other objects go, and each pass counts it again.

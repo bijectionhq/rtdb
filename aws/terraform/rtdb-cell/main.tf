@@ -36,12 +36,12 @@ locals {
   # Keepers take Unix milliseconds. Preserve the same inclusive instant in
   # RTDB's RFC 3339 field, including the fraction that timeadd omits.
   retirement_times = {
-    for ms in toset([for ca in concat(var.retired_ca_pem, try(local.recovery_source.retired_ca_pem, [])) : ca.retired_at_ms]) :
+    for ms in toset([for ca in var.retired_ca_pem : ca.retired_at_ms]) :
     tostring(ms) => format("%s.%03dZ", trimsuffix(timeadd("1970-01-01T00:00:00Z", format("%ds", floor(ms / 1000))), "Z"), ms % 1000)
   }
 
   # The cell's deployment, the same for every process of every pool: its trust anchors and identity, the registers
-  # bucket, Logkeeper's own registers bucket and key home, the keepers' zones and `q`, the storage domain's media, its recovery shipping and designated recovery pool
+  # bucket, Logkeeper's own registers bucket and key home, the keepers' zones, `q` and operator key, the storage domain's media, its recovery shipping and designated recovery pool
   # and a partner Cell's source (recovery_node.tf), and the nodes' CloudWatch destination.
   # A node presents its own identity to clients: its certificate names `<pool>.<ingress hostname>` (identity.tf).
   deployment = <<-YAML
@@ -61,6 +61,8 @@ locals {
         keepers:
           zones: [${join(", ", local.keeper_zones)}]
           quietMs: ${var.keepers.q_ms}
+          %{if var.keepers.operator_key != null}operatorKey: ${jsonencode(var.keepers.operator_key)}
+          %{endif}
         domain: ${local.domain}
         objects:
           s3:
@@ -74,8 +76,8 @@ locals {
           replicaKmsKeyArn: ${aws_kms_replica_key.domain.arn}
         recoveryHistoryBucket: ${aws_s3_bucket.recovery_history.bucket}
         recoveryWitness: {table: ${aws_dynamodb_table.recovery_witness.name}, clockErrorBoundMs: ${var.witness_clock_error_bound_ms}}
-        %{if var.recovery_node != null}recoveryShipping: {pool: ${var.recovery_node.pool}, class: ${jsonencode(var.recovery_node.class)}, widthSeconds: ${var.recovery_node.width_seconds}, windowSeconds: ${var.recovery_node.window_seconds}, shipperPeriodSeconds: ${var.recovery_node.shipper_period_seconds}, bucketPeriodSeconds: ${var.recovery_node.bucket_period_seconds}, servingBucket: ${aws_s3_bucket.recovery_serving[0].bucket}, historyRoot: ${jsonencode(var.recovery_node.history_root)}%{if var.recovery_node.max_uncovered_commits != null}, maxUncoveredCommits: ${var.recovery_node.max_uncovered_commits}%{endif}}
-        %{endif}%{if var.recovery_source != null}recoveryPartner: {sourceCell: ${local.recovery_source.cell}, sourceDomain: ${local.recovery_source.domain}, sourceWitness: {table: ${local.recovery_source.witness_table}, clockErrorBoundMs: ${var.witness_clock_error_bound_ms}}, sourceHistoryBucket: ${local.recovery_source.history_bucket}, sourceReplicaKeyBucket: ${local.recovery_source.replica_key_bucket}, sourceReplicaKmsKeyArn: ${jsonencode(local.recovery_source.replica_kms_key_arn)}, readerRoleArn: ${jsonencode(local.recovery_source.reader_role_arn)}, sourceTrustPem: ${jsonencode(local.recovery_source.trust_pem)}%{if length(local.recovery_source.retired_ca_pem) > 0}, sourceRetiredTrust: ${jsonencode([for ca in local.recovery_source.retired_ca_pem : { caPem = ca.pem, retiredAt = local.retirement_times[tostring(ca.retired_at_ms)] }])}%{endif}}
+        %{if var.recovery_node != null}recoveryShipping: {pool: ${var.recovery_node.pool}, class: ${jsonencode(var.recovery_node.class)}, widthSeconds: ${var.recovery_node.width_seconds}, windowSeconds: ${var.recovery_node.window_seconds}, shipperPeriodSeconds: ${var.recovery_node.shipper_period_seconds}, bucketPeriodSeconds: ${var.recovery_node.bucket_period_seconds}, servingBucket: ${aws_s3_bucket.recovery_serving[0].bucket}, historyRoot: ${jsonencode(var.recovery_node.history_root)}, poolSigners: ${jsonencode(var.recovery_node.pool_signers)}%{if var.recovery_node.max_uncovered_commits != null}, maxUncoveredCommits: ${var.recovery_node.max_uncovered_commits}%{endif}}
+        %{endif}%{if var.recovery_source != null}recoveryPartner: {sourceCell: ${local.recovery_source.cell}, sourceDomain: ${local.recovery_source.domain}, sourceWitness: {table: ${local.recovery_source.witness_table}, clockErrorBoundMs: ${var.witness_clock_error_bound_ms}}, sourceHistoryBucket: ${local.recovery_source.history_bucket}, sourceReplicaKeyBucket: ${local.recovery_source.replica_key_bucket}, sourceReplicaKmsKeyArn: ${jsonencode(local.recovery_source.replica_kms_key_arn)}, readerRoleArn: ${jsonencode(local.recovery_source.reader_role_arn)}, sourcePoolSigners: ${jsonencode(local.recovery_source.pool_signers)}}
         %{endif}metrics: {namespace: rtdb.metrics}
   YAML
 

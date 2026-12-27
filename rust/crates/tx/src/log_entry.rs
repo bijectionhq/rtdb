@@ -1706,10 +1706,9 @@ mod wal_batch_codec_tests {
 
 #[cfg(test)]
 mod idle_witness_tests {
-    use logkeeper_contract::{
-        ClockBounds, ED25519, IdentitySignature, IdentitySigner, KeeperId, Lsn, NodeId,
-        PositionState, SegmentId, SignKind, SignedPosition, Signer, Stamps,
-    };
+    use {logkeeper_law::ClockBounds, logkeeper_contract::{
+    ED25519, IdentitySignature, IdentitySigner, KeeperId, Lsn, NodeId, PositionState, SegmentId, SignKind, SignedPosition, Signer,
+}, logkeeper_proto::Stamps};
     use rtdb_fold_persisted::sections::HistoryPinReleased;
     use rtdb_format::log_record::reservation::{ReservationEvent, ReservationRecord};
     use {rtdb_history::Entry as HistoryEntry, rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, HeaderCommitment, IdleRound}};
@@ -1735,7 +1734,7 @@ mod idle_witness_tests {
 
         fn sign(&self, kind: SignKind, bytes: &[u8]) -> std::io::Result<IdentitySignature> {
             IdentitySignature::new(
-                vec![self.signer.public_key().to_vec()],
+                logkeeper_contract::SignerCredential::RawPublicKey(self.signer.public_key()),
                 ED25519,
                 self.signer.sign(kind, bytes).to_vec(),
             )

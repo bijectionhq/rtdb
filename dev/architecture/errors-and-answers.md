@@ -69,13 +69,11 @@ A row can name several functions that ask one question.
 | `log/src/database_scope.rs` | `read_loss`, `lost_end`, `loss_chain` | `Err(NotFound) => Ok(None)` | Was this database lost? | fixed | Three answers: lost, not lost, no head. "Not lost" skips the release of the predecessor's roots, so no head refuses. |
 | `writer/src/pipeline/writer/submission.rs` | the archiving task | ended task as "archived" | Did the archive of the seal packs finish? | fixed | A task that stops without an answer is a failed archive (043a3ab5f5). |
 | `writer/src/pipeline/writer.rs` | `reload_writer_fold` | `unwrap_or(false)` | Does this entry change trust? | fixed | An entry that does not decode reloads the fold. |
-| `cell/src/head_access.rs` | `read_feed_head` | birth `.ok()` | Was this database forked? | fixed | An unreadable birth refuses the read (6c82e864ff). |
-| `pool-feed/src/lib.rs` | `decode_advances` | birth `.ok()` | Was this database forked? | fixed | The error stays with the entry until the entry is selected, then refuses it (6c82e864ff). |
+| `cell/src/head_access.rs` | `read_feed_change` | birth `.ok()` | Was this database forked? | fixed | An unreadable birth refuses the read (6c82e864ff). |
 | `adapter-services/src/cell/heads/route.rs` | `serving_scope`, `admitted_here` | `.is_ok()` | Does this pool admit the caller? | fixed | Only a `Forbidden` refusal says no. Any other error reaches the caller (b0184bea40). |
 | `adapter-services/src/cell/lifecycle/hosted.rs` | `render_discard` | `Err(_) => RetiredUnborn` | Was the discarded child ever born? | fixed | The receipt carries `ForkDiscardFence` as its type (e0e2b05717). |
 | `adapter-services/src/cell/lifecycle/reads.rs` | `resolve_name_for_db` | `if let Ok` | Which name does policy judge? | fixed | No lifecycle decision judges a name. It is deleted. |
 | `cell/src/decide.rs` | `owner_ended` | `Err(NotFound) => Ok(())` | Does the owner of a moving database hold nothing? | fixed | No production code called it. It is deleted (8299d41876). |
-| `log/src/database_scope/keeper_release.rs` | `keeps_segments_in_this_pool` | `Err(NotFound) => Ok(false)` | Did the database leave segments on this pool's keepers? | fixed | A register without a head refuses, so the pool keeps its hold. |
 | `writer/src/record_protection.rs` | the two opens of a puncture | failed open as "no marker" | Is this record a restore marker? | fixed | Only a record that opened as a plain commitment is none (a56a1ac5ec). |
 | `value/src/error.rs` | the readers of `is_gone` | refusal as "gone" | Has this database ended? | fixed | Only its ended head says so (a33f460880, f60a461138). |
 | `reclaim-ledger/src/seal_archive.rs` | `last_time` | `if let Ok(Some(..))` | When was the last frame of this pack written? | fixed | A frame of an unknown kind hides the time, and the pack stays (ad437b4388). |
@@ -95,27 +93,23 @@ A row can name several functions that ask one question.
 | File | Where | Form | Question | Verdict | Why |
 | --- | --- | --- | --- | --- | --- |
 | `log/src/database_scope.rs` | `read_loss` | `LostEnd::checked` is an error | Does this checked head declare a loss with a successor? | cannot fail | "No" is its only error. |
-| `log/src/database_scope.rs` | `authorize_pre_barrier_retirement` | `Err(_) => Ok(None)` | May this key retire before the barrier? | safe | No authorization. The key stays. |
 | `log/src/database_scope.rs` | `resume_seat_at` | `if let Ok`, `unwrap_or(false)` | Did the resume land although its reply was lost? | safe | Only a head that shows the prepared resume says yes. Otherwise the send's own unknown outcome stands. |
-| `log/src/database_scope/keeper_release.rs` | `ask_empty`, `keeps_segments_in_this_pool` | `MemberAbsence::Silent`, `Err(_) => Ok(true)` | Does this keeper hold nothing? | safe | Silence leaves a duty outstanding unless an operator recorded that store destroyed. A replacement must authenticate its own store. |
+| `log/src/database_scope/retirement.rs` | `shred_through` | `Err(Needed) => Ok(None)` | Can these keys retire before the log rests on a checkpoint? | safe | No key is counted as gone. They go with the trim, and any other error is returned. |
 | `log/src/segment_log/commitment.rs` | `birth_evidence` | `from_batch(..).ok()` | Is the first frame a birth? | safe | Runs only on a log without scoped registers. A production log has them and returns before this line, where a birth that does not decode is `Corrupted`. |
-| `log/src/scoped_head.rs` | `seal_read_head` | `try_with(..).ok()` | Did this task already read the head? | cannot fail | The error means "outside such a task". An ordinary read follows. |
 | `log/src/scoped_head/seal_preparations.rs` | `keep_votes` | `Err(Denied) => absent` | Which votes are recorded? | safe | The write that follows is conditional on absence, so it cannot replace recorded votes. |
 | `log/src/held_votes.rs` | `kept_votes` | `.ok().flatten()` | Which votes were kept? | safe | Kept votes only add evidence. Without them the keepers are asked. |
 | `log/src/memory.rs` | `note` | `Err(Denied)` | Can this register be read? | safe | Answers `Unread`. |
 | `log/src/seat.rs` | `settle_live` | `if let Ok`, `Err(_) => Fence` | May the live segment be settled without a fence? | safe | Without a witness or a deadline the segment is fenced. |
 | `log/src/seat.rs` | `install_settled` | `Err(_) => None` | Is there a settled end to install? | safe | Nothing is installed. The fence path settles. |
 | `log/src/seat.rs` | `settlement_agrees` | `Err(_) => Unread` | Does the settlement agree? | safe | `Unread` is its own answer. |
-| `log/src/seat.rs` | `append_with_ceiling_stand`, `install_rolled` | `.is_err()` | Did the roll or the registration succeed? | safe | The seat is fenced or the original expiry is returned. |
+| `log/src/seat.rs` | `append_stand`, `install_rolled` | `.is_err()` | Did the roll or the registration succeed? | safe | The seat is fenced or the original expiry is returned. |
 | `log/src/seat.rs` | `has_head_lease`, `room`, `needs_reseal`, `reseal_forced`, `crowded` | `let Ok(..) = try_read()` | Is there a lease, room or crowding? | safe | "No" only skips optional work or takes the slow path. |
-| `log/src/unread.rs` | `chain_answer`, `uncovered_extent` | `Err(_) => Undecided` | Is this range covered? | safe | `Undecided` is its own answer. A give-up needs a proof from each keeper. |
-| `log/src/unread.rs` | `open_recorded` | `Err(_) => Closed` | Does the recorded evidence open? | safe | `Closed` proves nothing. The range keeps its disposal open. |
+| `log/src/unread.rs` | `Stop::unproven` | `Unreachable or Needed => Undecided` | Can nobody read this range again? | safe | `Undecided` is its own answer, for silence and for a copy that is still owed. Every other refusal is an error. |
 | `log/src/fence_backed.rs` | `checkpoint_for`, `verify` | `.ok()?` | Does the fence back this checkpoint? | safe | No checkpoint is made. |
 | `log/src/segment_log.rs` | `step`, `group` | `.is_ok()` | Did this keeper's answer join the group? | safe | An answer that does not join is not counted for the quorum. |
 | `log/src/time.rs` | `consume` | `.ok()?` | Is there a witnessed time? | safe | No time. Whoever needs one waits. |
 | `log/src/head_annex.rs`, `held_votes.rs`, `terminal_memo.rs`, `head_annex/standing.rs`, `segment_log/commitment.rs` | the decoders | `.ok()?` | What do these bytes say? | safe | `None` is `Corrupted` or a refusal at the caller. For a standing it is an unreadable standing, which refuses. |
 | `log/src/database_scope.rs` | `segment_at_base` | `Err(NotFound, Punctured or Lapsed) => None` | Can this segment still be opened? | safe | The caller drops nothing by it. It only settles a drop whose key is already tombstoned. |
-| `log/src/database_scope.rs` | `reconcile_segment_drop` | `Pending => None` | Is the segment key gone in both regions? | safe | The drop stays pending. |
 
 ### Deletion and reclamation evidence: `erase-ledger`, `keys`, `unit-store`
 
@@ -152,7 +146,6 @@ A row can name several functions that ask one question.
 | `writer/src/pipeline/erasure.rs` | `due_report` | `Err(_) => true` | Is collection pending? | safe | Pending. |
 | `writer/src/pipeline/erasure.rs` | `report_due`, `resolve_after_burst` | `let Ok else return` | Is this still the writer? | safe | Nothing is reported or resolved. |
 | `writer/src/pipeline/erasure/adoption.rs` | `admit_unit_bindings` | `Err(_) => unavailable` | Can this birth be read? | safe | Recorded as its own answer, `unavailable_births`. |
-| `writer/src/pipeline/flush.rs` | `advance` | `.is_err()` | Is the basis checkpoint proved? | safe | The sweep is refused. |
 | `writer/src/pipeline/flush.rs` | `prepare`, `resident` | `published_table(..).ok()` | When was this table last erased? | safe | The table is not registered. The catalog step refuses the publication, and both reads compare the same way. |
 | `writer/src/pipeline/flush.rs` | `job_root`, `job_root_leased` | `.ok()?` | Is there a root to build on? | safe | No job is prepared. |
 | `writer/src/pipeline/fork.rs` | `still_applies` | `let Ok else false` | Does the scan still apply? | safe | It is scanned again. |
@@ -167,14 +160,14 @@ A row can name several functions that ask one question.
 | `writer/src/pipeline/suspension.rs` | `read_suspended` | `Err(_) => Unread` | Can the suspended records be read? | safe | `Unread` is its own answer: it keeps a rolled segment, and a park refuses over it. |
 | `writer/src/pipeline/log_pressure.rs`, `bound_reclaim.rs`, `bound_seed.rs`, `expiry/owner.rs` | log_relief and the delays | `.ok()?`, `.is_err()` | Is there work to schedule? | safe | No work is scheduled. |
 | `writer/src/pipeline/fences.rs` | `fence_enrollment_basis` | `.ok()?` | Is there a basis to enrol at? | safe | Enrolment is refused. |
-| `writer/src/pipeline/writer.rs` | `can_use_append_witness`, `prepare`, `witness` | `.is_ok()`, `.ok()` | May this witness admit the request? | safe | Not admitted by it. A round follows. |
+| `writer/src/pipeline/writer.rs` | `prepare`, `witness` | `.is_ok()`, `.ok()` | May this witness admit the request? | safe | Not admitted by it. A round follows. |
 | `writer/src/pipeline/writer.rs` | `tell` | `.is_ok()` | Is this still the writer? | safe | The mark is still required. |
 | `writer/src/pipeline/writer.rs` | `settle_on_exit` | `is_err() => Ok(())` | Does this exit owe a settlement? | safe | A deposed writer owes none. Its successor settles from the log. |
 | `writer/src/pipeline/writer.rs` | `places_version` | `.is_ok_and` | Is the version at its position? | safe | The append is refused. |
 | `writer/src/pipeline/writer.rs` | `publish_snapshot`, `relieve_log`, `start_cut_for`, `finish_cut`, `commit`, `run` | `let Ok else` | Is the prefix settled? | safe | The step waits for the next pass. A failed read of terminal revocations keeps the last ones and reads again. |
 | `writer/src/pipeline/writer/decisions.rs` | `try_parallel_adapter_wave`, `decide_group`, `build_repair` | `let Ok else` | May the fast path decide this? | safe | The ordinary path decides it. |
 | `writer/src/pipeline/writer/decisions.rs` | `resolve_reads` | `transpose()?.unwrap_or(false)` | Is a deadline read needed? | cannot fail | The error propagates first. The default covers a database without deadlines. |
-| `writer/src/pipeline/writer/submission.rs` | `fill`, `start_pending`, `prepare_rewound` | `.ok()` | Is there a prefetched snapshot? | safe | The decision reads its own. |
+| `writer/src/pipeline/writer/submission.rs` | `fill`, `start_pending` | `.ok()` | Is there a prefetched snapshot? | safe | The decision reads its own. |
 | `writer/src/pipeline/writer/firing_sources.rs` | `owner_order` | `let Ok else None` | Which owner order does the firing carry? | safe | It gets no such label, and the request itself is refused where it is decoded. |
 | `writer/src/pipeline/writer/revocations.rs` | `bind`, `next` | `.ok()`, `if let Ok` | Is the observation already applied? | safe | The observation is returned to be applied. |
 | `writer/src/pipeline/writer/stages.rs`, `writer/recovery.rs` | `awaits`, `begin_write_recovery` | `.is_ok_and`, `.ok()?` | Does a reply wait for this end? | safe | Recovery decides, and the outcome stays unknown. |
@@ -282,7 +275,6 @@ A row can name several functions that ask one question.
 | `session/src/statement_read.rs` | `plain`, `plain_scalar`, `can_bind_only_byte_runs` | `.is_ok_and` | May the plain path serve it? | safe | The ordinary path serves it. |
 | `session/src/connection/control.rs` | `arrow_contains_regclass` | `let Ok else false` | Does the result hold a `regclass`? | safe | Changes only how a value is displayed. |
 | `cell-custody/src/logkeeper_logs.rs` | `reconcile` | `Err(_) => Pending` | Is the key gone? | safe | `Pending` is its own answer. |
-| `cell-custody/src/logkeeper_logs.rs` | `admits_replay_bounds`, `await_advance` | `.is_ok()`, `Elapsed` | Is the replay admitted, and did the log advance? | safe | Refused, or the wait ends without a claim. |
 | `host/src/maintenance.rs` | `authenticate` | `.ok()?` | Who is the caller? | safe | No one. The call is denied. |
 | `host/src/config/*`, `logging/*`, `metrics/*`, `otlp.rs`, `process.rs` | settings and telemetry | `.ok()`, `unwrap_or` | none | safe | On none of these paths. |
 
@@ -305,7 +297,8 @@ A row can name several functions that ask one question.
 | `adapter-services/src/verbs/directory.rs` | `attach_recovery_coverage` | `let Ok else return` | Is the database covered? | safe | Coverage is not stated. |
 | `adapter-services/src/protocol/fields.rs` | `sealed`, `fork_birth_proves` | `.is_err()`, `.is_ok_and` | Is the proof valid? | safe | Refused. |
 | `adapter-services/src/protocol/decode/*`, `admin/*`, `verbs/data.rs`, `data/service/member_probe*` | the decoders | `.ok()` | What did the caller ask? | safe | Each has a named invalid order or a refusal. |
-| `pool-feed/src/lib.rs` | `verify_head`, `verify_genesis`, `check_seal_step`, `decode_cursors` | `.is_ok()`, `.ok()?` | Is the page proved? | safe | The page is refused. |
+| `pool-feed/src/lib.rs` | `verify_head`, `verify_genesis`, `check_seal_step` | `.is_ok()`, `.ok()?` | Is the page proved? | safe | The page is refused. |
+| `pool-feed/src/position.rs` | `decode_body`, `take_bytes` | `.ok()?` | Did a reader write this position? | safe | `decode` refuses any other bytes. |
 | `pool-feed/src/lib.rs` | `segment_end` | `Err(NotFound, Punctured, Lapsed or Trimmed) => None` | Where did the segment end? | safe | The page waits for the predecessor and shows no end. |
 | `adapter-services/src/cell/lifecycle/reads.rs` | `require_reach`, `reaches` | no birth record as `Forbidden` | May this caller act on the database? | safe | An unread register is an error of its own. A missing record is `Forbidden` like another tenant's database, so it says nothing about whether the database exists. |
 | `adapter-services/src/cell/lifecycle/hosted.rs` | `refused_birth` | an id that another birth holds, or that a database ended under, as `Forbidden` | Why was the birth refused? | safe | A caller that reaches the database of that birth is told `DatabaseIdTaken`. For any other the answer is the one of a grant that creates nothing, so it does not learn that the id exists. Disposal deletes the birth record, so after it the former owner of an ended id gets `Forbidden` too. A birth that ended unborn is told to its own caller before this (`refuse_ended_unborn`). |
@@ -338,7 +331,6 @@ A row can name several functions that ask one question.
 | `reclaim/src/evidence.rs`, `reach.rs` | project and the reach | `unwrap_or`, `.ok()` | Is the evidence complete? | safe | `MissingEvidence`. The count always fits. |
 | `reclaim-ledger/src/seal_archive.rs` | `expired_upload`, `page` | parse error, missing object | Is the upload expired, or the pack gone? | safe | An unknown name is not expired. The manifest entry goes after the object, so a missing pack was deleted before. |
 | `reclaim-ledger/src/held_answers.rs` | `witness_usable`, `redeem_since`, `retire` | `None`, `.ok()` | Does the held answer still stand? | safe | The read is refused. A floor pass refuses too, and a full purge retires the bytes. |
-| `reclaim-ledger/src/collection.rs` | `finish_segment_drops` | first error | Did every journalled drop settle? | safe | Every entry is tried, then the first error is returned. |
 | `reclaim-ledger/src/root_history/coverage.rs`, `collection/boundary.rs` | the ordered lookups | `Err(position)` | Where does it belong? | cannot fail | The error is the insert position. |
 | `lineage/src/birth_records.rs` | `decode` | `.ok()?` | What does the birth record say? | safe | Its one caller refuses a malformed record. |
 | `lineage/src/lineage.rs` | `forks_of_closed` | `let Ok else UnderWay` | Is every fork of a closed database named? | safe | An unreadable name counts as a fork under way, so nothing is deleted. |

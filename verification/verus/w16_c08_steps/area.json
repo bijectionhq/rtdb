@@ -20,10 +20,7 @@
     "proof::unread_step::frame_position": "rust/crates/log/src/unread/unread_step.rs",
     "proof::unread_step::frames_read": "rust/crates/log/src/unread/unread_step.rs",
     "proof::unread_step::still_owes": "rust/crates/log/src/unread/unread_step.rs",
-    "proof::unread_step::recorded_end": "rust/crates/log/src/unread/unread_step.rs",
     "proof::unread_step::is_below": "rust/crates/log/src/unread/unread_step.rs",
-    "proof::unread_step::same_segment": "rust/crates/log/src/unread/unread_step.rs",
-    "proof::unread_step::asks_key": "rust/crates/log/src/unread/unread_step.rs",
     "proof::witness_step::unplaced_at": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_step.rs",
     "proof::witness_step::commit_at": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_step.rs",
     "proof::witness_step::unconflicted": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_step.rs",
@@ -159,23 +156,6 @@
         }
       ]
     },
-    "w16_c08_unread_recorded_end": {
-      "defect": "A sealed segment ends where its predecessor does.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/unread/unread_step.rs",
-          "find": "Some(last) => last, None => predecessor_end",
-          "replace": "Some(_) => predecessor_end, None => predecessor_end"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/unread/unread_step.rs",
-          "function": "recorded_end",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w16_c08_unread_is_below": {
       "defect": "Refuses the first position of the segment.",
       "mutate": [
@@ -189,40 +169,6 @@
         {
           "file": "rust/crates/log/src/unread/unread_step.rs",
           "function": "is_below",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w16_c08_unread_same_segment": {
-      "defect": "Accepts the description of another segment.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/unread/unread_step.rs",
-          "find": "{ described == named }",
-          "replace": "{ let _ = (described, named); true }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/unread/unread_step.rs",
-          "function": "same_segment",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w16_c08_unread_asks_key": {
-      "defect": "A trim asks for the key of the predecessor.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/unread/unread_step.rs",
-          "find": "        Release::Trimmed => false,",
-          "replace": "        Release::Trimmed => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/unread/unread_step.rs",
-          "function": "asks_key",
           "category": "postcondition not satisfied"
         }
       ]

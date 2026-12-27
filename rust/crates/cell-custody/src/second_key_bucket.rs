@@ -1,7 +1,8 @@
 //! The second bucket of the key home, as this process sees it.
 //!
-//! A new key counts only once this bucket holds it. While its region is out of reach no key is confirmed, and each writer stops
-//! at its next new key: the next segment, the next 4096 records, the next flush. So this file says early that it does not answer.
+//! A new key is used once the first bucket holds it, and this bucket gets its copy later. So writers go on while its region is
+//! out of reach, but a key made meanwhile has one copy, and a key that is retired or replaced waits until both buckets have
+//! that. So this file says early that it does not answer.
 
 #[path = "second_key_bucket_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -10,9 +11,9 @@ mod second_key_bucket_step;
 use std::{sync::{Arc, atomic::{AtomicU64, Ordering}}, time::Duration};
 
 use bytes::Bytes;
-use logkeeper_effects::{Monotonic, Tick};
-use logkeeper_contract::{BoxFuture};
-use logkeeper_proto::{Bucket, BucketListPage, Condition, Objects, RegisterError, Tag, TaggedObject, Versioning};
+use bijection_effects::{Monotonic, Tick};
+use futures::future::BoxFuture;
+use bijection_object_store::{Bucket, RegisterError, Condition, BucketEntries, Objects, BucketListPage, Tag, Versioning};
 use parking_lot::Mutex;
 
 type Reply<'a, T> = BoxFuture<'a, std::result::Result<T, RegisterError>>;
@@ -76,8 +77,8 @@ fn answers(refused: Option<&RegisterError>) -> bool {
         None => None,
         Some(RegisterError::Lost) => Some(true),
         Some(
-            RegisterError::Busy | RegisterError::Ambiguous | RegisterError::Failed(_) | RegisterError::Refused { .. }
-            | RegisterError::Denied { .. } | RegisterError::Unprovisioned { .. },
+            RegisterError::Busy | RegisterError::Ambiguous | RegisterError::Failed(_) | RegisterError::Denied { .. }
+            | RegisterError::Unprovisioned { .. },
         ) => Some(false),
     };
     second_key_bucket_step::answers(lost)
@@ -102,10 +103,6 @@ impl Objects for SecondKeyBucket {
     fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> Reply<'a, Tag> {
         self.noted(self.bucket.put_if(key, bytes, condition))
     }
-
-    fn get_if_changed<'a>(&'a self, key: &'a str, known: Option<&'a Tag>) -> Reply<'a, TaggedObject> {
-        self.noted(self.bucket.get_if_changed(key, known))
-    }
 }
 
 impl Bucket for SecondKeyBucket {
@@ -114,20 +111,14 @@ impl Bucket for SecondKeyBucket {
     fn versioning(&self) -> Reply<'_, Versioning> { self.noted(self.bucket.versioning()) }
 
     /// The label of the marker reaches the bucket only through this call.
-    fn put_retired<'a>(&'a self, key: &'a str, condition: Condition) -> Reply<'a, Tag> {
-        self.noted(self.bucket.put_retired(key, condition))
+    fn put_labelled<'a>(&'a self, key: &'a str, bytes: Bytes, label: bijection_object_store::Label<'a>, condition: Condition) -> Reply<'a, Tag> {
+        self.noted(self.bucket.put_labelled(key, bytes, label, condition))
     }
 
-    fn list<'a>(&'a self, prefix: &'a str) -> Reply<'a, Vec<String>> { self.noted(self.bucket.list(prefix)) }
+    fn list<'a>(&'a self, prefix: &'a str) -> Reply<'a, BucketEntries> { self.noted(self.bucket.list(prefix)) }
 
-    fn list_sizes<'a>(&'a self, prefix: &'a str) -> Reply<'a, Vec<(String, Option<u64>)>> {
-        self.noted(self.bucket.list_sizes(prefix))
-    }
-
-    fn list_sizes_page<'a>(
-        &'a self, prefix: &'a str, after: Option<&'a str>, limit: usize,
-    ) -> Reply<'a, BucketListPage> {
-        self.noted(self.bucket.list_sizes_page(prefix, after, limit))
+    fn list_page<'a>(&'a self, prefix: &'a str, after: Option<&'a str>, limit: usize) -> Reply<'a, BucketListPage> {
+        self.noted(self.bucket.list_page(prefix, after, limit))
     }
 }
 
@@ -136,7 +127,7 @@ mod tests {
     use super::*;
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
 
-    use crate::recovery_key_bucket::{RecoveryKeyBucket, RecoveryWrites};
+    use rtdb_keys::memory::SeveredKeyBucket;
 
     /// A region that takes requests and never replies.
     struct Unreachable;
@@ -149,7 +140,8 @@ mod tests {
     impl Bucket for Unreachable {
         fn name(&self) -> &str { "unreachable" }
         fn versioning(&self) -> Reply<'_, Versioning> { Box::pin(std::future::pending()) }
-        fn list<'a>(&'a self, _: &'a str) -> Reply<'a, Vec<String>> { Box::pin(std::future::pending()) }
+        fn list<'a>(&'a self, _: &'a str) -> Reply<'a, BucketEntries> { Box::pin(std::future::pending()) }
+        fn list_page<'a>(&'a self, _: &'a str, _: Option<&'a str>, _: usize) -> Reply<'a, BucketListPage> { Box::pin(std::future::pending()) }
     }
 
     fn effects() -> DeterministicEffects { DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap() }
@@ -159,18 +151,19 @@ mod tests {
         let det = effects();
         let clock = Arc::clone(det.effects().monotonic());
         det.block_on(async {
-            let faults = parking_lot::Mutex::new([("down".to_owned(), RecoveryWrites::default())].into());
-            let inner = Arc::new(RecoveryKeyBucket { inner: keyhome::MemoryKeyBucket::new("secondary"), faults });
-            let second = SecondKeyBucket::new(inner, Arc::clone(&clock));
-            let write = |key| second.put_if(key, Bytes::from_static(b"key"), Condition::Absent);
+            let inner = Arc::new(SeveredKeyBucket::new("secondary"));
+            let second = SecondKeyBucket::new(inner.clone(), Arc::clone(&clock));
+            let write = || second.put_if("key", Bytes::from_static(b"key"), Condition::Absent);
 
             clock.sleep(Duration::from_secs(5)).await;
-            assert_eq!(write("down").await, Err(RegisterError::Busy));
+            inner.sever(true);
+            assert_eq!(write().await, Err(RegisterError::Busy));
             assert_eq!(second.reading(), SecondBucketReading { failures: 1, silent: Duration::from_secs(5) });
-            write("up").await.unwrap();
+            inner.sever(false);
+            write().await.unwrap();
             assert_eq!(second.reading(), SecondBucketReading { failures: 1, silent: Duration::ZERO });
             clock.sleep(Duration::from_secs(5)).await;
-            assert_eq!(write("up").await, Err(RegisterError::Lost));
+            assert_eq!(write().await, Err(RegisterError::Lost));
             assert_eq!(second.reading(), SecondBucketReading { failures: 1, silent: Duration::ZERO });
         });
     }

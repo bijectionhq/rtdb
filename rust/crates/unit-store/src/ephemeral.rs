@@ -56,7 +56,7 @@ pub use fence_step::{WitnessChange, WitnessFence};
 pub struct EphemeralCustody {
     inner: Arc<ProviderBackend>,
     read_ctx: ReadContextSource,
-    entropy: Arc<dyn logkeeper_effects::Entropy>,
+    entropy: Arc<dyn bijection_effects::Entropy>,
 }
 
 /// The mount that a custody writes on, for the one who must prove later that a value came from it.
@@ -124,7 +124,7 @@ fn space_of(space: FamilySpace) -> Space {
 
 impl EphemeralCustody {
     pub(crate) fn new(
-        inner: Arc<ProviderBackend>, read_ctx: ReadContextSource, entropy: Arc<dyn logkeeper_effects::Entropy>,
+        inner: Arc<ProviderBackend>, read_ctx: ReadContextSource, entropy: Arc<dyn bijection_effects::Entropy>,
     ) -> Self { Self { inner, read_ctx, entropy } }
 
     pub(crate) fn covered_by(&self, retirement: &rtdb_blob::RetirementHandle) -> bool {

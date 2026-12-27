@@ -2,7 +2,7 @@ use rtdb_adapter_feeds::read_progress::read_progress_step;
 use std::{future::Future, sync::Arc, time::Duration};
 
 use rtdb_log::physical::Lsn;
-use logkeeper_effects::{Monotonic, Tick};
+use bijection_effects::{Monotonic, Tick};
 #[cfg(test)]
 use rtdb_fold_persisted::HeadState;
 use rtdb_fold_core::{erasure::LineageErasures};
@@ -24,7 +24,7 @@ enum Applied {
     Seat(AppliedWatch),
     /// A replica drives its own log reads and publishes what it applied. A record that it has not published is no progress
     /// here: a waiter that asked the log for one would find it again at once, for as long as the replica holds it back.
-    Replica { clock: std::sync::Arc<dyn logkeeper_effects::Monotonic>, applied: watch::Receiver<AppliedHead>, seen: (Lsn, bool) },
+    Replica { clock: std::sync::Arc<dyn bijection_effects::Monotonic>, applied: watch::Receiver<AppliedHead>, seen: (Lsn, bool) },
 }
 
 /// What a waiter for a replica can notice: the position it published, and that it follows no further.
@@ -35,7 +35,7 @@ impl AppliedProgress {
         Self(Applied::Seat(applied))
     }
 
-    pub(crate) fn follow(clock: std::sync::Arc<dyn logkeeper_effects::Monotonic>, applied: watch::Receiver<AppliedHead>) -> Self {
+    pub(crate) fn follow(clock: std::sync::Arc<dyn bijection_effects::Monotonic>, applied: watch::Receiver<AppliedHead>) -> Self {
         let seen = published(&applied.borrow());
         Self(Applied::Replica { clock, applied, seen })
     }

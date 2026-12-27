@@ -13,9 +13,23 @@ use std::{
     time::Duration,
 };
 
-use logkeeper_effects::{Entropy, Monotonic};
+use bijection_effects::{Entropy, Monotonic};
 use uuid::Uuid;
-pub use keyhome::{Key32, L_KEY, LeaseClock};
+pub use logkeeper_primitives::{L_KEY, Key32};
+
+/// A cache uses the end of time once its suspend-aware clock stops answering.
+/// No existing or newly issued key lease can be live at that point.
+pub trait KeyLeaseTime: Send + Sync {
+    fn now(&self) -> Duration;
+}
+
+impl KeyLeaseTime for bijection_effects::LeaseClock {
+    fn now(&self) -> Duration { self.now().unwrap_or(Duration::MAX) }
+}
+
+pub fn key_lease_time(runtime: &keyhome::KeyRuntime) -> Arc<dyn KeyLeaseTime> {
+    Arc::new(bijection_effects::LeaseClock::new(runtime.monotonic.clone()))
+}
 use swap_answer::HomeRefusal;
 
 mod custody;
@@ -84,36 +98,22 @@ pub fn key_error(object: &ObjectKey, error: keyhome::Error) -> Error {
     home_error(object.to_string(), error)
 }
 
-fn home_availability_tag(error: &keyhome::Error) -> Option<keyrings_step::HomeErrorTag> {
-    match error {
-        keyhome::Error::Unavailable(_) => Some(keyrings_step::HomeErrorTag::Unavailable),
-        keyhome::Error::Unsettled(_) => Some(keyrings_step::HomeErrorTag::Unsettled),
-        keyhome::Error::Busy(_) => Some(keyrings_step::HomeErrorTag::Busy),
-        keyhome::Error::Conflict => Some(keyrings_step::HomeErrorTag::Conflict),
-        _ => None,
-    }
-}
-
-fn home_integrity_tag(error: &keyhome::Error) -> Option<keyrings_step::HomeErrorTag> {
-    match error {
-        keyhome::Error::Corrupt(_) => Some(keyrings_step::HomeErrorTag::Corrupt),
-        keyhome::Error::Diverged(_) => Some(keyrings_step::HomeErrorTag::Diverged),
-        keyhome::Error::Unsupported(_) => Some(keyrings_step::HomeErrorTag::Unsupported),
-        keyhome::Error::Versioned(_) => Some(keyrings_step::HomeErrorTag::Versioned),
-        keyhome::Error::Invalid(_) => Some(keyrings_step::HomeErrorTag::Invalid),
-        _ => None,
-    }
-}
-
 fn home_error_tag(error: &keyhome::Error) -> keyrings_step::HomeErrorTag {
-    if let Some(tag) = home_availability_tag(error).or_else(|| home_integrity_tag(error)) {
-        return tag;
-    }
+    use keyrings_step::HomeErrorTag as Tag;
+
     match error {
-        keyhome::Error::Punctured => keyrings_step::HomeErrorTag::Punctured,
-        keyhome::Error::Denied { .. } => keyrings_step::HomeErrorTag::Denied,
-        keyhome::Error::NotFound(_) => keyrings_step::HomeErrorTag::NotFound,
-        _ => keyrings_step::HomeErrorTag::Refused,
+        keyhome::Error::Punctured => Tag::Punctured,
+        keyhome::Error::Denied { .. } => Tag::Denied,
+        keyhome::Error::Unavailable(_) => Tag::Unavailable,
+        keyhome::Error::Unsettled(_) => Tag::Unsettled,
+        keyhome::Error::Busy(_) => Tag::Busy,
+        keyhome::Error::Conflict => Tag::Conflict,
+        keyhome::Error::Corrupt(_) => Tag::Corrupt,
+        keyhome::Error::Diverged(_) => Tag::Diverged,
+        keyhome::Error::Unsupported(_) => Tag::Unsupported,
+        keyhome::Error::Versioned(_) => Tag::Versioned,
+        keyhome::Error::Invalid(_) => Tag::Invalid,
+        keyhome::Error::NotFound(_) => Tag::NotFound,
     }
 }
 
@@ -141,10 +141,9 @@ fn home_protocol_error(key: String, error: keyhome::Error) -> Error {
     match error {
         keyhome::Error::Punctured => Error::KeyPunctured { key },
         keyhome::Error::Denied { operation, object } => Error::PermissionDenied {
-            key: object, message: format!("The key home denied {operation}"),
+            key: object, message: format!("The key home denied {}", operation.name()),
         },
         keyhome::Error::NotFound(_) => Error::UnitKeyMissing { key },
-        keyhome::Error::Refused { code, detail } => Error::KeyHomeRefused { key, code, detail },
         other => Error::KeyHomeInvalid { key, reason: other.to_string() },
     }
 }
@@ -198,7 +197,7 @@ impl Drop for Dependents {
 pub struct RangeLease {
     active: std::sync::Weak<()>,
     dependents: std::sync::Weak<parking_lot::Mutex<Dependents>>,
-    clock: Arc<dyn LeaseClock>,
+    clock: Arc<dyn KeyLeaseTime>,
     until: Duration,
 }
 
@@ -234,7 +233,7 @@ pub struct LeaseOwner {
 }
 
 impl LeaseOwner {
-    pub fn lease(&self, clock: &Arc<dyn LeaseClock>, until: Duration) -> RangeLease {
+    pub fn lease(&self, clock: &Arc<dyn KeyLeaseTime>, until: Duration) -> RangeLease {
         RangeLease {
             active: Arc::downgrade(&self.active),
             dependents: Arc::downgrade(&self.dependents),
@@ -251,7 +250,7 @@ struct HeldRing {
 }
 
 impl HeldRing {
-    fn open(self, clock: &Arc<dyn LeaseClock>, until: Duration) -> (Arc<Keyring>, RangeLease) {
+    fn open(self, clock: &Arc<dyn KeyLeaseTime>, until: Duration) -> (Arc<Keyring>, RangeLease) {
         let lease = self.owner.lease(clock, until);
         (self.keyring, lease)
     }
@@ -266,7 +265,7 @@ pub fn key_runtime(effects: &rtdb_effects::Effects) -> keyhome::KeyRuntime {
 pub struct UnitKeyrings {
     lineages: Arc<LineageSecrets>,
     keyrings: Keyrings,
-    clock: Arc<dyn LeaseClock>,
+    clock: Arc<dyn KeyLeaseTime>,
     leases: Leases<KeyringId, HeldRing>,
 }
 
@@ -281,7 +280,7 @@ impl UnitKeyrings {
     pub fn monotonic(&self) -> &Arc<dyn Monotonic> { &self.lineages.home().runtime().monotonic }
 
     /// Keyrings leased on `clock`, which `lineages` should share.
-    pub fn with_clock(lineages: Arc<LineageSecrets>, clock: Arc<dyn LeaseClock>) -> Self {
+    pub fn with_clock(lineages: Arc<LineageSecrets>, clock: Arc<dyn KeyLeaseTime>) -> Self {
         Self {
             leases: Leases::new(Arc::clone(&clock), lineages.home().runtime().monotonic.clone()),
             keyrings: Keyrings::new(Arc::clone(&lineages)),
@@ -362,7 +361,7 @@ impl UnitKeyrings {
     }
 
     /// The lease clock, for what else this node leases for at most [`L_KEY`].
-    pub fn clock(&self) -> &Arc<dyn LeaseClock> {
+    pub fn clock(&self) -> &Arc<dyn KeyLeaseTime> {
         &self.clock
     }
 
@@ -1304,7 +1303,7 @@ pub struct AssignedKeyring {
     pub seal: UnitSeal,
     keyring: Arc<Keyring>,
     until: Duration,
-    clock: Arc<dyn LeaseClock>,
+    clock: Arc<dyn KeyLeaseTime>,
 }
 
 impl AssignedKeyring {
@@ -1331,8 +1330,7 @@ mod tests {
 
     use bytes::Bytes;
     use futures::future::BoxFuture;
-    use keyhome::{Key32, MemoryKeyBucket, MemoryKms};
-    use logkeeper_proto::{Bucket, Condition, Objects, RegisterError, Tag, Versioning};
+    use {logkeeper_primitives::Key32, bijection_object_store::{Bucket, RegisterError, Condition, BucketEntries, Objects, BucketListPage, Tag, Versioning}, keyhome::{MemoryKeyBucket, MemoryKms}};
     use crate::memory::{ManualLeaseClock, memory_keyrings};
     use rtdb_blob::Observed;
     use rtdb_reclaim::{NameEvidence, RingClaims, RingKept};
@@ -1364,9 +1362,9 @@ mod tests {
         assert!(matches!(map(keyhome::Error::NotFound("ring".into())), Error::UnitKeyMissing { .. }));
         assert!(matches!(map(keyhome::Error::Conflict), Error::KeyHomeConflict { .. }));
         assert!(matches!(map(keyhome::Error::Invalid("bad request".into())), Error::KeyHomeInvalid { .. }));
-        let refusal = map(keyhome::Error::Refused { code: "judge".into(), detail: "no".into() });
-        assert!(!refusal.is_unknown_write());
-        assert_eq!(rtdb_value::error::Anomaly::from(refusal).context["judge"], "judge");
+        let denied = map(keyhome::Error::Denied { operation: bijection_object_store::ObjectOperation::Put, object: "ring".into() });
+        assert!(!denied.is_unknown_write());
+        assert!(matches!(denied, Error::PermissionDenied { key, .. } if key == "ring"));
         assert!(matches!(UnitKeyrings::closure_result::<()>(ring, Err(keyhome::Error::Unsettled("lost".into()))),
             Err(Error::KeyHomeUnsettled { .. })));
         assert!(matches!(UnitKeyrings::closure_result::<()>(ring, Err(keyhome::Error::Busy("slot".into()))), Ok(None)));
@@ -1584,8 +1582,14 @@ mod tests {
             self.inner.versioning()
         }
 
-        fn list<'a>(&'a self, prefix: &'a str) -> BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
+        fn list<'a>(&'a self, prefix: &'a str) -> BoxFuture<'a, std::result::Result<BucketEntries, RegisterError>> {
             self.inner.list(prefix)
+        }
+
+        fn list_page<'a>(
+            &'a self, prefix: &'a str, after: Option<&'a str>, limit: usize,
+        ) -> BoxFuture<'a, std::result::Result<BucketListPage, RegisterError>> {
+            self.inner.list_page(prefix, after, limit)
         }
     }
 
@@ -1932,7 +1936,13 @@ mod tests {
 
         fn versioning(&self) -> BoxFuture<'_, std::result::Result<Versioning, RegisterError>> { self.inner.versioning() }
 
-        fn list<'a>(&'a self, prefix: &'a str) -> BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> { self.inner.list(prefix) }
+        fn list<'a>(&'a self, prefix: &'a str) -> BoxFuture<'a, std::result::Result<BucketEntries, RegisterError>> { self.inner.list(prefix) }
+
+        fn list_page<'a>(
+            &'a self, prefix: &'a str, after: Option<&'a str>, limit: usize,
+        ) -> BoxFuture<'a, std::result::Result<BucketListPage, RegisterError>> {
+            self.inner.list_page(prefix, after, limit)
+        }
     }
 
     /// A refusal as moved tells an erase job that it may destroy the patches it was about to name, so a swap that
@@ -1941,7 +1951,7 @@ mod tests {
     async fn a_landed_swap_read_back_from_a_lagging_recovery_copy_is_not_refused_as_moved() {
         let (primary, recovery) = (FaultingBucket::new("primary"), FaultingBucket::new("recovery"));
         let home = PublicationKeyHome::open("domain", primary.clone(), recovery.clone(), keyhome::KeyRuntime::host()).await.unwrap();
-        let kms = Arc::new(MemoryKms::new(Key32::random().unwrap(), rtdb_effects::system::entropy()));
+        let kms = Arc::new(MemoryKms::new(Key32::new([7; 32]), rtdb_effects::system::entropy()));
         let keyrings = Arc::new(UnitKeyrings::new(Arc::new(LineageSecrets::new(Arc::new(home), kms))));
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([8; 16]));
         let object = ObjectKey::new("~objects/e/0").unwrap();
@@ -1971,7 +1981,7 @@ mod tests {
     async fn a_lagging_secondary_serves_a_reader_and_decides_nothing_while_the_primary_is_out() {
         let (primary, recovery) = (FaultingBucket::new("primary"), FaultingBucket::new("recovery"));
         let home = PublicationKeyHome::open("domain", primary.clone(), recovery.clone(), keyhome::KeyRuntime::host()).await.unwrap();
-        let kms = Arc::new(MemoryKms::new(Key32::random().unwrap(), rtdb_effects::system::entropy()));
+        let kms = Arc::new(MemoryKms::new(Key32::new([7; 32]), rtdb_effects::system::entropy()));
         let keyrings = Arc::new(UnitKeyrings::new(Arc::new(LineageSecrets::new(Arc::new(home), kms))));
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([8; 16]));
         let object = ObjectKey::new("~objects/e/0").unwrap();
@@ -2002,7 +2012,7 @@ mod tests {
     async fn an_absence_in_the_secondary_is_not_a_missing_keyring_while_the_primary_is_out() {
         let (primary, recovery) = (FaultingBucket::new("primary"), FaultingBucket::new("recovery"));
         let home = PublicationKeyHome::open("domain", primary.clone(), recovery.clone(), keyhome::KeyRuntime::host()).await.unwrap();
-        let kms = Arc::new(MemoryKms::new(Key32::random().unwrap(), rtdb_effects::system::entropy()));
+        let kms = Arc::new(MemoryKms::new(Key32::new([7; 32]), rtdb_effects::system::entropy()));
         let keyrings = Arc::new(UnitKeyrings::new(Arc::new(LineageSecrets::new(Arc::new(home), kms))));
         let ring = KeyringId { lineage: LineageId([8; 16]), keyring: [7; 16] };
         keyrings.lineages().create(ring.lineage).await.unwrap();
@@ -2192,8 +2202,14 @@ mod tests {
             self.inner.versioning()
         }
 
-        fn list<'a>(&'a self, prefix: &'a str) -> BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
+        fn list<'a>(&'a self, prefix: &'a str) -> BoxFuture<'a, std::result::Result<BucketEntries, RegisterError>> {
             self.inner.list(prefix)
+        }
+
+        fn list_page<'a>(
+            &'a self, prefix: &'a str, after: Option<&'a str>, limit: usize,
+        ) -> BoxFuture<'a, std::result::Result<BucketListPage, RegisterError>> {
+            self.inner.list_page(prefix, after, limit)
         }
     }
 
@@ -2426,7 +2442,13 @@ mod tests {
     impl Bucket for PrimaryBusyAfterWrite {
         fn name(&self) -> &str { self.inner.name() }
         fn versioning(&self) -> BoxFuture<'_, std::result::Result<Versioning, RegisterError>> { self.inner.versioning() }
-        fn list<'a>(&'a self, prefix: &'a str) -> BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> { self.inner.list(prefix) }
+        fn list<'a>(&'a self, prefix: &'a str) -> BoxFuture<'a, std::result::Result<BucketEntries, RegisterError>> { self.inner.list(prefix) }
+
+        fn list_page<'a>(
+            &'a self, prefix: &'a str, after: Option<&'a str>, limit: usize,
+        ) -> BoxFuture<'a, std::result::Result<BucketListPage, RegisterError>> {
+            self.inner.list_page(prefix, after, limit)
+        }
     }
 
     #[tokio::test]

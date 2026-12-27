@@ -1,7 +1,7 @@
 //! A clock that stands still until somebody moves it.
 use std::{collections::BTreeMap, future::Future, pin::Pin, sync::{Arc, atomic::{AtomicI64, Ordering}}, task::{Context, Poll, Waker}, time::Duration};
 
-use logkeeper_effects::{Monotonic, Pause, Spawned, Task, Tick, WallClock, WallTime};
+use bijection_effects::{Monotonic, Pause, Spawned, Task, Tick, WallClock, WallTime};
 use parking_lot::Mutex;
 
 /// Virtual time since the simulation began, and who waits for it.

@@ -6,7 +6,7 @@ use bijection_object_store::{Cloud, ObjectStore, azure::{Authorization, Azure}};
 use bijection_outbound::signing::{azure_date, azure_shared_key, bearer};
 use bytes::Bytes;
 use http::Request;
-use logkeeper_effects::{Entropy, WallClock};
+use bijection_effects::{Entropy, WallClock};
 use rtdb_blob::{Error, IoRegion, NamespaceId, ReadContext, Result, StageExpiry, StorageRoot, WHOLE_OBJECT_BYTES, provider::{Driver, Provider}};
 use rtdb_outbound::{HttpClient, Infrastructure};
 use url::Url;

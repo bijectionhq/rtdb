@@ -29,7 +29,6 @@ verification/verus/contributor_page/proof.rs	filter::Filter	model	crate	The real
 verification/verus/contributor_page/proof.rs	model::Row	model	crate	The real row has more fields. The mounted code reads only `expires`
 verification/verus/contributor_page/proof.rs	model::Value	model	crate	The real type has more values. The mounted code builds only these
 verification/verus/control_family/proof.rs	OWNER	model	crate	The macro of the real constant makes the same owner name
-verification/verus/covered_drops/proof.rs	WitnessedDeadline	model	crate	The real deadline is one time and is compared as that time
 verification/verus/decision_encoding/leaf.rs	leaf::Fields	model	crate	`BTreeMap` gives its entries by name, each name once
 verification/verus/decision_encoding/leaf.rs	leaf::Single	model	law	`F32` holds one `f32`
 verification/verus/decision_encoding/leaf.rs	leaf::double	model	law	`f64::to_bits` gives the bits

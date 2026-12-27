@@ -36,7 +36,7 @@ mod tests {
     #[test]
     fn a_row_is_given_only_under_the_tag_it_was_read_with_and_all_go_at_the_bound() {
         let rows = RememberedRows::default();
-        let key = |at: usize| ObjectKey::new(format!("collection/segment-drops/{at}")).unwrap();
+        let key = |at: usize| ObjectKey::new(format!("collection/log-retirement/{at}")).unwrap();
         let tag = |name: &str| Tag(name.into());
         rows.add(key(0), tag("a"), Bytes::from_static(b"first"));
         assert_eq!(rows.under(&key(0), &tag("a")), Some(Bytes::from_static(b"first")));

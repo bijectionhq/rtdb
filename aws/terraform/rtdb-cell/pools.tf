@@ -203,12 +203,12 @@ locals {
     storage = {
       domain            = local.domain
       registers_arn     = local.registers_arn
-      log_registers_arn = local.log_registers_arn
       key_buckets       = local.key_buckets
       recovery_pool     = local.recovery_pool
       grants = {
         node          = jsonencode(local.grants.node)
         node_keys     = jsonencode(local.grants.node_keys)
+        node_log      = jsonencode(local.grants.node_log)
         worker        = jsonencode(local.grants.worker)
         follower      = jsonencode(local.grants.follower)
         node_disposal = jsonencode(local.grants.node_disposal)

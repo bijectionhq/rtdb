@@ -4,10 +4,14 @@
 //! A cloud deployment keeps its keys under KMS and requires a CloudWatch destination for its nodes' metrics.
 //! A local deployment keeps its keys on disk.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use logkeeper_contract::Replication;
+use rtdb_crypto::{PublicKey, SignatureAlgorithm};
+use rtdb_dr_recovery::family_head::recovery::witness::tenure::PoolSignerKeys;
 use rtdb_identity::{Trust, UrnSubjectCodec, issuer_records::{MediaNames, StorageBinding}};
 use rtdb_log::keeper::Zones;
 use rtdb_value::error::{Anomaly, Result};
@@ -129,6 +133,47 @@ pub struct RecoveryWitnessTable {
     pub clock_error_bound_ms: u64,
 }
 
+/// The public half of a pool's signer, written as the `pool_signer` operation of Control answers it: the standard Base64 of
+/// its SubjectPublicKeyInfo.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "String")]
+pub struct PoolSignerKey(PublicKey);
+
+impl TryFrom<String> for PoolSignerKey {
+    type Error = String;
+
+    fn try_from(text: String) -> std::result::Result<Self, String> {
+        STANDARD.decode(&text).ok()
+            .and_then(|spki| PublicKey::from_spki(&spki).ok())
+            .filter(|key| key.algorithm() == SignatureAlgorithm::Ed25519)
+            .map(Self)
+            .ok_or_else(|| format!("{text:?} is not the Base64 SubjectPublicKeyInfo of an Ed25519 pool signer"))
+    }
+}
+
+/// The keys of one pool's signer that readers of its recovery certificates accept.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PoolSigners {
+    pub present: PoolSignerKey,
+    /// The former keys whose certificates can still be opened. A key stays here until the last bucket of its time expired,
+    /// and one that became known to others leaves at once.
+    #[serde(default)]
+    pub former: Vec<PoolSignerKey>,
+}
+
+/// The accepted keys of every pool of one Cell. It refuses no key at all, and a key named twice: a pool that takes a
+/// new key must not leave a compromised one accepted in another place.
+pub(crate) fn pool_signer_keys(field: &str, pools: &BTreeMap<String, PoolSigners>) -> Result<PoolSignerKeys> {
+    let mut named = BTreeSet::new();
+    let mut keys = pools.values().flat_map(|pool| std::iter::once(&pool.present).chain(&pool.former)).map(|PoolSignerKey(key)| key);
+    if !keys.clone().all(|key| named.insert(key.spki())) {
+        return Err(invalid(format!("{field} names one key twice")));
+    }
+    let first = keys.next().ok_or_else(|| invalid(format!("{field} names no pool")))?;
+    Ok(PoolSignerKeys::new(first.clone(), keys.cloned()))
+}
+
 /// A source Cell's recovery shipping: its designated recovery node's pool, its certified bucket class, its cadence and
 /// its serving-region recovery bucket.
 /// The recovery region's copies go to `recoveryHistoryBucket`; the serving region's to `servingBucket`.
@@ -145,6 +190,8 @@ pub struct RecoveryShipping {
     pub serving_bucket: String,
     /// The literal history root every barrier prefix `<root>/<cell>/<barrier>` lies under.
     pub history_root: String,
+    /// The signers of this Cell's own pools, by pool. A node signs no certificate with a key that is not here.
+    pub pool_signers: BTreeMap<String, PoolSigners>,
     /// How many commits of one database the loss of the region may cost. A user write past it is refused
     /// (`rtdb/region-uncovered`) until a newer image covers more. Without it nothing bounds the loss. It must exceed what a
     /// database commits in a shipping period and one pass, and it must be off in a cell whose recovery region is lost,
@@ -160,6 +207,7 @@ impl RecoveryShipping {
         {
             return Err(invalid("recoveryShipping needs its designated pool, a class, a history root, positive periods and a window at least its width"));
         }
+        pool_signer_keys("recoveryShipping.poolSigners", &self.pool_signers)?;
         Ok(())
     }
 }
@@ -181,11 +229,8 @@ pub struct RecoveryPartner {
     pub source_replica_kms_key_arn: KmsKeyArn,
     /// The source Cell's dedicated declared-loss reader role (`role/rtdb-loss/...`).
     pub reader_role_arn: String,
-    /// The source Cell's CA anchors, PEM, which its keepers' writer tenure evidence chains to.
-    pub source_trust_pem: String,
-    /// The CAs that the source Cell has retired, whose tenure evidence its witness may still hold.
-    #[serde(default)]
-    pub source_retired_trust: Vec<RetiredCa>,
+    /// The signers of the source Cell's pools, by pool, which its writer tenures and its recovery certificates open under.
+    pub source_pool_signers: BTreeMap<String, PoolSigners>,
 }
 
 impl RecoveryPartner {
@@ -196,9 +241,9 @@ impl RecoveryPartner {
         }
         if !step::source_named(
             self.source_cell.len(), self.source_domain.len(), self.source_history_bucket.len(), self.source_replica_key_bucket.len(),
-        ) || self.source_trust_pem.is_empty() || !self.reader_role_arn.contains(":role/rtdb-loss/")
+        ) || !self.reader_role_arn.contains(":role/rtdb-loss/")
         {
-            return Err(invalid("recoveryPartner names the source Cell, its media, trust and dedicated reader role"));
+            return Err(invalid("recoveryPartner names the source Cell, its media and dedicated reader role"));
         }
         if self.source_replica_kms_key_arn.region() != region {
             return Err(invalid("recoveryPartner reads the source's media in this Cell's own region"));
@@ -206,7 +251,7 @@ impl RecoveryPartner {
         if !step::another_cell(self.source_domain == cloud.domain, self.source_witness.table == cloud.recovery_witness.table) {
             return Err(invalid("recoveryPartner names another Cell's domain and witness"));
         }
-        retired_anchors(&self.source_retired_trust)?;
+        pool_signer_keys("recoveryPartner.sourcePoolSigners", &self.source_pool_signers)?;
         self.source_witness.validate()
     }
 }
@@ -280,12 +325,12 @@ pub struct S3Location {
 }
 
 trait ClockBounds {
-    fn to_bounds(self) -> Result<logkeeper_contract::ClockBounds>;
+    fn to_bounds(self) -> Result<logkeeper_law::ClockBounds>;
 }
 
 impl ClockBounds for ClockBoundsConfig {
-    fn to_bounds(self) -> Result<logkeeper_contract::ClockBounds> {
-        logkeeper_contract::ClockBounds::new(self.max_behind_us, self.max_ahead_us, self.max_rate_ppm)
+    fn to_bounds(self) -> Result<logkeeper_law::ClockBounds> {
+        logkeeper_law::ClockBounds::new(self.max_behind_us, self.max_ahead_us, self.max_rate_ppm)
             .ok_or_else(|| {
                 invalid(
                     "keepers.clockBounds requires maxBehindUs <= maxAheadUs <= MAX_CLOCK_BOUND_US \
@@ -296,16 +341,24 @@ impl ClockBounds for ClockBoundsConfig {
 }
 
 pub(crate) trait KeeperBounds {
-    fn resolved_clock_bounds(&self) -> Result<logkeeper_contract::ClockBounds>;
+    fn resolved_clock_bounds(&self) -> Result<logkeeper_law::ClockBounds>;
+    fn resolved_operator_key(&self) -> Result<Option<[u8; 32]>>;
 }
 
 impl KeeperBounds for Keepers {
-    /// Resolved X-7 clock bounds floor (defaulting to [`logkeeper_contract::ClockBounds::DEFAULT`]).
-    fn resolved_clock_bounds(&self) -> Result<logkeeper_contract::ClockBounds> {
+    /// Resolved X-7 clock bounds floor (defaulting to [`logkeeper_law::ClockBounds::DEFAULT`]).
+    fn resolved_clock_bounds(&self) -> Result<logkeeper_law::ClockBounds> {
         match self.clock_bounds {
             Some(cfg) => cfg.to_bounds(),
-            None => Ok(logkeeper_contract::ClockBounds::DEFAULT),
+            None => Ok(logkeeper_law::ClockBounds::DEFAULT),
         }
+    }
+
+    fn resolved_operator_key(&self) -> Result<Option<[u8; 32]>> {
+        self.operator_key.as_deref().map(|key| {
+            rtdb_value::ordered_hex::parse_hex_bytes(key)
+                .ok_or_else(|| invalid("keepers.operatorKey must be an Ed25519 public key in 64 lowercase hex digits"))
+        }).transpose()
     }
 }
 
@@ -557,6 +610,7 @@ impl Deployment {
 
     pub(crate) fn keeper_topology(&self) -> Result<(Zones, Replication)> {
         let keepers = self.keepers();
+        keepers.resolved_operator_key()?;
         if keepers.quiet_ms == 0 {
             return Err(invalid("keepers.quietMs must be positive"));
         }

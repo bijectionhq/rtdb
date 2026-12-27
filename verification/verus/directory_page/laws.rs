@@ -2,14 +2,9 @@ use vstd::prelude::*;
 
 use crate::page_step::{beyond_terminal, history_goes_on, history_opens, room, sealed_cut};
 use crate::page_step::{HistoryQuestion, restored_cuts, unsealable_anchor};
-use crate::page_step::{may_advance_home, same_reader, snapshot_allowed};
+use crate::page_step::{may_advance_home, same_reader};
 
 verus! {
-
-pub(crate) fn a_scoped_read_cannot_span_all_places() {
-    let every = snapshot_allowed(false, true);
-    assert(!every);
-}
 
 pub(crate) fn a_moved_or_rescoped_reader_never_confirms(pool: bool, scope: bool) {
     let replaced = same_reader(false, pool, scope);
@@ -66,7 +61,7 @@ pub(crate) fn an_item_that_waits_opens_the_next_page(held: usize, grown: usize, 
 /// The history that a page leaves open is one that its last seal opens again.
 pub(crate) fn a_page_ends_where_the_next_opens(last: u64, through: u64) {
     if history_goes_on(Some(last), through) {
-        let opens = history_opens(Some(last), through, true, true);
+        let opens = history_opens(Some(last), through, true);
         assert(opens);
     }
 }

@@ -301,21 +301,19 @@ theorem a_completed_posting_review_accounts_for_every_entry {count left : Nat} {
     obtain ⟨length, covered⟩ := ih complete
     exact ⟨by simp [length], List.forall_mem_cons.mpr ⟨seen, covered⟩⟩
 
-inductive JournalReading where
-  | retirements (tiled settled : Bool)
-  | leases (pending : Nat)
-  | sweep (cursor : Bool)
+inductive LogReading where
+  | «open» (owed : Bool)
+  | parked (accounted named : Bool)
 
-def PruneJournal : JournalReading → Prop
-  | .retirements tiled settled => tiled = false ∨ settled = false
-  | .leases pending => pending ≠ 0
-  | .sweep cursor => cursor = true
+def PruneLog : LogReading → Prop
+  | .«open» owed => owed = true
+  | .parked accounted named => accounted = false ∨ named = false
 
-theorem a_quiet_journal_has_no_gap_or_key_work (tiled settled cursor : Bool) (pending : Nat) :
-    (¬ PruneJournal (.retirements tiled settled) ∧ ¬ PruneJournal (.leases pending) ∧
-      ¬ PruneJournal (.sweep cursor)) ↔
-      tiled = true ∧ settled = true ∧ pending = 0 ∧ cursor = false := by
-  cases tiled <;> cases settled <;> cases cursor <;> simp [PruneJournal]
+/-- A parked log needs no writer exactly when any node can retire it. -/
+theorem a_quiet_log_owes_nothing_or_goes_without_a_writer (owed accounted named : Bool) :
+    (¬ PruneLog (.«open» owed) ↔ owed = false) ∧
+      (¬ PruneLog (.parked accounted named) ↔ accounted = true ∧ named = true) := by
+  cases owed <;> cases accounted <;> cases named <;> simp [PruneLog]
 
 def CanReviewHistory (pending : Nat) (forkEdge : Bool) : Prop :=
   pending = 0 ∧ forkEdge = false

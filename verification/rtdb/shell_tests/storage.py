@@ -30,14 +30,14 @@ class StorageShellTests(ShellCase):
         seal = "an individual seal binds the full supplied salt under the seal domain"
         claim = "a refused claim reports the typed invalid claim anomaly"
         for law, original, mutant in (
-            (ring, "hasher.update(lineage.0);", ""),
-            (ring, "hasher.update(compartment_unit.0);", ""),
-            (ring, "keyring.copy_from_slice(&digest[..16]);", "keyring.copy_from_slice(&digest[16..]);"),
-            (cold, "hash.update(unit.0);", ""),
+            (ring, "&lineage.0, &compartment_unit.0", "&[0; 16], &compartment_unit.0"),
+            (ring, "&lineage.0, &compartment_unit.0", "&lineage.0, &[0; 32]"),
+            (ring, "keyring: step::keyring(&digest)", "keyring: [0; 16]"),
+            (cold, 'step::object_prefix(b"rtdb/cold-object/v1\\0", &unit.0)', 'b"rtdb/cold-object/v1\\0"'),
             (cold, "hash.update(key.as_bytes());", ""),
             (custody, "&lineage, &origin, &group", "&lineage, &group, &origin"),
-            (page, "&leaf.object.to_be_bytes()[..]", "&leaf.page.to_be_bytes()[..]"),
-            (page, "&leaf.page.to_be_bytes()[..]", "&leaf.object.to_be_bytes()[..]"),
+            (page, "leaf_bytes(leaf.object, leaf.page)", "leaf_bytes(leaf.page, leaf.object)"),
+            (page, "page_info(&object, &page)", "page_info(&page, &object)"),
             (seal, 'b"rtdb/keyhome/page-seal/v1"', 'b"rtdb/keyhome/page/v1"'),
             (seal, "&[&salt[..]]", "&[&salt[..8]]"),
             (claim, "crate::errors::INVALID_CLAIM", "crate::errors::INVALID_ENVELOPE"),
@@ -422,14 +422,22 @@ class StorageShellTests(ShellCase):
             ("lineage handoff reads a settled grant and admits its reader before checking bucket liveness",
              "self.witness.live_bucket(&self.cell, bucket).await?;\n        self.keys.source_lineage(bucket).await",
              "self.keys.source_lineage(bucket).await"),
-            ("fresh and kept keeper evidence both pass the same identity and cut check",
-             "evidence.verify_now(self.verifier.now())", "evidence.verify(self.verifier.as_ref())"),
-            ("fresh and kept keeper evidence both pass the same identity and cut check",
-             "tenure.holds(Lsn(through))", "true"),
-            ("the half-open tenure keeps the authenticated endpoints and segment key",
-             "rtdb_value::counter::next_u64(proven.through.0,", "rtdb_value::counter::next_u64(through,"),
-            ("the half-open tenure keeps the authenticated endpoints and segment key",
-             "start: proven.base.0,", "start: through,"),
+            ("a writer tenure is stated only from a verified checkpoint that the same hold committed",
+             "if !generation.is_of(genesis.id()) {", "if false {"),
+            ("a writer tenure is stated only from a verified checkpoint that the same hold committed",
+             "through: checkpoint.through.0,", "through: u64::MAX,"),
+            ("recorded and read tenure statements both pass the same identity and cut check",
+             "self.epoch == epoch && self.holds(through)", "true"),
+            ("recorded and read tenure statements both pass the same identity and cut check",
+             "statement.check(domain, database, epoch, through)?;\n        Ok((statement, key))", "Ok((statement, key))"),
+            ("recorded and read tenure statements both pass the same identity and cut check",
+             "if self.keys.open(&signed).is_none() {", "if false {"),
+            ("the half-open tenure keeps the endpoints and the keys of the accepted statements",
+             "rtdb_value::counter::next_u64(statement.through,", "rtdb_value::counter::next_u64(through,"),
+            ("the half-open tenure keeps the endpoints and the keys of the accepted statements",
+             "tenure.end = tenure.end.min(end);", "tenure.end = tenure.end.max(end);"),
+            ("the half-open tenure keeps the endpoints and the keys of the accepted statements",
+             "start: statement.base,", "start: through,"),
         ):
             self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
 
@@ -631,9 +639,6 @@ class StorageShellTests(ShellCase):
             ("a pool key is wrapped for its purpose and its path",
              "[self.purpose.context, path.as_bytes()].concat()",
              "self.purpose.context.to_vec()"),
-            ("the two copies of a pool key are the same bytes",
-             "Some((existing, _)) if existing == wrapped => Told::Held(wrapped),",
-             "Some(_) => Told::Held(wrapped),"),
             ("a remembered row is given only under the tag that it was read with",
              ".filter(|(held, _)| held == tag)",
              ""),
@@ -746,17 +751,17 @@ class StorageShellTests(ShellCase):
             ("Ok(assigned)", renewal.replace("assigned.seal", "self.seal(0)")),
         )
         self.check_rejected_replacements(
-            "keyring-lease", "a fresh assignment starts its lease before reading the same ring", ("let own = self.now().saturating_add(L_KEY);\n"
+            "keyring-lease", "a fresh assignment starts its lease before reading the same ring", ("let own = self.now().saturating_add(KEY_LEASE);\n"
                                                                                                   "            let (keyring, opener) = self.read_to_lease(object, seal).await?;\n"
                                                                                                   "            let until = ends_by(own, opener);\n"
                                                                                                   "            if runs(self.now(), until) {"),
-            (("let own = self.now().saturating_add(L_KEY);\n"
+            (("let own = self.now().saturating_add(KEY_LEASE);\n"
               "            let (keyring, opener) = self.read_to_lease(object, seal).await?;\n"
               "            let until = own;\n"
               "            if runs(self.now(), until) {"), ("let (keyring, opener) = self.read_to_lease(object, seal).await?;\n"
-              "            let own = self.now().saturating_add(L_KEY);\n"
+              "            let own = self.now().saturating_add(KEY_LEASE);\n"
               "            let until = ends_by(own, opener);\n"
-              "            if runs(self.now(), until) {"), ("let own = self.now().saturating_add(L_KEY);\n"
+              "            if runs(self.now(), until) {"), ("let own = self.now().saturating_add(KEY_LEASE);\n"
               "            let (keyring, opener) = self.read_to_lease(object, seal).await?;\n"
               "            let until = ends_by(own, opener);\n"
               "            if true {"),),
@@ -817,11 +822,11 @@ class StorageShellTests(ShellCase):
     def test_a_key_is_leased_from_before_its_read_and_ended_in_both_regions(self):
         for law, original, mutant in (
             ("a filled slot reads the lease clock at its start and keeps the key only until that lease ends",
-             "saturating_add(L_KEY);\n                Told::Done",
-             "saturating_add(L_KEY * 2);\n                Told::Done"),
+             "saturating_add(KEY_LEASE);\n                Told::Done",
+             "saturating_add(KEY_LEASE * 2);\n                Told::Done"),
             ("a filled slot reads the lease clock at its start and keeps the key only until that lease ends",
              "self.slot.store(key.clone(), self.until)",
-             "self.slot.store(key.clone(), self.slot.cache.now() + L_KEY)"),
+             "self.slot.store(key.clone(), self.slot.cache.now() + KEY_LEASE)"),
             ("a filled slot reads the lease clock at its start and keeps the key only until that lease ends",
              "self.until = ends_by(self.until, opener);",
              "let _ = opener;"),
@@ -861,19 +866,19 @@ class StorageShellTests(ShellCase):
             "logkeeper_contract::L_KEY.saturating_add(logkeeper_contract::KEY_WATCH);", ("logkeeper_contract::L_KEY;",))
         self.check_rejected_replacements(
             "keyring-lease", "cleanup wakes on the scheduler and evicts only by the safety clock",
-            "(*until - now).min(KEY_WATCH)", ("*until - now",))
+            "(*until - now).min(LEASE_WATCH)", ("*until - now",))
 
     def test_key_home_lease_and_puncture_use_the_lineage_keyring(self):
         for shell, law, original, mutants in (
             ("keyring-lease", "the cached lease keeps its original expiry",
              "self.leases.live_cached(&seal.ring()) {\n            return Ok(held.open(&self.clock, until));",
-             ("self.leases.live_cached(&seal.ring()) {\n            return Ok(held.open(&self.clock, self.now() + L_KEY));",)),
+             ("self.leases.live_cached(&seal.ring()) {\n            return Ok(held.open(&self.clock, self.now() + KEY_LEASE));",)),
             ("keyring-lease", "cached range authority requires an active ring and an unexpired clock",
              "self.active.strong_count() != 0 && runs(self.clock.now(), self.until)",
              ("runs(self.clock.now(), self.until)", "self.active.strong_count() != 0")),
             ("keyring-lease", "fresh lease starts before the key home read and rejects expiry",
              "if slot.store(held.clone(), until) {",
-             ("if slot.store(held.clone(), self.now() + L_KEY) {", "if true {")),
+             ("if slot.store(held.clone(), self.now() + KEY_LEASE) {", "if true {")),
             ("keyring-lease", "fresh lease starts before the key home read and rejects expiry",
              ("let until = ends_by(own, opener);\n"
               "            let held = HeldRing {"),
@@ -1178,15 +1183,9 @@ class StorageShellTests(ShellCase):
     def test_every_tagged_object_is_opened_behind_its_tag(self):
         for law, original, mutant in (
             ("kept evidence opens only under its digest and behind the tag of its kind and version",
-             'format_tag::body(kind.tag(), &object).ok_or(Refusal::Corrupted)?', '&object[kind.tag().len()..]'),
-            ("kept evidence opens only under its digest and behind the tag of its kind and version",
-             'if !same_bytes(&digest_of(&object).0, &digest.0) { return Err(Refusal::Corrupted); }', ''),
+             "format_tag::body(kind.tag(), &object).ok_or(Cause::Corrupted)?", '&object[kind.tag().len()..]'),
             ("a JSON annex object is decoded only behind its tag",
              'serde_json::from_slice(format_tag::body(tag, bytes).ok_or_else(malformed)?)', 'serde_json::from_slice(&bytes[tag.len()..])'),
-            ("the installed keepers are decoded only behind their tag",
-             'read_tagged_json(INSTALLED, &bytes)?', 'read_tagged_json(b"", &bytes)?'),
-            ("installed keeper slots are decoded only behind their tag",
-             'read_tagged_json::<Page>(PAGE, &bytes)?', 'read_tagged_json::<Page>(b"", &bytes)?'),
             ("a witness fence is decoded only behind its tag",
              'rtdb_value::format_tag::body(WITNESS_FENCE, bytes)', 'bytes.get(WITNESS_FENCE.len()..)'),
             ("an object admission is decoded only behind its tag",

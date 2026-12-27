@@ -15,9 +15,7 @@
   "required_functions": {
     "proof::page_step::sealed_cut": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
     "proof::page_step::same_reader": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
-    "proof::page_step::snapshot_allowed": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
     "proof::page_step::may_advance_home": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
-    "proof::laws::a_scoped_read_cannot_span_all_places": "verification/verus/directory_page/laws.rs",
     "proof::laws::a_moved_or_rescoped_reader_never_confirms": "verification/verus/directory_page/laws.rs",
     "proof::laws::distinct_owners_cannot_both_request_home_time": "verification/verus/directory_page/laws.rs",
     "proof::page_step::beyond_terminal": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
@@ -35,57 +33,88 @@
   "controls": {
     "a_different_database_releases_the_page": {
       "defect": "A different binding passes because its pool and reader scope agree.",
-      "mutate": [{"file":"rust/crates/adapter-services/src/cell/heads/route/page_step.rs","find":"    same_database && same_pool && same_scope\n","replace":"    same_pool && same_scope\n"}],
-      "expect": [{"file":"rust/crates/adapter-services/src/cell/heads/route/page_step.rs","function":"same_reader","category":"postcondition not satisfied"}]
-    },
-    "a_scoped_snapshot_spans_every_place": {
-      "defect": "An every-place predicate authorizes itself.",
-      "mutate": [{"file":"rust/crates/adapter-services/src/cell/heads/route/page_step.rs","find":"    unrestricted || !every_place\n","replace":"    unrestricted || every_place\n"}],
-      "expect": [{"file":"rust/crates/adapter-services/src/cell/heads/route/page_step.rs","function":"snapshot_allowed","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
+          "find": "    same_database && same_pool && same_scope\n",
+          "replace": "    same_pool && same_scope\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
+          "function": "same_reader",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_foreign_hint_advances_home": {
       "defect": "A read directed at another owner asks Home to advance.",
-      "mutate": [{"file":"rust/crates/adapter-services/src/cell/heads/route/page_step.rs","find":"        Some(owner) => owner == home,","replace":"        Some(owner) => owner != home,"}],
-      "expect": [{"file":"rust/crates/adapter-services/src/cell/heads/route/page_step.rs","function":"may_advance_home","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
+          "find": "        Some(owner) => owner == home,",
+          "replace": "        Some(owner) => owner != home,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
+          "function": "may_advance_home",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "history_invents_genesis": {
       "defect": "Asking for the latest restore or the floors is answered as asking for position zero.",
-      "mutate": [{
-        "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
-        "find": "HistoryQuestion::Restores { from_marker: None } | HistoryQuestion::Floors => None,",
-        "replace": "HistoryQuestion::Restores { from_marker: None } | HistoryQuestion::Floors => Some((0, None)),"
-      }],
-      "expect": [{
-        "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
-        "function": "unsealable_anchor",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
+          "find": "HistoryQuestion::Restores { from_marker: None } | HistoryQuestion::Floors => None,",
+          "replace": "HistoryQuestion::Restores { from_marker: None } | HistoryQuestion::Floors => Some((0, None)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
+          "function": "unsealable_anchor",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "history_loses_requested_time": {
       "defect": "The unsealable seal listing forgets the time of its requested cut.",
-      "mutate": [{
-        "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
-        "find": "Some((through, time_micros)),\n        HistoryQuestion::Restores { from_marker: Some(position) }",
-        "replace": "Some((through, None)),\n        HistoryQuestion::Restores { from_marker: Some(position) }"
-      }],
-      "expect": [{
-        "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
-        "function": "unsealable_anchor",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
+          "find": "Some((through, time_micros)),\n        HistoryQuestion::Restores { from_marker: Some(position) }",
+          "replace": "Some((through, None)),\n        HistoryQuestion::Restores { from_marker: Some(position) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
+          "function": "unsealable_anchor",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "history_reverses_restore": {
       "defect": "An undone refusal exchanges its restore marker and cap.",
-      "mutate": [{
-        "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
-        "find": "((marker, cap_time), (cap, cap_time))",
-        "replace": "((cap, cap_time), (marker, cap_time))"
-      }],
-      "expect": [{
-        "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
-        "function": "restored_cuts",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
+          "find": "((marker, cap_time), (cap, cap_time))",
+          "replace": "((cap, cap_time), (marker, cap_time))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
+          "function": "restored_cuts",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_cut_above_the_terminal_answers": {
       "defect": "A sealed database answers a cut that it never reached.",
@@ -177,8 +206,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
-          "find": "last <= through && same_database && same_birth",
-          "replace": "last <= through && same_birth"
+          "find": "last <= through && same_database",
+          "replace": "last <= through"
         }
       ],
       "expect": [
@@ -194,8 +223,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
-          "find": "last <= through && same_database && same_birth",
-          "replace": "same_database && same_birth"
+          "find": "last <= through && same_database",
+          "replace": "same_database"
         }
       ],
       "expect": [

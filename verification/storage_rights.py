@@ -60,10 +60,8 @@ PORT_ACTS = {
 WRAPPED = {
     (OPEN, "S3Objects::new"): (1, "Data: READ_STORE, WRITE_STORE and ERASE_STORE"),
     (OPEN, ".versioning"): (1, "OPEN_STORE"),
-    ("rust/crates/cell-custody/src/recovery_key_bucket.rs", ".versioning"): (1, "delegates to MemoryKeyBucket in tests"),
-    ("rust/crates/deploy/src/providers/key_home.rs", "S3Objects::new"): (2, "History and the buckets of both key homes"),
+    ("rust/crates/deploy/src/providers/key_home.rs", "S3Objects::new"): (1, "History and the buckets of both key homes"),
     ("rust/crates/deploy/src/providers/key_home/companion.rs", "S3Objects::new"): (1, "the key buckets, for BucketKeyService"),
-    ("rust/crates/deploy/src/providers/recovery.rs", "S3Objects::new"): (2, "SourceHistory, ServingRecovery and History"),
     ("rust/crates/deploy/src/providers/registers.rs", "S3Objects::new"): (1, "RTDB's and Logkeeper's registers buckets, whose table is iam.rs"),
     ("rust/crates/deploy/src/providers/head_look.rs", "S3Objects::new"): (1, "Logkeeper's registers bucket, whose table is iam.rs"),
     ("rust/crates/deploy/src/providers/key_home.rs", ".versioning"): (1, "OPEN_HOME"),
@@ -73,6 +71,7 @@ WRAPPED = {
 }
 # Media of tests and simulations, which reach no AWS.
 SIMULATED = {
+    "rust/crates/keys/src/log_bucket.rs", "rust/crates/keys/src/memory.rs",
     "rust/crates/cell-custody/src/logkeeper_logs.rs", "rust/crates/host/src/memory.rs", "rust/crates/keys/src/compartment.rs",
 }
 
@@ -174,7 +173,7 @@ def code_faults(root, rights, variants, functions, rows):
 
 # Logkeeper's names for the acts and the places of a keeper, in those of our table.
 KEEPER_ACTS = {"Read": "GetObject", "Label": "HeadObject", "Create": "CreateObject", "Replace": "ReplaceObject"}
-KEEPER_PLACES = {"Hints": "KeeperHints", "GroupDirectories": "KeeperDirectories", "SegmentKeys": "SegmentKeys"}
+KEEPER_PLACES = {"Hints": "KeeperHints", "SegmentKeys": "SegmentKeys"}
 
 
 def keeper_table(root):
@@ -243,9 +242,9 @@ class Cell:
             "identity": {"name": variables["name"], "cell": variables["cell"], "region": region, "home_account": account},
             "network": {},
             "storage": {
-                "domain": "main", "registers_arn": local("registers_arn"), "log_registers_arn": local("log_registers_arn"),
+                "domain": "main", "registers_arn": local("registers_arn"),
                 "key_buckets": local("key_buckets"), "recovery_pool": local("recovery_pool"), "grants": {
-                    **{role: json.dumps(local("grants")[role]) for role in ("node", "node_keys", "worker", "follower", "node_disposal")},
+                    **{role: json.dumps(local("grants")[role]) for role in ("node", "node_keys", "node_log", "worker", "follower", "node_disposal")},
                     "recovery_node": json.dumps(local("recovery_node_statements")),
                 },
             },
@@ -358,7 +357,8 @@ def world(root):
             "history_bucket": of("resource", "aws_s3_bucket", "recovery_history").get("bucket"),
             "replica_key_bucket": of("resource", "aws_s3_bucket", "replica_keys").get("bucket"),
             "replica_kms_key_arn": of("resource", "aws_kms_replica_key", "domain").get("arn"),
-            "reader_role_arn": f"arn:aws:iam::{HOME}:role/rtdb-loss/cell-a", "trust_pem": "pem", "retired_ca_pem": [],
+            "reader_role_arn": f"arn:aws:iam::{HOME}:role/rtdb-loss/cell-a",
+            "pool_signers": {"app": {"present": "MCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=", "former": []}},
         }),
     })
 
@@ -373,9 +373,8 @@ def world(root):
     storage = lambda name: of("resource", "aws_s3_bucket", name).get("bucket")
     fleet = Module(root / "aws/terraform/rtdb-cell/keeper-fleet", {
         "name": names["name"], "cluster": names["cell"], "registers_bucket_name": storage("log_registers"), "image_repository_name": "keeper", "metrics": None,
-        "pool_bindings": source.module.local("keeper_pool_bindings"),
         "issuer": {"function_arn": f"arn:aws:lambda:{SERVING}:{HOME}:function:issuer"},
-        "key_buckets": {"primary": storage("primary_log_keys"), "secondary": storage("replica_log_keys"), "secondary_region": RECOVERY, "scopes": ["main"]},
+        "key_buckets": {"main": {"primary": storage("primary_log_keys"), "secondary": storage("replica_log_keys"), "secondary_region": RECOVERY}},
     }, computed(HOME, SERVING, RECOVERY))
     cell, keepers = role_policies(source.module), role_policies(fleet)
     held = {
@@ -416,7 +415,7 @@ def places(source, pool):
     data, keys, replica, history = (of("aws_s3_bucket", name).get("bucket") for name in ("data", "primary_keys", "replica_keys", "recovery_history"))
     serving = of("aws_s3_bucket", "recovery_serving")[0].get("bucket")
     log_primary, log_replica = (of("aws_s3_bucket", name).get("bucket") for name in ("primary_log_keys", "replica_log_keys"))
-    registers, log_registers = (of("aws_s3_bucket", name).get("bucket") for name in ("registers", "log_registers"))
+    log_registers = of("aws_s3_bucket", "log_registers").get("bucket")
     domain_keys, log_keys = source.module.local("domain_keys"), source.module.local("log_keys")
     tables = source.module.local("witness_tables")
     home = lambda path: [(bucket, f"keys/main/{path}") for bucket in (keys, replica)]
@@ -431,7 +430,7 @@ def places(source, pool):
         "RecoveryKeys": home("recovery/" + "c" * 64 + "/00000000000000000001"),
         "DueSigningKeys": home(f"due-signing/v1/cell-a/{pool}/1"), "SessionStateKeys": home(f"session-state/v1/cell-a/{pool}/1"),
         "DomainKey": [(arn, "domain") for arn in domain_keys], "KeyHomeKey": [(arn, "scope") for arn in domain_keys],
-        "LogKey": [(arn, "scope") for arn in log_keys],
+        "LogKey": [(log_keys[0], "scope")], "LogKeyReplica": [(log_keys[1], "scope")],
         "History": [(history, "history/one")], "ServingRecovery": [(serving, "history/one")],
         "Witness": [(table, key) for table in tables for key in (source.module.local("witness_cell_key"), exposure)],
         "SourceKeyBucket": lost(""), "SourceLineageKeys": lost("lineage/" + "a" * 32),
@@ -440,9 +439,6 @@ def places(source, pool):
         "SourceHistory": [(history, "family/main/one")], "SourceWitnessCell": [(tables[1], source.module.local("witness_cell_key"))],
         "SourceWitnessExposures": [(tables[1], exposure)],
         "KeeperHints": [(log_registers, f"hint/cell-a/{name}") for name in ("_admission", "_clocks/one", "_keepers/one", "zone/b/_members")],
-        "KeeperDirectories": [(log_registers, f"dir/cell-a/main/app/{name}") for name in ("head", "v/1")],
-        "PoolNames": [(registers, "registers/rtdb/pool/")],
-        "PoolBindings": [(registers, "registers/rtdb/pool/app/pool-create/rtdb-identity/pool-domain/domain")],
     }
 
 
@@ -533,7 +529,7 @@ def right_faults(root, rights, rows):
 @cache
 def pool_registers(root):
     module = Module(root / "aws/terraform/rtdb-pool", {
-        "cell": {"identity": {"cell": "cell-a", "name": "x"}, "storage": {"registers_arn": "arn:aws:s3:::reg", "log_registers_arn": "arn:aws:s3:::log-reg", "domain": "main"}},
+        "cell": {"identity": {"cell": "cell-a", "name": "x"}, "storage": {"registers_arn": "arn:aws:s3:::reg", "domain": "main"}},
         "pool": "app",
     }, computed(HOME, SERVING, RECOVERY))
     module.memo["cell"] = "cell-a"

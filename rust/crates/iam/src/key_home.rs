@@ -1,7 +1,9 @@
-//! The IAM statements of the key homes: who reads, creates, replaces and unwraps which key.
+//! The IAM statements of RTDB's key home: who reads, creates, replaces and unwraps which key.
 //!
-//! There are two homes, each with two buckets and a multi-Region KMS key of its own. Logkeeper's holds the segment keys and the
-//! KEKs that wrap them. RTDB's holds every other key. Each key object lies under `keys/<domain>/` in both buckets of its home.
+//! There are two homes, each with two buckets and a multi-Region KMS key of its own. The log's holds the segment keys and the
+//! KEKs that wrap them, and Logkeeper says who may do what there ([`super::log_clients`]). RTDB's holds every other key. Each key
+//! object lies under `keys/<domain>/` in both buckets of its home. Of the log's home this module says three things: what else a
+//! node and a follower ask its buckets, that no worker reads there, and that no node deletes there.
 //!
 //! | below `keys/<domain>/`                          | what                                  | who writes                              |
 //! |-------------------------------------------------|---------------------------------------|-----------------------------------------|
@@ -13,8 +15,6 @@
 //! | `recovery/<space>/<generation>`                 | the keys of the recovery buckets      | node: creates, retires after the expiry |
 //! | `due-signing/v1/<cell>/<pool>/<version>`        | a pool's due signing keys             | control: creates                        |
 //! | `session-state/v1/<cell>/<pool>/<version>`      | a pool's session-state keys           | node: creates                           |
-//! | `log/<log>/seg/<segment>`, in the log's home    | a segment's key                       | node: creates, retires                  |
-//! | `kek/<pool>`, `kek/<pool>/g<generation>`, there | the KEKs of a pool's segment keys     | node: creates                           |
 //!
 //! A worker reads the lineage keys and their KEKs, the keyrings and the token keys. It reads no log and opens no custody group. A
 //! follower reads what a node reads, and writes nothing.
@@ -36,7 +36,7 @@ use super::{Callers, Condition, Effect, Facts, Resource, Root, Statement};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_home_w40_step;
-use key_home_w40_step::{Area, Directory, Home, Keys, LogKeys, PoolKeys, area_of, home_of, names_domain, names_purpose, needs_pool};
+use key_home_w40_step::{Area, Directory, Home, Keys, PoolKeys, area_of, home_of, names_domain, names_purpose, needs_pool};
 pub(super) use key_home_w40_step::Wrapping;
 
 /// The entries of the encryption context by which Logkeeper's `AwsKms` names the storage domain and what it wraps.
@@ -47,6 +47,8 @@ const GET: &str = "s3:GetObject";
 const PUT: &str = "s3:PutObject";
 const LIST: &str = "s3:ListBucket";
 const VERSIONING: &str = "s3:GetBucketVersioning";
+const REPLICATION: &str = "s3:GetReplicationConfiguration";
+const OBJECT_LOCK: &str = "s3:GetBucketObjectLockConfiguration";
 
 fn directory_name(directory: Directory) -> &'static str {
     match directory {
@@ -74,8 +76,6 @@ impl Keys {
             Area::Directory(directory) => format!("{}/*", directory_name(directory)),
             Area::Custody => format!("{}/*/{}/*", directory::LINEAGES, directory::CUSTODY),
             Area::Tokens => format!("{}/*", "?".repeat(64)),
-            Area::Log(LogKeys::Segments) => "log/*/seg/*".into(),
-            Area::Log(LogKeys::Keks) => "kek/*".into(),
             Area::Pool(keys) => pool_pattern(keys, cell, pool),
         }
     }
@@ -87,8 +87,8 @@ pub(super) enum Place {
     /// The two buckets themselves.
     Buckets(Home),
     Objects(Keys),
-    /// The KMS key and its replica.
-    KmsKeys(Home),
+    /// The storage domain's KMS key and its replica.
+    DomainKeys,
 }
 
 /// The facts of the key homes in one deployment.
@@ -100,8 +100,6 @@ pub struct KeyHomeFacts {
     pub log_key_buckets: Vec<String>,
     /// The ARNs of the storage domain's KMS key and its replica.
     pub domain_keys: Vec<String>,
-    /// The ARNs of the log's KMS key and its replica.
-    pub log_keys: Vec<String>,
     /// The ARN patterns of the worker roles that write in RTDB's key home.
     pub key_workers: Vec<String>,
     /// The control role that writes there.
@@ -121,7 +119,6 @@ impl KeyHomeFacts {
             key_buckets: arns(&["arn:aws:s3:::cell-keys", "arn:aws:s3:::cell-keys-2"]),
             log_key_buckets: arns(&["arn:aws:s3:::cell-log-keys", "arn:aws:s3:::cell-log-keys-2"]),
             domain_keys: arns(&["arn:aws:kms:r1:1:key/mrk-domain", "arn:aws:kms:r2:1:key/mrk-domain"]),
-            log_keys: arns(&["arn:aws:kms:r1:1:key/mrk-log", "arn:aws:kms:r2:1:key/mrk-log"]),
             key_workers: arns(&["arn:aws:iam::1:role/rtdb.c1.*.worker"]),
             key_control: arns(&["arn:aws:iam::1:role/rtdb.c1.control"]),
             partner_nodes: arns(&["arn:aws:iam::2:role/rtdb.c2.recovery.node"]),
@@ -140,8 +137,7 @@ impl Place {
         };
         match self {
             Self::Buckets(home) => buckets(home).clone(),
-            Self::KmsKeys(Home::Rtdb) => homes.domain_keys.clone(),
-            Self::KmsKeys(Home::Log) => homes.log_keys.clone(),
+            Self::DomainKeys => homes.domain_keys.clone(),
             Self::Objects(keys) => {
                 let pool = if needs_pool(keys) { pool.expect("pool scope was bound before rendering") } else { "" };
                 let (domain, pattern) = (facts.domain.as_str(), keys.pattern(facts.cell.as_str(), pool));
@@ -158,8 +154,7 @@ impl Place {
         };
         match self {
             Self::Buckets(home) => buckets(home).into(),
-            Self::KmsKeys(Home::Rtdb) => "domain_keys".into(),
-            Self::KmsKeys(Home::Log) => "log_keys".into(),
+            Self::DomainKeys => "domain_keys".into(),
             Self::Objects(keys) => format!(
                 r#"[for bucket in {} : "${{bucket}}/{KEY_HOME_PREFIX}/${{domain}}/{}"]"#, buckets(home_of(keys)), keys.pattern("${cell}", "${pool}"),
             ),
@@ -210,46 +205,42 @@ fn replace(sid: &str, keys: &[Keys]) -> Statement { allow(sid, &[PUT], &objects(
 
 /// What `BucketKeyService` asks of both buckets when it opens, and a process of the buckets of the log's home. It refuses a bucket
 /// that keeps versions, is replicated or has a lock.
-const POSTURE: [&str; 3] = [VERSIONING, "s3:GetReplicationConfiguration", "s3:GetBucketObjectLockConfiguration"];
+const POSTURE: [&str; 3] = [VERSIONING, REPLICATION, OBJECT_LOCK];
 
 /// S3 answers 404 for a key that nobody wrote only to a caller that may list the bucket. Otherwise it answers 403, which reads as
-/// unavailable, so every create would fail. The buckets of both homes hold only this cell's domain, and S3 judges this without a
-/// prefix, so the grant names none.
-fn list(sid: &str, home: Home) -> Statement { allow(sid, &[LIST], &[Place::Buckets(home)], None) }
+/// unavailable, so every create would fail. The buckets hold only this cell's domain, and S3 judges this without a prefix, so the
+/// grant names none.
+fn list() -> Statement { allow("KeyBucketList", &[LIST], &[Place::Buckets(Home::Rtdb)], None) }
 
 /// `BucketKeyService` also asks whether the domain's key and its replica are enabled, symmetric and multi-Region.
-fn describe(sid: &str) -> Statement { allow(sid, &["kms:DescribeKey"], &[Place::KmsKeys(Home::Rtdb)], None) }
+fn describe(sid: &str) -> Statement { allow(sid, &["kms:DescribeKey"], &[Place::DomainKeys], None) }
 
 fn open_rtdb() -> Vec<Statement> {
     vec![
         allow("KeyBucketPosture", &POSTURE, &[Place::Buckets(Home::Rtdb)], None),
-        list("KeyBucketList", Home::Rtdb),
+        list(),
         describe("DomainKeyDescribe"),
     ]
 }
 
-fn open_log() -> Vec<Statement> {
-    vec![
-        allow("LogKeyBucketPosture", &POSTURE, &[Place::Buckets(Home::Log)], None),
-        list("LogKeyBucketList", Home::Log),
-    ]
-}
+/// Logkeeper's own statements let a node and a follower read whether the log's buckets keep versions, and this the rest.
+fn open_log() -> Statement { allow("LogKeyBucketPosture", &[REPLICATION, OBJECT_LOCK], &[Place::Buckets(Home::Log)], None) }
 
 const WRAP: [&str; 2] = ["kms:Encrypt", "kms:Decrypt"];
 const UNWRAP: [&str; 1] = ["kms:Decrypt"];
 
-fn use_key(sid: &str, uses: &[&'static str], home: Home, wrapping: Wrapping) -> Statement {
-    allow(sid, uses, &[Place::KmsKeys(home)], Some(Condition::Wraps(wrapping)))
+fn use_key(sid: &str, uses: &[&'static str], wrapping: Wrapping) -> Statement {
+    allow(sid, uses, &[Place::DomainKeys], Some(Condition::Wraps(wrapping)))
 }
 
 /// What a node reads to serve its databases, and a follower to serve relayed reads.
-const NODE_KEYS: [Keys; 7] = [Keys::Lineages, Keys::Keyrings, Keys::Segments, Keys::LogKeks, Keys::LineageKeks, Keys::Tokens, Keys::Recovery];
+const NODE_KEYS: [Keys; 5] = [Keys::Lineages, Keys::Keyrings, Keys::LineageKeks, Keys::Tokens, Keys::Recovery];
 
 fn node_objects() -> Vec<Statement> {
     vec![
         read("KeyObjectsRead", &NODE_KEYS),
-        // A lineage key at a database's birth, a custody group key, a publication's keyring, a segment's key at genesis, the KEKs of
-        // its pool, a generation of token keys or of a recovery bucket.
+        // A lineage key at a database's birth, a custody group key, a publication's keyring, the lineage KEK of its pool, a
+        // generation of token keys or of a recovery bucket.
         create("KeyObjectsCreateOnly", &NODE_KEYS),
         // A node names a keyring's objects, punctures one, records an erase and retires the keyring once collection deleted every
         // object that it covers.
@@ -274,7 +265,6 @@ fn worker_objects() -> Vec<Statement> {
 fn retirement() -> Vec<Statement> {
     vec![
         replace("LineageTombstone", &[Keys::Lineages]),
-        replace("SegmentKeyTombstone", &[Keys::Segments]),
         replace("GenerationTombstone", &[Keys::Tokens, Keys::Recovery]),
     ]
 }
@@ -286,10 +276,10 @@ fn stage_session_state() -> Statement { create("StagePoolSessionStateKey", &[Key
 fn control() -> Vec<Statement> {
     vec![
         allow("KeyBucketVersioning", &[VERSIONING], &[Place::Buckets(Home::Rtdb)], None),
-        list("KeyBucketList", Home::Rtdb),
+        list(),
         read("ReadDueSigningKeys", &[Keys::EveryDueSigning]),
         create("CreateDueSigningKeys", &[Keys::EveryDueSigning]),
-        use_key("WrapDueSigningKeys", &WRAP, Home::Rtdb, Wrapping::DueSigning),
+        use_key("WrapDueSigningKeys", &WRAP, Wrapping::DueSigning),
     ]
 }
 
@@ -306,20 +296,22 @@ fn put_boundary() -> Vec<Statement> {
 
 /// The grants of a member account's role in the key buckets: those of the home role, with its own pool's keys. S3 limits a bucket's
 /// policy to 20 KiB, so the statements are as few as they can be.
-fn member(homes: &[Home], grants: Vec<Statement>, pool_keys: bool) -> Vec<Statement> {
-    let buckets = homes.iter().copied().map(Place::Buckets).collect::<Vec<_>>();
-    let mut statements = vec![allow("KeyBucketPosture", &[POSTURE.as_slice(), &[LIST]].concat(), &buckets, None)];
-    statements.extend(grants);
-    if pool_keys { statements.push(read("ReadPoolKeys", &[Keys::DueSigning, Keys::SessionState])); }
-    statements
+fn member(grants: Vec<Statement>) -> Vec<Statement> {
+    let posture = allow("KeyBucketPosture", &[POSTURE.as_slice(), &[LIST]].concat(), &[Place::Buckets(Home::Rtdb)], None);
+    [vec![posture], grants].concat()
+}
+
+/// Those of a node or a follower, which also opens the log's home and its pool's own keys.
+fn log_member(grants: Vec<Statement>) -> Vec<Statement> {
+    member([vec![open_log()], grants, vec![read("ReadPoolKeys", &[Keys::DueSigning, Keys::SessionState])]].concat())
 }
 
 /// How a member account's role uses the KMS keys, for the keys' own policies.
 fn member_use(uses: &[&'static str]) -> Vec<Statement> {
     vec![
         describe("KeyDescribe"),
-        use_key("DomainEnvelope", uses, Home::Rtdb, Wrapping::Generations),
-        use_key("KeyHomeEnvelope", uses, Home::Rtdb, Wrapping::PoolKeys),
+        use_key("DomainEnvelope", uses, Wrapping::Generations),
+        use_key("KeyHomeEnvelope", uses, Wrapping::PoolKeys),
     ]
 }
 
@@ -332,8 +324,8 @@ fn recovery_source() -> Vec<Statement> {
         // The key home opens no bucket before it knows that the bucket keeps no versions.
         allow("OpenSourceKeyBucket", &[VERSIONING], &[Place::Buckets(Home::Rtdb)], None),
         read("ReadSourceRecoveryKeys", &RESTORED),
-        use_key("DecryptSourceKeyEnvelopes", &UNWRAP, Home::Rtdb, Wrapping::Generations),
-        use_key("DecryptSourceKeyHome", &UNWRAP, Home::Rtdb, Wrapping::PoolKeys),
+        use_key("DecryptSourceKeyEnvelopes", &UNWRAP, Wrapping::Generations),
+        use_key("DecryptSourceKeyHome", &UNWRAP, Wrapping::PoolKeys),
     ]
 }
 
@@ -354,7 +346,7 @@ fn partner_bucket() -> Vec<Statement> {
 fn partner_key() -> Vec<Statement> {
     [("RecoveryPartnersDecryptSourceEnvelopes", Wrapping::Generations), ("RecoveryPartnersDecryptSourceKeyHome", Wrapping::PoolKeys)]
         .map(|(sid, wrapping)| of_resource(allow(
-            sid, &UNWRAP, &[Place::KmsKeys(Home::Rtdb)], Some(Condition::WrapsFrom(wrapping, Callers::PartnerNodes)),
+            sid, &UNWRAP, &[Place::DomainKeys], Some(Condition::WrapsFrom(wrapping, Callers::PartnerNodes)),
         )))
         .to_vec()
 }
@@ -374,31 +366,30 @@ pub(super) fn sections(root: Root) -> Vec<(&'static str, Vec<Statement>)> {
         Root::Cell => vec![
             ("control", control()),
             // A node's statements are longer than IAM accepts inline for one role, so the pool attaches these parts apart.
-            ("node_open", [open_rtdb(), open_log()].concat()),
+            ("node_open", [open_rtdb(), vec![open_log()]].concat()),
             ("node", [vec![
-                use_key("DomainKeyUse", &WRAP, Home::Rtdb, Wrapping::Generations),
-                use_key("KeyHomeKeyUse", &WRAP, Home::Rtdb, Wrapping::PoolKeys),
-                use_key("LogKeyUse", &WRAP, Home::Log, Wrapping::PoolKeys),
+                use_key("DomainKeyUse", &WRAP, Wrapping::Generations),
+                use_key("KeyHomeKeyUse", &WRAP, Wrapping::PoolKeys),
             ], node_objects()].concat()),
             ("node_retirement", [retirement(), vec![
                 refuse("KeyHomesNeverDelete", &["s3:DeleteObject", "s3:DeleteObjectVersion"], &objects(&[Keys::All(Home::Rtdb), Keys::All(Home::Log)])),
             ]].concat()),
             // A worker unwraps the lineage KEK of a database's birth pool and the token keys, and wraps none.
             ("worker", [open_rtdb(), vec![
-                use_key("LineageKekUnwrap", &UNWRAP, Home::Rtdb, Wrapping::PoolKeys),
-                use_key("TokenKeyUnwrap", &UNWRAP, Home::Rtdb, Wrapping::Generations),
+                use_key("LineageKekUnwrap", &UNWRAP, Wrapping::PoolKeys),
+                use_key("TokenKeyUnwrap", &UNWRAP, Wrapping::Generations),
             ], worker_objects()].concat()),
             // A follower reads and unwraps what a node does, and writes nothing.
-            ("follower", [open_rtdb(), open_log(), vec![
-                use_key("DomainKeyUnwrap", &UNWRAP, Home::Rtdb, Wrapping::Generations),
-                use_key("KeyHomeKeyUnwrap", &UNWRAP, Home::Rtdb, Wrapping::PoolKeys),
-                use_key("LogKeyUnwrap", &UNWRAP, Home::Log, Wrapping::PoolKeys),
+            ("follower", [open_rtdb(), vec![
+                open_log(),
+                use_key("DomainKeyUnwrap", &UNWRAP, Wrapping::Generations),
+                use_key("KeyHomeKeyUnwrap", &UNWRAP, Wrapping::PoolKeys),
                 read("KeyObjectsRead", &NODE_KEYS),
             ]].concat()),
             ("put_boundary", put_boundary()),
-            ("member_node", [member(&[Home::Rtdb, Home::Log], [node_objects(), retirement()].concat(), true), vec![stage_session_state()]].concat()),
-            ("member_worker", member(&[Home::Rtdb], worker_objects(), false)),
-            ("member_follower", member(&[Home::Rtdb, Home::Log], vec![read("KeyObjectsRead", &NODE_KEYS)], true)),
+            ("member_node", log_member([node_objects(), retirement(), vec![stage_session_state()]].concat())),
+            ("member_worker", member(worker_objects())),
+            ("member_follower", log_member(vec![read("KeyObjectsRead", &NODE_KEYS)])),
             ("member_node_use", member_use(&WRAP)),
             ("member_worker_use", member_use(&UNWRAP)),
             ("member_follower_use", member_use(&UNWRAP)),

@@ -1,4 +1,4 @@
-import Logkeeper.PrivateView
+import RTDB.System.PrivateView
 
 set_option autoImplicit false
 
@@ -55,8 +55,8 @@ that every record that a caller was told of is in the image at the cut of the En
 ## A restore that publishes
 
 Its execution has the working head as its register, from the claim on. The publication changes nothing in that
-execution. In that time RTDB answers no ordinary read, and a read of the restore basis gets the parked base. Logkeeper's
-`PublicReads` (86c985e5) proves that no public read goes back around such a restore. `PublishedRestore` derives what it
+execution. In that time RTDB answers no ordinary read, and a read of the restore basis gets the parked base.
+`PublicView` proves that no public read goes back around such a restore. `PublishedRestore` derives what it
 asks of RTDB.
 
 Lean was not run on this file.
@@ -68,7 +68,8 @@ open _root_.Logkeeper.Ideal
 open _root_.Logkeeper.NativeRun (Ledger Built)
 open _root_.Logkeeper.NativeMoves (Backed runCalls)
 open _root_.Logkeeper.ReplacedWriter (CallsAt Chosen Vote Grounds)
-open _root_.Logkeeper.PrivateView (SameSegment publicly rest_of_private Cancelled history_kept)
+open _root_.Logkeeper.PublicReads (history_kept)
+open RTDB.System.PrivateView (SameSegment publicly rest_of_private Cancelled)
 
 variable {W R D X : Type} {H : ChainHash D R} {d0 : D}
 

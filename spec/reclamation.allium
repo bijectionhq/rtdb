@@ -271,151 +271,52 @@ entity ReclamationState {
 
 ---- Rules
 
-entity KeeperRelease {
-    -- One keeper journal entry per database and segment owns the state of every genesis store, independently of the key retirement journal.
-    -- Registration writes that entry, the database index and then the pool work name before requesting retirement or handing over the installation.
-    -- A retry must match the pool, segment, issue time and roster and preserves partial and complete settlement.
-    -- A final read distinguishes unpaid, paid and sealed. A seal supplies no handover receipt, even for a delayed create.
-    -- A segment of an ended database gets the same row, a declared loss and a segment known only by name included.
-    -- Before any key creation or keeper request for a new segment, installed-keepers records its pool and members beside the head, under registers/rtdb/keepers/<domain>/<database>/.
-    -- Only an installed segment can take its first record.
-    -- Even a failed swap leaves that entry until the journal and pending index take over.
-    -- A sweep that finds a key only by listing learns no member from it. It turns the record into a row before it deletes the key. A listed segment without a record or a row was never installed and never held a record.
-    -- An ended log settles from its journal alone only when no record is left and no row names a segment outside the journal (release::journal_settles_log). Otherwise the complete key listing settles it.
-    -- The segment key is then destroyed in both regions, by a node of any pool of the domain.
-    -- Fencing callers hold no raw maintenance port.
-    -- Covered and terminal segment drops and physical release require the exact journal roster receipt.
-    -- Terminal key listing requires the journaled ending. Pre-barrier retirement requires registration for that key and those bounds.
-    -- Key retirement never sends a physical drop.
-    -- RTDB requests every attempt, starting with the first, from the segment's own pool for the stores still owed, including after a pool move.
-    -- Logkeeper alone admits each attempt against the pool and both key tombstones. A refusal settles nothing, even on an empty request.
-    -- RTDB still reconciles an uncertain key deletion separately for its retirement journal.
-    -- A keeper frees the segment only after it reads both key tombstones itself. Until then it refuses, and it is asked again.
-    -- A keeper signs its answer for its own store, and only once none of that store's files holds a record of the segment. While a checkpoint covering the drop is pending, the keeper can still report erasing.
-    -- A store that never held the segment counts only once no genesis of it can still arrive, so the row holds a time by which the genesis was issued.
-    -- A genesis member settles only on that signed answer of the exact store its genesis named, or on an operator's permanent record that this exact store is destroyed.
-    -- The record must name the keeper and store in its register key under this cell, with a nonblank audit statement of at most 1024 bytes including surrounding whitespace.
-    -- The admitted release supplies the evidence for every member in this pass.
-    -- A reply from the original store or a reply of uncertain origin at any step blocks settlement by destruction record for the whole attempt.
-    -- A final signed release from that store still settles the debt.
-    -- An unreadable operator record grants no substitution for that store and does not prevent collecting signed answers.
-    -- A settled member never owes again. A tagged write persists the final state before removing the pending index.
-    -- A delayed handover can recreate the index alone. The worker removes it on reading the settled journal without requesting another release.
-    -- The journal remains until every duty has settled and the database permanently seals keeper-registration.
-    -- A missing registration requires a successful conditional create or a fresh read of the winner.
-    -- The open register can only become sealed. The seal remains after the last journal entry goes.
-    -- The same rule applies to an ended node's own logs before its served-log record goes.
-    -- For each served or probe log persist the node, regional continuation and whether the traversal saw work, even over fully filtered pages.
-    -- An attempted key whose retirement failed leaves work outstanding. Only a complete clean traversal can allow journal closure.
-    -- A bounded journal scan cleans late creates after the seal, even if a crash left no index.
-    -- RTDB owns retries from this durable row. Each pool node waits KEEPER_RELEASE_RETRY before a pass.
-    -- Each pool worker lists one page under keeper-work/<pool> and follows the provider continuation until the end.
-    -- Every worker retains its own listing history across passes. A repeated continuation or three failed resumes reports an incident and restarts that directory.
-    -- It advances even on a page of malformed names or failed releases. The traversal count measures unsettled attempts.
-    -- Hold cleanup and the journal, database index and pool index scans run independently of one another and of pool retries.
-    -- A bounded scan in any pool can remove either stale name on a paid row or permanent seal.
-    -- The database scan republishes missing pool names for outstanding rows and checks settlement again after creating each name.
-    -- An invalid index name is reported and left in place. It cannot stop retries for other entries or authorize disposal.
-    -- Logkeeper runs one attempt per requested member, including any fence and second drop required in that attempt.
-    -- keeper_release_passes counts visits to a fixed backlog at full pass capacity.
-    -- Neither a visit nor elapsed time establishes physical destruction. There is no deadline for a covering checkpoint.
-    -- Disposal waits for all pending indexes and all segment keys to settle (release::drops_complete). Its root objects do not wait for the keepers.
-    -- After a move, the old pool remains responsible for every installed-keepers entry naming it, even outside the public chain.
-    -- Hold cleanup checks the live chain, then installed-keepers, then the pending index.
-    -- A parked terminal head at position zero of its own log has no local chain, whether its basis is empty or a fork.
-    -- The final inventory advances the installation directory revision to exclude delayed registrations.
-    -- A pass handles at most eight holds and advances each inventory by at most 32 entries including failed attempts.
-    -- The old pool journals each candidate and hands over confirmed rosters at the end of each installation page.
-    -- The first traversal attempts cancellation, ordinary orphan retirement and confirmation of existing tombstones independently of the prefix journal.
-    -- The current pool separately scans at most eight route candidates per pass, up to 32 installation names each.
-    -- Each live node separately scans its own served and probe logs, one independent cursor and up to 32 names per log per pass.
-    -- The bound register supplies both addresses. Missing, foreign and terminal heads admit no local cleanup.
-    -- A changed tag or one retry interval schedules reservations and unmatched public swaps. Only durable withdrawal excludes admission.
-    -- Public attempts require a stale or fenced head tag and no named or protected winner. Private attempts require a later public revision and no selected-chain protection.
-    -- Logkeeper checks the exact recorded exclusion and live envelope independently after any wake, annex change or move.
-    -- Terminal handover fences late reservations and closes withdrawn attempts across all pools in batches of at most 32.
-    -- Until handover, repeating this traversal recovers a cancelled turn even when the database never moves.
-    -- Only outstanding ordinary candidates can require a second traversal with a settled prefix under the same Cold checkpoint.
-    -- Each proof step follows at most 256 predecessor links or reads one page of up to 256 rows. It checks every overlapping copy and rejects competing successors.
-    -- The final pending scan advances by one page per pass. A malformed pending name, incomplete inventory or interrupted traversal cannot release the hold.
-    -- A pending name restored after pool retirement can be removed during disposal from durable settlement alone.
-    -- A segment with a live key, an installation entry or a pending release in that pool keeps the hold.
-    -- Any read error keeps the hold.
-    -- A declared loss takes that hold before its End, and for a lost log the search for live keys starts at the lost segment.
-    members: List<MemberBytes>
-    key_tombstoned: Boolean
+entity PoolSegmentHold {
+    -- A pool writes this record for a database before it lets the database move away or declares it lost, while the route still names the pool.
+    -- The pool may not retire while the record stands, because segments that it wrote are still on record there.
+    -- Whoever holds the database now trims or disposes of them. Any node of the storage domain can.
+    -- A node of the former pool judges each hold every 30 seconds and destroys nothing.
+    -- A hold ends once Logkeeper has no segment of the database on record that this pool wrote, or once nothing of the log is left (LogRetirement gone).
+    -- Logkeeper forgets a segment only when its key and every store of it are settled.
+    -- An error is no answer, and the hold stands.
+    -- A database that came back and left again wrote the hold anew. A release names the write that it judged and leaves a later one.
+    database: history/DatabaseId
+    on_record: Boolean
 }
 
-entity SegmentRetirement {
-    -- Before sending a live drop, record its immutable segment identity and fenced extent in RTDB's collection catalog, alongside a table catalog's pruning horizon evidence.
-    -- Pending survives a process or keeper restart as exact retry bookkeeping.
-    -- An admitted genesis can certify where the database's own log begins, including a fork or a declared-loss successor.
-    -- A missing segment description supplies no coverage or settlement.
-    -- The Logkeeper drop must admit the exact segment in the call that starts its live key deletion.
-    -- Checkpoint confirmation, drop preparation, deletion and pre-barrier key retirement can cross the same missing predecessor.
-    -- Each such step requires the stored genesis named by the chain and Logkeeper evidence for every store in that genesis.
-    -- Before a scoped head replaces an empty segment, the installed-keepers entry retains its full genesis by id.
-    -- Empty segments have no pack and can share a base. The keeper duty is recorded before deletion and the genesis remains through readmission.
-    -- An absent copy or incomplete set of statements supplies no proof. A failed read reports its refusal, including permission and integrity errors.
-    -- A pass may reuse a complete absence proof. It must observe key state afresh.
-    -- A retry sends the same Logkeeper operation for the exact segment under a trim basis decided again for that attempt.
-    -- The row names no checkpoint, so a retry goes out under the root registered now and never waits for the one it was first sent under.
-    -- Following a deletion that already happened needs no basis and starts none.
-    -- A single tagged row records the fenced extent, sender authority, withdrawal and settlement.
-    -- The ledger derives the extent from the supplied segment and end, checks predecessor and keeper admission, then awaits the preparation callback.
-    -- Only fresh admission with completed preparation installs First, starting at generation zero.
-    -- A definite Needed refusal withdraws only the sole sender whose generation still owns the row.
-    -- Withdrawn retains that generation so readmission advances it exactly once.
-    -- No edit lowers a held generation, and a delayed refusal of an older generation leaves a readmitted First, a Shared, a Terminal or a Settled row unchanged (RTDB.Reclaim.SegmentDropJournal).
-    -- The row licenses journal accounting only, never a key deletion: readmission after Withdrawn passes predecessor tiling, Logkeeper admission and preparation again, and Logkeeper's drop admits the exact segment once more in the call that deletes its key.
-    -- That Logkeeper call re-reads no head between its admission and the key deletion, so a drop rests on the premise that no head transition in that window makes the admitted segment needed again.
-    -- No phase before Settled implies a destroyed key, and Settled certifies the acknowledged two-region key tombstone, never removal of keeper member bytes.
-    -- After 2^128 such intervals a further live registration refuses without wraparound, leaving terminal work available.
-    -- Duplicate delivery cannot apply a changed proposal twice within a single journal lifetime.
-    -- Crashes, timeouts and canceled futures count every installed effect even when the reply is lost.
-    -- Competing live sends install Shared before sending so a delayed refusal cannot withdraw a possible effect.
-    -- A retry rechecks First or Shared at the row decision and never recreates missing authority.
-    -- After live registration and before invoking Logkeeper, require a positive open database lease read or a successful create of that open row.
-    -- A tagged miss, a lost creation reply or a conflict with the permanent disposal seal withholds the send.
-    -- A late segment journal write after sweep cannot pass this gate.
-    -- Both a changed registration and an unchanged Shared retry require a continuously active preparation on this range.
-    -- The first installed acknowledgement fixes the deadline through every read before the first physical sweep, including reads after the permanent seal.
-    -- Each observed copy in a released range has an installation before its read, and a settlement on that span with the same deadline when the scan finishes.
-    -- Journal reads may observe different prefixes of the delivery history for each key.
-    -- Pending and Withdrawn require fresh preparation before a live send.
-    -- Terminal work and positive tombstone observation revoke live authority and cannot prepare a retry.
-    -- A withdrawn extent blocks collection until a fresh admission or independently confirmed disposal reaches settlement.
-    -- Extent observations never alter sender authority, and settlement preserves the first lease deadline through every later edit.
-    -- A live send supplies the exact span and all known ancestry at its final journal decision.
-    -- Settlement compares the span supplied to recovery against that same tagged row.
-    -- Compatible terminal evidence and acknowledgments retain the strongest ancestry while conflicting spans or links fail closed.
-    -- Without coverage or after a definite refusal, reconciliation can only follow an already observed tombstone at the exact segment key object.
-    -- A post-split Needed refusal cannot retract settlement of an earlier sender on the same row.
-    -- Return Dropped only after regional confirmation, recovery retirement and witnessed deadline publication.
-    -- A missing key object, keeper refusal or wrapping key failure supplies no tombstone evidence.
-    -- Writer failover recovery and parked-segment retirement share one five-way key state (Live, Missing, Unsettled, Inaccessible, Tombstoned) and one probe outcome (Tombstoned, Undropped, Unresolved).
-    -- Only a positively observed key-home tombstone (Tombstoned) proves retirement.
-    -- The key observation follows the description attempt, including NotFound, Punctured, Lapsed, Unreachable, Busy or no predecessor.
-    -- A live parked read racing retirement needs a new key observation even on a cached page or advancing trim, as well as after Punctured, NotFound or Lapsed.
-    -- A retired key settles only that segment and supplies no predecessor link.
-    -- After confirmed retirement and lease lapse, both retained and newly opened key caches must refuse that exact key as punctured.
-    -- A store failure cannot stand in for the puncture observation.
-    -- Residual.reopen derives both regional observations from the same key history after the answer, then waits for the later of the previous deadline and the new lease bound.
-    -- When a covered predecessor is positively tombstoned and keepers still describe its genesis, recovery continues walking older predecessors without splicing past the gap, recording any older unretired segment durably as outstanding work.
-    -- When a covered predecessor or parked segment is missing, inaccessible or undescribed without a positive tombstone, recovery records durable outstanding work in SegmentRetirement (without registering a drop sender) and proceeds on the covering root instead of blocking recovery.
-    -- Live retries process SegmentRetirement rows oldest-first by extent, stop live retries behind an unsettled older segment, and require a registered drop sender before bypassing pre-drop preparation.
-    -- Parking refuses while any rolled tail segment or outstanding SegmentRetirement row remains unsettled, and collection certification includes pending segment drops.
-    -- A checked dropped ending can initiate terminal deletion for the exact local extents its checked predecessor walk opens.
-    -- Every key deletion RTDB sends itself carries the stored disposal or release with the checked public End, or the released cut with its verified covering checkpoint and the checked public Hot chain.
-    -- A restore's private head view authorizes neither.
-    -- An unknown effect stays pending for retry on the same row.
-    -- Regional acknowledgement of the exact key tombstone must precede recovery slot retirement and journal settlement.
-    -- The log checks that the acknowledgement belongs to its database and retires only that segment's slots for the journalled extent.
-    -- Only settled segment identities may be forgotten by the writer.
-    -- The key goes first and any pool of the domain may delete it, but its settlement says nothing about the bytes on the keepers' disks.
-    -- KeeperRelease owns that fact.
-    -- After a successful regional deletion the same record stores a witnessed deadline for outstanding segment key leases.
-    -- Retrying an admission or recording settlement again preserves the first stored deadline.
+entity LogRetirement {
+    -- Logkeeper destroys the segments of a log and keeps its own record of each until it is gone.
+    -- What RTDB decided, and what an erase may conclude from it, is one row per database at collection/log-retirement/<db>.
+    -- The decision is stored first, with the segments that can have a copy in the recovery history. Any node goes on from it.
+    -- Then the keys go. From the end of their lease on nobody reads the records, wherever a ciphertext is still kept.
+    -- Then the keepers' copies go. A keeper that is away holds up this step alone.
+    -- The copies in the recovery history go last, oldest first, at most 16 windows in one pass, and each only once its key is gone.
+    -- The keys go first, in both regions, and any node of the domain can ask for it.
+    -- Whether a store holds nothing more, and whether an operator's word stands for a store that is gone, is Logkeeper's to decide.
+    -- RTDB keeps no list of keepers, asks no keeper for its bytes and records no answer of one.
+    -- An operator's word that a store was destroyed is signed with the operator key and handed to Logkeeper (attest_store_destroyed).
+    -- A live log is given up to the end of a segment, and what was given up stays given up (log_retirement_step given_up_through).
+    -- That needs a trim basis that covers the position, and an archive that answers for every record at or below it.
+    -- The basis is decided again for each pass. A row that another node raised past it waits for a pass with a newer basis.
+    -- The head can still need one of the segments. Logkeeper then refuses the trim, and the row stays owed.
+    -- Each edit is compared with the row that was read and made again on every winner of a race.
+    -- The row names at most 16 key leases, in ascending order. The newest takes over the one before it when they come faster than they end.
+    -- A lease that passed is forgotten once a later one passed too, so a later trim takes back nothing that an earlier lease freed.
+    -- A record can no longer be read once the lease of its key has passed and no copy at or below it is owed (log_retirement_step frontier).
+    -- A deadline that the witnessed time does not settle counts as running.
+    -- A record that can still be read is kept, retiring or leased: nothing gave it up, its key or its copy is not confirmed gone, or a lease on its key runs.
+    -- An ended log is given up as a whole, once its head shows the recorded end and nobody reads through it: every segment, and every attempt that lost its compare-and-set, the lost segment of a declared loss among them.
+    -- One row belongs to one end of a log. Another end is refused.
+    -- An ended log is gone once Logkeeper has no record of it and no copy is left in the recovery history.
+    -- The row stays for ever. A node that was suspended over the whole disposal finds the log ended and gone, and decides nothing again.
+    -- Nothing walks the rows for one that a crash left alone. A caller that no stored due of the database runs arms a Collect due before anything goes and again once the row stands.
+    -- A due that fired before the row was there found nothing to do and ended, so the second arm is needed.
+    -- A running writer gives up its own log below its newest root. A collection of a hot database only wakes that writer (Maintenance), because only the writer knows a root that is new enough.
+    -- Any node gives up the log of a parked database below the root that it parked on, and nobody wakes the database for it.
+    -- The log of an ended database goes in its disposal, and that of a lost database in the release of the loss.
+    -- A collection counts what the row still owes, so the due stays until nothing is owed.
+    -- An archive that misses a record, or a root that the register does not select, leaves the log as it is and lets the rest of the pass go on.
+    -- Before the row is stored, the keys of the single records go one by one, while the keepers still describe each segment. After a crash there the archive answers for those records.
     -- C10-1, a drop rests on a published root: a live writer drop's coverage is the checkpoint carried by the object of the newest root whose RootPublish the writer applied and whose exact identity the replay fold covers (durable_roots::publication::PublishedCheckpoint, read by the writer's SegmentScan).
     -- An opening at the covered position has no applied control of its own.
     -- The ordinary scan requires a matching journalled RootPublish above its through position and at or below the applied tip.
@@ -448,14 +349,12 @@ entity SegmentRetirement {
     -- Among explicit position lists answering requested presence and the greatest cut, this output has minimum length.
     -- Another list of equal length must contain exactly the same positions, each once. Its order may differ.
     -- Each retry repeats the join on its newly observed register and keeps independently acquired physical holds.
-    -- If the observation is a seal, handover and retirement select its complete object digest and also check the catalog.
-    -- Recheck the retained identity and any installed object digest before sending a drop.
     -- An earlier scan of a same-catalog sibling cannot discharge that seal.
     -- A certified root object whose RootPublish never landed (an erase overtook it) is listed with the others, but leaves with its writer epoch's upload tag, so it covers no drop.
     -- The dropped extent also ends at or below a predecessor end the root register records as covered.
     -- A parked drop rests on the Cold head's own checkpoint, whose root object must be readable before the segment's records are punctured.
     -- Once a later root is registered it rests on that root, and the keepers still read the segment under the parked seal.
-    -- One decision admits every puncture, segment drop and residual key sweep: the register selects the published catalog or the park's exact seal, the checkpoint's object opens as this database's root, and nothing above its cut goes.
+    -- One decision admits every puncture and every trim: the register selects the published catalog or the park's exact seal, the checkpoint's object opens as this database's root, and nothing above its cut goes.
     -- That head's seal is the publication, so a parked drop needs neither a RootPublish nor a RootCovered row.
     -- It still needs the register to select that checkpoint's exact sealed object, and a pending root, another object at the cut or a catalog-only entry does not.
     -- A park that stopped between its seal and its register write leaves the root pending, so a wake or a restore registers the seal before it drops the parked segment.
@@ -463,32 +362,31 @@ entity SegmentRetirement {
     -- A park that stopped between its root object and its seal leaves the head as it was and an object that no head names, which goes with its upload claim.
     -- A restore drops the parked segment before it claims its private view. A pending claim makes the public head unreadable, so a resumed claim relies on the drop its first attempt made.
     -- The writer's own pass over a deferred parked segment requires the same selection before its first root is published.
-    -- A successor that opens over a deferred parked segment never waits for that selection. When the register has moved past the park's seal, it records the drop as outstanding, opens, and drops the segment under its own newer root.
-    -- The trim decision ends with Logkeeper's NamedCheckpoint, and every puncture, drop and key sweep takes that one value.
-    -- The log's own puncture, segment drop and key sweep refuse a segment or a position that the decision does not cover.
+    -- A successor that opens over a deferred parked segment never waits for that selection. When the register has moved past the park's seal, it opens and gives the segment up under its own newer root.
+    -- The trim decision ends with Logkeeper's NamedCheckpoint, and every puncture and trim takes that one value.
+    -- The log's own puncture and trim refuse a segment or a position that the decision does not cover.
     -- A park admission names the writer epoch that asked, and the next writer cannot seal or register with it.
     -- When the head cannot name the newest root's checkpoint, since a segment between them is gone, nothing goes and one new root is due.
     -- A parked probe whose root is replaced or cannot be named leaves the segment undropped for the newer root and fails no wake.
-    -- A repeated parked drop whose journal row is already settled answers from that row, whatever the register selects by then.
     -- For a drop, Logkeeper authenticates the checkpoint before lookup and checks the independently stored basis and bytes against that exact request (K6).
     -- Neither a completed miss nor an unavailable lookup authorizes a drop.
     -- RTDB separately establishes publication from its register.
-    -- Destruction has one evidence form: this journal.
-    -- A Pending or Withdrawn row, a punctured record, a logged Punctured section and a provider's refusal are each evidence of nothing destroyed.
+    -- Destruction has one evidence form: the row of the log retirement. A row that owes a key, a punctured record, a logged Punctured section and the refusal of a provider are each evidence of nothing destroyed.
     database: history/DatabaseId
-    segment: Bytes
-    first: Integer
-    last: Integer
-    leases_until_micros: Integer?
+    given_up_through: Integer
+    trimmed_through: Integer
+    keys_gone_through: Integer
+    copies: List<Bytes>
+    ended_at: Integer?
     coverage_through: Integer
     coverage_root_published: Boolean
 
-    invariant FencedExtent {
-        first <= last + 1
+    invariant GivenUpBeforeItGoes {
+        trimmed_through <= given_up_through and keys_gone_through <= given_up_through
     }
 
     invariant DropRestsOnAPublishedRoot {
-        coverage_root_published and last <= coverage_through
+        ended_at == null implies coverage_root_published and given_up_through <= coverage_through
     }
 }
 
@@ -518,7 +416,7 @@ entity SegmentRetirement {
 --   fork: an open lineage edge pins the parent root it reads, and an incoming birth reference pins the birth root until the child publishes its own root or is disposed; owner the lineage manifest (05 reads the edge set for its loss floor).
 --   receipt: an adapter receipt and its publication keys hold until their witnessed lapse; owner the receipt ledger (07, 08).
 --   lease: a history pin, cursor hold or reader lease holds its root until its witnessed lapse, and the published reader lease floor bounds root retirement; owner the fold's pins and the RootPublish.
---   reclamation: a segment drop rests on a published root (SegmentRetirement.DropRestsOnAPublishedRoot); a segment key's leases hold its plaintext until the witnessed deadline stored on settlement.
+--   reclamation: a trim rests on a published root (LogRetirement.DropRestsOnAPublishedRoot); a segment key's leases hold its plaintext until the witnessed deadline on the row of the log retirement.
 -- The root register is one durable register command (Rust CollectionRecords::edit_roots, Lean RTDB.System.Multi.DurableRegister).
 -- One function decides every edit (Rust RootRegister::edited). An edit that would lower the newest covered cut is refused before any send and the stored register stands, so a trim decided on an entry keeps a covered root at or beyond its cut.
 -- A park or a restore registers its root after its seal. It asks for its admission first (Rust CollectionRecords::admit_park), a park before its fence and a restore before its claim and its record, and its object is stored before the register names it.
@@ -561,9 +459,9 @@ rule EraseFrameDestruction {
     -- A control record carries no commit time (N13-13). One above that bound was appended after the member resolved the erase and after a commit at or past t_e, so it holds no request the erase covers.
     -- A catalog publication planned before the rewrite can still repeat the row bounds and unit filter of a file the erase reached.
     -- The bound is therefore raised to the first root the erase recorded as covered, and no frame counts as destroyed before that coverage is recorded.
-    -- They are destroyed once the settled and lapsed prefix of the segment journal passes that bound, or once the member's disposal receipt is past its lease deadline.
-    -- A member still parked at its birth, with no journalled segment and no checkpoint of its own, holds no frame.
-    -- A listing of a log's keys counts only once the log is over, and the settled drops of a lost log only for a lost log (erasure passes/erasure/extent destroyed, Verus log_extent).
+    -- They are destroyed once the log retirement shows that nobody reads a record at or below that bound, or once the member's disposal receipt is past its lease deadline.
+    -- A member still parked at its birth, with nothing given up and no checkpoint of its own, holds no frame.
+    -- A log that was given up as a whole counts only once the log is over (erasure passes/erasure/extent destroyed, Verus log_extent).
     -- Destroyed means that the segment's key is destroyed in both regions and no lease on it is left, so no holder of the bytes can read a frame.
     -- The receipt therefore reports the log Punctured and never Deleted: a keeper, a returning one of a declared loss included, may still hold the ciphertext.
     -- The result is recorded once as an erase progress fact (FramesDestroyed), which a restart reads back and no later root or segment withdraws.
@@ -588,198 +486,22 @@ rule EraseFrameDestruction {
     -- Catching it up through eleven permits the full query bound and changes direct availability after losing voter two if only voter one trims.
     -- The sealed predecessor loses its key before its bytes in the keeper model.
     -- A second voter may retain seven through eleven and both voters retain twelve through fifteen before loss.
-    -- Neither this projection nor a local WAL unlink establishes the live drop gate or regional settlement.
-    -- Every live segment drop (`drop_journalled_segment`, `drop_parked_history`), a resumed one included, verifies predecessor-prefix tiling (`predecessor_drop_admitted`) before tombstoning a newer segment, so legal RTDB crash, park, move, restore, and failover paths cannot drop a successor ahead of an unjournalled or unsettled predecessor.
-    -- Every `Tombstoned` predecessor observation persists its authentic extent (`begins_log` preserved or monotonically upgraded from an authenticated genesis, never fabricated from absence) before keepers can purge that segment.
-    -- `segment_collection_frontier` never manufactures `begins_log` at position 1, blocks on unsettled empty segments and overlapping copies, and advances only across expired `Settled` extents (`now.lower >= deadline`).
-    -- The first unproved position is the greatest cut bounded by the linked end plus one and every unsettled copy reaching the local beginning.
-    -- Each local position before a certified archive bound has an expired settlement covering it.
-    -- Every other copy in range must also have an expired settlement, including empty and unlinked copies.
-    -- Duplicate segment identities and competing successors, including competing beginnings, refuse the index.
-    -- Each proposed successor must identify an observed journal entry whose parent matches the previous identity and whose base follows the previous end.
-    -- The walk begins at an authenticated origin and takes at most one step per journal row.
-    -- Absence or a gap ends coverage, and an invalid proposal or ambiguous index gives no linked coverage.
-    -- A valid gap stops the walk before forming the successor of the next end, even if that end is u64::MAX.
-    -- An adjacent extension to u64::MAX fails because its successor cannot be represented.
-    -- At a strictly newer version, the physical cut is admissible exactly when the connected prefix and released copies support it.
-    -- Without a beginning the only admissible bounds are at or below one.
-    -- A complete chain with unique identities and unambiguous links determines the exact order recovered by the walk.
-    -- An empty copy can still cover a rival frame at its own base.
-    -- A logical collection receipt never supplies a starting position for a physical frontier.
-    -- Frame review uses the first undestroyed position from the same observation that refused destruction.
-    -- An authenticated settled initial extent at base one and end zero can start an empty prefix before another barrier at base one.
-    -- The drop journal retains the authenticated local predecessor identity even for successive empty spans.
-    -- Live deletion requires a settled predecessor at the exact linked identity and span.
-    -- An unsettled copy of that identity, a copy beginning through its end, or an equal empty span holds the drop.
-    -- A later nonempty copy sharing only the empty predecessor's base does not hold the drop.
-    -- These checks imply every linked predecessor through the requested segment has settled.
-    -- An unknown link holds the live frame frontier and cannot close a tile by numeric adjacency.
-    -- The predecessor and whole-log tilers require exactly one beginning in the prefix and include every empty predecessor's settlement and deadline.
-    -- Writer, collection and terminal retries reopen pending residual key identities independently of listings.
-    -- An empty-to-pending CAS reads the lease tag, publishes a fresh collection/segment-demand/<db> identity, then compares that lease tag.
-    -- Each retry repeats the order, including for an already advertised database.
-    -- A lease registration survives even if its Collect arm never started.
-    -- Before removing an observed demand tag, conditionally rewrite the empty row with a fresh write identity, create it if absent or observe its permanent seal.
-    -- Only a matching tagged delete removes that advertisement.
-    -- A lost reply can leave an extra advertisement, but neither a listing nor a missing name discharges an obligation or authorizes deletion.
-    -- The node restores Collect from a fresh nonempty pending array under the current route, independent of the extent journal.
-    -- A missing head permits following a recorded primary decision by name but grants no fresh deletion authority.
-    -- A returned Live observation at a serving or parked head requests ordinary writer maintenance where routed.
-    -- A move retires the old pool's derived Collect, never the domain/database/segment registration.
-    -- The destination reopens that row under its current route and claim.
-    -- A superseded generation cannot clear even a previously empty observation.
-    -- Returned Live at a Hot or Cold head with peers requests Maintenance, not a follow of an absent decision.
-    -- The writer reconstructs the sealed walk, validates the protected set and version ceiling, registers and arms, then compares the full installed Hot observation again before sending to the original pool.
-    -- A winning Logkeeper seal has its own orphan protection from a public head sample and cannot supply the writer's authority.
-    -- The serial live pass reacquires I/O for each head read.
-    -- With a surviving FIFO registration behind A earlier tickets, at least max(0, A minus 7) distinct prior returns or cancellations make room at repoll.
-    -- Charge only retained local boundaries, changed shared positions or an observed terminal dispatch to this pass.
-    -- A timely qualifying envelope on a covered page can then receive a first poll despite a blocked sibling.
-    -- A replacement reset, missing head or unreturned envelope gives no such credit for the target.
-    -- Only a fresh authorized sweep may send a live pre-barrier deletion.
-    -- Missing, inaccessible or half-retired keys keep their hold.
-    -- Each residual recovery call can follow up to 16 primary tombstones from its at most 64 registered identities.
-    -- The ordered pending array admits distinct new registrations at its tail and keeps a retried name in place.
-    -- First-poll each of the first 16 Unsettled reconciliations inline in probe order, without waiting for earlier follows to return.
-    -- After the sixteenth first poll with names left to scan, rotate through the last attempted name only if that exact prefix still heads the CAS row.
-    -- Probe all registered names concurrently on the caller's task and use only the contiguous scanned prefix for follow dispatch.
-    -- Each positive observation has an independent keeper handover, including those beyond a waiting probe.
-    -- Publish each nonempty batch with its own subsequent witnessed deadline before waiting for another result.
-    -- Only a fresh two-region confirmation can enter a batch, including a reread after a successful follow.
-    -- Allow 30 seconds on the injected log clock for each probe, each follow including its readback, and each residual keeper handover.
-    -- Poll the reply first at equality and treat expiry as Unreachable, retaining the durable identity even if a copy landed.
-    -- An expired probe completes its slot in the scanned prefix without spending follow capacity.
-    -- A follow spends its slot at first poll even if it later expires.
-    -- A stalled row write, unavailable clock or interrupted publication can still prevent a deadline.
-    -- Prefer a permanent refusal to a transient sibling error, and retain every unconfirmed registration.
-    -- At most 64 distinct batches and one rotation cost at most 520 tagged comparison attempts.
-    -- Rotation removes no hold and witnesses no lease. Subtract earlier successful batches from the exact prefix before rotating it.
-    -- With fresh continuously Unsettled observations and a polled follower, each committed bypass moves at least 16 predecessors behind the target.
-    -- At most three such bypasses precede dispatch in the next serviced scan, even with tail arrivals and removals.
-    -- Failed writes, stale prefix mismatches and interruption before dispatch or rotation offer no such service credit.
-    -- A landed rotation survives a lost answer and counts once in storage order.
-    -- A crossing of a skipped target adds the unrotated suffix length to its predecessor count.
-    -- With r committed bypasses, initial rank h (zero based) and cumulative crossing cost d, h + d < 16 * (r + 1) suffices for selection on a fresh Unsettled scan.
-    -- The scan must reach that budget with an installed port for selection to yield a poll.
-    -- Record the actual polled calls independently of provider outcomes.
-    -- Each skipped predecessor in the current probe prefix refunds one slot in that inequality.
-    -- Repeated interruption before rotation or an unpolled timer can consume every turn even when fresh capacity keeps returning.
-    -- A new tenure inherits committed row order but must reconstruct an interrupted arm from the registered row and obtain a fresh ready rank.
-    -- Passing one new permanent stall requires both local standby room and a process standby reservation.
-    -- A slot release alone cannot certify an offer, a claim, a current read or a provider acknowledgement.
-    -- Neither a reachable offer nor a fresh registration authorizes a live drop.
-    -- Ordinary node activation or a hot wake can supply idle work without another install.
-    -- Replacement loses the local directory position and FIFO rank.
-    -- The shared domain position survives replacement independently of the queue.
-    -- Count matching directory changes in register order from faithful primary reads after landing, including ambiguous installations.
-    -- Every changed nonempty seek follows a bounded turn for its answer, even behind another wake.
-    -- An empty suffix can wrap without a turn and MAX wraps after its own turn.
-    -- When final directory distance plus changes exceeds initial distance, the retained database has had a turn.
-    -- Repeated crashes before installation can replay the same prefix. A deadline alone buys no segment poll.
-    -- Count local directory reads through wrap and admitted FIFO turns only within one incarnation.
-    -- Observe the post-enqueue queue under the lock after the directory hit, before the first admitted turn.
-    -- Wakes between LIST and permit acquisition can precede this enqueue and increase its rank.
-    -- Each observed next queue preserves the previous tail and adds only arrivals.
-    -- Sample each head under its permit and include arrivals between enqueue and the first pop.
-    -- Each queue has unique database ids and each consecutive FIFO pop belongs to the same worker.
-    -- A direct directory turn takes the actual LIST answer behind a different front without removing that front.
-    -- Count only FIFO pops during each queued tenure, including turns ending in timeout.
-    -- With r replacements and at most a predecessors at each fresh enqueue, (r + 1) * a + 1 such pops force selection.
-    -- At equality each tenure can lose the owner just after its last predecessor.
-    -- Permit waits, blocked locks, direct turns, pre-enqueue work and service on other workers earn no credit.
-    -- Each effective shared cursor transition uses a distinct prior page and first polls every selected child before publishing its successor.
-    -- Interrupted dispatch buys no shared advance, and an ambiguous landed advance proves attempts only.
-    -- Across owners the shared cursor rank follows storage order, including competing advances and complete zero-to-zero turns.
-    -- Distinguish the actual LIST seek from the local frontier and retain local credit only within this worker.
-    -- A decisive shared terminal page starting at or before that frontier covers the suffix even before the cursor write answers.
-    -- A truncated page must start at the frontier and a gap supplies no local credit.
-    -- A continuously visible target is polled when initial circular distance is less than final distance plus effective turns.
-    -- Repeated interruption, unreturned probes or perpetual permit denial need not supply that interval.
-    -- A poll for the same segment number in another database pays no service here.
-    -- An eventual response condition on those calls gives no progress without continued scan service.
-    -- Count delivered director permits separately from exact-worker releases and from polls for this key.
-    -- A full set of 64 charged standbys still allows returning foregrounds to yield scanners to other eligible prefixes.
-    -- A registered scanner retains observed saturation through its listing budget even when capacity returns before expiry.
-    -- With serviced timers and yielding polls, pressure can interrupt the first pending summary with zero cached offers.
-    -- Require finite teardown, a finite frozen sweep and final scanner release before counting rotation.
-    -- A nonyielding page or a foreground unable to return or promote can retain each scanner indefinitely.
-    -- A fresh nomination requires a returned directory containing the ranked unheld prefix, then enough surviving FIFO deliveries.
-    -- For a separate orphan primary, debit cursor and LIST time before the inspection wave and require a timely authenticated response.
-    -- In one fixed scope with H identities and d links saved, H - d - 1 + m link cuts with at most m missed installations leave one identity.
-    -- That suffix still needs service, a fresh head guard and actual conditional installation before any follow can confirm closure.
-    -- Neither parking nor reacquiring the exact child pays a collection return or acknowledges a remote act.
-    -- After a primary retirement lands, a fresh clean pair already closed needs no further dispatch.
-    -- Otherwise budget disjoint intervals after healing, each with a fresh timer or idle prefix while lag persists, or charge the interruption.
-    -- Charge interruptions and missing evaluations of polled copies.
-    -- At primary retirement let P be the preceding primary revision and S the secondary revision at the start of service.
-    -- A delayed live follow or repair must source its bytes before retirement, so at most P minus S disjoint intervals can advance a lagging secondary.
-    -- A later primary observation can use the greatest nonterminal revision in place of P.
-    -- More uncharged intervals than this bound suffice when evaluations finish inside their interval and a matching conditional write installs the sampled bytes.
-    -- Alternatively charge each interval with a competing nonterminal advance and require one uncharged interval.
-    -- A lost matching reply leaves the new lease row installed, but only returned conflicts permit the same tagged update to continue.
-    -- No bound on time or provider cancellation follows.
-    -- Only a fresh positive regional observation after follow can replace the pending identity with a witnessed lease deadline.
-    -- A crash before that update leaves the original identity due even after the secondary copy lands.
-    -- The deadline after positive retirement is merged by maximum with the existing unbounded deadline before the intent disappears.
-    -- After regional convergence a fresh pending-name probe needs no follow slot, even behind sixteen returned failures.
-    -- Given continued service of the unsealed row, fewer than eight interfering replacements during the tagged update force a match within eight comparisons.
-    -- A refused or unexecuted comparison earns no credit, and a matched removal requires a still-registered name on the open row.
-    -- A lost reply can hide that match and a subsequent registration can restore a hold.
-    -- A fresh row observation precedes the observer's own regional probes and neither observation advances keeper time.
-    -- A name that reappears after its confirmed removal requires an intervening admitted registration under the matching lease revision.
-    -- An unrelated arrival may block aggregate release while the original request's names are individually confirmed.
-    -- The hosted observer needs the unbounded wait, every requested pair with pending false, a matching seat recheck and actual delivery.
-    -- Behind a positively regionally tombstoned and keeper-purged barrier whose predecessor prefix is untiled in the drop journal, a seated writer may retire strictly pre-barrier keys only through a sealed `PreBarrierAuthorization` binding a verified covering published root, active `drop_limit`, purged barrier probe, fresh `Hot` head ownership (excluding `Cold`, `End`, and declared `LostEnd`), Logkeeper's own admission of the keys older than the chain needed above `drop_limit`, and automatic birth, restore, checkpoint, and held protections.
-    -- Pre-barrier key retirement re-checks fresh installed head ownership after discovery and before any delete (`rtdb/no-writer` on interleaving head change), bounds discovery pages (`<= 64`) and deletes (`<= 16`) with a durable restartable `KeySweepCursor` (`collection/key-sweep/<db>`), settles primary-only partial tombstones via `SegmentKeys::follow_retirement`, fails closed on secondary-only tombstones (`Diverged`) and missing regional inventory, and records an `Unbounded` `L_KEY` deadline in `RetiredKeyLeases` for any unjournalled pre-barrier key retired.
-    -- Both `frames_through` and `certify_history_collection` respect `RetiredKeyLeases::holds_unbounded(now)` and keep an honest hold whenever an unrecoverable missing extent behind an externally purged barrier prevents tiling; terminal `LogKeysRetired` finality applies only to an ended log and never discharges a live database.
-    -- Each `finish_segment_drops` turn reads one provider page of at most 16 rows from `collection/segment-drops/<db>`.
-    -- The writer and collector resume independently, including across restart, so collection never consumes the evidence needed to forget a settled writer prefix.
-    -- A page dispatches its existing decisions in extent order and drives their replies together.
-    -- Collection keeps the number of pending observations across the traversal, including a hold for a failed page and one for any continuation.
-    -- An empty page with a continuation keeps the pass due.
-    -- Only a complete traversal can report zero, and this scheduling observation gives no authority for deletion, predecessor coverage or settlement.
-    -- Live deletion separately requires the complete predecessor check and withholds authority behind any omitted predecessor or unreadable row.
-    -- Only reconciliation of an existing decision can cross a blocked predecessor.
-    -- A 30-second budget bounds each journal read, cursor write, follow with readback, direct tombstone confirmation, recovery window, keeper transfer, clock witness and settlement publication.
-    -- A failed batch publication leaves those exact residual names owed while later ready batches can still settle.
-    -- A partially retired recovery copy never releases the journal row and never authorizes withdrawal on a Needed refusal.
-    -- An expired follow leaves the row pending and subsequent rows get their turn.
-    -- A failed residual recovery still permits the independent journal reconciliation window and both passes participate in error selection.
-    -- Across row reads, later list failures, drop refusals, failed follows and cursor saves, return the first permanent refusal, otherwise the first failure.
-    -- The writer still processes fresh authority and fencing when a resumed journal has failed.
-    -- After attempting every row in the page, save the opaque continuation against the discovery tag, including when a selected row refused.
-    -- Collection uses collection/segment-drop-cursor/<db> and the writer uses collection/writer-drop-cursor/<db>.
-    -- The last page clears the cursor for the next traversal.
-    -- A failed continuation request or a detected cycle reports a failure and restarts the walk.
-    -- A racing loser cannot overwrite the winning turn and a crash before persistence can repeat the window.
+    -- A missing head grants no deletion authority and ends no retirement of the log.
+    -- The pass over it stays due for as long as the retirement row of its log owes something.
     -- Frames still held after that raise rtdb_erasure_frames_held_late_total with the hold and the refusal, and the follow-up backs off and runs again.
     -- A member whose log ended in a declared loss counts only once its whole log is destroyed, because the lost segment can hold frames past the recorded end.
     -- The control record committed with the loss names the lost segment.
-    -- A terminal journal proof visits every observed row exactly once and its last link matches both the named segment and the recorded end.
-    -- A previous segment at the same numeric end cannot substitute for an empty lost segment.
-    -- Every journalled segment must have settled and the receipt uses the greatest observed settlement deadline.
-    -- The receipt expires exactly when the witnessed lower bound reaches every constituent deadline.
-    -- Equality releases a settled segment, and an undetermined verdict always holds it.
-    -- A complete key sweep for this end also suffices independently of the journal.
-    -- Once the successor has its own published root or has ended, and the release is admitted, the lost segment and every sealed predecessor still live are dropped under the same journal.
-    -- The lineage record of the lost database stays until that journal settles; a predecessor whose genesis no keeper answers for, silence included, is still named by its checked successor, and its key is deleted by that name.
-    -- If only its checked name and span survive, terminal registration compares that exact span to the tagged journal row and retains any stronger ancestry.
-    -- A stored range conflict stops the pass before any local key deletion.
-    -- Without earlier authenticated evidence the named predecessor leaves its own ancestry unknown.
+    -- A lost log is destroyed once its row says that it was given up as a whole at the end that the loss records, with every key gone and no copy left. The deadline of the keys then bounds every reader.
+    -- Equality with the witnessed lower bound releases it, and an undetermined verdict always holds it.
+    -- Once the successor has its own published root or has ended, and the release is admitted, the lost log goes as a whole, the lost segment and every attempt that no head names among it.
+    -- The lineage record of the lost database stays until nothing of that log is left.
     -- A checked dropped or unsealed-fork ending whose disposal is admitted (retention hold elapsed and tombstone written) blocks read entry points and retires its own dropped log segments immediately during Sweep while keeping patches and lineage links needed by live forks until Gone (F13-9).
     -- An end that names successors, a Split or a declared loss, retires them only once each of those successors is settled by a published root of its own register or by its admitted disposal.
     -- An ordinary fork is no successor and delays no key.
     -- The disposal deletes the segment evidence of the database last, except the object that its last head names, which stays with that head.
-    -- Terminal segment disposal retires local segments oldest-first so interrupted passes retire older predecessors before newer segments.
     -- The log of a released or dropped database is over, so every key left under its name may be deleted.
-    -- Where the chain does not account for the whole log, the pass advances a bounded, restartable two-region `KeySweepCursor` (`collection/key-sweep/<db>`) through pages of at most 64 raw names per region (including corrupt 12-byte and one-region objects), deleting at most 64 keys per pass with two-region tombstone confirmation.
-    -- Each cursor replacement or clear is conditional on the original discovery tag.
-    -- Live, terminal and ended-node failures can advance only a dirty cursor after a new attempt.
-    -- A cursor race cannot mask a permanent retirement refusal. A permanent cursor failure outranks a transient operation failure.
-    -- A dirty prefix prevents a clean suffix from certifying the namespace and forces a new round from the start.
-    -- A terminal sweep with an unresolved residual identity restarts discovery and withholds whole-log evidence even if both regional listings are empty.
-    -- `LogKeysRetired` is recorded with a keeper-witnessed `L_KEY` lease deadline read after an uninterrupted clean two-region sweep from the start of the namespace to the end observes zero unretired keys, and `sweep_segment_journals` removes `KeySweepCursor` alongside `LogKeysRetired` on disposal while retaining the sealed lease row.
-    -- A region that does not answer, a secondary-only tombstone (`Diverged`), or a missing regional inventory records nothing and fails closed.
+    -- Logkeeper destroys them in both regions, the ones that no chain names too, and answers for all of them (shred_log, dispose_log).
+    -- A region or a keeper that does not answer leaves the row owed, and the next pass asks again.
     -- Object versions and backups of either key-home bucket and of the keepers outlive the tombstone and are outside this evidence.
     when: EraseFrameReview(erase, member, frames_through, destroyed_through)
 
@@ -803,13 +525,13 @@ rule EraseImageRetirement {
     -- A member that was disposed, or lost and released, keeps no root, and nothing of it is waited for here.
     -- A newest root born owing family erases reflects none of them until a writer resolves the debt and cuts a root.
     -- A retirement record at or below the oldest kept root may name objects from before the erase, so none may be pending.
-    -- A writer's upload claim names the version its content was projected at and carries a keeper-witnessed upload lease (`WRITER_UPLOAD_LEASE`); an unrooted upload is clean at or past the version that orders the erase, and an abandoned live-epoch upload whose lease lapses reconciles against reachability and unrooted log-tail records without ending the writer epoch.
+    -- A writer's upload claim names the version its content was projected at and carries a keeper-witnessed upload lease (`WRITER_UPLOAD_LEASE`); an unrooted upload is clean at or past the version that orders the erase, and an abandoned upload of the seated writer stays after its lease lapses, because only the seal of a successor or of a park refuses a late record that names it.
     -- Until its database ends, a leased upload whose lease or writer epoch ended also stays until a published root of the database covers everything it can hold: the version its claim names, the position its name gives if it is a root object, or, if the claim names no version, a keeper time past the lease in the root's image or the whole tenure of its writer. The log can have lost its tail before its loss is declared, and the upload can then be the only copy of commits. An answer of the keepers does not replace the root.
     -- An upload that still waits for such a root a day after its lease is told to the operator in every pass. The next published root or the end of the database ends the wait. An owed erase opens the database itself, also a suspended one, before its legal deadline, and the root of the park that follows ends the wait.
     -- Every writer upload that can hold a row carries that lease: flush and job files, catalog pages, a parked or boundary root's image, and staged parts. A writer that cannot reach keeper time refuses the upload, because a claim without an end would hold the erase for as long as the writer lives. Objects that hold no row (evidence packs, receipts, ledger entries, root objects) may be claimed until the writer epoch ends.
     -- Writers enforce an `UPLOAD_COMMIT_MARGIN` fence before committing `Publish` or `RootPublish` naming leased uploads, and before handing off a leased census snapshot upload to a log-tail claim, so a slow or paused upload cannot commit or mutate claims after collection could reclaim it.
     -- The claims of a running job are renewed by a second claim with a later end and the same projection and keyring; the former claim stays until it lapses, and each renewal raises the admission revision of its object, so a close that read the claims before it is refused.
-    -- Orphan collection samples its keeper lower bound strictly before listing upload claims so any upload lease judged lapsed had already expired before the listing began and no concurrent `Publish` or log-tail handoff can be missed.
+    -- An elapsed upload lease alone frees nothing. Orphan collection samples its keeper lower bound strictly before listing upload claims so any upload lease that it counts as lapsed had already expired before the listing began and no concurrent `Publish` or log-tail handoff can be missed.
     -- An unprojected log-tail or rewrite claim alone proves nothing, because a fenced writer can have stored an object for a position another record took.
     -- A census snapshot hands off from its temporary tracked writer-epoch claim to a log-tail claim carrying its publication keyring, and once its log record commits (lineage mask or restore) promotes that log-tail claim to record its committed projection version (`LogTail { position, projected }`) so post-erase reviews pass while collection reclaims superseded snapshots once a root covers `position`.
     -- The image review waits for a passed audit of the erase, and again after an audit failed until a later one that passed answers it.
@@ -850,7 +572,7 @@ rule EraseImageRetirement {
     -- Disposal completion writes `DisposalReady` monotonically via CAS across `RetiredKeyLeases` updates, issues completion receipts for `DeclaredLoss` once the lost log settles, and prunes settled `disposing-children` markers on parent collection retries.
     -- Release a disposing-child marker only on the exact child's settled disposal.
     -- A parent visit attempts completion for every listed child and retries markers left after interruption.
-    -- Missing preparation, remaining tombstones, final retirement, registered or listed roots and pending segments prevent fresh completion.
+    -- Missing preparation, remaining tombstones, final retirement, registered or listed roots and a log of which something is left prevent fresh completion.
     -- A birth attempt that outlived the sweep can write the birth record and the birth root again. A root that a dead writer sent can land as late. Once completion is prepared and no tombstone is left, completion removes every root object that is listed, so they hold neither the receipt nor an erase of the family.
     -- Completion closes the name of the birth root even where none is stored, so an attempt that is later still stores none. The two root objects go through the provider's retirement like every other, on the completion read after the probe of each name.
     -- A create without an answer holds no such name. A late root whose name is written again while it closes holds the receipt until the next pass.
@@ -860,13 +582,13 @@ rule EraseImageRetirement {
     -- A disposal that clears an unbound timer arms a late-birth timer first, for the attempt that may still run.
     -- An attempt measures its end by a clock that stands still while its machine is suspended. After such a pause it can write past its timer.
     -- A lost publication reply keeps the marker until a retry observes the receipt.
-    -- With no pending segment, first raise permanent DisposalReady to cover every deadline in the observed lease row.
+    -- Once nothing of the log is left, first raise permanent DisposalReady to cover every deadline in the observed lease row.
     -- Only then create the empty seal at an absent lease key or replace that exact tagged row with it.
     -- A conflict restarts from the winning row and exhaustion of either eight-attempt CAS budget defers completion.
-    -- Keep the seal across journal sweep and expiry because an outstanding conditional create can still reach this key.
+    -- Keep the seal across the sweep and expiry because an outstanding conditional create can still reach this key.
     -- Read sealed leases as one unbounded deadline from a subsequent fresh Ready read, refusing missing or unreadable evidence.
     -- A racing registration either precedes the seal or fails, including on retry after a stale observation.
-    -- Sweep journals only after observing closure and reread DisposalReady before publishing DisposalSettled.
+    -- Observe the closure and reread DisposalReady before publishing DisposalSettled.
     -- Refuse the reread if its end changed or its deadline is earlier than the prepared receipt or any lease joined during this seal, including earlier attempts.
     -- Releasing the child marker transfers evidence to the permanent receipt and does not establish lease expiry.
     -- A disposal closes the claims of its database for ever and reads them after that. A writer writes its claim, or its custody of a staged payload, and asks for that mark afterwards, so the last sweep lists every claim that was admitted and a later writer is refused before it stores anything.
@@ -1115,20 +837,18 @@ rule CollectBelowARaisedFloor {
     -- A pack below the floor stays until the receipt retention after its last timed frame lies at or before a keeper-witnessed lower bound on now, so no retry within its horizon loses its frame.
     -- Without a witness it stays, and an upload the manifest does not name yet stays too.
     -- Certification of the floor does not wait for a pack so kept, and collection runs again when the next one may go.
-    -- Certification of a logical floor requires that the archive and settled segment keys both cover the floor's authenticated physical prefix.
+    -- Certification of a logical floor requires that the archive and the log retirement both cover the floor's authenticated physical prefix.
     -- A certification advances only beyond the previously collected version and a retry at that version makes no further advance.
     -- Live root registrations, claims, fork edges and incoming birth references still protect the roots they name.
     -- A completed erase swap releases the upload claims it settled, and any outstanding claim stays live while its erase position is listed and the issuer is open.
-    -- Count every remaining pending segment name after collection, even without an extent or a readable head.
+    -- Count what the row of the log retirement still owes after collection, also without a readable head.
     -- A failed read refuses completion.
-    -- A newly observed name after the count needs its own arm and a concurrent arm survives settlement of the old claim.
-    -- Only a fresh tombstone observation and witnessed deadline publication discharge a pending name.
-    -- A live or missing name never authorizes delete or release from idle collection.
+    -- An obligation that arrives after the count needs its own arm, and a concurrent arm survives settlement of the old claim.
     -- A collection due stays armed while its pass reports retained retirement records, so a held object is retried even if the database stays parked.
     -- An acknowledged explicit raise has a durable collection due.
     -- A parked or suspended writer is woken under the erasure purpose when the raise still owes a complete-table rewrite or a covered log drop.
     -- After driving the writer work the timer can continue on a parked head through the release and lease checks.
-    -- Completion requires a complete pruned image, release of superseded copies, and a gap-free prefix of admitted drops whose regional settlements and key leases have finished.
+    -- Completion requires a complete pruned image, release of superseded copies, and a log that nobody reads at or below the physical prefix of the floor (LogRetirement).
     -- A clean pass records a candidate on the observed head.
     -- The candidate is strictly above the collected position and at most the observed floor.
     -- A fresh keeper upper bound arms its lease wait with the effective clock rate and timer precision.
@@ -1248,11 +968,11 @@ rule DestroyDisposedGenerationSeries {
     -- That last one waits with the key until the recovery images of the family have ended for certain, by a keeper round. Until then another database of the family can still be imported, and it needs the key: a destroyed key is never adopted again.
     -- If a relative lives, every uncertified position is opened now or proven unreadable for good. An opened position may owe no unpublished erase.
     -- Without one, only the positions of the last segment are asked about. In both cases a last segment that opens keeps the database for the next pass, so an outage never becomes a recorded loss.
-    -- A range is unreadable for good only if its segment's key is tombstoned, or every store that the genesis named signs itself that it stores nothing of it. A store that replaced it under the same keeper is silence of the named one. A quorum, a silent member, a trim, a lapsed lease or an outage proves nothing.
-    -- A lost segment held the only link to the older ones and proves nothing about them. Each older segment on the installed-keepers record is opened or proven unreadable itself, and otherwise the drop waits.
-    -- An operator's record that one exact keeper store is destroyed stands in for that silent member. A member that answers outranks the record.
+    -- A range is unreadable for good only by Logkeeper's own proof for exactly these positions (certify_unreadable), and only once the leases on the keys that it retired have ended. Logkeeper asks every store that the segment was given to. A store that replaced one under the same keeper is silence of the first one. A quorum, a silent member, a trim, a lapsed lease or an outage proves nothing.
+    -- A lost segment held the only link to the older ones and proves nothing about them. Where the chain names a segment that Logkeeper no longer has on record, all from the asked position through its end must be proven unreadable at once, and otherwise the drop waits.
+    -- An operator's signed word that one exact keeper store is destroyed stands in for that silent store, and Logkeeper counts it only if the deployment names the operator's key. A store that answers outranks the word.
     -- Each living relative is flagged with the range, the proofs, the statements and the last published erase. The alert is raised before the flags, and the incident is stored after the flags and before anything is destroyed. It keeps apart what is uncertified, what is proven lost and what nobody tried to read.
-    -- A keeper that returns after the admission serves nothing: the log has ended, and the terminal key sweep lists the keys of the log and not its keepers, so it also tombstones the key of a segment nobody described.
+    -- A keeper that returns after the admission serves nothing: the log has ended, and its disposal destroys the key of every segment, one that nobody described too.
     -- A disposal that waits raises rtdb_erasure_disposal_waits_total and says what it waits for: the segment, each silent keeper with its store, and the record that would end the wait. It says so when nothing can: a lost mark, also where only a standing fence instance keeps the database.
     -- Uploads that are not settled are such a wait too. It normally ends within about 15 minutes of the drop, once the lease of the upload and the leases of its keys have ended.
     -- A dropped database that lost its birth record waits the same way after its mark closed, because its family, its fence instances and its lineage key are unknown. A disposal that was admitted goes on.
@@ -1381,17 +1101,10 @@ invariant QuarantineYieldsUnknownCensus {
 entity DisposalSettled {
     -- A checked disposal admission persists the final log position before collection can sweep its roots.
     -- An unnamed loss or missing final head holds disposal.
-    -- Before releasing the last reference, persist whole-log evidence from a clean regional listing or an exact settled chain ending at the checked terminal identity.
-    -- A terminal key listing carries every earlier page's work into the next page.
-    -- Only a reconciled last page followed by a fresh empty pending-key reading permits a clean verdict.
-    -- After finding work, require another complete listing without work before using the listing as evidence.
-    -- An unanchored journal tile alone cannot exclude another final empty segment.
-    -- A terminal head with no local segments or a checked unborn fence witnesses an empty tile.
-    -- A refused drop's withdrawn extent cannot tile the log or be resumed.
-    -- A new admission can reopen the extent as pending.
-    -- Settlement needs regional key deletion acknowledgement even when keepers have already removed the ciphertext.
-    -- A missing tombstone or a declared loss without a certified tail does not prove a settled disposal.
-    -- The collector persists the tile's maximum witnessed lease deadline before removing the tombstone.
+    -- The prepared receipt needs every key of the log retired in both regions and no copy of it in the recovery history. It names the end of the log and the deadline of those keys.
+    -- The final receipt also waits until Logkeeper has nothing of the log on record, because the keepers hold ciphertext until then (LogRetirement gone).
+    -- A database that never had a log has no row, and nothing of one is waited for.
+    -- The collector persists that deadline before it removes the tombstone.
     -- It publishes the permanent, create-only receipt after the tombstone, roots and final retirement have gone.
     -- A restarted collector can finish publication from the prepared receipt.
     -- DisposalProgress reports Gone from this receipt after its deadline is witnessed Past.

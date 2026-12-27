@@ -1,6 +1,6 @@
 //! Composition laws for zone spellings, the log of a record, the units of a receipt and the record of an equivocation.
 
-use crate::{collection_w35_step, grant_w35_step, receipts_w35_step, zone_w35_step};
+use crate::{grant_w35_step, receipts_w35_step, zone_w35_step};
 use vstd::prelude::*;
 
 verus! {
@@ -21,13 +21,6 @@ proof fn a_region_has_several_units_and_no_sign(several: bool, signed: bool)
 /// A sign makes any id an offset, however long it is.
 proof fn a_signed_id_is_an_offset(one: bool, other: bool)
     ensures zone_w35_step::offset_named(one, true) == zone_w35_step::offset_named(other, true),
-{
-}
-
-/// Two records that a log takes name the same database.
-proof fn a_log_takes_records_of_one_database(one: u128, other: u128, log: u128)
-    requires collection_w35_step::of_log(one, log), collection_w35_step::of_log(other, log),
-    ensures one == other,
 {
 }
 

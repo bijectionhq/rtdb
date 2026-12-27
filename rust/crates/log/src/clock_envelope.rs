@@ -5,7 +5,7 @@
 //! `packet_cover`).
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-use logkeeper_contract::ClockBounds;
+use logkeeper_law::ClockBounds;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::clock_bounds::ClockBounds;
 #[cfg(verus_keep_ghost)]

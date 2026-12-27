@@ -68,6 +68,9 @@ pub(super) fn control() -> Vec<Statement> {
             Some(Condition::Prefixes(vec![POOL_NAMES]))),
         ("BindPoolDomain", &["s3:PutObject"][..], bindings(), Some(Condition::CreateOnly)),
         ("ControlHeadCensusRead", &["s3:GetObject"][..], vec![Resource::AllHeadObjects], None),
+        // `rtdb destroyed-keeper-store` creates the operator's word, and reads the one that is there already.
+        ("ControlDestroyedStoresRead", &["s3:GetObject"][..], vec![Resource::DestroyedStores], None),
+        ("ControlDestroyedStoresWrite", &["s3:PutObject"][..], vec![Resource::DestroyedStores], Some(Condition::CreateOnly)),
         // The disposal of a database lists its evidence and deletes each object by the tag that it listed.
         ("ControlKeeperEvidence", &["s3:GetObject"][..], vec![Resource::AllKeeperEvidence], None),
         ("ControlKeeperEvidenceDelete", &["s3:DeleteObject"][..], vec![Resource::AllKeeperEvidence], Some(Condition::TaggedDelete)),
@@ -97,16 +100,6 @@ pub(super) fn issuer() -> Vec<Statement> {
     ].into_iter().map(|(access, read)| {
         Statement::allow(read.into(), vec!["s3:GetObject"], vec![access.resource()], None)
     }).collect()
-}
-
-/// A keeper's host lists the pools, looks for the binding of each and reads it (`keeper-fleet/keeper.sh`). It has no other right
-/// in RTDB's own registers bucket.
-pub(super) fn keeper() -> Vec<Statement> {
-    vec![
-        Statement::allow("FindKeeperPoolBindings".into(), vec!["s3:ListBucket"], vec![Resource::Bucket(Store::Registers)],
-            Some(Condition::Segments(vec![POOL_NAMES, POOL_BINDING.resource()]))),
-        Statement::allow("ReadKeeperPoolBindings".into(), vec!["s3:GetObject"], vec![POOL_BINDING.resource()], None),
-    ]
 }
 
 /// PascalCase SID stem derived from a kebab-case register family name

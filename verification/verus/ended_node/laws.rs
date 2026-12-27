@@ -1,4 +1,4 @@
-//! The own logs of a node that ended: what has to be known before each step, and what the row still promises.
+//! The served log of a node that ended: what has to be known before each step, and what the row still promises.
 
 use crate::{contract::Next, covered_end::*, settle_node::*};
 use vstd::prelude::*;
@@ -10,28 +10,28 @@ verus! {
 fn no_end_before_every_claim_is_told(run: SettleNode, Ghost(act): Ghost<Act>, told: Told) -> (out: Turn)
     requires run.asks(act), answered(act, told),
     ensures
-        out matches Next::Ask(Act::End { log: Which::Served, given_up }, _) ==>
+        out matches Next::Ask(Act::End { given_up }, _) ==>
             (!given_up ==> settled_and_told()) && (given_up ==> stated()),
 {
     run.on(told)
 }
 
-/// **The row goes last.** It is deleted only when both logs have ended or can't be born any more and nothing of them is left
-/// without a ledger row, or when an operator gave them up.
+/// **The row goes last.** It is deleted only when the log has ended or can't be born any more and nothing of it is left, or when
+/// an operator gave it up.
 fn the_row_goes_last(run: SettleNode, Ghost(act): Ghost<Act>, told: Told) -> (out: Turn)
     requires run.asks(act), answered(act, told),
     ensures
         out matches Next::Ask(Act::Forget, _) ==>
-            stated() || (over(Which::Served) && over(Which::Probe) && let_go(Which::Served) && let_go(Which::Probe)),
+            stated() || (over() && let_go()),
 {
     run.on(told)
 }
 
 /// **A missing log isn't an ended one.** Its birth can still be on its way, so it is made impossible first.
-fn an_unborn_log_is_spent_before_the_row_goes(log: Which, given_up: bool) -> (out: Turn)
-    ensures out matches Next::Ask(Act::Spend { log: named }, _) && named == log,
+fn an_unborn_log_is_spent_before_the_row_goes(given_up: bool) -> (out: Turn)
+    ensures out matches Next::Ask(Act::Spend, _),
 {
-    let run = SettleNode { stage: Stage::Looking { log }, given_up };
+    let run = SettleNode { stage: Stage::Looking, given_up };
     run.on(Told::Unborn)
 }
 
@@ -52,28 +52,19 @@ fn an_open_claim_leaves_the_log_open(later: bool) -> (out: Turn)
 }
 
 /// **A repeat gives the same end.** A process that finds everything done but the row deletes the row.
-fn a_repeat_after_a_crash_ends_the_same(served_born: bool, probe_born: bool) -> (out: Turn)
+fn a_repeat_after_a_crash_ends_the_same(born: bool) -> (out: Turn)
     requires gone(),
     ensures out == Next::<Act, SettleNode, Result<(), Stays>>::Done(Ok(())),
 {
     let first = match begin(false) { Next::Ask(_, run) => run, Next::Done(end) => return Next::Done(end) };
-    let second = match first.on(if served_born { Told::Ended } else { Told::Spent }) {
+    let second = match first.on(if born { Told::Ended } else { Told::Spent }) {
         Next::Ask(_, run) => run,
         Next::Done(end) => return Next::Done(end),
     };
-    let looking = if served_born {
+    let last = if born {
         match second.on(Told::Released) { Next::Ask(_, run) => run, Next::Done(end) => return Next::Done(end) }
     } else {
         second
-    };
-    let then = match looking.on(if probe_born { Told::Ended } else { Told::Spent }) {
-        Next::Ask(_, run) => run,
-        Next::Done(end) => return Next::Done(end),
-    };
-    let last = if probe_born {
-        match then.on(Told::Released) { Next::Ask(_, run) => run, Next::Done(end) => return Next::Done(end) }
-    } else {
-        then
     };
     last.on(Told::Forgotten)
 }
@@ -118,7 +109,7 @@ fn a_new_claim_requires_a_statement(
     },
 {
     match no_end_before_every_claim_is_told(run, Ghost(Act::Settle), told) {
-        Next::Ask(Act::End { log: Which::Served, given_up }, _) => covered_end(own, base, open, given_up),
+        Next::Ask(Act::End { given_up }, _) => covered_end(own, base, open, given_up),
         _ => None,
     }
 }

@@ -20,7 +20,6 @@
     "proof::refusal_step::said_by_groups": "rust/crates/log/src/refusal/refusal_step.rs",
     "proof::refusal_step::carried": "rust/crates/log/src/refusal/refusal_step.rs",
     "proof::refusal_step::beside_record": "rust/crates/log/src/refusal/refusal_step.rs",
-    "proof::refusal_step::judged": "rust/crates/log/src/refusal/refusal_step.rs",
     "proof::refusal_step::naming": "rust/crates/log/src/refusal/refusal_step.rs",
     "proof::refusal_step::told_as_damaged": "rust/crates/log/src/refusal/refusal_step.rs",
     "proof::join_spill_step::charge_bytes": "rust/crates/query-operators/src/join_spill/join_spill_step.rs",
@@ -161,23 +160,6 @@
         {
           "file": "rust/crates/log/src/refusal/refusal_step.rs",
           "function": "beside_record",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w16_c07_refusal_judged": {
-      "defect": "judged answers otherwise than its contract says.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/refusal/refusal_step.rs",
-          "find": "    if moving {",
-          "replace": "    if moving && !known {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/refusal/refusal_step.rs",
-          "function": "judged",
           "category": "postcondition not satisfied"
         }
       ]

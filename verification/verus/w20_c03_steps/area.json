@@ -95,23 +95,71 @@
   "controls": {
     "a_requested_basis_is_allocated_twice": {
       "defect": "A scan adds a hidden written basis even though the query requested it.",
-      "mutate": [{"file":"rust/crates/plan/src/backfill/backfill_step.rs","find":"(true, Some(field)) => ScanBasis::Reuse(field),","replace":"(true, Some(_)) => ScanBasis::Append,"}],
-      "expect": [{"file":"rust/crates/plan/src/backfill/backfill_step.rs","function":"scan_basis","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/backfill/backfill_step.rs",
+          "find": "(true, Some(field)) => ScanBasis::Reuse(field),",
+          "replace": "(true, Some(_)) => ScanBasis::Append,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/backfill/backfill_step.rs",
+          "function": "scan_basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "restore_substitutes_cell": {
       "defect": "A loss birth from another replacement cell can witness the surviving cut.",
-      "mutate": [{"file":"rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs","find":"same_database && same_cell && covered == version && covered != 0","replace":"same_database && covered == version && covered != 0"}],
-      "expect": [{"file":"rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs","function":"loss_source","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+          "find": "same_database && same_cell && covered == version && covered != 0",
+          "replace": "same_database && covered == version && covered != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+          "function": "loss_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "restore_skips_a_record": {
       "defect": "The marker is accepted after a gap.",
-      "mutate": [{"file":"rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs","find":"marker == next && base == marker","replace":"marker >= next && base == marker"}],
-      "expect": [{"file":"rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs","function":"marker_batch","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+          "find": "marker == next && base == marker",
+          "replace": "marker >= next && base == marker"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+          "function": "marker_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "restore_loses_marker_time": {
       "defect": "The marker cut can contradict the signed cap time.",
-      "mutate": [{"file":"rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs","find":" && same_time(signed.2, marker.1)","replace":""}],
-      "expect": [{"file":"rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs","function":"marker_versions","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+          "find": " && same_time(signed.2, marker.1)",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+          "function": "marker_versions",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "restore_crosses_places": {
       "defect": "A restore crosses places.",
@@ -132,113 +180,377 @@
     },
     "restore_ignores_target_time": {
       "defect": "A timed request accepts a surviving cut at a different time.",
-      "mutate": [{"file":"rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs","find":"(time.is_none() || same_time(time, told))","replace":"true"}],
-      "expect": [{"file":"rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs","function":"restores_cut","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+          "find": "(time.is_none() || same_time(time, told))",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+          "function": "restores_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "restore_keeps_the_rewound_writer": {
       "defect": "A cold marker comes from the same writer epoch as the head it replaces.",
-      "mutate": [{"file":"rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs","find":"if predecessor < successor => RestoreProof::Cold","replace":"if predecessor <= successor => RestoreProof::Cold"}],
-      "expect": [{"file":"rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs","function":"restore_proof","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+          "find": "if predecessor < successor => RestoreProof::Cold",
+          "replace": "if predecessor <= successor => RestoreProof::Cold"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+          "function": "restore_proof",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "type_storage_charges_occupied_slots_again": {
       "defect": "The capacity charge includes slots already paid for by the retained types.",
-      "mutate": [{"file": "verification/verus/w20_c03_steps/laws.rs", "find": "arguments_step::list_bytes(spare, width)", "replace": "arguments_step::list_bytes(capacity, width)"}],
-      "expect": [{"file": "verification/verus/w20_c03_steps/laws.rs", "function": "retained_type_storage", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c03_steps/laws.rs",
+          "find": "arguments_step::list_bytes(spare, width)",
+          "replace": "arguments_step::list_bytes(capacity, width)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c03_steps/laws.rs",
+          "function": "retained_type_storage",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "metadata_ignores_prior_entries": {
       "defect": "Each metadata entry drops the previous charge.",
-      "mutate": [{"file": "rust/crates/columnar/src/arguments_step.rs", "find": "with_eightfold(held, size, 128)", "replace": "with_eightfold(0, size, 128)"}],
-      "expect": [{"file": "rust/crates/columnar/src/arguments_step.rs", "function": "with_entry", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/arguments_step.rs",
+          "find": "with_eightfold(held, size, 128)",
+          "replace": "with_eightfold(0, size, 128)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/arguments_step.rs",
+          "function": "with_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "backfill_skips_the_drop_version": {
       "defect": "The last drop itself falls outside the span of the new table.",
-      "mutate": [{"file":"rust/crates/plan/src/backfill/backfill_step.rs","find":"lower: Some((BinaryOp::GtEq, from))","replace":"lower: Some((BinaryOp::Gt, from))"}],
-      "expect": [{"file":"rust/crates/plan/src/backfill/backfill_step.rs","function":"version_test","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/backfill/backfill_step.rs",
+          "find": "lower: Some((BinaryOp::GtEq, from))",
+          "replace": "lower: Some((BinaryOp::Gt, from))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/backfill/backfill_step.rs",
+          "function": "version_test",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "backfill_substitutes_a_parameter": {
       "defect": "A parameter is accepted as the literal value of an earlier version.",
-      "mutate": [{"file":"rust/crates/plan/src/backfill/backfill_step.rs","find":"(Operand::Literal, fill)","replace":"(Operand::Literal | Operand::Parameter, fill)"}],
-      "expect": [{"file":"rust/crates/plan/src/backfill/backfill_step.rs","function":"projection","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/backfill/backfill_step.rs",
+          "find": "(Operand::Literal, fill)",
+          "replace": "(Operand::Literal | Operand::Parameter, fill)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/backfill/backfill_step.rs",
+          "function": "projection",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "backfill_accepts_a_null_safe_test": {
       "defect": "The scan admits a comparison which can pass for a missing cell.",
-      "mutate": [{"file":"rust/crates/plan/src/backfill/backfill_step.rs","find":"BinaryOp::GtEq => Predicate::Comparison","replace":"BinaryOp::GtEq | BinaryOp::IsDistinctFrom => Predicate::Comparison"}],
-      "expect": [{"file":"rust/crates/plan/src/backfill/backfill_step.rs","function":"predicate","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/backfill/backfill_step.rs",
+          "find": "BinaryOp::GtEq => Predicate::Comparison",
+          "replace": "BinaryOp::GtEq | BinaryOp::IsDistinctFrom => Predicate::Comparison"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/backfill/backfill_step.rs",
+          "function": "predicate",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "replay_ignores_the_family_mask": {
       "defect": "A family erase leaves the row cut unchanged and the cache serves an obsolete answer.",
-      "mutate": [{"file":"rust/crates/tx/src/transact/answer_replay/comparison.rs","find":"assigned == time && same_meta && catalog && mask","replace":"assigned == time && same_meta && catalog"}],
-      "expect": [{"file":"rust/crates/tx/src/transact/answer_replay/comparison.rs","function":"same_round","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_replay/comparison.rs",
+          "find": "assigned == time && same_meta && catalog && mask",
+          "replace": "assigned == time && same_meta && catalog"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_replay/comparison.rs",
+          "function": "same_round",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_pending_read_agrees": {
       "defect": "A requested observation is accepted before its ordered read.",
-      "mutate": [{"file":"rust/crates/tx/src/transact/answer_replay/comparison.rs","find":"Read::Requested(_) => None","replace":"Read::Requested(_) => Some(true)"}],
-      "expect": [{"file":"rust/crates/tx/src/transact/answer_replay/comparison.rs","function":"answer","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_replay/comparison.rs",
+          "find": "Read::Requested(_) => None",
+          "replace": "Read::Requested(_) => Some(true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_replay/comparison.rs",
+          "function": "answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_failed_comparison_is_cacheable": {
       "defect": "An inconclusive replay is stored as a disagreement.",
-      "mutate": [{"file":"rust/crates/tx/src/transact/answer_replay/comparison.rs","find":"Err(error) => Err(error),","replace":"Err(error) => Ok(Read::Compared(false)),"}],
-      "expect": [{"file":"rust/crates/tx/src/transact/answer_replay/comparison.rs","function":"finish","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_replay/comparison.rs",
+          "find": "Err(error) => Err(error),",
+          "replace": "Err(error) => Ok(Read::Compared(false)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_replay/comparison.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "cache_a_default_on_error": {
       "defect": "A caller supplies a default verdict in place of the comparison result.",
-      "mutate": [{"file":"verification/verus/w20_c03_steps/laws.rs","find":"comparison::finish::<u64, u64>(result)","replace":"comparison::finish::<u64, u64>(Ok(true))"}],
-      "expect": [{"file":"verification/verus/w20_c03_steps/laws.rs","function":"replays_keep_failures_out_of_the_answer_cache","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c03_steps/laws.rs",
+          "find": "comparison::finish::<u64, u64>(result)",
+          "replace": "comparison::finish::<u64, u64>(Ok(true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c03_steps/laws.rs",
+          "function": "replays_keep_failures_out_of_the_answer_cache",
+          "category": "assertion failed"
+        }
+      ]
     },
     "empty_argument_row_takes_slots": {
       "defect": "The missing row is mistaken for a present row with no arguments.",
-      "mutate": [{"file": "rust/crates/columnar/src/arguments_step.rs", "find": "if !has_first_row(rows) { return RowCharge::Empty; }", "replace": "if !has_first_row(rows) { return RowCharge::Slots(0); }"}],
-      "expect": [{"file": "rust/crates/columnar/src/arguments_step.rs", "function": "first_row_charge", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/arguments_step.rs",
+          "find": "if !has_first_row(rows) { return RowCharge::Empty; }",
+          "replace": "if !has_first_row(rows) { return RowCharge::Slots(0); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/arguments_step.rs",
+          "function": "first_row_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "argument_rows_instead_of_columns": {
       "defect": "The reservation counts rows in place of argument slots.",
-      "mutate": [{"file": "rust/crates/columnar/src/arguments_step.rs", "find": "match all_of(count, width) {", "replace": "match all_of(rows, width) {"}],
-      "expect": [{"file": "rust/crates/columnar/src/arguments_step.rs", "function": "first_row_charge", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/arguments_step.rs",
+          "find": "match all_of(count, width) {",
+          "replace": "match all_of(rows, width) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/arguments_step.rs",
+          "function": "first_row_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "list_framing_charged_twice": {
       "defect": "Retaining the unused slots adds two list headers.",
-      "mutate": [{"file": "verification/verus/w20_c03_steps/laws.rs", "find": "arguments_step::plus(bytes, 256)", "replace": "arguments_step::plus(bytes, 512)"}],
-      "expect": [{"file": "verification/verus/w20_c03_steps/laws.rs", "function": "both_counts_agree_on_what_has_an_address", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c03_steps/laws.rs",
+          "find": "arguments_step::plus(bytes, 256)",
+          "replace": "arguments_step::plus(bytes, 512)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c03_steps/laws.rs",
+          "function": "both_counts_agree_on_what_has_an_address",
+          "category": "assertion failed"
+        }
+      ]
     },
     "a_refused_entry_forgets_the_reservation": {
       "defect": "Recompute an overflowing metadata entry with no preceding charge.",
-      "mutate": [{"file": "verification/verus/w20_c03_steps/laws.rs", "find": "arguments_step::with_entry(held, size, value)", "replace": "arguments_step::with_entry(0, size, value)"}],
-      "expect": [{"file": "verification/verus/w20_c03_steps/laws.rs", "function": "a_refused_charge_stays_refused", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c03_steps/laws.rs",
+          "find": "arguments_step::with_entry(held, size, value)",
+          "replace": "arguments_step::with_entry(0, size, value)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c03_steps/laws.rs",
+          "function": "a_refused_charge_stays_refused",
+          "category": "assertion failed"
+        }
+      ]
     },
     "backfill_swapped_comparison_loses_operand": {
       "defect": "Check the right expression twice when the comparison is reversed.",
-      "mutate": [{"file":"verification/verus/w20_c03_steps/laws.rs","find":"let reversed = backfill_step::holds_constant(right, left);","replace":"let reversed = backfill_step::holds_constant(right, right);"}],
-      "expect": [{"file":"verification/verus/w20_c03_steps/laws.rs","function":"a_comparison_has_no_first_side","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c03_steps/laws.rs",
+          "find": "let reversed = backfill_step::holds_constant(right, left);",
+          "replace": "let reversed = backfill_step::holds_constant(right, right);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c03_steps/laws.rs",
+          "function": "a_comparison_has_no_first_side",
+          "category": "assertion failed"
+        }
+      ]
     },
     "backfill_double_charges_prefix": {
       "defect": "Charge the name again after splitting the retained bytes.",
-      "mutate": [{"file":"verification/verus/w20_c03_steps/laws.rs","find":"backfill_span::named_bytes(prefix, 0, overhead)","replace":"backfill_span::named_bytes(prefix, name, overhead)"}],
-      "expect": [{"file":"verification/verus/w20_c03_steps/laws.rs","function":"a_capped_sum_may_be_taken_in_parts","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c03_steps/laws.rs",
+          "find": "backfill_span::named_bytes(prefix, 0, overhead)",
+          "replace": "backfill_span::named_bytes(prefix, name, overhead)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c03_steps/laws.rs",
+          "function": "a_capped_sum_may_be_taken_in_parts",
+          "category": "assertion failed"
+        }
+      ]
     },
     "backfill_computed_operand_is_constant": {
       "defect": "A computed expression can substitute for a fixed literal or parameter.",
-      "mutate": [{"file":"rust/crates/plan/src/backfill/backfill_step.rs","find":"matches!(operand, Operand::Literal | Operand::Parameter)","replace":"matches!(operand, Operand::Literal | Operand::Parameter | Operand::Computed)"}],
-      "expect": [{"file":"rust/crates/plan/src/backfill/backfill_step.rs","function":"is_constant","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/backfill/backfill_step.rs",
+          "find": "matches!(operand, Operand::Literal | Operand::Parameter)",
+          "replace": "matches!(operand, Operand::Literal | Operand::Parameter | Operand::Computed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/backfill/backfill_step.rs",
+          "function": "is_constant",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "backfill_name_is_free": {
       "defect": "The retained name is not charged for a column.",
-      "mutate": [{"file":"rust/crates/plan/src/backfill_span.rs","find":"prior.saturating_add(name).saturating_add(overhead)","replace":"prior.saturating_add(overhead)"}],
-      "expect": [{"file":"rust/crates/plan/src/backfill_span.rs","function":"named_bytes","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/backfill_span.rs",
+          "find": "prior.saturating_add(name).saturating_add(overhead)",
+          "replace": "prior.saturating_add(overhead)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/backfill_span.rs",
+          "function": "named_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "backfill_one_key_stays_unsorted": {
       "defect": "One inserted column leaves the visible schema out of order.",
-      "mutate": [{"file":"rust/crates/plan/src/backfill/backfill_step.rs","find":"backfills != 0","replace":"backfills > 1"}],
-      "expect": [{"file":"rust/crates/plan/src/backfill/backfill_step.rs","function":"needs_order","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/backfill/backfill_step.rs",
+          "find": "backfills != 0",
+          "replace": "backfills > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/backfill/backfill_step.rs",
+          "function": "needs_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "backfill_membership_drops_constant_check": {
       "defect": "A one-element list can use a value that the equivalent equality rejects.",
-      "mutate": [{"file":"verification/verus/w20_c03_steps/laws.rs","find":"Operand::Column, false, constant)","replace":"Operand::Column, false, true)"}],
-      "expect": [{"file":"verification/verus/w20_c03_steps/laws.rs","function":"one_element_membership_tests_the_same_operand_as_equality","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c03_steps/laws.rs",
+          "find": "Operand::Column, false, constant)",
+          "replace": "Operand::Column, false, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c03_steps/laws.rs",
+          "function": "one_element_membership_tests_the_same_operand_as_equality",
+          "category": "assertion failed"
+        }
+      ]
     },
     "backfill_current_loses_prior_charge": {
       "defect": "The current column replaces charges for earlier columns.",
-      "mutate": [{"file":"verification/verus/w20_c03_steps/laws.rs","find":"column_bytes(prior, name, header, value, stored)","replace":"column_bytes(0, name, header, value, stored)"}],
-      "expect": [{"file":"verification/verus/w20_c03_steps/laws.rs","function":"a_current_column_retains_at_least_the_historical_charge","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c03_steps/laws.rs",
+          "find": "column_bytes(prior, name, header, value, stored)",
+          "replace": "column_bytes(0, name, header, value, stored)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c03_steps/laws.rs",
+          "function": "a_current_column_retains_at_least_the_historical_charge",
+          "category": "assertion failed"
+        }
+      ]
     },
     "w20_c03_receipt_epoch_serves": {
       "defect": "Takes a birth of an epoch that the scope has not reached.",
@@ -258,12 +570,12 @@
       ]
     },
     "w20_c03_receipt_names_birth": {
-      "defect": "Takes the birth of another feed key.",
+      "defect": "Takes the birth of another placement.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
-          "find": "&& same_place && same_key\n}",
-          "replace": "&& same_place\n}"
+          "find": "&& same_place\n}",
+          "replace": "\n}"
         }
       ],
       "expect": [

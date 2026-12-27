@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use bytes::Bytes;
-use logkeeper_contract::{BATCH_SEAL_BYTES, BatchSeal, Lsn, Replication, SegmentGenesis};
+use {logkeeper_contract::{BATCH_SEAL_BYTES, BatchSeal, Lsn, Replication}, logkeeper_proto::SegmentGenesis};
 use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
 
 use {rtdb_value::error::{Anomaly, Result}, rtdb_frame_evidence::frame_header::FrameOpening, crate::writer_seal::WriterSeal};
@@ -233,10 +233,7 @@ pub fn malformed() -> Anomaly {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use logkeeper_contract::{
-        FeedKey, KeeperId, LOG_FORMAT, Member, NodeId, Predecessor,
-        Signer, Zone, chain_base, plain_root,
-    };
+    use {logkeeper_contract::{KeeperId, LOG_FORMAT, Member, NodeId, Signer, Zone, chain_base, plain_root}, logkeeper_proto::Predecessor};
     use rtdb_history::lineage::Birth;
     use rtdb_value::coord::{DatabaseId, WriterEpoch};
 
@@ -254,7 +251,6 @@ pub(crate) mod tests {
             format: LOG_FORMAT,
             admission: 0, quiet_ms: 0,
             log_ref: crate::log_address::log_ref(&crate::memory::named("cell", "pool").db(uuid::Uuid::from_u128(7))),
-            feed_key: FeedKey::new(b"db-7".to_vec()).unwrap(),
             writer: [1; 32],
             writer_node: NodeId(1),
             segment_key: signer.public_key(),

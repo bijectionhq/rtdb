@@ -1,6 +1,6 @@
 use rtdb_value::error::public;
 use rtdb_value::coord::HOME_OWNER;
-use logkeeper_proto::{Bucket, Condition, Objects, RegisterError, Tag, Versioning};
+use bijection_object_store::{Bucket, RegisterError, Condition, BucketEntries, Objects, BucketListPage, Tag, Versioning};
 use rtdb_unit_store::unit_store::UnitStore;
 use futures::TryStreamExt;
 use rtdb_store::ObjectRead;
@@ -1452,8 +1452,14 @@ impl Bucket for FailingBucket {
 
     fn versioning(&self) -> futures::future::BoxFuture<'_, std::result::Result<Versioning, RegisterError>> { self.inner.versioning() }
 
-    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
+    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<BucketEntries, RegisterError>> {
         self.inner.list(prefix)
+    }
+
+    fn list_page<'a>(
+        &'a self, prefix: &'a str, after: Option<&'a str>, limit: usize,
+    ) -> futures::future::BoxFuture<'a, std::result::Result<BucketListPage, RegisterError>> {
+        self.inner.list_page(prefix, after, limit)
     }
 }
 
@@ -1464,7 +1470,7 @@ async fn failing_keyrings() -> (Arc<UnitKeyrings>, Arc<std::sync::atomic::Atomic
         Arc::new(FailingBucket { inner: keyhome::MemoryKeyBucket::new(name), failing: Arc::clone(&failing) })
     };
     let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", bucket("primary"), bucket("secondary"), keyhome::KeyRuntime::host()).await.unwrap();
-    let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap(), rtdb_effects::system::entropy()));
+    let kms = Arc::new(keyhome::MemoryKms::new(logkeeper_primitives::Key32::new([7; 32]), rtdb_effects::system::entropy()));
     let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms));
     (Arc::new(UnitKeyrings::new(lineages)), failing)
 }
@@ -1716,7 +1722,7 @@ async fn an_erase_between_the_restore_time_and_the_restore_stays_applied() {
 
 #[tokio::test]
 async fn a_flush_links_the_applied_frame_digests_while_keeper_reads_lag() {
-    use logkeeper_contract::{Refusal, WriteError};
+    use logkeeper_proto::{Cause, WriteFailure};
     use logkeeper_testkit::{FaultLog, LogCall};
 
     let cell = Cell::new();
@@ -1729,7 +1735,7 @@ async fn a_flush_links_the_applied_frame_digests_while_keeper_reads_lag() {
     let chain = writer.flush_read().chain_at(through).await.unwrap();
     let expected = chain.covering(chain.through());
 
-    faults.inject(LogCall::Read, WriteError::Definite(Refusal::NotFound));
+    faults.inject(LogCall::Read, WriteFailure::Definite(Cause::NotFound));
     let chain = writer.flush_read().chain_at(through).await.unwrap();
     assert_eq!(chain.covering(chain.through()), expected);
 }
@@ -2172,7 +2178,7 @@ async fn parked_with_a_pin(cell: &Cell) -> (Timestamp, Timestamp) {
 
 #[tokio::test]
 async fn restorable_floor_gc_keeps_roots_when_the_raise_is_refused() {
-    use logkeeper_contract::{Refusal, WriteError};
+    use logkeeper_proto::{Cause, WriteFailure};
     use logkeeper_testkit::{FaultLog, LogCall};
 
     let cell = Cell::new();
@@ -2183,7 +2189,7 @@ async fn restorable_floor_gc_keeps_roots_when_the_raise_is_refused() {
     let before = log.head().await.unwrap();
     let roots = root_objects(&cell, DATABASE).await;
     let reclaim = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement);
-    fault.inject(LogCall::SetAnnex, WriteError::Definite(Refusal::Busy));
+    fault.inject(LogCall::SetAnnex, WriteFailure::Definite(Cause::Busy));
     assert!(reclaim.collect_db(&log).await.is_err());
     assert_eq!(fault.pending(LogCall::SetAnnex), 0);
     assert_eq!(log.head().await.unwrap(), before);
@@ -2404,7 +2410,7 @@ async fn a_parked_fork_census_recounts_an_inherited_erase_with_row_reads_disable
     let sealed = child.db_log.seat().unwrap().segment();
     let parked = child.seat_lifecycle().park_cold().await.unwrap();
     let cold = child.seat_lifecycle().seal_parked(parked).await.unwrap();
-    child.write_view().drop_parked_history(&cell.logs.observer(CHILD), &sealed, cold.value.checkpoint().unwrap()).await.unwrap();
+    child.write_view().drop_parked_history(&cell.logs.observer(CHILD), cold.value.checkpoint().unwrap()).await.unwrap();
     let before = cell.logs.observer(CHILD).observe_head().await.unwrap();
 
     cell.erase(&mut parent, &erase(3, 2)).await.unwrap();
@@ -3422,7 +3428,7 @@ async fn the_actor_fences_a_move_at_its_settled_end() {
 
 #[tokio::test]
 async fn a_move_that_fails_before_its_fence_keeps_the_writer() {
-    use logkeeper_contract::{Refusal, WriteError};
+    use logkeeper_proto::{Cause, WriteFailure};
     use logkeeper_testkit::{FaultLog, LogCall};
 
     let cell = Cell::new();
@@ -3435,7 +3441,7 @@ async fn a_move_that_fails_before_its_fence_keeps_the_writer() {
     assert!(matches!(served, Role::Writer(_)));
 
     // The refresh before the fence reads the last applied record, as it does on a node that cannot open it.
-    faults.inject(LogCall::Read, WriteError::Definite(Refusal::Busy));
+    faults.inject(LogCall::Read, WriteFailure::Definite(Cause::Busy));
     assert!(matches!(pipeline.fence_for_move(crate::MoveBasis::Settled).await.unwrap(), crate::FencedForMove::NotFenced(_)));
     assert_eq!(faults.pending(LogCall::Read), 0);
     assert_eq!(pipeline.status().role, served);
@@ -3445,7 +3451,7 @@ async fn a_move_that_fails_before_its_fence_keeps_the_writer() {
 
 #[tokio::test]
 async fn a_move_without_a_tail_read_hands_over_every_acknowledged_write() {
-    use logkeeper_contract::{Refusal, WriteError};
+    use logkeeper_proto::{Cause, WriteFailure};
     use logkeeper_testkit::{FaultLog, LogCall};
 
     let cell = Cell::new();
@@ -3457,7 +3463,7 @@ async fn a_move_without_a_tail_read_hands_over_every_acknowledged_write() {
     let acknowledged = pipeline.transact(put(2, 2, "last")).await.unwrap().basis;
 
     // No record of this segment can be opened here. The unread move never asks for one.
-    faults.inject(LogCall::Read, WriteError::Definite(Refusal::Busy));
+    faults.inject(LogCall::Read, WriteFailure::Definite(Cause::Busy));
     let cut = pipeline.fence_for_move(crate::MoveBasis::Unread).await.unwrap().confirmed().unwrap();
     assert_eq!(faults.pending(LogCall::Read), 1);
     assert!(cut.end().0 >= acknowledged.position(), "the fence closes the log above every acknowledged write");
@@ -4441,7 +4447,7 @@ async fn concurrent_collectors_of_one_database_delete_nothing_reachable() {
     }
     let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement);
     let log = cell.logs.observer(DATABASE);
-    let (first, second) = logkeeper_effects::join2(reclamation.collect_db(&log), reclamation.collect_db(&log)).await;
+    let (first, second) = bijection_effects::join2(reclamation.collect_db(&log), reclamation.collect_db(&log)).await;
     first.unwrap();
     second.unwrap();
     let mut reader = cell.reader(DATABASE).await;
@@ -4657,9 +4663,9 @@ async fn settled_disposal(cell: &Cell, db: Uuid) -> rtdb_reclaim_ledger::collect
     let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(db)).with_retirement(&cell.key_retirement);
     let progress = reclamation.collect_disposed(&log).await.unwrap();
     let Some(receipt) = records.disposal_settled(db).await.unwrap() else {
-        let retirements = records.segment_retirements(db).await.unwrap();
+        let retirement = records.log_retirement(db).await.unwrap();
         let tombstones = records.tombstones(db).await.unwrap();
-        panic!("disposal of {db} has no receipt after {progress:?}; tombstones {tombstones:?}; retired segments {retirements:?}");
+        panic!("disposal of {db} has no receipt after {progress:?}; tombstones {tombstones:?}; log retirement {retirement:?}");
     };
     cell.reach(receipt.lease_deadline.as_micros() + CLOCK_BOUND);
     let progress = Reclamation::over(&cell.passes, cell.keeper_time(db)).with_retirement(&cell.key_retirement).collect_disposed(&log).await.unwrap();
@@ -4817,8 +4823,8 @@ async fn disposal_enrolls_the_terminal_segment_and_waits_for_its_key_lease() {
     assert!(matches!(reclamation.collect_disposed(&log).await.unwrap(), DisposalProgress::Remaining { .. }));
     let receipt = settled_disposal(&cell, DATABASE).await;
     assert_eq!(receipt.end, ended.end().0);
-    assert!(matches!(keys.get(&last.genesis.log_ref, last.id).await, Err(logkeeper_contract::SegmentKeyError::Punctured)));
-    assert!(records.segment_retirements(DATABASE).await.unwrap().is_empty());
+    assert!(matches!(keys.get(&last.genesis.log_ref, last.id).await, Err(logkeeper_proto::SegmentKeyError::Punctured)));
+    assert!(records.log_retirement(DATABASE).await.unwrap().is_gone());
 }
 
 #[tokio::test]
@@ -6413,7 +6419,7 @@ async fn a_renewed_feed_hold_survives_floor_advancement_past_its_original_expiry
 #[tokio::test]
 async fn writer_handle_exposes_metadata_progress_callback_and_lifecycle_controls() {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use logkeeper_contract::{Head, Heads as _, Next, Sealed};
+    use logkeeper_proto::{Head, Heads as _, Next, Sealed};
     use crate::recovery::Won;
 
     let cell = Cell::new();
@@ -6431,7 +6437,7 @@ async fn writer_handle_exposes_metadata_progress_callback_and_lifecycle_controls
     let log = cell.logs.database_log(Arc::new(cell.logs.handle(1)), DATABASE);
     let current = log.head().await.unwrap();
     let Head::Sealed { .. } = current.value else { panic!("expected cold head"); };
-    let Sealed::Hot { head, writer } = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.log_ref(), current.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap() else {
+    let Sealed::Hot { head, writer } = log.heads().seal(logkeeper_proto::SealEnvelope::new(&log.log_ref(), current.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap() else {
         panic!("expected hot seal");
     };
     let root = cell.logs.image_of(DATABASE, &current).await;
@@ -6670,7 +6676,7 @@ async fn a_seated_grant_cannot_precede_its_seed_rounds_not_durable_before() {
     let seat = db.db_log.seat().unwrap();
     let segment = seat.segment();
     let spec = db.seat.phase.writer().unwrap();
-    let (witnessed, seed) = logkeeper_effects::join2(spec.keeper_time.witness(), seat.log.segments().stamp(&segment)).await;
+    let (witnessed, seed) = bijection_effects::join2(spec.keeper_time.witness(), seat.log.segments().stamp(&segment)).await;
     let (witnessed, seed) = (witnessed.unwrap(), seed.unwrap());
     let seed_upper = Timestamp(seed.latest().unwrap());
     assert!(seed_upper > witnessed.upper(), "one keeper signs the seed ahead of what the witness allows");

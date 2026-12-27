@@ -55,7 +55,7 @@ use std::{
 use arrow_array::{Array, Int32Array, Int64Array, RecordBatch, StringArray, TimestampMicrosecondArray};
 
 use rtdb_columnar::read_value;
-use logkeeper_effects::WallTime;
+use bijection_effects::WallTime;
 use rtdb_buggify::{BuggifyConfig, BuggifyGuard, BuggifyReport, BuggifySweepStats};
 use rtdb_effects::{deterministic::DeterministicEffects, deterministic::FaultPlan, deterministic::Seed};
 use rtdb_log::memory::SimDiskFaults;
@@ -1129,7 +1129,7 @@ impl World {
             begun,
             decided_at,
             |fence| rtdb_domain::lapse::before(Timestamp(fence), witness.witnessed_upper()),
-            |fence| rtdb_log::WitnessedDeadline::from_micros(fence).judge(witness) == logkeeper_contract::DeadlineVerdict::Past,
+            |fence| rtdb_log::WitnessedDeadline::from_micros(fence).judge(witness) == logkeeper_law::DeadlineVerdict::Past,
         );
         self.verdict(phase, verdict);
         let verdict = self.lease.lock().unwrap().observe(
@@ -1598,7 +1598,7 @@ async fn maintenance(world: Arc<World>, plan: Arc<Plan>, swarm: SwarmProfile) ->
                 let seat = world.placed.seat(DB);
                 match seat.maintenance().park_cold().await {
                     Ok(parked) => {
-                        assert!(matches!(parked.value, logkeeper_contract::Head::Sealed { .. }));
+                        assert!(matches!(parked.value, logkeeper_proto::Head::Sealed { .. }));
                         world.placed.node.detach_local(DB.into()).await.unwrap();
                         seat.shutdown().await.unwrap();
                         world.placed.attach(DB).await;
@@ -2823,7 +2823,7 @@ fn cold_woken_idle_writer_with_empty_segment_publishes_root_via_beacon() {
         world.sync_keeper_clock();
         let seat = world.placed.seat(DB);
         let parked = seat.maintenance().park_cold().await.unwrap();
-        assert!(matches!(parked.value, logkeeper_contract::Head::Sealed { .. }));
+        assert!(matches!(parked.value, logkeeper_proto::Head::Sealed { .. }));
         world.placed.node.detach_local(DB.into()).await.unwrap();
         seat.shutdown().await.unwrap();
         world.placed.attach(DB).await;

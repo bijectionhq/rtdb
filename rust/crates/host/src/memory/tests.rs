@@ -162,7 +162,7 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
                 pool: Pool::new("pool-a"),
                 stale_work_bound_micros: None,
             }],
-            clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
+            clock_bounds: logkeeper_law::ClockBounds::DEFAULT,
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
         }),
     };
@@ -426,7 +426,7 @@ async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_ref
             home_account: None,
             assignment_root: None,
             genesis_databases: Vec::new(),
-            clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
+            clock_bounds: logkeeper_law::ClockBounds::DEFAULT,
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
         }),
     };
@@ -459,7 +459,7 @@ async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_ref
             home_account: None,
             assignment_root: None,
             genesis_databases: Vec::new(),
-            clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
+            clock_bounds: logkeeper_law::ClockBounds::DEFAULT,
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
         }),
     };
@@ -484,7 +484,7 @@ async fn a_failover_reaches_control_without_a_writer_and_no_order_of_it_runs_whi
             home_account: None,
             assignment_root: None,
             genesis_databases: Vec::new(),
-            clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
+            clock_bounds: logkeeper_law::ClockBounds::DEFAULT,
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
         }),
     };
@@ -530,7 +530,7 @@ async fn a_control_operator_records_the_accounts_of_the_cell() {
             home_account: Some(AccountId::parse("111122223333").unwrap()),
             assignment_root: None,
             genesis_databases: Vec::new(),
-            clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
+            clock_bounds: logkeeper_law::ClockBounds::DEFAULT,
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
         }),
     };
@@ -578,7 +578,7 @@ async fn a_control_process_registers_the_deployments_assignment_root_at_genesis_
                 home_account: None,
                 assignment_root: Some(rtdb_trust::access::AssignmentRoot::new(key(seed))),
                 genesis_databases: Vec::new(),
-                clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
+                clock_bounds: logkeeper_law::ClockBounds::DEFAULT,
                 legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
             }),
         };
@@ -630,7 +630,7 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
                 pool: pool.clone(),
                 stale_work_bound_micros: Some(initial_bound),
             }],
-            clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
+            clock_bounds: logkeeper_law::ClockBounds::DEFAULT,
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
         }),
     };
@@ -782,7 +782,7 @@ async fn assemble_refuses_mismatched_role_and_providers() {
             home_account: None,
             assignment_root: None,
             genesis_databases: Vec::new(),
-            clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
+            clock_bounds: logkeeper_law::ClockBounds::DEFAULT,
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
         }),
     };

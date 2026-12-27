@@ -3,7 +3,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use futures::future::BoxFuture;
-use logkeeper_effects::{Monotonic, Tick};
+use bijection_effects::{Monotonic, Tick};
 use parking_lot::Mutex;
 use rtdb_cell_records::routing::{Candidate, CellRouter, IngressDialer};
 use rtdb_domain::names::PoolName;

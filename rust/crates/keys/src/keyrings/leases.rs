@@ -18,8 +18,7 @@ use tokio::{
     task::AbortHandle,
 };
 
-use keyhome::{L_KEY, LeaseClock};
-use logkeeper_contract::KEY_WATCH;
+use {logkeeper_primitives::{L_KEY, KEY_WATCH}, crate::keyrings::KeyLeaseTime};
 use rtdb_effects::plan::{drive, lent};
 
 use super::slot_users::{entered, is_kept, left};
@@ -87,8 +86,8 @@ impl<K: Ord, V> State<K, V> {
 pub(crate) struct Leases<K, V> {
     state: Arc<RwLock<State<K, V>>>,
     changed: Arc<Notify>,
-    clock: Arc<dyn LeaseClock>,
-    scheduler: Arc<dyn logkeeper_effects::Monotonic>,
+    clock: Arc<dyn KeyLeaseTime>,
+    scheduler: Arc<dyn bijection_effects::Monotonic>,
 }
 
 impl<K, V> Leases<K, V>
@@ -96,7 +95,7 @@ where
     K: Clone + Ord + Send + Sync + 'static,
     V: Clone + Send + Sync + 'static,
 {
-    pub(crate) fn new(clock: Arc<dyn LeaseClock>, scheduler: Arc<dyn logkeeper_effects::Monotonic>) -> Self {
+    pub(crate) fn new(clock: Arc<dyn KeyLeaseTime>, scheduler: Arc<dyn bijection_effects::Monotonic>) -> Self {
         Self {
             state: Arc::new(RwLock::new(State {
                 entries: BTreeMap::new(),
@@ -135,7 +134,7 @@ where
         }
     }
 
-    pub(crate) fn clock(&self) -> &Arc<dyn LeaseClock> { &self.clock }
+    pub(crate) fn clock(&self) -> &Arc<dyn KeyLeaseTime> { &self.clock }
 
     pub(crate) fn now(&self) -> Duration {
         self.clock.now()
@@ -358,8 +357,8 @@ impl<K: Ord, V> Drop for Slot<'_, K, V> {
 async fn expire<K, V>(
     state: Weak<RwLock<State<K, V>>>,
     changed: Arc<Notify>,
-    clock: Arc<dyn LeaseClock>,
-    scheduler: Arc<dyn logkeeper_effects::Monotonic>,
+    clock: Arc<dyn KeyLeaseTime>,
+    scheduler: Arc<dyn bijection_effects::Monotonic>,
 ) where
     K: Clone + Ord + Send + Sync + 'static,
     V: Send + Sync + 'static,
@@ -389,13 +388,13 @@ async fn expire<K, V>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use keyhome::{L_KEY, LeaseClock};
+    use {logkeeper_primitives::L_KEY, crate::keyrings::KeyLeaseTime};
     use std::sync::atomic::{AtomicU64, Ordering};
 
     #[derive(Default)]
     struct Clock(AtomicU64);
 
-    impl LeaseClock for Clock {
+    impl KeyLeaseTime for Clock {
         fn now(&self) -> Duration {
             Duration::from_secs(self.0.load(Ordering::Relaxed))
         }
@@ -467,7 +466,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_key_whose_lease_ended_in_a_suspend_leaves_memory_within_the_watch() {
         struct Paused(tokio::time::Instant, Arc<Clock>);
-        impl LeaseClock for Paused {
+        impl KeyLeaseTime for Paused {
             fn now(&self) -> Duration { self.1.now() + self.0.elapsed() }
         }
 

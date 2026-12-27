@@ -10,7 +10,7 @@ use super::{*, unread::{UnreadableRange, read_record, write_record}};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod owed_erase_step;
 
-const RECORD_FORMAT: u8 = 4;
+const RECORD_FORMAT: u8 = 5;
 pub(super) const OWED_ERASES: &str = "owed-erases";
 
 /// An owed erase whose ledger entry was written before the database ended. It holds no plaintext: each value is what a

@@ -71,7 +71,7 @@ The cell passes `aws.replica` and nothing else for the recovery region: the modu
 | `ca`, `issuer`, `issuer_log_retention_days` | The module's own CA and the issuance function's zip, when `identity` is null.
 | `issuer_https_ca_pem` | The pinned HTTPS trust anchors for the issuance function URL.
 | `aws_https_ca_pem` | The pinned HTTPS trust anchors for S3, KMS, CloudWatch and the issuance function's ACM PCA connection.
-| `keepers` | The composed Logkeeper keepers: `subnet_ids` (private IPv6-enabled, one per zone and at least three), `per_zone`, `instance_type`, `ami_id`, `image_repository_name`, `image_digest`, `q_ms`, `max_q_ms`, `segment_expiry_secs` and the optional `metrics` (<<_keeper_metrics>>).
+| `keepers` | The composed Logkeeper keepers: `subnet_ids` (private IPv6-enabled, one per zone and at least three), `per_zone`, `instance_type`, `ami_id`, `image_repository_name`, `image_digest`, `q_ms`, `max_q_ms`, `segment_expiry_secs`, the optional `operator_key` (<<destroyed-stores>>) and the optional `metrics` (<<_keeper_metrics>>).
 | `alert_definitions` | The alert rules that the cell completes and gives back as `alert_rules`: the output of that name of RTDB's `monitoring` module, at the revision of this module (<<_keeper_metrics>>).
 | `assignment_root` | Optional: the cell's KMS assignment key by ARN (`kms_key_arn`), an asymmetric `SIGN_VERIFY` key whose public half the control process registers as the cell's first grant root at genesis.
 | `genesis_pools` | Map from each pool class named by `genesis_databases` to its initial data `pool` and the `namespace` of its genesis databases. Each `pool` is a key of `pools` with that class.
@@ -231,15 +231,18 @@ Head swaps use an explicit pool-to-storage-domain map:
 * The edge uses the same wildcard name, `*.<hostname>`, in every client VPC.
 
 `rtdb-deploy` renders every statement that names a register, a key or the encryption context of a key, and Terraform attaches it.
-Each module has two checked-in templates, `registers-policy.generated.json.tftpl` and `key-home-policy.generated.json.tftpl`.
-After changing `rust/crates/iam/src/lib.rs` or a module below it, regenerate the four from the repository root:
+Each module has a checked-in `registers-policy.generated.json.tftpl` and `key-home-policy.generated.json.tftpl`.
+The cell has a third template, `log-policy.generated.json.tftpl`: what a node and a follower may do with the log's registers and key home.
+Logkeeper states those rights (`client_rights`), and `rtdb-iam` repeats none of them.
+After changing `rust/crates/iam/src/lib.rs`, a module below it or the Logkeeper revision, regenerate the five from the repository root:
 
 [source,bash]
 ----
-for root in cell pool; do
-  for policy in registers key-home; do
-    rtdb iam-policy $root $policy > aws/terraform/rtdb-$root/$policy-policy.generated.json.tftpl
-  done
+for policy in registers key-home log; do
+  rtdb iam-policy cell $policy > aws/terraform/rtdb-cell/$policy-policy.generated.json.tftpl
+done
+for policy in registers key-home; do
+  rtdb iam-policy pool $policy > aws/terraform/rtdb-pool/$policy-policy.generated.json.tftpl
 done
 ----
 
@@ -442,14 +445,13 @@ To bring in a new CA for a supplied `identity`:
 
 . Create the new CA, and an issuance function that signs with it.
 . Set `identity.ca_trust_pem` to the old and the new CA together, and apply. An RTDB process reads the bundle when it starts, so make sure that each has restarted. A keeper gets the bundle with its instance, and a restart does not change it: refresh the keepers one zone at a time, as for any launch-template change (<<_keepers>>). Go on only when no process and no keeper has the old bundle.
-. Give the same bundle to clients, operators (`--trust`) and apply each partner cell with this cell's new `recovery_partner_endpoint`, which carries it.
+. Give the same bundle to clients and operators (`--trust`).
 . Run the `rotate_founder_trust` operation of Control with the old and the new roots in `roots_der`. Do this while Control still has a certificate of the old CA: only a Control that the recorded roots certify can replace them.
 . Set `identity.url`, `identity.function_arn` and `identity.ca_arn` to the new issuer, and apply. A certificate lives 24 hours. RTDB processes renew after about 8 hours and keepers after about 16.
 . Stop issuance under the old CA and wait until all processes use new certificates and the old certificates expire.
 . Replace the founder trust with the new roots under the new Control identity.
 . Remove the former CA from live trust and add its PEM to `retired_ca_pem` in the same deployment.
 Use the final certificate's expiration second in Unix milliseconds plus 999 for the inclusive `retired_at_ms`.
-Apply each partner with the new `recovery_partner_endpoint`, which carries both changes.
 . Before replacing running nodes, open the rendered configuration with the new image to catch repeated keys, live overlap and invalid times.
 Refresh all processes and keeper instances with that configuration, and remove old live trust from clients and operators.
 
@@ -464,10 +466,28 @@ Check the historical list and cutoff against the issuer records before restartin
 * Close the bucket access: nothing but the cell's own roles may write to the register, object and key buckets. Evidence in the logs is worth as much as this access control.
 * Check the access logs of those buckets from the time of the leak. If somebody else wrote there, treat the evidence under that CA as unproved.
 
+[[pool-signers]]
+=== The keys that sign recovery certificates
+
+The nodes of a pool sign its recovery certificates and writer tenures with the pool's signing key, the one that `rtdb due-signing-key` creates.
+The private key stays in the key home, below `keys/<storage.domain>/due-signing/v1/<cell>/<pool>/`, and only the nodes of that pool read it.
+Whoever reads a certificate knows the public keys from its own configuration and takes none from a bucket:
+
+* `recovery_node.pool_signers` lists the keys of every pool of the cell itself. The `pool_signer` operation of Control answers the present one of a pool. Create the keys of all pools before you set `recovery_node`.
+* `recovery_source.pool_signers` lists those of the source cell in a partner. The source's output `recovery_partner_endpoint` holds them, so apply the partner after each change of the source.
+
+To give a pool a new key:
+
+. Run `rtdb due-signing-key` with the next version. It activates the key at once, and the pool ships no recovery image until its configuration has the public key: a node signs nothing that its own cell could not open. The images that it shipped before stay good.
+. Read the new key with `pool_signer`. Make it `present` and move the old key to `former`, and apply in this cell and then in each partner.
+. Take the old key out of `former` when the last recovery bucket of its time has expired. From then on nobody can open what it signed.
+
+If a key became known to others, take it out at once, in the partners first. The certificates signed with it then open for nobody, and the databases have no recovery image until the pool has shipped again under the new key.
+
 == Keepers
 
 The cell composes its issuer-backed `keeper-fleet` module in `keepers.tf`.
-That file also gives the fleet's role its reads of RTDB's pool bindings, which Logkeeper's module does not know.
+The fleet's role has no right in RTDB's own registers bucket, and a keeper knows no pool: it takes the pool of a node from the node's certificate.
 The release manifest records that module's upstream Logkeeper commit alongside the keeper image and pins the effective fleet source through the cell module tree.
 The fleet places one group per regional Availability Zone ID of `keepers.subnet_ids`, at least three.
 Those IDs are the deployment's `keepers.zones` and select the hint prefixes the nodes read under `hint/<cell>/`.
@@ -479,10 +499,8 @@ Each keeper asks the RTDB issuer to certify its local key on first boot and at r
 An external `identity` provider must implement the same keeper issuance contract.
 Before a keeper drops a segment it asks both buckets of the log's key home whether the segment's key is retired, so its role reads `keys/<storage.domain>/log/*/seg/*` there and nothing else of the key home.
 It has no KMS permission, and a keeper that cannot read both answers keeps the segment.
-The fleet grants access to owner-feed directories under `dir/<cell>/<storage.domain>/`.
-At startup, each keeper discovers application pools from the durable `PoolDomain` records in that domain.
-The pinned Logkeeper release loads this list at startup, so a pool added after startup requires a rolling keeper refresh to enable its owner feed on the running fleet.
-For a pool-set or launch-template change, refresh the instances of one availability zone at a time, by its zone ID:
+A new pool needs no change to the running fleet.
+For a launch-template change, refresh the instances of one availability zone at a time, by its zone ID:
 
 [source,bash]
 ----
@@ -552,8 +570,8 @@ Databases that have not written since the first copy went are the ones at risk, 
 Keepers ship container output to `/ec2/<name>/logkeeper` in CloudWatch Logs and the host monitors the loopback metrics endpoint for container health.
 A stop or restart of the `logkeeper` unit keeps the disk and does not drain, because a keeper that got its permission stays drained for good.
 Set `keepers.packages_prebaked` when the AMI already includes the host packages required by the fleet.
-Keepers create the empty directory head and the empty zone root using conditional writes before reading either.
-The keeper role lists only RTDB pool bindings.
+Keepers create the empty zone root with a conditional write before they read it.
+The keeper role lists no bucket.
 Keepers hold no keys and store ciphertext only.
 A keeper that starts copies its last log to a new file before it replays it, because a log that reads back after a failed sync may be missing from the device.
 The copy takes up to 68 MiB of memory and of free disk, and up to 136 MiB in the buffered mode this fleet runs.
@@ -563,7 +581,7 @@ Each start claims the keeper's entry under `hint/<cell>/` before it answers.
 After a quick restart it waits until the last entry expires, up to `hint_ttl_secs` (30 seconds), within the 240 seconds that its unit has to start. The host extends that time while the keeper says that it waits.
 A running keeper that cannot reach that entry for `hint_ttl_secs` answers nobody, neither appends nor reads nor fences, until it reaches it again.
 So an outage of Logkeeper's registers bucket that lasts longer stops the databases of the cell until it ends, also for reads that need a keeper.
-Little of the cell would work without that bucket anyway: each data call looks up the binding and the access of its database there and fails at once, a read of the newest state needs the head, and a node appends nothing 15 seconds after it last read the store admission.
+Little of the cell would work without that bucket anyway: each data call looks up the binding and the access of its database there and fails at once, a read of the newest state needs the head, and a node stops appending by its own judgement 15 seconds after it last read the store admission.
 If only the keepers cannot reach the bucket, appends stop within 30 seconds, and it is the silence that stops the reads.
 An instance refresh that meets such an outage stops as described above: its replacement waits for the bucket and is not in service, and no old keeper goes for it.
 An old keeper that Auto Scaling was already terminating gets no permission, because `logkeeper leave` fails, and is retained after 1800 seconds.
@@ -580,7 +598,7 @@ The request memory of a keeper (`in_flight_memory_mib`) must be at least 96 MiB.
 Never start a copy of a keeper's data directory.
 A keeper that finds its disk older than its entry moves the data to `refused-<number>` in its data directory, exits, and starts again as an empty store.
 That directory still holds the records of the refused store.
-Delete it before you state with `rtdb destroyed-keeper-store` that this store is destroyed, or the statement is false.
+Delete it before you sign with `rtdb destroyed-keeper-store` that this store is destroyed, or the word is false (<<destroyed-stores>>).
 A keeper that cannot verify its own entry does not serve on a disk with data, because the entry could show that the disk is an earlier copy.
 It asks again each second, and its log names the entry.
 The entry then has another format, or its certificate comes from an authority that the keeper no longer trusts.
@@ -613,7 +631,7 @@ A release that resets the cell replaces every keeper and deletes these entries, 
 *Logkeeper builds from 60566e64 on need such a reset.* They state themselves in the format `LK-PRESENCE5`, earlier ones in `LK-PRESENCE4`, and neither reads the other's entry.
 In a cell that runs both, nodes still place segments, because they read the hint tries and not these entries. But:
 
-* A keeper does not learn the addresses of a keeper of the other build, so owner feeds are not forwarded between them.
+* A keeper does not learn the addresses of a keeper of the other build, so neither forwards a request to the other.
 * A keeper gets no permission to leave while a segment of it names a keeper of the other build. The refresh of the second zone then retains its old instances.
 * A new build takes the entry of an old one for none and does not wait for it. So never start it as a keeper whose old process may still run: stop that process, and then wait the 30 s that its last entry can still count.
 
@@ -647,6 +665,7 @@ If all stores of a cell are really gone, start a new keeper, wait until the node
 
 The same holds for each keeper that you name in `replaced`, the members of the segment before the lost one.
 Look up each instance in the provider's own record (`aws ec2 describe-instances`), and name it only when that says `terminated` and its volumes are deleted.
+A silent one counts as gone only once its store is signed for as well (<<destroyed-stores>>).
 If a statement is false and the keeper stays silent, the acknowledged commits above the newest checkpoint are destroyed for good, although that keeper still held them.
 
 The commits after the surviving point exist nowhere else, and the declaration gives them up for good. No RTDB command reads them back.
@@ -658,6 +677,41 @@ Then set `holds` in the request.
 `none_known` says that no hold is known that can cover a commit after the surviving point.
 `loss_accepted` says that one may, or that you could not find out, and that the loss is accepted all the same.
 RTDB does not check the answer. It keeps it with your principal and the time, and the answer releases nothing.
+
+[[destroyed-stores]]
+=== A store that is gone for good
+
+A keeper that is lost with its disk never says what it still stores, so a dropped database, or a loss that you declare, can wait for it for ever.
+An operator ends that with a signed word that this one store is destroyed.
+The nodes count the word only if `keepers.operator_key` names the operator's public key. Without it, the default, no word counts, and what a lost keeper stored stays owed.
+
+Make the key once, away from the cell, and keep `operator.pem` and `operator.seed` as you keep a root key: whoever has either can give up acknowledged commits.
+
+[source,bash]
+----
+umask 077
+openssl genpkey -algorithm ed25519 -out operator.pem
+openssl pkey -in operator.pem -outform DER | tail -c 32 | xxd -p -c 64 > operator.seed
+openssl pkey -in operator.pem -pubout -outform DER | tail -c 32 | xxd -p -c 64
+----
+
+The last command prints the value of `keepers.operator_key`. Apply it, and the pools and Control restart with it.
+
+To sign for a store:
+
+. Establish the id of the keeper and of that very store, as the segment that waits names its member. A keeper that got an empty disk has another store.
+. Look the instance up in the provider's own record. Go on only if that says `terminated` and its volumes are deleted, and no copy of the data is kept, also not in a `refused-<number>` directory.
+. Run the command under the home control role, with <<deployment-document,the deployment document>> as FILE and `ca_bundle` as `trust.pem` in the working directory:
++
+[source,bash]
+----
+rtdb destroyed-keeper-store --config FILE --cell CELL --keeper KEEPER --store STORE --operator-key operator.seed
+----
+
+A word is for good: nobody can replace or delete it, and to say it again changes nothing.
+It covers this store alone, and a store that answers outranks it.
+It is kept beside the heads in Logkeeper's registers bucket, under `head-annex/<domain>/destroyed-stores/`. The control role may create and read objects there and nothing else beside the heads.
+A new `operator_key` ends the effect of every word that the former key signed, and the command refuses to sign for such a store again. So change the key only if it is lost or known to others.
 
 === Keeper metrics
 
@@ -713,7 +767,7 @@ Every pool shares the cell's one storage domain, `storage.domain` (`storage.tf`)
 * the log's key home: a second multi-Region KMS key with its replica, and the two buckets `<name>-log-keys-<account>-<region>`, which hold Logkeeper's segment keys and the pools' KEKs that wrap them.
 
 Logkeeper's registers have a bucket of their own too, `<name>-log-reg-<account>-<region>`, beside the registers bucket `<name>-reg-<account>-<region>`.
-A keeper writes its hints and directories there, asks the log's key buckets whether a segment's key is retired, and reads the pools' domain bindings in the registers bucket. It holds no other right on a bucket of the cell and none on a KMS key.
+A keeper writes its hints there and asks the log's key buckets whether a segment's key is retired. It holds no other right on a bucket of the cell and none on a KMS key.
 Each storage bucket encrypts by default with SSE-KMS under the domain key of its own region, or under the log's key for the log's key buckets, blocks all public access, enforces bucket ownership, and has a policy that denies requests without TLS and uploads that ask for any other encryption or key.
 The data bucket and both registers buckets have one lifecycle rule each, which ends uploads that did not complete within a day. RTDB refuses to open the data bucket or its registers bucket without it, so apply this module before you start a process of a new version.
 Every bucket's policy denies enabling S3 replication: replication requires versioning and does not carry a permanent version delete to the replica, so a purged or punctured copy would stay readable in a region no erase reaches.
@@ -740,7 +794,7 @@ The same holds for the folder of a file key bucket: keep it out of file-system s
 The module replicates no key but the domain key and the log's key: a caller's KMS keys, such as the secrets keys in `secrets_kms_key_arns`, stay in their own region.
 `grants.tf` gives the node and worker storage statements once, for every pool: its own over the data bucket and the generated ones over the key homes. They are object access to `data/` and the key home, use of both regions' domain keys, for nodes and followers the log's key home and its key, deletes for nodes only, and no Logkeeper segment, KEK or custody key for workers.
 IAM accepts 10,240 characters of inline policy for one role, all its policies together, and a node's statements are longer.
-A pool therefore attaches the node's key home (`grants.node_keys`) and registers as managed policies, of at most 6,144 characters each, and the rest inline.
+A pool therefore attaches the node's key home (`grants.node_keys`), its use of the log's stores (`grants.node_log`) and its registers as managed policies, of at most 6,144 characters each, and the rest inline.
 The module refuses a role whose policies are above a limit. On the first apply of a cell the ARNs are unknown while it plans, so it can refuse only during that apply.
 It gives the read follower's statements too: a node's reads, `kms:Decrypt` only, and an explicit deny of every write and delete in the data and key buckets.
 
@@ -820,11 +874,11 @@ Destroying a module that was given `provisioning_role_arn` removes that role too
 Install the key-home IAM grants with the Logkeeper 0.11.0 contract cutover before serving traffic.
 A retirement can finish only when both regions acknowledge the tombstone.
 
-A new key also needs both regions.
-While the recovery region is out of reach, a healthy cell therefore stops writing: each database at its next 4,096 log records, segment or flush, whichever comes first.
-Running nodes go on reading, and a node that restarts does not start.
-Do not restart or deploy nodes then.
+While the recovery region is out of reach, the cell goes on writing and its nodes can restart.
+Each key made meanwhile has one copy, in the serving region, and is lost if that region is lost first.
+Erases, retired keys, replaced keyrings and new recovery buckets wait.
 `RtdbKeyHomeSecondarySilent` fires.
+When the region answers again, the nodes copy what it lacks without an operator.
 
 * For `Unsettled`, check the primary and secondary bucket identities, regional access and the conditional-write grants for the affected path.
   Correct transient access failures and retry the original operation.

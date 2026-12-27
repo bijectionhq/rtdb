@@ -74,7 +74,7 @@ pub(super) fn nothing_stands_in(same: bool, no_root: bool, no_genesis: bool) -> 
     same || no_root || no_genesis
 }
 
-/// Whether the walk also settles the segments below a covering root. A reader writes nothing.
+/// Whether the walk also takes the segments below a covering root, which only a writer gives up.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (mode is WriterRecovery)))]
 pub(super) fn sweeps_covered(mode: WalkMode) -> bool {
     match mode {
@@ -82,6 +82,10 @@ pub(super) fn sweeps_covered(mode: WalkMode) -> bool {
         WalkMode::ReadOnly | WalkMode::Recorded => false,
     }
 }
+
+/// Whether the segment that ends at `end` is above everything that was given up. The log gives up a prefix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (end > given_up)))]
+pub(super) fn is_kept(end: u64, given_up: u64) -> bool { end > given_up }
 
 /// Whether the listed root, of which `known` says if it is the one that the genesis names, is known to be another.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (known == Some(false))))]

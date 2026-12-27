@@ -14,7 +14,6 @@ pub mod byte_text;
 pub mod ended_name;
 pub mod errors;
 pub mod extension;
-pub mod feed_keys;
 pub mod founder_declaration;
 pub mod grant_roots;
 pub mod name;

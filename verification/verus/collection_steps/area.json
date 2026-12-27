@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decision steps for reclaim-ledger and erasure collection passes: wire format and lease-row guards, segment-drop retry window and CAS steps, keyring seal matching and overflow-safe entry/byte budgets, and disposal progress, error routing, condemned-deadline, and stray-audit steps.",
+  "summary": "Pure decision steps for reclaim-ledger and erasure collection passes: wire format guards, retirement and receipt CAS steps, keyring seal matching and overflow-safe entry/byte budgets, and disposal progress, error routing, condemned-deadline, and stray-audit steps.",
   "caller_sources": [
     "rust/crates/reclaim-ledger/src/collection.rs",
     "rust/crates/erasure/src/passes/collection.rs"
@@ -8,36 +8,21 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::key_step::follow_step": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::format_matches": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::is_record_empty": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::keep_recorded_seal": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
-    "proof::key_step::lease_pending_well_formed": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::root_reply_step": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::should_commit_log_tail": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::should_retire_disposed_payloads": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
-    "proof::key_step::log_keys_conflict_ok": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::should_delete_before_install": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::writer_claim_older": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::has_retired_leases_to_write": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
-    "proof::key_step::terminal_cursor_step": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::unit_key_step": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::write_id_collides": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::classify_root_send": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
-    "proof::drop_step::page_backlog": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-    "proof::drop_step::resumable_scan": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-    "proof::drop_step::window_overflow": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-    "proof::drop_step::should_advance_drop_cursor": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-    "proof::drop_step::admit_predecessor_extent": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::drop_step::retirement_cas_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::drop_step::ready_write_action": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-    "proof::drop_step::sweep_error_cursor": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-    "proof::drop_step::journal_write_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-    "proof::drop_step::judge_lost_settlement": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-    "proof::drop_step::should_remember_settled_row": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-    "proof::drop_step::needs_tombstone_acknowledgement": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::drop_step::seals_require_replace": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-    "proof::drop_step::may_settle_from_journal": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::ring_step::saturating_micros": "rust/crates/gc/src/ring_step.rs",
     "proof::ring_step::admit_entry_budget": "rust/crates/gc/src/ring_step.rs",
     "proof::ring_step::claim_matches_seal": "rust/crates/gc/src/ring_step.rs",
@@ -68,7 +53,7 @@
     "proof::disposal_plan::next_disposal_micros": "rust/crates/gc/src/disposal_plan.rs",
     "proof::disposal_plan::graph_member_entries": "rust/crates/gc/src/disposal_plan.rs",
     "proof::laws::ledger_key_and_format_guards": "verification/verus/collection_steps/laws.rs",
-    "proof::laws::drop_window_and_settlement_laws": "verification/verus/collection_steps/laws.rs",
+    "proof::laws::receipt_and_retirement_write_laws": "verification/verus/collection_steps/laws.rs",
     "proof::laws::ring_budget_and_seal_laws": "verification/verus/collection_steps/laws.rs",
     "proof::laws::disposal_and_audit_laws": "verification/verus/collection_steps/laws.rs",
     "proof::ring_step::lost_inventory": "rust/crates/gc/src/ring_step.rs",
@@ -127,23 +112,6 @@
         }
       ]
     },
-    "lease_pending_allows_duplicates": {
-      "defect": "A lease row with duplicate pending segments passes validation.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
-          "find": "pub(crate) fn lease_pending_well_formed(len: usize, unique_len: usize, max_page: usize) -> bool {\n    len <= max_page && unique_len == len\n}",
-          "replace": "pub(crate) fn lease_pending_well_formed(len: usize, unique_len: usize, max_page: usize) -> bool {\n    len <= max_page\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
-          "function": "lease_pending_well_formed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "commit_log_tail_accepts_zero": {
       "defect": "Version 0 replaces itself instead of remaining a no-op.",
       "mutate": [
@@ -174,23 +142,6 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
           "function": "should_retire_disposed_payloads",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "log_keys_conflict_accepts_absent": {
-      "defect": "An occupied LogKeysRetired whose reread returned None is accepted as matching.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
-          "find": "        Some(end) => end == record_end,\n        None => false,",
-          "replace": "        Some(end) => end == record_end,\n        None => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
-          "function": "log_keys_conflict_ok",
           "category": "postcondition not satisfied"
         }
       ]
@@ -280,57 +231,6 @@
         }
       ]
     },
-    "window_overflow_refuses_at_cap": {
-      "defect": "The retry window refuses a page exactly at capacity.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "find": "    if window_len > cap {\n        WindowDecision::Oversized\n    } else {\n        WindowDecision::Keep\n    }",
-          "replace": "    if window_len >= cap {\n        WindowDecision::Oversized\n    } else {\n        WindowDecision::Keep\n    }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "function": "window_overflow",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "leave_drop_cursor_at_last_page": {
-      "defect": "The segment-drop cursor never wraps after the final page.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "find": "pub(crate) fn should_advance_drop_cursor(resumed: bool, more: bool) -> bool {\n    resumed || more\n}",
-          "replace": "pub(crate) fn should_advance_drop_cursor(resumed: bool, more: bool) -> bool {\n    more\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "function": "should_advance_drop_cursor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "predecessor_admit_skips_consistency": {
-      "defect": "An inconsistent segment extent is admitted without checking the journal.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "find": "    if !consistent || !same_db || !extent_matches_fenced {\n        PredecessorAdmit::Invalid\n    }",
-          "replace": "    if !same_db || !extent_matches_fenced {\n        PredecessorAdmit::Invalid\n    }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "function": "admit_predecessor_extent",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "retirement_cas_hides_conflict": {
       "defect": "A conflicting retirement record retries forever instead of returning Conflict.",
       "mutate": [
@@ -365,74 +265,6 @@
         }
       ]
     },
-    "sweep_error_drops_cursor_progress": {
-      "defect": "An error after advancing the sweep cursor discards the cursor position.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "find": "    if attempted_moved {\n        SweepErrorAction::SaveCursor\n    } else {\n        SweepErrorAction::KeepCursor\n    }",
-          "replace": "    if attempted_moved {\n        SweepErrorAction::KeepCursor\n    } else {\n        SweepErrorAction::KeepCursor\n    }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "function": "sweep_error_cursor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "lost_settlement_ignores_journal_settled": {
-      "defect": "A declared-loss log reports Settled even when the journal has not settled it.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "find": "    if has_deadline && journal_settled {\n        LostSettlement::Settled\n    } else {\n        LostSettlement::Held\n    }",
-          "replace": "    if has_deadline {\n        LostSettlement::Settled\n    } else {\n        LostSettlement::Held\n    }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "function": "judge_lost_settlement",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "remember_settled_row_inverted": {
-      "defect": "Unsettled segment rows are cached as immutable settled rows.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "find": "pub(crate) fn should_remember_settled_row(has_deadline: bool) -> bool {\n    has_deadline\n}",
-          "replace": "pub(crate) fn should_remember_settled_row(has_deadline: bool) -> bool {\n    !has_deadline\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "function": "should_remember_settled_row",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "tombstone_ack_skips_unsettled": {
-      "defect": "An unsettled tombstone row skips acknowledgement.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "find": "pub(crate) fn needs_tombstone_acknowledgement(row_has_deadline: bool) -> bool {\n    !row_has_deadline\n}",
-          "replace": "pub(crate) fn needs_tombstone_acknowledgement(row_has_deadline: bool) -> bool {\n    row_has_deadline\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "function": "needs_tombstone_acknowledgement",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "seals_require_replace_inverted": {
       "defect": "Changed retirement seals skip their durable replace.",
       "mutate": [
@@ -446,23 +278,6 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
           "function": "seals_require_replace",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "may_settle_from_journal_ignores_pending": {
-      "defect": "Journal settlement runs while pending residual segments remain.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "find": "pub(crate) fn may_settle_from_journal(whole_absent: bool, pending_empty: bool) -> bool {\n    whole_absent && pending_empty\n}",
-          "replace": "pub(crate) fn may_settle_from_journal(whole_absent: bool, pending_empty: bool) -> bool {\n    whole_absent\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "function": "may_settle_from_journal",
           "category": "postcondition not satisfied"
         }
       ]
@@ -960,40 +775,6 @@
         }
       ]
     },
-    "resume_at_expiry": {
-      "defect": "Resumes a scan at the instant its interval expires.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "find": "power_of_two && age < interval && room",
-          "replace": "power_of_two && age <= interval && room"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "function": "resumable_scan",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "save_continuation_in_backlog": {
-      "defect": "Includes the transient continuation in the durable backlog.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "find": "    Some((saved, reported))\n}",
-          "replace": "    Some((reported, reported))\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "function": "page_backlog",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "lose_named_inventory": {
       "defect": "Treats every recorded inventory as lost even when named.",
       "mutate": [
@@ -1041,91 +822,6 @@
         {
           "file": "rust/crates/gc/src/ring_step.rs",
           "function": "probe_lost_name",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "rotate_at_end_of_ledger": {
-      "defect": "Rotates after the last entry when the work limit is reached.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
-          "find": "Some((count, count == limit && cursor < len))",
-          "replace": "Some((count, count == limit && cursor <= len))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
-          "function": "follow_step",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "forget_unchanged_journal_row": {
-      "defect": "Completing an unchanged journal write loses the proposed row.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "find": "Some(row) if unchanged => JournalWrite::Complete(Some(row)),",
-          "replace": "Some(_) if unchanged => JournalWrite::Complete(None),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "function": "journal_write_step",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "retry_applied_root": {
-      "defect": "An applied root write is retried and loses its answer.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
-          "find": "Ok(RootSend::Applied) => RootOutcome::Applied(answer),",
-          "replace": "Ok(RootSend::Applied) => RootOutcome::Retry(None),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
-          "function": "root_reply_step",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "cursor_overrides_register": {
-      "defect": "A cursor takes priority over an available register key.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
-          "find": "if register.is_some() { return register; }",
-          "replace": "if register.is_some() { return cursor; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
-          "function": "unit_key_step",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "terminal_cursor_loses_dirty_bit": {
-      "defect": "A cursor resumed at the same end forgets outstanding work.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
-          "find": "if same_end { return (after, dirty); }",
-          "replace": "if same_end { return (after, false); }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
-          "function": "terminal_cursor_step",
           "category": "postcondition not satisfied"
         }
       ]

@@ -37,9 +37,8 @@ PLANTED = [
     (f"{CELL}/{KEYS}", PARTNER_USE + '"kms:EncryptionContext:scope"', PARTNER_USE + '"kms:EncryptionContext:pool"', "RecoveryNode Decrypt SourceKeyHomeKey"),
     (f"{CELL}/{KEYS}", WORKER_LIST + '["s3:ListBucket"]', WORKER_LIST + '["s3:ListBucket", "s3:GetBucketLocation"]',
      "Worker s3:GetBucketLocation KeyBucketList"),
-    (f"{CELL}/{KEYS}", '"Sid": "LogKeyUse", "Effect": "Allow", "Action": ["kms:Encrypt", "kms:Decrypt"]',
-     '"Sid": "LogKeyUse", "Effect": "Allow", "Action": ["kms:Decrypt"]', "Node Encrypt LogKey"),
-    (f"{CELL}/{KEYS}", LINEAGE_KEK + "domain_keys", LINEAGE_KEK + "concat(domain_keys, log_keys)", "Worker kms:Decrypt LineageKekUnwrap"),
+    (f"{CELL}/log-policy.generated.json.tftpl", '{"Action":["kms:Encrypt"]', '{"Action":["kms:Decrypt"]', "Node Encrypt LogKey"),
+    (f"{CELL}/{KEYS}", LINEAGE_KEK + "domain_keys", LINEAGE_KEK + "[]", "Worker Decrypt KeyHomeKey"),
     (f"{CELL}/recovery_node.tf", 'Sid       = "MemberNode${statement.Sid}"\n        Effect    = "Allow"',
      'Sid       = "MemberNode${statement.Sid}"\n        Effect    = "Deny"', "Node CreateObject ServingRecovery"),
     (f"{CELL}/recovery_partners.tf", 'NotAction = ["s3:GetObject", "s3:GetBucketVersioning"]', 'NotAction = ["s3:GetObject"]',
@@ -60,9 +59,7 @@ PLANTED = [
     (f"{CELL}/keeper-fleet/identity.tf", 'Sid       = "KeeperWritesAreConditional"\n        Effect    = "Deny"',
      'Sid       = "KeeperWritesAreConditional"\n        Effect    = "Allow"', "Keeper s3:PutObject KeeperWritesAreConditional"),
     (f"{CELL}/keeper-fleet/identity.tf", "/log/*/seg/*", "/log/*/segment/*", "Keeper HeadObject SegmentKeys"),
-    (f"{CELL}/registers-policy.generated.json.tftpl", '"Sid": "ReadKeeperPoolBindings", "Effect": "Allow"',
-     '"Sid": "ReadKeeperPoolBindings", "Effect": "Deny"', "Keeper GetObject PoolBindings"),
-    (storage_rights.TABLE, "Place::KeeperDirectories, REPLACE),", "Place::KeeperDirectories, READ),", "Keeper s3:PutObject KeeperAdvanceDirectory"),
+    (storage_rights.TABLE, "Place::KeeperHints, REPLACE),", "Place::KeeperHints, READ),", "Keeper s3:PutObject KeeperHints"),
 ]
 
 

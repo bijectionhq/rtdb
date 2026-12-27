@@ -9,16 +9,17 @@
 pub use logkeeper_contract::{HeadVersion, KeyDigest, Lsn, SegmentId};
 /// Heads, and the cuts and endings they record. [`crate::ended`] says what an end is to RTDB, and [`crate::RootBasis`] what a
 /// root stands on.
-pub use logkeeper_contract::{DurablePoint, EndCause, Head, NO_ROOT, Predecessor, SealedCut, Versioned};
+pub use {logkeeper_proto::{DurablePoint, EndCause, Head, Predecessor, SealedCut, Versioned}, logkeeper_contract::NO_ROOT};
 /// Signed evidence of segments, batches and checkpoints.
-pub use logkeeper_contract::{
-    BATCH_SEAL_BYTES, BatchSeal, Checkpoint, CheckpointEvidence, Digest32, DurableTimeFact, EMPTY_CHAIN, EvidenceVerifier,
-    MAX_APPEND_RECORDS, PlainCommitmentPath, Replication, SegmentGenesis, SegmentRef, chain_base, digest_eq, root_digest,
-};
+pub use {logkeeper_contract::{
+    BATCH_SEAL_BYTES, BatchSeal, Checkpoint, CheckpointEvidence, Digest32, EMPTY_CHAIN, EvidenceVerifier, MAX_APPEND_RECORDS,
+    PlainCommitmentPath, Replication, chain_base, root_digest,
+}, logkeeper_law::DurableTimeFact, logkeeper_proto::{SegmentGenesis, SegmentRef}, logkeeper_primitives::digest_eq};
 /// The port that heads are read through.
-pub use logkeeper_contract::{AcceptedPage, BoxFuture, HeadReads, ReadResult};
+pub use logkeeper_proto::{AcceptedPage, BoxFuture, CommitPage, CommittedSeal, HeadReads, MAX_COMMITS, ReadResult, StorageAccess};
+pub use logkeeper_contract::{KeeperId, LogId, StoreIncarnation};
 /// Refusals, which [`crate::refusal`] maps to anomalies.
-pub use logkeeper_contract::{ObjectOperation, Refusal, WriteError};
+pub use logkeeper_proto::{Cause, WriteFailure};
 /// What a test support module needs to seat a writer.
 #[cfg(any(test, feature = "test-fixtures"))]
-pub use logkeeper_contract::{Next, SealEnvelope, Sealed};
+pub use logkeeper_proto::{Next, SealEnvelope, Sealed};

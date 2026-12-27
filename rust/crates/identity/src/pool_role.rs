@@ -43,11 +43,12 @@ pub enum PoolKind {
     Keeper,
 }
 
-/// The Logkeeper access of a data pool's certificate.
+/// What a certificate may do in Logkeeper: what a data pool's states, or that it is a keeper's.
 #[derive(Clone, Copy)]
 pub enum Access {
     Writer,
     Reader,
+    Keeper,
 }
 
 /// What a process is started, or advertises itself, as.
@@ -79,7 +80,8 @@ pub open spec fn access_of(role: PoolRole) -> Option<Access> {
     match role {
         PoolRole::Member => Some(Access::Writer),
         PoolRole::Follower | PoolRole::AnalyticalReader => Some(Access::Reader),
-        PoolRole::Control | PoolRole::Ingress | PoolRole::Keeper => None,
+        PoolRole::Keeper => Some(Access::Keeper),
+        PoolRole::Control | PoolRole::Ingress => None,
     }
 }
 
@@ -156,13 +158,15 @@ pub const fn held_in(role: PoolRole, pool: PoolKind) -> bool {
     }
 }
 
-/// The Logkeeper access this role's certificate states. A reserved pool's certificate states none.
+/// The Logkeeper access this role's certificate states. That of Control or of the ingress states none, so no keeper
+/// takes either for a node of an owner group.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == access_of(role)))]
 pub const fn access(role: PoolRole) -> Option<Access> {
     match role {
         PoolRole::Member => Some(Access::Writer),
         PoolRole::Follower | PoolRole::AnalyticalReader => Some(Access::Reader),
-        PoolRole::Control | PoolRole::Ingress | PoolRole::Keeper => None,
+        PoolRole::Keeper => Some(Access::Keeper),
+        PoolRole::Control | PoolRole::Ingress => None,
     }
 }
 
@@ -180,7 +184,7 @@ pub const fn stated(pool: PoolKind, named: Option<PoolRole>, access: Option<Acce
         (PoolKind::Data, Some(PoolRole::AnalyticalReader), Some(Access::Reader)) => Some(PoolRole::AnalyticalReader),
         (PoolKind::Control, None, None) => Some(PoolRole::Control),
         (PoolKind::Ingress, None, None) => Some(PoolRole::Ingress),
-        (PoolKind::Keeper, None, None) => Some(PoolRole::Keeper),
+        (PoolKind::Keeper, None, Some(Access::Keeper)) => Some(PoolRole::Keeper),
         _ => None,
     }
 }

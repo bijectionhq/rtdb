@@ -10,7 +10,7 @@ use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(PartialEq, Eq))]
-pub(super) enum Profile {
+pub(crate) enum Profile {
     Standalone,
     Family,
     Installation,
@@ -42,8 +42,8 @@ pub(super) enum Sighting {
     Shared,
     /// Only a standalone database makes it.
     Standalone,
-    /// Every kind but a standalone database makes it.
-    Journal,
+    /// Every kind makes it, once its marker lies here.
+    Contents,
     Marker(Mark),
 }
 
@@ -52,7 +52,7 @@ pub(super) enum Sighting {
 pub(super) struct Seen {
     pub(super) mark: Option<Mark>,
     pub(super) standalone: bool,
-    pub(super) journal: bool,
+    pub(super) contents: bool,
 }
 
 /// What a creation finds.
@@ -80,12 +80,12 @@ pub(super) open spec fn after(seen: Seen, entry: Sighting) -> Option<Seen> {
     match entry {
         Sighting::Foreign => None,
         Sighting::Shared => Some(seen),
-        Sighting::Standalone => Some(Seen { mark: seen.mark, standalone: true, journal: seen.journal }),
-        Sighting::Journal => Some(Seen { mark: seen.mark, standalone: seen.standalone, journal: true }),
+        Sighting::Standalone => Some(Seen { mark: seen.mark, standalone: true, contents: seen.contents }),
+        Sighting::Contents => Some(Seen { mark: seen.mark, standalone: seen.standalone, contents: true }),
         Sighting::Marker(mark) => if seen.mark is Some {
             None
         } else {
-            Some(Seen { mark: Some(mark), standalone: seen.standalone, journal: seen.journal })
+            Some(Seen { mark: Some(mark), standalone: seen.standalone, contents: seen.contents })
         },
     }
 }
@@ -97,8 +97,8 @@ pub(super) open spec fn owner(mark: Mark) -> Profile {
 /// The entries are not those of the kind that the marker names. Without a marker nothing but what every kind makes may lie here.
 pub(super) open spec fn conflicts(seen: Seen) -> bool {
     match seen.mark {
-        None => seen.standalone || seen.journal,
-        Some(mark) => if owner(mark) is Standalone { seen.journal } else { seen.standalone },
+        None => seen.standalone || seen.contents,
+        Some(mark) => !(owner(mark) is Standalone) && seen.standalone,
     }
 }
 
@@ -143,9 +143,9 @@ pub(super) fn is_same(one: Profile, other: Profile) -> bool {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.mark is None, !out.standalone, !out.journal))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.mark is None, !out.standalone, !out.contents))]
 pub(super) fn nothing_seen() -> Seen {
-    Seen { mark: None, standalone: false, journal: false }
+    Seen { mark: None, standalone: false, contents: false }
 }
 
 /// A second marker is no database of ours, whatever the two say.
@@ -154,11 +154,11 @@ pub(super) fn observe(seen: Seen, entry: Sighting) -> Option<Seen> {
     match entry {
         Sighting::Foreign => None,
         Sighting::Shared => Some(seen),
-        Sighting::Standalone => Some(Seen { mark: seen.mark, standalone: true, journal: seen.journal }),
-        Sighting::Journal => Some(Seen { mark: seen.mark, standalone: seen.standalone, journal: true }),
+        Sighting::Standalone => Some(Seen { mark: seen.mark, standalone: true, contents: seen.contents }),
+        Sighting::Contents => Some(Seen { mark: seen.mark, standalone: seen.standalone, contents: true }),
         Sighting::Marker(mark) => match seen.mark {
             Some(_) => None,
-            None => Some(Seen { mark: Some(mark), standalone: seen.standalone, journal: seen.journal }),
+            None => Some(Seen { mark: Some(mark), standalone: seen.standalone, contents: seen.contents }),
         },
     }
 }
@@ -170,7 +170,7 @@ pub(super) fn observe(seen: Seen, entry: Sighting) -> Option<Seen> {
 ))]
 pub(super) fn layout_of(seen: Seen) -> Layout {
     match seen.mark {
-        None => if seen.standalone || seen.journal { Layout::Foreign } else { Layout::Vacant },
+        None => if seen.standalone || seen.contents { Layout::Foreign } else { Layout::Vacant },
         Some(Mark::Creating(profile)) => if fits(seen, profile) { Layout::Creating(profile) } else { Layout::Foreign },
         Some(Mark::Ready(profile)) => if fits(seen, profile) { Layout::Ready(profile) } else { Layout::Foreign },
     }
@@ -178,12 +178,11 @@ pub(super) fn layout_of(seen: Seen) -> Layout {
 
 /// Whether nothing was seen that `profile` does not make.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    profile is Standalone ==> out == !seen.journal,
-    !(profile is Standalone) ==> out == !seen.standalone,
+    out <==> profile is Standalone || !seen.standalone,
 ))]
 pub(super) fn fits(seen: Seen, profile: Profile) -> bool {
     match profile {
-        Profile::Standalone => !seen.journal,
+        Profile::Standalone => true,
         Profile::Family | Profile::Installation | Profile::Attachment => !seen.standalone,
     }
 }

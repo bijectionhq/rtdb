@@ -2,13 +2,12 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pool_feed_step;
 
-pub(super) use pool_feed_step::{retain_sample, sample_tail};
-
 use std::collections::BTreeSet;
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_pool_feed::{Continuity, FeedEnd, FeedPosition, FeedSubscription, HEAD_READ_PERIOD, HeadReads, HeadSweeps,
-    SubscriptionConfig};
+use rtdb_pool_feed::{
+    FeedEnd, FeedPosition, FeedSelection, FeedSubscription, HEAD_READ_PERIOD, HeadReads, HeadSweeps, SubscriptionConfig,
+};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
@@ -24,8 +23,6 @@ struct FeedState {
     cursors: DatabaseCursors,
     position_memory: Option<Arc<MemoryReservation>>,
     delivered: Option<FeedPosition>,
-    /// What the range owners said at `delivered` about the completeness of their ranges.
-    horizons: FeedHorizons,
     sweeps: HeadSweeps,
     /// How many pages this subscription has sent.
     pages: u64,
@@ -57,13 +54,12 @@ impl PoolWatch {
             .feed_verifier(&self.pool).await
             .map_err(|error| refusal(&error))?
             .ok_or(Reason::Unavailable(Empty {}))?;
-        let mut initial_position = request_position(node.access.cell(), &selection.feed)?.cloned();
-        if pool_feed_step::sample_tail(initial_position.as_ref().map(FeedPosition::is_empty)) {
+        let initial_position = match request_position(node.access.cell(), &selection.feed)? {
+            Some(position) => position.clone(),
             // The first page may be split. Its first part then carries this sample: an empty position would make a
             // reader resuming from it sample a later tail and lose the rest of the page.
-            let sampled = feed.lookup(&selection.feed.intervals).await.map_err(feed_poll_refusal)?;
-            initial_position = pool_feed_step::retain_sample(sampled.is_empty()).then_some(sampled);
-        }
+            None => feed.lookup().await.map_err(feed_poll_refusal)?,
+        };
         let ranges = selection.feed.intervals;
         let cursors = database_cursors(selection.databases);
         let by_id = selection.follow;
@@ -84,12 +80,13 @@ impl PoolWatch {
         let state = Arc::new(tokio::sync::Mutex::new(FeedState {
             cursors,
             position_memory: None,
-            delivered: initial_position.clone(),
-            horizons: FeedHorizons::new(),
+            delivered: Some(initial_position.clone()),
             sweeps,
             pages: 0,
         }));
-        let subscription = FeedSubscription::new(feed, ranges.clone(), initial_position, SubscriptionConfig::default());
+        let subscription = FeedSubscription::new(
+            feed, FeedSelection::Intervals(ranges.clone()), Some(initial_position), SubscriptionConfig::default(),
+        );
         rtdb_effects::task::spawn(async move {
             let heads = HeadSweep {
                 node: Arc::clone(&node), principal: Arc::clone(&principal), capability: Arc::clone(&capability),
@@ -112,15 +109,11 @@ impl PoolWatch {
                     let state = Arc::clone(&state);
                     async move {
                         let mut state = state.lock().await;
-                        let FeedState { cursors, position_memory, delivered, horizons, sweeps, pages } = &mut *state;
+                        let FeedState { cursors, position_memory, delivered, sweeps, pages } = &mut *state;
                         let Some(watch) = node.pool_watch.as_ref() else {
                             let _ = tx.send(Err(Reason::Unavailable(Empty {}))).await;
                             return false;
                         };
-                        if matches!(feed_page.continuity, Continuity::Reset { .. }) {
-                            let _ = tx.send(Err(expired())).await;
-                            return false;
-                        }
                         if let Err(error) = capability.check(watch.wall.now()) {
                             let _ = tx.send(Err(refusal(&error))).await;
                             return false;
@@ -135,10 +128,7 @@ impl PoolWatch {
                         };
                         for change in &feed_page.changes {
                             loop {
-                                match watch
-                                    .apply_feed_change(&reader, change, None, cursors, &mut changes)
-                                    .await
-                                {
+                                match watch.apply_told(&reader, change, cursors, &mut changes).await {
                                     Ok(Applied::Consumed) => break,
                                     Ok(Applied::AwaitingPredecessor) => {
                                         let _ = tx.send(Err(incomplete())).await;
@@ -169,11 +159,10 @@ impl PoolWatch {
                             watch, node: &node, principal: &principal, capability: &capability,
                             pool: &pool, intervals: &intervals_wire, target_ranges: &target_ranges,
                             memory: &memory, position_memory, cursors, pages, tx: &tx,
-                            shard_horizons: wire_horizons(&feed_page.horizons, sweeps), not_covered: Vec::new(),
+                            shard_horizons: wire_horizons(&ranges, sweeps), not_covered: Vec::new(),
                         }, changes, delivered.as_ref(), Some(&feed_page.position)).await;
                         if sent {
                             *delivered = Some(feed_page.position.clone());
-                            horizons.clone_from(&feed_page.horizons);
                         }
                         sent
                     }
@@ -337,17 +326,17 @@ impl HeadSweep {
         }
     }
 
-    /// Ends a sweep, and tells the reader at once when its ranges are complete further than it was told. Returns whether
+    /// Ends a sweep, and tells the reader at once when it is complete further than it was told. Returns whether
     /// the feed goes on.
     async fn claim(&self, watch: &PoolWatch) -> bool {
         let mut state = self.state.lock().await;
-        let FeedState { cursors, position_memory, delivered, horizons, sweeps, pages } = &mut *state;
-        let told = wire_horizons(horizons, sweeps);
+        let FeedState { cursors, position_memory, delivered, sweeps, pages } = &mut *state;
+        let told = sweeps.claim();
         sweeps.finish();
-        let shard_horizons = wire_horizons(horizons, sweeps);
-        if shard_horizons == told {
+        if sweeps.claim() == told {
             return true;
         }
+        let shard_horizons = wire_horizons(&self.ranges, sweeps);
         deliver(Delivery {
             watch, node: &self.node, principal: &self.principal, capability: &self.capability,
             pool: &self.pool, intervals: &self.intervals, target_ranges: &self.target_ranges,
@@ -474,7 +463,8 @@ fn feed_end_refusal(end: FeedEnd) -> Option<Reason> {
         FeedEnd::NotInScope | FeedEnd::StorageDenied { .. } => FeedFault::NotInScope,
         FeedEnd::MalformedRequest => FeedFault::Malformed,
         FeedEnd::Unavailable { .. } => FeedFault::Keeper,
-        FeedEnd::Corrupted | FeedEnd::MalformedFrame { .. } => FeedFault::Corrupted,
+        FeedEnd::Corrupted => FeedFault::Corrupted,
+        FeedEnd::Unread(error) => return Some(refusal(&error)),
         FeedEnd::Cancelled => return None,
     };
     Some(super::feed_reason(fault).unwrap_or(Reason::Unavailable(Empty {})))
@@ -482,11 +472,12 @@ fn feed_end_refusal(end: FeedEnd) -> Option<Reason> {
 
 #[cfg(test)]
 #[test]
-fn keeper_outages_and_invalid_frames_are_distinct_from_cancellation() {
+fn keeper_outages_and_damage_are_distinct_from_cancellation() {
     assert_eq!(feed_end_refusal(FeedEnd::Cancelled), None);
     assert_eq!(feed_end_refusal(FeedEnd::Unavailable { position: None }), Some(Reason::Unavailable(Empty {})));
     assert_eq!(feed_end_refusal(FeedEnd::Corrupted), Some(Reason::IncompleteHistory(Empty {})));
-    assert_eq!(feed_end_refusal(FeedEnd::MalformedFrame { detail: String::new() }), Some(Reason::IncompleteHistory(Empty {})));
+    let unread = rtdb_log::log_error(rtdb_log::physical::Cause::Corrupted);
+    assert_eq!(feed_end_refusal(FeedEnd::Unread(unread.clone())), Some(refusal(&unread)));
 }
 
 #[cfg(test)]

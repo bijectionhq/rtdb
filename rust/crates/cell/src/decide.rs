@@ -8,10 +8,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use rtdb_store::register::{Db, Pool};
-use logkeeper_contract::{
-    DurablePoint, EndCause, Head, HeadVersion, EvidenceVerifier, KeyDigest, Lsn,
-    Predecessor, Replication, SegmentGenesis, SegmentId, SegmentRef, Versioned,
-};
+use {logkeeper_proto::{DurablePoint, EndCause, Head, Predecessor, SegmentGenesis, SegmentRef, Versioned}, logkeeper_contract::{HeadVersion, EvidenceVerifier, KeyDigest, Lsn, Replication, SegmentId}};
 use rtdb_cell_registers::pool_name::holder;
 use rtdb_log::{ended::{HeadEnd, head_end}, log_error, terminal::LogEnding};
 use rtdb_value::error::{Anomaly, Result};
@@ -48,8 +45,9 @@ pub struct LossEvidence {
     pub keepers: Vec<u128>,
     /// The members of the segment that the lost one replaced whose instances are terminated and whose stores are gone,
     /// when that segment is lost as well and no checkpoint covers its end. Empty otherwise. Each is named by its own id.
-    /// The statement counts only for a named member that does not answer (premise X-4). With every member settled, the
-    /// records of the segment above the newest checkpoint are given up, although they were acknowledged.
+    /// This records what the operator declared. It proves nothing: a silent store counts as gone only once the operator
+    /// signed it (`rtdb destroyed-keeper-store`, premise X-4). With every store settled, the records of the segment above the
+    /// newest checkpoint are given up, although they were acknowledged.
     #[serde(with = "keeper_ids")]
     pub replaced: Vec<u128>,
     /// The terminated instances, as the cloud names them.
@@ -274,18 +272,6 @@ pub fn successor_unrecorded(successor: Db) -> Anomaly {
         "The cut of {successor}, which this database forked, is not recorded in this domain; retry once it is readable here"))
 }
 
-/// The operator's statement about one silent member of the segment before the lost one.
-impl rtdb_log::unread::DestroyedStores for LossEvidence {
-    fn statement<'a>(&'a self, member: &'a logkeeper_contract::Member) -> logkeeper_contract::BoxFuture<'a, Result<Option<String>>> {
-        let stated = self.confirmed && self.replaced.contains(&member.keeper.0);
-        Box::pin(std::future::ready(Ok(stated.then(|| self.statement.clone()))))
-    }
-
-    fn answered(&self, member: &logkeeper_contract::Member, statement: &str) {
-        crate::disposal::destroyed_store_answered(member, statement);
-    }
-}
-
 // -------------------------------------------------------------------------------------------------
 // Declared loss
 
@@ -362,8 +348,8 @@ pub fn lost(evidence: &LossEvidence, continued: Continued) -> LogEnding {
     LogEnding::Lost { evidence: log_evidence(evidence), durable, successor: Some(successor) }
 }
 
-pub fn log_evidence(evidence: &LossEvidence) -> logkeeper_contract::LossEvidence {
-    logkeeper_contract::LossEvidence {
+pub fn log_evidence(evidence: &LossEvidence) -> logkeeper_proto::LossEvidence {
+    logkeeper_proto::LossEvidence {
         keepers: evidence.keepers.iter().copied().map(logkeeper_contract::KeeperId).collect(),
         statement: Bytes::from(evidence.statement.clone()),
     }
@@ -477,27 +463,31 @@ pub fn replaced_misnamed(db: Db, predecessor: &Predecessor) -> Anomaly {
 }
 
 /// The segment before the lost one is not proven lost, so its acknowledged records are not given up.
-pub fn replaced_stands(db: Db, waits: &rtdb_log::unread::UndecidedOn) -> Anomaly {
+pub fn replaced_stands(db: Db, undecided: &rtdb_log::unread::Undecided) -> Anomaly {
     use rtdb_log::unread::UndecidedOn;
-    let (is_members, has_answering) = match waits {
-        UndecidedOn::Members { answering, .. } => (true, !answering.is_empty()),
-        UndecidedOn::OtherPool { .. } => (false, false),
-    };
-    match (decide_step::replaced_stands_kind(is_members, has_answering), waits) {
-        (decide_step::ReplacedStandsKind::Refuted, UndecidedOn::Members { answering, .. }) => Anomaly::from_code(rtdb_cell_registers::errors::LOSS_REFUTED, format!(
-            "Keeper {} answers for the segment before the lost one of {db} and may hold its records, so that segment is not lost, \
-             whatever the declaration says. Nothing was declared. Let the keeper finish its start and declare the loss again \
-             under a new retry key: the records are then recovered from it", keepers(answering),
+    let (from, through) = (undecided.from, undecided.through);
+    match undecided.waits {
+        UndecidedOn::Copy => Anomaly::from_code(rtdb_cell_registers::errors::LOSS_REFUTED, format!(
+            "A keeper of the segment before the lost one of {db} still has records of positions {from} to {through}, so that segment \
+             is not lost, whatever the declaration says. Nothing was declared. Let the keeper finish its start and declare the \
+             loss again under a new retry key: the records are then recovered from it",
         )),
-        (_, UndecidedOn::Members { silent, .. }) => Anomaly::from_code(rtdb_cell_registers::errors::LOSS_EVIDENCE, format!(
-            "Keeper {} of the segment before the lost one of {db} does not answer, and replaced does not name it. It may hold \
-             acknowledged records that no checkpoint covers. Nothing was declared. Bring it back, or name it in replaced under a \
-             new retry key once the provider's own record shows its instance terminated and its store deleted", keepers(silent),
-        )),
-        (_, UndecidedOn::OtherPool { pool }) => Anomaly::from_code(rtdb_cell_registers::errors::LOSS_UNCOVERED, format!(
-            "The segment before the lost one of {db} is on keepers of pool {pool}, which this node cannot ask. Nothing was declared",
+        UndecidedOn::Silence => Anomaly::from_code(rtdb_cell_registers::errors::LOSS_EVIDENCE, format!(
+            "A keeper of the segment before the lost one of {db} does not answer. It may hold acknowledged records of positions \
+             {from} to {through}, which no checkpoint covers. Nothing was declared. Bring it back. Or, once the provider's own record \
+             shows its instance terminated and its store deleted, sign that with rtdb destroyed-keeper-store and declare the loss \
+             again under a new retry key",
         )),
     }
+}
+
+/// A member of the segment before the lost one came back while the seal waited, after the cell had its proof.
+pub fn replaced_returned(db: Db) -> Anomaly {
+    Anomaly::from_code(rtdb_cell_registers::errors::LOSS_REFUTED, format!(
+        "A keeper of the segment before the lost one of {db} came back while the loss was sealed and may hold its records, so that \
+         segment is not lost, whatever the declaration says. Nothing was declared. Let the keeper finish its start and declare the \
+         loss again under a new retry key: the records are then recovered from it",
+    ))
 }
 
 fn keepers(members: &[logkeeper_contract::Member]) -> String {

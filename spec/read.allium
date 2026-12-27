@@ -1344,13 +1344,13 @@ entity SealedSnapshotRead {
     -- It is served only while the parent's terminal retention hold is live, at a cut from its pinned restorable floor through its terminal cut, and outside an undone restore span.
     -- Its page carries the cut's frame digest, that frame's opening and the Exact writer seal over it, so the cut's version is read from the signed header and never from a log position.
     -- At the cut the database was born at, the page carries the signed birth record. An earlier inherited cut is refused, and the refusal names the birth cut.
-    -- The call binds no epoch and needs unrestricted Read to select every place.
+    -- The call binds no epoch and needs unrestricted Read on the database that the id opens, for every selection, because the page shows the evidence of the whole cut.
+    -- A narrower reader has no such archive, so the refusal of the live placement stands.
     at: Integer
     pinned_floor: Integer
     terminal: Integer
     hold_live: Boolean
     query_count: Integer
-    every_place_queries: Integer
     unrestricted_read: Boolean
     exact_evidence: Boolean
     answered: Boolean
@@ -1363,8 +1363,8 @@ entity SealedSnapshotRead {
         (answered and at > 0) implies exact_evidence
     }
 
-    invariant SealedEveryPlaceRequiresUnrestrictedRead {
-        (answered and every_place_queries > 0) implies unrestricted_read
+    invariant SealedPageRequiresUnrestrictedRead {
+        answered implies unrestricted_read
     }
 
     invariant BoundedSealedQueries {
@@ -1543,8 +1543,15 @@ entity SealedSnapshotRead {
 -- An admitted read refusal reports work already done in query order under those same visibility and mask premises.
 -- A Native query for a restricted reader returns rows at the current admitted view and an empty progress trailer.
 -- Native scoped query requests for explicit cut selection, tracking, pagination or applied positions refuse before capturing the query.
--- Data Read's evidence-bearing response requires an unrestricted reader until its fields can be projected over the admitted view.
--- Scoped Data Read refuses before opening a database, requesting a read index or relaying the request.
+-- Data Read admits an unrestricted reader, and a reader whose scope names one nonempty label where the request stays at the place of that name.
+-- Such a request is unwitnessed, holds at least one query and names exactly that place and no family in each of them.
+-- Its shapes are rows, primary rows, counts, groups, instant series, text, vector and spatial.
+-- It asks for no cut evidence, signed cut, epoch, work report, recorded answer, staged edit, join or speculative head.
+-- Its filters choose no place by a registry and name no units, no span and no other system field spelled as a field.
+-- Row visibility and the erasure masks apply to it as to every read.
+-- Its page names the cut, so its reader learns how far the log has advanced and nothing of what was written elsewhere.
+-- Data Read refuses every other restricted request before opening a database, requesting a read index or relaying the request.
+-- That refusal depends on the request and the scope alone.
 -- Every ReadPage names its cut.
 -- A refused or undeliverable read reports no rows returned.
 -- For an indexed place set, QueryWork.member_roots counts distinct admitted destinations before data matching or pagination.

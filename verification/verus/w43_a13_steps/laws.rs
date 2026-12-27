@@ -1,25 +1,23 @@
 //! Both entry points preserve the reason for a refusal, even when they use different codes.
 
 use crate::refusal_w43_step::{
-    Cause, Definite, Detail, Gone, RequestCode, SegmentReport, Writer, log_report, writer_report,
+    Definite, Gone, Observed, RequestCode, SegmentReport, Writer, log_report, writer_report,
 };
 use vstd::prelude::*;
 
 verus! {
 
-proof fn the_same_judgement_reaches_both_callers(judge: u64, retired: bool)
+proof fn a_retirement_before_birth_is_never_an_end()
     ensures
-        log_report(Cause::<u64, u64>::Judge(retired, judge)) ==
-            if retired { Definite::Request(RequestCode::Ended) } else { Definite::Detail(Detail::Judge(judge)) },
-        writer_report(Cause::<u64, u64>::Judge(retired, judge)) ==
-            if retired { Writer::Gone(Gone::RetiredUnborn) } else { Writer::Detail(Detail::Judge(judge)) },
+        log_report(Observed::<u64>::RetiredUnborn) == Definite::Request(RequestCode::RetiredUnborn),
+        writer_report(Observed::<u64>::RetiredUnborn) == Writer::Gone(Gone::RetiredUnborn),
 {
 }
 
 proof fn a_dropped_segment_is_never_an_outage()
     ensures
-        log_report(Cause::<u64, u64>::Punctured) == Definite::Request(RequestCode::NotFound),
-        writer_report(Cause::<u64, u64>::Punctured) == Writer::Segment(SegmentReport::Punctured),
+        log_report(Observed::<u64>::Punctured) == Definite::Request(RequestCode::NotFound),
+        writer_report(Observed::<u64>::Punctured) == Writer::Segment(SegmentReport::Punctured),
 {
 }
 

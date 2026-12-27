@@ -278,7 +278,7 @@ impl TestBackend {
 /// Applies every submission at its requested time as its position, sealed in the segment `segments` names for it with
 /// the seal of the batch ending there, of kind `kind`.
 struct SealedSubmits {
-    segments: Vec<(logkeeper_contract::Signer, logkeeper_contract::SegmentGenesis)>,
+    segments: Vec<(logkeeper_contract::Signer, logkeeper_proto::SegmentGenesis)>,
     kind: proto::SealKind,
 }
 
@@ -288,7 +288,6 @@ impl SealedSubmits {
             let signer = logkeeper_contract::Signer::generate().unwrap();
             let mut genesis = crate::protocol::seal_evidence::tests::genesis(&signer, 1 + index as u64 * 10, crate::protocol::seal_evidence::tests::empty());
             genesis.log_ref.log = logkeeper_contract::LogId(u128::from_be_bytes(DATABASE));
-            genesis.feed_key = logkeeper_contract::FeedKey::for_log(genesis.log_ref.log);
             let genesis = logkeeper_testkit::bind_writer(genesis);
             (signer, genesis)
         }).collect();
@@ -2515,7 +2514,7 @@ fn pool_watch_rejects_duplicate_cursors() {
     let intervals = vec![proto::FeedKeyInterval { start: b"a".as_slice().into(), end: Some(b"z".as_slice().into()) }];
     let request = proto::PoolWatchRequest {
         pool: "p".into(), position: Some(proto::PoolWatchPosition {
-            feed_position: rtdb_pool_feed::FeedPosition::default().encode().unwrap().into(),
+            feed_position: rtdb_pool_feed::FeedPosition::new(Vec::new()).encode().unwrap().into(),
             intervals: intervals.clone(), cell: "c".into(), pool: "p".into(), ..Default::default()
         }), intervals, databases: Vec::new(), writer_epoch: None, follow: Vec::new(),
     };

@@ -1,9 +1,9 @@
 use rtdb_value::error::public;
 use rtdb_unit_store::unit_store::UnitStore;
-use logkeeper_contract::{BatchSeal, Checkpoint, HeldVotes, Lsn, Refusal, SegmentGenesis, SegmentRef};
-use rtdb_reclaim_ledger::{collection::{TrimEvidence, TrimRefusal}, seal_archive::{Archive, KeptRecords, SegmentRange}};
+use {logkeeper_contract::{BatchSeal, Checkpoint, Lsn}, logkeeper_proto::{HeldVotes, Cause, SegmentGenesis, SegmentRef}};
+use rtdb_reclaim_ledger::{collection::{CollectionRecords, LogRetirement, TrimEvidence, TrimRefusal}, seal_archive::{Archive, KeptRecords, SegmentRange}};
 use rtdb_log::seal_pack::{self, malformed as invalid_evidence};
-use rtdb_log::{DatabaseLog, SegmentRetirementProbe, TrimBasis, log_error, segment_log::{commitment::StoredFrame, next}};
+use rtdb_log::{DatabaseLog, TrimBasis, log_error, segment_log::{commitment::StoredFrame, next}};
 use rtdb_log::{sealed_frame::{SealedBirth, SealedFrame}, writer_seal::WriterSeal};
 use rtdb_frame_evidence::commit_proof::CommitRequirement;
 use rtdb_tx::log_entry::RecordLog;
@@ -473,7 +473,7 @@ impl WriteView<'_> {
     /// for. `None` when none are stored or they do not verify.
     async fn held_votes(
         log: &DatabaseLog, genesis: &SegmentGenesis, seal: &BatchSeal, links: &[BatchSeal],
-    ) -> std::result::Result<Option<(usize, HeldVotes)>, Refusal> {
+    ) -> std::result::Result<Option<(usize, HeldVotes)>, Cause> {
         let segment = SegmentRef::new(genesis.clone());
         let Some(kept) = log.kept_votes(&segment).await? else { return Ok(None) };
         let Some(path) = Self::vote_path(kept.last, seal, links) else { return Ok(None) };
@@ -714,78 +714,93 @@ impl WriteView<'_> {
     /// The ledger's trim decision for a checkpoint. It reads the root object back as this database's own, since a replacement
     /// writer has nothing else to recover from.
     pub(super) async fn trim_decision(
-        &self, log: &DatabaseLog, evidence: TrimEvidence, unheld: &dyn logkeeper_contract::UnheldSource,
+        &self, log: &DatabaseLog, evidence: TrimEvidence,
     ) -> Result<std::result::Result<TrimBasis, TrimRefusal>> {
-        rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref())
-            .trim_basis(log, evidence, self.database.options.parent_roots.as_ref(), unheld).await
+        CollectionRecords::new(self.database.store.as_ref())
+            .trim_basis(log, evidence, self.database.options.parent_roots.as_ref()).await
     }
 
     /// [`Self::trim_decision`] for a caller that can only try again later.
-    pub(super) async fn trim_basis(
-        &self, log: &DatabaseLog, evidence: TrimEvidence, unheld: &dyn logkeeper_contract::UnheldSource,
-    ) -> Result<TrimBasis> {
-        self.trim_decision(log, evidence, unheld).await?.map_err(records_kept)
+    pub(super) async fn trim_basis(&self, log: &DatabaseLog, evidence: TrimEvidence) -> Result<TrimBasis> {
+        self.trim_decision(log, evidence).await?.map_err(records_kept)
     }
 
-    pub async fn drop_parked_history(
-        &self, log: &DatabaseLog, segment: &SegmentRef, coverage: &logkeeper_contract::Checkpoint,
-    ) -> Result<()> {
-        use rtdb_log::segment_log::{DropCoveredError, DropDisposition, segment_log_error};
-
-        let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
-        // A later writer may have settled this drop and moved the register past the parked cut.
-        let extent = rtdb_reclaim_ledger::collection::SegmentExtent::fenced(&segment.genesis, coverage.through);
-        let state = records.segment_drop(log.database(), Uuid::from_u128(segment.id.0), extent).await?;
-        if matches!(state, Some(rtdb_reclaim_ledger::collection::SegmentRetirementState::Settled(_))) {
+    /// Gives up the log under a parked head whose `seal` replaces it, down to the segment that the park ended.
+    ///
+    /// The seal is a fence: no append of the parked writer, or of one before it, lands any more. An error leaves the log to the
+    /// next writer and to the collections. Once the decision is stored, whatever a silent keeper still holds is theirs too.
+    pub async fn drop_parked_history(&self, log: &DatabaseLog, seal: &Checkpoint) -> Result<()> {
+        // The root of a birth can be the seal of another log.
+        if !rtdb_log::log_address::names(&seal.log_ref, &log.db) { return Ok(()); }
+        // A later writer may have decided this already and moved the register past the parked cut.
+        let row = CollectionRecords::new(self.database.store.as_ref()).log_retirement(log.database()).await?;
+        if row.through() >= seal.through {
+            if row.is_owed() { self.arm_collection(log.database()).await?; }
             return Ok(());
         }
-        let descriptions = segment_descriptions(self.database.store.as_ref(), &self.database.options);
-        let unheld = descriptions.source(log);
-        let basis = &self.trim_basis(log, TrimEvidence::Parked(coverage.clone()), &unheld).await?;
-        let drop = records.drop_journalled_segment(log, segment, coverage.through, basis, &unheld,
-            || self.puncture_segment_records(log, segment, coverage.through, basis, &unheld)).await;
-        match drop {
-            Ok(DropDisposition::Dropped) => Ok(()),
-            Ok(DropDisposition::StillNeeded) => {
-                Err(segment_log_error(rtdb_log::segment_log::log_error(Refusal::Needed { through: coverage.through })))
+        let basis = self.trim_basis(log, TrimEvidence::Parked(seal.clone())).await?;
+        self.give_up_through(log, &basis, seal.through).await.map(drop)
+    }
+
+    /// Gives up every record through `through`, all below `basis`, and takes them as far as they go now.
+    ///
+    /// The keys of the records go first, one by one, while the keepers still describe each segment. After a crash there those
+    /// records are gone from the log, and the archive answers for them. The durable row then says how far the log is given up,
+    /// and only after it do the keys and the ciphertext of the segments go. What a crash or a silent keeper leaves is on that
+    /// row, and a stored collection due leads to it. The next pass goes on from there, at a writer or in that collection.
+    pub(super) async fn give_up_through(&self, log: &DatabaseLog, basis: &TrimBasis, through: Lsn) -> Result<LogRetirement> {
+        let accounted = self.archive_of(log).accounted_below(through).await?.ok_or_else(|| Anomaly::from_code(
+            crate::errors::PARK_TAIL_RETAINED, "The archive does not hold every record that the root replaces, so the log keeps them",
+        ))?;
+        let records = CollectionRecords::new(self.database.store.as_ref());
+        let row = records.log_retirement(log.database()).await?;
+        // Nothing walks the rows for one that a crash left alone, so the stored due stands before anything goes.
+        self.arm_collection(log.database()).await?;
+        if row.through() < through {
+            for (ended, end) in log.ended_segments(row.through(), through).await?.iter().rev() {
+                self.puncture_segment_records(log, ended, *end, basis).await?;
             }
-            Ok(DropDisposition::Pending) => Err(Anomaly::from_code(crate::errors::PARK_TAIL_RETAINED,
-                "The parked segment has no confirmed key retirement")),
-            Err(DropCoveredError::Evidence(error)) => Err(error),
-            Err(DropCoveredError::Log(error)) => Err(segment_log_error(error)),
+        }
+        records.give_up_through(log, basis, &accounted, through).await?;
+        // A collection that fired before the row was there may have found nothing to do and ended its due, so it is armed again.
+        self.arm_collection(log.database()).await?;
+        records.retire_through(log, basis, &accounted, through).await
+    }
+
+    /// Stores the due of a collection of `database`, which any node of its pool carries out.
+    async fn arm_collection(&self, database: Uuid) -> Result<()> {
+        match &self.database.options.due_reporter {
+            Some(reporter) => reporter.arm_erase_collection(database).await,
+            None => Ok(()),
         }
     }
 
     /// The archive's account of `segment` through `through`. The writer that appended the segment kept its packs before it
     /// sealed a park or rolled, so a missing one means lost evidence, and the records stay.
     async fn kept_records(&self, log: &DatabaseLog, segment: &SegmentRef, through: Lsn) -> Result<KeptRecords> {
-        self.archive_account(log, segment, through).await?.ok_or_else(|| Anomaly::from_code(
+        self.archive_of(log).kept(archive_range(segment, through)).await?.ok_or_else(|| Anomaly::from_code(
             crate::errors::PARK_TAIL_RETAINED, "The archive does not hold every record of this segment",
         ))
     }
 
-    pub(super) async fn archive_account(
-        &self, log: &DatabaseLog, segment: &SegmentRef, through: Lsn,
-    ) -> Result<Option<KeptRecords>> {
+    fn archive_of(&self, log: &DatabaseLog) -> Archive<'_> {
         let options = &self.database.options;
         Archive::new(self.database.store.as_ref(), &options.domain, options.database, log.verifier.now().replication())
-            .kept(archive_range(segment, through)).await
     }
 
     /// Punctures `segment` through `through`, all below `basis` and all accounted for by the archive, and returns that
     /// account. A parked segment reads under `basis` when that is its own seal. The key of a restore's record stays for its
     /// opening, so a segment that holds nothing else is not read, and its drop needs none of its keepers.
     ///
-    /// A record's key can be punctured only with its ciphertext, which only the keepers hold. Where every keeper is proven to
-    /// store nothing of the segment, the keys of the records that were not read stay, and the drop goes on: it destroys the
-    /// segment's own key, without which no returning copy of a keeper and no copy in the recovery history opens. One
-    /// ciphertext under a record's key is outside that key: the staged filter of a filtered fork, so its key goes here.
+    /// A record's key can be punctured only with its ciphertext, which only the keepers hold. Where the records are certified
+    /// unreadable, the keys of those that were not read stay, and the drop goes on: it destroys the segment's own key, without
+    /// which no returning copy of a keeper and no copy in the recovery history opens. One ciphertext under a record's key is
+    /// outside that key: the staged filter of a filtered fork, so its key goes here.
     pub(super) async fn puncture_segment_records(
         &self, log: &DatabaseLog, segment: &SegmentRef, through: Lsn, basis: &TrimBasis,
-        unheld: &dyn logkeeper_contract::UnheldSource,
     ) -> Result<KeptRecords> {
         let span = puncture_run::Span { base: segment.genesis.base.0, through: through.0 };
-        let port = PuncturePort { view: self, log, segment, through, basis, unheld, kept: None, sealed: None, page: None };
+        let port = PuncturePort { view: self, log, segment, through, basis, kept: None, sealed: None, page: None };
         let Ok((end, port)) = drive(lent(puncture_run::begin(span), port), |(ask, mut port)| async move {
             let told = port.tell_puncture(ask).await.unwrap_or_else(puncture_run::Told::Failed);
             Ok::<_, Infallible>((told, port))
@@ -806,13 +821,12 @@ struct PuncturePort<'r> {
     segment: &'r SegmentRef,
     through: Lsn,
     basis: &'r TrimBasis,
-    unheld: &'r dyn logkeeper_contract::UnheldSource,
     /// The archive's account of the segment.
     kept: Option<KeptRecords>,
     /// The seal of a parked segment under its own basis, which its keepers ask for.
-    sealed: Option<logkeeper_contract::NamedCheckpoint>,
+    sealed: Option<logkeeper_proto::NamedCheckpoint>,
     /// The page whose records lose their keys now.
-    page: Option<logkeeper_contract::AcceptedPage>,
+    page: Option<logkeeper_proto::AcceptedPage>,
 }
 
 impl PuncturePort<'_> {
@@ -846,7 +860,7 @@ impl PuncturePort<'_> {
         let Self { log, segment, through, basis, .. } = *self;
         let only = log.restore_segment(&segment.genesis.header(), through).await.map_err(log_error)?.is_some();
         if evidence_step::needs_sealed_read(only, basis.checkpoint().genesis().id() == segment.id) {
-            self.sealed = Some(log.named_read_basis(segment, basis.named(), basis.root(), self.unheld).await.map_err(log_error)?);
+            self.sealed = Some(log.named_read_basis(segment, basis.named(), basis.root()).await.map_err(log_error)?);
         }
         Ok(only)
     }
@@ -874,11 +888,11 @@ impl PuncturePort<'_> {
 
     async fn nowhere(&self) -> Result<bool> {
         let Self { log, segment, through, .. } = *self;
-        let nowhere = self.unheld.lookup(segment.id, segment.genesis.base, through).await.map_err(log_error)?
-            .is_some_and(|proof| proof.segment() == segment);
+        // Whatever keeps the certificate back, the read's own error is what the caller is told.
+        let nowhere = log.certify_unreadable(segment.genesis.base, through, &[]).await.is_ok();
         if nowhere {
             tracing::warn!(database = %log.database(), segment = %segment.id.0, through = through.0,
-                "No keeper stores the segment any more, so the keys of its unread records stay and its own key goes");
+                "No reader is left for the segment's records, so the keys of the unread ones stay and its own key goes");
         }
         Ok(nowhere)
     }
@@ -997,26 +1011,6 @@ impl EvidencePort<'_> {
             (None, _) => return Err(invalid_evidence()),
         })
     }
-}
-
-/// What describes the segments of this database that no keeper describes any more.
-pub(super) fn segment_descriptions<'a>(
-    store: &'a UnitStore, options: &'a crate::WriterOptions,
-) -> rtdb_reclaim_ledger::segment_description::SegmentDescriptions<'a> {
-    rtdb_reclaim_ledger::segment_description::SegmentDescriptions {
-        store, domain: &options.domain, destroyed: options.destroyed_stores.as_ref(),
-    }
-}
-
-/// Where the segment that `checkpoint` ended stands. Without a description its key would stay for good and no later segment
-/// could be dropped, so the archive answers where no keeper stores it any more.
-pub(super) async fn probe_parked_segment(
-    log: &DatabaseLog, store: &UnitStore, options: &crate::WriterOptions, checkpoint: &Checkpoint,
-) -> logkeeper_contract::ReadResult<Option<SegmentRetirementProbe>> {
-    let descriptions = segment_descriptions(store, options);
-    let unheld = descriptions.source(log);
-    let root = crate::recovery::proven_unless_replaced(options.parent_roots.as_ref(), checkpoint).await?;
-    descriptions.probe_parked(log, checkpoint, root.as_ref(), &unheld).await
 }
 
 /// The copy of the birth record that outlives its segment: the scoped head's, or the archive's for an unscoped log.
@@ -1208,12 +1202,12 @@ struct ShownPort<'r, 'a> {
 
 /// Whether the writer's refusal to sign a batch again is its answer. After any other refusal it was not asked. A batch of an
 /// earlier segment is `NotFound`: the writer keeps no key for it.
-fn signs_no_more(refusal: &Refusal) -> bool {
+fn signs_no_more(refusal: &Cause) -> bool {
     evidence_step::signs_no_more_refusal(
-        matches!(refusal, Refusal::NotFound),
-        matches!(refusal, Refusal::Uncommitted { .. }),
-        matches!(refusal, Refusal::Fenced),
-        matches!(refusal, Refusal::NotWriter),
+        matches!(refusal, Cause::NotFound),
+        matches!(refusal, Cause::Uncommitted { .. }),
+        matches!(refusal, Cause::Fenced),
+        matches!(refusal, Cause::NotWriter),
     )
 }
 
@@ -1460,7 +1454,7 @@ impl super::WriterCore {
         }).await;
         end.map_err(|refusal| match refusal {
             prefix_run::Refusal::Failed(error) => error,
-            prefix_run::Refusal::Stuck => log_error(Refusal::Corrupted),
+            prefix_run::Refusal::Stuck => log_error(Cause::Corrupted),
         })
     }
 }
@@ -1501,7 +1495,7 @@ impl PrefixPort<'_> {
             // requires a fresh opening, never a partial index hit.
             Some(at) => {
                 let packet = seat.log.retained_frame_batch(segment, at, Some(end)).await?
-                    .into_option_or_loss()?.ok_or_else(|| log_error(Refusal::Busy))?;
+                    .into_option_or_loss()?.ok_or_else(|| log_error(Cause::Busy))?;
                 self.core.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?.index_retained_batch(&packet, at, through)?
             }
         };

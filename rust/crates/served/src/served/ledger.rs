@@ -48,9 +48,9 @@
 //!
 //! A holder of the loss certificate never counts a revoked store
 //! (`Append.holder_counts_no_revoked_store`): it reads the lost segment only
-//! through the `End` ([`logkeeper_contract::AppendExpectation::settle`]).
+//! through the `End` ([`logkeeper_proto::AppendExpectation::settle`]).
 
-use logkeeper_contract::{Head, LogId, Predecessor, SegmentGenesis, SegmentHeader, SegmentId};
+use {logkeeper_proto::{Head, Predecessor, SegmentGenesis}, logkeeper_contract::{LogId, SegmentHeader, SegmentId}};
 
 #[allow(clippy::indexing_slicing, reason = "The record layout fixes each field's bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -138,7 +138,7 @@ impl ServedLedger {
 
 #[cfg(test)]
 mod tests {
-    use logkeeper_contract::{DurablePoint, EndCause, SealedCut};
+    use logkeeper_proto::{DurablePoint, EndCause, SealedCut};
 
     use super::{Head, LogId, Predecessor, RevocationIncident, SegmentId, ServedClaim, ServedLedger, ServedRecord, ServedTail, TailEnd, TailSettled};
     use logkeeper_contract::Lsn;
@@ -331,12 +331,12 @@ mod tests {
         assert!(lost.open_databases().is_empty());
     }
 
-    fn certificate(segment: u128) -> logkeeper_contract::LossCertificate {
-        logkeeper_contract::LossCertificate {
+    fn certificate(segment: u128) -> logkeeper_proto::LossCertificate {
+        logkeeper_proto::LossCertificate {
             segment: SegmentId(segment),
             round: 1,
             members: Vec::new(),
-            evidence: logkeeper_contract::LossEvidence { keepers: Vec::new(), statement: bytes::Bytes::new() },
+            evidence: logkeeper_proto::LossEvidence { keepers: Vec::new(), statement: bytes::Bytes::new() },
             fences: logkeeper_contract::FenceCertificate::default(),
         }
     }
@@ -379,7 +379,6 @@ mod tests {
                     owner: logkeeper_testkit::test_group("p"),
                     log: LogId(7),
                 },
-                feed_key: logkeeper_contract::FeedKey::default(),
                 writer: [1; 32],
                 writer_node: logkeeper_contract::NodeId(2),
                 writer_binding: [0; 32],

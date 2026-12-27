@@ -1,9 +1,7 @@
 {
-  "summary": "Pure decisions for simulated disks, staged and cancelled uploads, submission footprints and journal windows.",
+  "summary": "Pure decisions for staged and cancelled uploads and journal windows.",
   "caller_sources": [
-    "rust/crates/local-log/src/sim_fs.rs",
-    "rust/crates/blob/src/upload.rs",
-    "rust/crates/client/src/footprint.rs"
+    "rust/crates/blob/src/upload.rs"
   ],
   "flags": [
     "--edition",
@@ -13,182 +11,16 @@
     "silent"
   ],
   "required_functions": {
-    "proof::sim_fs_step::needs_backup": "rust/crates/local-log/src/sim_fs/sim_fs_step.rs",
-    "proof::sim_fs_step::torn_tail": "rust/crates/local-log/src/sim_fs/sim_fs_step.rs",
-    "proof::sim_fs_step::overhangs": "rust/crates/local-log/src/sim_fs/sim_fs_step.rs",
-    "proof::sim_fs_step::renamed_over": "rust/crates/local-log/src/sim_fs/sim_fs_step.rs",
-    "proof::sim_fs_step::count_rename": "rust/crates/local-log/src/sim_fs/sim_fs_step.rs",
-    "proof::sim_fs_step::makes_durable": "rust/crates/local-log/src/sim_fs/sim_fs_step.rs",
-    "proof::sim_fs_step::is_current": "rust/crates/local-log/src/sim_fs/sim_fs_step.rs",
-    "proof::sim_fs_step::write_end": "rust/crates/local-log/src/sim_fs/sim_fs_step.rs",
-    "proof::sim_fs_step::grown": "rust/crates/local-log/src/sim_fs/sim_fs_step.rs",
     "proof::upload_step::settle_staged_upload": "rust/crates/blob/src/upload/upload_step.rs",
     "proof::upload_step::ForkCancellation::releases_allocation": "rust/crates/blob/src/upload/upload_step.rs",
     "proof::upload_step::ForkCancellation::fences_transfer": "rust/crates/blob/src/upload/upload_step.rs",
     "proof::upload_step::settle_cancelled_upload": "rust/crates/blob/src/upload/upload_step.rs",
     "proof::upload_step::cancel_physically_settled": "rust/crates/blob/src/upload/upload_step.rs",
-    "proof::laws::a_torn_append_is_a_strict_prefix": "verification/verus/w37_c02_steps/laws.rs",
-    "proof::laws::a_wider_tear_keeps_no_less": "verification/verus/w37_c02_steps/laws.rs",
-    "proof::laws::an_interrupt_fires_once": "verification/verus/w37_c02_steps/laws.rs",
-    "proof::laws::given_up_bytes_never_become_durable": "verification/verus/w37_c02_steps/laws.rs",
     "proof::laws::an_unfenced_cancellation_settles_only_its_own_commit": "verification/verus/w37_c02_steps/laws.rs",
     "proof::laws::a_fence_settles_every_upload": "verification/verus/w37_c02_steps/laws.rs",
     "proof::laws::a_later_fence_keeps_the_settlement": "verification/verus/w37_c02_steps/laws.rs"
   },
   "controls": {
-    "w37_c02_sim_fs_needs_backup": {
-      "defect": "Takes no image before an edit of durable bytes.",
-      "mutate": [
-        {
-          "file": "rust/crates/local-log/src/sim_fs/sim_fs_step.rs",
-          "find": "    start < synced && !kept\n",
-          "replace": "    start > synced && !kept\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/local-log/src/sim_fs/sim_fs_step.rs",
-          "function": "needs_backup",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c02_sim_fs_torn_tail": {
-      "defect": "Keeps all of a pending append, so that a crash loses nothing.",
-      "mutate": [
-        {
-          "file": "rust/crates/local-log/src/sim_fs/sim_fs_step.rs",
-          "find": "        len - synced - 1\n",
-          "replace": "        len - synced\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/local-log/src/sim_fs/sim_fs_step.rs",
-          "function": "torn_tail",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c02_sim_fs_overhangs": {
-      "defect": "Lets a crash leave bytes that no barrier made durable.",
-      "mutate": [
-        {
-          "file": "rust/crates/local-log/src/sim_fs/sim_fs_step.rs",
-          "find": "    len > synced\n",
-          "replace": "    len < synced\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/local-log/src/sim_fs/sim_fs_step.rs",
-          "function": "overhangs",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c02_sim_fs_renamed_over": {
-      "defect": "Counts a name that a crash does not change as an undone rename.",
-      "mutate": [
-        {
-          "file": "rust/crates/local-log/src/sim_fs/sim_fs_step.rs",
-          "find": "live != stable,",
-          "replace": "live == stable,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/local-log/src/sim_fs/sim_fs_step.rs",
-          "function": "renamed_over",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c02_sim_fs_count_rename": {
-      "defect": "Lets the rename succeed that was to be interrupted.",
-      "mutate": [
-        {
-          "file": "rust/crates/local-log/src/sim_fs/sim_fs_step.rs",
-          "find": "pub(super) fn count_rename(left: Option<usize>) -> (Option<usize>, bool) {\n    match left {\n        None => (None, false),\n        Some(left) => if left == 0 { (None, true) }",
-          "replace": "pub(super) fn count_rename(left: Option<usize>) -> (Option<usize>, bool) {\n    match left {\n        None => (None, false),\n        Some(left) => if left == 0 { (None, false) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/local-log/src/sim_fs/sim_fs_step.rs",
-          "function": "count_rename",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c02_sim_fs_makes_durable": {
-      "defect": "Makes bytes durable that an earlier failed sync gave up.",
-      "mutate": [
-        {
-          "file": "rust/crates/local-log/src/sim_fs/sim_fs_step.rs",
-          "find": "pub(super) fn makes_durable(lost: usize, synced: usize) -> bool {\n    lost <= synced\n",
-          "replace": "pub(super) fn makes_durable(lost: usize, synced: usize) -> bool {\n    lost >= synced\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/local-log/src/sim_fs/sim_fs_step.rs",
-          "function": "makes_durable",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c02_sim_fs_is_current": {
-      "defect": "Lets a handle outlive a crash.",
-      "mutate": [
-        {
-          "file": "rust/crates/local-log/src/sim_fs/sim_fs_step.rs",
-          "find": "    opened == running && present\n",
-          "replace": "    present\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/local-log/src/sim_fs/sim_fs_step.rs",
-          "function": "is_current",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c02_sim_fs_write_end": {
-      "defect": "Leaves the position of a handle where it was before the write.",
-      "mutate": [
-        {
-          "file": "rust/crates/local-log/src/sim_fs/sim_fs_step.rs",
-          "find": "Some(offset + len) }",
-          "replace": "Some(offset) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/local-log/src/sim_fs/sim_fs_step.rs",
-          "function": "write_end",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c02_sim_fs_grown": {
-      "defect": "Cuts a file at the end of a write.",
-      "mutate": [
-        {
-          "file": "rust/crates/local-log/src/sim_fs/sim_fs_step.rs",
-          "find": "    if end > len { end } else { len }\n",
-          "replace": "    end\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/local-log/src/sim_fs/sim_fs_step.rs",
-          "function": "grown",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w37_c02_upload_settle_staged_upload": {
       "defect": "Credits this upload with the object of another one.",
       "mutate": [

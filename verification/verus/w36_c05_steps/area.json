@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for registered retirements, bound parameters, shared attachments and projected floors.",
+  "summary": "Pure decisions for bound parameters, shared attachments and projected floors.",
   "caller_sources": [
     "rust/crates/log/src/release_evidence.rs",
     "rust/crates/pg-codec/src/lib.rs",
@@ -14,7 +14,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::listed_retirement_step::covers": "rust/crates/log/src/release_evidence/listed_retirement_step.rs",
     "proof::argument_step::route": "rust/crates/pg-codec/src/argument_step.rs",
     "proof::argument_step::column_type": "rust/crates/pg-codec/src/argument_step.rs",
     "proof::argument_step::fixed_of": "rust/crates/pg-codec/src/argument_step.rs",
@@ -23,7 +22,6 @@
     "proof::attached_session_step::shared": "rust/crates/session/src/connection/attached_session/attached_session_step.rs",
     "proof::retention_w36_step::held_from": "rust/crates/writer-retention/src/retention/retention_w36_step.rs",
     "proof::retention_w36_step::floor_time": "rust/crates/writer-retention/src/retention/retention_w36_step.rs",
-    "proof::laws::a_registration_covers_one_retirement": "verification/verus/w36_c05_steps/laws.rs",
     "proof::laws::a_fixed_value_keeps_its_type": "verification/verus/w36_c05_steps/laws.rs",
     "proof::laws::only_text_is_taken_as_text": "verification/verus/w36_c05_steps/laws.rs",
     "proof::laws::a_session_stays_where_it_went_on": "verification/verus/w36_c05_steps/laws.rs",
@@ -31,23 +29,6 @@
     "proof::laws::a_lane_tells_the_time_of_one_floor": "verification/verus/w36_c05_steps/laws.rs"
   },
   "controls": {
-    "w36_c05_listed_covers": {
-      "defect": "A key registered under another limit counts as covered.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/release_evidence/listed_retirement_step.rs",
-          "find": " && registered.barrier == asked.barrier\n        && registered.limit == asked.limit\n",
-          "replace": " && registered.barrier == asked.barrier\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/release_evidence/listed_retirement_step.rs",
-          "function": "covers",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w36_c05_argument_route": {
       "defect": "An array of texts is laid out as a column of its declared type.",
       "mutate": [

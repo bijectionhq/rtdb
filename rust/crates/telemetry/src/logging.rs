@@ -4,7 +4,7 @@ use std::fmt::{self, Write as _};
 use std::io::Write;
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 use chrono::{DateTime, Local, Utc};
-use logkeeper_effects::WallClock;
+use bijection_effects::WallClock;
 use rtdb_value::error::{Anomaly, Result};
 use tracing::field::{Field, Visit};
 use tracing::level_filters::LevelFilter;

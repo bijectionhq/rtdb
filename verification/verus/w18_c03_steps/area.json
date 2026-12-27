@@ -30,7 +30,6 @@
     "proof::ranked_change_step::copied_bytes": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
     "proof::pass_step::runs_again": "rust/crates/gc/src/pass_step.rs",
     "proof::pass_step::audited": "rust/crates/gc/src/pass_step.rs",
-    "proof::pass_step::is_appended": "rust/crates/gc/src/pass_step.rs",
     "proof::pass_step::settles_nothing": "rust/crates/gc/src/pass_step.rs",
     "proof::pass_step::has_begun": "rust/crates/gc/src/pass_step.rs",
     "proof::pass_step::is_floored": "rust/crates/gc/src/pass_step.rs",
@@ -352,23 +351,6 @@
         {
           "file": "rust/crates/gc/src/pass_step.rs",
           "function": "audited",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c03_pass_is_appended": {
-      "defect": "Takes every other segment for the one that a writer appends to.",
-      "mutate": [
-        {
-          "file": "rust/crates/gc/src/pass_step.rs",
-          "find": "        Some(segment) => segment == pack,\n",
-          "replace": "        Some(segment) => segment != pack,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/gc/src/pass_step.rs",
-          "function": "is_appended",
           "category": "postcondition not satisfied"
         }
       ]

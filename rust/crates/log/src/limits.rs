@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use logkeeper_contract::ClockBounds;
+use logkeeper_law::ClockBounds;
 use rtdb_value::error::{Anomaly, Result};
 
 #[path = "roll_lead_step.rs"]
@@ -11,7 +11,7 @@ use rtdb_value::error::{Anomaly, Result};
 mod roll_lead_step;
 
 /// Required cell limits in a single unit: writer silence `q` in microseconds, retained byte quota, maximum record
-/// size, and configured X-7 clock uncertainty bounds floor.
+/// size, configured X-7 clock uncertainty bounds floor, and whose word about a destroyed keeper store counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CellLimits {
     /// `q`: how long keepers wait on a silent writer before admitting another's fence, in microseconds. Writers and
@@ -23,6 +23,8 @@ pub struct CellLimits {
     pub max_record_bytes: usize,
     /// Configured X-7 clock uncertainty envelope floor (`ClockBounds`), joined with authenticated keeper bounds.
     pub clock_bounds: ClockBounds,
+    /// The Ed25519 public key of the operator who says that a keeper's store was destroyed. Without it no such word counts.
+    pub operator_key: Option<[u8; 32]>,
 }
 
 impl CellLimits {
@@ -33,12 +35,18 @@ impl CellLimits {
             quota_bytes,
             max_record_bytes,
             clock_bounds: ClockBounds::DEFAULT,
+            operator_key: None,
         }
     }
 
     /// Sets the configured X-7 clock uncertainty envelope floor on these cell limits.
     pub const fn with_clock_bounds(mut self, clock_bounds: ClockBounds) -> Self {
         self.clock_bounds = clock_bounds;
+        self
+    }
+
+    pub const fn with_operator_key(mut self, operator_key: Option<[u8; 32]>) -> Self {
+        self.operator_key = operator_key;
         self
     }
 

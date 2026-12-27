@@ -82,7 +82,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "no birth record is written under an id that already has a head slot": "async fn arm_birth\\([\\s\\S]*?match self\\.head\\([^;{]*\\{\\s+Err\\(logkeeper_contract::Refusal::NotFound\\) => \\{\\}\\s+Err\\(refusal\\)\\s*if\\s*rtdb_log::refusal::is_retired_unborn\\(&refusal\\) => return Err\\([\\s\\S]*?Ok\\(_\\) => return Err\\([\\s\\S]*?Err\\(error\\) => return Err\\([\\s\\S]*?self\\.registers\\.timers\\(\\)\\.arm_named\\("
+        "no birth record is written under an id that already has a head slot": "async fn arm_birth\\([\\s\\S]*?match self\\.head\\([^;{]*\\{\\s+Err\\(logkeeper_contract::Cause::NotFound\\) => \\{\\}\\s+Err\\(refusal\\)\\s*if\\s*rtdb_log::refusal::is_retired_unborn\\(&refusal\\) => return Err\\([\\s\\S]*?Ok\\(_\\) => return Err\\([\\s\\S]*?Err\\(error\\) => return Err\\([\\s\\S]*?self\\.registers\\.timers\\(\\)\\.arm_named\\("
       }
     },
     {
@@ -114,7 +114,7 @@
         "rust/crates/cell/src/lifecycle/region_recovery/barrier.rs"
       ],
       "require": {
-        "a recovery barrier passes over a birth record without a route only when its head slot holds no database": "if\\s*self\\.unborn\\(db\\)\\.await\\?\\s*\\{\\s*return\\s*Ok\\(None\\);\\s*\\}\\s*return\\s*Err\\(uncertifiable\\(db,\\s*Uncertifiable::Unrouted\\)\\);[\\s\\S]*?async\\s*fn\\s*unborn\\([\\s\\S]*?let\\s*Some\\(pool\\)\\s*=\\s*pool\\s*else\\s*\\{\\s*return\\s*Ok\\(false\\)\\s*\\};\\s*match\\s*self\\.logs\\.in_pool\\(&pool,\\s*db\\)\\.await\\?\\.observe_head\\(\\)\\.await\\s*\\{\\s*Ok\\(_\\)\\s*=>\\s*Ok\\(false\\),\\s*Err\\(Refusal::NotFound\\)\\s*=\\s*>\\s*Ok\\(true\\),\\s*Err\\(refusal\\)\\s*if\\s*rtdb_log::refusal::is_retired_unborn\\(&refusal\\)\\s*=>\\s*Ok\\(true\\),\\s*Err\\(error\\)\\s*=>\\s*Err\\("
+        "a recovery barrier passes over a birth record without a route only when its head slot holds no database": "if\\s*self\\.unborn\\(db\\)\\.await\\?\\s*\\{\\s*return\\s*Ok\\(None\\);\\s*\\}\\s*return\\s*Err\\(uncertifiable\\(db,\\s*Uncertifiable::Unrouted\\)\\);[\\s\\S]*?async\\s*fn\\s*unborn\\([\\s\\S]*?let\\s*Some\\(pool\\)\\s*=\\s*pool\\s*else\\s*\\{\\s*return\\s*Ok\\(false\\)\\s*\\};\\s*match\\s*self\\.logs\\.in_pool\\(&pool,\\s*db\\)\\.await\\?\\.observe_head\\(\\)\\.await\\s*\\{\\s*Ok\\(_\\)\\s*=>\\s*Ok\\(false\\),\\s*Err\\(Cause::NotFound\\)\\s*=\\s*>\\s*Ok\\(true\\),\\s*Err\\(refusal\\)\\s*if\\s*rtdb_log::refusal::is_retired_unborn\\(&refusal\\)\\s*=>\\s*Ok\\(true\\),\\s*Err\\(error\\)\\s*=>\\s*Err\\("
       }
     },
     {
@@ -324,7 +324,9 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-services/src/protocol/decode/cell.rs"],
+      "paths": [
+        "rust/crates/adapter-services/src/protocol/decode/cell.rs"
+      ],
       "require": {
         "a reservation carries the original query only for its own parent and exact cut": "(?s)impl TryFrom<proto::RouteRequest> for DecodedRoute.*?let database = decode_database_id\\(&request\\.database_id\\)\\?;\\s*let Some\\(query\\) = request\\.fork_reservation else \\{ return Ok\\(Self \\{ database, reservation: None \\}\\) \\};\\s*let \\(child, source\\) = fork_reservation\\(Some\\(database\\), &query\\.child_database_id, query\\.parent_cut\\.as_ref\\(\\), &query\\.feed_key\\)\\?;\\s*Ok\\(Self \\{ database, reservation: Some\\(\\(child, source\\.cut, query\\)\\) \\}\\).*?fn fork_reservation\\(.*?let child = crate::protocol::fields::reserved_uuid\\(child\\)\\?;\\s*let parent = parent\\.ok_or_else.*?let parent_db = crate::protocol::fields::reserved_uuid\\(&parent\\.database_id\\)\\?;\\s*let database = routed\\.unwrap_or_else\\(\\|\\| DatabaseId::from_uuid\\(parent_db\\.0\\)\\);\\s*require\\(reservation_pair\\(&database\\.0, &parent\\.database_id, child\\.0\\.as_bytes\\(\\)\\),.*?let cut = parent\\.told\\(\\)\\.map_err\\(field_refused\\)\\?;\\s*require\\(ends_a_parent\\(cut\\.position, cut\\.time_micros\\.is_some\\(\\)\\),.*?require_at_most\\(feed_key\\.len\\(\\), rtdb_log::feed_key::MAX_FEED_KEY,.*?let cut = TerminalCut \\{ position: cut\\.position, time_micros: cut\\.time_micros \\};\\s*Ok\\(\\(child, ForkSource \\{ parent: parent_db, cut \\}\\)\\)"
       }
@@ -612,21 +614,10 @@
     },
     {
       "paths": [
-        "rust/crates/cell-registers/src/records/keeper_release.rs"
+        "rust/crates/cell-registers/src/records/pool_hold.rs"
       ],
       "require": {
         "a hold on a pool is named by its key alone": "let \\(tags, next\\) = self\\.store\\.scan_page\\(prefix\\.as_str\\(\\), after, limit\\)\\.await\\?;[\\s\\S]*?for tag in tags \\{\\s*let key = tag\\.key\\(\\);\\s*let named = key\\.strip_prefix\\(prefix\\.as_str\\(\\)\\)\\.and_then\\(rtdb_value::ordered_hex::parse_simple_uuid\\)\\.map\\(Db\\);[\\s\\S]*?if self\\.pool_segment_hold_key\\(pool, database\\)\\?\\.as_str\\(\\) != key \\{[\\s\\S]*?continue;\\s*\\}\\s*held\\.push\\(HeldPoolSegments \\{ database, tag \\}\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell-custody/src/keeper_releases.rs"
-      ],
-      "require": {
-        "the live node retries each bound log independently through bounded local reconciliation": "impl Job for NodeLogRounds<'_> \\{[\\s\\S]*?match self\\.progress\\.advance\\(&ledger, issued_through\\(self\\.effects\\)\\)\\.await \\{\\s*Ok\\(true\\) => return,[\\s\\S]*?Some\\(self\\.log\\.node_log_databases\\(\\)\\?\\.map\\(\\|database\\| NodeLogRounds \\{\\s*releases: self, effects, database, progress: LocalReconciliation::new\\(self\\.log\\.database\\(database\\)\\),[\\s\\S]*?if let Some\\(\\[served, probe\\]\\) = self\\.node_log_rounds\\(&effects\\) \\{\\s*futures::join!\\(\\s*run_job\\(served, cancellation\\.cancelled\\(\\)\\),\\s*run_job\\(probe, cancellation\\.cancelled\\(\\)\\),",
-        "each departure keeps its original tag through promotion and only completion permits release": "let discovered = self\\.discover\\(\\)\\.await;\\s*let releases = self\\.releases;\\s*let ledger = CollectionRecords::new\\(releases\\.store\\.as_ref\\(\\)\\);\\s*for \\(held, mut departure\\) in std::mem::take\\(&mut self\\.active\\) \\{[\\s\\S]*?if !step::inspect_ledger\\(live\\) \\{ continue; \\}\\s*match departure\\.advance\\(&ledger\\)\\.await \\{\\s*Ok\\(DepartureProgress::More\\) => \\{\\s*self\\.keep_departure\\(held, departure\\);\\s*\\}\\s*Ok\\(DepartureProgress::Waiting\\) => \\{\\}\\s*Ok\\(DepartureProgress::Complete\\) => \\{\\s*if let Err\\(error\\) = releases\\.records\\.release_pool_segments\\(&held\\)\\.await \\{\\s*tracing::warn![\\s\\S]*?fn keep_departure\\(&mut self, held: HeldPoolSegments, departure: PoolDeparture\\) \\{\\s*if bounds::free_slots\\(RETAINED_HOLDS, self\\.active\\.len\\(\\)\\) > 0 \\|\\| self\\.overflow\\.resume\\(\\) \\{\\s*self\\.active\\.push\\(\\(held, departure\\)\\);\\s*\\}",
-        "one bounded lookahead turn survives saturation without advancing ordinary admission": "if self\\.active\\.len\\(\\) > RETAINED_HOLDS \\{ return Ok\\(\\(\\)\\); \\}\\s*let free = RETAINED_HOLDS - self\\.active\\.len\\(\\);\\s*let traversal = if free == 0 \\{ &mut self\\.overflow\\.traversal \\} else \\{ &mut self\\.admission \\};\\s*let \\(held, next\\) = match releases\\.records\\.held_pool_segments\\(pool, traversal\\.after\\(\\), free\\.max\\(1\\)\\)\\.await \\{[\\s\\S]*?let accepted = if free == 0 \\{\\s*self\\.overflow\\.advance\\(next\\)\\s*\\} else \\{\\s*(?://[^\\n]*\\n\\s*)*let accepted = self\\.admission\\.advance\\(next\\);\\s*self\\.overflow = HoldLookahead::after\\(self\\.admission\\.after\\(\\)\\.cloned\\(\\)\\);",
-        "lookahead increases the next traversal allowance only after exhausting a turn": "if self\\.traversal\\.after\\(\\)\\.is_none\\(\\) \\{\\s*self\\.allowance = if self\\.exhausted \\{ self\\.allowance\\.saturating_mul\\(2\\) \\} else \\{ 2 \\};\\s*self\\.exhausted = false;\\s*\\}\\s*self\\.remaining = self\\.allowance;\\s*self\\.traversal\\.advance\\(next\\)[\\s\\S]*?fn resume\\(&mut self\\) -> bool \\{\\s*self\\.remaining -= 1;\\s*if self\\.remaining == 0 \\{ self\\.exhausted = true; \\}\\s*self\\.remaining > 0\\s*\\}"
       }
     },
     {
@@ -635,6 +626,22 @@
       ],
       "require": {
         "a route listing names each database whose route does not decode": "unread: page\\.unread\\.iter\\(\\)\\.map\\(wire_unread\\)\\.collect\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/pool_holds.rs"
+      ],
+      "require": {
+        "the hold review pages through every hold of its own pool and skips none for an earlier one": "pub\\s+async\\s+fn\\s+pass\\((?:(?!\\n    \\}\\n)[\\s\\S])*?while\\s+let\\s+Some\\(after\\)\\s+=\\s+walk\\.asks\\(\\)\\s+\\{\\s+let\\s+\\(held,\\s+next\\)\\s+=\\s+self\\.records\\.held_pool_segments\\(&self\\.pool,\\s+after,\\s+HOLDS_PER_PAGE\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?async\\s+move\\s+\\{\\s+self\\.judge\\(&held\\)\\.await\\s+\\}\\)\\.await;\\s+walk\\.advance\\(next,\\s+None\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/pool_holds.rs"
+      ],
+      "require": {
+        "a hold on a pool ends by the tag that was judged, and only once nothing that the pool wrote is on record": "async\\s+fn\\s+judge\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+released\\s+=\\s+match\\s+self\\.left_nothing\\(database\\)\\.await\\s+\\{\\s+Ok\\(false\\)\\s+=>\\s+return,\\s+Ok\\(true\\)\\s+=>\\s+self\\.records\\.release_pool_segments\\(held\\)\\.await\\.map\\(drop\\),\\s+Err\\(error\\)\\s+=>\\s+Err\\(error\\),\\s+\\};[\\s\\S]*?async\\s+fn\\s+left_nothing\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+CollectionRecords::new\\(self\\.store\\.as_ref\\(\\)\\)\\.log_retirement\\(database\\.0\\)\\.await\\?\\.is_gone\\(\\)\\s+\\{\\s+return\\s+Ok\\(true\\);\\s+\\}\\s+self\\.log\\.database\\(database\\.0\\)\\.is_on_record_here\\(\\)\\.await\\.map\\(\\|here\\|\\s+!here\\)\\.map_err\\(rtdb_log::log_error\\)"
       }
     }
   ],

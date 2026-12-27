@@ -1,5 +1,5 @@
-//! How a refusal is read by its code alone: whether two names are one, what a code says for good, which row a judge's code
-//! has, and where a denied request names its object.
+//! How a refusal is read by its code alone: whether two names are one, what a code says for good, and where a
+//! denied request names its object.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -9,19 +9,6 @@
 use vstd::prelude::*;
 
 use super::word::Word;
-
-/// The row of a judge's code.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum Judged {
-    /// The database is moving, and the detail names the move.
-    Moving,
-    /// A code that this build knows.
-    Known,
-    /// This build doesn't know the code, so it can't tell that something is damaged.
-    Unknown,
-}
 
 /// The part of an error's context that names the object of a denied request.
 #[derive(Clone, Copy)]
@@ -100,22 +87,6 @@ pub(crate) fn carried(gone: bool, code: Word) -> Word {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (!key_home && !inventory && !task)))]
 pub(crate) fn beside_record(key_home: bool, inventory: bool, task: bool) -> bool {
     key_home || inventory || task
-}
-
-/// The row of a judge's code. A move is read before the known codes.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Moving <==> moving,
-    out is Known <==> !moving && known,
-    out is Unknown <==> !moving && !known,
-))]
-pub(crate) fn judged(moving: bool, known: bool) -> Judged {
-    if moving {
-        Judged::Moving
-    } else if known {
-        Judged::Known
-    } else {
-        Judged::Unknown
-    }
 }
 
 /// Where a denial names its object: by Logkeeper's word before the key of our own store, and by a path last.

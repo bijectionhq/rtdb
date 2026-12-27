@@ -26,11 +26,11 @@ fn a_park_leaves_nothing_unflushed(head: ParkedHead)
     assert(check is Stands ==> !head.rows_wait && !head.times_wait && !head.cutting);
 }
 
-/// A park goes on only where the head names no rolled segment, every drop ended and the records have no gap.
+/// A park goes on only where the head names no rolled segment, the log is given up through the end of every segment below it.
 fn a_park_leaves_no_rolled_segment(left: RolledLeft)
 {
     let keeps = keeps_rolled(left);
-    assert(!keeps ==> !left.tail && !left.undated && left.tiled != Some(false));
+    assert(!keeps ==> !left.tail && (left.below matches Some(end) ==> end <= left.given_up));
 }
 
 /// A root that was prepared over another catalog is not published, whatever else stayed.

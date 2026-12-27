@@ -305,9 +305,9 @@ const CELL_LIMITS: rtdb_log::CellLimits = rtdb_log::CellLimits::from_quiet_ms(10
 
 struct ClosureWall(Arc<dyn Fn() -> Timestamp + Send + Sync>);
 
-impl logkeeper_effects::WallClock for ClosureWall {
-    fn now(&self) -> logkeeper_effects::WallTime {
-        logkeeper_effects::WallTime::from_micros((self.0)().0)
+impl bijection_effects::WallClock for ClosureWall {
+    fn now(&self) -> bijection_effects::WallTime {
+        bijection_effects::WallTime::from_micros((self.0)().0)
     }
 }
 
@@ -330,7 +330,7 @@ impl rtdb_fold_persisted::domain_reclaim::DomainReclaim for NoopCollection {
 
     async fn collect(
         &self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: &rtdb_log::DatabaseLog,
-        _: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
+        _: &logkeeper_proto::Versioned<logkeeper_proto::Head>,
     ) -> Result<()> { Ok(()) }
     async fn run_erasures(&self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: &rtdb_log::KeeperTime, _: Uuid) -> Result<()> { Ok(()) }
     async fn owe_root(&self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: Uuid, _: Uuid, _: (u64, [u8; 32]), _: Option<u64>) -> Result<()> { Ok(()) }

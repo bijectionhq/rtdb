@@ -1,4 +1,8 @@
-//! When keepers may refuse every append of an older generation of admitted builds. Verus area `control_words`.
+//! When no process acknowledges an append under an older generation of admitted builds any more. Verus area `control_words`.
+//!
+//! Each process judges its own term, and no keeper refuses for it. So a floor that moved permits nothing by itself. A process
+//! that paused between its check and its send can still make a record durable, until the seal of an admitted successor fences
+//! the segment.
 
 #![allow(unexpected_cfgs)]
 
@@ -6,7 +10,7 @@ use rtdb_store::register::Ruling;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// The numbers of the record. No append under a generation below `floor` is accepted.
+/// The numbers of the record. No append under a generation below `floor` is acknowledged any more.
 pub(super) struct HeldFloor {
     pub(super) generation: u64,
     pub(super) floor: u64,
@@ -41,8 +45,8 @@ pub(super) fn opening_floor(current: Option<u64>) -> NextFloor {
     NextFloor { floor, closes_after_micros: None }
 }
 
-/// The last instant at which a keeper that runs `behind_micros` late may accept an append that was allowed at `hi_micros`
-/// for `term_micros`.
+/// The last instant, by the clock of a keeper that runs `behind_micros` late, at which an observation made at `hi_micros` can
+/// still serve a check, `term_micros` later at most.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (
     if hi_micros as int + term_micros as int + behind_micros as int > i64::MAX as int { i64::MAX as int }
     else { hi_micros as int + term_micros as int + behind_micros as int }

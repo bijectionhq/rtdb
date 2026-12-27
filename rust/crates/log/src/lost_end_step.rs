@@ -1,4 +1,4 @@
-//! Successor identity, birth coordinates and the stores named by a declared loss.
+//! Successor identity, birth coordinates and the segment given up by a declared loss.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -15,10 +15,6 @@ pub open spec fn same(a: [u8; 16], b: [u8; 16]) -> bool {
 
 pub open spec fn digit(n: int) -> int {
     if n < 10 { 48 + n } else { 87 + n }
-}
-
-pub open spec fn reported(silent: bool, absent: bool) -> bool {
-    silent || absent
 }
 }
 
@@ -82,20 +78,6 @@ pub(crate) fn hex_byte(byte: u8) -> (u8, u8) {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == !silent,
-))]
-pub(crate) fn absent(silent: bool) -> bool {
-    !silent
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == reported(silent, absent),
-))]
-pub(crate) fn accounted(silent: bool, absent: bool) -> bool {
-    silent || absent
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (segment && through == end),
 ))]
 pub(crate) fn same_end(segment: bool, through: u64, end: u64) -> bool {
@@ -110,8 +92,8 @@ pub(crate) fn birth<T>(empty: bool, initial: T, fork: Option<(u64, T)>) -> Optio
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (segment_end && complete),
+    ensures out <==> (segment_end && follows),
 ))]
-pub(crate) fn given_up_range(segment_end: bool, complete: bool) -> bool {
-    segment_end && complete
+pub(crate) fn given_up_range(segment_end: bool, follows: bool) -> bool {
+    segment_end && follows
 }

@@ -1,4 +1,4 @@
-//! What the steps of the six production callers give together.
+//! What the steps of the five production callers give together.
 
 use crate::{candidate, equality_step, footprint_step, reply_step, selection::Head, scope_filter_step};
 use vstd::prelude::*;
@@ -123,8 +123,6 @@ proof fn a_lost_sum_is_never_forgotten(met: bool, drifted: bool, so_far: bool, l
         footprint_step::stale(met, drifted, footprint_step::all_fit(footprint_step::all_fit(so_far, None), later)),
 {
 }
-
-
 
 /// Even a known equivalence class cannot discharge a nullable column's self-comparison.
 fn implied_columns_are_distinct(same: bool, a: Option<usize>, b: Option<usize>) -> (out: bool)

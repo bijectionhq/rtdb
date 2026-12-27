@@ -66,7 +66,6 @@ pub mod settled_children;
 pub mod root_basis;
 pub mod succession;
 pub mod unborn;
-pub mod probe;
 pub mod node_heads;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod released_record;
@@ -75,9 +74,7 @@ pub mod release_evidence;
 
 pub use database_scope::{
     CommittedRestore, DatabaseLog, HiddenBase, HiddenRestore, HistoryHolding, HistoryLoss, HistoryLossEvidence, HistoryRead, HistoryRelease,
-    LiveSegmentReachability, LostRestore, MAX_KEY_DISCOVERY_PAGE, MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS,
-    MAX_TERMINAL_KEY_DELETES_PER_PASS, PoolLog, PreBarrierAuthorization, PreBarrierRetirement,
-    PurgedBarrier, QuorumFenced, RestoreFence, SegmentKeyState, SegmentRetirementProbe, TerminalKeySweepPage,
+    LostRestore, PoolLog, QuorumFenced, RestoreFence, SegmentKeyState, SegmentSpan, ShreddedHistory,
     fenced_end,
 };
 pub use segment_log::{AppliedWatch, SegmentLogError, SegmentLogResult, QuorumHead};
@@ -90,6 +87,7 @@ pub use root_basis::RootBasis;
 pub use proven_root::{ProvenRoot, RootReadBack, RootedCheckpoint, StoredRoot};
 pub use settled_children::{ChildStanding, SettledChildren};
 pub use scoped_head::{EvidenceDigest, EvidenceKind, LastHead, delete_evidence};
+pub(crate) use scoped_head::staging;
 pub use parked_root::{ComparedEnd, KeptEnd, ParkedRoot, RecoveredEnd};
 pub use released_record::ReleasedRecord;
 pub use trim_basis::TrimBasis;
@@ -104,18 +102,11 @@ pub use trim_basis::TrimBasis;
 ///     rtdb_log::TrimCut::held(checkpoint, logkeeper_contract::Lsn(1))
 /// }
 /// ```
-///
-/// ```compile_fail,E0423
-/// fn forge(roster: rtdb_log::database_scope::SegmentKeepers) {
-///     let _ = rtdb_log::KeeperJournaled(roster);
-/// }
-/// ```
-pub use release_evidence::{AccountedHistory, HistoryGivenUp, JournaledEnd, KeeperJournaled, ListedRetirement, RetiredParkedPrefix, TrimCut};
+pub use release_evidence::{AccountedHistory, HistoryGivenUp, TrimCut};
 pub use time::{Due, KeeperTime, Witnessed, WitnessedDeadline};
-pub use logkeeper_contract::{
-    BoundedInterval, ClockBounds, DeadlineVerdict, DurableTimeFact, EvidenceOrigin,
-    IrreversibleDeadline, OfflineBounds, OnlineBounds, RealTimeBounds,
-    SafeLowerBound, SignedReading,
+pub use logkeeper_law::{
+    BoundedInterval, ClockBounds, DeadlineVerdict, DurableTimeFact, EvidenceOrigin, IrreversibleDeadline, OfflineBounds,
+    OnlineBounds, RealTimeBounds, SafeLowerBound, SignedReading,
 };
 
 #[allow(clippy::unwrap_used, reason = "Only tests call it. A broken promise fails the test.")]

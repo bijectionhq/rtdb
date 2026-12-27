@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use logkeeper_contract::{Caller, ClusterId, IdentitySignature, KeeperId, SignKind, Zone};
-use logkeeper_net::{CaIdentityVerifier, TrustAnchors};
+use logkeeper_pki::{CaIdentityVerifier, TrustAnchors};
 use parking_lot::Mutex;
 use rtdb_value::error::Result;
 use sha2::{Digest, Sha256};
@@ -64,11 +64,12 @@ struct Anchors {
 
 impl Anchors {
     fn new(trust: &Trust) -> Self {
-        Self { verifier: CaIdentityVerifier::new(TrustAnchors::from(&trust.root_store())), certified: Mutex::default() }
+        Self { verifier: CaIdentityVerifier::new(TrustAnchors::from(&trust.root_store().roots[..])), certified: Mutex::default() }
     }
 
     fn caller(&self, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature) -> Option<Caller> {
-        let question = question(at_ms, kind, bytes, signature);
+        let logkeeper_contract::SignerCredential::CertChain(chain) = signature.credential() else { return None };
+        let question = question(at_ms, kind, bytes, signature, chain);
         if let Some(caller) = self.certified.lock().get(&question) {
             return Some(caller.clone());
         }
@@ -84,13 +85,13 @@ impl Anchors {
 
 /// The digest of everything besides the anchors that decides who signed, each part under its length.
 fn question(
-    at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature,
+    at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature, chain: &[Vec<u8>],
 ) -> [u8; 32] {
     let mut digest = Sha256::new();
     digest.update(at_ms.to_be_bytes());
     digest.update(signature.scheme.to_be_bytes());
     let signed = logkeeper_contract::signed_bytes(kind, bytes);
-    for part in [signed.as_slice(), signature.signature()].into_iter().chain(signature.chain().iter().map(Vec::as_slice)) {
+    for part in [signed.as_slice(), signature.signature()].into_iter().chain(chain.iter().map(Vec::as_slice)) {
         digest.update(step::part_length(part.len()).to_be_bytes());
         digest.update(part);
     }

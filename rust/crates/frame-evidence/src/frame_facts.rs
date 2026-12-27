@@ -1,6 +1,6 @@
 //! Base vocabulary for facts projected from one authenticated frame.
 
-use logkeeper_contract::{BatchSeal, Lsn, PlainCommitmentPath, Replication, SegmentGenesis};
+use {logkeeper_contract::{BatchSeal, Lsn, PlainCommitmentPath, Replication}, logkeeper_proto::SegmentGenesis};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 
 use crate::certificate::Invalid;

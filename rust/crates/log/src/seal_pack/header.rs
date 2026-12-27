@@ -5,7 +5,7 @@
 
 use super::{cuts::Cuts, seek};
 use logkeeper_contract::Lsn;
-use logkeeper_law::big_endian;
+use logkeeper_primitives::big_endian;
 use std::ops::Range;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

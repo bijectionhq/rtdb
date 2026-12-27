@@ -24,19 +24,19 @@
     "proof::laws::refusal_ordinal_round_trip": "verification/verus/w24_c09_steps/laws.rs",
     "proof::store_admission_step::generation_of": "rust/crates/cell/src/store_admission_step.rs",
     "proof::store_admission_step::is_admitted": "rust/crates/cell/src/store_admission_step.rs",
-    "proof::store_admission_step::append_ceiling": "rust/crates/cell/src/store_admission_step.rs",
+    "proof::store_admission_step::lives_us": "rust/crates/cell/src/store_admission_step.rs",
     "proof::store_admission_step::turns": "rust/crates/cell/src/store_admission_step.rs",
     "proof::store_admission_step::is_live": "rust/crates/cell/src/store_admission_step.rs",
     "proof::store_admission_step::judged": "rust/crates/cell/src/store_admission_step.rs",
-    "proof::store_admission_step::newest_ceiling": "rust/crates/cell/src/store_admission_step.rs",
+    "proof::store_admission_step::counted_us": "rust/crates/cell/src/store_admission_step.rs",
     "proof::relation_types_step::is_empty": "rust/crates/schema-vocab/src/relation_types_step.rs",
     "proof::relation_types_step::is_older": "rust/crates/schema-vocab/src/relation_types_step.rs",
     "proof::relation_types_step::is_filled": "rust/crates/schema-vocab/src/relation_types_step.rs",
     "proof::relation_types_step::given": "rust/crates/schema-vocab/src/relation_types_step.rs",
     "proof::call_step::read_handoff": "rust/crates/adapter-services/src/data/service/call_step.rs",
     "proof::laws::an_ordinal_names_one_operation": "verification/verus/w24_c09_steps/laws.rs",
-    "proof::laws::an_excluded_build_is_lent_no_time": "verification/verus/w24_c09_steps/laws.rs",
-    "proof::laws::a_later_round_keeps_the_ceiling": "verification/verus/w24_c09_steps/laws.rs",
+    "proof::laws::a_live_observation_keeps_its_build_admitted": "verification/verus/w24_c09_steps/laws.rs",
+    "proof::laws::a_slower_round_lives_no_longer": "verification/verus/w24_c09_steps/laws.rs",
     "proof::laws::an_ended_observation_stays_ended": "verification/verus/w24_c09_steps/laws.rs",
     "proof::laws::a_cell_without_a_record_admits": "verification/verus/w24_c09_steps/laws.rs",
     "proof::laws::an_old_version_predates_later_definitions": "verification/verus/w24_c09_steps/laws.rs",
@@ -81,8 +81,20 @@
     },
     "request_ordinal_claims_missing_history": {
       "defect": "A malformed request whose ordinal cannot fit is mistaken for lost history.",
-      "mutate": [{"file":"verification/verus/w24_c09_steps/laws.rs","find":"let request = submit_refusal_step::named(index, Unnamed::Request);","replace":"let request = submit_refusal_step::named(index, Unnamed::History);"}],
-      "expect": [{"file":"verification/verus/w24_c09_steps/laws.rs","function":"refusal_ordinal_round_trip","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w24_c09_steps/laws.rs",
+          "find": "let request = submit_refusal_step::named(index, Unnamed::Request);",
+          "replace": "let request = submit_refusal_step::named(index, Unnamed::History);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w24_c09_steps/laws.rs",
+          "function": "refusal_ordinal_round_trip",
+          "category": "assertion failed"
+        }
+      ]
     },
     "w24_c09_dispatch_is_spent": {
       "defect": "Begins an attempt at the cutoff itself.",
@@ -169,19 +181,36 @@
         }
       ]
     },
-    "w24_c09_admission_append_ceiling": {
-      "defect": "Lends unbounded time to a build that the record excludes.",
+    "w24_c09_admission_lives_us": {
+      "defect": "Counts the whole term from the end of the keeper round.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/store_admission_step.rs",
-          "find": "    if !admitted {\n        i64::MIN\n",
-          "replace": "    if !admitted {\n        i64::MAX\n"
+          "find": "lower as i128 + term as i128 - upper as i128;",
+          "replace": "term as i128;"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/cell/src/store_admission_step.rs",
-          "function": "append_ceiling",
+          "function": "lives_us",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c09_admission_counted_us": {
+      "defect": "Rounds the age of an observation down.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/store_admission_step.rs",
+          "find": "Some(micros as u64 + 1)",
+          "replace": "Some(micros as u64)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/store_admission_step.rs",
+          "function": "counted_us",
           "category": "postcondition not satisfied"
         }
       ]
@@ -233,23 +262,6 @@
         {
           "file": "rust/crates/cell/src/store_admission_step.rs",
           "function": "judged",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c09_admission_newest_ceiling": {
-      "defect": "Allows appends before the first observation.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/store_admission_step.rs",
-          "find": "        None => i64::MIN,\n",
-          "replace": "        None => i64::MAX,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/store_admission_step.rs",
-          "function": "newest_ceiling",
           "category": "postcondition not satisfied"
         }
       ]
@@ -307,8 +319,20 @@
     },
     "w24_c09_types_null_is_present": {
       "defect": "A stored null suppresses a required backfill.",
-      "mutate": [{"file":"rust/crates/schema-vocab/src/relation_types_step.rs","find":"if required { is_empty(null) }","replace":"if required { null.is_none() }"}],
-      "expect": [{"file":"rust/crates/schema-vocab/src/relation_types_step.rs","function":"is_filled","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/schema-vocab/src/relation_types_step.rs",
+          "find": "if required { is_empty(null) }",
+          "replace": "if required { null.is_none() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/schema-vocab/src/relation_types_step.rs",
+          "function": "is_filled",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w24_c09_types_given": {
       "defect": "Drops the type that a side states.",

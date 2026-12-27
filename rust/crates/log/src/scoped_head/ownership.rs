@@ -1,6 +1,6 @@
 //! Which seal the register admits over a quarantined head, which epoch a seal records, and which seat a `Hot` head names.
 //!
-//! `put_head` seals only with a `Replaced`, which `release` forms from the object the write names after it asked
+//! The register seals only with a `Replaced`, which `release` forms from the object the write names after it asked
 //! [`held_back`] over that head, so no caller of the register can seal past it. A seat learns that a head names it only as a
 //! [`Named`], which `RecordedTenure` forms from the one object an observation read. `verification/verus/seat_ownership`
 //! mounts this file, and `RTDB.System.Multi.Succession` states both decisions over the register's writes.
@@ -334,7 +334,7 @@ pub(super) struct MoveSeal {
     /// It names the pool of the head that it writes.
     pub names_destination: bool,
     pub keeps_annex: bool,
-    /// Its register input names the very Move that the fenced head selects, so it brings no private restore.
+    /// It takes over the annex that selects the Move, so it names the very Move that fenced the head.
     pub consumes: bool,
     /// The head that it writes is in another pool than the one it replaces.
     pub leaves_source: bool,
@@ -343,7 +343,6 @@ pub(super) struct MoveSeal {
 /// What an adopted head keeps of the fenced one.
 #[derive(Clone, Copy)]
 pub(super) struct Unchanged {
-    pub feed_key: bool,
     pub annex: bool,
     /// Both heads are parked on one image.
     pub image: bool,
@@ -363,13 +362,13 @@ pub(super) enum Adoption {
     ensures
         out is Lost <==> !(seal.names_destination && seal.keeps_annex && seal.consumes && seal.leaves_source),
         out is Adopted <==> seal.names_destination && seal.keeps_annex && seal.consumes && seal.leaves_source
-            && destination && unchanged.feed_key && unchanged.annex && unchanged.image,
+            && destination && unchanged.annex && unchanged.image,
 ))]
 pub(super) fn adopts(seal: MoveSeal, destination: bool, unchanged: Unchanged) -> Adoption {
     if !seal.names_destination || !seal.keeps_annex || !seal.consumes || !seal.leaves_source {
         return Adoption::Lost;
     }
-    if destination && unchanged.feed_key && unchanged.annex && unchanged.image { Adoption::Adopted } else { Adoption::Malformed }
+    if destination && unchanged.annex && unchanged.image { Adoption::Adopted } else { Adoption::Malformed }
 }
 
 /// Both the seat request and the register admission must select a parked head in this pool.

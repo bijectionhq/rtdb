@@ -1,6 +1,6 @@
 //! The writer epoch a caller may publish under.
 
-use logkeeper_contract::{Head, Versioned};
+use logkeeper_proto::{Head, Versioned};
 use rtdb_value::coord::WriterEpoch;
 
 use crate::scoped_head::{HeadObservation, next_writer};

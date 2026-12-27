@@ -1,6 +1,6 @@
 //! Read-only evidence of a cell's durable head, usable without an attached database.
 
-use logkeeper_contract::{Checkpoint, CheckpointEvidence, Digest32, DurablePoint, Head, Lsn, SealedCut, Versioned};
+use {logkeeper_contract::{Checkpoint, CheckpointEvidence, Digest32, Lsn}, logkeeper_proto::{DurablePoint, Head, SealedCut, Versioned}};
 use rtdb_cell_bridge::standing_admission::StandingAdmission;
 use rtdb_log::{DatabaseLog, PoolLog, ended::{HeadEnd, feed_end}, log_error, scoped_head::HeadObservation};
 use rtdb_store::register::{Cell, Db, Pool};
@@ -48,7 +48,7 @@ pub async fn observe(pool: &PoolLog, db: Db) -> Result<HeadObservation> {
 pub async fn require_scope(pool: &PoolLog, db: Db, observed: &HeadObservation, asked_epoch: u64) -> Result<()> {
     let log = pool.database(db.0);
     log.require_not_moving(&observed.head).await.map_err(log_error)?;
-    if !log.holds_pool(&observed.head) { return Err(log_error(logkeeper_contract::Refusal::NotInScope)); }
+    if !log.holds_pool(&observed.head) { return Err(log_error(logkeeper_proto::Cause::NotInScope)); }
     rtdb_cell_registers::standing::Standing::read_live(&log, &observed.head).await?
         .require_reader_scope(&log.db, observed.writer_epoch, asked_epoch)
 }
@@ -316,7 +316,7 @@ pub(crate) async fn routed_binding(
 
 pub enum ConfirmedKind {
     Awake {
-        genesis: logkeeper_contract::SegmentGenesis,
+        genesis: logkeeper_proto::SegmentGenesis,
         restorable_floor: FloorEvidence,
     },
     Parked {
@@ -425,7 +425,7 @@ mod tests {
     use super::*;
 
     use bytes::Bytes;
-    use logkeeper_contract::{EndCause, FenceCertificate, HeadVersion, LossCertificate, LossEvidence, SegmentId};
+    use {logkeeper_proto::{EndCause, LossCertificate, LossEvidence}, logkeeper_contract::{FenceCertificate, HeadVersion, SegmentId}};
     use rtdb_log::{EvidenceDigest, head_annex::{Control, HeadAnnex}, succession::{Succession, Successor}, terminal_memo::TerminalMemo};
 
     fn heir(n: u128) -> Successor {

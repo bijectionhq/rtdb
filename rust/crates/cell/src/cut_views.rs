@@ -14,7 +14,7 @@ mod cut_views_step;
 
 use std::sync::Arc;
 
-use logkeeper_contract::{Head, Versioned};
+use logkeeper_proto::{Head, Versioned};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_database::{DatabaseHandle, ScopeFilter as ViewScope, read_progress::InflightBasis, serving::HostedDatabase};
 use rtdb_adapter_feeds::{read::ReadAdmission, read_capture::StatelessAnalyticalReader};

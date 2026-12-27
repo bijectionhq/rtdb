@@ -8,7 +8,7 @@ use bytes::Bytes;
 use commitment_step::Representation;
 use crate::sealed_frame::{FrameProof, SealedFrame};
 use crate::{log_address, writer_seal::WriterSeal};
-use logkeeper_contract::{AcceptedPage, BatchSeal, Lsn, PlainBatch, Predecessor, Record, Replication, SegmentRef};
+use {logkeeper_proto::{AcceptedPage, Predecessor, SegmentRef}, logkeeper_contract::{BatchSeal, Lsn, PlainBatch, Record, Replication}};
 use {rtdb_frame_evidence::frame_header::{CONTINUING_FRAME_OVERHEAD_MAX, FRAME_OVERHEAD_MAX, FrameAddress, RestoredControlFields}};
 use rtdb_frame_evidence::frame_facts::VerifiedOpening;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_frame_evidence::frame_header::{FrameCoordinates, FrameHeader, FrameOpening, RestoredRecordOpening}};
@@ -166,7 +166,7 @@ fn invalid() -> Anomaly {
 }
 
 enum FrameBatchError {
-    Keeper(logkeeper_contract::Refusal),
+    Keeper(logkeeper_proto::Cause),
     Opening(Anomaly),
 }
 
@@ -187,7 +187,7 @@ impl From<packet::Issue> for FrameBatchError {
     fn from(issue: packet::Issue) -> Self {
         match issue {
             // A weaker quorum cannot supply NotFound evidence for a retained read.
-            packet::Issue::Weaker => Self::Keeper(logkeeper_contract::Refusal::Busy),
+            packet::Issue::Weaker => Self::Keeper(logkeeper_proto::Cause::Busy),
             packet::Issue::Malformed => Self::Opening(invalid()),
         }
     }
@@ -217,7 +217,7 @@ impl crate::DatabaseLog {
     }
 
     /// The first segment of this log, with the end of it that its successor fixed. `None` when that segment was released.
-    async fn first_segment(&self, head: &logkeeper_contract::Head) -> Result<Option<(SegmentRef, Option<Lsn>)>> {
+    async fn first_segment(&self, head: &logkeeper_proto::Head) -> Result<Option<(SegmentRef, Option<Lsn>)>> {
         let mut segment = head.segment().map(|seg| (seg, None));
         while let Some((current, end)) = segment {
             if matches!(current.genesis.predecessor, Predecessor::Empty { .. }) { return Ok(Some((current, end))); }
@@ -238,7 +238,7 @@ impl crate::DatabaseLog {
 
     /// The signed birth of this log, `None` while it is not committed or after it was released. The first batch of a log
     /// is its birth, so one that does not verify as a birth is refused and never read as a log without one.
-    pub async fn birth_evidence(&self, head: &logkeeper_contract::Head) -> Result<Option<crate::sealed_frame::SealedBirth>> {
+    pub async fn birth_evidence(&self, head: &logkeeper_proto::Head) -> Result<Option<crate::sealed_frame::SealedBirth>> {
         if let Some(registers) = self.scoped_heads() {
             return registers.birth(&self.db).await.map_err(crate::log_anomaly);
         }
@@ -248,7 +248,7 @@ impl crate::DatabaseLog {
 
     /// The signed birth of a log that began as a fork. The first segment is the same for every log and only its first frame
     /// says how the log began, so a frame that can't be read is an error and never a log that is no fork.
-    pub async fn fork_birth_evidence(&self, head: &logkeeper_contract::Head) -> Result<Option<crate::sealed_frame::SealedBirth>> {
+    pub async fn fork_birth_evidence(&self, head: &logkeeper_proto::Head) -> Result<Option<crate::sealed_frame::SealedBirth>> {
         if let Some(registers) = self.scoped_heads() {
             return registers.fork_birth(&self.db).await.map_err(crate::log_anomaly);
         }
@@ -266,15 +266,15 @@ impl crate::DatabaseLog {
     pub async fn acknowledged_frame(
         &self, segment: &SegmentRef, at: Lsn, segment_end: Option<Lsn>,
     ) -> Result<crate::HistoryRead<SealedFrame>> {
-        use logkeeper_contract::Refusal;
+        use logkeeper_proto::Cause;
 
         let mut backoff = crate::retry::Backoff::new();
         loop {
             match self.open_frame_point(segment, at, segment_end).await {
                 Ok(batch) => return Ok(crate::HistoryRead::Held(batch)),
                 Err(FrameBatchError::Keeper(refusal)) if frame_step::asks_again(segment_end.is_some(), match &refusal {
-                    Refusal::NotFound | Refusal::Uncommitted { .. } => frame_step::Withheld::Missing,
-                    Refusal::Trimmed { base } => frame_step::Withheld::Trimmed(base.0),
+                    Cause::NotFound | Cause::Uncommitted { .. } => frame_step::Withheld::Missing,
+                    Cause::Trimmed { base } => frame_step::Withheld::Trimmed(base.0),
                     _ => frame_step::Withheld::Other,
                 }, at.0)
                     && backoff.pause(self.monotonic.as_ref()).await => {}
@@ -293,13 +293,11 @@ impl crate::DatabaseLog {
         &self, observed: &crate::scoped_head::HeadObservation, at: Lsn,
     ) -> Result<crate::HistoryRead<SealedFrame>> {
         observed.require_source(&self.db, self.scoped_heads().map(std::sync::Arc::as_ref)).map_err(crate::log_error)?;
-        observed.with_seal_read(async {
-            match self.segment_holding_from(&observed.head.value, at).await.map_err(crate::log_error)? {
-                crate::HistoryHolding::Segment { segment, end } => self.retained_frame_pinned(&segment, at, end).await,
-                crate::HistoryHolding::Released(release) => Ok(crate::HistoryRead::Released(release)),
-                crate::HistoryHolding::Lost(loss) => Ok(crate::HistoryRead::Lost(loss)),
-            }
-        }).await
+        match self.segment_holding_from(&observed.head.value, at).await.map_err(crate::log_error)? {
+            crate::HistoryHolding::Segment { segment, end } => self.retained_frame_pinned(&segment, at, end).await,
+            crate::HistoryHolding::Released(release) => Ok(crate::HistoryRead::Released(release)),
+            crate::HistoryHolding::Lost(loss) => Ok(crate::HistoryRead::Lost(loss)),
+        }
     }
 
     /// Reads the original frame batch while the segment still retains it, preserving authentic release vs explicit loss.
@@ -347,9 +345,9 @@ impl crate::DatabaseLog {
     }
 
     async fn classify_unpinned_frame_batch_refusal<T>(
-        &self, segment: &SegmentRef, at: Lsn, segment_end: Option<Lsn>, refusal: logkeeper_contract::Refusal,
-    ) -> logkeeper_contract::ReadResult<crate::HistoryRead<T>> {
-        if segment_end.is_none() && matches!(refusal, logkeeper_contract::Refusal::Punctured | logkeeper_contract::Refusal::Lapsed) {
+        &self, segment: &SegmentRef, at: Lsn, segment_end: Option<Lsn>, refusal: logkeeper_proto::Cause,
+    ) -> logkeeper_proto::ReadResult<crate::HistoryRead<T>> {
+        if segment_end.is_none() && matches!(refusal, logkeeper_proto::Cause::Punctured | logkeeper_proto::Cause::Lapsed) {
             return self.classify_active_puncture(segment, at, refusal).await;
         }
         self.classify_segment_read_refusal(segment, at, segment_end, refusal).await
@@ -360,14 +358,14 @@ impl crate::DatabaseLog {
     /// `tombstoned` refusal (`Punctured` or `Lapsed`, as the reader judged it) is then classified at.
     /// Where a segment on the way is gone, that gap answers only for the positions that it reaches.
     async fn classify_active_puncture<T>(
-        &self, segment: &SegmentRef, at: Lsn, tombstoned: logkeeper_contract::Refusal,
-    ) -> logkeeper_contract::ReadResult<crate::HistoryRead<T>> {
+        &self, segment: &SegmentRef, at: Lsn, tombstoned: logkeeper_proto::Cause,
+    ) -> logkeeper_proto::ReadResult<crate::HistoryRead<T>> {
         use crate::segment_continuity::SegmentContinuation;
-        use logkeeper_contract::{CheckpointEvidence, Head, Refusal};
+        use {logkeeper_contract::CheckpointEvidence, logkeeper_proto::{Head, Cause}};
 
         self.verifier.now().replication().refuse_other(segment.members())?;
         if at < segment.genesis.base || !segment.genesis.well_formed_with_replication(self.verifier.now().replication()) {
-            return Err(Refusal::Corrupted);
+            return Err(Cause::Corrupted);
         }
         let head = self.head().await?;
         self.check_head(&head.value)?;
@@ -384,7 +382,7 @@ impl crate::DatabaseLog {
             }
             Head::Open { segment: id, writer, genesis } => {
                 if !frame_step::hot_source(id.0, genesis.id().0, writer == genesis.writer, log_address::names(&genesis.log_ref, &self.db)) {
-                    return Err(Refusal::Corrupted);
+                    return Err(Cause::Corrupted);
                 }
                 let mut current = SegmentRef::new(genesis);
                 let mut visited = std::collections::BTreeSet::new();
@@ -392,10 +390,10 @@ impl crate::DatabaseLog {
                     if !frame_step::lies_above(current.id == segment.id, current.genesis.base.0, at.0) {
                         return Err(tombstoned.clone());
                     }
-                    if !visited.insert(current.id) { return Err(Refusal::Corrupted); }
+                    if !visited.insert(current.id) { return Err(Cause::Corrupted); }
                     match &current.genesis.predecessor {
                         Predecessor::Segment { id, base, .. } if *id != segment.id => {
-                            let dropped = matches!(tombstoned, Refusal::Punctured);
+                            let dropped = matches!(tombstoned, Cause::Punctured);
                             let prior = match self.predecessor_evidence(&current).await? {
                                 crate::HistoryHolding::Segment { segment, .. } => segment,
                                 crate::HistoryHolding::Lost(loss) => return match told(at.0, dropped, Gap::Lost(base.0)) {
@@ -412,9 +410,9 @@ impl crate::DatabaseLog {
                                     };
                                 }
                             };
-                            if !prior.consistent() { return Err(Refusal::Corrupted); }
+                            if !prior.consistent() { return Err(Cause::Corrupted); }
                             current.genesis.continuation_of(&prior.genesis, None, Some(self.verifier.as_ref()))
-                                .map_err(|_| Refusal::Corrupted)?;
+                                .map_err(|_| Cause::Corrupted)?;
                             current = prior;
                         }
                         Predecessor::Segment { .. } | Predecessor::Checkpoint(_) => {
@@ -463,7 +461,7 @@ impl crate::DatabaseLog {
         let same = commitment_step::page_segment(page.segment.0, segment.id.0);
         match frame_step::page(same, page.from.0, page.committed.0, at.0) {
             frame_step::Page::Holds => Ok(page),
-            frame_step::Page::NotYet => Err(FrameBatchError::Keeper(logkeeper_contract::Refusal::Uncommitted { commit: page.committed })),
+            frame_step::Page::NotYet => Err(FrameBatchError::Keeper(logkeeper_proto::Cause::Uncommitted { commit: page.committed })),
             frame_step::Page::Foreign => Err(invalid().into()),
         }
     }
@@ -554,7 +552,7 @@ mod tests {
         }
         for (committed, count) in [(3, 0), (5, 2), (5, 4)] {
             assert!(matches!(check(committed, 4, count),
-                Err(FrameBatchError::Keeper(logkeeper_contract::Refusal::Busy))));
+                Err(FrameBatchError::Keeper(logkeeper_proto::Cause::Busy))));
         }
         let end = u64::MAX;
         assert!(packet::page(packet::Request { from: end, limit: 1 }, end, end, end, 1).is_ok());

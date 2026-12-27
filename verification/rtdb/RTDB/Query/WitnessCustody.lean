@@ -1,6 +1,6 @@
 import RTDB.Read.AlignedFrame
 import RTDB.Query.MemoryAdmission
-import Logkeeper.Admission
+import RTDB.Core.ClosedAdmission
 import Std
 
 /-!
@@ -280,7 +280,7 @@ theorem no_surviving_fill
     obtain ⟨r, afterMarker, finished, physical⟩ := event
     have prior : t < r := Nat.lt_of_not_ge (fun h => revoked i r live.1 physical afterMarker t h sent)
     exact ⟨Nat.lt_of_lt_of_le prior finished, erased i r physical t prior⟩
-  have result := Logkeeper.Admission.retired (admit := Attempt.validate)
+  have result := RTDB.Core.ClosedAdmission.retired (admit := Attempt.validate)
     (conflicts := conflict) (settled := settled) (fence := advance) exclude drain a ⟨observed, allowed, hit⟩
   have settledFill : a.validate < advance ∧ land < done ∧ ¬ survives a land :=
     ⟨result.1, result.2 land cas⟩

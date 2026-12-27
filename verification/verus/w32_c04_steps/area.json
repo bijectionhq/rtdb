@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for the site of an embedded database, local log positions and images, claim clocks, ordered pages and replayed changes.",
+  "summary": "Pure decisions for the site of an embedded database, local log positions and images, ordered pages and replayed changes.",
   "caller_sources": [
     "rust/crates/local-log/src/site.rs",
     "rust/crates/typed-memory/src/durable/local.rs",
@@ -18,7 +18,6 @@
     "proof::site_step::may_hold": "rust/crates/local-log/src/site/site_step.rs",
     "proof::site_step::must_stop": "rust/crates/local-log/src/site/site_step.rs",
     "proof::site_step::missing_part": "rust/crates/local-log/src/site/site_step.rs",
-    "proof::decisions_w32_step::signed_bound": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w32_step.rs",
     "proof::decisions_w32_step::lacks_write": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w32_step.rs",
     "proof::adapter_read_w32_step::range_bytes": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w32_step.rs",
     "proof::adapter_read_w32_step::with_lookahead": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w32_step.rs",
@@ -28,7 +27,6 @@
     "proof::replay_w32_step::names_delete": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs",
     "proof::replay_w32_step::discloses": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs",
     "proof::laws::a_lost_log_is_named_first": "verification/verus/w32_c04_steps/laws.rs",
-    "proof::laws::a_wider_bound_stays_wider": "verification/verus/w32_c04_steps/laws.rs",
     "proof::laws::a_page_asks_past_its_limit": "verification/verus/w32_c04_steps/laws.rs",
     "proof::laws::a_system_table_ignores_what_is_asked": "verification/verus/w32_c04_steps/laws.rs"
   },
@@ -80,23 +78,6 @@
         {
           "file": "rust/crates/local-log/src/site/site_step.rs",
           "function": "missing_part",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c04_decisions_signed_bound": {
-      "defect": "Drops a bound that no signed time holds.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w32_step.rs",
-          "find": "{ behind as i64 } else { i64::MAX }",
-          "replace": "{ behind as i64 } else { 0 }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w32_step.rs",
-          "function": "signed_bound",
           "category": "postcondition not satisfied"
         }
       ]

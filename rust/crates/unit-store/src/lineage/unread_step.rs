@@ -36,13 +36,6 @@ pub(crate) fn covers_range(low: u64, high: u64, from: u64, through: u64) -> bool
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> destroyed > 0,
-))]
-pub(crate) fn uses_statement(destroyed: usize) -> bool {
-    destroyed != 0
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> stored == requested,
 ))]
 pub(crate) fn names_database(stored: u128, requested: u128) -> bool {

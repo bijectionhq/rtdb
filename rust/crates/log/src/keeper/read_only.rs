@@ -13,9 +13,9 @@ mod read_only_step;
 use std::sync::Arc;
 
 use bytes::Bytes;
-use logkeeper::{Condition, KeeperPort, Objects, PortError, RegisterError, Tag};
-use logkeeper_contract::{BoxFuture, IdentitySignature, KeeperId, KeyDigest, Member, NodeId, ObjectOperation, SignKind};
-use logkeeper_proto::{SegRefusal, SegReply, SegRequest, TaggedObject};
+use {bijection_object_store::{Condition, Objects, RegisterError, Tag}, logkeeper::{KeeperPort, PortError}};
+use {logkeeper_proto::BoxFuture, logkeeper_contract::{IdentitySignature, KeeperId, KeyDigest, Member, NodeId, SignKind}, bijection_object_store::ObjectOperation};
+use {logkeeper_proto::{SegRefusal, SegReply, SegRequest}, bijection_object_store::TaggedObject};
 
 use super::{KeeperBoundary, Placement};
 
@@ -33,9 +33,9 @@ impl KeeperPort for ReadPort {
 
     fn node(&self) -> NodeId { NodeId(read_only_step::keeper_node(self.0.node().0)) }
 
-    fn sign(&self, kind: SignKind, bytes: &[u8]) -> std::io::Result<IdentitySignature> {
-        let (kind, bytes) = read_only_step::signing_request(kind, bytes);
-        self.0.sign(kind, bytes)
+    /// Only what a writer sends carries the signature of its node.
+    fn sign(&self, _: SignKind, _: &[u8]) -> std::io::Result<IdentitySignature> {
+        Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "a reader signs nothing"))
     }
 
     fn call(&self, keeper: KeeperId, request: SegRequest) -> BoxFuture<'_, Result<SegReply, PortError>> {
@@ -43,7 +43,7 @@ impl KeeperPort for ReadPort {
         self.0.call(keeper, request)
     }
 
-    fn call_member<'a>(&'a self, member: &Member, request: SegRequest, progress: &'a logkeeper::ReplyProgress) -> BoxFuture<'a, Result<SegReply, PortError>> {
+    fn call_member<'a>(&'a self, member: &Member, request: SegRequest, progress: &'a logkeeper_proto::ReplyProgress) -> BoxFuture<'a, Result<SegReply, PortError>> {
         if !request.is_read() { return Self::refused(); }
         self.0.call_member(member, request, progress)
     }
@@ -88,15 +88,15 @@ pub fn read_only(keepers: KeeperBoundary) -> KeeperBoundary {
     let reader = match keepers {
         KeeperBoundary::Standard { port, placement } => Reader { port: Arc::new(ReadPort(port)), placement, local: None },
         #[cfg(any(test, feature = "stream"))]
-        KeeperBoundary::LocalSingleKeeper { identity, directory } => {
+        KeeperBoundary::LocalSingleKeeper { identity, directory, runtime } => {
             let caller = identity.caller();
             let local = Local {
                 cluster: caller.cluster.clone(),
                 group: caller.group().cloned(),
-                verifier: Arc::new(logkeeper_contract::LocalSingleKeeperVerifier::new(Arc::new(identity.identity_verifier()))),
+                verifier: Arc::new(logkeeper_proto::LocalSingleKeeperVerifier::new(Arc::new(identity.identity_verifier()))),
             };
-            let transport = logkeeper_net::connect_loopback(identity, directory.discovery().clone());
-            let port = Arc::new(logkeeper::TransportPort::new(transport));
+            let transport = logkeeper_net::connect_loopback(identity.clone(), directory.discovery().clone(), runtime);
+            let port = Arc::new(logkeeper::TransportPort::new(transport, Arc::new(identity)));
             Reader { port: Arc::new(ReadPort(port)), placement: Placement::Hints(directory), local: Some(local) }
         }
         KeeperBoundary::Reader(reader) => reader,
@@ -106,4 +106,24 @@ pub fn read_only(keepers: KeeperBoundary) -> KeeperBoundary {
 
 pub(super) fn for_reader(heads: Arc<dyn Objects>) -> Arc<dyn Objects> {
     Arc::new(ReadHeads(heads))
+}
+
+#[cfg(test)]
+mod tests {
+    use logkeeper_testkit::MemoryKeepers;
+
+    use super::*;
+    use crate::{log_address::{cluster, group_id}, memory::named};
+
+    #[test]
+    fn a_boundary_of_a_reader_signs_nothing() {
+        let scope = named("cell", "pool");
+        let keepers = MemoryKeepers::new(3, 3, 1000);
+        let port: Arc<dyn KeeperPort> = keepers.port([1; 32], NodeId(1), cluster(&scope.cell), group_id(&scope.pool));
+        let reader = read_only(KeeperBoundary::standard(Arc::clone(&port), Placement::Static(keepers.members()))).port();
+        for kind in [SignKind::Batch, SignKind::WriterBinding] {
+            assert!(port.sign(kind, b"a statement").is_ok());
+            assert_eq!(reader.sign(kind, b"a statement").unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
+        }
+    }
 }

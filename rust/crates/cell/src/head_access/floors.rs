@@ -183,7 +183,7 @@ async fn inherited_version(
         rtdb_cell_registers::errors::STORAGE_UNAVAILABLE, "The root that the database was born on is unavailable on this node",
     ))?;
     let image = StoredRoots(roots).image_of_head(&log.db, &observed.head).await?
-        .ok_or_else(|| keeper_refusal(Refusal::Corrupted))?;
+        .ok_or_else(|| keeper_refusal(Cause::Corrupted))?;
     Ok(match image.decode()? {
         ColdRoot::Fork(fork) => Some(fork.frontier.0),
         ColdRoot::Empty { .. } | ColdRoot::Imported(_) | ColdRoot::Root(_) => None,
@@ -271,7 +271,7 @@ impl HeadAccess {
 
         let current = log.observe_head().await.map_err(keeper_refusal)?.head.version;
         if !head_access_step::head_stood_still(observed.head.version.0, current.0) {
-            return Err(keeper_refusal(Refusal::HeadMoved { current: Box::new(observed.into_head()) }).into());
+            return Err(keeper_refusal(Cause::HeadMoved { current: Box::new(observed.into_head()) }).into());
         }
         let lowest_birth = lowest_birth.map(|cut| RestorableFloor { position: cut.position, time_micros: cut.time });
         Ok(IncarnationFloors::of_chain(observed.head.version.0, own, live_marker, &restores, lowest_birth, targets))

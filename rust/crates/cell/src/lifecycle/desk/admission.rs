@@ -632,7 +632,9 @@ impl LifecycleDesk {
             // A receipt that is gone, belongs to another request or could not be read does not say that nothing took effect.
             Ok(_) | Err(_) => (false, false),
         };
-        let on_its_way = [rtdb_log::errors::MOVING, rtdb_log::errors::RESUMING].contains(&error.code);
+        let on_its_way = error.code.is_one_of(&[
+            rtdb_log::errors::MOVING, rtdb_log::errors::RESUMING, rtdb_log::errors::REFUSED_BUSY, rtdb_log::errors::LOG_BUSY,
+        ]);
         let error = if step::prior_use_unknown(created_fresh, on_its_way, error.moved_to().is_some()) {
             error.with_prior_use_unknown()
         } else {

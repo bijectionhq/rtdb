@@ -1,4 +1,4 @@
-//! Pure Verus-verified seat-open, cold-put, ledger-preload, fork-basis, parked-drop, and reseal
+//! Pure Verus-verified seat-open, cold-put, ledger-preload, fork-basis, and reseal
 //! decisions for `writer/src/pipeline/seat.rs`.
 //!
 //! `verification/verus/w10_wte_steps` mounts this file and `rust/crates/writer` verifies it in place.
@@ -24,20 +24,6 @@ pub fn look_needs_catch_up(prefix_head: u64, through: u64) -> bool {
 ))]
 pub fn preload_own_ledgers_eligible(depth: u32, has_lost: bool) -> bool {
     depth == 0 && !has_lost
-}
-
-/// Whether an undropped parked segment is still current and may be dropped immediately on wake.
-#[cfg_attr(verus_keep_ghost, verus_spec(current =>
-    ensures
-        current == (!walked_unretired && !older_outstanding && seal_selected && has_archive),
-))]
-pub fn parked_drop_is_current(
-    walked_unretired: bool,
-    older_outstanding: bool,
-    seal_selected: bool,
-    has_archive: bool,
-) -> bool {
-    !walked_unretired && !older_outstanding && seal_selected && has_archive
 }
 
 /// Whether the decoded parent root image matches the fork child's inherited publication coordinates.

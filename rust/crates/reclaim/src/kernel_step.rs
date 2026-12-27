@@ -253,7 +253,7 @@ pub(crate) open spec fn ranked_prefix<K>(
     forall|i: int| 0 <= i < entries.len() ==> ranked_entry(listing, policy, i, #[trigger] entries[i])
 }
 
-/// `claim_collectable`: the end releases every claim; otherwise an older writer epoch (a fork child's birth epoch
+/// `claim_collectable`: the end releases every claim; otherwise a fenced writer epoch (a fork child's birth epoch
 /// only once the child has a live root of its own) or a finished erase.
 pub open spec fn claim_released(ended: bool, claimant: ClaimStep, registered_epoch: u64, has_live_roots: bool) -> bool {
     ended || match claimant {
@@ -910,9 +910,9 @@ pub enum ClaimStep {
     Held,
 }
 
-/// Whether one claim no longer protects its object: the database ended, its writer epoch is older than the
-/// registered one (epoch zero, a fork child's birth, only once the child has a live root of its own), or its erase
-/// left the ledger.
+/// Whether one claim no longer protects its object: the database ended, its writer epoch is below `registered_epoch`, the
+/// first one that may still append (epoch zero, a fork child's birth, only once the child has a live root of its own), or
+/// its erase left the ledger.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == claim_released(ended, claimant, registered_epoch, has_live_roots),
 ))]

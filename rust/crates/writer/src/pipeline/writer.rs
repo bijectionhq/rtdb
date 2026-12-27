@@ -23,7 +23,6 @@ mod decisions;
 mod desk_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod duty_step;
-mod erase_hold;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod inquiry;
 mod leave;
@@ -71,7 +70,6 @@ pub(in crate::pipeline) use stages::Unsent;
 pub(in crate::pipeline) use stages::answer::{AcknowledgedEnd, Answer};
 use submission::burst;
 use turns::{CutBar, Gates, Turns, WriterAct, WriterEvent, WriterSource};
-use witness_time::WitnessTime;
 use record_sections::RecordSections;
 use revocations::{Observation, RevocationPoll};
 use route_step::Preparation;
@@ -88,9 +86,9 @@ use std::{
 };
 
 use sha2::{Digest, Sha256};
-use logkeeper_contract::{Lsn, Predecessor, SegmentId};
-use logkeeper_effects::Tick;
-use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::SegmentExtent, collection::SegmentRetirementState};
+use {logkeeper_contract::{Lsn, SegmentId}, logkeeper_proto::Predecessor};
+use bijection_effects::Tick;
+use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_log::SegmentLogError;
 use rtdb_value::coord::{DatabaseId, LogId, SpeculativeGeneration, WriterEpoch};
 use rtdb_keys::tokens::TokenKeyRing;
@@ -382,7 +380,6 @@ impl<'a> TransactionOrder<'a> {
 }
 
 struct Work {
-    force_stamped: bool,
     preparation: Preparation,
     request: GuardedWrite,
     claims: VerifiedClaims,
@@ -452,60 +449,22 @@ impl Work {
             && self.can_prepare_open_time(durable)
     }
 
-    fn can_use_append_witness(
-        &self, durable: &ReadSet, lower: Timestamp, ceiling: Timestamp, meta: &rtdb_fold_persisted::history::DbHead,
-    ) -> bool {
-        let needs_round = self.request.adapter_submit().is_some_and(|(_, submit)| submit.all_ops().any(rtdb_typed_model::submit::Mutation::needs_round));
-        if !plan_step::allows_append_witness(self.force_stamped, self.batchable(), self.can_prepare_open_time(durable), needs_round) {
-            return false;
-        }
-        let before = rtdb_tx::time_window::TimeWindow::of(&self.request).before.map(|before| before.0);
-        let horizon = self.request.retry_horizon().map(|horizon| horizon.0);
-        match WitnessTime::of(before, horizon, lower.0, ceiling.0) {
-            WitnessTime::Refused => false,
-            WitnessTime::Open => true,
-            WitnessTime::KeyedAtLower => self.request.admit_key(lower, meta).is_ok(),
-        }
-    }
-
-    /// Whether the append itself can witness the time of this write, asked before the write is ordered.
-    fn append_can_witness(
-        &self, durable: &ReadSet, seat: &rtdb_log::segment_log::SeatedLog,
-        wall: &dyn logkeeper_effects::WallClock, meta: &rtdb_fold_persisted::history::DbHead,
-    ) -> bool {
-        // Both `latest_safe_lower()` and `meta.witnessed_lo()` are already widened once.
-        let lower = Timestamp(desk_step::later_witness(
-            seat.witnessed.latest_safe_lower().map(|witness| witness.as_micros()),
-            meta.witnessed_lo().unwrap_or(Timestamp::MIN).0,
-        ));
-        append_ceiling(seat, wall).is_some_and(|ceiling| self.can_use_append_witness(durable, lower, ceiling, meta))
-    }
-
-    /// [`Self::append_can_witness`] at the seat of the writer, if it has one.
-    fn seat_can_witness(
-        &self, durable: &ReadSet, seat: Option<&rtdb_log::segment_log::SeatedLog>,
-        wall: &dyn logkeeper_effects::WallClock, snapshot: &DecisionSnapshot,
-    ) -> bool {
-        seat.is_some_and(|seat| self.append_can_witness(durable, seat, wall, &snapshot.head().meta))
-    }
-
     async fn prepare(
         &self, snapshot: &DecisionSnapshot, seat: Option<&rtdb_log::segment_log::SeatedLog>,
-        wall: &dyn logkeeper_effects::WallClock, features: &'static [&'static str],
+        features: &'static [&'static str],
         buffers: &Arc<BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Result<Prefetched> {
         let mut admission = Admission::read(memory)?;
         let authority = self.origin.transaction().authority();
         let features = if self.origin.scope().is_some() { SCOPED_FEATURES } else { features };
         let durable = snapshot.receipt_reads(&self.request, authority, buffers, &mut admission).await?;
-        let append_witness = self.seat_can_witness(&durable, seat, wall, snapshot);
         let stamp = async {
-            let seat = seat.filter(|_| !self.force_stamped && !append_witness && self.can_prepare_time(&durable))?;
+            let seat = seat.filter(|_| self.can_prepare_time(&durable))?;
             let witness = seat.prepare_witness().await.ok();
             tracing::debug!(target: "rtdb::writer::commit", prepared_witnesses = u64::from(witness.is_some()));
             witness
         };
-        let (reads, witness) = logkeeper_effects::join2(
+        let (reads, witness) = bijection_effects::join2(
             snapshot.prefetch(&self.request, features, &self.claims, authority,
                 self.origin.visibility(), seat.map(|seat| seat.epoch), buffers, &mut admission, None),
             stamp,
@@ -518,7 +477,7 @@ impl Work {
     /// Retained reads and decisions keep their original mark for validation.
     async fn refresh(
         &mut self, snapshot: &DecisionSnapshot, cohort: &RefreshCohort, partial: Option<decisions::Repair>,
-        wall: &dyn logkeeper_effects::WallClock, features: &'static [&'static str], buffers: &Arc<BufferPool>,
+        features: &'static [&'static str], buffers: &Arc<BufferPool>,
         memory: &Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Result<Prefetched> {
         let retained = self.prefetched.take().filter(|p| p.mark.generation == snapshot.mark.generation);
@@ -530,8 +489,7 @@ impl Work {
             (None, _) => (Admission::read(memory)?, None, None, None),
         };
         let durable = self.refresh_receipt(snapshot, authority, prior, buffers, &mut admission).await?;
-        let append_witness = self.seat_can_witness(&durable, cohort.seat.as_ref(), wall, snapshot);
-        let stamp = self.refresh_stamp(cohort, &durable, append_witness);
+        let stamp = self.refresh_stamp(cohort, &durable);
         let refresh = async {
             if let Some((mark, reads, resolved)) = retained {
                 tracing::debug!(target: "rtdb::writer::commit", retained_preparations = 1u64);
@@ -541,7 +499,7 @@ impl Work {
                 self.origin.visibility(), cohort.seat.as_ref().map(|seat| seat.epoch), buffers, &mut admission, repair).await?;
             Ok::<_, Anomaly>((snapshot.mark, reads, resolved))
         };
-        let (prepared, witness) = logkeeper_effects::join2(refresh, stamp).await;
+        let (prepared, witness) = bijection_effects::join2(refresh, stamp).await;
         let (mark, reads, resolved) = prepared?;
         Ok(Prefetched { mark, durable, reads, resolved, admission, witness })
     }
@@ -559,9 +517,9 @@ impl Work {
     }
 
     async fn refresh_stamp(
-        &self, cohort: &RefreshCohort, durable: &ReadSet, append_witness: bool,
+        &self, cohort: &RefreshCohort, durable: &ReadSet,
     ) -> Option<rtdb_log::time::PreparedWitness> {
-        if append_witness || !self.can_prepare_time(durable) { return None; }
+        if !self.can_prepare_time(durable) { return None; }
         let witness = cohort.witness().await;
         tracing::debug!(target: "rtdb::writer::commit", prepared_witnesses = u64::from(witness.is_some()));
         witness
@@ -581,18 +539,11 @@ impl Work {
     }
 }
 
-/// The latest time that a keeper can stamp an append sent now, if this host's clock may propose one.
-fn append_ceiling(
-    seat: &rtdb_log::segment_log::SeatedLog, wall: &dyn logkeeper_effects::WallClock,
-) -> Option<Timestamp> {
-    seat.append_time(wall.now().as_micros(), seat.log.clock_bounds().max_behind_us)
-}
-
 /// The assembly's executor owns the judge. A port that hands tasks back
 /// delegates to the opening task's executor. Either handle aborts on drop.
 struct WriterActor {
     // Spawned owns a Send abort closure. Only the dropping owner invokes it.
-    _task: std::sync::Mutex<logkeeper_effects::Spawned>,
+    _task: std::sync::Mutex<bijection_effects::Spawned>,
 }
 
 impl WriterActor {
@@ -600,7 +551,7 @@ impl WriterActor {
         let executor = Arc::clone(&writer.database.options.monotonic);
         let task = executor.spawn(Box::pin(Self::run(writer))).unwrap_or_else(|local| {
             let running = rtdb_effects::task::spawn(local);
-            logkeeper_effects::Spawned::aborting(move || running.abort())
+            bijection_effects::Spawned::aborting(move || running.abort())
         });
         Self { _task: std::sync::Mutex::new(task) }
     }
@@ -637,8 +588,8 @@ pub struct WriterHandle {
     prepare_slots: Arc<tokio::sync::Semaphore>,
     database_id: [u8; 16],
     lineage_keys: rtdb_keys::lineage::LineageKeys,
-    monotonic: Arc<dyn logkeeper_effects::Monotonic>,
-    wall: Arc<dyn logkeeper_effects::WallClock>,
+    monotonic: Arc<dyn bijection_effects::Monotonic>,
+    wall: Arc<dyn bijection_effects::WallClock>,
     tokens: Arc<dyn TokenKeyRing>,
     answer_holds: std::sync::OnceLock<Arc<dyn rtdb_tx::transact::AnswerHolds>>,
     answer_floor: rtdb_tx::transact::AnswerFloor,
@@ -867,8 +818,8 @@ impl WriterHandle {
 
     pub fn database_id(&self) -> [u8; 16] { self.database_id }
     pub fn lineage_keys(&self) -> &rtdb_keys::lineage::LineageKeys { &self.lineage_keys }
-    pub fn monotonic(&self) -> Arc<dyn logkeeper_effects::Monotonic> { Arc::clone(&self.monotonic) }
-    pub fn wall(&self) -> Arc<dyn logkeeper_effects::WallClock> { Arc::clone(&self.wall) }
+    pub fn monotonic(&self) -> Arc<dyn bijection_effects::Monotonic> { Arc::clone(&self.monotonic) }
+    pub fn wall(&self) -> Arc<dyn bijection_effects::WallClock> { Arc::clone(&self.wall) }
     pub fn token_keys(&self) -> Arc<dyn TokenKeyRing> { Arc::clone(&self.tokens) }
     pub fn write_features(&self) -> &'static [&'static str] { self.write_features }
     pub fn record_facts(&self) -> &'static dyn rtdb_format::log_record::RecordFacts { self.record_facts }
@@ -1039,7 +990,7 @@ impl WriterHandle {
             let submitted = self.order(attempt_request, claims, |reply| Origin::Typed {
                 epoch, grant, options: attempt, reply,
             });
-            let (result, progress) = logkeeper_effects::join2(submitted, progress).await;
+            let (result, progress) = bijection_effects::join2(submitted, progress).await;
             if let Attempt::Answered(result) = Box::pin(self.finish_attempt(
                 result, &mut reordering, &mut applied, &looked_up, &mut probes,
             )).await? {
@@ -1252,7 +1203,7 @@ impl WriterHandle {
         let preparing = self.monotonic.now();
         let (reply, result) = oneshot::channel();
         let mut work = Box::new(Work {
-            request, claims, origin: origin(reply), prefetched: None, timing: None, force_stamped: false, preparation: Preparation::Initial,
+            request, claims, origin: origin(reply), prefetched: None, timing: None, preparation: Preparation::Initial,
         });
         if work.batchable() {
             work = Box::pin(self.prepare_work(work)).await.map_err(uncompared)?;
@@ -1349,15 +1300,14 @@ impl WriterHandle {
     async fn prepare_work(&self, mut work: Box<Work>) -> Result<Box<Work>> {
         let permit = Arc::clone(&self.prepare_slots).acquire_owned().await.map_err(|_| pipeline_closed())?;
         let Some(snapshot) = self.snapshot.borrow().clone() else { return Ok(work) };
-        let wall = Arc::clone(&self.wall);
         let features = self.write_features;
         let buffers = Arc::clone(&self.buffers);
         let memory = Arc::clone(&self.prefetch_memory);
         // Keep the FIFO reservation on the submitting task. A cancelled
         // preparation cannot enqueue a write, even if its child just finished.
-        logkeeper_effects::spawn_joined(self.monotonic.as_ref(), async move {
+        bijection_effects::spawn_joined(self.monotonic.as_ref(), async move {
             let _permit = permit;
-            match work.prepare(&snapshot.decision, Some(&snapshot.seat), wall.as_ref(), features, &buffers, &memory).await {
+            match work.prepare(&snapshot.decision, Some(&snapshot.seat), features, &buffers, &memory).await {
                 Ok(reads) => work.prefetched = Some(reads),
                 Err(error) => tracing::debug!(code = %error.code.name, "Preparation failed; refresh at the ordered predecessor"),
             }
@@ -1525,7 +1475,7 @@ impl WriterHandle {
         let mut ready = Vec::new();
         for (request, origin) in writes {
             let claims = self.verify_claims(&request, None).await;
-            let mut work = Work { request, claims, origin, prefetched: None, timing: None, force_stamped: false, preparation: Preparation::Initial };
+            let mut work = Work { request, claims, origin, prefetched: None, timing: None, preparation: Preparation::Initial };
             assert!(work.batchable());
             work = *self.prepare_work(Box::new(work)).await.unwrap();
             assert!(work.prefetched.is_some());
@@ -1791,8 +1741,8 @@ enum RecoveryShipment {
 struct OwedShipment {
     due: Tick,
     shipper: rtdb_log::recovery_history::SegmentShipper,
-    segment: logkeeper_contract::SegmentRef,
-    successor: logkeeper_contract::SegmentRef,
+    segment: logkeeper_proto::SegmentRef,
+    successor: logkeeper_proto::SegmentRef,
     end: Lsn,
     verifier: Arc<dyn logkeeper_contract::EvidenceVerifier>,
 }
@@ -2660,12 +2610,9 @@ impl WriterDesk {
         self.recovery_ship = Some(Box::pin(async move {
             let id = segment.id;
             let outcome = async {
-                let extent = SegmentExtent::fenced(&segment.genesis, end);
-                let records = CollectionRecords::new(store.as_ref());
-                let retirement = records.segment_drop(rtdb_log::log_address::database_id(segment.log_ref().log), Uuid::from_u128(id.0), extent).await?;
-                if matches!(retirement, Some(SegmentRetirementState::Settled(_))) {
-                    return Ok(());
-                }
+                let database = rtdb_log::log_address::database_id(segment.log_ref().log);
+                // The copies of a segment that is given up are being deleted, so none is made.
+                if end <= CollectionRecords::new(store.as_ref()).log_retirement(database).await?.through() { return Ok(()); }
                 shipper.ship_predecessor(&segment, &successor, verifier.as_ref()).await
             }.await;
             (id, outcome)
@@ -2735,7 +2682,7 @@ impl Sources<Turns, WriterNews> for WriterDesk {
     }
 }
 
-fn wake_at(clock: &Arc<dyn logkeeper_effects::Monotonic>, due: Tick, upkeep: Upkeep) -> BoxFuture<'static, WriterNews> {
+fn wake_at(clock: &Arc<dyn bijection_effects::Monotonic>, due: Tick, upkeep: Upkeep) -> BoxFuture<'static, WriterNews> {
     let clock = Arc::clone(clock);
     async move {
         clock.sleep_until(due).await;
@@ -2744,7 +2691,7 @@ fn wake_at(clock: &Arc<dyn logkeeper_effects::Monotonic>, due: Tick, upkeep: Upk
 }
 
 fn wake_after(
-    clock: &Arc<dyn logkeeper_effects::Monotonic>, delay: std::time::Duration, page: PageUpkeep,
+    clock: &Arc<dyn bijection_effects::Monotonic>, delay: std::time::Duration, page: PageUpkeep,
 ) -> BoxFuture<'static, WriterNews> {
     let clock = Arc::clone(clock);
     async move {
@@ -2755,7 +2702,7 @@ fn wake_after(
 
 /// The upkeep that the plan of this turn gave a time to.
 fn planned_sources(
-    clock: &Arc<dyn logkeeper_effects::Monotonic>, dues: &Dues,
+    clock: &Arc<dyn bijection_effects::Monotonic>, dues: &Dues,
 ) -> impl Iterator<Item = (WriterSource, BoxFuture<'static, WriterNews>)> {
     [
         dues.idle_cut.map(|due| (WriterSource::IdleCut, wake_at(clock, due, Upkeep::IdleCut))),
@@ -3402,9 +3349,9 @@ fn binding_caller_end(
 }
 
 fn binding_park_end(
-    now: logkeeper_effects::Tick, wall_micros: i64, caller_end: Option<Timestamp>,
-    previous_end: Option<logkeeper_effects::Tick>,
-) -> logkeeper_effects::Tick {
+    now: bijection_effects::Tick, wall_micros: i64, caller_end: Option<Timestamp>,
+    previous_end: Option<bijection_effects::Tick>,
+) -> bijection_effects::Tick {
     use std::time::Duration;
 
     // X8 plus one owner failover interval.
@@ -3429,14 +3376,6 @@ fn puts_only_rows(request: &GuardedWrite) -> bool {
 }
 
 impl Planned {
-    fn with_ceiling(mut self, ceiling: Option<i64>, decided_wall_us: Option<i64>) -> Self {
-        if let Self::Append(write) = &mut self {
-            write.witness_ceiling = ceiling;
-            write.decided_wall_us = decided_wall_us;
-        }
-        self
-    }
-
     pub(super) fn holding(self, admission: Admission) -> Self {
         match self {
             Self::Append(write) => Self::Append(Append { _admission: Some(admission), ..write }),
@@ -3452,8 +3391,6 @@ pub(super) struct WriteState {
     prefetch_memory: Arc<rtdb_budget::memory::MemoryBudget>,
     /// Bytes admitted before they are absorbed into a flush.
     pub(super) unpublished: Arc<UnpublishedBudget>,
-    /// Whether an erase waits for its stamp, closing the wall-clock append-bound path ([`erase_hold`]).
-    erase_hold: erase_hold::EraseHold,
     leave: leave::LeaveAsks,
     #[cfg(test)]
     pub(super) waiting_held: Arc<std::sync::atomic::AtomicUsize>,
@@ -3484,7 +3421,6 @@ impl WriteState {
             observe_pair: None,
             prefetch_memory: memory.scope_with_limit(memory.limit_bytes() / 2),
             unpublished,
-            erase_hold: erase_hold::EraseHold::default(),
             leave: leave::LeaveAsks::default(),
             #[cfg(test)]
             waiting_held: Arc::default(),
@@ -4175,14 +4111,6 @@ impl Writes<'_> {
         Ok(Append::undecided(version, at, writer_epoch.epoch, record))
     }
 
-    /// A drop that the log refused. A head that moved under it withdraws the writer too.
-    pub(super) fn drop_refused(&mut self, error: SegmentLogError) -> Anomaly {
-        if plan_step::should_withdraw_on_drop_refusal(recovery::ends_writer(&error), matches!(error, SegmentLogError::Conflict { .. })) {
-            self.withdraw_writer();
-        }
-        super::segment_log_error(error)
-    }
-
     /// Appends consecutive section entries as one acknowledged group and reports the position of the last. It refuses a
     /// file record and a root record, which only [`Self::append_files`] and [`Self::append_root_record`] append.
     pub(super) async fn append_section_group(
@@ -4418,8 +4346,6 @@ impl Append {
             at,
             admit_before: None,
             claim_end: None,
-            witness_ceiling: None,
-            decided_wall_us: None,
             family_mask_read: rtdb_fold_core::erasure::LedgerMark::empty(),
             decision: None,
             _admission: None,

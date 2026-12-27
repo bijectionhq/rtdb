@@ -1,4 +1,4 @@
-//! Which turn, birth and control edit a head register takes, and which evidence closes the cut of a segment.
+//! Which birth and control edit a head register takes, and which evidence closes the cut of a segment.
 //!
 //! `verification/verus/w32_c06_steps` mounts this file.
 
@@ -19,20 +19,6 @@ pub(super) enum ControlRefusal {
     Resuming,
     /// The edit names a basis that the head does not have.
     Basis,
-}
-
-#[cfg(verus_keep_ghost)]
-verus! {
-
-/// The two lengths of a restore turn: one that serves again, and one that ends the database.
-pub(super) open spec fn is_turn(length: usize, serving: usize, ending: usize) -> bool { length == serving || length == ending }
-
-}
-
-/// Whether an input has the length of a restore turn.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> is_turn(length, serving, ending)))]
-pub(super) fn turn_length(length: usize, serving: usize, ending: usize) -> bool {
-    length == serving || length == ending
 }
 
 /// Whether a birth has evidence that a head can carry.
@@ -122,13 +108,6 @@ pub(super) fn source_matches(observed: bool, scoped: bool, owner: bool, key: boo
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (moving && held == expected),
-))]
-pub(super) fn judges_move(moving: bool, held: u64, expected: u64) -> bool {
-    moving && held == expected
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (same_log && same_cut),
 ))]
 pub(super) fn rewind_cut(same_log: bool, same_cut: bool) -> bool {
@@ -159,34 +138,4 @@ pub(super) fn origin_matches(expected: Option<Parent>, proven: Option<Parent>, o
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (held != Some(false))))]
 pub(super) fn same_database(held: Option<bool>) -> bool {
     !matches!(held, Some(false))
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum Posture {
-    Open,
-    Sealed,
-    Ended,
-}
-
-pub(super) enum MoveCheck {
-    Defer,
-    LiveWriter,
-    Selected,
-}
-
-/// Logkeeper judges a different predecessor or an ended head.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Selected <==> moving && held == expected && head is Sealed,
-    out is LiveWriter <==> moving && held == expected && head is Open,
-    out is Defer <==> !moving || held != expected || head is Ended,
-))]
-pub(super) fn move_check(moving: bool, held: u64, expected: u64, head: Posture) -> MoveCheck {
-    if !judges_move(moving, held, expected) {
-        return MoveCheck::Defer;
-    }
-    match head {
-        Posture::Ended => MoveCheck::Defer,
-        Posture::Open => MoveCheck::LiveWriter,
-        Posture::Sealed => MoveCheck::Selected,
-    }
 }

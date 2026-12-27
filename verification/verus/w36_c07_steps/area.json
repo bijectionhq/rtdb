@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for the failure that a ledger pass tells, the walk below a seat and the binding reference that a refusal names.",
+  "summary": "Pure decisions for the walk below a seat and the binding reference that a refusal names.",
   "caller_sources": [
     "rust/crates/reclaim-ledger/src/collection.rs",
     "rust/crates/log/src/segment_log/consumed.rs",
@@ -13,71 +13,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::collection_w36_step::keeps_first": "rust/crates/reclaim-ledger/src/collection/collection_w36_step.rs",
-    "proof::collection_w36_step::keeps_held": "rust/crates/reclaim-ledger/src/collection/collection_w36_step.rs",
-    "proof::collection_w36_step::chosen": "rust/crates/reclaim-ledger/src/collection/collection_w36_step.rs",
     "proof::consumed_w36_step::below_segment": "rust/crates/log/src/segment_log/consumed/consumed_w36_step.rs",
     "proof::errors_w36_step::ordinal": "rust/crates/tx/src/errors/errors_w36_step.rs",
     "proof::errors_w36_step::reference": "rust/crates/tx/src/errors/errors_w36_step.rs",
-    "proof::laws::a_permanent_refusal_is_never_hidden": "verification/verus/w36_c07_steps/laws.rs",
-    "proof::laws::the_first_of_like_failures_stands": "verification/verus/w36_c07_steps/laws.rs",
-    "proof::laws::a_first_failure_is_always_told": "verification/verus/w36_c07_steps/laws.rs",
     "proof::laws::a_named_end_is_not_passed_over": "verification/verus/w36_c07_steps/laws.rs",
     "proof::laws::a_written_reference_is_read_again": "verification/verus/w36_c07_steps/laws.rs",
     "proof::laws::only_a_closed_unit_names_a_reference": "verification/verus/w36_c07_steps/laws.rs"
   },
   "controls": {
-    "w36_c07_collection_keeps_first": {
-      "defect": "Tells a later transient failure in place of the first one.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/collection_w36_step.rs",
-          "find": "    first_final || !next_final\n}",
-          "replace": "    first_final\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/collection_w36_step.rs",
-          "function": "keeps_first",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w36_c07_collection_keeps_held": {
-      "defect": "Keeps a failure that the pass does not hold.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/collection_w36_step.rs",
-          "find": "        None => false,\n    }\n}\n\n/// The one",
-          "replace": "        None => true,\n    }\n}\n\n/// The one"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/collection_w36_step.rs",
-          "function": "keeps_held",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w36_c07_collection_chosen": {
-      "defect": "Tells the failure that was not chosen.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/collection_w36_step.rs",
-          "find": "fn chosen<T>(held: Option<T>, next: T, keeps: bool) -> T {\n    match held {\n        Some(first) => if keeps",
-          "replace": "fn chosen<T>(held: Option<T>, next: T, keeps: bool) -> T {\n    match held {\n        Some(first) => if !keeps"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/collection_w36_step.rs",
-          "function": "chosen",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w36_c07_consumed_below_segment": {
       "defect": "Drops the chain that the predecessor names.",
       "mutate": [

@@ -347,7 +347,7 @@ impl Collector {
         let Unpublished { marks, log, ended, order, erased_through, lost_mark, rooted, refusal } = owed;
         let (store, database, end) = (self.storage.store().as_ref(), ended.db(), ended.end().0);
         let above_root = [(rooted + 1, end)];
-        let history = match log.account_uncovered(ended, &above_root, Asked::Every, erased_through, order.destroyed).await? {
+        let history = match log.account_uncovered(ended, &above_root, Asked::Every, erased_through).await? {
             Accounting::Whole(history) => history,
             Accounting::Undecided(segment) => return Err(self.keeps_open(database, UnreadWait::Segment(segment))),
         };

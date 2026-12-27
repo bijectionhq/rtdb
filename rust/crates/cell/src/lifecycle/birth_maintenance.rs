@@ -4,7 +4,7 @@ mod birth_maintenance_w47_step;
 use birth_maintenance_w47_step::{BirthHead, probe_expiry, read_root};
 use crate::{databases::WriterDatabases, maintenance::{succession::{OwedAtBirth, arm_newborn}, due_store::DueStore}};
 use rtdb_log::DatabaseLog;
-use logkeeper_contract::{Head, Versioned};
+use logkeeper_proto::{Head, Versioned};
 use rtdb_history::succession::Succession;
 use rtdb_store::register::Pool;
 use rtdb_value::{coord::DatabaseId, error::Result};

@@ -815,8 +815,8 @@ pub trait ActDispatcher: Send + Sync {
 /// Passive lifecycle admission desk hosted by the control process (Pass C §3.2).
 /// Never reads or seals a head.
 pub struct LifecycleDesk {
-    monotonic: Arc<dyn logkeeper_effects::Monotonic>,
-    entropy: Arc<dyn logkeeper_effects::Entropy>,
+    monotonic: Arc<dyn bijection_effects::Monotonic>,
+    entropy: Arc<dyn bijection_effects::Entropy>,
     cell: Cell,
     records: ControlRecords,
     policy: HistoryPolicy,
@@ -862,8 +862,8 @@ impl LifecycleDesk {
         Ok(rtdb_cell_registers::records::DropRecord { counters, ..stamped })
     }
 
-    pub(crate) fn entropy(&self) -> &dyn logkeeper_effects::Entropy { self.entropy.as_ref() }
-    pub(super) fn monotonic(&self) -> &Arc<dyn logkeeper_effects::Monotonic> { &self.monotonic }
+    pub(crate) fn entropy(&self) -> &dyn bijection_effects::Entropy { self.entropy.as_ref() }
+    pub(super) fn monotonic(&self) -> &Arc<dyn bijection_effects::Monotonic> { &self.monotonic }
     pub(super) fn dispatcher(&self) -> &dyn ActDispatcher { self.dispatcher.as_ref() }
 
     pub fn cell(&self) -> &Cell { &self.cell }

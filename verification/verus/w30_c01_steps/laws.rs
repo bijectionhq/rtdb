@@ -5,9 +5,6 @@ use vstd::prelude::*;
 
 verus! {
 
-
-
-
 /// An id that became a candidate does not become one again.
 proof fn an_id_is_nominated_once(selected: bool, held: bool)
     requires reader::nominated(selected, held),

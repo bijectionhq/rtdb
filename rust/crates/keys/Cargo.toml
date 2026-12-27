@@ -11,12 +11,13 @@ verify = true
 
 [features]
 test-support = []
-verus = [
-    "logkeeper-effects/verus",
+verus = ["logkeeper-primitives/verus", "bijection-object-store/verus",
+    "bijection-effects/verus",
     "keyhome/verus",
     "logkeeper-contract/verus",
     "logkeeper-durable/verus",
     "logkeeper-proto/verus",
+    "logkeeper-segment-keys/verus",
     "rtdb-blob/verus",
     "rtdb-crypto/verus",
     "rtdb-domain/verus",
@@ -28,8 +29,10 @@ verus = [
 ]
 
 [dependencies]
+logkeeper-primitives.workspace = true
+bijection-object-store.workspace = true
 rtdb-buggify.workspace = true
-logkeeper-effects.workspace = true
+bijection-effects.workspace = true
 rtdb-budget.workspace = true
 rtdb-reclaim.workspace = true
 async-trait.workspace = true
@@ -48,6 +51,7 @@ keyhome.workspace = true
 logkeeper-contract.workspace = true
 logkeeper-durable.workspace = true
 logkeeper-proto.workspace = true
+logkeeper-segment-keys.workspace = true
 parking_lot.workspace = true
 tokio.workspace = true
 uuid.workspace = true

@@ -15,8 +15,8 @@ use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 use std::time::Duration;
 
 use fixtures::{cell_logs::FaultyAppends, hosted_cell::HostedCell};
-use logkeeper_effects::{WallClock, WallTime};
-use logkeeper_contract::{Refusal, UnknownCause, WriteError};
+use bijection_effects::{WallClock, WallTime};
+use logkeeper_proto::{Cause, UnknownCause, WriteFailure};
 use logkeeper_testkit::LogCall;
 use rtdb_auth::AuthConfig;
 use rtdb_database::{DatabaseHandle, serving::HostedDatabase};
@@ -172,9 +172,9 @@ impl Break {
     async fn inject(self, faulty: &FaultyAppends, writer: &WriterHandle) {
         match self {
             Self::Refused => for _ in 0..2 {
-                faulty.lost.inject(LogCall::Append, WriteError::Definite(Refusal::Busy));
+                faulty.lost.inject(LogCall::Append, WriteFailure::Definite(Cause::Busy));
             },
-            Self::Lost => faulty.lost.inject(LogCall::Append, WriteError::unknown(UnknownCause::Keepers)),
+            Self::Lost => faulty.lost.inject(LogCall::Append, WriteFailure::unknown(UnknownCause::Keepers)),
             Self::Unread => faulty.replies.lock().unwrap().push_back(AckRewrite::TruncateQuorum),
             Self::Gone => writer.end_by_panic().await,
         }

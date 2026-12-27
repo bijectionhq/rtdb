@@ -3,7 +3,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use logkeeper_contract::digest_eq;
+use logkeeper_primitives::digest_eq;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use crate::collection::RegisteredRoot;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]

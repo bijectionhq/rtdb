@@ -5,8 +5,8 @@ extern crate self as rtdb_value;
 #[path = "../../../rust/crates/scalar/src/truth.rs"]
 pub mod truth;
 
-#[path = "../../../rust/crates/cell-custody/src/logkeeper_logs/advance_reads_step.rs"]
-mod advance_reads_step;
+#[path = "../../../rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs"]
+mod commit_reads_step;
 #[path = "../../../rust/crates/query-scan/src/bound_merge_step.rs"]
 mod bound_merge_step;
 #[path = "../../../rust/crates/query-scan/src/bound_tie.rs"]

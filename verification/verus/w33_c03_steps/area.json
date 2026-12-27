@@ -21,7 +21,6 @@
     "proof::append_w33_step::admits_idle": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
     "proof::append_w33_step::is_client_work": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
     "proof::append_w33_step::is_erasure_work": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
-    "proof::append_w33_step::tells_clocks": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
     "proof::backup_w33_step::is_enrolled": "rust/crates/writer/src/pipeline/backup_w33_step.rs",
     "proof::backup_w33_step::names_commit": "rust/crates/writer/src/pipeline/backup_w33_step.rs",
     "proof::backup_w33_step::bounds_asked": "rust/crates/writer/src/pipeline/backup_w33_step.rs",
@@ -163,23 +162,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
           "function": "is_erasure_work",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c03_append_tells_clocks": {
-      "defect": "Overlooks the ceiling of a write.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
-          "find": "    closed || bounded\n",
-          "replace": "    closed\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
-          "function": "tells_clocks",
           "category": "postcondition not satisfied"
         }
       ]

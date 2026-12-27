@@ -1,7 +1,4 @@
-use logkeeper_contract::{
-    BatchSeal, ClockBounds, DurableTimeFact, Lsn, SafeLowerBound, Stamps, TimeWitness, VerifiedAppend, VerifiedPacket,
-    ZERO_NONCE,
-};
+use {logkeeper_contract::{BatchSeal, Lsn, ZERO_NONCE}, logkeeper_law::{ClockBounds, DurableTimeFact, SafeLowerBound}, logkeeper_proto::{Stamps, VerifiedAppend, VerifiedPacket}};
 use rtdb_domain::lapse::WitnessedLower;
 
 #[allow(clippy::indexing_slicing, reason = "The mark scan proves its index in bounds.")]
@@ -22,13 +19,8 @@ pub(crate) mod witness_step;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LatestWitness {
     /// Observed from a verified append in the current writer process.
-    /// `fact` is already widened ONCE under the seat's X-7 `ClockBounds`;
-    /// `raw` retains the raw keeper `TimeWitness` solely for local clock-offset
-    /// tracking (`observe_append_witness`) and is never judged against deadlines.
-    Online {
-        fact: DurableTimeFact,
-        raw: TimeWitness,
-    },
+    /// Already widened ONCE under the seat's X-7 `ClockBounds`.
+    Online(DurableTimeFact),
     /// Restored from durable log replay after restart (`WitnessedTime::resume`).
     /// Offline evidence only: never treated as a fresh online observation.
     Replayed(DurableTimeFact),
@@ -37,7 +29,7 @@ pub enum LatestWitness {
 impl LatestWitness {
     pub const fn durable_fact(self) -> DurableTimeFact {
         match self {
-            Self::Online { fact, .. } | Self::Replayed(fact) => fact,
+            Self::Online(fact) | Self::Replayed(fact) => fact,
         }
     }
 
@@ -50,16 +42,8 @@ impl LatestWitness {
         WitnessedLower::from_durable_fact(self.durable_fact())
     }
 
-    /// Raw keeper readings only when observed online by this process (`None` for replayed evidence).
-    pub const fn online_raw(self) -> Option<TimeWitness> {
-        match self {
-            Self::Online { raw, .. } => Some(raw),
-            Self::Replayed(_) => None,
-        }
-    }
-
     pub const fn is_online(self) -> bool {
-        matches!(self, Self::Online { .. })
+        matches!(self, Self::Online(_))
     }
 }
 
@@ -123,7 +107,7 @@ impl FoldedWitness {
             .iter()
             .map(|stamp| (stamp.at_us, stamp.clock_bounds))
             .collect();
-        let (lower, effective) = logkeeper_contract::quorum_offline_lower_with_floor(&per_answer, faulty, floor)
+        let (lower, effective) = logkeeper_law::quorum_offline_lower_with_floor(&per_answer, faulty, floor)
             .map(|bound| (Some(bound.as_micros()), bound.clock_bounds()))
             .unwrap_or_else(|_| {
                 let effective = stamps
@@ -172,7 +156,7 @@ impl State {
     fn raise(&mut self, floor: Option<DurableTimeFact>) {
         let Some(floor) = floor else { return };
         self.latest = Some(match self.latest {
-            Some(LatestWitness::Online { fact, raw }) => LatestWitness::Online { fact: fact.max_floor(floor), raw },
+            Some(LatestWitness::Online(prev)) => LatestWitness::Online(prev.max_floor(floor)),
             Some(LatestWitness::Replayed(prev)) => LatestWitness::Replayed(prev.max_floor(floor)),
             None => LatestWitness::Replayed(floor),
         });
@@ -249,17 +233,13 @@ impl WitnessedTime {
     /// cannot take back an instant an earlier quorum already witnessed.
     fn witnessed(&self, through: Lsn, stamps: Stamps, faulty: usize, bounds: ClockBounds) {
         let policy_floor = if bounds.is_valid() { bounds } else { ClockBounds::DEFAULT };
-        let raw_now = TimeWitness::of(stamps.stamps.iter().map(|stamp| stamp.at_us));
         let folded = FoldedWitness::from_stamps_with_bounds(through, &stamps, faulty, policy_floor);
         let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let merged_fact = match state.latest {
             Some(prev) => prev.durable_fact().max_floor(folded.durable_fact()),
             None => folded.durable_fact(),
         };
-        let held = state.latest.and_then(LatestWitness::online_raw).map(|prev| (prev.lo, prev.hi));
-        let (lo, hi) = witness_step::joined(held, (raw_now.lo, raw_now.hi));
-        let merged_raw = TimeWitness { lo, hi };
-        state.latest = Some(LatestWitness::Online { fact: merged_fact, raw: merged_raw });
+        state.latest = Some(LatestWitness::Online(merged_fact));
         state.unfolded.push(Unfolded {
             folded,
             stamps,
@@ -393,11 +373,10 @@ impl WitnessedTime {
     /// The FIFO has just folded a verified packet into the pending set. Recompute
     /// its live lower bound from those signed answers if policy widened before Apply.
     /// The historical maximum may have come from replay or a narrower policy.
-    pub(crate) fn latest_pending_under(&self, floor: ClockBounds) -> Option<(SafeLowerBound, TimeWitness)> {
+    pub(crate) fn latest_pending_under(&self, floor: ClockBounds) -> Option<SafeLowerBound> {
         let state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let last = state.unfolded.last()?;
-        let raw = state.latest?.online_raw()?;
-        Some((last.folded_under(floor).safe_lower(), raw))
+        state.latest?.is_online().then(|| last.folded_under(floor).safe_lower())
     }
 
     /// Returns the latest witness, explicitly tagged as [`LatestWitness::Online`]
@@ -446,15 +425,13 @@ mod tests {
     }
 
     #[test]
-    fn a_lagging_quorum_never_inverts_the_latest_interval() {
+    fn a_lagging_quorum_never_lowers_the_latest_bound() {
         let time = WitnessedTime::new();
         let bounds = ClockBounds::EXACT;
         time.witnessed(Lsn(4), test_stamps(Lsn(4), 2_000, 2_200), 1, bounds);
         time.witnessed(Lsn(5), test_stamps(Lsn(5), 900, 1_300), 1, bounds);
         let latest = time.latest().unwrap();
         assert_eq!(latest.safe_lower().as_micros(), 2_000);
-        let raw = latest.online_raw().unwrap();
-        assert!(raw.lo <= raw.hi);
     }
 
     #[test]
@@ -481,7 +458,6 @@ mod tests {
 
         let resumed = time.latest().expect("resumed fact present");
         assert!(!resumed.is_online(), "replayed evidence must not pose as an online append");
-        assert_eq!(resumed.online_raw(), None);
         assert_eq!(resumed.safe_lower().as_micros(), 50_000_000);
         assert_eq!(resumed.durable_fact().widened_under(), wide);
 
@@ -489,7 +465,6 @@ mod tests {
         time.witnessed(Lsn(9), test_stamps(Lsn(9), 40_000_000, 41_000_000), 1, ClockBounds::DEFAULT);
         let live = time.latest().expect("live append present");
         assert!(live.is_online());
-        assert!(live.online_raw().is_some());
         assert_eq!(live.safe_lower().as_micros(), 50_000_000);
     }
 
@@ -636,7 +611,7 @@ mod tests {
         assert_eq!(time.pending_lower_under(stricter).map(SafeLowerBound::as_micros), Some(6_000_000));
         assert_eq!(time.pending_lower_under(narrower).map(SafeLowerBound::as_micros), Some(8_500_000));
 
-        assert_eq!(time.latest_pending_under(stricter).unwrap().0.as_micros(), 6_000_000);
+        assert_eq!(time.latest_pending_under(stricter).unwrap().as_micros(), 6_000_000);
         let strengthened = time.unfolded_under(Lsn(5), stricter);
         assert_eq!(strengthened.len(), 1);
         assert_eq!(strengthened[0].through, Lsn(4));

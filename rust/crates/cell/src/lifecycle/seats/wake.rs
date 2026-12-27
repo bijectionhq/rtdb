@@ -161,7 +161,7 @@ impl Seats {
                 let ledgers = LedgerReads::of(self.databases.opener());
                 let roots = self.databases.opener().parent_roots();
                 // Logkeeper seals over a root that it cannot read, so the root of a parked head is read back here, before any seal.
-                let (moving, refusal, parked) = logkeeper_effects::join3(
+                let (moving, refusal, parked) = bijection_effects::join3(
                     log.require_not_moving(&current.head), ledgers.refusal(db, &current.head.value),
                     roots.image_of_head(&log.db, &current.head),
                 ).await;
@@ -206,7 +206,7 @@ impl Seats {
                     match self.seal_hot(db, over, &current.head, &looked.way, continues).await? {
                         Ok(sealed) => sealed,
                         Err(refusal) => {
-                            if matches!(refusal, Refusal::NotSilent { .. }) { kept.0 = Some(looked); }
+                            if matches!(refusal, Cause::NotSilent { .. }) { kept.0 = Some(looked); }
                             return Err(super::seat_refused_with_rate(db, refusal, log.clock_bounds().max_rate_ppm));
                         }
                     }
@@ -289,7 +289,7 @@ impl Seats {
     /// `way` is the look at `decided`, without which nothing is sealed.
     pub(super) async fn seal_hot(
         &self, db: Db, over: SealOver, decided: &Versioned<Head>, way: &Way, continues: Option<Continued<'_>>,
-    ) -> Result<std::result::Result<Sealed, Refusal>> {
+    ) -> Result<std::result::Result<Sealed, Cause>> {
         if !way.is_of(decided.version) { return Err(head_moved(db, "the look before the seal was at another head")); }
         let log = self.log(db);
         let seal = &HotSeal { db, log: &log, over: &over, decided, continues };
@@ -302,7 +302,7 @@ impl Seats {
         match end {
             Ok(sealed) => Ok(Ok(sealed)),
             Err(hot_run::Unfinished::Refused(refusal)) => Ok(Err(refusal)),
-            Err(hot_run::Unfinished::Moved(head)) => Ok(Err(Refusal::HeadMoved { current: Box::new(head) })),
+            Err(hot_run::Unfinished::Moved(head)) => Ok(Err(Cause::HeadMoved { current: Box::new(head) })),
             Err(hot_run::Unfinished::Unsettled | hot_run::Unfinished::Mixed) => Err(crate::lifecycle::pool_heads::seal_unsettled(db)),
             Err(hot_run::Unfinished::Failed(error)) => Err(error),
         }
@@ -353,8 +353,11 @@ impl Seats {
     /// move leaves fenced segments below the new one (`won`'s tail): a pending flush cut of another writer's carries
     /// its committed seal, so the new writer covers and drops them as it would its own.
     pub(super) async fn open_won(&self, db: Db, database: WriterHandle, won: Won, grant: SeatGrant) -> Result<(Arc<Seat>, Opened)> {
+        // Only the birth record states the feed key. A database without one goes by its own id.
+        let named = self.records.named(&self.cell, db).await?;
+        let provided = named.map(|named| named.value.feed_key).unwrap_or_default();
         let opened = Opened {
-            feed_key: won.segment().genesis.feed_key.as_bytes().to_vec(),
+            feed_key: rtdb_log::feed_key::at_birth(&provided, db.0),
             rolled: seating_step::has_tail(won.tail.len()),
         };
         database.read_fresh(self.fresh.of(db)).await?;
@@ -529,7 +532,7 @@ fn owes_writer(place: &Place, standing: &Standing) -> bool {
 /// Why a seat of `db` that was asked for by `order` holds no writer.
 fn unseated(db: Db, order: Order, why: Unseated<Anomaly>) -> Anomaly {
     match why {
-        Unseated::Failed(error) => error, Unseated::Busy => log_error(Refusal::Busy),
+        Unseated::Failed(error) => error, Unseated::Busy => log_error(Cause::Busy),
         Unseated::Ended => ended(db), Unseated::NotHeld => not_held(db),
         Unseated::Restood => head_moved(db, "the standing this seat was decided on changed"),
         Unseated::Moved(found) => head_moved(db, format!("expected version {}, found {found}", order.expected)),
@@ -560,7 +563,7 @@ fn opens_on(won: &Head, writer: &dyn LogWriter) -> Result<()> {
 
 /// Refuses a woken head `won` whose segment does not continue the end and the chain of the `parked` one.
 fn continues_parked(won: &Head, parked: &RootImage) -> Result<()> {
-    let logkeeper_contract::SealedCut { through: end, chain, opaque_root_digest: root } = parked.cut();
+    let logkeeper_proto::SealedCut { through: end, chain, opaque_root_digest: root } = parked.cut();
     let link = won.segment().map_or(Link::Segment, |segment| match &segment.genesis.predecessor {
         Predecessor::Empty { opaque_root_digest } if *opaque_root_digest == root => Link::Start,
         Predecessor::Checkpoint(checkpoint) => Link::At { through: checkpoint.through.0, same_chain: checkpoint.chain == chain },
@@ -584,7 +587,7 @@ fn rolled_to(db: Db, end: std::result::Result<End, Unfinished<Anomaly>>, gap: Ga
 }
 
 /// Carries out one act of a takeover seal.
-async fn hot_act(seal: &HotSeal<'_>, act: hot_run::Act) -> Result<hot_run::Told<Sealed, Versioned<Head>, Refusal, Anomaly>> {
+async fn hot_act(seal: &HotSeal<'_>, act: hot_run::Act) -> Result<hot_run::Told<Sealed, Versioned<Head>, Cause, Anomaly>> {
     use hot_run::Told;
     let HotSeal { db, log, over, decided, continues } = *seal;
     let expected = HeadVersion(over.version());
@@ -597,11 +600,11 @@ async fn hot_act(seal: &HotSeal<'_>, act: hot_run::Act) -> Result<hot_run::Told<
             };
             match result {
                 Ok(sealed) => Told::Won(sealed),
-                Err(WriteError::Definite(refusal)) => {
+                Err(WriteFailure::Definite(refusal)) => {
                     crate::lifecycle::report_contradicted_fence(db, &decided.value, &refusal);
                     Told::Refused(refusal)
                 }
-                Err(WriteError::Unknown(unknown)) => {
+                Err(WriteFailure::Unknown(unknown)) => {
                     tracing::debug!(target: "rtdb_multi::cell", %db, cause = ?unknown.cause,
                         "A hot seal's outcome was unknown, and the head is read for it");
                     Told::Unknown

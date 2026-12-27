@@ -1,7 +1,7 @@
 //! The erase job: successors and punctures across the issuer and its descendants, with no database woken.
 
+use bijection_object_store::{Bucket, RegisterError, Condition, BucketEntries, Objects, BucketListPage, Tag, Versioning};
 use rtdb_value::error::public;
-use logkeeper_proto::{Bucket, Condition, Objects, RegisterError, Tag, Versioning};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use std::collections::BTreeMap;
@@ -1415,8 +1415,14 @@ impl Bucket for CrashingBucket {
 
     fn versioning(&self) -> futures::future::BoxFuture<'_, std::result::Result<Versioning, RegisterError>> { self.inner.versioning() }
 
-    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
+    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<BucketEntries, RegisterError>> {
         self.inner.list(prefix)
+    }
+
+    fn list_page<'a>(
+        &'a self, prefix: &'a str, after: Option<&'a str>, limit: usize,
+    ) -> futures::future::BoxFuture<'a, std::result::Result<BucketListPage, RegisterError>> {
+        self.inner.list_page(prefix, after, limit)
     }
 }
 
@@ -1430,7 +1436,7 @@ async fn crashing_cell() -> (Cell, Arc<std::sync::Mutex<Crash>>, Arc<std::sync::
         })
     };
     let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", bucket("primary"), bucket("secondary"), keyhome::KeyRuntime::host()).await.unwrap();
-    let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap(), rtdb_effects::system::entropy()));
+    let kms = Arc::new(keyhome::MemoryKms::new(logkeeper_primitives::Key32::new([7; 32]), rtdb_effects::system::entropy()));
     let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms));
     (Cell::with_keyrings(Arc::new(UnitKeyrings::new(lineages))), crash, crashed)
 }
@@ -1471,8 +1477,14 @@ impl Bucket for HeldBucket {
 
     fn versioning(&self) -> futures::future::BoxFuture<'_, std::result::Result<Versioning, RegisterError>> { self.inner.versioning() }
 
-    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
+    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<BucketEntries, RegisterError>> {
         self.inner.list(prefix)
+    }
+
+    fn list_page<'a>(
+        &'a self, prefix: &'a str, after: Option<&'a str>, limit: usize,
+    ) -> futures::future::BoxFuture<'a, std::result::Result<BucketListPage, RegisterError>> {
+        self.inner.list_page(prefix, after, limit)
     }
 }
 
@@ -1487,7 +1499,7 @@ async fn fork_in_the_middle_of_a_pass(
         Arc::new(HeldBucket { inner: keyhome::MemoryKeyBucket::new(name), hold: Arc::clone(&hold) })
     };
     let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", bucket("primary"), bucket("secondary"), keyhome::KeyRuntime::host()).await.unwrap();
-    let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap(), rtdb_effects::system::entropy()));
+    let kms = Arc::new(keyhome::MemoryKms::new(logkeeper_primitives::Key32::new([7; 32]), rtdb_effects::system::entropy()));
     let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms)))));
     cell.at(1_000);
     cell.create(DATABASE).await;
@@ -1809,8 +1821,14 @@ impl Bucket for RecoveryRefusing {
 
     fn versioning(&self) -> futures::future::BoxFuture<'_, std::result::Result<Versioning, RegisterError>> { self.inner.versioning() }
 
-    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
+    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<BucketEntries, RegisterError>> {
         self.inner.list(prefix)
+    }
+
+    fn list_page<'a>(
+        &'a self, prefix: &'a str, after: Option<&'a str>, limit: usize,
+    ) -> futures::future::BoxFuture<'a, std::result::Result<BucketListPage, RegisterError>> {
+        self.inner.list_page(prefix, after, limit)
     }
 }
 
@@ -1820,7 +1838,7 @@ async fn an_erase_whose_puncture_reached_only_the_serving_region_stays_pending_u
     let primary = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
     let secondary = Arc::new(RecoveryRefusing { inner: keyhome::MemoryKeyBucket::new("secondary"), ring: Arc::clone(&refused) });
     let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary.clone(), secondary.clone(), keyhome::KeyRuntime::host()).await.unwrap();
-    let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap(), rtdb_effects::system::entropy()));
+    let kms = Arc::new(keyhome::MemoryKms::new(logkeeper_primitives::Key32::new([7; 32]), rtdb_effects::system::entropy()));
     let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms)))));
     let (_writer, data) = erased_from_a_small_file(&cell).await;
     let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
@@ -1882,8 +1900,14 @@ impl Bucket for ServingOutage {
 
     fn versioning(&self) -> futures::future::BoxFuture<'_, std::result::Result<Versioning, RegisterError>> { self.inner.versioning() }
 
-    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
+    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<BucketEntries, RegisterError>> {
         Box::pin(async move { self.reached()?; self.inner.list(prefix).await })
+    }
+
+    fn list_page<'a>(
+        &'a self, prefix: &'a str, after: Option<&'a str>, limit: usize,
+    ) -> futures::future::BoxFuture<'a, std::result::Result<BucketListPage, RegisterError>> {
+        Box::pin(async move { self.reached()?; self.inner.list_page(prefix, after, limit).await })
     }
 }
 
@@ -1898,7 +1922,7 @@ async fn an_outage_over_a_lagging_recovery_copy_keeps_the_patch_and_the_erase_ow
     let primary = Arc::new(ServingOutage { inner: keyhome::MemoryKeyBucket::new("primary"), out: Default::default() });
     let secondary = Arc::new(RecoveryRefusing { inner: keyhome::MemoryKeyBucket::new("secondary"), ring: Arc::clone(&refused) });
     let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary.clone(), secondary, keyhome::KeyRuntime::host()).await.unwrap();
-    let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap(), rtdb_effects::system::entropy()));
+    let kms = Arc::new(keyhome::MemoryKms::new(logkeeper_primitives::Key32::new([7; 32]), rtdb_effects::system::entropy()));
     let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms)))));
     let (_writer, data) = erased_from_a_small_file(&cell).await;
     let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
@@ -1973,15 +1997,14 @@ const TERMINAL_RETENTION_UNTIL: Timestamp = Timestamp(35 * 86_400_000_000 + 3_00
 
 async fn retained_end(
     cell: &Cell, db: Uuid, until: Timestamp,
-) -> (rtdb_log::PoolLog, rtdb_store::register::RegisterStore, rtdb_store::register::Cell, logkeeper_contract::Versioned<logkeeper_contract::Head>) {
-    use logkeeper_contract::{Ending, Next};
+) -> (rtdb_log::PoolLog, rtdb_store::register::RegisterStore, rtdb_store::register::Cell, logkeeper_proto::Versioned<logkeeper_proto::Head>) {
+    use logkeeper_proto::{Ending, Next};
     use rtdb_value::coord::TerminalCut;
     use rtdb_log::{ended::LogEnded, terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, fixture_decisions}};
     use rtdb_store::register::{CasOutcome, Cell as CellName, Db, Pool};
 
     let scope = super::cell_logs::CellLogs::scope();
-    let pool = rtdb_log::PoolLog::new(Arc::new(cell.logs.handle(1)), cell.logs.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone())
-        .with_own_keepers(cell.logs.own_keepers());
+    let pool = rtdb_log::PoolLog::new(Arc::new(cell.logs.handle(1)), cell.logs.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone());
     let log = pool.database(db);
     let parked = log.head().await.unwrap();
     let through = parked.value.recorded();
@@ -1990,7 +2013,7 @@ async fn retained_end(
         ..TerminalDecision::successor(Db(OTHER), TerminalCut { position: through.0, time_micros: None }, [7; 32])
     };
     let end = Next::End(Ending::Closed { expected_end: through, memo: decision.memo().unwrap().encode().into_bytes() });
-    let ended = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.log_ref(), parked.version, end)).await.unwrap().into_head();
+    let ended = log.heads().seal(logkeeper_proto::SealEnvelope::new(&log.log_ref(), parked.version, end)).await.unwrap().into_head();
     let registers = rtdb_store::register::RegisterStore::in_memory();
     let cell_name = CellName::new(scope.cell.as_str());
     let key = TerminalRegisters::terminal_key(&cell_name, Db(db)).unwrap();
@@ -3433,8 +3456,14 @@ impl Bucket for HoldingBucket {
 
     fn versioning(&self) -> futures::future::BoxFuture<'_, std::result::Result<Versioning, RegisterError>> { self.inner.versioning() }
 
-    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
+    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<BucketEntries, RegisterError>> {
         self.inner.list(prefix)
+    }
+
+    fn list_page<'a>(
+        &'a self, prefix: &'a str, after: Option<&'a str>, limit: usize,
+    ) -> futures::future::BoxFuture<'a, std::result::Result<BucketListPage, RegisterError>> {
+        self.inner.list_page(prefix, after, limit)
     }
 }
 
@@ -3446,7 +3475,7 @@ async fn two_issuers_racing_on_one_leaf_leave_the_page_their_descendant_reads_ho
         inner: keyhome::MemoryKeyBucket::new("primary"), hold: Arc::clone(&hold), held: Arc::clone(&held), release: Arc::clone(&release),
     });
     let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary, Arc::new(keyhome::MemoryKeyBucket::new("secondary")), keyhome::KeyRuntime::host()).await.unwrap();
-    let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap(), rtdb_effects::system::entropy()));
+    let kms = Arc::new(keyhome::MemoryKms::new(logkeeper_primitives::Key32::new([7; 32]), rtdb_effects::system::entropy()));
     let secrets = Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms));
     let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(secrets.clone())));
     let other_node = cell.erasure_from_node(Arc::new(UnitKeyrings::new(secrets)));
@@ -3491,7 +3520,7 @@ async fn two_issuers_racing_on_one_leaf_leave_the_page_their_descendant_reads_ho
         release.notify_one();
         ran
     };
-    let (childs, parents) = logkeeper_effects::join2(child_pass, parents).await;
+    let (childs, parents) = bijection_effects::join2(child_pass, parents).await;
     parents.unwrap();
     childs.unwrap();
 
@@ -3568,8 +3597,14 @@ impl Bucket for ContendingBucket {
 
     fn versioning(&self) -> futures::future::BoxFuture<'_, std::result::Result<Versioning, RegisterError>> { self.inner.versioning() }
 
-    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
+    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<BucketEntries, RegisterError>> {
         self.inner.list(prefix)
+    }
+
+    fn list_page<'a>(
+        &'a self, prefix: &'a str, after: Option<&'a str>, limit: usize,
+    ) -> futures::future::BoxFuture<'a, std::result::Result<BucketListPage, RegisterError>> {
+        self.inner.list_page(prefix, after, limit)
     }
 }
 
@@ -3580,7 +3615,7 @@ async fn a_starved_erase() -> (Cell, Timestamp) {
         inner: keyhome::MemoryKeyBucket::new("primary"), rival: Arc::clone(&rival), rivalling: Default::default(), rivals: Default::default(),
     });
     let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary, Arc::new(keyhome::MemoryKeyBucket::new("secondary")), keyhome::KeyRuntime::host()).await.unwrap();
-    let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap(), rtdb_effects::system::entropy()));
+    let kms = Arc::new(keyhome::MemoryKms::new(logkeeper_primitives::Key32::new([7; 32]), rtdb_effects::system::entropy()));
     let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms));
     let competing_node = Arc::new(UnitKeyrings::new(Arc::clone(&lineages)));
     let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(lineages)));
@@ -4056,7 +4091,7 @@ struct OpenerPublisher<'a>(&'a rtdb_writer::DatabaseOpener);
 
 impl rtdb_erasure::OwedErases for OpenerPublisher<'_> {
     fn publish<'a>(&'a self, log: &'a rtdb_log::DatabaseLog, _: rtdb_log::ended::LogEnded)
-        -> logkeeper_contract::BoxFuture<'a, rtdb_value::error::Result<()>>
+        -> logkeeper_proto::BoxFuture<'a, rtdb_value::error::Result<()>>
     {
         Box::pin(async move {
             let head = log.head().await.map_err(rtdb_log::log_error)?;
@@ -4078,7 +4113,7 @@ async fn dropped_with_an_owed_erase(quarantined: bool) -> (Cell, rtdb_log::Datab
 async fn dropped_with_an_owed_erase_above_a_root(quarantined: bool, forked: bool)
     -> (Cell, rtdb_log::DatabaseLog, rtdb_log::ended::LogEnded, (u64, [u8; 32]))
 {
-    use logkeeper_contract::{Ending, Next, SealEnvelope};
+    use logkeeper_proto::{Ending, Next, SealEnvelope};
 
     let cell = Cell::new();
     cell.at(1_000);
@@ -4126,7 +4161,7 @@ struct BirthDuringPublication<'a> {
 
 impl rtdb_erasure::OwedErases for BirthDuringPublication<'_> {
     fn publish<'a>(&'a self, _: &'a rtdb_log::DatabaseLog, _: rtdb_log::ended::LogEnded)
-        -> logkeeper_contract::BoxFuture<'a, rtdb_value::error::Result<()>>
+        -> logkeeper_proto::BoxFuture<'a, rtdb_value::error::Result<()>>
     {
         Box::pin(async {
             self.cell.child(DATABASE, self.at, self.root).await;
@@ -4231,22 +4266,10 @@ struct RefusingPublisher;
 
 impl rtdb_erasure::OwedErases for RefusingPublisher {
     fn publish<'a>(&'a self, _: &'a rtdb_log::DatabaseLog, _: rtdb_log::ended::LogEnded)
-        -> logkeeper_contract::BoxFuture<'a, rtdb_value::error::Result<()>>
+        -> logkeeper_proto::BoxFuture<'a, rtdb_value::error::Result<()>>
     {
         Box::pin(async { Err(Anomaly::gone("This member cannot open the database")) })
     }
-}
-
-/// An operator's statement about every keeper store that does not answer for itself.
-struct EveryStoreDestroyed;
-
-impl rtdb_log::unread::DestroyedStores for EveryStoreDestroyed {
-    fn statement<'a>(&'a self, _: &'a logkeeper_contract::Member)
-        -> logkeeper_contract::BoxFuture<'a, rtdb_value::error::Result<Option<String>>>
-    {
-        Box::pin(async { Ok(Some("shredded".to_owned())) })
-    }
-    fn answered(&self, _: &logkeeper_contract::Member, _: &str) {}
 }
 
 /// A refusal over a log that opens whole proves no loss, whatever its code says about a retry. The mark stays open, no
@@ -4263,8 +4286,7 @@ async fn a_refused_publication_over_a_whole_log_only_makes_the_disposal_wait() {
     let collector = Collector::over(&storage, cell.keeper_time(DATABASE));
     let marks = cell.storage.masking_marks().cloned().unwrap();
     for pass in 1..=2 {
-        // The statement about the keepers changes nothing while they answer and the log opens.
-        let order = DropOrder { owed: &RefusingPublisher, destroyed: &EveryStoreDestroyed, ..DropOrder::unknown() };
+        let order = DropOrder { owed: &RefusingPublisher, ..DropOrder::unknown() };
         let kept = collector.dispose_ordered(&cell.key_retirement, &log, ended, order).await.unwrap_err();
         assert_eq!(kept.code, rtdb_gc::errors::UNCERTIFIED_COVERAGE);
         assert!(matches!(marks.standing(store, ended).await.unwrap(), MarkStanding::Open(mark) if mark.erase.is_none()));
@@ -4278,8 +4300,8 @@ async fn a_refused_publication_over_a_whole_log_only_makes_the_disposal_wait() {
     assert!(matches!(marks.standing(store, ended).await.unwrap(), MarkStanding::Closed(mark) if mark.erase().is_some()));
 }
 
-/// Every keeper lost the segment of the owed erase, which lies above the newest stored root. Without a statement about the
-/// stores the disposal waits. With one, the fork is flagged with the lost range and with the erase as its ledger entry
+/// Every keeper lost the segment of the owed erase, which lies above the newest stored root. Until the operator signs that the
+/// stores were destroyed the disposal waits. Then the fork is flagged with the lost range and with the erase as its ledger entry
 /// describes it, and only then does the mark close.
 #[tokio::test]
 async fn an_owed_erase_in_a_lost_range_above_the_root_is_named_on_the_living_fork() {
@@ -4307,7 +4329,8 @@ async fn an_owed_erase_in_a_lost_range_above_the_root_is_named_on_the_living_for
     assert!(matches!(marks.standing(store, ended).await.unwrap(), MarkStanding::Open(_)), "a store that may return proves no loss");
     assert_eq!(OwedErase::of(store, DATABASE).await.unwrap(), None);
 
-    let order = DropOrder { owed: &publisher, destroyed: &EveryStoreDestroyed, ..DropOrder::unknown() };
+    cell.logs.attest_replaced_stores().await;
+    let order = DropOrder { owed: &publisher, ..DropOrder::unknown() };
     // The order says nothing about retention holds, so the disposal goes no further than the mark.
     let _uncertified = collector.dispose_ordered(&cell.key_retirement, &log, ended, order).await;
     let owed = OwedErase::of(store, DATABASE).await.unwrap().expect("the erase can never be published");
@@ -4316,8 +4339,7 @@ async fn an_owed_erase_in_a_lost_range_above_the_root_is_named_on_the_living_for
     let lost = owed.unreadable.first().expect("the lost range is named");
     assert_eq!(lost.from, rooted + 1, "everything above the root was asked for");
     assert!(owed.unreadable.iter().any(|range| (range.from..=range.through).contains(&position)));
-    assert!(matches!(&lost.proof, UnreadableProof::StoredNowhere { destroyed, .. }
-        if !destroyed.is_empty() && destroyed.iter().all(|store| store.statement == "shredded")));
+    assert!(matches!(&lost.proof, UnreadableProof::Attested { .. }));
     let [named] = owed.named.as_slice() else { panic!("one erase is owed: {:?}", owed.named) };
     assert_eq!(named.position, position);
     assert_eq!(named.erase_ids, [hex_bytes(&rtdb_typed_model::submit::erasure_id(Version(position), 0))], "the id its caller would have got");
@@ -4343,11 +4365,12 @@ async fn an_operator_is_told_of_a_lost_erase_before_its_record_is_stored() {
     let (store, storage) = (cell.store.as_ref(), cell.erasure());
     let collector = Collector::over(&storage, cell.keeper_time(DATABASE));
     cell.logs.replace_keepers(2_000);
+    cell.logs.attest_replaced_stores().await;
     let flag = Passthrough::register_entry(Register::Lineage, &format!("{}/owed-erases/{}", CHILD.simple(), DATABASE.simple())).unwrap();
     store.create(flag.key(), bytes::Bytes::from_static(b"damaged")).await.unwrap();
 
     let publisher = OpenerPublisher(&cell.storage);
-    let order = DropOrder { owed: &publisher, destroyed: &EveryStoreDestroyed, ..DropOrder::unknown() };
+    let order = DropOrder { owed: &publisher, ..DropOrder::unknown() };
     collector.dispose_ordered(&cell.key_retirement, &log, ended, order).await.unwrap_err();
     assert_eq!(OwedErase::of(store, DATABASE).await.unwrap(), None);
     let marks = cell.storage.masking_marks().cloned().unwrap();
@@ -4366,12 +4389,13 @@ struct RacedPublisher<'a> {
 
 impl rtdb_erasure::OwedErases for RacedPublisher<'_> {
     fn publish<'a>(&'a self, log: &'a rtdb_log::DatabaseLog, ended: rtdb_log::ended::LogEnded)
-        -> logkeeper_contract::BoxFuture<'a, rtdb_value::error::Result<()>>
+        -> logkeeper_proto::BoxFuture<'a, rtdb_value::error::Result<()>>
     {
         Box::pin(async move {
             let order = rtdb_erasure::DropOrder { owed: &self.winner, ..rtdb_erasure::DropOrder::unknown() };
             let _uncertified = self.collector.dispose_ordered(self.retirement, log, ended, order).await;
             self.logs.replace_keepers(2_000);
+            self.logs.attest_replaced_stores().await;
             Err(Anomaly::gone("The log is gone"))
         })
     }
@@ -4388,7 +4412,7 @@ async fn a_pass_that_loses_the_race_for_the_mark_records_no_lost_erase() {
     let (store, storage) = (cell.store.as_ref(), cell.erasure());
     let collector = Collector::over(&storage, cell.keeper_time(DATABASE));
     let raced = RacedPublisher { collector: &collector, retirement: &cell.key_retirement, winner: OpenerPublisher(&cell.storage), logs: &cell.logs };
-    let order = DropOrder { owed: &raced, destroyed: &EveryStoreDestroyed, ..DropOrder::unknown() };
+    let order = DropOrder { owed: &raced, ..DropOrder::unknown() };
     let kept = collector.dispose_ordered(&cell.key_retirement, &log, ended, order).await.unwrap_err();
     assert_eq!(kept.code, rtdb_gc::errors::UNCERTIFIED_COVERAGE);
     assert!(kept.message.as_deref().is_some_and(|message| message.contains("Another disposal pass closed it meanwhile")), "{kept:?}");
@@ -4504,7 +4528,7 @@ async fn a_late_history_stays_hidden_and_is_punctured_when_its_publication_is_ro
         barrier.release.notify_one();
         position
     };
-    let (published, position) = logkeeper_effects::join2(publish, erase).await;
+    let (published, position) = bijection_effects::join2(publish, erase).await;
     assert_eq!(published.unwrap(), rtdb_catalog::Decision::Applied);
     child.retained_root(None).await.unwrap();
     assert!(history_objects(&cell.reader(CHILD).await).await.is_empty());
@@ -4706,7 +4730,7 @@ async fn a_told_hold_of_a_dropped_database_with_a_lost_tail_stays_until_the_ruli
     // No log of this suite loses a part for good, so the record that a pass writes about one is planted.
     OwedErase {
         database: DATABASE, end, erased_through: None, last_masking: end, named: Vec::new(), refusal: "planted".into(), relatives: Default::default(),
-        unreadable: vec![UnreadableRange { from: end, through: end, proof: UnreadableProof::KeyRetired { segment: Uuid::from_u128(9) } }],
+        unreadable: vec![UnreadableRange { from: end, through: end, proof: UnreadableProof::Attested { at_ms: 9 } }],
     }.record(store).await.unwrap();
 
     let collector = Collector::over(&storage, cell.keeper_time(DATABASE));
@@ -4912,7 +4936,7 @@ async fn an_erase_over_an_awake_database_with_every_root_object_damaged_ends_wit
     assert!(collected.pending > 0, "the pass stays owed");
     let head = log.head().await.unwrap();
     let needed = || async {
-        ByReachability::without_retirement().history_writer_needed(&cell.erasure(), &log, &head, &rtdb_log::unread::NoneDestroyed).await.unwrap()
+        ByReachability::without_retirement().history_writer_needed(&cell.erasure(), &log, &head).await.unwrap()
     };
     assert_eq!(needed().await, HistoryWriter::ReplaceRoot(Some(damaged)));
     writer.reclaim_keys().await.unwrap();
@@ -5041,7 +5065,7 @@ async fn an_erase_over_a_fork_with_a_damaged_birth_root_ends_parked_and_awake() 
         let collected = Reclamation::over(&cell.erasure(), cell.keeper_time(CHILD)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
         if let Some(child) = &child {
             assert!(collected.pending > 0, "the pass stays owed");
-            assert_eq!(reach.history_writer_needed(&cell.erasure(), &log, &head, &rtdb_log::unread::NoneDestroyed).await.unwrap(), HistoryWriter::ReplaceRoot(None));
+            assert_eq!(reach.history_writer_needed(&cell.erasure(), &log, &head).await.unwrap(), HistoryWriter::ReplaceRoot(None));
             child.replace_damaged_root(None).await.unwrap();
             assert!(CollectionRecords::new(cell.store.as_ref()).has_published_root(CHILD).await.unwrap());
         } else {
@@ -5370,9 +5394,9 @@ async fn a_dropped_loss_successor_retires_its_log_segments_early_and_blocks_read
     }
     // Dropped log segments were retired early without waiting for Gone, settling frame and image reviews.
     let records = CollectionRecords::new(cell.store.as_ref());
+    let end = child_log.head().await.unwrap().value.recorded();
     assert!(
-        records.log_keys_retired(CHILD).await.unwrap().is_some()
-            || !records.segment_retirements(CHILD).await.unwrap().is_empty(),
+        records.log_retirement(CHILD).await.unwrap().unreadable_from(end).is_some(),
         "dropped successor must retire its log segments during Sweep",
     );
     cell.past_lease();
@@ -5550,8 +5574,8 @@ async fn late_fenced_upload_blocked_by_absent_keyring_tombstone_live_ring_hold_a
 /// The head of `lost` as a declared loss above its root at `at` leaves it, continued by `successor`. Nothing seals it.
 async fn lost_after(
     cell: &Cell, lost: Uuid, at: u64, successor: Uuid,
-) -> logkeeper_contract::Versioned<logkeeper_contract::Head> {
-    use logkeeper_contract::{DurablePoint, EndCause, FenceCertificate, Head, LossCertificate, LossEvidence, Lsn};
+) -> logkeeper_proto::Versioned<logkeeper_proto::Head> {
+    use {logkeeper_proto::{DurablePoint, EndCause, Head, LossCertificate, LossEvidence}, logkeeper_contract::{FenceCertificate, Lsn}};
     use rtdb_log::{head_annex::HeadAnnex, succession::{Succession, Successor}};
 
     let image = rtdb_fold_persisted::durable_roots::newest_object_through(cell.store.as_ref(), lost, Some(Lsn(at))).await.unwrap().unwrap();

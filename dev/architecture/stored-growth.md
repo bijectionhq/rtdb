@@ -21,7 +21,6 @@ The question behind each row is this: a database runs for years at one or two co
 | Admissions, `collection/object-admission` | Each stored name that was ever retired or closed | It refuses a late write under a name whose object is gone | About 40 bytes and one name. A pass lists the names of a directory, so its requests grow by one per thousand names. |
 | Recovery history, one chunk per 16 log records, with its manifest | Commits | It is the history itself, and goes only below the history floor | The size of the log |
 | Tombstones of punctured keys, in the key service | Each publication and each log segment | A key that is gone must stay gone in both regions | One small row each |
-| Releases, `collection/keeper-release`, for staging that was given up | Each abandoned or discarded publication | It goes below the history floor and after the receipt retention, but no earlier than thirty seconds after the closing, whichever is later | One small row each |
 | Member records, `register/member` | Each node process that crashed | A clean stop withdraws the row, and a crash leaves it. The census of members reads every row. | One row each |
 | Progress of an erase, `KeyFamily::EraseProgress`, and the records of a restore, `KeyFamily::AdapterEvidence` | Each erase and each restore | They end only with the database | A few small objects each |
 | Recovery images, with `witness/barrier`, `witness/manifest`, `witness/tenure`, `witness/parked` and `witness/part` | Each recovery pass, and each awake database in it | Nothing deletes an image, and the recovery bucket denies deletion | A full copy of each awake database in each pass |
@@ -53,16 +52,8 @@ The other rows are small. They are listed so that nobody takes them for bounded.
 | `collection/retired` | deleted | What a root no longer names | Publication that retires something | Its collection, once every file is gone |
 | `collection/final-retirement` | deleted | What the ended database no longer names | One per disposal | At disposal |
 | `collection/claims` | deleted | Protection of an upload | Upload | Publication, or `collect_orphans` after an abandoned one |
-| `collection/segment-drops` | deleted | Journal of dropped segments | Dropped log segment | The journal's own reconciliation, at the latest at disposal |
-| `collection/log-keys-retired` | deleted | Proof that no key of an ended log is left | One per ended log | At disposal |
-| `collection/key-sweep` | deleted | Place of the sweep over segment keys | One per database | At disposal |
-| `collection/segment-drop-cursor` | deleted | Place of the pass over the segment journal | One per database | At disposal |
-| `collection/writer-drop-cursor` | deleted | The writer’s independent position in the segment drop journal | One per database | `finish_disposal` removes it with the journal |
-| `collection/keeper-release` | deleted | Index of outstanding keeper work | Dropped segment, and publication given up | `settle_keeper_release` for a segment. Staging that was given up waits for the history floor, see above. |
-| `collection/keeper-journal` | deleted | Genesis stores and their settlement | One per registered segment, including settled segments | Disposal or ended-node cleanup after sealing the log. A bounded pass removes late writes. |
-| `collection/keeper-registration` | stays | Whether the keeper journal accepts duties | One per log | Closure survives journal cleanup and refuses delayed registrations. |
+| `collection/log-retirement` | overwritten | How far the log is given up, and which keys, keeper copies and copies in the recovery history are still owed | One per database, written at each step of a retirement | Never, so that a node that slept through the disposal finds the log given up. A pass names at most 16 key leases, and the list of owed copies shrinks as the copies go. |
 | `collection/staged-payload` | deleted | Key custody of a staged page | Staged page | `retire_staged_payload`, at the start of a writer and around each publication |
-| `collection/segment-demand` | deleted | Hint that segment work is owed | One per database | `segment_collection_due`, once no segment is pending |
 | `collection/tombstone` | deleted | Mark of a disposal under way | One per disposal | `forget_tombstones`, once the disposal is ready |
 | `collection/retired-key-leases` | overwritten | Lease deadlines of punctured keys, merged | One per database | Stays after the disposal, sealed |
 | `collection/held-answer-floor` | overwritten | Floor of the recorded answers | One per database | Stays, or the fence would start at generation zero |
@@ -124,8 +115,7 @@ The other rows are small. They are listed so that nobody takes them for bounded.
 | `register/terminal-principal-revocation` | stays | Final revocation of a principal | One per revoked principal | Never |
 | `register/census-fence` | deleted | Lower bound of a census read | One per database | At disposal |
 | `register/parked-seal` | deleted | Newest parked end | One per database, written at each park | At disposal |
-| `register/pool-segment-hold` | deleted | Segments that a moved database left behind | Move between pools | Once the keepers gave the bytes up |
-| `register/destroyed-keeper-store` | stays | An operator's word that a keeper's store is gone | Such a statement | Never |
+| `register/pool-segment-hold` | deleted | Segments that a moved database left behind | Move between pools | `PoolHolds` in the pool that the database left, every 30 seconds, once Logkeeper has no segment of the database on record that this pool wrote |
 | `register/grant-roots` | overwritten | Grant roots | One per cell | Never |
 | `register/authority-cut` | overwritten | Authority cut and its closure | One per cell | Never |
 | `register/founder-authority` | overwritten | Authority of a founder family | One per family | Never |
@@ -171,7 +161,7 @@ These names are built by hand, so the check does not see them.
 | Index of the seal archive | One manifest per database, written again for each pack of 256 records | One per database | It shrinks below the archive's own bound, which follows the history floor |
 | `registers/rtdb/keepers/<domain>/<database>/evidence/<digest>` | The evidence of an End, and the seal that a suspension keeps, each named by its content | One per distinct suspended cut, one per End, and one per refused attempt of either | The disposal of the database, except the one that its last head names. So one small object stays for each ended database, beside its head. A head that stops naming one does not delete it, because the same cut can be suspended again and give the same digest, and a late delete would remove an object that a head names. |
 | `registers/rtdb/keepers/<domain>/<database>/seal-preparations` | Cuts prepared for a park or a resume | One per database. A published seal removes the older entries. | Nothing deletes the object |
-| `registers/rtdb/keepers/<domain>/<database>/installed-keepers`, a directory and its pages | Members of the installed segments | One directory per database, and one page for up to 32 segments. An emptied page is used again. | Nothing deletes the objects |
+| `registers/rtdb/keepers/<domain>/<database>/restore-staging` | Manifest of a restore: its base and its hidden working head | One per database that was ever restored. A later restore writes over it. | Nothing deletes the object |
 | `registers/rtdb/keepers/<domain>/<database>/held-votes` | Open votes kept before a fence | One per database, with at most 16 segments | Nothing deletes the object |
 | `head/<domain>/` for a database that was never born | Tombstone that no birth can follow | One per reservation that was retired before its birth | Never. A late birth would find an empty slot without it. |
 | Key service rows, and `custody/v1/` in the other region | Keyrings, their heads and their tombstones | Database, publication and segment | A punctured key leaves its tombstone |

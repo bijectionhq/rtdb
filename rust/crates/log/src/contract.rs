@@ -2,8 +2,8 @@
 //! [`KeeperBoundary`] implementations and decorators (Pass O §3.2, N10(b), N23).
 
 use bytes::Bytes;
-use logkeeper::{Condition, Objects, RegisterError, Tag};
-use logkeeper_proto::TaggedObject;
+use bijection_object_store::{Condition, Objects, RegisterError, Tag};
+use bijection_object_store::TaggedObject;
 
 #[path = "contract_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -77,10 +77,10 @@ pub async fn exercise_registers(store: &dyn Objects, key: &str) {
 mod tests {
     use std::{num::NonZeroU32, sync::Arc, time::Duration};
 
-    use logkeeper::{LogConfig, MemoryRegisters};
-    use logkeeper_contract::{Clock, NodeId, Refusal};
+    use {logkeeper::LogConfig, logkeeper_testkit::MemoryRegisters};
+    use {logkeeper_proto::{Clock, Cause}, logkeeper_contract::NodeId};
     use logkeeper_testkit::MemorySegmentKeys;
-    use logkeeper_effects::Skew;
+    use bijection_effects::Skew;
     use rtdb_effects::{deterministic::CallFault, deterministic::CallRule, deterministic::DeterministicEffects, deterministic::FaultPlan, deterministic::Occurrence, deterministic::ProcessIdentity, deterministic::Seed, deterministic::TraceOutcome};
     use rtdb_value::error::Anomaly;
 
@@ -159,7 +159,7 @@ mod tests {
             for m in members.iter().filter(|m| &m.zone != first_zone) {
                 assert!(keepers.stop(m.keeper));
             }
-            assert_eq!(log.witness(&group_ref(&scope)).await, Err(Refusal::Unreachable));
+            assert_eq!(log.witness(&group_ref(&scope)).await, Err(Cause::Unreachable));
 
             // Restart with Retained media and explicit constant Skew.
             let skew = Skew {

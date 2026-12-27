@@ -27,7 +27,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use futures::{StreamExt, stream};
-use logkeeper_effects::{WallClock, WallTime};
+use bijection_effects::{WallClock, WallTime};
 use rtdb_identity::{Certified, network_caps::CellChannel};
 use rtdb_identity::issuer_records::PoolDomainRecord;
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
@@ -99,7 +99,7 @@ impl AdminCall {
         Self { permit, caller }
     }
 
-    fn receipt_key(&self, now: WallTime, entropy: &dyn logkeeper_effects::Entropy) -> Result<(i64, ReceiptKey)> {
+    fn receipt_key(&self, now: WallTime, entropy: &dyn bijection_effects::Entropy) -> Result<(i64, ReceiptKey)> {
         self.permit.require_live(now)?;
         let now = now.as_millis();
         Ok((now, ReceiptKey {
@@ -124,7 +124,7 @@ struct ControlDispatcher {
 
 impl ControlDispatcher {
     /// The head of `db`, which `pool` addresses.
-    async fn head(&self, pool: &Pool, db: Db) -> Result<logkeeper_contract::ReadResult<rtdb_log::scoped_head::HeadObservation>> {
+    async fn head(&self, pool: &Pool, db: Db) -> Result<logkeeper_proto::ReadResult<rtdb_log::scoped_head::HeadObservation>> {
         let cell = Cell::new(self.dialer.identity().scope().cell.as_str());
         Ok(self.heads.read(&self.registers.control_records().placed(&cell, pool, db).await?).await)
     }
@@ -136,7 +136,7 @@ impl ActDispatcher for ControlDispatcher {
         // Before a record stands under the id: the record of a refused birth would let its writer reach the id, and learn that
         // somebody used it.
         match self.head(pool, db).await? {
-            Err(logkeeper_contract::Refusal::NotFound) => {}
+            Err(logkeeper_proto::Cause::NotFound) => {}
             Err(refusal) if rtdb_log::refusal::is_retired_unborn(&refusal) => return Err(Anomaly::from_code(
                 rtdb_cell_registers::errors::PLANNED_ENDED, format!("{db} ended unborn; no database is born under it"))),
             Ok(_) => return Err(Anomaly::from_code(rtdb_cell_registers::errors::CLAIMED_ID_TAKEN, format!("{db} has a head"))),
@@ -154,7 +154,7 @@ impl ActDispatcher for ControlDispatcher {
     async fn ended_unborn(&self, pool: &Pool, db: Db) -> Result<bool> {
         match self.head(pool, db).await? {
             Err(refusal) if rtdb_log::refusal::is_retired_unborn(&refusal) => Ok(true),
-            Ok(_) | Err(logkeeper_contract::Refusal::NotFound) => Ok(false),
+            Ok(_) | Err(logkeeper_proto::Cause::NotFound) => Ok(false),
             Err(error) => Err(rtdb_log::log_error(error)),
         }
     }
@@ -289,7 +289,7 @@ impl ControlDispatcher {
         }
         let reference = self.head_reference(&cell, pool, db).await?;
         match self.heads.read(&reference).await {
-            Err(logkeeper_contract::Refusal::NotFound) => {
+            Err(logkeeper_proto::Cause::NotFound) => {
                 records.create_founder_authority(&cell, db, pool, initial_bound, control).await?;
             }
             Ok(_) => {
@@ -589,7 +589,7 @@ impl ControlPlane {
         instance: Uuid,
         effects: &rtdb_effects::Effects,
         legal_erasure_bound: Duration,
-        clock_bounds: logkeeper_contract::ClockBounds,
+        clock_bounds: logkeeper_law::ClockBounds,
         home_account: Option<rtdb_domain::cell_account::AccountId>,
     ) -> Result<(Arc<Self>, RouteAppender)> {
         let wall = effects.wall().clone();
@@ -650,7 +650,7 @@ impl ControlPlane {
         instance: Uuid,
         effects: &rtdb_effects::Effects,
         legal_erasure_bound: Duration,
-        clock_bounds: logkeeper_contract::ClockBounds,
+        clock_bounds: logkeeper_law::ClockBounds,
         dispatcher: Arc<dyn ActDispatcher>,
     ) -> Result<(Arc<Self>, RouteAppender)> {
         let wall = effects.wall().clone();
@@ -1353,7 +1353,7 @@ impl ControlPlane {
         let request = &request;
         stream::iter(addresses)
             .map(|address| async move {
-                logkeeper_effects::within(self.dialer.monotonic().as_ref(), ROOT_NOTIFY_TIMEOUT, self.dialer.request(&address, request)).await
+                bijection_effects::within(self.dialer.monotonic().as_ref(), ROOT_NOTIFY_TIMEOUT, self.dialer.request(&address, request)).await
             })
             .buffer_unordered(ROOT_NOTIFIERS)
             .for_each(|_| async {})

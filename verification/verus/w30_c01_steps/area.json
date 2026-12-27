@@ -1,10 +1,8 @@
 {
-  "summary": "Pure decisions for installed keeper trees and pages, live nominations and costed seeks.",
+  "summary": "Pure decisions for live nominations and costed seeks.",
   "caller_sources": [
-    "rust/crates/log/src/scoped_head/installed_keepers/pages.rs",
     "rust/crates/typed-engine/src/read.rs",
-    "rust/crates/fold-persisted/src/persisted/read_set/reader.rs",
-    "rust/crates/log/src/scoped_head/installed_keepers/pages/tree.rs"
+    "rust/crates/fold-persisted/src/persisted/read_set/reader.rs"
   ],
   "flags": [
     "--edition",
@@ -14,8 +12,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::pages_step::slot_after": "rust/crates/log/src/scoped_head/installed_keepers/pages/pages_step.rs",
-    "proof::pages_step::publication": "rust/crates/log/src/scoped_head/installed_keepers/pages/pages_step.rs",
     "proof::read_w30_step::turn": "rust/crates/typed-engine/src/read/read_w30_step.rs",
     "proof::read_w30_step::charged_since": "rust/crates/typed-engine/src/read/read_w30_step.rs",
     "proof::reader_w30_step::directory_answers": "rust/crates/fold-persisted/src/persisted/read_set/reader_w30_step.rs",
@@ -26,40 +22,6 @@
     "proof::laws::charges_add_up": "verification/verus/w30_c01_steps/laws.rs"
   },
   "controls": {
-    "w30_c01_pages_slot_after": {
-      "defect": "Takes the page of a later edit for its own.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/installed_keepers/pages/pages_step.rs",
-          "find": "        Slot::Taken\n",
-          "replace": "        Slot::Installed\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/installed_keepers/pages/pages_step.rs",
-          "function": "slot_after",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w30_c01_pages_publication": {
-      "defect": "Leaves the changed pages of a publication to others.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/scoped_head/installed_keepers/pages/pages_step.rs",
-          "find": "        Published::Owing\n",
-          "replace": "        Published::Complete\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/scoped_head/installed_keepers/pages/pages_step.rs",
-          "function": "publication",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w30_c01_reader_directory_answers": {
       "defect": "Lists every key for a place without a bound.",
       "mutate": [

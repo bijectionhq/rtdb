@@ -1,7 +1,7 @@
 use std::{sync::{Arc, Mutex}, time::Duration};
 
 use rtdb_crypto::{KeyDigest, signed::Signed};
-use logkeeper_effects::{Monotonic, Tick, WallTime};
+use bijection_effects::{Monotonic, Tick, WallTime};
 use rtdb_effects::HeldSince;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_domain::{

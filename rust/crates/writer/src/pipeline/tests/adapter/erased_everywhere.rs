@@ -156,7 +156,7 @@ struct World {
 impl World {
     async fn open() -> Self {
         let lease = Arc::new(ManualLeaseClock::default());
-        let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([41; 32]), rtdb_effects::system::entropy()));
+        let kms = Arc::new(keyhome::MemoryKms::new(logkeeper_primitives::Key32::new([41; 32]), rtdb_effects::system::entropy()));
         let (serving, recovery) = (Arc::new(keyhome::MemoryKeyBucket::new("serving")), Arc::new(keyhome::MemoryKeyBucket::new("recovery")));
         let copies = MemoryBlobStore::new("copies");
         let keys = keyrings(&serving, &recovery, &kms, &lease).await;

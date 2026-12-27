@@ -205,18 +205,15 @@
 -- When the committed head already covers the receipt horizon but the newest published root does not, receipt witness advancement flushes and publishes the current root before returning Advanced.
 -- A pre-append idle Beacon superseded by in-flight policy widening rolls back locally without write recovery and maps to no idle advance or receipt witness RetrySoon.
 -- The writer appends a Beacon when its projected lower bound strictly advances the folded HeadWitness and the current line time, and the certificate verifies the signed groups offline solely from the durable header.
--- An eligible open-window decision skips Stamp during preparation, refresh and ordered admission.
--- Eligibility requires a durable receipt miss, a batchable order without an explicit grant and no time, publication, fence, erasure, generation lease, interest edit or ticket guard.
--- The sequencer covers the proposed ceiling, retained verified lower bound and census floor and steps strictly past the predecessor.
--- The decision sees the retained lower bound as now even when reusing a pre-resolved candidate.
--- The minimum assigned instant among proposals bounds every physical append in the group.
+-- No keeper judges the time of an append, so every decision takes its time from a Stamp round and none from the wall clock of its host.
+-- An open-window write without an earlier receipt joins its round while its reads are prepared; every other write is ordered on a round that began after its intake closed, and one such round serves the rest of its group.
+-- The sequencer covers the upper bound of that round and the census floor and steps strictly past the predecessor.
+-- The decision sees the lower bound of that round as now even when reusing a pre-resolved candidate.
 -- A simulation pause reports the first batchable FIFO head by its actual retry identity before releasing a second caller.
 -- The first preparation in that burst exposes both waiter keys with their ordered positions and commitments only at exact width two.
 -- The observer expires with the burst even if nothing was prepared.
 -- Neither observation guarantees settlement.
 -- The FIFO owner advances the retained lower bound from verified append stamps before publishing the group.
--- Only after every claim is definitely refused on WallAhead may the writer rebuild reads for the rewound suffix at the renewed stand.
--- All affected requests stay pinned in original order and acquire their stamp in the ordered pass.
 -- A hot read-only seat uses the cell clock and cannot consume prepared writer evidence.
 -- A grant requiring prior evidence joins a fresh unsent Stamp round of its segment, and an unseated caller uses the coalesced Witness verb.
 -- A stamped grant's logical commit instant is at least the maximum timestamp of its seed round and therefore at least that round's not_durable_before of the grant's position, when the bound exists.
@@ -224,7 +221,7 @@
 -- Under X-7 the online bound uses the verified round and the active per-answer policy floor.
 -- A grant strictly below a cutoff therefore bounds the earlier observed sync strictly below that cutoff.
 -- Equality does not suffice, and a commit's instant never bounds that commit's own durability.
--- A grant without a seed round gives no such bound: a successor can recover a frame that one slow keeper stored under its ceiling and that no second clock accepted.
+-- A grant without a seed round gives no such bound: a successor can recover a frame that one slow keeper stored and that no second clock accepted.
 -- A decision takes its time floor from its grant and the committed predecessor.
 -- No decision judges durable_by, Appended stamps, or any other quantity obtained after the append.
 -- Decisions and grants never order a logical commit instant against a keeper reading from another round.
@@ -315,8 +312,9 @@
 -- A root is appended only from a value formed after its object was put, and only while the claim on that object outlives the commit margin.
 -- The claim on a root's object is asked after the applied prefix has admitted the root, since that admission derives the root's image again and can take longer than the margin.
 -- A claim names its database, its writer epoch and its deadline. Only that writer appends a record under it, and the record is refused once a keeper has shown the deadline past.
--- The deadline also bounds the append at the keepers: each refuses the record once its clock, taken as far behind as the clock bounds allow, can be at the deadline. So a writer that stopped after its own check orders no record whose objects a collector may have taken.
--- A record that a keeper refused so is answered as a claim that ended, and the objects are uploaded again. It is not decided again at a later time.
+-- Just before each send of a group that names such objects, the writer asks the keepers for the time, and it sends nothing once the true time can be at the deadline. The write is answered as a claim that ended, and the objects are uploaded again.
+-- It judges the deadline again once the group is acknowledged, by the time that passed on its own clock since that round, a suspension of its host included. A group whose deadline can have passed by then is unknown: it is not acknowledged, and recovery reads whether the log holds it.
+-- A writer that stops between that check and its send can still make a record durable after the deadline. No keeper refuses it, so whoever deletes an object under an ended claim must first know that no such record can still land.
 -- The end of a turn and of a cursor pin has no such bound, because the same writer judges it in the order of its own log.
 -- A parked root is registered only from a value formed after its object was written or found, and until then the Cold head is its image.
 -- After only part of a group the published catalogs stand, the live rows of every other table and every batch time through the cut stay live, and a root through the cut is refused (RTDB.System.Compose.GroupCut.partial_group).
@@ -604,22 +602,13 @@ use "./read.allium" as read
 -- A log that begins above the position after its newest root is refused, since neither holds the records between them.
 -- A drop ends at a segment boundary where the register holds a root, at or below the newest root, so either of the two roots answers for the other.
 -- An open that passed over a damaged newer root and finds records above the older root gone is refused `rtdb/root-damaged`, and never as a lost writer.
--- Parked segment recovery on wake, restore, and flush enforces `predecessor_drop_admitted` (tiled predecessor prefix) and refuses `rtdb/park-tail-retained` rather than dropping a successor or sealing a restore over an untiled purged barrier.
--- The seated writer retains one cross-pool walk between pages, scoped to the exact segment, writer epoch, head version, root register, checkpoint, barrier and drop limit.
--- Each page checks at most 64 remaining immutable live-key envelopes and starts discovery only after checking every live member.
--- Restart reconstructs the walk before using a matching discovery cursor.
--- The writer reopens the candidate's journal extent and records its key identity before a destructive request, then checks the head again.
--- For each residual candidate the hosted writer registers its segment lease then arms Collect before the fresh retirement head check and key operation.
--- A failed arm stops this send and a crash before the arm can leave only the pending name.
--- No discovery guarantee follows from registration alone or from a standalone writer without a reporter.
--- A missing reporter refuses the send and leaves the durable hold.
--- The writer delegates the exact log, segment, end, checkpoint and preparation callback to the collection ledger.
--- Failed admission or preparation leaves the journal without any new live authority.
--- A live retry requires prepared sender evidence at the exact segment and extent, both on entry and at the final journal decision.
--- Terminal work permits only reconciliation on the live path.
--- An empty rolled tail with pending segment leases still runs the seated drop pass under current authority.
--- When a seated writer's oldest walked segment terminates at a positively regionally tombstoned and keeper-purged barrier whose predecessor prefix is not tiled by settled journal rows, its drop pass obtains a sealed `PreBarrierAuthorization`, advances a durable `KeySweepCursor` (`<= 64` discovery page, `<= 16` deletes per pass), records an `Unbounded` `L_KEY` deadline in `RetiredKeyLeases` for any unjournalled pre-barrier key retired, and never drops newer segments or bypasses an unrecoverable untiled barrier via ephemeral RAM state.
--- Parking refuses `rtdb/park-tail-retained` until every tail segment, outstanding drop, and durable predecessor-prefix tile has settled.
+-- A pass gives the log up through the newest segment end that a registered root replaces, or through the seal of the park that this writer woke from, and never past the drop limit.
+-- It punctures the records of those segments first, while the keepers still describe them, and only where the archive accounts for each record. A missing one refuses the pass as `rtdb/park-tail-retained`.
+-- Then it stores the decision in the log retirement of the database, and after that the keys, the keepers' copies and the copies in the recovery history go (LogRetirement in reclamation.allium).
+-- The hosted writer arms Collect before anything goes and once more when the decision stands, because nothing walks the rows for one that a crash left alone.
+-- A failed arm stops the pass. A writer without a reporter arms nothing, and only its own next pass goes on.
+-- A segment that no keeper describes holds up no recovery, because Logkeeper has it on its own record and the pass finds it there.
+-- Parking refuses `rtdb/park-tail-retained` while a rolled segment, or one below the tail, is not given up. What a silent keeper still holds of a given-up one is on the durable row, and any node finishes it.
 
 value RetryKey {
     namespace: String
@@ -972,7 +961,7 @@ rule GroupCommitQueuedWrites {
     -- A decision time estimate per mutation adjusts the next group's soft limit.
     -- The request reaching a limit stays whole, and the next arrival remains in the channel.
     -- A full staged group can dispatch as soon as the seat allows, including behind an older append.
-    -- A refresh or rewind keeps its place and cannot acquire a second admission from the estimate.
+    -- A refresh keeps its place and cannot acquire a second admission from the estimate.
     -- An intake never sleeps to gather a larger group.
     -- Neither pass crosses an ordered barrier, and a pending control or due row expiry prevents the extra pass.
     -- Several batches of a burst are in flight at once (Logkeeper API-v1 §5.4, the tier's pipeline_depth): each claims its positions when it is sent, in position order, and is published when it lands, oldest first.
@@ -996,11 +985,8 @@ rule GroupCommitQueuedWrites {
     -- A batch goes out behind the last position sent, and a write is acknowledged only once it is applied (RTDB.Writer.Safety.append_behind_sent, ack_only_committed_applied_own; RTDB.System.Execution.GroupsInFlight.two_in_flight).
     -- Outcomes return in position order and the committed batches form a prefix: when a batch fails, every later batch in flight fails behind it.
     -- When the log ends inside a batch, that batch stays in flight until its own end is applied (RTDB.Writer.Controls.applied_inside_a_group).
-    -- When every failure is definite and one reports WallAhead, the seat learns the offset and ends the speculative generation.
-    -- It first waits for a group that is still being prepared, so that the room of that group is free when the writes reserve theirs again.
-    -- The writer discards the entire absent suffix including staged and unclaimed frames, restores the sequencer and renews the capability when required.
-    -- The original requests retain their authority and basis checks and retry in order with fresh Stamp evidence and no proposal.
-    -- Other wholly definite failures permit one resend of the prepared suffix per burst.
+    -- Before a resend it waits for a group that is still being prepared.
+    -- Wholly definite failures permit one resend of the prepared suffix per burst.
     -- Otherwise a write behind a definite failure is withdrawn, a write behind an unknown one is unknown, never refused, and the writer recovers once and appends again after it: on its own segment when a quorum holds every batch it sent, else resealing at the end the log settled every batch at (spec/log.allium UnknownAppendSettlesLive, UnknownAppendResealsInPlace).
     -- A send acknowledges only the stored frame that names its own segment, first and last position under a current authority; any other answered outcome except a definite refusal ends the stand's authority, and a stand without authority claims nothing until recovery.
     -- Recovery replays only to a head at or above both the acknowledged and the installed end, and serves only a replayed prefix written at or below its own writer epoch whose floor does not exceed the first unacknowledged position; otherwise it withdraws (RTDB.System.Multi.SeatRecovery.admits_iff, head_only_admits_gap, head_only_admits_wrong_origin, SuccessionTokens.recovered_iff).
@@ -1305,10 +1291,10 @@ rule FlushOnBytesOrAge {
     -- The upload clamps the held head’s last masking position to the physical cut independently of the erase-ledger mark.
     -- Replaying the edit with its spent tag conflicts even when a fresh read still selects that exact root.
     -- A fresh receiver can lack the synchronized object until transfer of the selected full reference completes.
-    -- After projection a worker scans checkpoint coverage and reconciles past segment sends without permission to send a new drop.
-    -- The actor checks the current segment and publication before forgetting settled segments.
-    -- Each new drop also requires a protected predecessor and respects the current suspension limit.
-    -- Below a covering root, writer recovery collects contiguous live predecessors into the tail and durably records missing, inaccessible, undescribed or out-of-order unretired predecessors as outstanding SegmentRetirement work without blocking covered-root recovery.
+    -- After projection a worker reads the log retirement and gives up what the new root replaces.
+    -- The actor checks the current segment and publication before it forgets the segments that were given up.
+    -- A segment end counts only where the root register protects it, and the current suspension limit bounds the pass.
+    -- Below a covering root, writer recovery adds the segments that were not given up and that a keeper describes to its tail. One that nobody describes ends that walk and does not stop the recovery.
     -- Read-only opens walk only down to the covering root without running the below-root retirement sweep or mutating collection records.
     -- Check the hot head's declared segment and writer, database, header and writer binding before deriving the recorded cut.
     -- A listed image strictly inside the replay segment must carry that segment's own checkpoint at its exact position and within its cutoff.
@@ -1318,11 +1304,9 @@ rule FlushOnBytesOrAge {
     -- A nonempty predecessor requires an owned checkpoint of that segment and chain. Bind the carried base and members to its header and check the final packet under its key, cutoff and feed.
     -- A committed checkpoint also requires the identical batch apart from commit and signature. A sealed checkpoint needs the fenced end even when the packet's commit lags.
     -- An empty roll preserves any checked earlier image at its position without replacing the earlier chain by its own segment seed.
-    -- A deferred park enters the same probe before any new send, including before the first publication after wake.
-    -- Only a live key permits fresh preparation. Other observations allow reconciliation of an existing tombstone or leave the work pending.
+    -- A park that stopped before it gave its log up is finished by the first pass after wake, or by a collection while the database stays parked.
     -- The exact parked checkpoint supplies the sealed read bound for its own extent.
-    -- A residual sweep after a failed candidate resumes beyond that identity within the same scope and repeats from the start before clearing the hold.
-    -- A writer's drop pass can reconcile existing decisions in cyclic windows and sweeps outstanding SegmentRetirement rows (including a deferred parked predecessor under its Cold checkpoint) oldest-first before advancing tail drops, running full pre-drop preparation whenever no drop sender was registered yet.
+    -- A pass that finds an owed log retirement goes on from the row, also where the new root replaces nothing more.
     -- When a sealed predecessor tail ends past the newest published root within the drop limit and the log head covers it, catalog publication is due even with no new data writes, and once dropping that tail advances the log floor the writer refreshes the root register so obsolete segment bases do not wedge reclamation.
     -- Explicit flush, park and recovery complete their ordered barriers before returning.
     -- Withdrawal cancels preparation and leaves the logged cut recoverable by a successor.
@@ -1475,23 +1459,19 @@ rule AdmitDerivationWork {
         writer.derivation_in_flight = writer.derivation_in_flight + 1
 }
 
-entity AppendWitnessGrant {
-    -- An acknowledged proposal has a signed ceiling proof for every physical group.
-    -- The prepared records determine the exact group count, spans, plaintext roots and ceiling checked before acknowledgement.
+entity AppendGrant {
+    -- The prepared records determine the exact group count, spans and plaintext roots checked before acknowledgement.
     -- Reserved groups link to the preceding verified receipt before observing witnesses or settling deadline roots.
     -- A missing or mismatched receipt leaves the claim unknown.
     predecessor_micros: Integer
-    retained_lower_micros: Integer
-    proposed_micros: Integer
+    round_lower_micros: Integer
+    round_upper_micros: Integer
     census_floor_micros: Integer
     assigned_micros: Integer
-    batch_ceiling_micros: Integer
-    signed_upper_micros: Integer
 
-    invariant AppendProvesGrant {
-        assigned_micros > predecessor_micros and assigned_micros >= retained_lower_micros
-            and assigned_micros >= proposed_micros and assigned_micros >= census_floor_micros
-            and signed_upper_micros <= batch_ceiling_micros and batch_ceiling_micros <= assigned_micros
+    invariant RoundProvesGrant {
+        assigned_micros > predecessor_micros and assigned_micros >= census_floor_micros
+            and round_lower_micros <= round_upper_micros and round_upper_micros <= assigned_micros
     }
 }
 

@@ -125,15 +125,6 @@ pub fn incident_quarantine_unseated_resume(is_resuming: bool, is_cold: bool) -> 
     is_resuming && is_cold
 }
 
-/// Whether an `Occupied` reply from `retire_unborn` matches the expected database and reserved feed key.
-#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
-    ensures
-        ok == (same_db && same_feed_key),
-))]
-pub fn retire_unborn_occupied_matches(same_db: bool, same_feed_key: bool) -> bool {
-    same_db && same_feed_key
-}
-
 /// Whether `record_quarantine` retries judging an incident after a `HeadMoved` conflict within attempt budget.
 #[cfg_attr(verus_keep_ghost, verus_spec(retry =>
     ensures

@@ -19,7 +19,7 @@ fn a_merge_frees_no_erase<D: Copy, P: Fn(D) -> bool, Q: Fn(D) -> bool, M: Fn(D) 
         reaches(which.scope, reflected_at, bound), !result_of(now)(which.lease_deadline),
 {
     let rows = merged(held, incoming, then, micros);
-    let waits = erase_waits(false, rows.as_slice(), reflected_at, bound, now);
+    let waits = erase_waits(rows.as_slice(), reflected_at, bound, now);
     proof {
         let ended = result_of(then);
         let over = result_of(now);
@@ -39,25 +39,14 @@ fn a_merge_frees_no_erase<D: Copy, P: Fn(D) -> bool, Q: Fn(D) -> bool, M: Fn(D) 
     assert(waits);
 }
 
-/// KEY-LEASES-2: a segment key whose end nobody confirmed holds every erase, whatever the clock says.
-fn an_unconfirmed_key_holds_everything<D: Copy, P: Fn(D) -> bool + Copy>(
-    rows: &[Lease<D>], reflected_at: u64, bound: u64, past: P,
-)
-    requires total(past),
-{
-    let erase = erase_waits(true, rows, reflected_at, bound, past);
-    let every = every_erase_waits(true, rows, past);
-    assert(erase && every);
-}
-
-/// KEY-LEASES-3: a lease that holds every erase also holds each single one, wherever that one stands.
+/// KEY-LEASES-2: a lease that holds every erase also holds each single one, wherever that one stands.
 fn a_lease_without_a_place_holds_every_erase<D: Copy, P: Fn(D) -> bool + Copy>(
     rows: &[Lease<D>], reflected_at: u64, bound: u64, past: P,
 )
     requires total(past),
 {
-    let every = every_erase_waits(false, rows, past);
-    let erase = erase_waits(false, rows, reflected_at, bound, past);
+    let every = every_erase_waits(rows, past);
+    let erase = erase_waits(rows, reflected_at, bound, past);
     proof {
         let ended = result_of(past);
         if every {
@@ -68,7 +57,7 @@ fn a_lease_without_a_place_holds_every_erase<D: Copy, P: Fn(D) -> bool + Copy>(
     assert(every ==> erase);
 }
 
-/// KEY-LEASES-4: after the latest deadline no lease holds anything, so a receipt that names it says when the last key is gone.
+/// KEY-LEASES-3: after the latest deadline no lease holds anything, so a receipt that names it says when the last key is gone.
 fn after_the_latest_deadline_nothing_is_held<D: Copy, P: Fn(D) -> bool, M: Fn(D) -> i64>(
     rows: &[Lease<D>], reflected_at: u64, bound: u64, past: P, micros: M,
 )
@@ -77,11 +66,11 @@ fn after_the_latest_deadline_nothing_is_held<D: Copy, P: Fn(D) -> bool, M: Fn(D)
         forall|a: D, b: D| result_of(micros)(a) <= result_of(micros)(b) && #[trigger] result_of(past)(b) ==> #[trigger] result_of(past)(a),
 {
     let last = latest(rows, micros);
-    let waits = erase_waits(false, rows, reflected_at, bound, past);
+    let waits = erase_waits(rows, reflected_at, bound, past);
     assert((last matches Some(last) ==> result_of(past)(last)) ==> !waits);
 }
 
-/// KEY-LEASES-5: a caller that names no scope holds every erase.
+/// KEY-LEASES-4: a caller that names no scope holds every erase.
 fn no_scope_is_every_scope(named: &[LeaseScope], reflected_at: u64, bound: u64)
     requires named@.len() == 0,
 {

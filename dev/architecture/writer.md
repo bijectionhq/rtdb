@@ -170,11 +170,10 @@ This favors larger files as compaction falls behind while keeping the age deadli
 Positive maximum ages also arm the idle writer.
 Two table uploads can overlap under the same frozen prefix.
 Once a root is registered, a byte-due successor can freeze and upload its files while the previous root supplies evidence for segment retirement.
-A [prepared sender](reclamation.md#pending-segment-attempts) can retry after rechecking the checkpoint and tiled predecessor.
-The writer supplies the log, segment, checkpoint and preparation callback to `CollectionRecords::drop_journalled_segment`.
-The ledger derives the extent from that segment, checks predecessor and keeper admission, and awaits preparation before creating sender authority.
-For a retry it reads that authority with the extent and checks it again at the send decision.
-Every unsettled row still blocks parking.
+The older segments go once that root is registered ([The retirement of a log](reclamation.md#the-retirement-of-a-log)).
+The writer punctures their records, stores how far the log is given up, and lets `CollectionRecords::retire_through` take the keys and the copies.
+What that pass leaves is on the row, and the next pass or a collection goes on from there.
+Only a rolled segment that was not given up blocks parking.
 An explicit drain or waiting derived publication excludes this scheduling choice.
 The writer settles the segment evidence before acting on the successor files.
 Both tasks are cancellation-owned by the actor, and only the successor can be an unpublished cut.
@@ -377,14 +376,10 @@ The hosted Submit adapter retains the admitted first frame when it classifies a 
 A batchable write (no erase, not validation-only) is decided in arrival order on the speculative head, so a later write's guards read an earlier write's staged effects, and the group's decided writes append as one batch.
 `pipeline/writer/decisions.rs` owns serial and grouped admission and predecessor decisions.
 The writer checks a pending reservation against the candidate effects before it takes the assigned position.
-A batchable open-window write with a prepared receipt miss can obtain its time evidence in the append quorum round.
-Preparation and side refresh skip Stamp for these writes.
-Explicit grants, time bounds including retry expiry, publication and fence checks, erasures, validation, generation leases, interest edits and reservation tickets exclude this path.
-The sequencer takes the maximum of the seat proposal, the retained keeper lower bound, the census floor and the predecessor time plus one microsecond.
+No keeper judges the time of an append, so every decided write takes its time from a keeper round that ended before its append was sent.
+The sequencer takes the maximum of that round's upper bound, the retained keeper lower bound, the census floor and the predecessor time plus one microsecond.
 Both the ordinary judge and the pre-resolved judge use that grant and the retained verified lower bound as `now`.
-Each proposed frame supplies its assigned time as a ceiling and the batch takes the minimum of those ceilings.
-The FIFO owner folds the verified append interval into `KeeperTime` and updates the seat offset before publication.
-The burst counters `one_rtt_groups` and `one_rtt_writes` count successful bounded groups and their writes.
+The FIFO owner folds the verified append interval into `KeeperTime` before publication.
 
 A caller needing prior evidence can join an unsent Stamp round alongside speculative reads after a receipt miss.
 Only that request may consume the result.
@@ -416,7 +411,7 @@ Each burst owns a bounded side-refresh lane with one active worker, one immutabl
 Only deferred requests discard their prepared witnesses, and each repair remains associated with its originating request.
 The writer can form successive groups of disjoint prepared writes within a closed decision pass.
 A request with a private timestamp sample runs individually.
-Each parallel group uses a shared ordered round or append bounds and validates conflicts against every earlier installed decision.
+Each parallel group uses a shared ordered round and validates conflicts against every earlier installed decision.
 The passive unpublished candidate borrows no mutable pipeline state.
 It holds its generation and a strong reference to the immutable predecessor metadata until staging.
 The writer checks that exact predecessor, transaction basis, receipt and deciding set before recording the footprint or taking the grant.
@@ -503,7 +498,7 @@ The salt that tied the decision to the key went with the receipt, so `ReplyVerif
 A write whose order fails at its decision is refused before deciding and takes no position.
 A burst keeps several batches in flight (Logkeeper API-v1 §5.4) across three explicit in-process stage handoffs (`pipeline/writer/stages.rs`): `Resolve -> Log -> Apply`.
 Resolve validates prefetched reads against the speculative `ConflictWindow` seam (the bounded retained suffix of decided footprints and staged writes) and drains one non-empty, contiguous, single-epoch `ResolvedGroup` (`waiters`, `writes`, `through`) within burst capacity for Log.
-Log encodes and checks each `ResolvedGroup` via `Authority::prepare`, claims and sends it through `Authority::send` (`SegmentLog::send_shared_with_ceiling`), holds each `Sent` in a FIFO, and confirms the oldest landing into a `LoggedGroup` (`writer_epoch`, `accepted`, `frame_digests`, `waiters`, `through`, `claimed`) whose length, digest count, contiguous positions, epoch, and tail LSN are verified before Apply.
+Log encodes and checks each `ResolvedGroup` via `Authority::prepare`, claims and sends it through `Authority::send` (`SegmentLog::send_shared_until`), holds each `Sent` in a FIFO, and confirms the oldest landing into a `LoggedGroup` (`writer_epoch`, `accepted`, `frame_digests`, `waiters`, `through`, `claimed`) whose length, digest count, contiguous positions, epoch, and tail LSN are verified before Apply.
 `Authority::prepare` seals a group of four or more frames on the blocking threads of the writer actor's host runtime when that host is multi-threaded (`FrameEncoding::Offloaded`), even though the actor itself runs on an isolated single-threaded runtime; otherwise it seals on the writer's task, because a blocking thread cannot drive a single-threaded runtime's timers.
 Apply consumes `LoggedGroup` in `Writes::publish_staged_burst`, installs the committed prefix, and returns `(waiters, AppliedGroup { receipts, positions, full_evidence })` so the burst loop enqueues deferred full-pack archiving on `EvidenceArchiver` and answers callers in exact submission order.
 The inclusive range from the first accepted LSN to the confirmed tail replaces a second per-write position vector.
@@ -612,15 +607,7 @@ A group that edits deadlines waits for older groups before it reserves a head, t
 The writer folds each keeper packet's changes over its previous staged roots and settles the packet before reserving the next, so a failed suffix cannot change the roots of an acknowledged prefix.
 A group whose later appends wait for a segment roll also holds later sends.
 After a failure the burst drains every later batch in flight before deciding whether it can retry.
-A wholly definite suffix containing `WallAhead` increments `one_rtt_wall_ahead_retries` and raises the seat offset.
-The writer ends the generation, drops all affected seals and admissions, restores the sequencer at the acknowledged prefix and discards the append authority.
-After renewal, the writer prepares the rewound requests against a single new snapshot using the shared speculative memory budget.
-The number of simultaneous read futures is bounded by available processors.
-The writer acquires the ordered stamp after preparation and resolves any missing evidence in place.
-Retry staging contributes elapsed time without charging another intake slot.
-Logkeeper marks the refusing capability broken, so the writer rolls in place and completes the owed boundary before re-deciding the requests in order.
-Each affected request keeps its original authority and basis checks, drops its stale reads and requires a fresh Stamp even on subsequent attempts.
-Other wholly definite failures allow one resend of the prepared suffix per burst.
+A suffix of which no member holds anything, and whose sealed frames the segment still takes, is sent once more in a burst.
 Any uncertain outcome requires recovery before further appends.
 A wait for room in the node's shared memory has no bound and refuses no write (`writer/leave.rs`).
 A shutdown, an end or a move ends it: what was not sent is withdrawn, and the command runs next.
@@ -681,8 +668,10 @@ First admission of an unindexed history and a fork or restore seed the index onc
 
 The writer reacts to `log`'s segment `Fenced` refusal by tearing down and re-waking rather than rolling in place.
 The seat's cell write fence refuses the same way when the cell no longer admits the process's build ([control-plane.md](control-plane.md#store-admission)).
-Every send takes the fence's current ceiling beside the bound its members' decisions need, so a batch sent again takes a new one.
-A `WallAhead` refusal from a member's own bound makes the writer decide the group again, and one from the fence's ceiling alone is retried once as an ordinary definite refusal.
+The seat asks that fence before each send and again after the quorum answered, so a batch sent again is judged again.
+No keeper takes part, so the end of its term alone excludes no late record. Only the fence that the seal of an admitted successor places on the segment does.
+A group that names objects under a claim is judged the same way (`ClaimWatch`): it is sent and told only while the claim had not ended.
+A record that became durable after either had ended is not acknowledged, its outcome is unknown, and the writer recovers.
 Cold park archives the seated segment's Exact evidence through the proposed cut while Logkeeper still serves its committed frames.
 The writer then invalidates the segment lease before requesting the keeper fence and returns a park for sealing only when the recovered end matches that cut.
 Staged rows preserve IID multiset order until flushed by byte or age threshold into L0 tries.
@@ -879,10 +868,10 @@ The collection that a writer starts inside another act still runs past the fault
 | Roll | the new segment is installed, before the boundary root | The older segment is the tail. | Yes. The older segment goes only below a registered root. |
 | Roll | the boundary root is registered, before the older segment goes | Both answer. | Yes. The next drop pass takes the segment. |
 | Segment drop | some record keys are destroyed, oldest first | The log begins inside a segment, at a position where no root is kept. | Yes, from the newest root (`a_log_whose_drop_stopped_between_two_records_opens_from_its_newest_root`). If that root is damaged as well, the root at the end of the dropped segments answers. Where that is the same root, an older one cannot reach the log, and the open is refused with `rtdb/root-damaged` (`a_drop_that_stopped_under_a_damaged_root_is_refused_until_its_object_is_put_back`). |
-| Segment drop | every record key, before the journal row | As above, with the segment's own key still live. | Yes. The drop repeats, and destroying a key again changes nothing. |
-| Segment drop | the journal row, before the segment's key | The row names a send. | Yes. The drop is sent again under the root registered now. |
-| Segment drop | the key in one region | The key is unsettled. | Yes. The walk records the drop as owed, and a later pass follows the tombstone to the other region. |
-| Segment drop | the key in both regions, before the row is settled | A tombstone under an open row. | Yes. The walk or the next pass settles the row. |
+| Segment drop | every record key, before the log retirement names the segment | As above, with the segment's own key still live. | Yes. The pass repeats, and destroying a key again changes nothing. |
+| Segment drop | the log retirement, before the segment's key | The row owes the segment. | Yes. The next pass of a writer, or a collection by its stored due, goes on under the root registered then. |
+| Segment drop | the key in one region | The key is unsettled. | Yes. The row still owes the segment, and the next pass finishes the other region. |
+| Segment drop | the key in both regions, before the row has its lease | A tombstone that the row does not tell of. | Yes. The next pass asks again and records the lease. |
 | Segment drop | the last key, before the register releases the older roots | The register names a root whose following records are gone. | Yes, from the newest root, or from the one at the log's floor if that is damaged. If both are damaged, the open is refused with `rtdb/root-damaged`. |
 | Several segments | the drop of one of them | The older ones are gone, and the log begins at a segment. | Yes, as for a segment that stopped halfway. |
 | Park | the root object, before the head's seal | The head is still open, and names no root. The object leaves with its upload claim. | Yes, by a failover. |

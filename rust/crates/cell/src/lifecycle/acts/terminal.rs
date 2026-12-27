@@ -333,7 +333,7 @@ impl LifecycleActs {
                     } else {
                         SealOp::Drop { expected_version: version, standing: current, evidence }
                     },
-                    next_u64(version, || rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?,
+                    next_u64(version, || rtdb_log::log_error(logkeeper_proto::Cause::Exhausted))?,
                 )))
             }
             Act::Seal(plan) => match self.execute_seal_plan_locked(db, tenancy, *plan, Vec::new()).await? {
@@ -620,7 +620,7 @@ impl LifecycleActs {
                         }),
                     },
                     after,
-                    next_u64(over, || rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?,
+                    next_u64(over, || rtdb_log::log_error(logkeeper_proto::Cause::Exhausted))?,
                 );
                 match self.execute_seal_plan(db, plan, succession_records(name, db, successor, &born)).await? {
                     SealOutcome::Sealed { lsn, .. } => {
@@ -786,7 +786,7 @@ impl LifecycleActs {
         let next_standing = verified.step(StandingEvent::ClearQuarantine).map_err(|refusal| refusal.into_anomaly())?;
         let suspended = next_standing.is_suspended();
         let exact = self.heads.derive(db, self.standing_disposition(db)).await?;
-        let clearance = next_u64(over, || rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
+        let clearance = next_u64(over, || rtdb_log::log_error(logkeeper_proto::Cause::Exhausted))?;
         let plan = SealPlan::unbracketed(SealOp::CommitStanding { expected_version: over, next_standing }, exact, clearance);
         if let SealOutcome::Equivocated(_) = self.execute_seal_plan_locked(db, tenancy, plan, Vec::new()).await? {
             return Err(quarantined_during("quarantine clearance"));

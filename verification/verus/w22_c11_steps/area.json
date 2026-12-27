@@ -17,8 +17,6 @@
   "required_functions": {
     "proof::pool_feed_step::earliest_clock": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
     "proof::pool_feed_step::sweep_cut": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
-    "proof::pool_feed_step::sample_tail": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
-    "proof::pool_feed_step::retain_sample": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
     "proof::pool_feed_step::empty_sweep": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
     "proof::pool_feed_step::read_immediately": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
     "proof::pool_feed_step::can_advance": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
@@ -79,7 +77,6 @@
     "proof::laws::resumed_sweep": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::unheld_sweep": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::a_wider_spread_cannot_advance_a_sweep": "verification/verus/w22_c11_steps/laws.rs",
-    "proof::laws::a_retained_sample_prevents_resampling": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::a_file_lookup_populates_only_its_own_cache_entry": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::segment_order_cannot_change_the_row_count": "verification/verus/w22_c11_steps/laws.rs"
   },
@@ -335,40 +332,6 @@
         {
           "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
           "function": "sweep_cut",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c11_pool_feed_sample_tail": {
-      "defect": "Never samples a missing or empty position.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
-          "find": "    match empty {\n        None => true,\n        Some(is_empty) => is_empty,\n    }\n",
-          "replace": "    false\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
-          "function": "sample_tail",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c11_pool_feed_retain_sample": {
-      "defect": "Keeps only empty samples.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
-          "find": "    !empty\n",
-          "replace": "    empty\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
-          "function": "retain_sample",
           "category": "postcondition not satisfied"
         }
       ]

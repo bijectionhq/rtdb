@@ -4,7 +4,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use logkeeper_law::{TaggedSettlement, settle_tagged_mutation};
+use logkeeper_primitives::{TaggedSettlement, settle_tagged_mutation};
 use super::create_doubt::Next;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

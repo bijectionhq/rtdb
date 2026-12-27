@@ -13,9 +13,9 @@ use std::{
     time::Duration,
 };
 
-use keyhome::{Change, Error, Held, Key32, Result};
-use logkeeper_proto::{MutationSends, Sent};
-use logkeeper_effects::Entropy;
+use {keyhome::{Change, Error, Held, Result}, logkeeper_primitives::Key32};
+use logkeeper_primitives::{MutationSends, Sent};
+use bijection_effects::Entropy;
 use rtdb_blob::{Dated, ReadSince};
 use rtdb_reclaim::{NameEvidence, RingClaims, RingEnded, RingKept};
 use rtdb_value::ordered_hex::hex_bytes;
@@ -289,7 +289,7 @@ impl Keyring {
     pub fn new(entropy: &dyn Entropy) -> Result<Self> {
         Ok(Self {
             closed_through: 0,
-            cover: Cover::new(Key32::draw(entropy)?),
+            cover: Cover::new(entropy.draw_key().map_err(|_| keyhome::Error::Unavailable("key entropy unavailable".into()))?),
             punctures: BTreeSet::new(),
             successors: BTreeMap::new(),
             names: BTreeMap::new(),

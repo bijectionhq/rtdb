@@ -24,8 +24,8 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::Arc, time::D
 
 use async_trait::async_trait;
 use futures::{StreamExt, TryStreamExt, stream};
-use logkeeper_effects::WallClock;
-use logkeeper_contract::{DeadlineVerdict, IrreversibleDeadline, OnlineBounds};
+use bijection_effects::WallClock;
+use logkeeper_law::{DeadlineVerdict, IrreversibleDeadline, OnlineBounds};
 use rtdb_value::{
     algebra::join::reaches,
     coord::Version,
@@ -874,29 +874,33 @@ impl RecoveryWitness {
         }).await
     }
 
-    /// Record the keeper-authenticated tenure evidence of the segment holding cut `through` of writer epoch `epoch`
-    /// of `database` in storage domain `domain`. Evidence already recorded stands while `keeps` says it still proves
-    /// that tenure: every segment holding one position of one epoch is the same segment, so it names the same key.
+    /// Record the signed tenure statement `signed` of the writer holding cut `through` of writer epoch `epoch` of
+    /// `database` in storage domain `domain`. `accepted` answers the key of a statement that proves the cut. The first one
+    /// of each accepted key stands, and those that prove nothing any more are dropped.
     pub(super) async fn record_tenure(
-        &self, domain: &str, database: Uuid, epoch: NonZeroU64, through: u64, evidence: &[u8],
-        keeps: impl Fn(&[u8]) -> bool + Send + Sync,
+        &self, domain: &str, database: Uuid, epoch: NonZeroU64, through: u64, signed: &[u8],
+        accepted: impl Fn(&[u8]) -> Option<rtdb_crypto::KeyDigest> + Send + Sync,
     ) -> Result<()> {
         let key = WitnessKey::tenure(domain, database, epoch, through);
-        update(self.registers(), &key, |record: Option<TenureRecord>| match record {
-            Some(held) if keeps(&held.evidence) => Ok(Step::Done(())),
-            _ => Ok(Step::Write(TenureRecord { evidence: evidence.to_vec() }, ())),
+        let signer = accepted(signed);
+        update(self.registers(), &key, |record: Option<TenureRecord>| {
+            let mut statements = record.map_or_else(Vec::new, |record| record.statements);
+            statements.retain(|held| accepted(held).is_some());
+            if statements.iter().any(|held| accepted(held) == signer) { return Ok(Step::Done(())); }
+            statements.push(signed.to_vec());
+            Ok(Step::Write(TenureRecord { statements }, ()))
         }).await
     }
 
-    /// The tenure evidence recorded for cut `through` of writer epoch `epoch` of `database`, read strongly consistent
-    /// from any surviving region.
-    pub(super) async fn tenure_evidence(
+    /// The signed tenure statements recorded for cut `through` of writer epoch `epoch` of `database`, read strongly
+    /// consistent from any surviving region.
+    pub(super) async fn tenure_statements(
         &self, domain: &str, database: Uuid, epoch: NonZeroU64, through: u64,
-    ) -> Result<Option<Vec<u8>>> {
+    ) -> Result<Vec<Vec<u8>>> {
         let Some(stored) = self.registers.get(&WitnessKey::tenure(domain, database, epoch, through)).await? else {
-            return Ok(None);
+            return Ok(Vec::new());
         };
-        Ok(Some(decode::<TenureRecord>(&stored.value)?.evidence))
+        Ok(decode::<TenureRecord>(&stored.value)?.statements)
     }
 
     /// The live bucket generation and the witness time of one fresh observation of its page.
@@ -1223,12 +1227,12 @@ impl CertificatePublications for RecoveryWitness {
     }
 }
 
-/// One cut's writer tenure: the canonical bytes of Logkeeper's `TenureEvidence` (segment header, writer binding and
-/// members' signed positions), which any reader verifies under the source Cell's trust anchors.
+/// One cut's writer tenure: a signed [`tenure::TenureStatement`] for each key of the source pool that signs certificates of
+/// the cut. A reader verifies them under the keys that its installation names.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct TenureRecord {
-    evidence: Vec<u8>,
+    statements: Vec<Vec<u8>>,
 }
 
 /// What the witness says of the replacements of one source, keyed by the exact loss operation and source database.

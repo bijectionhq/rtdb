@@ -10,7 +10,7 @@ fn local(directory: &Path) -> Deployment {
         directory: directory.to_owned(),
         trust: file("trust.pem"),
         identity: CertificateFiles { certificate: file("node.pem"), private_key: file("node.key") },
-        keepers: Keepers { zones: vec!["euw1-az1".into()], quiet_ms: 1000, clock_bounds: None },
+        keepers: Keepers { zones: vec!["euw1-az1".into()], quiet_ms: 1000, clock_bounds: None, operator_key: None },
         domain: "local".into(),
         keys: FileKeyHome { directory: directory.join("keys") },
     })
@@ -48,7 +48,7 @@ async fn a_local_deployment_keeps_its_registers_objects_and_keys_under_its_direc
 
 #[tokio::test]
 async fn a_segment_key_lies_in_the_logs_own_key_home() {
-    use logkeeper_contract::SegmentKeys as _;
+    use logkeeper_proto::SegmentKeys as _;
     let directory = tempfile::tempdir().unwrap();
     let deployment = local(directory.path());
     let bound = Bound::open(&deployment, rtdb_effects::system::effects()).await.unwrap();
@@ -61,7 +61,7 @@ async fn a_segment_key_lies_in_the_logs_own_key_home() {
         log: logkeeper_contract::LogId(1),
     };
     let version = logkeeper_contract::HeadVersion(1);
-    keys.create(&log, logkeeper_contract::SegmentId(1), version, &keyhome::Key32::new([7; 32])).await.unwrap();
+    keys.create(&log, logkeeper_contract::SegmentId(1), version, &logkeeper_primitives::Key32::new([7; 32])).await.unwrap();
     let home = directory.path().join("keys");
     for copy in ["primary", "secondary"] {
         assert!(home.join("log").join(copy).exists(), "{copy}");

@@ -1,7 +1,7 @@
 //! The witnesses collection takes that a database's log has ended: in a drop, for its disposal, or in a declared loss
 //! that names a successor, for the release of its roots.
 
-use logkeeper_contract::{EndCause, Head, Lsn, ReadResult, Refusal, SealedCut, Versioned};
+use {logkeeper_proto::{EndCause, Head, ReadResult, Cause, SealedCut, Versioned}, logkeeper_contract::Lsn};
 use rtdb_domain::placement::DbRef;
 use rtdb_store::register::{Cell, Db};
 
@@ -41,7 +41,10 @@ pub enum HeadEnd {
 
 /// How `head` ended, and `None` for a log that goes on. Nothing else tells one end from another.
 ///
-/// Refuses [`Refusal::Corrupted`] where the cause and the annex disagree, so a split or a loss whose annex is damaged or
+/// A database that was retired before its birth has no such end. Its own [`Cause::Ended`] is answered instead
+/// ([`crate::refusal::is_retired_unborn`]).
+///
+/// Refuses [`Cause::Corrupted`] where the cause and the annex disagree, so a split or a loss whose annex is damaged or
 /// absent never reads as a drop.
 pub fn head_end(head: &Versioned<Head>) -> ReadResult<Option<HeadEnd>> {
     Ok(ReadEnd::of(head)?.map(|read| read.end))
@@ -58,13 +61,14 @@ pub(crate) struct ReadEnd {
 impl ReadEnd {
     pub(crate) fn of(head: &Versioned<Head>) -> ReadResult<Option<Self>> {
         let Head::Ended { cut, cause } = &head.value else { return Ok(None) };
-        let HeadAnnex { last_masking, succession, .. } = HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?;
+        if crate::refusal::is_retired_head(head) { return Err(Cause::Ended { current: Box::new(head.clone()) }); }
+        let HeadAnnex { last_masking, succession, .. } = HeadAnnex::decode(&head.annex).ok_or(Cause::Corrupted)?;
         let end = match (cause, succession) {
             (EndCause::Closed { memo, .. }, None) if memo.is_empty() => HeadEnd::Dropped,
             (EndCause::Closed { memo, .. }, None) =>
-                HeadEnd::Decided(TerminalMemo::decode(memo).ok_or(Refusal::Corrupted)?),
+                HeadEnd::Decided(TerminalMemo::decode(memo).ok_or(Cause::Corrupted)?),
             (EndCause::Lost { .. }, Some(Succession::Lost { successor })) => HeadEnd::Lost { successor },
-            _ => return Err(Refusal::Corrupted),
+            _ => return Err(Cause::Corrupted),
         };
         Ok(Some(Self { end, cut: *cut, last_masking }))
     }
@@ -161,7 +165,7 @@ impl LogEnded {
     pub async fn certify_held_tail(
         mut self, log: &crate::DatabaseLog, head: &Versioned<Head>, held: &logkeeper_contract::BatchSeal,
     ) -> Result<Self> {
-        let invalid = || crate::log_error(Refusal::InvalidBasis);
+        let invalid = || crate::log_error(Cause::InvalidBasis);
         if !tail_step::basis(
             self.db() == log.database(), self.kind == EndKind::Dropped, self.end.0, held.last.0, log.holds_pool(head),
         ) || !head.value.matches_held_terminal(&log.log_ref(), held)
@@ -172,13 +176,13 @@ impl LogEnded {
         log.check_head(&head.value).map_err(crate::log_error)?;
         let Head::Ended { cause: EndCause::Closed { last: Some(last), .. }, .. } = &head.value
             else { return Err(invalid()); };
-        let segment = logkeeper_contract::SegmentRef::new((**last).clone());
+        let segment = logkeeper_proto::SegmentRef::new((**last).clone());
         let mut through = last.predecessor_end();
         let mut chain = logkeeper_contract::chain_base(segment.id);
         while let Some(position) = tail_step::next_position(through.0, self.end.0) {
             let at = Lsn(position);
             let batch = log.retained_frame_batch(&segment, at, Some(self.end)).await?
-                .into_option_or_loss()?.ok_or_else(|| crate::log_error(Refusal::Busy))?;
+                .into_option_or_loss()?.ok_or_else(|| crate::log_error(Cause::Busy))?;
             let seal = batch.witness().seal.ok_or_else(invalid)?;
             let linked = batch.witness().genesis == segment.genesis && seal.previous == chain;
             if !tail_step::extends(through.0, self.end.0, seal.previous_last.0, seal.last.0, linked, seal.reseals(held)) {
@@ -270,7 +274,7 @@ fn not_ended(db: Uuid) -> Anomaly {
 #[cfg(test)]
 pub(crate) mod fixtures {
     use bytes::Bytes;
-    use logkeeper_contract::{DurablePoint, FenceCertificate, HeadVersion, LossCertificate, LossEvidence, Signer};
+    use {logkeeper_proto::{DurablePoint, LossCertificate, LossEvidence}, logkeeper_contract::{FenceCertificate, HeadVersion, Signer}};
 
     use super::*;
     use crate::{head_annex::Control, scoped_head::EvidenceDigest};
@@ -309,7 +313,7 @@ pub(crate) mod fixtures {
     }
 
     /// A declared loss of `segment` that ends at `durable`.
-    pub(crate) fn loss_cause(durable: DurablePoint, segment: &logkeeper_contract::SegmentGenesis) -> EndCause {
+    pub(crate) fn loss_cause(durable: DurablePoint, segment: &logkeeper_proto::SegmentGenesis) -> EndCause {
         EndCause::Lost {
             durable,
             certificate: LossCertificate {
@@ -322,7 +326,7 @@ pub(crate) mod fixtures {
         }
     }
 
-    pub(crate) fn lost_at(durable: DurablePoint, segment: &logkeeper_contract::SegmentGenesis, successor: Option<u128>) -> Versioned<Head> {
+    pub(crate) fn lost_at(durable: DurablePoint, segment: &logkeeper_proto::SegmentGenesis, successor: Option<u128>) -> Versioned<Head> {
         let cut = match durable.checkpoint() {
             Some(checkpoint) => SealedCut {
                 through: checkpoint.through, chain: checkpoint.chain, opaque_root_digest: checkpoint.opaque_root_digest,
@@ -357,7 +361,7 @@ mod tests {
 
     #[test]
     fn an_unborn_end_requires_the_expected_retirement_receipt() {
-        use logkeeper_contract::FeedKey;
+        use crate::feed_key::FeedKey;
 
         let db = Uuid::from_u128(1);
         let request = RetireUnborn {

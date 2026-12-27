@@ -61,31 +61,6 @@ pub fn walked(at: u64, through: u64, last: u64) -> Walked {
     }
 }
 
-/// What a member that did not sign its absence means for a segment. `S` is the operator's statement.
-pub enum Owes<S> {
-    /// Its store exists and may hold the segment, whatever a statement says.
-    Answering,
-    /// It said nothing, and its exact store is stated to be destroyed.
-    Destroyed(S),
-    /// It said nothing and can still answer.
-    Silent,
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures match out {
-        Owes::Answering => answered,
-        Owes::Destroyed(stated) => !answered && statement == Some(stated),
-        Owes::Silent => !answered && statement is None,
-    },
-))]
-pub fn owes<S>(answered: bool, statement: Option<S>) -> Owes<S> {
-    if answered { return Owes::Answering; }
-    match statement {
-        Some(stated) => Owes::Destroyed(stated),
-        None => Owes::Silent,
-    }
-}
-
 /// Whether the record at `position` can be an erase that was never published. `published` is the version of the last
 /// erase that was. Without one every masking record can be.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

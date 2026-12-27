@@ -154,13 +154,6 @@
     "theorem": "link_complete_attempt_spec"
   },
   {
-    "name": "check_register_wrong_result",
-    "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
-    "find": "pub open spec fn check_register_spec(same_head: bool, same_limit: bool) -> bool {\n    same_limit && same_head",
-    "replace": "pub open spec fn check_register_spec(same_head: bool, same_limit: bool) -> bool {\n    same_head",
-    "theorem": "link_check_register_spec"
-  },
-  {
     "name": "retained_cut_wrong_result",
     "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
     "find": "pub open spec fn retained_cut_spec(proposed: u64, current: u64, loss: Option<u64>) -> u64 {\n    match loss {\n        None => 0,\n        Some(cap) => if proposed >= current {\n            if proposed <= cap { proposed } else { cap }\n        } else if current <= cap { current } else { cap },\n    }",

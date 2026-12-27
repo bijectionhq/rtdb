@@ -68,16 +68,6 @@ pub enum CertifiedLossCheck {
     OtherAttestation,
 }
 
-/// Error classification for `replaced_stands`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum ReplacedStandsKind {
-    Refuted,
-    SilentUnlisted,
-    OtherPool,
-}
-
 /// Projects a `Place` tag to its `HeadAt` tag for `wake_step` and `refused_step`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -182,23 +172,6 @@ pub fn sealed_by_quorum_covered(is_segment_predecessor: bool, covered: bool) -> 
 ))]
 pub fn keepers_gave_nothing_code(is_log_unavailable: bool, is_genesis_missing: bool) -> bool {
     is_log_unavailable || is_genesis_missing
-}
-
-/// Classifies an undecided predecessor segment into refuted, silent-unlisted, or other-pool refusal.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        !is_members ==> (out is OtherPool),
-        (is_members && has_answering) ==> (out is Refuted),
-        (is_members && !has_answering) ==> (out is SilentUnlisted),
-))]
-pub fn replaced_stands_kind(is_members: bool, has_answering: bool) -> ReplacedStandsKind {
-    if !is_members {
-        ReplacedStandsKind::OtherPool
-    } else if has_answering {
-        ReplacedStandsKind::Refuted
-    } else {
-        ReplacedStandsKind::SilentUnlisted
-    }
 }
 
 /// Whether a durable point covers an optional segment base (`None` is always covered).

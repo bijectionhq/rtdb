@@ -23,12 +23,6 @@ proof fn catalog_and_evidence_agree(byte: u8)
 {
 }
 
-proof fn a_named_segment_has_only_one_writer(named: Option<u128>, a: Option<u128>, b: Option<u128>)
-    requires probe_step::agrees(named, a), probe_step::agrees(named, b),
-    ensures a == b, named is Some,
-{
-}
-
 proof fn clamping_age_preserves_expiry(elapsed: u128, expiry: u64)
     ensures (probe_step::age(elapsed) >= expiry) <==> (elapsed >= expiry as u128),
 {

@@ -490,7 +490,7 @@ impl ParkedFloorReader for WriterParkedFloor {
     async fn retention_floor(
         &self,
         log: &rtdb_log::DatabaseLog,
-        head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
+        head: &logkeeper_proto::Versioned<logkeeper_proto::Head>,
         witnessed: rtdb_domain::lapse::WitnessedLower,
     ) -> Result<rtdb_log::restorable_floor::RestorableFloor> {
         self.0.retention_floor(log, head, witnessed).await
@@ -549,7 +549,7 @@ impl DomainReclaim for FixtureCollection {
 
     async fn collect(
         &self, _: &Arc<dyn DomainFloor>, log: &rtdb_log::DatabaseLog,
-        head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
+        head: &logkeeper_proto::Versioned<logkeeper_proto::Head>,
     ) -> Result<()> {
         self.reach.collect(&self.passes, log, head).await
     }

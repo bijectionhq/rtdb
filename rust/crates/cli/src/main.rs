@@ -133,13 +133,13 @@ fn print_build_info() -> Result<()> {
 fn run_iam_policy(arguments: &[String]) -> Result<()> {
     use rtdb_iam::{Policy, Root, terraform_template};
     let named = match arguments {
-        [root, policy] => Root::parse(root).zip(Policy::parse(policy)),
+        [root, policy] => Root::parse(root).and_then(|root| Policy::parse(root, policy)),
         _ => None,
     };
-    let Some((root, policy)) = named else {
-        return Err(usage("iam-policy takes a root, cell or pool, and a policy, registers or key-home".into()));
+    let Some(policy) = named else {
+        return Err(usage("iam-policy takes a root and one of its policies: cell with registers, key-home or log, or pool with registers or key-home".into()));
     };
-    print!("{}", terraform_template(root, policy));
+    print!("{}", terraform_template(policy));
     Ok(())
 }
 
@@ -393,14 +393,13 @@ async fn due_signing_key(arguments: &Arguments, effects: &rtdb_effects::Effects)
     ).await
 }
 
-/// `destroyed-keeper-store`: records an operator's statement that one keeper's store no longer exists.
+/// `destroyed-keeper-store`: signs and keeps the operator's word that one keeper's store no longer exists.
 async fn destroyed_keeper_store(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
-    let destroyed = rtdb_cell_evidence::DestroyedKeeperStore {
-        keeper: arguments.required("keeper")?.parse().map_err(|_| usage("--keeper must be a UUID".into()))?,
-        store: arguments.required("store")?.parse().map_err(|_| usage("--store must be a UUID".into()))?,
-        statement: arguments.required("statement")?.to_owned(),
-    };
-    operator::record_destroyed_keeper_store(&arguments.config()?.deployment, arguments.required("cell")?, &destroyed, effects).await
+    let config = arguments.config()?;
+    let keeper = arguments.required("keeper")?.parse().map_err(|_| usage("--keeper must be a UUID".into()))?;
+    let store = arguments.required("store")?.parse().map_err(|_| usage("--store must be a UUID".into()))?;
+    let seed = Path::new(arguments.required("operator-key")?);
+    operator::attest_destroyed_store(&config.deployment, arguments.required("cell")?, keeper, store, seed, effects).await
 }
 
 /// `ended-node-logs`: records an operator's statement that what the logs of an ended node still held is given up.

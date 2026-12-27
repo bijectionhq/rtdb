@@ -62,7 +62,7 @@ impl IdleOwnerTransport for MarkTransport {
 }
 
 #[derive(Clone)]
-struct IdleOwnerService(Arc<Seat>, RequestMemory, Arc<dyn logkeeper_effects::Monotonic>);
+struct IdleOwnerService(Arc<Seat>, RequestMemory, Arc<dyn bijection_effects::Monotonic>);
 
 impl NamedService for IdleOwnerService {
     const NAME: &'static str = SERVICE;

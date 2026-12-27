@@ -7,20 +7,6 @@
     "theorem": "link_valid_chance"
   },
   {
-    "name": "overflow_to_zero",
-    "file": "rust/crates/sim/src/faults.rs",
-    "find": "else { u64::MAX }",
-    "replace": "else { 0 }",
-    "theorem": "link_delay_micros"
-  },
-  {
-    "name": "count_reset_as_one",
-    "file": "rust/crates/sim/src/trace.rs",
-    "find": "as u64 } else { 0 }",
-    "replace": "as u64 } else { 1 }",
-    "theorem": "link_activity_delta"
-  },
-  {
     "name": "ignore_prefix",
     "file": "rust/crates/sim/src/trace.rs",
     "find": "common < left || common < right",

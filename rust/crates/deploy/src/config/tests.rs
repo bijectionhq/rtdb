@@ -113,10 +113,42 @@ fn retired_anchors_are_parsed_separately_from_live_trust() {
     }
 }
 
+/// Two Ed25519 public keys, as Control answers them.
+const SIGNER: &str = "MCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=";
+const FORMER_SIGNER: &str = "MCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=";
+
+fn shipping_document(fields: &str) -> String {
+    const WITNESS: &str = "    recoveryWitness: {table: rtdb-cell-witness, clockErrorBoundMs: 5}\n";
+    CLOUD.replace(WITNESS, &format!("{WITNESS}{fields}"))
+}
+
+#[test]
+fn a_recovery_reader_takes_each_pool_signer_key_once_and_only_as_an_ed25519_key() {
+    let document = |signers: &str| shipping_document(&format!(
+        "    recoveryShipping: {{pool: recovery, class: standard, widthSeconds: 3600, windowSeconds: 14400, \
+        shipperPeriodSeconds: 600, bucketPeriodSeconds: 300, servingBucket: cell-recovery, historyRoot: recovery, poolSigners: {signers}}}\n"
+    ));
+    let config = ResolvedConfig::decode(&document(&format!("{{app: {{present: '{SIGNER}', former: ['{FORMER_SIGNER}']}}}}"))).unwrap();
+    let Deployment::Cloud(cloud) = &config.deployment else { panic!("a cloud deployment") };
+    assert_eq!(cloud.recovery_shipping.as_ref().unwrap().pool_signers["app"].former.len(), 1);
+    assert!(ResolvedConfig::decode(&document(&format!("{{app: {{present: '{SIGNER}'}}, batch: {{present: '{FORMER_SIGNER}'}}}}"))).is_ok());
+    for refused in [
+        "{}".to_owned(),
+        "{app: {present: ''}}".to_owned(),
+        "{app: {present: bm90IGEga2V5}}".to_owned(),
+        format!("{{app: {{former: ['{SIGNER}']}}}}"),
+        format!("{{app: {{present: '{SIGNER}', former: ['{SIGNER}']}}}}"),
+        format!("{{app: {{present: '{SIGNER}'}}, batch: {{present: '{SIGNER}'}}}}"),
+    ] {
+        assert!(ResolvedConfig::decode(&document(&refused)).is_err(), "{refused}");
+    }
+}
+
 #[test]
 fn every_process_of_a_shipping_cell_names_its_designated_pool() {
-    const WITNESS: &str = "    recoveryWitness: {table: rtdb-cell-witness, clockErrorBoundMs: 5}\n";
-    let shipping = |fields: &str| CLOUD.replace(WITNESS, &format!("{WITNESS}    recoveryShipping: {{{fields}}}\n"));
+    let shipping = |fields: &str| shipping_document(&format!(
+        "    recoveryShipping: {{{fields}, poolSigners: {{app: {{present: '{SIGNER}'}}}}}}\n"
+    ));
     let valid = "pool: recovery, class: standard, widthSeconds: 3600, windowSeconds: 14400, shipperPeriodSeconds: 600, \
         bucketPeriodSeconds: 300, servingBucket: cell-recovery, historyRoot: recovery";
     let config = ResolvedConfig::decode(&shipping(valid)).unwrap();
@@ -139,14 +171,15 @@ fn every_process_of_a_shipping_cell_names_its_designated_pool() {
 
 #[test]
 fn a_partner_cell_names_its_source_in_its_own_region_beside_its_shipping() {
-    const WITNESS: &str = "    recoveryWitness: {table: rtdb-cell-witness, clockErrorBoundMs: 5}\n";
-    const SHIPPING: &str = "    recoveryShipping: {pool: recovery, class: standard, widthSeconds: 3600, windowSeconds: 14400, \
-        shipperPeriodSeconds: 600, bucketPeriodSeconds: 300, servingBucket: cell-recovery, historyRoot: recovery}\n";
-    let partner = |fields: &str| CLOUD.replace(WITNESS, &format!("{WITNESS}{SHIPPING}    recoveryPartner: {{{fields}}}\n"));
-    let valid = "sourceCell: cell-b, sourceDomain: source, \
-        sourceWitness: {table: rtdb-cell-b-witness, clockErrorBoundMs: 5}, sourceHistoryBucket: cell-b-history, \
+    let shipping = format!("    recoveryShipping: {{pool: recovery, class: standard, widthSeconds: 3600, windowSeconds: 14400, \
+        shipperPeriodSeconds: 600, bucketPeriodSeconds: 300, servingBucket: cell-recovery, historyRoot: recovery, \
+        poolSigners: {{app: {{present: '{SIGNER}'}}}}}}\n");
+    let partner = |fields: &str| shipping_document(&format!("{shipping}    recoveryPartner: {{{fields}}}\n"));
+    let valid = &format!("sourceCell: cell-b, sourceDomain: source, \
+        sourceWitness: {{table: rtdb-cell-b-witness, clockErrorBoundMs: 5}}, sourceHistoryBucket: cell-b-history, \
         sourceReplicaKeyBucket: cell-b-keys, sourceReplicaKmsKeyArn: 'arn:aws:kms:eu-north-1:111122223333:key/mrk-1', \
-        readerRoleArn: 'arn:aws:iam::111122223333:role/rtdb-loss/cell-b', sourceTrustPem: pem";
+        readerRoleArn: 'arn:aws:iam::111122223333:role/rtdb-loss/cell-b', \
+        sourcePoolSigners: {{app: {{present: '{FORMER_SIGNER}'}}}}");
     let config = ResolvedConfig::decode(&partner(valid)).unwrap();
     let Deployment::Cloud(cloud) = &config.deployment else { panic!("a cloud deployment") };
     assert_eq!(cloud.recovery_partner.as_ref().unwrap().source_cell, "cell-b");
@@ -157,11 +190,12 @@ fn a_partner_cell_names_its_source_in_its_own_region_beside_its_shipping() {
         valid.replace("role/rtdb-loss/cell-b", "role/other"),
         valid.replace("sourceDomain: source", "sourceDomain: pool"),
         valid.replace("table: rtdb-cell-b-witness", "table: rtdb-cell-witness"),
+        valid.replace(&format!("{{app: {{present: '{FORMER_SIGNER}'}}}}"), "{}"),
         format!("pool: recovery, {valid}"),
     ] {
         assert!(ResolvedConfig::decode(&partner(&refused)).is_err(), "{refused}");
     }
-    let unshipped = CLOUD.replace(WITNESS, &format!("{WITNESS}    recoveryPartner: {{{valid}}}\n"));
+    let unshipped = shipping_document(&format!("    recoveryPartner: {{{valid}}}\n"));
     assert!(ResolvedConfig::decode(&unshipped).is_err(), "a partner Cell bears its replacements on its designated node");
 }
 
@@ -284,9 +318,10 @@ fn a_cloud_deployment_keeps_its_keys_under_kms() {
 
 #[test]
 fn no_two_roles_of_a_cell_share_a_bucket() {
-    let shipping = "    recoveryShipping: {pool: recovery, class: standard, widthSeconds: 3600, windowSeconds: 14400, \
-        shipperPeriodSeconds: 600, bucketPeriodSeconds: 300, servingBucket: serving, historyRoot: recovery}\n    metrics:";
-    let document = CLOUD.replace("    metrics:", shipping);
+    let shipping = format!("    recoveryShipping: {{pool: recovery, class: standard, widthSeconds: 3600, windowSeconds: 14400, \
+        shipperPeriodSeconds: 600, bucketPeriodSeconds: 300, servingBucket: serving, historyRoot: recovery, \
+        poolSigners: {{app: {{present: '{SIGNER}'}}}}}}\n    metrics:");
+    let document = CLOUD.replace("    metrics:", &shipping);
     ResolvedConfig::decode(&document).unwrap();
     let roles = [
         ("registers.bucket", "registers: {bucket: registers}", "registers"), ("keys.primaryBucket", "primaryBucket: keys", "keys"),
@@ -578,7 +613,7 @@ fn a_control_config_carries_the_cells_assignment_root_key_and_refuses_one_that_i
     let ProcessSpec { role: Role::Control(sections), .. } = control.spec(UNIX_EPOCH).unwrap() else { panic!("expected Role::Control") };
     let root = sections.assignment_root.expect("the deployment's assignment root");
     assert_eq!(root, AssignmentRoot::try_from(ASSIGNMENT_KEY.to_owned()).unwrap());
-    assert_eq!(sections.clock_bounds, logkeeper_contract::ClockBounds::DEFAULT);
+    assert_eq!(sections.clock_bounds, logkeeper_law::ClockBounds::DEFAULT);
     for refused in ["not-base64!", "AAAA"] {
         assert!(ResolvedConfig::decode(&local(&format!("  control: {{operator: '[::1]:3006', peer: '[::1]:3005', legalErasureBound: P2D, assignmentRoot: '{refused}'}}\n"))).is_err(), "{refused}");
     }
@@ -592,7 +627,7 @@ fn a_control_config_carries_the_cells_assignment_root_key_and_refuses_one_that_i
     let ProcessSpec { role: Role::Control(wide_sections), .. } = wide_control.spec(UNIX_EPOCH).unwrap() else { panic!("expected Role::Control") };
     assert_eq!(
         wide_sections.clock_bounds,
-        logkeeper_contract::ClockBounds::new(120_000_000, 120_000_000, 500).unwrap(),
+        logkeeper_law::ClockBounds::new(120_000_000, 120_000_000, 500).unwrap(),
     );
 }
 

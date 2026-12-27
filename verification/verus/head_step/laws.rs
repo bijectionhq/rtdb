@@ -18,12 +18,12 @@ pub(crate) fn a_claimed_head_had_no_later_writer(head: Stored, same_database: bo
 }
 
 /// A birth that was published is never replaced, and publishing it again changes nothing.
-pub(crate) fn a_database_is_born_once(first: Held, hot: bool, same_database: bool, same_key: bool) -> (writes_again: bool)
+pub(crate) fn a_database_is_born_once(first: Held, hot: bool, same_database: bool) -> (writes_again: bool)
     ensures !writes_again,
 {
-    match birth_over(first, hot, same_database, same_key) {
-        Birth::Write => matches!(birth_over(Held::Same, hot, same_database, same_key), Birth::Write)
-            || matches!(birth_over(Held::Other, hot, same_database, same_key), Birth::Write),
+    match birth_over(first, hot, same_database) {
+        Birth::Write => matches!(birth_over(Held::Same, hot, same_database), Birth::Write)
+            || matches!(birth_over(Held::Other, hot, same_database), Birth::Write),
         Birth::Stands | Birth::Refused | Birth::Busy => false,
     }
 }
@@ -31,7 +31,7 @@ pub(crate) fn a_database_is_born_once(first: Held, hot: bool, same_database: boo
 /// After installing nonempty evidence, a retry succeeds exactly for identical bytes,
 /// even if the opening is no longer available for a new publication.
 pub(crate) fn readback_of_a_published_birth(
-    first: &[u8], retry: &[u8], opening: Option<(bool, bool, bool)>,
+    first: &[u8], retry: &[u8], opening: Option<(bool, bool)>,
 )
     requires first@.len() > 0,
 {

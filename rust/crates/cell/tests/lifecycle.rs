@@ -869,7 +869,7 @@ async fn the_lost_erases_of_a_database_are_read_from_the_records_its_disposed_re
     assert_eq!(read(db).await, LostErases::default());
 
     let (first, second) = (uuid::Uuid::from_u128(0xd1), uuid::Uuid::from_u128(0xd2));
-    let lost = UnreadableRange { from: 4, through: 9, proof: UnreadableProof::KeyRetired { segment: uuid::Uuid::from_u128(5) } };
+    let lost = UnreadableRange { from: 4, through: 9, proof: UnreadableProof::Attested { at_ms: 5 } };
     let owed = OwedErase {
         database: first, end: 9, erased_through: Some(2), last_masking: 7, unreadable: vec![lost.clone()],
         named: vec![NamedErase {

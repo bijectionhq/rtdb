@@ -1,6 +1,6 @@
 import Std
 import Logkeeper.WitnessedTime
-import Logkeeper.Admission
+import RTDB.Core.ClosedAdmission
 
 set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
@@ -1102,7 +1102,7 @@ theorem physical_retirement {I : Type} (state : Nat → Gate)
     exact closed_stays step
   have excludes : ∀ j, fence ≤ admit j → ¬ acquired j := by
     intro j late
-    refine Logkeeper.Admission.sealed_excludes (closed := fun t => state t = .closed)
+    refine RTDB.Core.ClosedAdmission.sealed_excludes (closed := fun t => state t = .closed)
       sealedAt persistent ?_ late
     intro yes
     obtain ⟨_, _, _, _, opened⟩ := accepted j yes
@@ -1124,7 +1124,7 @@ theorem physical_retirement {I : Type} (state : Nat → Gate)
       rw [beforeClose] at hi
       simp only [AtLeast] at lo hi
       omega
-  exact Logkeeper.Admission.retired (admit := admit) (conflicts := acquired)
+  exact RTDB.Core.ClosedAdmission.retired (admit := admit) (conflicts := acquired)
     (settled := settled) (fence := fence) excludes drain i live
 
 /-- The second field is the recovery namespace in this physical name's

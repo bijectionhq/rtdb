@@ -1,8 +1,6 @@
 //! One attempt to change the row of a database's key leases, without its I/O.
 //!
-//! The row decides which segments wait for collection, and the hint is how a collector finds the row. So the first segment that
-//! enters an empty row follows a hint that was written after the row was read. A cleaner that takes that hint wrote the row
-//! again before ([`super::demand_run`]), and then this write loses. `verification/verus/lease_edit_run` mounts this file.
+//! `verification/verus/lease_edit_run` mounts this file.
 
 #![allow(unexpected_cfgs)]
 
@@ -14,8 +12,6 @@ use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 pub enum Act<H> {
     /// Read the row and make the change.
     Read,
-    /// Write the hint anew. The row was read before.
-    Hint(H),
     /// Store the row over the write that was read.
     Store(H),
 }
@@ -26,10 +22,9 @@ pub enum Told<H, F> {
     Sealed,
     /// The row already says what the change would.
     Same,
-    /// `first`: the row named no segment, and names one now.
-    Changed { first: bool, row: H },
-    Hinted(H),
-    /// Somebody else changed the hint or the row after it was read.
+    /// The row as it should be now.
+    Changed(H),
+    /// Somebody else changed the row after it was read.
     Moved,
     Stored,
     /// The act failed. Nothing says that it did not land.
@@ -47,7 +42,6 @@ pub enum Unfinished<F> {
 
 pub enum Stage {
     Reading,
-    Hinting,
     Storing,
 }
 
@@ -64,10 +58,6 @@ verus! {
 
 // The facts about the row at hand. They have no definition, so whatever is proved holds for every history.
 
-/// `row` names the first segment of a row that named none.
-pub uninterp spec fn first_segment<H>(row: H) -> bool;
-/// A hint was written after the reading that `row` goes over.
-pub uninterp spec fn hinted<H>(row: H) -> bool;
 /// The stored row says what the change asks for.
 pub uninterp spec fn stands() -> bool;
 
@@ -76,9 +66,8 @@ pub open spec fn answered<H, F>(act: Act<H>, told: Told<H, F>) -> bool {
         (_, Told::Failed(_)) => true,
         (Act::Read, Told::Sealed) => true,
         (Act::Read, Told::Same) => stands(),
-        (Act::Read, Told::Changed { first, row }) => first == first_segment(row),
-        (Act::Hint(before), Told::Hinted(row)) => row == before && hinted(row),
-        (Act::Hint(_) | Act::Store(_), Told::Moved) => true,
+        (Act::Read, Told::Changed(_)) => true,
+        (Act::Store(_), Told::Moved) => true,
         (Act::Store(_), Told::Stored) => stands(),
         _ => false,
     }
@@ -93,16 +82,14 @@ impl LeaseEditRun {
     pub open spec fn asks<H>(self, act: Act<H>) -> bool {
         match (self.stage, act) {
             (Stage::Reading, Act::Read) => true,
-            (Stage::Hinting, Act::Hint(row)) => first_segment(row),
-            (Stage::Storing, Act::Store(row)) => first_segment(row) ==> hinted(row),
+            (Stage::Storing, Act::Store(_)) => true,
             _ => false,
         }
     }
 
     pub open spec fn rest(self) -> (nat, nat) {
         (0, match self.stage {
-            Stage::Reading => 2,
-            Stage::Hinting => 1,
+            Stage::Reading => 1,
             Stage::Storing => 0,
         })
     }
@@ -144,13 +131,8 @@ impl LeaseEditRun {
             match (self.stage, told) {
                 (Stage::Reading, Told::Sealed) => out == ended::<H, F>(Err(Unfinished::Sealed)),
                 (Stage::Reading, Told::Same) => out == ended::<H, F>(Ok(())),
-                (Stage::Reading, Told::Changed { first, row }) => if first {
-                    out == asked::<H, F>(Act::Hint(row), Stage::Hinting)
-                } else {
-                    out == asked::<H, F>(Act::Store(row), Stage::Storing)
-                },
-                (Stage::Hinting, Told::Hinted(row)) => out == asked::<H, F>(Act::Store(row), Stage::Storing),
-                (Stage::Hinting | Stage::Storing, Told::Moved) => out == ended::<H, F>(Err(Unfinished::Moved)),
+                (Stage::Reading, Told::Changed(row)) => out == asked::<H, F>(Act::Store(row), Stage::Storing),
+                (Stage::Storing, Told::Moved) => out == ended::<H, F>(Err(Unfinished::Moved)),
                 (Stage::Storing, Told::Stored) => out == ended::<H, F>(Ok(())),
                 (_, Told::Failed(why)) => out == ended::<H, F>(Err(Unfinished::Failed(why))),
                 _ => out == ended::<H, F>(Err(Unfinished::Mismatch)),
@@ -160,10 +142,7 @@ impl LeaseEditRun {
         match (self.stage, told) {
             (Stage::Reading, Told::Sealed) => Next::Done(Err(Unfinished::Sealed)),
             (Stage::Reading, Told::Same) => Next::Done(Ok(())),
-            (Stage::Reading, Told::Changed { first: true, row }) => Next::Ask(Act::Hint(row), LeaseEditRun { stage: Stage::Hinting }),
-            (Stage::Reading, Told::Changed { first: false, row }) => Next::Ask(Act::Store(row), LeaseEditRun { stage: Stage::Storing }),
-            (Stage::Hinting, Told::Hinted(row)) => Next::Ask(Act::Store(row), LeaseEditRun { stage: Stage::Storing }),
-            (Stage::Hinting, Told::Moved) => Next::Done(Err(Unfinished::Moved)),
+            (Stage::Reading, Told::Changed(row)) => Next::Ask(Act::Store(row), LeaseEditRun { stage: Stage::Storing }),
             (Stage::Storing, Told::Moved) => Next::Done(Err(Unfinished::Moved)),
             (Stage::Storing, Told::Stored) => Next::Done(Ok(())),
             (_, Told::Failed(why)) => Next::Done(Err(Unfinished::Failed(why))),

@@ -1,5 +1,5 @@
 use std::{path::PathBuf, sync::Arc, time::Duration};
-use logkeeper_effects::WallClock;
+use bijection_effects::WallClock;
 use rtdb_outbound::refresh::Refreshing;
 use rtdb_azure::credential_port::{AzureAuth, AzureCredential, AzureCredentialPort};
 use rtdb_gcs::credential_port::{GcsCredential, GcsCredentialPort};
@@ -62,7 +62,7 @@ mod tests {
     use super::*;
 
     use std::sync::atomic::{AtomicI64, Ordering};
-    use logkeeper_effects::WallTime;
+    use bijection_effects::WallTime;
 
     #[derive(Default)]
     struct Clock(AtomicI64);

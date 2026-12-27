@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use logkeeper_contract::{ClockBounds, Lsn, SegmentHeader, SegmentId};
+use {logkeeper_law::ClockBounds, logkeeper_contract::{Lsn, SegmentHeader, SegmentId}};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use super::{commitment::{self, Commitment}, coordinates::{FrameAddress, FrameCoordinates}, idle::IdleRound, local::LocalHeader};
@@ -72,7 +72,7 @@ pub struct ContinuingHeader {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone)))]
 pub struct IdleEvidence {
-    /// Minimum [`logkeeper_contract::ClockBounds`] floor under which the writer
+    /// Minimum [`logkeeper_law::ClockBounds`] floor under which the writer
     /// widened the idle Beacon's signed rounds (`stamp.clock_bounds.union(floor)`).
     /// Always validated (`floor.is_valid()`), so a writer can only widen
     /// conservatively and can never shrink any keeper's signed bounds.
@@ -195,7 +195,7 @@ impl ContinuingHeader {
     }
 
     /// Authenticated widening floor recorded on an idle Beacon header, defaulting
-    /// to [`logkeeper_contract::ClockBounds::EXACT`] when absent.
+    /// to [`logkeeper_law::ClockBounds::EXACT`] when absent.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == match self.commitment {
             Some(Commitment::IdleTail(evidence)) => evidence.floor,

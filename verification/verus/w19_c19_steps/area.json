@@ -1,8 +1,6 @@
 {
-  "summary": "Keeper release, declared loss, geometry measurements, gRPC status, seal history and pre-warmed handoff decisions.",
+  "summary": "Declared loss, geometry measurements, gRPC status, seal history and pre-warmed handoff decisions.",
   "caller_sources": [
-    "rust/crates/log/src/scoped_head/replaced_members.rs",
-    "rust/crates/log/src/database_scope/keeper_release.rs",
     "rust/crates/log/src/lost_end.rs",
     "rust/crates/geometry/src/generator.rs",
     "rust/crates/geometry/src/measure.rs",
@@ -20,33 +18,11 @@
     "silent"
   ],
   "required_functions": {
-    "proof::release_step::inspection": "rust/crates/log/src/database_scope/release_step.rs",
-    "proof::release_step::may_ask": "rust/crates/log/src/database_scope/release_step.rs",
-    "proof::release_step::answered": "rust/crates/log/src/database_scope/release_step.rs",
-    "proof::accounting::owes": "rust/crates/log/src/unread/accounting.rs",
-    "proof::laws::an_answering_store_keeps_its_duty": "verification/verus/w19_c19_steps/laws.rs",
-    "proof::laws::a_release_needs_the_local_duty": "verification/verus/w19_c19_steps/laws.rs",
-    "proof::keeper_release_step::issued_ms": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-    "proof::keeper_release_step::margin_ms": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-    "proof::keeper_release_step::issued_by": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-    "proof::keeper_release_step::owns": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-    "proof::keeper_release_step::complete_round": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-    "proof::keeper_release_step::request_member": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-    "proof::keeper_release_step::recorded_release": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-    "proof::keeper_release_step::refuting_keeper": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-    "proof::laws::a_returning_keeper_vetoes_both_routes": "verification/verus/w19_c19_steps/laws.rs",
-    "proof::keeper_release_step::local_head": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-    "proof::keeper_release_step::uncheckpointed": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-    "proof::keeper_release_step::opened": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-    "proof::keeper_release_step::checkpoint_route": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-    "proof::keeper_release_step::in_scope": "rust/crates/log/src/database_scope/keeper_release_step.rs",
     "proof::lost_end_step::same_id": "rust/crates/log/src/lost_end_step.rs",
     "proof::lost_end_step::named_before": "rust/crates/log/src/lost_end_step.rs",
     "proof::lost_end_step::nibbles": "rust/crates/log/src/lost_end_step.rs",
     "proof::lost_end_step::hex_digit": "rust/crates/log/src/lost_end_step.rs",
     "proof::lost_end_step::hex_byte": "rust/crates/log/src/lost_end_step.rs",
-    "proof::lost_end_step::absent": "rust/crates/log/src/lost_end_step.rs",
-    "proof::lost_end_step::accounted": "rust/crates/log/src/lost_end_step.rs",
     "proof::lost_end_step::same_end": "rust/crates/log/src/lost_end_step.rs",
     "proof::lost_end_step::birth": "rust/crates/log/src/lost_end_step.rs",
     "proof::lost_end_step::given_up_range": "rust/crates/log/src/lost_end_step.rs",
@@ -93,8 +69,6 @@
     "proof::handoff_step::claim": "rust/crates/cell/src/handoff_step.rs",
     "proof::handoff_step::failure": "rust/crates/cell/src/handoff_step.rs",
     "proof::handoff_step::proceed": "rust/crates/cell/src/handoff_step.rs",
-    "proof::laws::a_larger_clock_margin_never_advances_release": "verification/verus/w19_c19_steps/laws.rs",
-    "proof::laws::a_silent_store_needs_no_signed_absence": "verification/verus/w19_c19_steps/laws.rs",
     "proof::laws::different_hex_digits_remain_distinct": "verification/verus/w19_c19_steps/laws.rs",
     "proof::laws::an_empty_panel_set_costs_nothing": "verification/verus/w19_c19_steps/laws.rs",
     "proof::laws::a_point_stays_at_its_first_endpoint": "verification/verus/w19_c19_steps/laws.rs",
@@ -106,160 +80,243 @@
     "proof::laws::a_moved_writer_cannot_claim_a_seat": "verification/verus/w19_c19_steps/laws.rs"
   },
   "controls": {
-    "the_statement_masks_a_returning_keeper": {
-      "defect": "The recheck and its contract report a silent member in place of a returning keeper.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-          "find": "ensures out == if answered { Some(keeper) } else { None },",
-          "replace": "ensures out == if !answered { Some(keeper) } else { None },"
-        },
-        {
-          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-          "find": "if !answered { return None; }",
-          "replace": "if answered { return None; }"
-        }
-      ],
-      "expect": [{
-        "file": "verification/verus/w19_c19_steps/laws.rs",
-        "function": "a_returning_keeper_vetoes_both_routes",
-        "category": "assertion failed"
-      }]
-    },
     "history_reuses_predecessor": {
       "defect": "The first frame repeats the previous end.",
-      "mutate": [{
-        "file": "rust/crates/cell/src/seal_history/page_step.rs",
-        "find": "if previous == u64::MAX { None } else { Some(previous + 1) }",
-        "replace": "if previous == u64::MAX { None } else { Some(previous) }"
-      }],
-      "expect": [{"file": "rust/crates/cell/src/seal_history/page_step.rs", "function": "next_position", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "find": "if previous == u64::MAX { None } else { Some(previous + 1) }",
+          "replace": "if previous == u64::MAX { None } else { Some(previous) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "function": "next_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "history_empty_batch": {
       "defect": "A seal with no frames passes batch validation.",
-      "mutate": [{
-        "file": "rust/crates/cell/src/seal_history/page_step.rs",
-        "find": "    last > previous\n",
-        "replace": "    last >= previous\n"
-      }],
-      "expect": [{"file": "rust/crates/cell/src/seal_history/page_step.rs", "function": "nonempty", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "find": "    last > previous\n",
+          "replace": "    last >= previous\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "function": "nonempty",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "history_refuses_exact_end": {
       "defect": "A valid anchor at the requested end is refused.",
-      "mutate": [{
-        "file": "rust/crates/cell/src/seal_history/page_step.rs",
-        "find": "    at <= through\n",
-        "replace": "    at < through\n"
-      }],
-      "expect": [{"file": "rust/crates/cell/src/seal_history/page_step.rs", "function": "anchor", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "find": "    at <= through\n",
+          "replace": "    at < through\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "function": "anchor",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "history_skips_previous_end": {
       "defect": "The new segment starts from a batch other than its claimed predecessor.",
-      "mutate": [{
-        "file": "rust/crates/cell/src/seal_history/page_step.rs",
-        "find": "    predecessor == prior && previous == prior && initial_chain\n",
-        "replace": "    predecessor == prior && initial_chain\n"
-      }],
-      "expect": [{"file": "rust/crates/cell/src/seal_history/page_step.rs", "function": "starts_at", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "find": "    predecessor == prior && previous == prior && initial_chain\n",
+          "replace": "    predecessor == prior && initial_chain\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "function": "starts_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "history_wrong_segment_opens": {
       "defect": "The starting chain suffices without the requested segment.",
-      "mutate": [{
-        "file": "rust/crates/cell/src/seal_history/page_step.rs",
-        "find": "    same_segment && starts_chain\n",
-        "replace": "    starts_chain\n"
-      }],
-      "expect": [{"file": "rust/crates/cell/src/seal_history/page_step.rs", "function": "opens", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "find": "    same_segment && starts_chain\n",
+          "replace": "    starts_chain\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "function": "opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "history_ignores_reseal": {
       "defect": "Any batch of the same genesis is accepted as the anchor.",
-      "mutate": [{
-        "file": "rust/crates/cell/src/seal_history/page_step.rs",
-        "find": "    same_genesis && resealed\n",
-        "replace": "    same_genesis\n"
-      }],
-      "expect": [{"file": "rust/crates/cell/src/seal_history/page_step.rs", "function": "held_anchor", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "find": "    same_genesis && resealed\n",
+          "replace": "    same_genesis\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "function": "held_anchor",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "history_accepts_conflicting_batch": {
       "defect": "A live witness counts even though it contradicts the seal.",
-      "mutate": [{
-        "file": "rust/crates/cell/src/seal_history/page_step.rs",
-        "find": "matches!(resealed, Some(true))",
-        "replace": "matches!(resealed, Some(_))"
-      }],
-      "expect": [{"file": "rust/crates/cell/src/seal_history/page_step.rs", "function": "live_batch", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "find": "matches!(resealed, Some(true))",
+          "replace": "matches!(resealed, Some(_))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "function": "live_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "history_foreign_boundary": {
       "defect": "A frame from another database stands at the same position.",
-      "mutate": [{
-        "file": "rust/crates/cell/src/seal_history/page_step.rs",
-        "find": "    position == boundary && same_database\n",
-        "replace": "    position == boundary\n"
-      }],
-      "expect": [{"file": "rust/crates/cell/src/seal_history/page_step.rs", "function": "archived_frame", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "find": "    position == boundary && same_database\n",
+          "replace": "    position == boundary\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "function": "archived_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "history_creation_as_fork": {
       "defect": "A verified creation is returned as a fork.",
-      "mutate": [{
-        "file": "rust/crates/cell/src/seal_history/page_step.rs",
-        "find": "    if forked { Some(birth) } else { None }\n",
-        "replace": "    Some(birth)\n"
-      }],
-      "expect": [{"file": "rust/crates/cell/src/seal_history/page_step.rs", "function": "fork_birth", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "find": "    if forked { Some(birth) } else { None }\n",
+          "replace": "    Some(birth)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "function": "fork_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "history_two_genesis_seals": {
       "defect": "The archive can supply a second seal when the caller must select only the first.",
-      "mutate": [{
-        "file": "rust/crates/cell/src/seal_history/page_step.rs",
-        "find": "Some(first) => Some((first, 1)),",
-        "replace": "Some(first) => Some((first, 2)),"
-      }],
-      "expect": [{"file": "rust/crates/cell/src/seal_history/page_step.rs", "function": "genesis_limit", "category": "postcondition not satisfied"}]
-    },
-    "keeper_release_ignores_membership": {
-      "defect": "Allow a request outside the recorded genesis membership.",
-      "mutate": [{"file": "verification/verus/w19_c19_steps/laws.rs", "find": "in_scope(duty_here, members)", "replace": "in_scope(duty_here, true)"}],
-      "expect": [{"file": "verification/verus/w19_c19_steps/laws.rs", "function": "a_release_needs_the_local_duty", "category": "postcondition not satisfied"}]
-    },
-    "keeper_clock_wrap": {
-      "defect": "Count a future issue time as an extra millisecond of elapsed time.",
-      "mutate": [{"file": "rust/crates/log/src/database_scope/keeper_release_step.rs", "find": "if now < issued { 0 }", "replace": "if now < issued { 1 }"}],
-      "expect": [{"file": "rust/crates/log/src/database_scope/keeper_release_step.rs", "function": "margin_ms", "category": "postcondition not satisfied"}]
-    },
-    "keeper_wait_shortened": {
-      "defect": "Drop the comparison with the issue time on a zero wait.",
-      "mutate": [{"file": "rust/crates/log/src/database_scope/keeper_release_step.rs", "find": "issued <= now && wait <= elapsed", "replace": "wait <= elapsed"}],
-      "expect": [{"file": "rust/crates/log/src/database_scope/keeper_release_step.rs", "function": "issued_by", "category": "postcondition not satisfied"}]
-    },
-    "keeper_equates_different_issue_times": {
-      "defect": "Accept an earlier issue time while comparing the two margins.",
-      "mutate": [{"file": "verification/verus/w19_c19_steps/laws.rs", "find": "    same\n}", "replace": "    same || stored < observed\n}"}],
-      "expect": [{"file": "verification/verus/w19_c19_steps/laws.rs", "function": "a_larger_clock_margin_never_advances_release", "category": "postcondition not satisfied"}]
-    },
-    "keeper_discards_a_response": {
-      "defect": "Treat every reply as silence in the presence of a destruction statement.",
-      "mutate": [{"file": "verification/verus/w19_c19_steps/laws.rs", "find": "Some(crate::release_step::answered(reply))", "replace": "Some(false)"}],
-      "expect": [{"file": "verification/verus/w19_c19_steps/laws.rs", "function": "an_answering_store_keeps_its_duty", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "find": "Some(first) => Some((first, 1)),",
+          "replace": "Some(first) => Some((first, 2)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seal_history/page_step.rs",
+          "function": "genesis_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "an_empty_panel_is_billed_once": {
       "defect": "The caller charges one panel even when there are no panels.",
-      "mutate": [{"file": "verification/verus/w19_c19_steps/laws.rs", "find": "measurement_step::quadrature(0, n)", "replace": "measurement_step::quadrature(1, n)"}],
-      "expect": [{"file": "verification/verus/w19_c19_steps/laws.rs", "function": "an_empty_panel_set_costs_nothing", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w19_c19_steps/laws.rs",
+          "find": "measurement_step::quadrature(0, n)",
+          "replace": "measurement_step::quadrature(1, n)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w19_c19_steps/laws.rs",
+          "function": "an_empty_panel_set_costs_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_point_uses_the_second_endpoint": {
       "defect": "A point is treated as a nondegenerate piece at its upper endpoint.",
-      "mutate": [{"file": "verification/verus/w19_c19_steps/laws.rs", "find": "measurement_step::piece_end(at_start, true, at_end)", "replace": "measurement_step::piece_end(at_start, !at_end, at_end)"}],
-      "expect": [{"file": "verification/verus/w19_c19_steps/laws.rs", "function": "a_point_stays_at_its_first_endpoint", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w19_c19_steps/laws.rs",
+          "find": "measurement_step::piece_end(at_start, true, at_end)",
+          "replace": "measurement_step::piece_end(at_start, !at_end, at_end)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w19_c19_steps/laws.rs",
+          "function": "a_point_stays_at_its_first_endpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "measurement_keeps_negative_zero": {
       "defect": "A finite operation constant retains the second encoding of zero.",
-      "mutate": [{"file": "rust/crates/geometry/src/measurement_step.rs", "find": "        Some(0)\n", "replace": "        Some(bits)\n"}],
-      "expect": [{"file": "rust/crates/geometry/src/measurement_step.rs", "function": "canonical_finite", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "find": "        Some(0)\n",
+          "replace": "        Some(bits)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "function": "canonical_finite",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "measurement_admits_negative_infinity": {
       "defect": "A negative infinite measurement becomes an operation constant.",
-      "mutate": [{"file": "rust/crates/geometry/src/measurement_step.rs", "find": "bits < 0xfff0_0000_0000_0000", "replace": "bits <= 0xfff0_0000_0000_0000"}],
-      "expect": [{"file": "rust/crates/geometry/src/measurement_step.rs", "function": "canonical_finite", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "find": "bits < 0xfff0_0000_0000_0000",
+          "replace": "bits <= 0xfff0_0000_0000_0000"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/measurement_step.rs",
+          "function": "canonical_finite",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "measurement_geodesic": {
       "defect": "A geographic frame alone admits a non-ground operation.",
@@ -533,40 +590,6 @@
         }
       ]
     },
-    "w19_c19_lost_end_absent": {
-      "defect": "Reports silent members as signing their absence.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/lost_end_step.rs",
-          "find": "    !silent\n",
-          "replace": "    silent\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/lost_end_step.rs",
-          "function": "absent",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c19_lost_end_accounted": {
-      "defect": "Requires a store to have both answered and stayed silent.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/lost_end_step.rs",
-          "find": "pub(crate) fn accounted(silent: bool, absent: bool) -> bool {\n    silent || absent\n",
-          "replace": "pub(crate) fn accounted(silent: bool, absent: bool) -> bool {\n    silent && absent\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/lost_end_step.rs",
-          "function": "accounted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w19_c19_lost_end_same_end": {
       "defect": "Takes evidence for another segment.",
       "mutate": [
@@ -602,11 +625,11 @@
       ]
     },
     "w19_c19_lost_end_given_up_range": {
-      "defect": "Ignores an incomplete member count or a gap after the survivor.",
+      "defect": "Ignores a gap after the survivor.",
       "mutate": [
         {
           "file": "rust/crates/log/src/lost_end_step.rs",
-          "find": "    segment_end && complete\n",
+          "find": "    segment_end && follows\n",
           "replace": "    segment_end\n"
         }
       ],
@@ -958,210 +981,6 @@
         }
       ]
     },
-    "issued_ms_inverts_stored_observed": {
-      "defect": "`issued_ms` compares `stored == observed` with `!=` in place of `==`.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-          "find": "stored == observed\n}",
-          "replace": "stored != observed\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-          "function": "issued_ms",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "owns_asks_is_none_for_is_some": {
-      "defect": "`owns` calls `is_none` in place of `is_some` in `release_step::inspection(port, same_database, same_pool).is_some()`.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-          "find": "release_step::inspection(port, same_database, same_pool).is_some()",
-          "replace": "release_step::inspection(port, same_database, same_pool).is_none()"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-          "function": "owns",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "request_member_without_in_genesis": {
-      "defect": "`request_member` no longer asks for `in_genesis`.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-          "find": "in_genesis && !repeated_keeper\n}",
-          "replace": "!repeated_keeper\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-          "function": "request_member",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "complete_round_without_in_order": {
-      "defect": "`complete_round` no longer asks for `in_order`.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-          "find": "in_order && received == requested",
-          "replace": "received == requested"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-          "function": "complete_round",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "recorded_destruction_without_same_key": {
-      "defect": "`recorded_destruction` no longer asks for `same_key`.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-          "find": "if same_key && trimmed != 0 && bytes <= limit { Some(record) } else { None }",
-          "replace": "if trimmed != 0 && bytes <= limit { Some(record) } else { None }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-          "function": "recorded_destruction",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "destruction_covers_without_same_cell": {
-      "defect": "`destruction_covers` no longer asks for `same_cell`.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-          "find": "same_cell && keeper == named_keeper && store == named_store",
-          "replace": "keeper == named_keeper && store == named_store"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-          "function": "destruction_covers",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "recorded_release_answers_true": {
-      "defect": "`recorded_release` answers `true` where it must answer `false`.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-          "find": "None => Some(false),",
-          "replace": "None => Some(true),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-          "function": "recorded_release",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "refuting_keeper_forgets_some_keeper": {
-      "defect": "`refuting_keeper` answers `None` in place of `Some(keeper)`.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-          "find": "Some(keeper)\n}",
-          "replace": "None\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-          "function": "refuting_keeper",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "local_head_without_same_pool": {
-      "defect": "`local_head` no longer asks for `same_pool`.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-          "find": "same_pool && !ended\n}",
-          "replace": "!ended\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-          "function": "local_head",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "uncheckpointed_inverts_matches_cold_without_own_segment_some_true": {
-      "defect": "`uncheckpointed` takes `!matches!(cold_without_own_segment, Some(true))` without its negation.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-          "find": "!matches!(cold_without_own_segment, Some(true))",
-          "replace": "matches!(cold_without_own_segment, Some(true))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-          "function": "uncheckpointed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "checkpoint_route_omits_same_database": {
-      "defect": "`checkpoint_route` never takes the branch of `same_database`.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-          "find": "if same_database { Some(checkpoint) } else { None }\n}",
-          "replace": "if false && same_database { Some(checkpoint) } else { None }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-          "function": "checkpoint_route",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "in_scope_without_duty_here": {
-      "defect": "`in_scope` no longer asks for `duty_here`.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-          "find": "duty_here && members\n}",
-          "replace": "members\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-          "function": "in_scope",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "law_measurement_keeps_negative_zero": {
       "defect": "Restores the raw sign of zero on the second pass.",
       "mutate": [
@@ -1175,23 +994,6 @@
         {
           "file": "verification/verus/w19_c19_steps/laws.rs",
           "function": "a_measurement_is_already_an_operation_constant",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "opened_inverts_id_named": {
-      "defect": "`opened` compares `id == named` with `!=` in place of `==`.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-          "find": "Ok((id, segment)) => if id == named { Opening::Follow(segment) } else { Opening::Corrupted },",
-          "replace": "Ok((id, segment)) => if id != named { Opening::Follow(segment) } else { Opening::Corrupted },"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-          "function": "opened",
           "category": "postcondition not satisfied"
         }
       ]

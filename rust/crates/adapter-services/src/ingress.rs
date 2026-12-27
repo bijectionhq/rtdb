@@ -10,7 +10,7 @@ use rtdb_cell_ingress::pool_connections::{PoolConnection, PoolConnections};
 use rtdb_cell_records::routing::{CellRouter, IngressDialer};
 use rtdb_identity::network_caps::RelaySession;
 use crate::data::service::{MAX_MESSAGE_BYTES, check_relay, deadline_exceeded_status, feed_codec::{Delivery, peer_changes}, forwarded_commands, relayed_feed};
-use logkeeper_effects::RelayAnchor;
+use bijection_effects::RelayAnchor;
 use rtdb_effects::Effects;
 use rtdb_grpc::origin::{DELEGATION_HEADER, set_routed_client};
 use rtdb_identity::ingress::{ClientPoolTrust, IngressClient, unauthorized_pool};

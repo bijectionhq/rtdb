@@ -8,13 +8,13 @@ pub(crate) use std::time::Duration;
 
 pub(crate) use async_trait::async_trait;
 pub(crate) use bytes::Bytes;
-pub(crate) use logkeeper_contract::{
-    BatchSeal, BoxFuture, Checkpoint, CheckpointEvidence, Clock, DurablePoint, EndCause,
-    FenceCertificate, Fresh, GroupId, GroupRef, Head, HeadReads, HeadVersion, Heads, EvidenceVerifier,
-    KeyDigest, LogRef, Lsn, Maintenance, Member, Next, NodeId as LogNode, AcceptedPage, Query, ReadResult,
-    Refusal, Sealed, SegmentId, SegmentReads, SegmentRef, Versioned,
-    Witnessed, WriteError, WriteResult, Writer as LogWriter,
-};
+pub(crate) use {logkeeper_contract::{
+    BatchSeal, Checkpoint, CheckpointEvidence, FenceCertificate, GroupId, GroupRef, HeadVersion, EvidenceVerifier, KeyDigest,
+    LogRef, Lsn, Member, NodeId as LogNode, SegmentId,
+}, logkeeper_proto::{
+    BoxFuture, Clock, DurablePoint, EndCause, Fresh, Head, HeadReads, Heads, Maintenance, Next, AcceptedPage, Query, ReadResult,
+    Cause, Sealed, SegmentReads, SegmentRef, Versioned, Witnessed, WriteFailure, WriteResult, Writer as LogWriter,
+}};
 pub(crate) use rtdb_domain::placement::{DbRef, Scope};
 pub(crate) use rtdb_log::log_address;
 pub(crate) use logkeeper_testkit::{LogCall, MemoryLog, MemoryLogWorld};
@@ -254,18 +254,18 @@ struct Hooks {
     after_seal: Mutex<Option<LogHook>>,
     after_head: Mutex<Option<LogHook>>,
     forge: Mutex<Option<Forge>>,
-    faults: Mutex<HashMap<LogCall, VecDeque<WriteError>>>,
+    faults: Mutex<HashMap<LogCall, VecDeque<WriteFailure>>>,
 }
 
 impl Hooks {
-    fn fault(&self, call: LogCall) -> Option<WriteError> {
+    fn fault(&self, call: LogCall) -> Option<WriteFailure> {
         self.faults.lock().get_mut(&call)?.pop_front()
     }
 
-    fn refusal(&self, call: LogCall) -> Option<Refusal> {
+    fn refusal(&self, call: LogCall) -> Option<Cause> {
         self.fault(call).map(|error| match error {
-            WriteError::Definite(refusal) => refusal,
-            WriteError::Unknown(_) => Refusal::Unreachable,
+            WriteFailure::Definite(refusal) => refusal,
+            WriteFailure::Unknown(_) => Cause::Unreachable,
         })
     }
 }
@@ -343,7 +343,7 @@ impl TestLog {
         *self.hooks.forge.lock() = Some(Arc::new(forge));
     }
 
-    pub fn inject(&self, call: LogCall, error: WriteError) {
+    pub fn inject(&self, call: LogCall, error: WriteFailure) {
         self.hooks.faults.lock().entry(call).or_default().push_back(error);
     }
 
@@ -355,13 +355,8 @@ impl TestLog {
             hooks: Arc::clone(&self.hooks),
         };
         let keys = self.world.world().segment_keys();
-        let identities = self.world.world().identities();
-        let keepers = rtdb_log::memory::BytelessKeepers::new(move |member| {
-            Box::new(identities.issue(member.keeper, member.zone.clone()))
-        });
         (
-            PoolLog::over(rtdb_effects::system::monotonic(), Arc::new(hooked), keys, self.world.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
-                .with_own_keepers(Arc::new(keepers)),
+            PoolLog::over(rtdb_effects::system::monotonic(), Arc::new(hooked), keys, self.world.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope),
             handle,
         )
     }
@@ -379,7 +374,7 @@ impl logkeeper_contract::LogNode for Hooked {
 }
 
 impl Heads for Hooked {
-    fn birth<'a>(&'a self, log: &'a LogRef, birth: logkeeper_contract::Birth) -> BoxFuture<'a, WriteResult<Versioned<Head>>> {
+    fn birth<'a>(&'a self, log: &'a LogRef, birth: logkeeper_proto::Birth) -> BoxFuture<'a, WriteResult<Versioned<Head>>> {
         Box::pin(async move {
             if let Some(error) = self.hooks.fault(LogCall::Birth) {
                 return Err(error);
@@ -388,7 +383,7 @@ impl Heads for Hooked {
         })
     }
 
-    fn seal(&self, envelope: logkeeper_contract::SealEnvelope) -> BoxFuture<'_, WriteResult<Sealed>> {
+    fn seal(&self, envelope: logkeeper_proto::SealEnvelope) -> BoxFuture<'_, WriteResult<Sealed>> {
         let hook = self.hooks.before_seal.lock().take();
         Box::pin(async move {
             if let Some(hook) = hook {
@@ -434,13 +429,13 @@ impl HeadReads for Hooked {
         HeadReads::fresh(&*self.inner, log)
     }
 
-    fn feed<'a>(&'a self, log: &'a LogRef, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<logkeeper_contract::Feed>> {
-        Box::pin(logkeeper_contract::feed_via(self, self, log, from, max))
+    fn feed<'a>(&'a self, log: &'a LogRef, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<logkeeper_proto::Feed>> {
+        Box::pin(logkeeper_proto::feed_via(self, self, log, from, max))
     }
 }
 
 impl SegmentReads for Hooked {
-    fn stamp<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<logkeeper_contract::Stamps>> {
+    fn stamp<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<logkeeper_proto::Stamps>> {
         Box::pin(async move {
             if let Some(refusal) = self.hooks.refusal(LogCall::Witness) {
                 return Err(refusal);
@@ -450,7 +445,7 @@ impl SegmentReads for Hooked {
     }
     fn open_votes<'a>(
         &'a self, segment: &'a SegmentRef, max_links: usize,
-    ) -> BoxFuture<'a, ReadResult<Option<(Lsn, logkeeper_contract::HeldVotes)>>> {
+    ) -> BoxFuture<'a, ReadResult<Option<(Lsn, logkeeper_proto::HeldVotes)>>> {
         Box::pin(async move {
             if let Some(refusal) = self.hooks.refusal(LogCall::Witness) {
                 return Err(refusal);
@@ -464,7 +459,7 @@ impl SegmentReads for Hooked {
     fn read<'a>(&'a self, segment: &'a SegmentRef, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<AcceptedPage>> {
         SegmentReads::read(&*self.inner, segment, from, max)
     }
-    fn read_sealed<'a>(&'a self, segment: &'a SegmentRef, sealed: &'a logkeeper_contract::NamedCheckpoint, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<AcceptedPage>> {
+    fn read_sealed<'a>(&'a self, segment: &'a SegmentRef, sealed: &'a logkeeper_proto::NamedCheckpoint, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<AcceptedPage>> {
         SegmentReads::read_sealed(&*self.inner, segment, sealed, from, max)
     }
     fn predecessor<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Option<SegmentRef>>> {
@@ -479,7 +474,7 @@ impl SegmentReads for Hooked {
     fn plain_batch<'a>(&'a self, segment: &'a SegmentRef, at: Lsn) -> BoxFuture<'a, ReadResult<logkeeper_contract::PlainBatch>> {
         SegmentReads::plain_batch(&*self.inner, segment, at)
     }
-    fn plain_batch_sealed<'a>(&'a self, segment: &'a SegmentRef, sealed: &'a logkeeper_contract::NamedCheckpoint, at: Lsn) -> BoxFuture<'a, ReadResult<logkeeper_contract::PlainBatch>> {
+    fn plain_batch_sealed<'a>(&'a self, segment: &'a SegmentRef, sealed: &'a logkeeper_proto::NamedCheckpoint, at: Lsn) -> BoxFuture<'a, ReadResult<logkeeper_contract::PlainBatch>> {
         SegmentReads::plain_batch_sealed(&*self.inner, segment, sealed, at)
     }
     fn seals_after<'a>(&'a self, segment: &'a SegmentRef, after: Lsn, through: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Vec<BatchSeal>>> {
@@ -492,7 +487,7 @@ impl SegmentReads for Hooked {
         SegmentReads::recovery_bound(&*self.inner, segment, held)
     }
     /// Faulted as [`LogCall::Query`], one round of every member, as Logkeeper's `FaultLog` faults it.
-    fn quorum_fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<logkeeper_contract::QuorumFenceOutcome>> {
+    fn quorum_fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<logkeeper_proto::QuorumFenceOutcome>> {
         Box::pin(async move {
             if let Some(refusal) = self.hooks.refusal(LogCall::Query) {
                 return Err(refusal);
@@ -511,23 +506,27 @@ impl Maintenance for Hooked {
             Maintenance::fence(&*self.inner, segment).await
         })
     }
-    fn drop_segment_past<'a>(
-        &'a self, segment: &'a SegmentRef, coverage: &'a logkeeper_contract::NamedCheckpoint,
-        unheld: &'a dyn logkeeper_contract::UnheldSource,
-    ) -> BoxFuture<'a, WriteResult<()>> {
-        Maintenance::drop_segment_past(&*self.inner, segment, coverage, unheld)
+    fn trim_through<'a>(
+        &'a self, log: &'a LogRef, through: Lsn, coverage: &'a logkeeper_proto::NamedCheckpoint,
+    ) -> BoxFuture<'a, WriteResult<logkeeper_proto::Trimmed>> {
+        Maintenance::trim_through(&*self.inner, log, through, coverage)
     }
-    fn drop_parked_orphan_key<'a>(
-        &'a self, log: &'a LogRef, id: logkeeper_contract::SegmentId,
-        evidence: logkeeper_contract::ParkedEvidence<'a>,
-    ) -> BoxFuture<'a, WriteResult<()>> {
-        Maintenance::drop_parked_orphan_key(&*self.inner, log, id, evidence)
+    fn dispose_log<'a>(&'a self, log: &'a LogRef) -> BoxFuture<'a, WriteResult<logkeeper_proto::Disposed>> {
+        Maintenance::dispose_log(&*self.inner, log)
     }
-    fn release<'a>(
-        &'a self, log: &'a LogRef, segment: logkeeper_contract::SegmentId,
-        members: &'a [logkeeper_contract::Member],
-    ) -> BoxFuture<'a, ReadResult<logkeeper_contract::ReleaseAnswer>> {
-        Maintenance::release(&*self.inner, log, segment, members)
+    fn attest_store_destroyed<'a>(&'a self, destroyed: &'a logkeeper_proto::StoreDestroyed) -> BoxFuture<'a, WriteResult<()>> {
+        Maintenance::attest_store_destroyed(&*self.inner, destroyed)
+    }
+    fn shred_through<'a>(&'a self, log: &'a LogRef, through: Lsn) -> BoxFuture<'a, WriteResult<logkeeper_proto::ShredAttestation>> {
+        Maintenance::shred_through(&*self.inner, log, through)
+    }
+    fn shred_ended<'a>(&'a self, log: &'a LogRef) -> BoxFuture<'a, WriteResult<logkeeper_proto::ShredAttestation>> {
+        Maintenance::shred_ended(&*self.inner, log)
+    }
+    fn certify_unreadable<'a>(
+        &'a self, log: &'a LogRef, positions: std::ops::RangeInclusive<Lsn>, destroyed: &'a [logkeeper_proto::StoreDestroyed],
+    ) -> BoxFuture<'a, ReadResult<logkeeper_proto::UnreadableProof>> {
+        Maintenance::certify_unreadable(&*self.inner, log, positions, destroyed)
     }
 }
 
@@ -561,7 +560,7 @@ pub fn forged_signature(mut head: Head) -> Head {
         let signature = &reply.signature;
         let mut bytes = signature.signature().to_vec();
         bytes[0] ^= 1;
-        reply.signature = logkeeper_contract::IdentitySignature::new(signature.chain().to_vec(), signature.scheme, bytes).unwrap();
+        reply.signature = logkeeper_contract::IdentitySignature::new(signature.credential().clone(), signature.scheme, bytes).unwrap();
     }
     head
 }
@@ -666,7 +665,7 @@ pub fn node(
 /// A keeper cell with the scoped head register used to select terminal and move evidence.
 pub struct ScopedLogs {
     keepers: logkeeper_testkit::MemoryKeepers,
-    heads: Arc<logkeeper::MemoryRegisters>,
+    heads: Arc<logkeeper_testkit::MemoryRegisters>,
     keys: Arc<logkeeper_testkit::MemorySegmentKeys>,
 }
 
@@ -675,7 +674,7 @@ impl ScopedLogs {
         let keepers = logkeeper_testkit::MemoryKeepers::new(3, 3, QUIET.as_millis() as u64).in_cluster(log_address::cluster(&rtdb_log::memory::named("c", "p").cell)).unwrap();
         let keys = Arc::new(logkeeper_testkit::MemorySegmentKeys::new());
         keepers.read_keys(keys.copies());
-        Self { keepers, heads: Arc::new(logkeeper::MemoryRegisters::new()), keys }
+        Self { keepers, heads: Arc::new(logkeeper_testkit::MemoryRegisters::new()), keys }
     }
 
     pub fn node(&self, registers: &DueStore, storage: &Arc<FakeStorage>, pools: Vec<Pool>, name: &str, me: KeyDigest)
@@ -685,13 +684,13 @@ impl ScopedLogs {
 
     /// Rewrites `db`'s stored head at `version`, as if that many head writes had preceded it.
     pub async fn advance_head(&self, db: &DbRef, version: HeadVersion) {
-        let key = logkeeper::locator::head_key(&log_address::log_ref(db));
-        let (stored, tag) = logkeeper::Objects::get(self.heads.as_ref(), &key).await.unwrap().unwrap();
+        let key = logkeeper_proto::locator::head_key(&log_address::log_ref(db));
+        let (stored, tag) = bijection_object_store::Objects::get(self.heads.as_ref(), &key).await.unwrap().unwrap();
         let mut record = rtdb_log::scoped_head::decode_head_record(&stored).unwrap();
         let mut advanced = stored.strip_suffix(record.bytes().as_slice()).unwrap().to_vec();
         record.version = version;
         advanced.extend_from_slice(&record.bytes());
-        logkeeper::Objects::put_if(self.heads.as_ref(), &key, advanced.into(), logkeeper::Condition::Matches(tag)).await.unwrap();
+        bijection_object_store::Objects::put_if(self.heads.as_ref(), &key, advanced.into(), bijection_object_store::Condition::Matches(tag)).await.unwrap();
     }
 
     pub fn forged_move_view(&self) -> Arc<ForgedMoveView> {
@@ -710,14 +709,13 @@ impl ScopedLogs {
 
     pub fn node_with_registers(
         &self, registers: &DueStore, storage: &Arc<FakeStorage>, pools: Vec<Pool>, name: &str,
-        me: KeyDigest, heads: Arc<dyn logkeeper::Objects>,
+        me: KeyDigest, heads: Arc<dyn bijection_object_store::Objects>,
     ) -> Node<logkeeper::Log> {
         use rtdb_log::keeper::{LogTier, Placement};
 
         let logs = pools.into_iter().map(|pool| {
             let scope = scope_of(&pool);
             let port = self.keepers.port(me, LogNode(u128::from(me[0])), log_address::cluster(&scope.cell), log_address::group_id(&scope.pool));
-            let own_keepers = port.clone();
             let tier = LogTier::new(
                 rtdb_log::keeper::KeeperBoundary::standard(port, Placement::Static(self.keepers.members())),
                 heads.clone(),
@@ -725,7 +723,7 @@ impl ScopedLogs {
                 self.keys.clone(), rtdb_log::keeper::node_ports(&rtdb_effects::system::effects())).unwrap();
             let log = tier.log().unwrap();
             let pool_log = PoolLog::new(Arc::clone(&log), self.keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
-                .with_scoped_heads(tier.scoped_heads()).with_own_keepers(own_keepers);
+                .with_scoped_heads(tier.scoped_heads());
             (pool, (pool_log, log))
         }).collect();
         node_with_logs(registers, storage, logs, name, me)
@@ -738,7 +736,7 @@ pub enum EvidenceFault { None, Missing, Altered }
 
 /// This cell's registers, where the kept evidence of every database can be gone or have other bytes.
 pub struct FaultyEvidence {
-    inner: Arc<logkeeper::MemoryRegisters>,
+    inner: Arc<logkeeper_testkit::MemoryRegisters>,
     fault: Mutex<EvidenceFault>,
 }
 
@@ -746,10 +744,10 @@ impl FaultyEvidence {
     pub fn set(&self, fault: EvidenceFault) { *self.fault.lock() = fault; }
 }
 
-impl logkeeper::Objects for FaultyEvidence {
-    fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, std::result::Result<Option<(Bytes, logkeeper::Tag)>, logkeeper::RegisterError>> {
+impl bijection_object_store::Objects for FaultyEvidence {
+    fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, std::result::Result<Option<(Bytes, bijection_object_store::Tag)>, bijection_object_store::RegisterError>> {
         Box::pin(async move {
-            let read = logkeeper::Objects::get(self.inner.as_ref(), key).await?;
+            let read = bijection_object_store::Objects::get(self.inner.as_ref(), key).await?;
             if !key.contains("/evidence/") { return Ok(read); }
             Ok(match *self.fault.lock() {
                 EvidenceFault::None => read,
@@ -759,9 +757,9 @@ impl logkeeper::Objects for FaultyEvidence {
         })
     }
 
-    fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: logkeeper::Condition)
-        -> BoxFuture<'a, std::result::Result<logkeeper::Tag, logkeeper::RegisterError>> {
-        logkeeper::Objects::put_if(self.inner.as_ref(), key, bytes, condition)
+    fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: bijection_object_store::Condition)
+        -> BoxFuture<'a, std::result::Result<bijection_object_store::Tag, bijection_object_store::RegisterError>> {
+        bijection_object_store::Objects::put_if(self.inner.as_ref(), key, bytes, condition)
     }
 }
 
@@ -770,7 +768,7 @@ enum ReadGate { Served, UntilWrite, Refused }
 
 /// Refuses the next head writes `Busy`, which changes nothing in the register, or every read after the next head write.
 pub struct RefusingHeads {
-    inner: Arc<logkeeper::MemoryRegisters>,
+    inner: Arc<logkeeper_testkit::MemoryRegisters>,
     refusals: AtomicUsize,
     reads: Mutex<ReadGate>,
 }
@@ -782,20 +780,20 @@ impl RefusingHeads {
     pub fn refuses_reads(&self) -> bool { *self.reads.lock() == ReadGate::Refused }
 }
 
-impl logkeeper::Objects for RefusingHeads {
-    fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, std::result::Result<Option<(Bytes, logkeeper::Tag)>, logkeeper::RegisterError>> {
-        if self.refuses_reads() { return Box::pin(std::future::ready(Err(logkeeper::RegisterError::Busy))); }
-        logkeeper::Objects::get(self.inner.as_ref(), key)
+impl bijection_object_store::Objects for RefusingHeads {
+    fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, std::result::Result<Option<(Bytes, bijection_object_store::Tag)>, bijection_object_store::RegisterError>> {
+        if self.refuses_reads() { return Box::pin(std::future::ready(Err(bijection_object_store::RegisterError::Busy))); }
+        bijection_object_store::Objects::get(self.inner.as_ref(), key)
     }
 
-    fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: logkeeper::Condition)
-        -> BoxFuture<'a, std::result::Result<logkeeper::Tag, logkeeper::RegisterError>> {
+    fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: bijection_object_store::Condition)
+        -> BoxFuture<'a, std::result::Result<bijection_object_store::Tag, bijection_object_store::RegisterError>> {
         let head = rtdb_log::scoped_head::decode_head_record(&bytes).is_some();
         if head && self.refusals.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok() {
-            return Box::pin(std::future::ready(Err(logkeeper::RegisterError::Busy)));
+            return Box::pin(std::future::ready(Err(bijection_object_store::RegisterError::Busy)));
         }
         Box::pin(async move {
-            let written = logkeeper::Objects::put_if(self.inner.as_ref(), key, bytes, condition).await?;
+            let written = bijection_object_store::Objects::put_if(self.inner.as_ref(), key, bytes, condition).await?;
             let mut reads = self.reads.lock();
             if head && *reads == ReadGate::UntilWrite { *reads = ReadGate::Refused; }
             Ok(written)
@@ -807,7 +805,7 @@ enum MoveView { Original, Armed, Forged }
 
 /// Corrupts the checkpoint certificate seen by one node while preserving the authoritative head.
 pub struct ForgedMoveView {
-    inner: Arc<logkeeper::MemoryRegisters>,
+    inner: Arc<logkeeper_testkit::MemoryRegisters>,
     state: Mutex<MoveView>,
 }
 
@@ -816,10 +814,10 @@ impl ForgedMoveView {
     pub fn was_read(&self) -> bool { matches!(*self.state.lock(), MoveView::Forged) }
 }
 
-impl logkeeper::Objects for ForgedMoveView {
-    fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, std::result::Result<Option<(Bytes, logkeeper::Tag)>, logkeeper::RegisterError>> {
+impl bijection_object_store::Objects for ForgedMoveView {
+    fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, std::result::Result<Option<(Bytes, bijection_object_store::Tag)>, bijection_object_store::RegisterError>> {
         Box::pin(async move {
-            let Some((bytes, tag)) = logkeeper::Objects::get(self.inner.as_ref(), key).await? else { return Ok(None); };
+            let Some((bytes, tag)) = bijection_object_store::Objects::get(self.inner.as_ref(), key).await? else { return Ok(None); };
             let mut state = self.state.lock();
             if matches!(*state, MoveView::Original) { return Ok(Some((bytes, tag))); }
             let Some(mut record) = rtdb_log::scoped_head::decode_head_record(&bytes) else { return Ok(Some((bytes, tag))); };
@@ -835,9 +833,9 @@ impl logkeeper::Objects for ForgedMoveView {
         })
     }
 
-    fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: logkeeper::Condition)
-        -> BoxFuture<'a, std::result::Result<logkeeper::Tag, logkeeper::RegisterError>> {
-        logkeeper::Objects::put_if(self.inner.as_ref(), key, bytes, condition)
+    fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: bijection_object_store::Condition)
+        -> BoxFuture<'a, std::result::Result<bijection_object_store::Tag, bijection_object_store::RegisterError>> {
+        bijection_object_store::Objects::put_if(self.inner.as_ref(), key, bytes, condition)
     }
 }
 
@@ -919,7 +917,7 @@ fn node_with_logs<L>(
         node: node_id.clone(),
         monotonic: Arc::clone(effects.monotonic()),
         wall: Arc::clone(effects.wall()),
-        config: DueRunnerConfig::standard(logkeeper_contract::ClockBounds::DEFAULT).unwrap(),
+        config: DueRunnerConfig::standard(logkeeper_law::ClockBounds::DEFAULT).unwrap(),
         registers: registers.clone(),
         executor,
         ownership: Arc::new(EveryShard),
@@ -979,7 +977,7 @@ pub fn evidence() -> LossEvidence {
 
 /// `log`'s seal of `db` to `Open` from `expected`: the installed head and the capability to write its segment.
 pub async fn wake_as(log: &DatabaseLog, expected: HeadVersion) -> (Versioned<Head>, Box<dyn LogWriter>) {
-    match log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.log_ref(), expected, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap() {
+    match log.heads().seal(logkeeper_proto::SealEnvelope::new(&log.log_ref(), expected, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap() {
         Sealed::Hot { head, writer } => (head, writer),
         Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
     }

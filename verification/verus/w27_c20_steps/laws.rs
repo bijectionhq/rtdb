@@ -12,12 +12,6 @@ proof fn the_validator_does_not_redirect_the_head(key: Seq<u8>, first: Option<u6
 {
 }
 
-proof fn the_signing_domain_and_message_are_bound(a: u8, b: u8, left: Seq<u8>, right: Seq<u8>)
-    requires read_only_step::signature(a, left) == read_only_step::signature(b, right),
-    ensures a == b, left == right,
-{
-}
-
 proof fn an_absent_erase_or_archive_has_no_candidate(archive: Option<u64>, latest: Option<u64>)
     requires archive is None || latest is None,
     ensures cold_erasure_step::bound(archive, latest) is None,

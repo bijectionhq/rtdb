@@ -29,18 +29,18 @@ theorem Writes.admitted (r : Record Nat) (tag : Nat) (bytes : Bytes)
   · simp [comparePut, sample]
 
 theorem Writes.transport (h : Writes a b) :
-    AnnexWrites a b ∧ b.head = a.head ∧ b.feedKey = a.feedKey ∧
+    AnnexWrites a b ∧ b.head = a.head ∧
     a.version ≤ b.version ∧ (b.version = a.version → b = a) := by
   induction h with
-  | refl => exact ⟨.refl _, rfl, rfl, Nat.le_refl _, fun _ => rfl⟩
+  | refl => exact ⟨.refl _, rfl, Nat.le_refl _, fun _ => rfl⟩
   | @put current _ bytes _ _ ih =>
     have inc : a.version < (annexCandidate current bytes).version :=
-      Nat.lt_succ_of_le ih.2.2.2.1
-    exact ⟨.step ih.1 bytes, ih.2.1, ih.2.2.1, Nat.le_of_lt inc, fun eq => (Nat.ne_of_lt inc eq.symm).elim⟩
+      Nat.lt_succ_of_le ih.2.2.1
+    exact ⟨.step ih.1 bytes, ih.2.1, Nat.le_of_lt inc, fun eq => (Nat.ne_of_lt inc eq.symm).elim⟩
 
 theorem Writes.installation (h : Writes a b) :
     b.nonce = a.nonce ∧ b.writerEpoch = a.writerEpoch :=
-  ⟨h.transport.1.fields.2.2.1, h.transport.1.fields.2.2.2.1⟩
+  ⟨h.transport.1.fields.2.1, h.transport.1.fields.2.2.1⟩
 
 /-- Earlier seal nonces in reverse order, excluding the current one.
 The initial prefix is supplied once for the register in scope. -/
@@ -73,9 +73,9 @@ theorem Step.binds (h : Step c t S T epoch) :
     t.live.tag = t.prior.tag → t.live.record = t.prior.record :=
   by
     intro same
-    apply h.during.transport.2.2.2.2
-    have low := h.gap.transport.2.2.2.1
-    have high := h.during.transport.2.2.2.1
+    apply h.during.transport.2.2.2
+    have low := h.gap.transport.2.2.1
+    have high := h.during.transport.2.2.1
     rw [h.liveTag, h.tag] at same
     omega
 
@@ -90,14 +90,13 @@ theorem Step.put (h : Step c t S T epoch) :
 
 theorem Step.result (h : Step c t S T epoch) :
     t.seen.head = T ∧ t.seen.nonce = t.nonce ∧ t.seen.writerEpoch = some epoch ∧
-    t.seen.feedKey = c.seen.feedKey ∧ epoch ≤ t.seen.version := by
+    epoch ≤ t.seen.version := by
   refine ⟨h.lease.transport.2.1.trans h.settle.transport.2.1,
     h.lease.installation.1.trans h.settle.installation.1, ?_,
-    h.lease.transport.2.2.1.trans (h.settle.transport.2.2.1.trans h.gap.transport.2.2.1),
     ?_⟩
   · exact h.lease.installation.2.trans (h.settle.installation.2.trans (congrArg some h.next))
   · rw [← h.next]
-    exact Nat.le_trans h.settle.transport.2.2.2.1 h.lease.transport.2.2.2.1
+    exact Nat.le_trans h.settle.transport.2.2.1 h.lease.transport.2.2.1
 
 theorem Step.nodup (h : Step c t S T epoch) (initial : (c.seen.nonce :: c.used).Nodup) :
     ((c.advance t).seen.nonce :: (c.advance t).used).Nodup := by
@@ -109,20 +108,20 @@ theorem Step.followed (h : Step c t S T epoch) (k : Step (c.advance t) u T U lat
     u.prior.record.nonce = t.nonce ∧ u.prior.record.writerEpoch = some epoch ∧
     u.nonce ≠ t.nonce ∧ epoch < later ∧ t.prior.tag < u.prior.tag ∧
     (later = epoch + 1 → u.prior.record = t.seen) := by
-  have lo : epoch ≤ t.seen.version := h.result.2.2.2.2
-  have hi : t.seen.version ≤ u.prior.record.version := k.gap.transport.2.2.2.1
+  have lo : epoch ≤ t.seen.version := h.result.2.2.2
+  have hi : t.seen.version ≤ u.prior.record.version := k.gap.transport.2.2.1
   have e := h.next
   have f := k.next
   refine ⟨k.gap.installation.1.trans h.result.2.1,
     k.gap.installation.2.trans h.result.2.2.1, ?_, by omega, ?_, ?_⟩
   · intro same
     exact k.fresh (List.mem_cons.mpr (.inl (same.trans h.result.2.1.symm)))
-  · have bottom := h.gap.transport.2.2.2.1
+  · have bottom := h.gap.transport.2.2.1
     rw [h.tag, k.tag]
     simp only [Cursor.advance]
     omega
   · intro consecutive
-    apply k.gap.transport.2.2.2.2
+    apply k.gap.transport.2.2.2
     change u.prior.record.version = t.seen.version
     omega
 

@@ -6,7 +6,7 @@
 //! neither ever reads as a drop. [`crate::ended::head_end`] reads the ends back.
 
 use bytes::Bytes;
-use logkeeper_contract::{Ending, Head, HeadVersion, LossEvidence, Lsn, Next, SealSettlement, Versioned};
+use {logkeeper_proto::{Ending, Head, LossEvidence, Next, Versioned}, logkeeper_contract::{HeadVersion, Lsn}, logkeeper_law::Settlement as SealSettlement};
 use rtdb_value::format_tag;
 
 use crate::{
@@ -51,7 +51,7 @@ impl LogEnding {
 
 #[cfg(test)]
 mod tests {
-    use logkeeper_contract::MAX_TERMINAL_MEMO;
+    use logkeeper_proto::MAX_TERMINAL_MEMO;
     use uuid::Uuid;
 
     use crate::{ended::fixtures::successor, terminal_memo::TerminalMemo};

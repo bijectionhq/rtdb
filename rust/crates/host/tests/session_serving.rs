@@ -4441,8 +4441,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     let covering = cold.value.checkpoint().unwrap();
     let root = rtdb_log::ProvenRoot::of_checkpoint(cell.storage().parent_roots().as_ref(), covering).await.unwrap();
     let named = log.name_checkpoint(covering, &root).await.unwrap();
-    log.drop_segment_fixture(&segment, &named).await.unwrap();
-    log.release_fixture(&segment).await.unwrap();
+    assert!(cell.logs().handle(1).trim_through(segment.log_ref(), covering.through, &named).await.unwrap().retirement.is_complete());
     assert!(log.segments().read(&segment, segment.genesis.base, 1).await.is_err());
 
     let mut writer = cell.writer(id, 2).await;
@@ -6935,7 +6934,7 @@ async fn a_repeat_is_answered_from_its_receipt_after_the_answer_of_its_guard_end
 
 #[test]
 fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
-    use logkeeper_effects::WallTime;
+    use bijection_effects::WallTime;
     use rtdb_adapter_feeds::feeds::AdapterReadEvidence;
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
     use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
@@ -7134,7 +7133,7 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
 
 #[test]
 fn ordered_series_edits_survive_takeover_and_restore_the_exact_predecessor() {
-    use logkeeper_effects::WallTime;
+    use bijection_effects::WallTime;
     use rtdb_adapter_feeds::feeds::AdapterReadEvidence;
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
     use rtdb_typed_model::{
@@ -7364,7 +7363,7 @@ async fn all_place_series_answer_needs_a_writer_and_conflicts_on_the_first_new_p
 
 #[test]
 fn an_empty_series_page_after_retraction_cannot_replace_its_earlier_witness() {
-    use logkeeper_effects::WallTime;
+    use bijection_effects::WallTime;
     use rtdb_adapter_feeds::feeds::AdapterReadEvidence;
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
     use rtdb_typed_model::{

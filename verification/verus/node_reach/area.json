@@ -1,5 +1,5 @@
 {
-  "summary": "What the handle of a node's own logs may do. It reaches the two logs of that node only. A running node bears and rolls them, and nothing else closes them. Once the node has ended they may be closed and no birth passes (reach). So one handle never both bears and closes a log (no_handle_bears_and_closes).",
+  "summary": "What the handle of a node's own log may do. It reaches the log of that node only. A running node bears and rolls it, and nothing else closes it. Once the node has ended it may be closed and no birth passes (reach). So one handle never both bears and closes a log (no_handle_bears_and_closes).",
   "flags": [
     "--edition",
     "2024",
@@ -12,7 +12,6 @@
   ],
   "required_functions": {
     "proof::laws::seal_permission": "verification/verus/node_reach/laws.rs",
-    "proof::reach::own_log": "rust/crates/log/src/node_heads/reach.rs",
     "proof::reach::seal_act": "rust/crates/log/src/node_heads/reach.rs",
     "proof::reach::reach": "rust/crates/log/src/node_heads/reach.rs",
     "proof::laws::passes": "verification/verus/node_reach/laws.rs",
@@ -32,23 +31,6 @@
         {
           "file": "rust/crates/log/src/node_heads/reach.rs",
           "function": "seal_act",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "incorrect_own_log": {
-      "defect": "Refuse the probe even when it belongs to this node.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/node_heads/reach.rs",
-          "find": "    served || probe",
-          "replace": "    served"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/node_heads/reach.rs",
-          "function": "own_log",
           "category": "postcondition not satisfied"
         }
       ]

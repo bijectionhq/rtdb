@@ -25,16 +25,15 @@ places where RTDB writes the head object itself.
 | --- | --- | --- |
 | Logkeeper's `Heads` | `HeadActs` (`log/src/database_scope/head_acts.rs`) | `replace`, with a Rust `Route` for each case of `SuccessorCut.Route` but `reseal`; `birth`; `set_annex` |
 | Logkeeper's `Writer` | the seat (`log/src/seat.rs`, `writer/src/recovery.rs`) | `append` and `reseal`. The writer keeps its key private, so RTDB has no copy of it |
-| `SegmentKeys::delete` | `DatabaseLog::delete_segment_key` (`dead_keys.rs`) | the delete of a `DeadKey`, which only Logkeeper makes |
-| `Maintenance` | `DatabaseLog` | `fence`, `drop_segment_past`, `release` |
+| `Maintenance` | `DatabaseLog` (`log/src/database_scope.rs`, `database_scope/retirement.rs`) | `fence`, `trim_through`, `shred_through`, `dispose_log`, `shred_ended`, `certify_unreadable` and `attest_store_destroyed`. Logkeeper alone deletes a segment's key and asks a keeper to drop its copy |
 | `HeadReads`, `SegmentReads` | `DatabaseLog` | reads |
-| Logkeeper's own `Log`, kept as `native` | `PoolLog` and `DatabaseLog` (`log/src/database_scope.rs`) | `probe_keys` and `wake_retirements` |
+| Logkeeper's own `Log`, kept as `native` | `DatabaseLog` (`log/src/database_scope.rs`) | `probe_keys` |
 | The store of the head objects | `ScopedHeadRegisters` (`log/src/scoped_head.rs`) | what Logkeeper's operations carry, and four writes of its own: the tombstone of `retire_unborn`, `commit_exact_control`, `write_head` for evidence, and `write_head` for the claim, the cancel and the publication of a private restore |
-| `KeeperInspection` | `OwnKeepers` (`keeper_release.rs`), `SegmentShipper` (`recovery_history/segments.rs`) | `absence` and authenticated ciphertext reads |
+| `KeeperInspection` | `SegmentShipper` (`recovery_history/segments.rs`) | authenticated ciphertext reads |
 
-`OwnKeepers::ask_empty` asks Logkeeper whether a member stores nothing of a segment whose key may still live.
-RTDB supplies the deadline. Logkeeper decides whether a reply started before the deadline.
-The question is a read (`law::absence_answer`). The store after the answer is the store before it, so it makes no event.
+`certify_unreadable` asks Logkeeper to prove that no record of a range can be read again. It changes nothing, so it is a
+read. `attest_store_destroyed` stores an operator's signed word beside the log. It touches no head, segment, key or
+keeper, and `trim_through` and `dispose_log` alone read it, so it makes no event either.
 
 RTDB writes the head object itself in four cases. An unborn retirement (`Call.retireUnborn`) creates a tombstone in a slot
 that no head ever had, so no execution of that database exists and it makes no event of one (`Log.UnbornFence`). A control write (`Call.control`) keeps the head and takes the next
@@ -66,7 +65,7 @@ calls.
 ## What this does not cover
 
 * **The order of public reads around a published restore.** The execution of a restore that publishes has the working
-  head as its register, and that of everybody else keeps the parked base until then. Logkeeper's `PublicReads` orders
+  head as its register, and that of everybody else keeps the parked base until then. `PublicView` orders
   the reads of the two, and `PublishedRestore.public_reads_in_order` applies it. `contract_of_calls` speaks of one
   execution, so it does not have that conclusion.
 * **Both executions of a cancelled restore.** In the public one the restore's moves are `Event.rest`. In the one of
@@ -98,14 +97,15 @@ inductive Operation where
   | annex
   | append
   | fence
-  | dropSegment
-  | release
-  | deleteKey
+  /-- `Maintenance::trim_through`: the keys below a checkpoint, then the keepers' copies. -/
+  | trim
+  /-- `Maintenance::{shred_through, shred_ended}`: keys alone. -/
+  | shred
+  /-- `Maintenance::dispose_log`: every key and copy of a log that ended. -/
+  | dispose
   | read
   /-- `Log::probe_keys`: it stores a key that no head can name, and deletes it. -/
   | probe
-  /-- What the worker of a Logkeeper node does by itself: the orphan sweep, and the drops that a keeper missed. -/
-  | maintain
   deriving DecidableEq
 
 /-- Every call of RTDB that reaches a head, a segment, a key or a keeper. -/
@@ -123,18 +123,16 @@ inductive Call where
   | append
   /-- `Maintenance::fence`. -/
   | fence
-  /-- `DatabaseLog::drop_covered_segment`. -/
-  | dropSegment
-  /-- `DatabaseLog::release_members`. -/
-  | release
-  /-- `DatabaseLog::delete_segment_key`. -/
-  | deleteKey
+  /-- `DatabaseLog::trim_through`. -/
+  | trim
+  /-- `DatabaseLog::{shred_through, shred_ended}`. -/
+  | shred
+  /-- `DatabaseLog::{dispose, dispose_node_log}`. -/
+  | dispose
   /-- Every read of a head or a segment, the settlement of a lost reply among them. -/
   | read
   /-- `DatabaseLog::probe_keys`, from the node's watch over its keys and from a promotion. -/
   | probeKeys
-  /-- `PoolLog::wake_retirements`. It only hurries the worker, which runs without it as well. -/
-  | wakeRetirements
   /-- `ScopedHeadRegisters::commit_exact_control`: a control of a move, a resume or a standing, in the annex. -/
   | control
   /-- `ScopedHeadRegisters::{publish_birth, publish_last_restore}`. -/
@@ -142,8 +140,6 @@ inductive Call where
   /-- The claim and the cancel of a private restore, the release of one whose own segment is lost, and each call through
   its handle. -/
   | restore
-  /-- `OwnKeepers::ask_empty`: keeper `k` is asked about segment `S`. -/
-  | askEmpty (k S : Nat)
   deriving DecidableEq
 
 /-- The operation that carries a call, or none for what RTDB does itself. The calls through a restore's handle are
@@ -155,27 +151,24 @@ def Call.operation : Call → Option Operation
   | .annex => some .annex
   | .append => some .append
   | .fence => some .fence
-  | .dropSegment => some .dropSegment
-  | .release => some .release
-  | .deleteKey => some .deleteKey
+  | .trim => some .trim
+  | .shred => some .shred
+  | .dispose => some .dispose
   | .read => some .read
   | .probeKeys => some .probe
-  | .wakeRetirements => some .maintain
   | .control => none
   | .evidence => none
   | .restore => none
-  | .askEmpty _ _ => none
 
-/-- What goes past Logkeeper's client. The question to a keeper is a read, and a
-tombstone stands only where no execution ever begins, so `Made` has no case for them. The others are `Made.control` and `Made.rested`. -/
+/-- What goes past Logkeeper's client. A tombstone stands only where no execution ever begins, so `Made` has no case for
+it. The others are `Made.control` and `Made.rested`. -/
 theorem direct_calls {call : Call} (direct : call.operation = none) :
-    call = .retireUnborn ∨ call = .control ∨ call = .evidence ∨ call = .restore ∨ ∃ k S, call = .askEmpty k S := by
+    call = .retireUnborn ∨ call = .control ∨ call = .evidence ∨ call = .restore := by
   cases call with
   | retireUnborn => exact .inl rfl
   | control => exact .inr (.inl rfl)
   | evidence => exact .inr (.inr (.inl rfl))
-  | restore => exact .inr (.inr (.inr (.inl rfl)))
-  | askEmpty k S => exact .inr (.inr (.inr (.inr ⟨k, S, rfl⟩)))
+  | restore => exact .inr (.inr (.inr rfl))
   | _ => cases direct
 
 /-! ## Who made an event -/
@@ -413,7 +406,7 @@ theorem contract_of_calls (performed : Performed policy H d0 t c Produces) (back
     (acked : Committed (t.state e) S r.acked)
     (recovered : ∀ h, route.held = some h → ∃ (g : Genesis Nat W) (rows : List (Vote Nat)),
       Chosen policy g E rows ∧ ∀ v ∈ rows, v.accepted = h) :
-    _root_.Logkeeper.SuccessorCut.RtdbContract r route.held route.entry :=
+    _root_.Logkeeper.SuccessorCut.ConsumerContract r route.held route.entry :=
   WriterReplacement.contract_of_run (performed.native back) back.hash inside won acked fun h held => by
     obtain ⟨g, rows, chosen, stands⟩ := recovered h held
     exact chosen.ends_held stands

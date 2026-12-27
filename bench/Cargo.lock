@@ -186,18 +186,14 @@ dependencies = [
 [[package]]
 name = "bijection-effects"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e23eef9cca6d08275183978c546b99b1952fb451#e23eef9cca6d08275183978c546b99b1952fb451"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=a91569370e859a48411dfc0d224df68cd89cdb99#a91569370e859a48411dfc0d224df68cd89cdb99"
 dependencies = [
- "bijection-primitives",
+ "bytes",
  "getrandom 0.4.3",
  "libc",
+ "logkeeper-primitives",
  "tokio",
 ]
-
-[[package]]
-name = "bijection-primitives"
-version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e23eef9cca6d08275183978c546b99b1952fb451#e23eef9cca6d08275183978c546b99b1952fb451"
 
 [[package]]
 name = "bitflags"
@@ -388,7 +384,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 [[package]]
 name = "fault-sites"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e23eef9cca6d08275183978c546b99b1952fb451#e23eef9cca6d08275183978c546b99b1952fb451"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=a91569370e859a48411dfc0d224df68cd89cdb99#a91569370e859a48411dfc0d224df68cd89cdb99"
 
 [[package]]
 name = "find-msvc-tools"
@@ -676,9 +672,17 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "logkeeper-law"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e23eef9cca6d08275183978c546b99b1952fb451#e23eef9cca6d08275183978c546b99b1952fb451"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=a91569370e859a48411dfc0d224df68cd89cdb99#a91569370e859a48411dfc0d224df68cd89cdb99"
 dependencies = [
- "bijection-primitives",
+ "logkeeper-primitives",
+]
+
+[[package]]
+name = "logkeeper-primitives"
+version = "0.1.0"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=a91569370e859a48411dfc0d224df68cd89cdb99#a91569370e859a48411dfc0d224df68cd89cdb99"
+dependencies = [
+ "zeroize",
 ]
 
 [[package]]
@@ -1031,9 +1035,9 @@ dependencies = [
 name = "rtdb-effects"
 version = "0.1.0"
 dependencies = [
- "bijection-effects",
  "futures-util",
  "libc",
+ "bijection-effects",
  "rtdb-buggify",
  "rtdb-domain",
  "rtdb-value",
@@ -1079,8 +1083,8 @@ dependencies = [
  "arrow-array",
  "arrow-schema",
  "bigdecimal",
- "bijection-effects",
  "libm",
+ "bijection-effects",
  "num-bigint 0.4.8",
  "num-traits",
  "regex",
@@ -1179,11 +1183,11 @@ dependencies = [
  "arrow-schema",
  "base64",
  "bigdecimal",
- "bijection-primitives",
  "ciborium",
  "half",
  "imbl",
  "indexmap",
+ "logkeeper-primitives",
  "num-bigint 0.4.8",
  "num-rational",
  "num-traits",
@@ -1723,6 +1727,12 @@ dependencies = [
  "quote",
  "syn 2.0.119",
 ]
+
+[[package]]
+name = "zeroize"
+version = "1.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e13084392c5e4bc371903e2935a5eaeed24905a7511356b883835e18a78f6879"
 
 [[package]]
 name = "zmij"

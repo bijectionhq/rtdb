@@ -11,17 +11,11 @@ mod replaced_step;
 
 use bytes::Bytes;
 use replaced_step::Over;
-use logkeeper::{Condition, RegisterError, Tag};
-use logkeeper_contract::{Head, SealEnvelope};
-use logkeeper_proto::put_if_exact;
+use bijection_object_store::{Condition, RegisterError, Tag};
+use logkeeper_proto::Cause;
+use bijection_object_store::put_if_exact;
 
-use super::installed_keepers::KeepersOnRecord;
-use super::ownership::Leave;
-use super::{
-    HeadRecord, HeadView, RestoreTurn, ScopedHeadRegisters, annex_step, decode, malformed, open_segments, ownership,
-    quarantine_register_refusal, restore, revision, revision_exhausted, visible,
-};
-use crate::head_annex::{control, HeadAnnex};
+use super::{HeadRecord, ScopedHeadRegisters, Unwritten, decode, malformed, ownership, restore, revision};
 
 /// Only [`ScopedHeadRegisters::head_object`], [`ScopedHeadRegisters::published`] and
 /// [`ScopedHeadRegisters::commit_head`] form one.
@@ -54,9 +48,9 @@ impl<'a> Replaced<'a> {
     /// For a create-only write at `key`, which replaces no head.
     pub(super) fn nothing(key: &'a str) -> Self { Self(replaced_step::nothing(key)) }
 
-    /// For a write that seals nothing: an annex or control edit, birth evidence, and a private restore's staging,
-    /// exposure or cancellation. `commit_head` refuses it if it changes the public tenure, and compares the segments it
-    /// leaves open. A restore starts only over a head without a mark.
+    /// For a write that seals nothing: an annex or control edit, birth evidence, and the mark, the exposure or the
+    /// cancellation of a private restore. `commit_head` refuses it if it changes the public tenure. A restore starts only
+    /// over a head without a mark.
     pub(super) fn unsealed(object: &'a HeadObject) -> Self { Self(replaced_step::unsealed(object)) }
 
     fn object(&self) -> Option<&'a HeadObject> {
@@ -84,7 +78,24 @@ fn leaves_tenure(before: &[u8], next: &[u8]) -> Result<bool, RegisterError> {
     Ok(ownership::unsealed(at, then, same, was_private, private))
 }
 
+/// `next` with the revision after the one that `prior` has, or the first one.
+pub(super) fn stamped(prior: Option<&Bytes>, next: Bytes) -> Result<Bytes, Unwritten> {
+    let mut next = bytes::BytesMut::from(next);
+    revision::stamp(prior.map(AsRef::as_ref), &mut next).map_err(|error| match error {
+        revision::Failure::Short => Unwritten::from(malformed()),
+        revision::Failure::Exhausted => Cause::Exhausted.into(),
+    })?;
+    Ok(next.freeze())
+}
+
 impl ScopedHeadRegisters {
+    /// The head at `key`, if it is still the one that `expected` names, once its birth is finished.
+    pub(super) async fn matching_head(&self, key: &str, expected: &Tag) -> Result<HeadObject, RegisterError> {
+        let object = self.head_object(key).await?.ok_or(RegisterError::Lost)?;
+        if object.tag != *expected { return Err(RegisterError::Lost); }
+        self.published(object).await
+    }
+
     /// The tagged head object at `key`. It writes nothing: under a birth gate it is the initial head with the gate's tag.
     pub(super) async fn head_object(&self, key: &str) -> Result<Option<HeadObject>, RegisterError> {
         let read = replaced_step::bind(key, self.load_head(key).await?.map(|read| ((read.head, read.gate), read.tag)));
@@ -101,73 +112,36 @@ impl ScopedHeadRegisters {
     /// The revision comes from the complete object named by the condition.
     /// The selected restore view can have a much older version and header.
     ///
-    /// Every write over a head goes through here. None opens a segment whose keepers `on_record` does not name, a seal
-    /// brings a `replaced` that was judged on this object, and no other write changes the public tenure. The answer is the
-    /// object that the write installed.
-    pub(super) async fn commit_head(
-        &self, replaced: Replaced<'_>, bytes: Bytes, on_record: &KeepersOnRecord,
-    ) -> Result<HeadObject, RegisterError> {
+    /// Every write over a head goes through here. A seal brings a `replaced` that was judged on this object, and no other
+    /// write changes the public tenure. The answer is the object that the write installed.
+    pub(super) async fn commit_head(&self, replaced: Replaced<'_>, bytes: Bytes) -> Result<HeadObject, Unwritten> {
         let key = replaced.key();
         let held = replaced.object();
-        let before = held.map(|object| open_segments(&object.stored)).transpose()?.unwrap_or_default();
-        if !annex_step::installs(open_segments(&bytes)?, before, on_record.segment(key)) {
-            return Err(malformed());
-        }
         if let Over::Unjudged(object) = replaced.0 && !leaves_tenure(&object.stored, &bytes)? {
-            return Err(malformed());
+            return Err(malformed().into());
         }
-        let mut next = bytes::BytesMut::from(bytes);
-        revision::stamp(held.map(|object| object.stored.as_ref()), &mut next).map_err(|error| match error {
-            revision::Failure::Short => malformed(),
-            revision::Failure::Exhausted => revision_exhausted(),
-        })?;
-        let condition = match held {
-            None => Condition::Absent,
-            Some(object) => Condition::Matches(self.published(object.clone()).await?.tag),
-        };
-        let stored = next.freeze();
-        let tag = match condition {
-            Condition::Absent => self.publish_birth_head(key, stored.clone()).await?,
-            condition => put_if_exact(self.store.as_ref(), key, stored.clone(), condition).await?,
+        let stored = stamped(held.map(|object| &object.stored), bytes)?;
+        let tag = match held {
+            None => self.publish_birth_head(key, stored.clone()).await?,
+            Some(object) => {
+                let condition = Condition::Matches(self.published(object.clone()).await?.tag);
+                put_if_exact(self.store.as_ref(), key, stored.clone(), condition).await?
+            }
         };
         Ok(HeadObject { key: key.to_owned(), stored, tag, gate: None })
     }
 
-    /// Leave for `envelope` to install `next` over the head in `object`. The judged head is decoded here, from the bytes
-    /// that the write names, so every wake, roll, takeover, park and private restore is compared, whoever sends it.
+    /// Leave for a seal to replace the head in `object`. The control and the quarantine are read here, from the bytes that the
+    /// write names, so every wake, roll, takeover and park is compared, whoever sends it. Under a restore they are those of
+    /// the parked base.
     ///
-    /// `controlled` says that the seal consumes the Move or the Resume that this head selects. A head has one control
-    /// slot, and an incident recorded against a Move or a Resume takes that slot for the marked Standing, so a head that
-    /// still selects one carries no mark.
+    /// `controlled` says that the seal consumes the Move or the Resume that this head selects.
     pub(super) fn release<'a>(
-        &self, object: &'a HeadObject, envelope: &SealEnvelope, next: &HeadRecord, controlled: bool,
-    ) -> Result<Replaced<'a>, RegisterError> {
-        let raw = object.stored.as_ref();
-        let turn = RestoreTurn::from_seal(envelope)?;
-        let (current, ..) = visible(raw, HeadView::Current(turn.as_ref()))?;
-        if current.version != envelope.expected() { return Err(RegisterError::Lost); }
-        // A private restore seals over its own working head, and the mark is on the public one.
-        let judged = match restore::decode(raw) {
-            Some(pending) => pending.base(&current.log_ref).ok_or_else(malformed)?.0,
-            None => current,
-        };
-        let annex = HeadAnnex::decode(&judged.annex).ok_or_else(malformed)?;
-        let fence = control::write_fence(annex.control.as_ref().map(|control| (control.kind(), ())));
-        let selects = control::selects_transfer(fence);
-        let ending = matches!(&next.head, Head::Ended { .. });
-        let recovers = envelope.recovery().is_some();
-        // A resolution passes whatever the mark says.
-        let asks = match ownership::leave(controlled, selects, ending, recovers) {
-            Leave::Refused => return Err(malformed()),
-            Leave::Consumes => return Ok(Replaced(Over::Judged(object))),
-            Leave::Resolves => false,
-            Leave::Asks => true,
-        };
-        let annex = Self::require_unfenced_write(&judged)?;
-        let marked = asks && Self::marked(&annex)?;
-        if ownership::held_back(marked, ending, recovers) {
-            return Err(quarantine_register_refusal());
-        }
+        &self, object: &'a HeadObject, controlled: bool, ending: bool, recovers: bool,
+    ) -> Result<Replaced<'a>, Unwritten> {
+        let (public, _) = restore::select(&object.stored, true).ok_or_else(malformed)?;
+        let (judged, ..) = decode(public).ok_or_else(malformed)?;
+        Self::passes(&judged.annex, controlled, ending, recovers)?;
         Ok(Replaced(Over::Judged(object)))
     }
 }

@@ -1,6 +1,6 @@
 //! Evidence that a database can no longer publish another erase.
 
-use logkeeper_contract::{EndCause, Head};
+use logkeeper_proto::{EndCause, Head};
 use uuid::Uuid;
 
 use crate::unborn::UnbornFenceReceipt;
@@ -33,7 +33,7 @@ impl EndedIssuer {
 
 #[cfg(test)]
 mod tests {
-    use logkeeper_contract::{DurablePoint, SealedCut};
+    use logkeeper_proto::{DurablePoint, SealedCut};
     use super::*;
 
     #[test]

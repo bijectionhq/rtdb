@@ -2,7 +2,7 @@
 use rtdb_value::error::public;
 use std::time::Duration;
 
-use logkeeper_effects::Entropy;
+use bijection_effects::Entropy;
 use rtdb_client_api::{Decision, SubmitError};
 use rtdb_value::error::{Anomaly, Kind, OutcomeEffect, Retry, RouteRefusal, UnavailableKind};
 
@@ -93,7 +93,7 @@ fn unsettled() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use logkeeper_effects::EntropyFailed;
+    use bijection_effects::EntropyFailed;
     use rtdb_typed_model::submit::Refusal;
     use rtdb_value::error::{BusyKind, FaultKind, IncorrectKind};
 

@@ -3,7 +3,7 @@ mod read_step;
 
 use std::sync::Arc;
 
-use logkeeper_effects::Tick;
+use bijection_effects::Tick;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_domain::region_answer::RegionServed;
 use rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis};

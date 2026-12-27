@@ -232,13 +232,10 @@ fn decide_step_invariants_hold(base: u64) {
     let cl_ok = decide_step::certified_loss_check(true, true);
     let sq_no = decide_step::sealed_by_quorum_covered(false, true);
     let kgn_yes = decide_step::keepers_gave_nothing_code(false, true);
-    let rs_pool = decide_step::replaced_stands_kind(false, true);
-    let rs_ref = decide_step::replaced_stands_kind(true, true);
-    let rs_sil = decide_step::replaced_stands_kind(true, false);
     let lc_none = decide_step::loss_covers_base(false, false);
     let fr = decide_step::loss_uncovered_frontier(base);
     assert(!ps_no && !wp_no && !nm_no && !ls_no && cl_not is NotDeclaredLoss && cl_att is OtherAttestation && cl_ok is Admitted);
-    assert(!sq_no && kgn_yes && rs_pool is OtherPool && rs_ref is Refuted && rs_sil is SilentUnlisted && lc_none);
+    assert(!sq_no && kgn_yes && lc_none);
     assert(base > 0u64 ==> fr == base - 1u64);
     assert(base == 0u64 ==> fr == 0u64);
 }

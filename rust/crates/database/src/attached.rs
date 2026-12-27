@@ -107,7 +107,7 @@ impl<A: LocalAttachment> LocalCatalog<A> {
     }
     /// Waits, until `deadline`, for a reopen of an attachment that continues `placement` to end.
     /// Answers whether such a reopen was under way and ended in time.
-    pub async fn reopen_settled(&self, name: &str, placement: &AttachmentGeneration, clock: &dyn logkeeper_effects::Monotonic, deadline: logkeeper_effects::Tick) -> bool {
+    pub async fn reopen_settled(&self, name: &str, placement: &AttachmentGeneration, clock: &dyn bijection_effects::Monotonic, deadline: bijection_effects::Tick) -> bool {
         let mut waited = false;
         loop {
             let notified = self.reopened.notified();

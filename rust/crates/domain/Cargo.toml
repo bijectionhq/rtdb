@@ -12,9 +12,10 @@ verify = true
 [features]
 # A scope reads the label of a row from the values of its cells.
 arrow = ["rtdb-value/arrow"]
-verus = ["logkeeper-law/verus", "rtdb-value/verus"]
+verus = ["logkeeper-primitives/verus", "logkeeper-law/verus", "rtdb-value/verus"]
 
 [dependencies]
+logkeeper-primitives.workspace = true
 parking_lot.workspace = true
 logkeeper-law.workspace = true
 rtdb-value.workspace = true

@@ -11,15 +11,6 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/database_scope/keeper_release.rs"
-      ],
-      "require": {
-        "the handle on the keepers sends one question and nothing else": "pub\\(super\\) struct OwnKeepers \\{\\s*scope: Scope,\\s*inspection: KeeperInspection,\\s*\\}\\s*impl OwnKeepers \\{\\s*pub\\(super\\) fn new\\(scope: Scope, inspection: KeeperInspection\\) -> Self \\{\\s*Self \\{ scope, inspection \\}\\s*\\}\\s*pub\\(super\\) fn serves\\(&self, cell: &CellName, pool: &PoolId\\) -> bool \\{\\s*self\\.scope\\.cell == \\*cell && self\\.scope\\.pool == \\*pool\\s*\\}\\s*async fn ask_empty\\([^{}]*\\) -> MemberAbsence \\{\\s*self\\.inspection\\.absence\\(member, segment, issued_by_ms, verifier\\.now\\(\\), monotonic\\.sleep\\(ABSENCE_PROBE_TIMEOUT\\)\\)\\.await\\s*\\}\\s*\\}",
-        "inspection and release match the immutable keeper scope before comparing the duty": "self\\.own_keepers\\.as_ref\\(\\)\\.filter\\(\\|owner\\| owner\\.serves\\(&self\\.db\\.cell, &self\\.db\\.pool\\)\\)[\\s\\S]*?release_step::inspection\\(\\s*self\\.local_keepers\\(\\), log_address::names\\(log,\\s*&self\\.db\\), log\\.owner\\s*== self\\.log_ref\\(\\)\\.owner,[\\s\\S]*?step::owns\\(\\s*self\\.local_keepers\\(\\), kept\\.db\\.same_database\\(&self\\.db\\), kept\\.db\\.pool == self\\.db\\.pool,"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/*/src/**/*.rs"
       ],
       "exclude": [
@@ -37,7 +28,9 @@
     },
     {
       "note": "Its test module plays a thief that signs records with a writer's key. The rest of the file builds none.",
-      "paths": ["rust/crates/cell/src/lifecycle/pool_heads.rs"],
+      "paths": [
+        "rust/crates/cell/src/lifecycle/pool_heads.rs"
+      ],
       "forbid": {
         "no shipped line of the pool heads builds a request that changes a keeper": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod )[\\s\\S])*?SegRequest::(?:Append|Genesis|Beacon|Fence|Repair|Drop)\\s*\\{(?!\\s*\\.\\.\\s*\\})"
       }
@@ -46,11 +39,8 @@
       "paths": [
         "rust/crates/*/src/**/*.rs"
       ],
-      "exclude": [
-        "rust/crates/log/src/database_scope/dead_keys.rs"
-      ],
       "forbid": {
-        "a segment key is deleted only as the dead key that Logkeeper named": "\\bsegment_keys\\s*\\.\\s*delete\\("
+        "no RTDB crate deletes a segment key": "\\bsegment_keys(?:\\(\\))?\\s*\\.\\s*delete\\("
       }
     },
     {
@@ -88,7 +78,7 @@
       "require": {
         "the disposal writes the retirement record before its tombstone": "DisposalVerdict::Retire\\(plan\\)\\s*=>\\s*\\{[\\s\\S]*?reclamation\\.record_disposal\\(plan\\.database,\\s*log_end,\\s*plan\\.include_root_objects\\)\\.await\\?;[\\s\\S]*?if\\s*let\\s*Some\\(parent\\)\\s*=\\s*plan\\.parent_for_tombstone\\s*\\{[\\s\\S]*?records\\.write_tombstone\\(plan\\.database,\\s*parent,\\s*log_end\\)\\.await\\?;\\s*reclamation\\.collect_disposed\\(log\\)\\.await",
         "resumed disposal only collects the database authorized by the checked drop": "if\\s*log\\.database\\(\\)\\s*!=\\s*database\\s*\\{\\s*return\\s*Err\\([\\s\\S]*?DisposalVerdict::Sweep\\s*=>\\s*reclamation\\.collect_disposed\\(log\\)\\.await,",
-        "the collector drives only the disposal authorized for the checked drop": "self\\.drive_disposal\\(log,\\s*ended,\\s*order,\\s*retirement\\)\\.await[\\s\\S]*?lineage::close_to_readers\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\), database\\)\\.await\\?;\\s*(?://[^\\n]*\\s*)*let\\s*mark\\s*=\\s*self\\.settle_issuer\\(log,\\s*ended,\\s*&order\\)\\.await\\?;\\s*let\\s*inquiry\\s*=\\s*UnreadInquiry\\s*\\{\\s*log,\\s*ended,\\s*holds:\\s*order\\.holds,\\s*over_restore:\\s*order\\.over_restore,\\s*mark,\\s*destroyed:\\s*order\\.destroyed,\\s*dropped:\\s*order\\.dropped\\s*\\};\\s*let\\s*\\(mut\\s*verdict,\\s*mut\\s*finding\\)\\s*=\\s*disposal_evidence::ordered_verdict\\(\\&reclamation,\\s*\\&inquiry\\)\\.await\\?;[\\s\\S]*?incident\\.record\\([^;]*\\)\\.await\\?;[\\s\\S]*?\\(verdict,\\s*finding\\)\\s*=\\s*disposal_evidence::ordered_verdict\\(\\&reclamation,\\s*\\&inquiry\\)\\.await\\?;\\s*\\}\\s*let destroys = matches!\\(verdict, DisposalVerdict::Gone\\(_\\) \\| DisposalVerdict::Retire\\(_\\) \\| DisposalVerdict::Sweep\\);\\s*(?://[^\\n]*\\s*)*if destroys && inquiry\\.mark\\.is_some\\(\\) && !self\\.release_holds\\(&inquiry\\)\\.await\\? \\{\\s*return reclamation\\.disposal_progress\\(database\\)\\.await;\\s*\\}\\s*(?://[^\\n]*\\s*)*if destroys\\s*&& self\\.clear_unread_deadlines\\(Some\\(log\\), UnreadHead::of_ended\\(&ended\\)\\)\\.await\\? != EndedCopies::Cleared\\s*\\{\\s*return reclamation\\.disposal_progress\\(database\\)\\.await;\\s*\\}\\s*match\\s*verdict\\s*\\{[\\s\\S]*?DisposalVerdict::Gone\\(_\\)\\s*=>"
+        "the collector drives only the disposal authorized for the checked drop": "self\\.drive_disposal\\(log,\\s*ended,\\s*order,\\s*retirement\\)\\.await[\\s\\S]*?lineage::close_to_readers\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\), database\\)\\.await\\?;\\s*(?://[^\\n]*\\s*)*let\\s*mark\\s*=\\s*self\\.settle_issuer\\(log,\\s*ended,\\s*&order\\)\\.await\\?;\\s*let\\s*inquiry\\s*=\\s*UnreadInquiry\\s*\\{\\s*log,\\s*ended,\\s*holds:\\s*order\\.holds,\\s*over_restore:\\s*order\\.over_restore,\\s*mark,\\s*dropped:\\s*order\\.dropped\\s*\\};\\s*let\\s*\\(mut\\s*verdict,\\s*mut\\s*finding\\)\\s*=\\s*disposal_evidence::ordered_verdict\\(\\&reclamation,\\s*\\&inquiry\\)\\.await\\?;[\\s\\S]*?incident\\.record\\([^;]*\\)\\.await\\?;[\\s\\S]*?\\(verdict,\\s*finding\\)\\s*=\\s*disposal_evidence::ordered_verdict\\(\\&reclamation,\\s*\\&inquiry\\)\\.await\\?;\\s*\\}\\s*let destroys = matches!\\(verdict, DisposalVerdict::Gone\\(_\\) \\| DisposalVerdict::Retire\\(_\\) \\| DisposalVerdict::Sweep\\);\\s*(?://[^\\n]*\\s*)*if destroys && inquiry\\.mark\\.is_some\\(\\) && !self\\.release_holds\\(&inquiry\\)\\.await\\? \\{\\s*return reclamation\\.disposal_progress\\(database\\)\\.await;\\s*\\}\\s*(?://[^\\n]*\\s*)*if destroys\\s*&& self\\.clear_unread_deadlines\\(Some\\(log\\), UnreadHead::of_ended\\(&ended\\)\\)\\.await\\? != EndedCopies::Cleared\\s*\\{\\s*return reclamation\\.disposal_progress\\(database\\)\\.await;\\s*\\}\\s*match\\s*verdict\\s*\\{[\\s\\S]*?DisposalVerdict::Gone\\(_\\)\\s*=>"
       }
     },
     {
@@ -127,7 +117,7 @@
         "rust/crates/cell/src/lifecycle/seats/birth.rs"
       ],
       "require": {
-        "birth refuses disposed media and decides head occupation by create-only publication": "pub async fn require_unused_media\\([^}]+?self\\.databases\\.opener\\(\\);\\s*if storage\\.disposal_admitted\\(db\\.0\\)\\.await\\?[\\s\\S]*?let\\s*created\\s*=\\s*async\\s*\\{\\s* match\\s+image\\.basis\\s+\\{\\s*RootBasis::Empty\\s+=>\\s+\\{[\\s\\S]*?Ok\\(log\\.create_with_deadlines\\(image\\.root, unpublished\\(&log, deadlines\\)\\?\\)\\.ours\\(\\)\\.await\\)\\s*\\}[\\s\\S]*?Ok\\(Err\\(WriteError::Definite\\(Refusal::Exists\\)\\)\\) => \\{\\s*let existing = self\\.observe\\(db\\)\\.await\\?\\.ok_or_else\\(\\|\\| log_error\\(Refusal::Corrupted\\)\\)\\?;\\s*if admission == BirthAdmission::Fresh \\|\\| matches!\\(existing\\.head\\.value, Head::Ended \\{ \\.\\. \\}\\) \\{\\s*Err\\(decide::claim_refused\\("
+        "birth refuses disposed media and decides head occupation by create-only publication": "pub\\s+async\\s+fn\\s+require_unused_media\\([\\s\\S]*?self\\.databases\\.opener\\(\\);\\s+if\\s+storage\\.disposal_admitted\\(db\\.0\\)\\.await\\?[\\s\\S]*?let\\s+created\\s+=\\s+async\\s+\\{\\s+match\\s+image\\.basis\\s+\\{\\s+RootBasis::Empty\\s+=>\\s+\\{[\\s\\S]*?Ok\\(log\\.create_with_deadlines\\(image\\.root,\\s+unpublished\\(&log,\\s+deadlines\\)\\?\\)\\.ours\\(\\)\\.await\\)\\s+\\}[\\s\\S]*?Ok\\(Err\\(WriteFailure::Definite\\(Cause::Exists\\)\\)\\)\\s+=>\\s+\\{\\s+let\\s+existing\\s+=\\s+self\\.observe\\(db\\)\\.await\\?\\.ok_or_else\\(\\|\\|\\s+log_error\\(Cause::Corrupted\\)\\)\\?;\\s+if\\s+admission\\s+==\\s+BirthAdmission::Fresh\\s+\\|\\|\\s+matches!\\(existing\\.head\\.value,\\s+Head::Ended\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\{\\s+Err\\(decide::claim_refused\\("
       }
     },
     {
@@ -182,35 +172,6 @@
       ],
       "require": {
         "PLANNED_ENDED is declared rtdb.multi/planned-ended with public detail public::ID_TAKEN": "pub\\s+const\\s+PLANNED_ENDED:\\s*Code\\s*=\\s*public::ID_TAKEN\\.named\\(\\s*\"rtdb\\.multi/planned\\-ended\",?\\s*\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/unread.rs"
-      ],
-      "require": {
-        "the proof includes every signed reply and the exact destroyed keeper and store": "let stores: Vec<_> = self\\.signed\\.into_iter\\(\\)\\.map\\(StoreGone::Signed\\)\\s*\\.chain\\(self\\.destroyed\\.into_iter\\(\\)\\.map\\(\\|gone\\| StoreGone::Destroyed \\{\\s*keeper: gone\\.member\\.keeper, store: gone\\.member\\.store,\\s*\\}\\)\\)\\.collect\\(\\);\\s*UnheldSegment::prove\\(genesis, &stores, verifier\\)",
-        "one inspection supplies the signed replies and the outstanding members of the same round": "let first = lent\\(nowhere::begin\\(named\\.members\\), Vec::new\\(\\)\\);\\s*let \\(judged, signed\\) = drive\\(first, \\|\\(ask, mut signed\\)\\| async move \\{\\s*let told = match ask \\{\\s*nowhere::Ask::Members\\(members\\) => \\{\\s*match self\\.inspect_members\\(named\\.log, named\\.id, members, named\\.issued_by_ms\\)\\.await \\{\\s*Ok\\(inspected\\) => \\{\\s*signed = inspected\\.signed;\\s*nowhere::Told::Owing\\(inspected\\.owing\\.into_iter\\(\\)\\s*\\.map\\(\\|Owing \\{ member, answered \\}\\| nowhere::Owes \\{ member, answered \\}\\)\\.collect\\(\\)\\)\\s*\\}\\s*Err\\(Refusal::NotInScope\\) => nowhere::Told::OtherPool,\\s*Err\\(refusal\\) => return Err\\(log_error\\(refusal\\)\\.into\\(\\)\\),",
-        "an answering member can only report a contradictory statement before judgment": "nowhere::Ask::Answering \\{ member \\} => \\{\\s*if let Ok\\(Some\\(statement\\)\\) = destroyed\\.statement\\(&member\\)\\.await \\{\\s*destroyed\\.answered\\(&member, &statement\\);\\s*\\}\\s*nowhere::Told::Reported \\{ member \\}\\s*\\}\\s*\\};\\s*Ok::<_, Stop>\\(\\(told, signed\\)\\)\\s*\\}\\)\\.await\\?;\\s*let destroyed = judge\\(named, from, judged\\)\\?;\\s*Ok\\(StoreEvidence \\{ signed, destroyed \\}\\)",
-        "an unheld segment gets a fresh retirement probe only for its own database and identifier": "let segment = unheld\\.segment\\(\\);\\s*if !log_address::names\\(segment\\.log_ref\\(\\),\\s*&self\\.db\\) \\{ return Err\\(Refusal::InvalidBasis\\); \\}\\s*self\\.retirement_after_description\\(segment\\.log_ref\\(\\), segment\\.id, Ok\\(Some\\(segment\\.clone\\(\\)\\)\\)\\)\\.await",
-        "an empty roll still needs proof of absence from every named store": "pub async fn probe_empty_segment\\([^)]*\\) -> ReadResult<Option<UnheldSegment>> \\{\\s*if !crate::scoped_head::empty_restore\\(base\\.0, end\\.0\\) \\{ return Err\\(Refusal::InvalidBasis\\); \\}\\s*let Some\\(heads\\) = self\\.scoped_heads\\(\\) else \\{ return Ok\\(None\\) \\};\\s*let Some\\(genesis\\) = heads\\.empty_genesis\\(&self\\.db, id\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*if genesis\\.base != base \\{ return Err\\(Refusal::Corrupted\\); \\}\\s*self\\.probe_stored_nowhere\\(id, end, genesis, destroyed\\)\\.await\\s*\\}",
-        "a described segment is given up only with a copy of its own genesis and the proof that no keeper stores it": "pub\\s+async\\s+fn\\s+probe_stored_nowhere\\((?:(?!\\n    \\}\\n|\\n\\}\\n)[\\s\\S])*?if\\s+segment\\.id\\s+!=\\s+id\\s+\\|\\|\\s+!log_address::names\\(segment\\.log_ref\\(\\),\\s+&self\\.db\\)\\s+\\{\\s+return\\s+Err\\(Refusal::InvalidBasis\\);\\s+\\}\\s+self\\.verifier\\.now\\(\\)\\.replication\\(\\)\\.refuse_other\\(segment\\.members\\(\\)\\)\\?;\\s+segment\\.genesis\\.verify_kept\\(self\\.verifier\\.as_ref\\(\\)\\)\\.map_err\\(\\|_\\| Refusal::Corrupted\\)\\?;(?:(?!\\n    \\}\\n|\\n\\}\\n)[\\s\\S])*?match self\\.store_evidence\\(&named, named\\.base\\.0, destroyed\\)\\.await \\{\\s*Ok\\(evidence\\) => Ok\\(evidence\\.prove\\(segment\\.genesis, self\\.verifier\\.now\\(\\)\\)\\),\\s*Err\\(Stop::Undecided\\(UndecidedSegment \\{ waits: UndecidedOn::OtherPool \\{ \\.\\. \\}, \\.\\. \\}\\)\\) => Err\\(Refusal::NotInScope\\),\\s*Err\\(Stop::Undecided\\(_\\)\\) => Ok\\(None\\),\\s*Err\\(Stop::Failed\\(error\\)\\) => Err\\(crate::refusal::evidence_read_error\\(error\\)\\),",
-        "only a finished proof counts as a loss": "fn\\s+decided\\((?:(?!\\n    \\}\\n|\\n\\}\\n)[\\s\\S])*?Ok\\(_\\)\\s+=>\\s+Ok\\(true\\),\\s+Err\\(Stop::Undecided\\(_\\)\\)\\s+=>\\s+Ok\\(false\\),\\s+Err\\(Stop::Failed\\(error\\)\\)\\s+=>\\s+Err\\(error\\),",
-        "a silent member is judged by the operator's statement about its own store": "nowhere::Ask::Statement \\{ member \\} => \\{\\s*let statement = destroyed\\.statement\\(&member\\)\\.await\\?;\\s*nowhere::Told::Stated \\{ member, statement \\}",
-        "a segment that does not open is told as closed, and never as gone": "Err\\(_\\) => return Ok\\(Opened::Closed\\(kept\\)\\),[\\s\\S]*?Err\\(_\\) => Opened::Closed\\(kept\\),",
-        "a closed segment is gone only by the proof of its keepers": "extent_read::Ask::Gone \\{ kept: extent_read::Kept \\{ keepers, \\.\\. \\}, from \\} => \\{[\\s\\S]*?extent_read::Told::Gone\\(self\\.stored_nowhere\\(&named, from, destroyed\\)\\.await\\?\\)",
-        "a quorum, a trim, a lapse or an outage never proves that a range is lost": "Ok\\(HistoryRead::Released\\(HistoryRelease::Dropped \\{ \\.\\. \\}\\)\\) => Answer::Released,\\s*Ok\\(HistoryRead::Released\\(_\\) \\| HistoryRead::Uncommitted \\| HistoryRead::Lost\\(_\\)\\) \\| Err\\(_\\) => Answer::Undecided,",
-        "a segment that is told as released is given up only with its own gone key": "Answer::Released => self\\.retired\\(named\\.log, named\\.id\\)\\.await\\?,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/database_scope/keeper_release.rs"
-      ],
-      "require": {
-        "only the signed answer of the store that the genesis named settles its member": "fn signed_answer\\(member: &Member, answer: MemberAbsence\\) -> Result<SignedDrop, Owing> \\{\\s*let reply = match answer \\{\\s*MemberAbsence::Empty\\(signed\\) => return Ok\\(signed\\),\\s*MemberAbsence::Silent => release_step::Reply::Silent,\\s*MemberAbsence::Reported\\(store\\) => release_step::Reply::Signed \\{ same_store: store == member\\.store \\},\\s*MemberAbsence::Answered => release_step::Reply::Other,\\s*\\};\\s*Err\\(Owing \\{ member: member\\.clone\\(\\), answered: release_step::answered\\(reply\\) \\}\\)\\s*\\}[\\s\\S]*?keepers\\.ask_empty\\(monotonic, member, segment, issued_by_ms, verifier\\)[\\s\\S]*?for \\(member, answer\\) in members\\.iter\\(\\)\\.zip\\(answers\\) \\{\\s*match signed_answer\\(member, answer\\) \\{\\s*Ok\\(signed\\) => inspected\\.signed\\.push\\(signed\\),\\s*Err\\(duty\\) => inspected\\.owing\\.push\\(duty\\),",
-        "a keeper is asked to drop only through Logkeeper's admitted release": "owed\\.iter\\(\\)\\.enumerate\\(\\)\\.all\\(\\|\\(index, member\\)\\| \\{\\s*let repeated = owed\\.iter\\(\\)\\.take\\(index\\)\\.any\\(\\|prior\\| prior\\.keeper == member\\.keeper\\);\\s*step::request_member\\(members\\.contains\\(member\\), repeated\\)\\s*\\}\\)[\\s\\S]*?let kept = receipt\\.roster\\(\\);\\s*let valid = step::in_scope\\(kept\\.db\\.same_database\\(&self\\.db\\), valid_requests\\(&kept\\.members, owed\\)\\);\\s*match release_step::may_ask\\(valid, self\\.owns_keepers_of\\(kept\\)\\) \\{\\s*release_step::Ask::Asks => \\{\\}\\s*release_step::Ask::Mismatch => return Err\\(Refusal::InvalidBasis\\),\\s*release_step::Ask::OtherPool => return Err\\(Refusal::NotInScope\\),\\s*\\}\\s*let answer = self\\.view\\.maintenance\\.release\\(&log_ref\\(&kept\\.db\\),\\s+kept\\.segment, owed\\)\\.await\\?;\\s*released_members\\(answer, owed, self\\.db\\.cell\\.as_str\\(\\), recorded, kept\\.segment, kept\\.issued_by_ms, self\\.verifier\\.now\\(\\)\\)",
-        "only complete member outcomes can settle a release under an operator record": "let replies = match answer \\{\\s*ReleaseAnswer::NotAdmitted => return Ok\\(None\\),\\s*ReleaseAnswer::Asked \\{ replies \\} => replies,\\s*\\};\\s*let in_order = replies\\.iter\\(\\)\\.zip\\(owed\\)\\.all\\(\\|\\(\\(member, _\\), requested\\)\\| member == requested\\);\\s*if !step::complete_round\\(owed\\.len\\(\\), replies\\.len\\(\\), in_order\\) \\{\\s*return Err\\(Refusal::Corrupted\\);\\s*\\}\\s*Ok\\(Some\\(replies\\.into_iter\\(\\)\\.filter_map\\(\\|\\(member, reply\\)\\| \\{\\s*let answer = reply\\.absence\\(&member, segment, issued_by_ms, verifier\\);\\s*let outstanding = signed_answer\\(&member, answer\\)\\.err\\(\\)\\.map\\(\\|duty\\| duty\\.answered\\);\\s*step::recorded_release\\(outstanding, recorded\\.contains\\(&member\\)\\)\\.map\\(\\|stated\\| MemberReleased \\{ member, stated \\}\\)"
       }
     },
     {
@@ -276,7 +237,7 @@
         "rust/crates/cell/src/disposal.rs"
       ],
       "require": {
-        "a branch is told the statement that its original was really dropped under": "DropCoverage::Family \\{ statement, \\.\\. \\} => \\{\\s*let mut halves = \\[\\[0_u8; 16\\]; 2\\];\\s*for \\(half, byte\\) in halves\\.iter_mut\\(\\)\\.flatten\\(\\)\\.zip\\(statement\\) \\{ \\*half = byte; \\}\\s*let \\[high, low\\] = halves\\.map\\(u128::from_be_bytes\\);\\s*Some\\(StatementDigest \\{ high, low \\}\\)\\s*\\}[\\s\\S]*?DropCoverage::EndedBranch \\{ \\.\\. \\} \\| DropCoverage::TargetOnly => None,[\\s\\S]*?let OrderedHolds::Clear \\{ ruling: Some\\(ruling\\), writer_epoch, listed, \\.\\. \\} = ordered_holds\\(dropped, stored, selected\\) else \\{ return None \\};\\s*(?://[^\\n]*\\n\\s*)*if listed != Some\\(dropped\\.0\\.as_u128\\(\\)\\) \\{ return None; \\}\\s*Some\\(RuledDrop \\{ ruling, writer_epoch, fence: stored\\?\\.basis\\.fence_told\\(\\)\\.and_then\\(\\|told\\| told\\.fence\\)\\.map\\(\\|at\\| at\\.0\\) \\}\\)[\\s\\S]*?let DropEvidence::Named \\{ record, \\.\\. \\} = selected else \\{ return Ok\\(None\\) \\};\\s*let stored = self\\.records\\.dropped\\(self\\.pool, db\\)\\.await\\?;\\s*Ok\\(ruled_drop\\(db, stored\\.as_ref\\(\\), &SelectedOrder::Record\\(record\\)\\)\\)[\\s\\S]*?let dropped = PoolDrops \\{ log: &self\\.log, records: records\\.clone\\(\\), pool: &self\\.pool \\};",
+        "a branch is told the statement that its original was really dropped under": "DropCoverage::Family \\{ statement, \\.\\. \\} => \\{\\s*let mut halves = \\[\\[0_u8; 16\\]; 2\\];\\s*for \\(half, byte\\) in halves\\.iter_mut\\(\\)\\.flatten\\(\\)\\.zip\\(statement\\) \\{ \\*half = byte; \\}\\s*let \\[high, low\\] = halves\\.map\\(u128::from_be_bytes\\);\\s*Some\\(StatementDigest \\{ high, low \\}\\)\\s*\\}[\\s\\S]*?DropCoverage::EndedBranch \\{ \\.\\. \\} \\| DropCoverage::TargetOnly => None,[\\s\\S]*?let OrderedHolds::Clear \\{ ruling: Some\\(ruling\\), writer_epoch, listed, \\.\\. \\} = ordered_holds\\(dropped, stored, selected\\) else \\{ return None \\};\\s*(?://[^\\n]*\\n\\s*)*if listed != Some\\(dropped\\.0\\.as_u128\\(\\)\\) \\{ return None; \\}\\s*Some\\(RuledDrop \\{ ruling, writer_epoch, fence: stored\\?\\.basis\\.fence_told\\(\\)\\.and_then\\(\\|told\\| told\\.fence\\)\\.map\\(\\|at\\| at\\.0\\) \\}\\)[\\s\\S]*?let DropEvidence::Named \\{ record, \\.\\. \\} = selected else \\{ return Ok\\(None\\) \\};\\s*let stored = self\\.records\\.dropped\\(self\\.pool, db\\)\\.await\\?;\\s*Ok\\(ruled_drop\\(db, stored\\.as_ref\\(\\), &SelectedOrder::Record\\(record\\)\\)\\)[\\s\\S]*?let dropped = PoolDrops \\{ log: &self\\.log, records, pool: &self\\.pool \\};",
         "only a stored order whose statement covers its family clears an unread range": "let \\(Some\\(stored\\), SelectedOrder::Record\\(record\\)\\) = \\(stored, selected\\) else \\{\\s*return OrderedHolds::Unknown;\\s*\\};\\s*let DropBasis::Ordered\\(statement\\) = &stored\\.basis else \\{ return OrderedHolds::Unknown \\};\\s*if !disposal_step::clears_family\\(record == stored, statement\\.dropped == dropped, statement\\.evidence\\(\\)\\.covers_family_member\\(\\)\\) \\{\\s*return OrderedHolds::Unknown;\\s*\\}\\s*let Ok\\(decision\\) = serde_json::to_string\\(statement\\) else \\{ return OrderedHolds::Unknown \\};\\s*OrderedHolds::Clear \\{\\s*decision, listed: Some\\(statement\\.listed\\.0\\.as_u128\\(\\)\\), ended: ended_branch\\(statement\\),\\s*writer_epoch: stored\\.origin\\.scope_epoch, ruling: ruling\\(statement\\),\\s*\\}[\\s\\S]*?DropCoverage::EndedBranch \\{ parent \\} =>\\s*Some\\(EndedBranch \\{ branch: statement\\.dropped\\.0\\.as_u128\\(\\), original: parent\\.0\\.as_u128\\(\\) \\}\\),"
       }
     },
@@ -345,6 +306,79 @@
       ],
       "require": {
         "a lifecycle call answers gone only by the one rule, with the birth record that it read": "match gone_answer\\(head, false, stands\\) \\{\\s*GoneAnswer::Gone => gone\\(GoneCause::Unspecified\\),\\s*GoneAnswer::Moved \\| GoneAnswer::UnderWay => unavailable\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/database_scope/retirement.rs"
+      ],
+      "require": {
+        "a history is unreadable only past the lease of its keys on the keepers' clocks": "async\\s+fn\\s+unusable_from\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+attested\\s+=\\s+retirement_step::lease_end\\(retired_at_ms,\\s+lease\\)\\.ok_or_else\\(\\|\\|\\s+crate::log_error\\(Cause::Exhausted\\)\\)\\?;\\s+let\\s+witnessed\\s+=\\s+WitnessedDeadline::after_segment_key\\(KeeperTime::new\\(self\\)\\.witness\\(\\)\\.await\\?\\)\\?;\\s+Ok\\(witnessed\\.max\\(WitnessedDeadline::from_micros\\(attested\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/database_scope/retirement.rs"
+      ],
+      "require": {
+        "a proof that records are unreadable covers the positions that were asked for": "pub\\s+async\\s+fn\\s+certify_unreadable\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+proof\\s+=\\s+self\\.view\\.maintenance\\.certify_unreadable\\(&log,\\s+from\\.\\.=through,\\s+words\\)\\.await\\?;\\s+if\\s+!proof\\.covers\\(&log,\\s+from,\\s+through\\)\\s+\\{\\s+return\\s+Err\\(Cause::Corrupted\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/database_scope/retirement.rs"
+      ],
+      "require": {
+        "a live log is trimmed only under a basis and an account that both cover the cut": "pub\\s+async\\s+fn\\s+trim_through\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+!retirement_step::may_trim\\(basis\\.covers\\(&log,\\s+through\\),\\s+accounted\\.covers\\(self\\.database\\(\\),\\s+through\\)\\)\\s+\\{\\s+return\\s+Err\\(Cause::InvalidBasis\\.into\\(\\)\\);\\s+\\}\\s+let\\s+trimmed\\s+=\\s+self\\.view\\.maintenance\\.trim_through\\(&log,\\s+through,\\s+basis\\.named\\(\\)\\)\\.await\\?;[\\s\\S]*?pub\\s+async\\s+fn\\s+shred_through\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+!retirement_step::may_trim\\(basis\\.covers\\(&log,\\s+through\\),\\s+accounted\\.covers\\(self\\.database\\(\\),\\s+through\\)\\)\\s+\\{\\s+return\\s+Err\\(crate::log_error\\(Cause::InvalidBasis\\)\\);\\s+\\}\\s+match\\s+self\\.view\\.maintenance\\.shred_through\\(&log,\\s+through\\)\\.await\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/database_scope/retirement.rs"
+      ],
+      "require": {
+        "an ended log loses a key or a copy only under its recorded end, with its children settled": "pub\\s+async\\s+fn\\s+dispose\\((?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.require_ended_as\\(given_up,\\s+children\\)\\.await\\?;\\s+self\\.dispose_log\\(\\)\\.await[\\s\\S]*?pub\\s+async\\s+fn\\s+shred_ended\\((?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.require_ended_as\\(given_up,\\s+children\\)\\.await\\.map_err\\(crate::log_error\\)\\?;\\s+let\\s+shred\\s+=\\s+self\\.view\\.maintenance\\.shred_ended\\(&self\\.log_ref\\(\\)\\)\\.await[\\s\\S]*?async\\s+fn\\s+require_ended_as\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+given_up\\.db\\(\\)\\s+!=\\s+self\\.database\\(\\)\\s+\\{\\s+return\\s+Err\\(Cause::InvalidBasis\\);\\s+\\}\\s+let\\s+head\\s+=\\s+self\\.head\\(\\)\\.await\\?;\\s+self\\.check_head\\(&head\\.value\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?match\\s+retirement_step::ended_as\\(end,\\s+given_up\\.end\\(\\)\\.0,\\s+children\\.settles\\(self\\.database\\(\\),\\s+&head\\)\\)\\s+\\{\\s+retirement_step::Ending::Same\\s+=>\\s+Ok\\(\\(\\)\\),\\s+retirement_step::Ending::NotYet\\s+=>\\s+Err\\(Cause::Busy\\),\\s+retirement_step::Ending::Other\\s+=>\\s+Err\\(Cause::InvalidBasis\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/unread.rs"
+      ],
+      "require": {
+        "a declared loss gives up the replaced segment only by the proof for its own positions": "pub\\s+async\\s+fn\\s+account_replaced\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+unread_step::is_below\\(from\\.0,\\s+header\\.base\\.0\\)\\s+\\{\\s+return\\s+Err\\(log_error\\(Cause::InvalidBasis\\)\\);\\s+\\}\\s+match\\s+self\\.certify_unreadable\\(from,\\s+end\\.through,\\s+words\\)\\.await\\s+\\{\\s+Ok\\(proof\\)\\s+=>\\s+GivenUp::of\\(&end,\\s+from,\\s+&proof\\)\\.map\\(Ok\\)\\.ok_or_else\\(\\|\\|\\s+log_error\\(Cause::Corrupted\\)\\),\\s+Err\\(refusal\\)\\s+=>\\s+match\\s+Stop::unproven\\(from\\.0,\\s+end\\.through\\.0,\\s+refusal\\)\\s+\\{\\s+Stop::Undecided\\(undecided\\)\\s+=>\\s+Ok\\(Err\\(undecided\\)\\),\\s+Stop::Failed\\(error\\)\\s+=>\\s+Err\\(error\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/unread.rs"
+      ],
+      "require": {
+        "silence and a copy leave a range undecided, and no refusal proves that it is lost": "let\\s+waits\\s+=\\s+match\\s+refusal\\s+\\{\\s+Cause::Unreachable\\s+=>\\s+UndecidedOn::Silence,\\s+Cause::Needed\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+UndecidedOn::Copy,\\s+refusal\\s+=>\\s+return\\s+Self::Failed\\(log_error\\(refusal\\)\\),\\s+\\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/unread.rs"
+      ],
+      "require": {
+        "a closed segment is lost only by Logkeeper's proof for the same positions": "async\\s+fn\\s+proven_unread\\((?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.certify_unreadable\\(Lsn\\(from\\),\\s+Lsn\\(through\\),\\s+&\\[\\]\\)\\.await\\.map_err\\(\\|refusal\\|\\s+Stop::unproven\\(from,\\s+through,\\s+refusal\\)\\)[\\s\\S]*?segment_read::Ask::Loss\\s+\\{\\s+at,\\s+last\\s+\\}\\s+=>\\s+return\\s+self\\.proven_unread\\(at,\\s+last\\)\\.await\\.map\\(segment_read::Told::Lost\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/unread.rs"
+      ],
+      "require": {
+        "a segment that the chain names and Logkeeper has no record of is given up only with the proof for all of it": "async\\s+fn\\s+described\\((?:(?!\\n    \\}\\n)[\\s\\S])*?match\\s+found\\s+\\{\\s+Some\\(segment\\)\\s+if\\s+segment\\.genesis\\.base\\s+!=\\s+named\\.base\\s+=>\\s+Err\\(log_error\\(Cause::Corrupted\\)\\.into\\(\\)\\),\\s+found\\s+=>\\s+Ok\\(found\\),[\\s\\S]*?async\\s+fn\\s+gone_extent\\((?:(?!\\n    \\}\\n)[\\s\\S])*?Ok\\(Extent::Unreadable\\s+\\{\\s+through:\\s+end\\.0,\\s+evidence:\\s+vec!\\[self\\.proven_unread\\(at,\\s+end\\.0\\)\\.await\\?\\]\\s+\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/unread.rs"
+      ],
+      "require": {
+        "only a finished proof counts as a loss": "Ok\\(history\\)\\s+=>\\s+Ok\\(Accounting::Whole\\(history\\)\\),\\s+Err\\(Stop::Undecided\\(undecided\\)\\)\\s+=>\\s+Ok\\(Accounting::Undecided\\(undecided\\)\\),\\s+Err\\(Stop::Failed\\(error\\)\\)\\s+=>\\s+Err\\(error\\),",
+        "a segment that does not open is told as closed, and never as gone": "let\\s+Ok\\(HistoryRead::Held\\(batch\\)\\)\\s+=\\s+self\\.retained_frame_batch\\(segment,\\s+Lsn\\(at\\),\\s+Some\\(end\\)\\)\\.await\\s+else\\s+\\{\\s+return\\s+Ok\\(segment_read::Told::Closed\\);\\s+\\};"
       }
     }
   ]

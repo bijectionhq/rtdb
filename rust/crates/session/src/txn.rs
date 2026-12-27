@@ -16,7 +16,7 @@ use rtdb_value::error::public;
 use std::future::Future;
 use std::time::Duration;
 
-use logkeeper_effects::{Monotonic, Tick, WallClock};
+use bijection_effects::{Monotonic, Tick, WallClock};
 use {rtdb_value::{error::{Anomaly, Code, ConflictKind, InterruptedKind, Kind, Result, WriteEnd}, outcome::{Outcome, Standing}, timestamp::Timestamp}, rtdb_domain::retry_identity::{BoundedIdentity, RetryIdentity}};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
@@ -435,7 +435,7 @@ impl Submitting {
 mod tests {
     use std::sync::atomic::{AtomicI64, Ordering};
 
-    use logkeeper_effects::{Pause, WallTime};
+    use bijection_effects::{Pause, WallTime};
     use rtdb_value::error::{BusyKind, OutcomeEffect, Overload};
 
     use super::*;

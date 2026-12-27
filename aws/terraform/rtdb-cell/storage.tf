@@ -47,9 +47,13 @@ locals {
     ]
   ])
   key_policy = jsonencode({ Version = "2012-10-17", Statement = concat([local.key_admin], local.member_key_use) })
-  # The log's key: a member's node and follower alone use it. Nothing describes it.
-  log_key_policy = jsonencode({ Version = "2012-10-17", Statement = concat([local.key_admin], [
-    for statement in local.member_key_use : statement if contains(local.log_key_member_sids, statement.Sid)
+  # The log's key: a member's node and follower alone use it. Nothing describes it. Its replica only unwraps what the first
+  # one wrapped.
+  log_key_statements = [for statement in local.member_key_use : statement if contains(local.log_key_member_sids, statement.Sid)]
+  log_key_policy     = jsonencode({ Version = "2012-10-17", Statement = concat([local.key_admin], local.log_key_statements) })
+  log_replica_key_policy = jsonencode({ Version = "2012-10-17", Statement = concat([local.key_admin], [
+    for statement in local.log_key_statements :
+    merge(statement, { Action = [for action in statement.Action : action if action != "kms:Encrypt"] })
   ]) })
   log_key_member_sids = flatten([for role in ["Node", "Follower"] : ["Member${role}KeyHomeEnvelope", "Member${role}BucketEncryption"]])
 }
@@ -96,7 +100,7 @@ resource "aws_kms_replica_key" "log" {
   description             = "${var.name} Logkeeper segment key home replica"
   primary_key_arn         = aws_kms_key.log.arn
   deletion_window_in_days = 30
-  policy                  = local.log_key_policy
+  policy                  = local.log_replica_key_policy
   tags                    = var.tags
 }
 
@@ -324,7 +328,8 @@ locals {
   # What a member account's roles may do in a key bucket: the grants of the home roles, with each role's own pool keys.
   # `key_write_boundary` already holds the roles' own denials of writes and deletes.
   member_key_grants = {
-    for role in ["node", "worker", "follower"] : role => local.key_home_resource_policy["member_${role}"]
+    for role in ["node", "worker", "follower"] : role =>
+    concat(local.key_home_resource_policy["member_${role}"], try(local.member_log_grants[role], []))
   }
   # S3 refuses a bucket policy over 20 KiB, and each statement repeats the member conditions. So a role's grants of one
   # action under one condition become one statement, under the first one's name, and roles with the same statement share it.

@@ -31,12 +31,6 @@ pub(super) fn sealed_cut(at: u64, floor: u64, terminal: u64) -> SealedCut {
     SealedCut::Answers
 }
 
-/// A terminal snapshot has no writer authority to substitute for unrestricted Read.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!every_place || unrestricted)))]
-pub(super) fn snapshot_allowed(unrestricted: bool, every_place: bool) -> bool {
-    unrestricted || !every_place
-}
-
 /// A successful read does not survive a change of binding, pool or reader scope.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_database && same_pool && same_scope)))]
 pub(super) fn same_reader(same_database: bool, same_pool: bool, same_scope: bool) -> bool {
@@ -121,14 +115,14 @@ pub(super) fn position_only(position: u64) -> (u64, Option<i64>) {
     (position, None)
 }
 
-/// Whether the seal that a caller presents opens the history of a database through `through`: it is of that database and of
-/// its birth, and it lies within what the caller asks for. `seal` is the last position it covers.
+/// Whether the seal that a caller presents opens the history of a database through `through`: it is of that database, and it
+/// lies within what the caller asks for. `seal` is the last position it covers.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (seal is Some && seal->0 <= through && same_database && same_birth),
+    out == (seal is Some && seal->0 <= through && same_database),
 ))]
-pub(super) fn history_opens(seal: Option<u64>, through: u64, same_database: bool, same_birth: bool) -> bool {
+pub(super) fn history_opens(seal: Option<u64>, through: u64, same_database: bool) -> bool {
     match seal {
-        Some(last) => last <= through && same_database && same_birth,
+        Some(last) => last <= through && same_database,
         None => false,
     }
 }
@@ -182,13 +176,6 @@ pub(super) fn restored_cuts(marker: u64, cap: u64, cap_time: Option<i64>) -> ((u
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_scoped_snapshot_never_opens_every_place() {
-        assert!(snapshot_allowed(false, false));
-        assert!(!snapshot_allowed(false, true));
-        assert!(snapshot_allowed(true, true));
-    }
 
     #[test]
     fn a_page_requires_the_same_database_pool_and_reader() {

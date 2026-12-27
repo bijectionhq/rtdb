@@ -6,8 +6,8 @@ use vstd::prelude::*;
 verus! {
 
 /// A member with a witness of its own goes into no wave, whatever else holds of it.
-proof fn a_stamped_member_stays_out(same: bool, prepared: bool)
-    ensures !decisions_w31_step::joins(same, true, prepared),
+proof fn a_stamped_member_stays_out(prepared: bool)
+    ensures !decisions_w31_step::joins(true, prepared),
 {
 }
 

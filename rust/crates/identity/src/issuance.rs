@@ -1,7 +1,7 @@
 use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
-use logkeeper_net::Sans;
+use logkeeper_pki::Sans;
 use rcgen::{PublicKeyData, SanType};
 use rtdb_crypto::PublicKey;
 use rtdb_value::{error::{Anomaly, Result}};

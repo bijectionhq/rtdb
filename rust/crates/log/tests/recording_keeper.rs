@@ -4,10 +4,8 @@
 use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
-use logkeeper::{KeeperPort, LogConfig, MemoryRegisters, PortError};
-use logkeeper_contract::{
-    Birth, BoxFuture, Clock, Heads, KeeperId, KeyDigest, Lsn, Member, Next, NodeId, Record, Sealed, root_digest,
-};
+use {logkeeper::{KeeperPort, LogConfig, PortError}, logkeeper_testkit::MemoryRegisters};
+use {logkeeper_proto::{Birth, BoxFuture, Clock, Heads, Next, Sealed}, logkeeper_contract::{KeeperId, KeyDigest, Lsn, Member, NodeId, Record, root_digest}};
 use logkeeper_proto::{SegReply, SegRequest};
 use logkeeper_testkit::MemorySegmentKeys;
 use parking_lot::Mutex;
@@ -62,7 +60,7 @@ impl KeeperPort for RecordingKeeperPort {
         self.inner.call(keeper, request)
     }
 
-    fn call_member<'a>(&'a self, member: &Member, request: SegRequest, progress: &'a logkeeper::ReplyProgress) -> BoxFuture<'a, Result<SegReply, PortError>> {
+    fn call_member<'a>(&'a self, member: &Member, request: SegRequest, progress: &'a logkeeper_proto::ReplyProgress) -> BoxFuture<'a, Result<SegReply, PortError>> {
         self.requests.lock().push(request.clone());
         self.inner.call_member(member, request, progress)
     }
@@ -116,7 +114,7 @@ fn witnessing_sends_no_append_and_appends_are_sealed_ciphertext() {
             .await
             .unwrap();
         let Sealed::Hot { writer, .. } = log
-            .seal(logkeeper_contract::SealEnvelope::new(&address, head.version, Next::Open { checkpoint: None, last_allowed: None }))
+            .seal(logkeeper_proto::SealEnvelope::new(&address, head.version, Next::Open { checkpoint: None, last_allowed: None }))
             .await
             .unwrap()
         else {

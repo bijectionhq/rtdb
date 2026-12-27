@@ -2,7 +2,7 @@
 //! The catalog admission remains the only authority for allocating unpublished bytes.
 
 use std::time::Duration;
-use logkeeper_effects::Tick;
+use bijection_effects::Tick;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod flow_step;
@@ -24,8 +24,7 @@ struct Phase {
 }
 
 impl Flow {
-    // A soft actor scheduling target. Leave room for encoding, older
-    // landings and keeper observation before a proposed append bound expires.
+    // A soft actor scheduling target. Leave room for encoding, older landings and keeper observation.
     const DECISION_TARGET: Duration = Duration::from_millis(100);
 
     pub(super) fn observe_decision(&mut self, elapsed: Duration, mutations: u64) {

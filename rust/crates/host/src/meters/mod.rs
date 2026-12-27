@@ -8,7 +8,7 @@ pub(crate) use awaited_births::register_awaited_births;
 mod due_failures;
 pub(crate) use due_failures::register_due_failures;
 mod keeper_premises;
-pub(crate) use keeper_premises::{register_destroyed_store_answers, register_wall_gap};
+pub(crate) use keeper_premises::register_wall_gap;
 mod key_home;
 pub(crate) use key_home::register_key_homes;
 mod pending_retirements;

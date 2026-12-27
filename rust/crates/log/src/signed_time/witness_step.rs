@@ -1,7 +1,6 @@
-//! How the keeper time evidence of one append joins what earlier appends showed.
+//! How the keeper time evidence of one round joins what earlier rounds showed.
 //!
-//! A keeper's clock may lag another's, so a later quorum can read an earlier instant. The lower end of the raw readings
-//! never falls for that (`joined`), and the upper end never lies below it. The upper end of a widened witness covers every
+//! The upper end of a widened witness covers every
 //! reading of its round, each moved later by the most that its clock may be behind (`raised`, taken once per reading from
 //! the witness's own lower end). A round of `KeeperTime` meets the floor that an earlier round left (`floor`), and its upper
 //! end rises to that floor (`enclosing`).
@@ -11,9 +10,8 @@
 //!
 //! A time that becomes a commit time has a second law, since what is stored never falls again: with at most one wrong clock,
 //! the keepers' or this host's, it lies no further past the true time than what the keepers signed and one limit allow. A
-//! round's upper end and the ceiling of an append are both held to it (`taken`, `in_reach`), from the last instant that is known to have
-//! passed (`reference`, `carried`). The offset of this host's clock is learned from appends and refusals under the same limit
-//! (`shown`, `learned`).
+//! round's upper end and a time that this host's own clock proposes are both held to it (`taken`, `in_reach`), from the last instant that is known to have
+//! passed (`reference`, `carried`).
 //!
 //! `verification/verus/witness_floor` mounts this file. Lean `RecordedTime.keeperAdvance` is the rule of `floor` and
 //! `enclosing`.
@@ -70,36 +68,9 @@ verus! {
         if gap > i64::MAX { i64::MAX as int } else { gap }
     }
 
-    /// The offset that an accepted append shows: the least reading of its quorum in full, since a right clock read no less,
-    /// and the greatest, which one wrong clock decides, up to `usual`.
-    pub open spec fn offset_of(local: int, lo: int, hi: int, usual: int) -> int {
-        let most = if beyond(hi, local) > usual { usual } else { beyond(hi, local) };
-        if beyond(lo, local) > most { beyond(lo, local) } else { most }
-    }
-
     /// The bounds `(lower, upper)` are true of a span that began at `began` and ended at `ended`.
     pub open spec fn bounds(span: (i64, i64), began: int, ended: int) -> bool {
         span.0 <= ended && began <= span.1
-    }
-}
-
-/// The span `(lo, hi)` of the raw readings after an append whose quorum read `now`, where the appends before it showed
-/// `held`: `lo` is the later of the two, and `hi` is the new one unless it lies below `lo`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        held is None ==> out == now,
-        held matches Some(held) ==> {
-            &&& out.0 == if held.0 > now.0 { held.0 } else { now.0 }
-            &&& out.1 == if now.1 > out.0 { now.1 } else { out.0 }
-        },
-))]
-pub fn joined(held: Option<(i64, i64)>, now: (i64, i64)) -> (i64, i64) {
-    match held {
-        None => now,
-        Some((floor, _)) => {
-            let lo = if floor > now.0 { floor } else { now.0 };
-            (lo, if now.1 > lo { now.1 } else { lo })
-        }
     }
 }
 
@@ -233,39 +204,6 @@ pub fn vouched(wall: i64, known: i64, waited: Waited, most: u64) -> i64 {
     if passed <= wall && wall <= carried(passed, most) { wall } else { passed }
 }
 
-/// How far the keepers' clocks are ahead of this host's, which read `local`, after an append that they accepted with the
-/// readings `lo` to `hi`. `None` where it is more than `most`: this host's clock proposes no commit time then.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires usual <= most, most <= i64::MAX,
-    ensures out == if offset_of(local as int, lo as int, hi as int, usual as int) <= most {
-        Some(offset_of(local as int, lo as int, hi as int, usual as int) as i64)
-    } else {
-        None::<i64>
-    },
-))]
-pub fn shown(local: i64, lo: i64, hi: i64, usual: u64, most: u64) -> Option<i64> {
-    let least = ahead(lo, local);
-    let furthest = ahead(hi, local);
-    let furthest = if furthest > usual as i128 { usual as i128 } else { furthest };
-    let offset = if least > furthest { least } else { furthest };
-    if offset <= most as i128 { Some(offset as i64) } else { None }
-}
-
-/// The offset after all keepers refused an append because their clocks were past its ceiling, `wall` by a quorum of them:
-/// a `margin` more than what they told. `None` where they are more than `most` ahead.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires margin <= i64::MAX - most, most <= i64::MAX,
-    ensures out == if beyond(wall as int, local as int) <= most {
-        Some((beyond(wall as int, local as int) + margin) as i64)
-    } else {
-        None::<i64>
-    },
-))]
-pub fn learned(local: i64, wall: i64, margin: u64, most: u64) -> Option<i64> {
-    let ahead = ahead(wall, local);
-    if ahead <= most as i128 { Some((ahead + margin as i128) as i64) } else { None }
-}
-
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == beyond(at as int, local as int)))]
 fn ahead(at: i64, local: i64) -> i128 {
     if at > local { at as i128 - local as i128 } else { 0 }
@@ -386,18 +324,5 @@ mod tests {
         assert!(in_reach(LIMIT as i64 + 7, 5, waited, LIMIT, 4));
         assert!(!in_reach(LIMIT as i64 + 8, 5, waited, LIMIT, 4));
         assert!(!in_reach(5, 5, waited, LIMIT, 3));
-    }
-
-    #[test]
-    fn the_offset_falls_again_and_one_fast_keeper_moves_it_a_second_at_most() {
-        // A refused append opens a margin above what it told, and the next accepted one gives it back.
-        assert_eq!(learned(1_000, 501_000, 250_000, LIMIT), Some(750_000));
-        assert_eq!(shown(1_000, 1_000, 1_200, 1_000_000, LIMIT), Some(200));
-        assert_eq!(shown(1_000, 1_000, 1_000 + YEAR, 1_000_000, LIMIT), Some(1_000_000));
-        // A host that is behind both readings of a quorum follows them, up to the limit.
-        assert_eq!(shown(0, 300_000_000, 300_000_001, 1_000_000, LIMIT), Some(300_000_000));
-        assert_eq!(shown(0, LIMIT as i64 + 1, LIMIT as i64 + 1, 1_000_000, LIMIT), None);
-        assert_eq!(learned(0, YEAR, 250_000, LIMIT), None);
-        assert_eq!(learned(5_000, 1_000, 250_000, LIMIT), Some(250_000));
     }
 }

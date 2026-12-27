@@ -1,6 +1,6 @@
 //! What a feed subscription does next.
 //!
-//! It reads a page, delivers it where it tells the subscriber something, and waits for the keeper once it has caught up. A
+//! It reads a page, delivers it where it tells the subscriber something, and waits for a commit once it has caught up. A
 //! refusal is tried again after a growing pause, and only so often in a row. A cancellation ends every act but a delivery,
 //! which a subscriber sees through to its end.
 //!
@@ -64,7 +64,7 @@ pub(crate) enum FeedNews {
     Page { tells: bool, caught_up: bool },
     /// `more`: the subscriber wants more pages.
     Delivered { more: bool },
-    /// The keeper advanced, or the wait reached its bound.
+    /// There is a page to read, or the wait reached its bound.
     Waited,
     Paused,
     /// A refusal that another attempt can change.
@@ -78,7 +78,7 @@ pub(crate) enum FeedNews {
 pub(crate) enum FeedAct {
     Read,
     Deliver,
-    /// Wait for the keeper to advance.
+    /// Wait until a keeper names a commit.
     Wait,
     /// Pause after this many refusals in a row.
     Pause { refusals: u32 },

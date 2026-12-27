@@ -38,8 +38,7 @@ mod tests {
 
     use bytes::Bytes;
     use futures::future::BoxFuture;
-    use keyhome::{Key32, MemoryKeyBucket, MemoryKms};
-    use logkeeper_proto::{Bucket, Condition, Objects, RegisterError, Tag, Versioning};
+    use {logkeeper_primitives::Key32, bijection_object_store::{Bucket, RegisterError, Condition, BucketEntries, Objects, BucketListPage, Tag, Versioning}, keyhome::{MemoryKeyBucket, MemoryKms}};
     use rtdb_blob::key::ObjectKey;
 
     use super::*;
@@ -86,8 +85,14 @@ mod tests {
         fn list<'a>(
             &'a self,
             prefix: &'a str,
-        ) -> BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
+        ) -> BoxFuture<'a, std::result::Result<BucketEntries, RegisterError>> {
             self.inner.list(prefix)
+        }
+
+        fn list_page<'a>(
+            &'a self, prefix: &'a str, after: Option<&'a str>, limit: usize,
+        ) -> BoxFuture<'a, std::result::Result<BucketListPage, RegisterError>> {
+            self.inner.list_page(prefix, after, limit)
         }
     }
 

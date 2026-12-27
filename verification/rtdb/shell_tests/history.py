@@ -194,8 +194,8 @@ class HistoryShellTests(ShellCase):
             ("an object is deleted by the listed modules", "store.retire_ungated(name)"),
             ("a key is destroyed or punctured by the listed modules", "keys.destroy_generation(name)"),
             ("a record is deleted by the listed modules", "self.store.delete(key)"),
-            ("a log segment is dropped by the listed modules", "log.drop_segment(id)"),
-            ("a log segment is dropped by the listed modules", "log.drop_segment_past(id, basis, unheld)"),
+            ("a log segment is dropped by the listed modules", "log.trim_through(&basis, &accounted, through)"),
+            ("a log segment is dropped by the listed modules", "log.dispose(&given_up, &children)"),
             ("the deadline index is trimmed and swept by the listed modules", "index.delete_all(ended)"),
             ("a store tag is made of plain text only where a peer told it", "Tag::told_by_peer(key, text)"),
         ):
@@ -363,13 +363,6 @@ class HistoryShellTests(ShellCase):
         self.check_forbidden_replacements(shell, "the numeric-only R97 assertion is obsolete (HP-1)",
             "Ok(Self::from_parts(unit_prefix_number(unit)?, KeyId::of(unit)))",
             ('unreachable!("R97 cells are numeric")',))
-
-    def test_cut_judge_does_not_decide_a_certification_read_conflict(self):
-        self.check_rejected_replacements(
-            "frame-facts", "only deterministic validation codes are definite cut judgments",
-            "    REFUSED_FAULT,\n];",
-            ("    REFUSED_CONFLICT,\n];",),
-        )
 
     def test_no_row_is_answered_without_a_reading_of_the_erase_ledgers(self):
         for law, original, mutant in (
@@ -708,7 +701,7 @@ class HistoryShellTests(ShellCase):
             ("archived retries resume closure and review without another rebuild",
              "missing.into_iter().take(2)", "missing.into_iter().take(1)"),
             ("archived retries resume closure and review without another rebuild",
-             "logkeeper_effects::join_all(arms).await", "logkeeper_effects::try_join_all(arms).await?"),
+             "bijection_effects::join_all(arms).await", "bijection_effects::try_join_all(arms).await?"),
             ("archived retries resume closure and review without another rebuild",
              "current.frames_destroyed(*member) && ", ""),
             ("archived retries resume closure and review without another rebuild",
@@ -1621,13 +1614,8 @@ class HistoryShellTests(ShellCase):
              "fn schedule(edited: &Edited,", "fn schedule(edited: &RootRegister,"),
             ("park registration takes the catalog from the stored image and holds its object to the installed head's checkpoint",
              "checkpoint, admission, object).await", "checkpoint, admission, object);"),
-            ("the sweep reuses the trim source for queued drops, predecessors and covered keys",
-             "self.descriptions.checkpoint(log, self.coverage, self.unheld)", "self.descriptions.checkpoint(log, self.coverage, &[])"),
-            ("the sweep reuses the trim source for queued drops, predecessors and covered keys",
-             "held_segments, self.unheld,", "held_segments, &[],"),
-            ("a residual sweep stops at the end of its trim basis", "let drop_limit = basis.limit(drop_limit);", ""),
-            ("a resumed residual sweep stops at the end of its trim basis",
-             "self.basis.limit(database.drop_limit()?)", "self.basis.checkpoint().through.min(database.drop_limit()?)"),
+            ("the writer gives up nothing past the end of its trim basis",
+             "if !basis.covers(&rtdb_log::log_address::log_ref(&log.db), through) { return Ok(()); }", ""),
             ("a restore is admitted by the register before its record and its seal",
              "self.admit_restored_head(log, placed.epoch, placed.at).await?;", "unreachable!();"),
             ("a restore is admitted by the register before its record and its seal",
@@ -1765,7 +1753,7 @@ class HistoryShellTests(ShellCase):
              "for (owner, through, digest) in retained.cut.live",
              "for (owner, through, digest) in retained.fork_pins"),
             ("cold restore prepares its frontier and resolves time through the registry check",
-             "        self.checked_restore_root(db, &head.value).await?;\n", ""),
+             "        self.checked_restore_root(db, head).await?;\n", ""),
             ("embedded fork and restore use admitted history entries",
              "let retained = basis.into_coverage();",
              "let retained = &self.state;"),
@@ -1779,8 +1767,8 @@ class HistoryShellTests(ShellCase):
              "birth.image.object() == expected.object()",
              "birth.image.object().through == expected.object().through"),
             ("normal and retried cell fork adoption use the registered birth image",
-             "log.create_with_feed_key(image.root, super::birth::unpublished(&log, roots)?, feed_key)",
-             "log.create_with_feed_key(root.clone(), roots, feed_key)"),
+             "log.create_with_deadlines(image.root, super::birth::unpublished(&log, roots)?)",
+             "log.create_with_deadlines(root.clone(), roots)"),
             ("cell lifecycle births and loss successors adopt the registered image",
              "succession).await?;\n                    Ok(log.create_with_deadlines(image.root, unpublished(&log, deadlines)?)",
              "succession).await?;\n                    Ok(log.create_with_deadlines(root, unpublished(&log, deadlines)?)"),
@@ -2865,8 +2853,8 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "frame-commitment", "a trim basis rests on the root of its checkpoint, read back",
-            "match log.confirm_trim(cut, &root, unheld).await {",
-            ("match log.confirm_trim(cut, &ProvenRoot::assumed(), unheld).await {",),
+            "match log.confirm_trim(cut, &root).await {",
+            ("match log.confirm_trim(cut, &ProvenRoot::assumed()).await {",),
         )
         self.check_rejected_replacements(
             "frame-commitment", "a trim basis rests on the root of its checkpoint, read back",
@@ -2976,7 +2964,7 @@ class HistoryShellTests(ShellCase):
     def test_r79_lineage_carriers_bind_the_parent_and_first_placement_mark(self):
         for law, original, mutants in (
             ("a fork is born on its registered birth root, which names its parent cut (R79 §6)",
-             "log.create_with_feed_key(image.root, super::birth::unpublished(&log, roots)?, feed_key).ours().await {", ("log.create_with_feed_key(image.root, roots, feed_key).await {",)),
+             "log.create_with_deadlines(image.root, super::birth::unpublished(&log, roots)?).ours().await {", ("log.create_with_deadlines(image.root, roots).await {",)),
             ("a birth shows a succeeded loss and refuses a branch in its place (R79 §6)",
              "rtdb_history::lineage::ForkOrigin::Branch { .. } => Err(Invalid::Loss.anomaly()),",
              ("rtdb_history::lineage::ForkOrigin::Branch { .. } => Ok(rtdb_value::coord::DatabaseId([0; 16])),",)),

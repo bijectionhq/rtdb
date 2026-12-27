@@ -1,25 +1,34 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/log/src/seat.rs"],
+      "paths": [
+        "rust/crates/log/src/seat.rs"
+      ],
       "require": {
+        "the held sender binds the checked group before accepting the writer claim": "(?s)async fn send_group_on_held\\(.*?let \\(at, records\\) = group\\.claim\\(\\)\\s+\\.ok_or\\(WriteFailure::Definite\\(Cause::Malformed\\)\\)\\?;\\s+self\\.send_on\\(held, at, records, kind, verifier\\)\\.await.*?async fn send_on\\(.*?let caller_expected = AppendExpectation::for_records\\(sent_segment\\.id, at, &records\\)\\s+\\.ok_or\\(WriteFailure::Definite\\(Cause::Malformed\\)\\)\\?;.*?let outcome = observed\\(&stand, writer\\.append\\(at, records, start\\)\\);.*?let mut pending = outcome\\?;\\s+let Some\\(bound\\) = caller_expected\\.refine\\(&pending\\.expectation\\(\\)\\) else \\{\\s+stand\\.mark_unknown_claim\\(caller_expected\\);",
         "the held sender binds the checked group and ceiling before accepting the writer claim": "(?s)async fn send_group_on_held\\(.*?let \\(at, records\\) = group\\.claim\\(\\)\\s+\\.ok_or\\(WriteError::Definite\\(Refusal::Malformed\\)\\)\\?;\\s+self\\.send_on\\(held, at, records, kind, max_wall_us, verifier\\)\\.await.*?async\\s+fn\\s+send_on\\(\\s+\\&self,\\s+held:\\s+OwnedRwLockReadGuard<Option<Box<dyn\\s+Writer>>>,\\s+at:\\s+Lsn,\\s+records:\\s+Claimed,\\s+kind:\\s+AppendKind,\\s+max_wall_us:\\s+Option<i64>,\\s+verifier:\\s+Arc<dyn\\s+EvidenceVerifier>,\\s+\\)\\s+\\->\\s+WriteResult<VerifiedPending>\\s+\\{\\s+let\\s+writer\\s+=\\s+held\\.as_ref\\(\\)\\.ok_or\\(WriteError::Definite\\(Refusal::Fenced\\)\\)\\?;\\s+let\\s+\\(sent_segment,\\s+records,\\s+caller_expected\\)\\s+=\\s+self\\.checked_records\\(writer\\.as_ref\\(\\),\\s+at,\\s+records,\\s+max_wall_us\\)\\?;\\s+let\\s+\\(stand,\\s+authority\\)\\s+=\\s+self\\.sending_stand\\(\\&sent_segment\\)\\.await\\?;\\s+let\\s+\\(submits,\\s+round\\)\\s+=\\s+self\\.claim_round\\(kind,\\s+\\&records\\)\\?;\\s+let\\s+database\\s+=\\s+self\\.demand_database\\(\\&stand\\);\\s+let\\s+mut\\s+sending\\s+=\\s+Sending::begin\\(\\&self\\.owed\\);\\s+let\\s+start\\s+=\\s+self\\.lease_clock\\.as_ref\\(\\)\\.map_or_else\\(LeaseStart::none,\\s+\\|judge\\|\\s+judge\\.clock\\.start\\(\\)\\);\\s+let\\s+outcome\\s+=\\s+observed\\(\\&stand,\\s+writer\\.append_with_ceiling\\(at,\\s+records,\\s+max_wall_us,\\s+start\\)\\);\\s+if\\s+let\\s+Err\\(error\\)\\s+=\\s+\\&outcome\\s+\\{\\s+Self::refused_send\\(\\&stand,\\s+caller_expected,\\s+round\\.as_ref\\(\\),\\s+error\\);\\s+sending\\.judge\\(reply_of\\(error\\)\\);\\s+\\}\\s+let\\s+mut\\s+pending\\s+=\\s+outcome\\?;\\s+let\\s+Some\\(bound\\)\\s+=\\s+caller_expected\\.refine\\(\\&pending\\.expectation\\(\\)\\)\\s+else\\s+\\{\\s+stand\\.mark_unknown_claim\\(caller_expected\\);.*?fn\\s+checked_records\\(\\s+\\&self,\\s+writer:\\s+\\&dyn\\s+Writer,\\s+at:\\s+Lsn,\\s+records:\\s+Claimed,\\s+max_wall_us:\\s+Option<i64>,\\s+\\)\\s+\\->\\s+WriteResult<\\(SegmentRef,\\s+Vec<Record>,\\s+AppendExpectation\\)>\\s+\\{\\s+if\\s+records\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Err\\(WriteError::Definite\\(Refusal::Malformed\\)\\);\\s+\\}\\s+let\\s+sent_segment\\s+=\\s+writer\\.segment\\(\\)\\.clone\\(\\);\\s+let\\s+fits\\s+=\\s+match\\s+records\\.sealed_for\\(\\)\\s+\\{\\s+SealedFor::Any\\s+=>\\s+turn::frame_fits\\(None,\\s+sent_segment\\.id\\.0\\),\\s+SealedFor::One\\(segment\\)\\s+=>\\s+turn::frame_fits\\(Some\\(segment\\.0\\),\\s+sent_segment\\.id\\.0\\),\\s+SealedFor::Mixed\\s+=>\\s+false,\\s+\\};\\s+if\\s+!fits\\s+\\{\\s+return\\s+Err\\(WriteError::Definite\\(Refusal::Expired\\)\\);\\s+\\}\\s+let\\s+records\\s+=\\s+records\\.into_records\\(\\);\\s+if\\s+turn::outgrows\\(at\\.0,\\s+sent_segment\\.genesis\\.base\\.0,\\s+records\\.len\\(\\)\\s+as\\s+u64,\\s+self\\.archive_limit\\)\\s+\\{\\s+return\\s+Err\\(WriteError::Definite\\(Refusal::Expired\\)\\);\\s+\\}\\s+if\\s+!self\\.is_registered\\(\\)\\s+\\{\\s+return\\s+Err\\(WriteError::Definite\\(Refusal::Fenced\\)\\);\\s+\\}\\s+let\\s+caller_expected\\s+=\\s+AppendExpectation::for_records\\(sent_segment\\.id,\\s+at,\\s+\\&records,\\s+max_wall_us\\)\\s+\\.ok_or\\(WriteError::Definite\\(Refusal::Malformed\\)\\)\\?;\\s+Ok\\(\\(sent_segment,\\s+records,\\s+caller_expected\\)\\)\\s+\\}"
       }
     },
     {
-      "paths": ["rust/crates/log/src/signed_time.rs"],
+      "paths": [
+        "rust/crates/log/src/signed_time.rs"
+      ],
       "require": {
         "one verified reply supplies the packet votes and original links": "let through = append\\.end\\(\\);\\s+let faulty = append\\.replication\\(\\)\\.clock_fault_tolerance\\(\\);\\s+let \\(receipt, stamps, links\\) = append\\.into_evidence\\(\\);\\s+self\\.witnessed\\(through, stamps\\.clone\\(\\), faulty, bounds\\);\\s+\\(receipt, stamps, links\\)\\s+\\}"
       }
     },
     {
-      "paths": ["rust/crates/log/src/segment_log.rs"],
+      "paths": [
+        "rust/crates/log/src/segment_log.rs"
+      ],
       "require": {
         "recovery includes every framed and idle witness": "let \\(header, _, framed, _\\) = self\\.decode_record_frame\\(\\&bytes\\)\\?;\\s+for folded in framed\\.witnessed \\{\\s+through\\.insert\\(folded\\.through\\);\\s+\\}\\s+for round in header\\.idle_rounds\\(\\) \\{\\s+through\\.insert\\(round\\.through\\);\\s+\\}\\s+\\}\\s+Ok\\(through\\)"
       }
     },
     {
-      "paths": ["rust/crates/writer/src/pipeline/writer/recovery.rs"],
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/recovery.rs"
+      ],
       "require": {
         "recovery settles only the replayed interval and rechecks authority": "if let Some\\(gate\\) = self\\.database\\.seat\\.phase\\.writer\\(\\)\\.and_then\\(\\|writer\\| writer\\.hold_gate\\.as_ref\\(\\)\\) \\{\\s+gate\\.settle_recovered\\(head\\)\\.await\\?;\\s+\\}\\s+if let Some\\(seat\\) = self\\.database\\.db_log\\.seat\\(\\) \\{\\s+let confirmed = if head > acknowledged \\&\\& seat\\.witnessed\\.has_unfolded\\(\\) \\{\\s+self\\.database\\.db_log\\.folded_witness_through_in\\(Lsn\\(acknowledged\\.0 \\+ 1\\)\\.\\.=head\\)\\.await\\?\\s+\\} else \\{\\s+std::collections::BTreeSet::new\\(\\)\\s+\\};\\s+let replayed = self\\.database\\.require_prefix\\(\\)\\?;\\s+seat\\.witnessed\\.settle_recovered\\(\\&confirmed, replayed\\.witnessed, replayed\\.witnessed_bound\\(\\)\\);\\s+\\}\\s+let stream = state\\.stream;\\s*(?://[^\\n]*\\n\\s*)*self\\.database\\.resume_root_observations\\(\\)\\.await\\?;\\s*self\\.database\\.flush_read\\(\\)\\.register_roots\\(writer_epoch,\\s*None\\)\\.await\\?;\\s*(?://[^\\n]*\\n\\s*)*let pipeline = self\\.database\\.write_view\\(\\)\\.successor_pipeline\\(&serving\\)\\?;\\s+let \\(decided, next_lsn\\) = resume_position\\(stream, Lsn\\(serving\\.head\\(\\)\\), Version\\(pipeline\\.decided_through\\(\\)\\)\\)\\?;\\s+self\\.database\\.require_live_append\\(writer_epoch\\)\\?;\\s+let writer = self\\.database\\.seat\\.phase\\.writer_mut\\(\\)\\.ok_or_else\\(no_writer\\)\\?;"
       }

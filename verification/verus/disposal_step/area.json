@@ -24,7 +24,6 @@
     "proof::laws::a_recorded_segment_needs_its_proof": "verification/verus/disposal_step/laws.rs",
     "proof::laws::a_receipt_is_never_shortened": "verification/verus/disposal_step/laws.rs",
     "proof::laws::no_lease_outlasts_the_receipt": "verification/verus/disposal_step/laws.rs",
-    "proof::laws::an_unconfirmed_key_keeps_the_receipt_away": "verification/verus/disposal_step/laws.rs",
     "proof::laws::two_endings_are_none": "verification/verus/disposal_step/laws.rs",
     "proof::disposal_step::publication_step": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
     "proof::disposal_step::publishable": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
@@ -133,23 +132,6 @@
         }
       ]
     },
-    "a_pending_key_does_not_wait": {
-      "defect": "A receipt is joined while a segment key waits for its confirmation.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
-          "find": "        if pending { return None; }\n",
-          "replace": "        let _ = pending;\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
-          "function": "joined",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_lease_outlasts_the_receipt": {
       "defect": "A receipt ends before a lease that was read with it.",
       "mutate": [
@@ -219,12 +201,12 @@
       ]
     },
     "an_unborn_database_with_a_segment_needs_no_proof": {
-      "defect": "An unborn database gets its receipt though a segment of it is on record.",
+      "defect": "An unborn database gets its receipt though something of a log was given up for it.",
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
-          "find": "        if unjournalled { return Completion { end: 0, until: i64::MIN }.joined(pending, leases); }",
-          "replace": "        let _ = unjournalled;\n        return Completion { end: 0, until: i64::MIN }.joined(pending, leases);"
+          "find": "        if unjournalled { return Some(Completion { end: 0, until: i64::MIN }.joined(leases)); }",
+          "replace": "        let _ = unjournalled;\n        return Some(Completion { end: 0, until: i64::MIN }.joined(leases));"
         }
       ],
       "expect": [
@@ -257,8 +239,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
-          "find": "    gone.joined(pending, leases)",
-          "replace": "    gone.joined(true, leases)"
+          "find": "    Some(gone.joined(leases))",
+          "replace": "    let _ = gone.joined(leases);\n    None"
         }
       ],
       "expect": [
@@ -274,8 +256,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
-          "find": "    gone.joined(pending, leases)",
-          "replace": "    gone.joined(pending, Some(i64::MAX))"
+          "find": "    Some(gone.joined(leases))",
+          "replace": "    Some(gone.joined(Some(i64::MAX)))"
         }
       ],
       "expect": [
@@ -384,40 +366,6 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
           "function": "publishable",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "law_seal_ignores_pending": {
-      "defect": "Publishes with a pending completion.",
-      "mutate": [
-        {
-          "file": "verification/verus/disposal_step/laws.rs",
-          "find": "prepared.joined(pending, leases)",
-          "replace": "prepared.joined(false, leases)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/disposal_step/laws.rs",
-          "function": "the_final_read_covers_the_seal",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "publish_short_completion": {
-      "defect": "A fresh completion is published without checking its end and deadline.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
-          "find": "if publishable(bound, record) { Some(record) } else { None }",
-          "replace": "Some(record)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
-          "function": "publication_step",
           "category": "postcondition not satisfied"
         }
       ]

@@ -14,7 +14,7 @@ use rtdb_cell_registers::registers::Registers;
 #[derive(Clone)]
 pub struct DueStore {
     directory: Registers,
-    entropy: Arc<dyn logkeeper_effects::Entropy>,
+    entropy: Arc<dyn bijection_effects::Entropy>,
     timer_maps: Arc<DueBucketMaps>,
     timer_notices: Arc<LocalTimerNotices>,
     peers: Option<Arc<dyn PoolDues>>,
@@ -30,7 +30,7 @@ impl DueStore {
     }
 
     pub fn on(
-        directory: Registers, entropy: Arc<dyn logkeeper_effects::Entropy>,
+        directory: Registers, entropy: Arc<dyn bijection_effects::Entropy>,
     ) -> Self {
         Self { directory, entropy, timer_maps: Arc::default(), timer_notices: Arc::default(), peers: None }
     }

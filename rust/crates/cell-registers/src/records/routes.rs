@@ -946,6 +946,31 @@ impl ControlRecords {
         Ok((databases, next))
     }
 
+    /// The databases of at most `limit` references of `pool`'s index after those of `after`, in ascending order, and whether
+    /// the index goes on after them. A page without a database is the last one. A reference can precede its route or outlive it, so only the log says whether
+    /// the pool holds the database.
+    pub async fn pool_databases_after(
+        &self, cell: &Cell, pool: &Pool, after: Option<Db>, limit: usize,
+    ) -> Result<(Vec<Db>, bool)> {
+        let prefix = self.pool_reference_prefix(cell, pool)?;
+        // `0` follows `/`, so the name sorts behind every reference of `after` and before those of the next database.
+        let mut after = after.map(|database| format!("{}{database}0", prefix.as_str()));
+        loop {
+            let page = self.store.list(prefix.as_str(), after.as_deref(), limit).await?;
+            after = page.resume().cloned();
+            let mut databases = Vec::new();
+            for key in page.into_items() {
+                match self.indexed_reference(cell, pool, &key) {
+                    Ok((database, _)) if databases.last() != Some(&database) => databases.push(database),
+                    Ok(_) => {}
+                    Err(error) => tracing::error!(target: "rtdb::incident", %pool, code = %error.code,
+                        "Skipping a malformed pool reference of a feed"),
+                }
+            }
+            if after.is_none() || !databases.is_empty() { return Ok((databases, after.is_some())); }
+        }
+    }
+
     /// A database whose route names `pool`, or may name it because it does not decode, if there is one.
     pub async fn route_in_pool(&self, cell: &Cell, pool: &Pool) -> Result<Option<Db>> {
         let prefix = self.pool_reference_prefix(cell, pool)?;

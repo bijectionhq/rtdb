@@ -19,15 +19,17 @@ pub enum RetainedCopy {
     Pruned { archive_below: bool },
 }
 
-/// Reads stop as soon as the writer has work. Only a clear sweep ends the review.
+/// Whether the log of a database that owes collection needs its writer.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: erase_review
-pub enum JournalCheck {
-    Retirements { tiled: bool, settled: bool },
-    Leases { pending: usize },
-    Sweep { cursor: bool },
+pub enum LogCheck {
+    /// The writer retires its own log. `owed` says that it gave up a part that is not gone.
+    Open { owed: bool },
+    /// Any node retires the log below the parked root, once the archive holds each record (`accounted`) and the root stands for
+    /// them (`named`). Otherwise only a writer can store the records or cut another root.
+    Parked { accounted: bool, named: bool },
 }
 
 #[cfg(verus_keep_ghost)]
@@ -40,12 +42,11 @@ pub open spec fn owes(required: u64, collected: u64) -> bool { collected < requi
 
 pub open spec fn complete(missing: usize, damaged: usize) -> bool { missing == 0 && damaged == 0 }
 
-// lean-link: erase_review = RTDB.Erase.Review.PruneJournal
-pub open spec fn prune_journal_spec(check: JournalCheck) -> bool {
+// lean-link: erase_review = RTDB.Erase.Review.PruneLog
+pub open spec fn prune_log_spec(check: LogCheck) -> bool {
     match check {
-        JournalCheck::Retirements { tiled, settled } => !(tiled && settled),
-        JournalCheck::Leases { pending } => pending > 0,
-        JournalCheck::Sweep { cursor } => cursor,
+        LogCheck::Open { owed } => owed,
+        LogCheck::Parked { accounted, named } => !(accounted && named),
     }
 }
 
@@ -67,13 +68,12 @@ pub open spec fn retained_blocks_spec(copy: RetainedCopy) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == prune_journal_spec(check),
+    ensures out == prune_log_spec(check),
 ))]
-pub fn prune_journal(check: JournalCheck) -> bool {
+pub fn prune_log(check: LogCheck) -> bool {
     match check {
-        JournalCheck::Retirements { tiled, settled } => !tiled || !settled,
-        JournalCheck::Leases { pending } => pending != 0,
-        JournalCheck::Sweep { cursor: held } => held,
+        LogCheck::Open { owed } => owed,
+        LogCheck::Parked { accounted, named } => !accounted || !named,
     }
 }
 

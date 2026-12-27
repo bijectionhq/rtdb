@@ -143,8 +143,6 @@ pub enum Error {
     /// about the sealed object and nothing about whether its key was destroyed.
     #[error("the key-home object of {key} is damaged: {reason}")]
     KeyHomeDamaged { key: String, reason: String },
-    #[error("key-home judge refused {key} ({code}): {detail}")]
-    KeyHomeRefused { key: String, code: String, detail: String },
     #[error("the held view requires an erased storage key")]
     ErasedUnderView,
     #[error("the read lease expired at its {cutoff} cutoff")]
@@ -220,7 +218,7 @@ impl Error {
             | Self::UnsealedKeyFamily { .. } | Self::UntaggedUpload { .. } | Self::MalformedUnit { .. } | Self::Unsupported(_) => WriteEnd::Refused,
             // The other side decided against it.
             Self::PermissionDenied { .. } | Self::ConflictingObject(_) | Self::ImmutableLength { .. } | Self::RegisterChanged { .. }
-            | Self::KeyHomeRefused { .. } | Self::KeyHomeBusy { .. } | Self::KeyHomeConflict { .. } | Self::SuccessorMoved { .. }
+            | Self::KeyHomeBusy { .. } | Self::KeyHomeConflict { .. } | Self::SuccessorMoved { .. }
             | Self::SwapGenerationClosed { .. } => WriteEnd::Refused,
             // What a look says of an object or a key. No write ends with these.
             Self::MissingObject(_) | Self::InvalidRange { .. } | Self::InvalidInventory { .. } | Self::ErasedUnderView

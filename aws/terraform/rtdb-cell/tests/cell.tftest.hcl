@@ -204,7 +204,8 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
   variables {
     recovery_node = {
       pool                   = "recovery", class = "standard", width_seconds = 3600, window_seconds = 14400,
-      shipper_period_seconds = 600, bucket_period_seconds = 300, history_root = "recovery"
+      shipper_period_seconds = 600, bucket_period_seconds = 300, history_root = "recovery",
+      pool_signers           = { app = { present = "MCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=" } }
     }
     serving_network = {
       vpc_id               = "vpc-22222222"
@@ -290,9 +291,12 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
     condition = (
       toset([for statement in jsondecode(aws_kms_key.log.policy).Statement : statement.Sid]) == toset([
         "AccountAdministers", "MemberNodeKeyHomeEnvelope", "MemberNodeBucketEncryption", "MemberFollowerKeyHomeEnvelope", "MemberFollowerBucketEncryption",
-      ]) && aws_kms_key.log.policy == aws_kms_replica_key.log.policy
+      ]) &&
+      [for statement in jsondecode(aws_kms_key.log.policy).Statement : statement.Sid] == [for statement in jsondecode(aws_kms_replica_key.log.policy).Statement : statement.Sid] &&
+      length([for statement in jsondecode(aws_kms_key.log.policy).Statement : 1 if contains(flatten([statement.Action]), "kms:Encrypt")]) == 1 &&
+      length([for statement in jsondecode(aws_kms_replica_key.log.policy).Statement : 1 if contains(flatten([statement.Action]), "kms:Encrypt")]) == 0
     )
-    error_message = "Only the nodes and followers of member accounts use the log's key, and no worker does."
+    error_message = "Only the nodes and followers of member accounts use the log's key, no worker does, and nobody wraps under its replica."
   }
   assert {
     condition = alltrue([
@@ -300,10 +304,11 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
         for statement in jsondecode(policy).Statement : statement.Sid => length(statement.Condition.ArnLike["aws:PrincipalArn"])
         if startswith(statement.Sid, "Member")
         } == {
-        MemberFollowerNodeKeyBucketPosture        = 2
-        MemberFollowerNodeKeyObjectsRead          = 2
-        MemberNodeKeyObjectsCreateOnly            = 1
-        MemberNodeSegmentKeyTombstone             = 1
+        MemberFollowerNodeLogKeyBucketPosture     = 2
+        MemberFollowerNodeLogClient0              = 2
+        MemberFollowerNodeLogClient2              = 2
+        MemberFollowerNodeLogClient3              = 2
+        MemberNodeLogClient5                      = 1
         MemberWorkerWorkersReadNoLogOrCustodyKeys = 1
       }
     ])
@@ -777,8 +782,8 @@ run "member_head_access_uses_the_cell_storage_domain" {
   assert {
     condition = (
       length([for statement in local.grants.node_disposal : statement
-        if contains(["SegmentKeyTombstone", "LineageTombstone", "GenerationTombstone"], statement.Sid) &&
-      statement.Action == ["s3:PutObject"] && try(statement.Condition == { Null = { "s3:if-match" = "false" } }, false)]) == 3 &&
+        if contains(["LineageTombstone", "GenerationTombstone"], statement.Sid) &&
+      statement.Action == ["s3:PutObject"] && try(statement.Condition == { Null = { "s3:if-match" = "false" } }, false)]) == 2 &&
       one([for statement in local.grants.node_disposal : statement.Effect if statement.Sid == "KeyHomesNeverDelete"]) == "Deny" &&
       toset(one([for statement in local.grants.node_disposal : statement.Resource if statement.Sid == "KeyHomesNeverDelete"])) ==
       toset([for bucket in concat(local.key_buckets, local.log_key_buckets) : "${bucket}/keys/main/*"])
@@ -803,32 +808,52 @@ run "member_head_access_uses_the_cell_storage_domain" {
     error_message = "The metrics workspace admits every member pool's process roles, each only as a pool of its own account in the cell's OU."
   }
   assert {
+    condition = jsonencode({
+      for statement in jsondecode(aws_s3_bucket_policy.log_registers.policy).Statement : statement.Sid => {
+        actions   = sort(statement.Action)
+        resources = sort(statement.Resource)
+        roles     = sort(statement.Condition.ArnLike["aws:PrincipalArn"])
+      } if startswith(statement.Sid, "LogClient")
+      }) == jsonencode({
+      LogClient0 = {
+        actions = ["s3:GetObject"]
+        resources = [
+          "${local.log_registers_arn}/head-annex/${var.storage.domain}/*", "${local.log_registers_arn}/head/${var.storage.domain}/*",
+          "${local.log_registers_arn}/hint/${var.cell}/*",
+        ]
+        roles = [for role in ["follower", "node"] : "arn:aws:iam::*:role/rtdb.${var.cell}.${local.pool_tag}.${role}"]
+      }
+      LogClient1 = {
+        actions   = ["s3:ListBucket"]
+        resources = [local.log_registers_arn]
+        roles     = [for role in ["follower", "node"] : "arn:aws:iam::*:role/rtdb.${var.cell}.${local.pool_tag}.${role}"]
+      }
+      LogClient5 = {
+        actions   = ["s3:PutObject"]
+        resources = ["${local.log_registers_arn}/head-annex/${var.storage.domain}/*", "${local.log_registers_arn}/head/${var.storage.domain}/*"]
+        roles     = ["arn:aws:iam::*:role/rtdb.${var.cell}.${local.pool_tag}.node"]
+      }
+    })
+    error_message = "Member nodes and followers read the cell's heads, annexes and hints, and only a node writes a head or an annex."
+  }
+  assert {
     condition = (
-      length([for statement in jsondecode(aws_s3_bucket_policy.log_registers.policy).Statement : statement if statement.Sid == "FollowerKeeperHeadsAndHints"]) == 1 &&
-      length([for statement in jsondecode(aws_s3_bucket_policy.log_registers.policy).Statement : statement if contains(["NodeKeeperHeadCreate", "NodeKeeperHeadSwap"], statement.Sid)]) == 2 &&
       alltrue([
         for statement in jsondecode(aws_s3_bucket_policy.log_registers.policy).Statement :
         statement.Effect == "Allow" && statement.Principal == "*" &&
-        toset(statement.Resource) == toset(concat(
-          ["${local.log_registers_arn}/head/${var.storage.domain}/*"],
-          statement.Sid == "FollowerKeeperHeadsAndHints" ? ["${local.log_registers_arn}/hint/${var.cell}/*"] : [
-            for cursor in ["retirement-directory", "*/*-after"] : "${local.log_registers_arn}/head-annex/${var.storage.domain}/${cursor}"
-          ]
-        )) &&
-        toset(statement.Condition.ArnLike["aws:PrincipalArn"]) == toset(["arn:aws:iam::*:role/rtdb.${var.cell}.${local.pool_tag}.${statement.Sid == "FollowerKeeperHeadsAndHints" ? "follower" : "node"}"]) &&
         statement.Condition.StringEquals["aws:PrincipalOrgID"] == "o-abcdefghij" &&
         statement.Condition.StringNotEquals["aws:PrincipalAccount"] == "123456789012" &&
         statement.Condition.StringLike["aws:PrincipalTag/rtdb_pool"] == "m-$${aws:PrincipalAccount}-*" &&
-        statement.Condition["ForAnyValue:StringEquals"]["aws:PrincipalOrgPaths"] == var.cell_accounts.organization_path &&
-        (statement.Sid == "FollowerKeeperHeadsAndHints" ? toset(statement.Action) == toset(["s3:GetObject"]) :
-          toset(statement.Action) == toset(["s3:PutObject"]) &&
-          (statement.Sid == "NodeKeeperHeadCreate" ? try(statement.Condition.StringEquals["s3:if-none-match"] == "*", false) :
-        try(statement.Condition.Null["s3:if-match"] == "false", false)))
-        if contains(["FollowerKeeperHeadsAndHints", "NodeKeeperHeadCreate", "NodeKeeperHeadSwap"], statement.Sid)
+        statement.Condition["ForAnyValue:StringEquals"]["aws:PrincipalOrgPaths"] == var.cell_accounts.organization_path
+        if startswith(statement.Sid, "LogClient")
       ]) &&
+      one([
+        for statement in jsondecode(aws_s3_bucket_policy.log_registers.policy).Statement : statement.Condition.Null
+        if statement.Sid == "DenyUnconditionalWrites"
+      ]) == { "s3:if-none-match" = "true", "s3:if-match" = "true" } &&
       length(aws_s3_bucket_policy.log_registers.policy) <= 20480
     )
-    error_message = "The bucket grants account-scoped pool roles access to the cell's domain with constant-size statements and conditional writes."
+    error_message = "The bucket grants account-scoped pool roles access to the cell's domain with constant-size statements, and refuses every unconditional write."
   }
   assert {
     condition = alltrue([
@@ -1037,17 +1062,6 @@ run "the_cell_composes_logkeeper_by_zone" {
   }
   assert {
     condition = (
-      toset(jsondecode(local.keeper_pool_bindings.policy).Statement[*].Sid) == toset(["FindKeeperPoolBindings", "ReadKeeperPoolBindings"]) &&
-      one([for grant in jsondecode(local.keeper_pool_bindings.policy).Statement :
-      grant.Resource if grant.Sid == "ReadKeeperPoolBindings"]) == ["${local.registers_arn}/registers/rtdb/pool/*/pool-create/rtdb-identity/pool-domain/domain"] &&
-      local.keeper_pool_bindings.prefix == "registers/rtdb/pool/" &&
-      local.keeper_pool_bindings.suffix == "/pool-create/rtdb-identity/pool-domain/domain"
-    )
-    error_message = "The cell gives the fleet's role the reads of its pool bindings and nothing else."
-  }
-  assert {
-    condition = (
-      local.keeper_pool_bindings.bucket == aws_s3_bucket.registers.bucket &&
       length(toset([
         aws_s3_bucket.registers.bucket, aws_s3_bucket.log_registers.bucket, aws_s3_bucket.primary_keys.bucket, aws_s3_bucket.replica_keys.bucket,
         aws_s3_bucket.primary_log_keys.bucket, aws_s3_bucket.replica_log_keys.bucket,
@@ -1085,7 +1099,8 @@ run "the_cell_composes_logkeeper_by_zone" {
       output.operator_endpoint.port == 3006 && output.operator_endpoint.identity_url == local.identity_url &&
       one([for entry in jsondecode(aws_ecs_task_definition.control.container_definitions)[0].environment :
       entry.value if entry.name == "RTDB_DEPLOYMENT"]) == local.deployment &&
-      yamldecode(local.deployment).deployment.cloud.keepers.quietMs == 10000
+      yamldecode(local.deployment).deployment.cloud.keepers.quietMs == 10000 &&
+      !can(yamldecode(local.deployment).deployment.cloud.keepers.operatorKey)
     )
     error_message = "The cell tells its keepers' zones and its operator port, and an operator finds the deployment document in the control task."
   }
@@ -1519,7 +1534,7 @@ run "only_the_commissioned_partners_designated_nodes_assume_the_declared_loss_re
       jsondecode(output.recovery_partner_endpoint).replica_key_bucket == aws_s3_bucket.replica_keys.bucket &&
       jsondecode(output.recovery_partner_endpoint).replica_kms_key_arn == aws_kms_replica_key.domain.arn &&
       jsondecode(output.recovery_partner_endpoint).reader_role_arn == aws_iam_role.declared_loss_reader[0].arn &&
-      jsondecode(output.recovery_partner_endpoint).trust_pem == output.ca_bundle
+      jsondecode(output.recovery_partner_endpoint).pool_signers == {}
     )
     error_message = "A partner takes its recovery_source from the source cell's one output."
   }
@@ -2038,7 +2053,20 @@ run "a_read_follower_is_granted_the_nodes_reads_and_no_write" {
       [for statement in jsondecode(local.pool_contract.storage.grants.follower) : statement.Resource if statement.Sid == "KeyObjectsRead"] ==
       [for statement in jsondecode(local.pool_contract.storage.grants.node_keys) : statement.Resource if statement.Sid == "KeyObjectsRead"]
     )
-    error_message = "A read follower reads the key objects a node reads, segment keys included."
+    error_message = "A read follower reads the key objects a node reads."
+  }
+  assert {
+    condition = (
+      [for statement in jsondecode(local.pool_contract.storage.grants.node_log) : statement.Sid if statement.Effect == "Deny"] == ["LogClient6"] &&
+      jsonencode([for statement in jsondecode(local.pool_contract.storage.grants.follower) : statement if startswith(statement.Sid, "LogClient")]) ==
+      jsonencode(slice(jsondecode(local.pool_contract.storage.grants.node_log), 0, 5)) &&
+      alltrue([for statement in jsondecode(local.pool_contract.storage.grants.node_log) :
+        alltrue([for resource in statement.Resource : !startswith(resource, "arn:aws:s3:::") || anytrue([
+          for bucket in concat([local.log_registers_arn], local.log_key_buckets) : resource == bucket || startswith(resource, "${bucket}/")
+        ])])
+      ])
+    )
+    error_message = "A node uses the stores of the log by Logkeeper's own statements, and a read follower has the reads among them."
   }
   assert {
     condition = (
@@ -2305,7 +2333,8 @@ run "every_node_of_a_shipping_cell_seals_into_its_encrypted_serving_bucket" {
   variables {
     recovery_node = {
       pool                   = "recovery", class = "standard", width_seconds = 3600, window_seconds = 14400,
-      shipper_period_seconds = 600, bucket_period_seconds = 300, history_root = "recovery"
+      shipper_period_seconds = 600, bucket_period_seconds = 300, history_root = "recovery",
+      pool_signers           = { app = { present = "MCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=" } }
     }
   }
   assert {
@@ -2315,6 +2344,7 @@ run "every_node_of_a_shipping_cell_seals_into_its_encrypted_serving_bucket" {
       yamldecode(local.pool_contract.process.deployment).deployment.cloud.recoveryShipping.class == "standard" &&
       yamldecode(local.pool_contract.process.deployment).deployment.cloud.recoveryShipping.servingBucket == aws_s3_bucket.recovery_serving[0].bucket &&
       yamldecode(local.pool_contract.process.deployment).deployment.cloud.recoveryShipping.historyRoot == "recovery" &&
+      yamldecode(local.pool_contract.process.deployment).deployment.cloud.recoveryShipping.poolSigners.app.present == var.recovery_node.pool_signers.app.present &&
       yamldecode(local.pool_contract.process.deployment).deployment.cloud.domain == "main" &&
       !strcontains(local.pool_contract.process.deployment, "maxUncoveredCommits") &&
       !strcontains(local.pool_contract.process.deployment, "recoveryPartner")
@@ -2397,7 +2427,8 @@ run "a_partner_cells_roles_read_only_their_commissioned_source" {
   variables {
     recovery_node = {
       pool                   = "recovery", class = "standard", width_seconds = 3600, window_seconds = 14400,
-      shipper_period_seconds = 600, bucket_period_seconds = 300, history_root = "recovery"
+      shipper_period_seconds = 600, bucket_period_seconds = 300, history_root = "recovery",
+      pool_signers           = { app = { present = "MCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=" } }
     }
     recovery_source = jsonencode({
       cell                = "cell-b"
@@ -2408,8 +2439,7 @@ run "a_partner_cells_roles_read_only_their_commissioned_source" {
       replica_key_bucket  = "rtdb-cell-b-keys-111122223333-eu-north-1"
       replica_kms_key_arn = "arn:aws:kms:eu-north-1:111122223333:key/mrk-1111"
       reader_role_arn     = "arn:aws:iam::111122223333:role/rtdb-loss/cell-b"
-      trust_pem           = "-----BEGIN CERTIFICATE-----\nsource\n-----END CERTIFICATE-----"
-      retired_ca_pem      = []
+      pool_signers        = { app = { present = "MCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=", former = ["MCowBQYDK2VwAyEA/FHNjmIYoaONpH7QAjDwWAgW7RO6MwOsXeuRFUiQgCU="] } }
     })
   }
   assert {
@@ -2418,6 +2448,7 @@ run "a_partner_cells_roles_read_only_their_commissioned_source" {
       !can(yamldecode(local.pool_contract.process.deployment).deployment.cloud.recoveryPartner.pool) &&
       yamldecode(local.pool_contract.process.deployment).deployment.cloud.recoveryPartner.sourceCell == "cell-b" &&
       yamldecode(local.pool_contract.process.deployment).deployment.cloud.recoveryPartner.readerRoleArn == jsondecode(var.recovery_source).reader_role_arn &&
+      yamldecode(local.pool_contract.process.deployment).deployment.cloud.recoveryPartner.sourcePoolSigners.app.former == jsondecode(var.recovery_source).pool_signers.app.former &&
       yamldecode(local.pool_contract.process.deployment).deployment.cloud.metrics.namespace == "rtdb.metrics"
     )
     error_message = "Every process of a partner Cell names its source Cell and designated pool."
@@ -2470,10 +2501,22 @@ run "a_recovery_source_names_another_cell" {
     recovery_source = jsonencode({
       cell               = "cell-a", account = "111122223333", domain = "source", witness_table = "w", history_bucket = "h",
       replica_key_bucket = "k", replica_kms_key_arn = "arn:aws:kms:eu-north-1:111122223333:key/mrk-1",
-      reader_role_arn    = "arn:aws:iam::111122223333:role/rtdb-loss/cell-a", trust_pem = "pem", retired_ca_pem = []
+      reader_role_arn    = "arn:aws:iam::111122223333:role/rtdb-loss/cell-a", pool_signers = { app = { present = "MCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=", former = [] } }
     })
   }
   expect_failures = [var.recovery_source]
+}
+
+run "a_recovery_signer_key_is_named_once" {
+  command = plan
+  variables {
+    recovery_node = {
+      pool                   = "recovery", class = "standard", width_seconds = 3600, window_seconds = 14400,
+      shipper_period_seconds = 600, bucket_period_seconds = 300, history_root = "recovery",
+      pool_signers           = { app = { present = "MCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=", former = ["MCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo="] } }
+    }
+  }
+  expect_failures = [var.recovery_node]
 }
 
 # No run applies a pool: `terraform_data.commissioned_pool` would refuse the next run, which names none.
@@ -2730,6 +2773,29 @@ run "the_keepers_can_admit_a_longer_silence_than_the_nodes_take" {
     condition     = yamldecode(local.pool_contract.process.deployment).deployment.cloud.keepers.quietMs == 10000
     error_message = "Raising what the keepers admit leaves the nodes' silence alone."
   }
+}
+
+run "every_process_knows_the_operator_whose_word_about_a_store_counts" {
+  command = plan
+  variables {
+    keepers = merge(var.keepers, { operator_key = join("", [for _ in range(32) : "07"]) })
+  }
+  assert {
+    condition = (
+      yamldecode(local.deployment).deployment.cloud.keepers.operatorKey == var.keepers.operator_key &&
+      yamldecode(local.pool_contract.process.deployment).deployment.cloud.keepers.operatorKey == var.keepers.operator_key &&
+      yamldecode(local.deployment).deployment.cloud.domain == local.domain
+    )
+    error_message = "The deployment names the operator's key as text, also one of digits alone, and what follows it is as before."
+  }
+}
+
+run "the_cell_refuses_an_operator_key_that_no_process_can_read" {
+  command = plan
+  variables {
+    keepers = merge(var.keepers, { operator_key = join("", [for _ in range(32) : "AB"]) })
+  }
+  expect_failures = [var.keepers]
 }
 
 run "the_keepers_cannot_admit_less_than_the_nodes_take" {

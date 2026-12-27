@@ -4,9 +4,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use logkeeper::{Condition, KeeperSet, Log, LogConfig, MemoryRegisters, Objects};
-use logkeeper::locator::head_key;
-use logkeeper_contract::{EMPTY_CHAIN, Head, Lsn, NO_ROOT, Next, NodeId, Refusal, chain_base, root_digest};
+use {bijection_object_store::{Condition, Objects}, logkeeper::{KeeperSet, Log, LogConfig}, logkeeper_testkit::MemoryRegisters};
+use logkeeper_proto::locator::head_key;
+use {logkeeper_contract::{EMPTY_CHAIN, Lsn, NO_ROOT, NodeId, chain_base, root_digest}, logkeeper_proto::{Head, Next, Cause}};
 use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
 use prost::Message as _;
 use crate::protocol::seal_evidence::decode;
@@ -29,7 +29,7 @@ use crate::protocol::decode::cell::DecodedDatabaseEnd;
 
 use super::*;
 use super::test_fixtures::{
-    EmptyAdvanceSource, Fixture, Q, SeedCustody, address, configured_reader, empty_root, evidence_record,
+    Fixture, NamedCommits, Q, SeedCustody, address, configured_reader, empty_root, evidence_record,
     evidence_record_at, evidence_record_with_birth, footprint_query, footprint_reader, placed, query,
     reader, restored_evidence_record, route_feed_chains, sealed_restore_from_singleton,
 };
@@ -67,7 +67,7 @@ async fn confirm_scopes_refuses_every_scope_of_a_cell_whose_region_no_longer_ans
     struct Region(std::sync::Mutex<RegionAnswer>);
 
     impl CellWriteFence for Region {
-        fn check(&self, _: &rtdb_domain::names::CellName) -> logkeeper_contract::BoxFuture<'_, logkeeper_contract::ReadResult<()>> {
+        fn check(&self, _: &rtdb_domain::names::CellName) -> logkeeper_proto::BoxFuture<'_, logkeeper_proto::ReadResult<()>> {
             Box::pin(async { Ok(()) })
         }
 
@@ -175,7 +175,7 @@ async fn pool_watch_round_trips_a_terminal_head_with_its_segment_genesis() {
     let fixture = Fixture::new();
     let database = fixture.create("orders", 1).await;
     let db = address(database);
-    let head = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&log_address::log_ref(&db), HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_head();
+    let head = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&db), HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_head();
     let read_log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(database.0);
     let ended = read_log.seal_terminal_at(head.version, LogEnding::Drop { through: Lsn(0) }, Lsn(0), Bytes::from(serde_json::json!({"predecessor": head.version.0}).to_string())).await.unwrap().into_head();
     let expected = ended.value.clone();
@@ -191,7 +191,7 @@ async fn pool_watch_round_trips_a_terminal_head_with_its_segment_genesis() {
 #[tokio::test]
 async fn pool_watch_preserves_the_selected_held_batch_and_refuses_a_missing_exact_seal() {
     use super::pool_watch::{HeldHead, cursor_head, wire_head};
-    use logkeeper_contract::{HeadVersion, SealEnvelope};
+    use {logkeeper_contract::HeadVersion, logkeeper_proto::SealEnvelope};
     use rtdb_log::{ended::head_end, scoped_head::HeadObservation};
 
     let fixture = Fixture::new();
@@ -293,8 +293,8 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
 
 
 async fn private_restore_retry() {
-    use logkeeper::{Condition, RegisterError, Objects, Tag};
-    use logkeeper_contract::{BoxFuture, HeadVersion, Refusal};
+    use bijection_object_store::{Condition, RegisterError, Objects, Tag};
+    use {logkeeper_proto::{BoxFuture, Cause}, logkeeper_contract::HeadVersion};
     use rtdb_fold_persisted::durable_roots::ColdImage;
     use rtdb_writer::recovery::Won;
     use rtdb_log::{DatabaseLog, scoped_head::decode_head_record};
@@ -344,21 +344,29 @@ async fn private_restore_retry() {
     memory.read_keys(keys.copies());
     let connect = |node| {
         let registers = Arc::new(ScopedHeadRegisters::new(store.clone()).with_frame_facts(&rtdb_frame_evidence::frame_facts::AlignedFacts));
-        let log = Arc::new(Log::new(
-            memory.port([node; 32], NodeId(u128::from(node)), group.cluster.clone(), group.owner.clone()),
-            registers.clone(), keys.clone(), KeeperSet::new(memory.members()), group.cluster.clone(), group.owner.clone(),
-            LogConfig::new(Q), memory.identities(),
-            rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
-        ).unwrap());
+        let client = {
+            let (memory, keys, group) = (memory.clone(), keys.clone(), group.clone());
+            move |heads: Arc<dyn bijection_object_store::Objects>| Log::new(
+                memory.port([node; 32], NodeId(u128::from(node)), group.cluster.clone(), group.owner.clone()),
+                heads, keys.clone(), KeeperSet::new(memory.members()), group.cluster.clone(), group.owner.clone(),
+                LogConfig::new(Q), memory.identities(),
+                rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
+            ).unwrap()
+        };
+        let log = Arc::new(client(registers.clone()));
         registers.bind_log(&log, scope.clone(), rtdb_log::scoped_head::LogRecords::Untracked).unwrap();
+        registers.bind_staging(Box::new(move |heads| {
+            let staged = Arc::new(client(heads).without_maintenance());
+            Box::pin(std::future::ready(Ok(staged)))
+        })).unwrap();
         let limits = rtdb_log::CellLimits::from_quiet_ms(Q.as_millis() as u64, 64 << 20, 1 << 20);
         PoolLog::new(log, memory.identities(), limits, scope.clone()).with_scoped_heads(registers).database(db)
     };
     let log: DatabaseLog = connect(1);
     let registers = log.scoped_heads().unwrap();
     let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
-    let cold = log.heads().birth(&log.log_ref(), logkeeper_contract::Birth::empty(log_address::log_id(log.db.db), root_digest(&birth.root))).await.unwrap();
-    let (hot, writer) = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log_address::log_ref(&log.db), cold.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
+    let cold = log.heads().birth(&log.log_ref(), logkeeper_proto::Birth::empty(log_address::log_id(log.db.db), root_digest(&birth.root))).await.unwrap();
+    let (hot, writer) = log.heads().seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&log.db), cold.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
     let database = storage.writer_database(db).await.unwrap();
     database.open_writer(Won {
         log: log.clone(), writer: writer.unwrap(), version: hot.version, root: birth, tail: Vec::new(),
@@ -410,7 +418,7 @@ async fn private_restore_retry() {
     let failed = restorer.restore_cold_cut(&log, to, predecessor.version, change.clone(), None, None).await.unwrap_err();
     assert!(store.after.lock().unwrap().is_none(), "the restore failed before publication: {failed:?}");
     drop(restorer);
-    assert_eq!(log.head_with_epoch().await, Err(Refusal::Busy));
+    assert_eq!(log.head_with_epoch().await, Err(Cause::Busy));
     let (_, prepared, _) = registers.restore_state(&log.db, retry, change.predecessor_epoch).await.unwrap().unwrap();
     assert!(prepared.version > predecessor.version && matches!(prepared.value, Head::Sealed { .. }));
 
@@ -443,13 +451,13 @@ async fn pool_watch_checks_each_entries_signature_against_the_returned_genesis()
     let fixture = Fixture::new();
     let db = fixture.create("orders", 1).await;
     let address = address(db);
-    let sealed = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&log_address::log_ref(&address), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
+    let sealed = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
         .await.unwrap();
     let (versioned, writer) = sealed.into_parts();
     let genesis = Arc::new(versioned.value.segment().unwrap().genesis);
     let writer = writer.unwrap();
     writer.send(Lsn(1), vec![evidence_record(writer.segment().id, &35i64.to_be_bytes())]).unwrap().await.unwrap();
-    let segment = logkeeper_contract::SegmentRef::new(genesis.as_ref().clone());
+    let segment = logkeeper_proto::SegmentRef::new(genesis.as_ref().clone());
     let seal = fixture.log.seal_holding(&segment, Lsn(1)).await.unwrap();
     let pool = Pool::new("pool");
     let verifier = fixture.heads.access.feed_verifier(pool.as_str()).await.unwrap().unwrap();
@@ -458,13 +466,12 @@ async fn pool_watch_checks_each_entries_signature_against_the_returned_genesis()
     let cursor = proto::PoolWatchDatabaseCursor {
         database_id: id.clone(), head: Some(wire_head(&observed, None, &address, &id).unwrap()), ..Default::default()
     };
-    let feed_key: Bytes = genesis.feed_key.clone().into();
-    assert_eq!(seal_step(&verifier, &cursor, &feed_key, &genesis, &seal).await, Ok(SealStep::Advance));
+    assert_eq!(seal_step(&verifier, &cursor, &genesis, &seal).await, Ok(SealStep::Advance));
     let consumed = proto::PoolWatchDatabaseCursor {
         last: Some(crate::protocol::seal_evidence::seal_evidence(&genesis, Some(&seal), proto::SealKind::Covering)),
         ..cursor.clone()
     };
-    assert_eq!(seal_step(&verifier, &consumed, &feed_key, &genesis, &seal).await, Ok(SealStep::Duplicate));
+    assert_eq!(seal_step(&verifier, &consumed, &genesis, &seal).await, Ok(SealStep::Duplicate));
     let head = cursor.head.clone().unwrap();
     let lost = proto::PoolWatchDatabaseCursor {
         head: Some(proto::PoolWatchHead {
@@ -480,17 +487,16 @@ async fn pool_watch_checks_each_entries_signature_against_the_returned_genesis()
         }),
         ..cursor.clone()
     };
-    assert_eq!(seal_step(&verifier, &lost, &feed_key, &genesis, &seal).await, Ok(SealStep::Duplicate));
+    assert_eq!(seal_step(&verifier, &lost, &genesis, &seal).await, Ok(SealStep::Duplicate));
     let mut bad_seal = seal;
     bad_seal.chain[3] ^= 1;
-    assert_eq!(seal_step(&verifier, &lost, &feed_key, &genesis, &bad_seal).await, Err(Reason::IncompleteHistory(Empty {})));
+    assert_eq!(seal_step(&verifier, &lost, &genesis, &bad_seal).await, Err(Reason::IncompleteHistory(Empty {})));
     let bad_cursor = proto::PoolWatchDatabaseCursor {
         last: Some(crate::protocol::seal_evidence::seal_evidence(&genesis, Some(&bad_seal), proto::SealKind::Covering)),
         ..cursor.clone()
     };
-    assert_eq!(seal_step(&verifier, &bad_cursor, &feed_key, &genesis, &seal).await, Err(Reason::IncompleteHistory(Empty {})));
-    assert_eq!(seal_step(&verifier, &cursor, &feed_key, &genesis, &bad_seal).await, Err(Reason::IncompleteHistory(Empty {})));
-    assert_eq!(seal_step(&verifier, &cursor, b"elsewhere", &genesis, &seal).await, Err(Reason::IncompleteHistory(Empty {})));
+    assert_eq!(seal_step(&verifier, &bad_cursor, &genesis, &seal).await, Err(Reason::IncompleteHistory(Empty {})));
+    assert_eq!(seal_step(&verifier, &cursor, &genesis, &bad_seal).await, Err(Reason::IncompleteHistory(Empty {})));
 }
 
 #[tokio::test]
@@ -498,7 +504,7 @@ async fn pool_watch_waits_for_the_fenced_end_of_a_roll() {
     let fixture = Fixture::new();
     let db = fixture.create("orders", 1).await;
     let address = address(db);
-    let (previous, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&log_address::log_ref(&address), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
+    let (previous, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
         .await.unwrap().into_parts();
     let segment = previous.value.segment().unwrap();
     let writer = writer.unwrap();
@@ -507,7 +513,7 @@ async fn pool_watch_waits_for_the_fenced_end_of_a_roll() {
     }
     let before = fixture.log.seal_holding(&segment, Lsn(1)).await.unwrap();
     let final_seal = fixture.log.seal_holding(&segment, Lsn(2)).await.unwrap();
-    let (next, _) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&log_address::log_ref(&address), previous.version, Next::Open { checkpoint: None, last_allowed: None }))
+    let (next, _) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address), previous.version, Next::Open { checkpoint: None, last_allowed: None }))
         .await.unwrap().into_parts();
 
     let verifier = fixture.heads.access.feed_verifier("pool").await.unwrap().unwrap();
@@ -533,7 +539,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
     let pool = Pool::new("pool");
     let archive = Archive::new(store.as_ref(), "domain", db.0, logkeeper_contract::Replication::Standard);
 
-    let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&log_address::log_ref(&db_address), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
+    let (hot, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&db_address), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
         .await.unwrap().into_parts();
     let first = hot.value.segment().unwrap();
     let writer = writer.unwrap();
@@ -541,7 +547,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
         writer.send(Lsn(at), vec![evidence_record(writer.segment().id, &at.to_be_bytes())]).unwrap().await.unwrap();
     }
     let old = fixture.log.seals_after(&first, Lsn(0), first.genesis.last_allowed, 2).await.unwrap();
-    let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&log_address::log_ref(&db_address), hot.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
+    let (hot, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&db_address), hot.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
     let second = hot.value.segment().unwrap();
     let writer = writer.unwrap();
     for at in 3_u64..=4 {
@@ -592,7 +598,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
         assert_eq!(header.system_time(), Some(rtdb_value::timestamp::Timestamp(at as i64)));
     }
 
-    let from_genesis = |genesis: &logkeeper_contract::SegmentGenesis| proto::SealsAfterRequest {
+    let from_genesis = |genesis: &logkeeper_proto::SegmentGenesis| proto::SealsAfterRequest {
         start: Some(Start::Genesis(proto::GenesisStart::new(&genesis.id().0.to_be_bytes(), &chain_base(genesis.id()), genesis.predecessor_end().0))),
         ..request.clone()
     };
@@ -608,7 +614,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
     }
 
     let foreign = fixture.create("foreign", 8).await;
-    let (other, _) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&log_address::log_ref(&address(foreign)), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
+    let (other, _) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address(foreign)), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
         .await.unwrap().into_parts();
     let foreign = other.value.segment().unwrap().genesis;
     assert_eq!(reader.seals_after(from_genesis(&foreign).try_into().unwrap()).await, Err(Reason::IncompleteHistory(Empty {})));
@@ -683,10 +689,10 @@ fn subscribe_after(db: Db, position: u64, resume_cursor: Bytes) -> proto::Subscr
 #[tokio::test]
 async fn a_subscription_reports_a_commit_made_between_its_starting_cut_and_its_first_feed_read() {
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-    let source = Arc::new(EmptyAdvanceSource::default());
-    let fixture = Fixture::with_advance_source(DueStore::new(store.clone()), source.clone());
+    let source = Arc::new(NamedCommits::default());
+    let fixture = Fixture::with_commits(DueStore::new(store.clone()), source.clone());
     let db = fixture.create("orders", 29).await;
-    let writer = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&log_address::log_ref(&address(db)), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
+    let writer = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address(db)), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
         .await.unwrap().into_parts().1.unwrap();
     writer.send(Lsn(1), vec![evidence_record(writer.segment().id, &1u64.to_be_bytes())]).unwrap().await.unwrap();
     let backend = Arc::clone(&fixture.heads).bind(database_reader(&fixture, store, db).await, None);
@@ -716,10 +722,10 @@ async fn an_account_withdrawn_during_a_subscription_gets_no_further_page() {
 
     for (then, released) in [(IssuerAnswer::Vouches, true), (IssuerAnswer::Refuses, false)] {
         let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-        let source = Arc::new(EmptyAdvanceSource::default());
-        let fixture = Fixture::with_advance_source(DueStore::new(store.clone()), source);
+        let source = Arc::new(NamedCommits::default());
+        let fixture = Fixture::with_commits(DueStore::new(store.clone()), source);
         let db = fixture.create("orders", 29).await;
-        let writer = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&log_address::log_ref(&address(db)), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
+        let writer = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address(db)), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
             .await.unwrap().into_parts().1.unwrap();
         writer.send(Lsn(1), vec![evidence_record(writer.segment().id, &1u64.to_be_bytes())]).unwrap().await.unwrap();
         let age = Duration::from_secs(1);
@@ -743,10 +749,10 @@ async fn an_account_withdrawn_during_a_subscription_gets_no_further_page() {
 
 #[tokio::test]
 async fn a_subscription_to_a_database_that_already_ended_reports_the_end() {
-    use logkeeper_contract::{HeadVersion, SealEnvelope};
+    use {logkeeper_contract::HeadVersion, logkeeper_proto::SealEnvelope};
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-    let source = Arc::new(EmptyAdvanceSource::default());
+    let source = Arc::new(NamedCommits::default());
     let fixture = Fixture::with_birth_root(DueStore::new(store.clone()), source, 29).await;
     let db = fixture.create("orders", 29).await;
     let head = fixture.log.seal(SealEnvelope::new(&log_address::log_ref(&address(db)), HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_head();
@@ -763,37 +769,26 @@ async fn a_subscription_to_a_database_that_already_ended_reports_the_end() {
     assert!(subscription.next().await.is_none());
 }
 
-#[test]
-fn a_subscription_reads_the_feed_after_every_wait_including_one_that_elapsed() {
-    let det = rtdb_effects::deterministic::DeterministicEffects::new(
-        rtdb_effects::deterministic::Seed(0),
-        rtdb_effects::deterministic::FaultPlan::empty(),
-    ).unwrap();
-    det.block_on(async move {
-    use std::sync::atomic::Ordering;
-
+#[tokio::test(start_paused = true)]
+async fn a_subscription_tells_a_commit_that_a_keeper_names_before_it_reads_the_head_itself() {
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-    let source = Arc::new(EmptyAdvanceSource::default());
-    let fixture = Fixture::with_birth_root(DueStore::new(store.clone()), source.clone(), 29).await;
-    let db = fixture.create("idle", 29).await;
+    let source = Arc::new(NamedCommits::default());
+    let fixture = Fixture::with_commits(DueStore::new(store.clone()), source.clone());
+    let db = fixture.create("orders", 29).await;
+    let writer = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address(db)), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
+        .await.unwrap().into_parts().1.unwrap();
+    writer.send(Lsn(1), vec![evidence_record(writer.segment().id, &1u64.to_be_bytes())]).unwrap().await.unwrap();
     let backend = Arc::clone(&fixture.heads).bind(database_reader(&fixture, store, db).await, None);
     let mut subscription = backend.subscribe(subscribe_after(db, 0, Bytes::new()), MemoryBudget::new(32 << 20)).await.unwrap();
-    let next = subscription.next();
-    tokio::pin!(next);
-    assert!(futures::poll!(&mut next).is_pending());
-    assert_eq!(source.reads.load(Ordering::Relaxed), 1);
-    assert_eq!(source.waits.load(Ordering::Relaxed), 1);
+    subscription.next().await.unwrap().unwrap();
 
-    source.elapsed.notify_one();
-    assert!(futures::poll!(&mut next).is_pending());
-    assert_eq!(source.reads.load(Ordering::Relaxed), 2);
-    assert_eq!(source.waits.load(Ordering::Relaxed), 2);
-
-    source.advance.notify_one();
-    assert!(futures::poll!(&mut next).is_pending());
-    assert_eq!(source.reads.load(Ordering::Relaxed), 3);
-    assert_eq!(source.waits.load(Ordering::Relaxed), 3);
-    });
+    writer.send(Lsn(2), vec![evidence_record(writer.segment().id, &2u64.to_be_bytes())]).unwrap().await.unwrap();
+    source.name(db, writer.segment().id, 2);
+    let started = tokio::time::Instant::now();
+    let (event, _) = subscription.next().await.unwrap().unwrap();
+    let Some(proto::subscription_event::Event::Changed(changed)) = event.event else { panic!("expected a change") };
+    assert_eq!(changed.through.unwrap().position.unwrap(), 2);
+    assert!(started.elapsed() < rtdb_pool_feed::HEAD_READ_PERIOD);
 }
 
 #[tokio::test]
@@ -815,7 +810,7 @@ async fn pool_watch_refuses_a_database_reader_before_any_log_reads() {
 }
 
 #[test]
-fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
+fn pool_feed_resumes_a_sampled_position_and_waits_for_the_next_commit() {
     let det = rtdb_effects::deterministic::DeterministicEffects::new(
         rtdb_effects::deterministic::Seed(0),
         rtdb_effects::deterministic::FaultPlan::empty(),
@@ -890,10 +885,8 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
 }
 
 #[tokio::test]
-async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_as_cursor_expired() {
+async fn a_poll_after_a_gap_tells_from_the_logs_what_the_keepers_forgot() {
     use rtdb_cell_registers::grant_roots::GrantRoots;
-    use rtdb_pool_feed::{KeeperAdvance, KeeperAdvanceSource, RangeCursor, RangeId, RangePage, RangePageEnd, RangeRef,
-        ReadRangeError, ReplayGap, ReplayOutcome, ReplaySpan};
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use rtdb_identity::NodeKey;
     use rtdb_trust::{
@@ -902,86 +895,13 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
     };
     use rtdb_value::{key_range::KeyRange};
     use rtdb_domain::{names::{CellName, RootId}};
-    use std::sync::{OnceLock, atomic::{AtomicBool, Ordering}};
-
-    struct RepairSource {
-        range_id: RangeId,
-        refuse_replay: AtomicBool,
-        live: OnceLock<KeeperAdvance>,
-    }
-
-    #[async_trait::async_trait]
-    impl KeeperAdvanceSource for RepairSource {
-        async fn lookup(&self, _selection: &[rtdb_log::feed_key::FeedInterval]) -> std::result::Result<Vec<RangeRef>, Refusal> {
-            Ok(vec![RangeRef {
-                range_id: self.range_id.clone(),
-                start_cursor: RangeCursor {
-                    range_id: self.range_id.clone(),
-                    at: 1u64.to_be_bytes().to_vec(),
-                },
-            }])
-        }
-
-        async fn read(&self, cursor: &RangeCursor, _limit: usize) -> std::result::Result<RangePage, ReadRangeError> {
-            let seq = u64::from_be_bytes(cursor.at.as_slice().try_into().unwrap());
-            if seq < 5 {
-                return Err(ReadRangeError::CursorExpired {
-                    keeper_floor: 5u64.to_be_bytes().to_vec(),
-                });
-            }
-            Ok(RangePage {
-                complete_through_us: Some(456),
-                entries: Vec::new(),
-                end: RangePageEnd::More { next_cursor: cursor.clone() },
-            })
-        }
-
-        async fn replay(&self, cursor: &RangeCursor, _span: &ReplaySpan<'_>) -> std::result::Result<ReplayOutcome, ReadRangeError> {
-            if self.refuse_replay.load(Ordering::Relaxed) {
-                return Ok(ReplayOutcome::ReplayRefused {
-                    gap: ReplayGap {
-                        range: cursor.range_id.clone(),
-                        from: cursor.at.clone(),
-                        to: 5u64.to_be_bytes().to_vec(),
-                    },
-                });
-            }
-            let live = self.live.get().unwrap().clone();
-            Ok(ReplayOutcome::Page {
-                examined: 1,
-                page: RangePage {
-                    complete_through_us: None,
-                    entries: vec![live],
-                    end: RangePageEnd::More {
-                        next_cursor: RangeCursor {
-                            range_id: cursor.range_id.clone(),
-                            at: 5u64.to_be_bytes().to_vec(),
-                        },
-                    },
-                },
-            })
-        }
-
-        async fn await_advance(&self, _cursor: &RangeCursor, bound: std::time::Duration) -> std::result::Result<rtdb_pool_feed::AdvanceWait, ReadRangeError> {
-            tokio::time::sleep(bound).await;
-            Ok(rtdb_pool_feed::AdvanceWait::Elapsed)
-        }
-    }
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-    let range_id = RangeId {
-        interval: rtdb_log::feed_key::FeedInterval { start: b"a".to_vec(), end: Some(b"b".to_vec()) },
-        birth_view: 3,
-    };
-    let source = Arc::new(RepairSource {
-        range_id,
-        refuse_replay: AtomicBool::new(false),
-        live: OnceLock::new(),
-    });
-    let fixture = Fixture::with_advance_source(DueStore::new(store.clone()), source.clone());
+    let source = Arc::new(NamedCommits::default());
+    let fixture = Fixture::with_commits(DueStore::new(store.clone()), source.clone());
     let db = fixture.create("orders", u128::from(b'a') << 120).await;
     let db_address = address(db);
-    let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&log_address::log_ref(&db_address), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
+    let (hot, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&db_address), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
         .await.unwrap().into_parts();
     let segment = hot.value.segment().unwrap();
     let writer = writer.unwrap();
@@ -992,19 +912,6 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
     let live_seal = writer.committed_seal_holding(Lsn(4)).unwrap();
     let verifier = fixture.heads.access.feed_verifier("pool").await.unwrap().unwrap();
     let observed = verifier.current_head(&db_address).await.unwrap();
-    assert!(source.live.set(KeeperAdvance {
-        db: db_address.clone(),
-        feed_key: segment.genesis.feed_key.clone().into(),
-        head_version: observed.head.version.0,
-        head: observed.head.value.clone(),
-        annex_bytes: observed.head.annex.clone(),
-        standing: Ok(rtdb_pool_feed::FeedStanding::Serving),
-        source_id: 29,
-        source_seq: 5,
-        seal: Some((Arc::new(segment.genesis.clone()), live_seal)),
-        birth: Ok(None),
-    }).is_ok());
-
     let database_id = query(db).database_id;
     let db_cursor = proto::PoolWatchDatabaseCursor {
         database_id: database_id.clone(),
@@ -1055,25 +962,25 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
         pool: "pool".into(), intervals: vec![interval.clone()], ..Default::default()
     }.try_into().unwrap()).await.unwrap();
 
+    source.name(db, segment.id, 4);
+    source.trim();
+
     let watch_req = |position| proto::PoolWatchRequest {
         pool: "pool".into(), intervals: vec![interval.clone()], position,
         databases: vec![db_cursor.clone()], ..Default::default()
     };
     let repaired = backend.pool_watch(watch_req(Some(initial.clone())).try_into().unwrap()).await.unwrap().into_value();
-    assert_eq!(repaired.from_feed_position, initial.feed_position, "a repaired page still starts where the reader stood");
-    let [change] = repaired.changes.as_slice() else { panic!("expected inline repaired advance") };
+    assert_eq!(repaired.from_feed_position, initial.feed_position, "a page after a gap still starts where the reader stood");
+    let [change] = repaired.changes.as_slice() else { panic!("expected the change that the gap hid") };
     assert_eq!(change.database_id, database_id);
     assert_eq!(change.committed.as_ref().unwrap().position.unwrap(), 4);
     let [horizon] = repaired.shard_horizons.as_slice() else { panic!("expected one feed shard") };
-    assert_eq!(horizon.complete_through_us, None, "a poll reads no head, so it passes no owner's completeness on");
+    assert_eq!(horizon.complete_through_us, None, "a poll follows no head, so it claims nothing");
     let live = change.cursor.as_ref().unwrap().last.as_ref().unwrap();
     assert!(decode(live).unwrap().1.unwrap().reseals(&live_seal));
 
-    source.refuse_replay.store(true, Ordering::Relaxed);
-    assert_eq!(
-        backend.pool_watch(watch_req(Some(initial)).try_into().unwrap()).await.map(|page| page.into_value()),
-        Err(Reason::CursorExpired(proto::refusal::CursorExpired::default())),
-    );
+    let caught_up = backend.pool_watch(watch_req(repaired.position).try_into().unwrap()).await.unwrap().into_value();
+    assert!(caught_up.changes.is_empty(), "a gap is made good once");
 }
 
 /// A caller told `Unauthorized` gives the database up. A read that failed must not tell it that.
@@ -1386,7 +1293,7 @@ async fn a_node_that_cannot_report_a_contradiction_signs_no_end() {
 
 #[tokio::test]
 async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_hears_how_it_ended() {
-    use logkeeper_contract::LossEvidence;
+    use logkeeper_proto::LossEvidence;
     use rtdb_cell_registers::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase};
     use rtdb_trust::capability::{Coverage, LabelCoverage};
     use rtdb_value::key_range::KeyRange;
@@ -1704,7 +1611,7 @@ async fn serving_scope_tracks_a_wake_without_waking_the_parked_database() {
     assert!(matches!(fixture.log.head(&log_address::log_ref(&address(db))).await.unwrap().unwrap().value, Head::Sealed { .. }));
     assert!(route.bind(other, None).serving_scope(DatabaseId::from_slice(&id).unwrap()).await.is_err());
 
-    let (_, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&log_address::log_ref(&address(db)), before.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
+    let (_, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address(db)), before.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
     let _writer = writer.expect("the wake installed a writer");
     let awake = route.bind(principal, None).serving_scope(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
     assert!(awake.r#ref.unwrap().writer_epoch > parked_ref.writer_epoch);
@@ -1732,7 +1639,7 @@ async fn a_later_writer_continues_an_earlier_one_from_one_read_of_the_head() {
     let other = reader(&["other"]).await;
     assert_eq!(ask(&other, first, None).await, Err(gone(GoneCause::Unspecified)));
 
-    let (_, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&log_address::log_ref(&address(db)), parked.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
+    let (_, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address(db)), parked.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
     let _writer = writer.expect("the wake installed a writer");
     let (scope, continued) = ask(&principal, first, None).await.unwrap();
     assert_eq!(continued, Continuation::Continued);
@@ -1768,7 +1675,7 @@ async fn heads_refuses_a_retired_head_without_refusing_other_databases() {
     let fixture = Fixture::new();
     let awake = fixture.create("awake", 1).await;
     let cold = fixture.log.head(&log_address::log_ref(&address(awake))).await.unwrap().unwrap();
-    let (_, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&log_address::log_ref(&address(awake)), cold.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
+    let (_, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address(awake)), cold.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
     let writer = writer.expect("a hot seal");
     writer.send(Lsn(1), vec![evidence_record(writer.segment().id, b"one")]).unwrap().await.unwrap();
     let parked = fixture.create("parked", 2).await;
@@ -1808,7 +1715,7 @@ async fn heads_uses_one_observation_across_concurrent_head_replacement() {
     let db = fixture.create("awake", 1).await;
     let address = address(db);
     let cold = fixture.log.head(&log_address::log_ref(&address)).await.unwrap().unwrap();
-    let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&log_address::log_ref(&address), cold.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
+    let (hot, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address), cold.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
     let writer = Seat::new(writer.unwrap(), Vec::new(), std::time::Instant::now);
     let verifier: Arc<dyn logkeeper_contract::EvidenceVerifier> = fixture.memory.identities();
     let first = 9i64.to_be_bytes();
@@ -1818,7 +1725,7 @@ async fn heads_uses_one_observation_across_concurrent_head_replacement() {
     let key = head_key(&log_address::log_ref(&address));
     let (old, _) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
     writer.append(Lsn(2), vec![evidence_record(writer.segment().id, &19i64.to_be_bytes())], AppendKind::Other, verifier).await.unwrap();
-    let replacement = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&log_address::log_ref(&address), first_roll.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_head();
+    let replacement = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address), first_roll.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_head();
     let (new, tag) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
     fixture.changing.inner.put_if(&key, old, Condition::Matches(tag)).await.unwrap();
     *fixture.changing.after_get.lock().unwrap() = Some(new);
@@ -2180,7 +2087,7 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
     ).unwrap();
     det.block_on(async move {
     use crate::protocol::seal_evidence::verify_fork_birth;
-    use logkeeper_contract::LossEvidence;
+    use logkeeper_proto::LossEvidence;
     use proto::restorable_floor::Evidence;
     use rtdb_history::lineage::{Birth, ForkOrigin, ForkPoint, ForkedBirth, LossStart};
     use rtdb_log::{RootBasis, sealed_frame::SealedBirth, seat::{Continued, Seat}};
@@ -2257,12 +2164,12 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
     let db = fixture.create("parked", 1).await;
     let address = address(db);
     let cold = fixture.log.head(&log_address::log_ref(&address)).await.unwrap().unwrap();
-    let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&log_address::log_ref(&address), cold.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
+    let (hot, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address), cold.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
     let writer = writer.unwrap();
     let segment = writer.segment().clone();
     let bytes = 9i64.to_be_bytes();
     let records = vec![evidence_record(segment.id, &bytes)];
-    let expected = logkeeper_contract::AppendExpectation::for_records(segment.id, Lsn(1), &records, None).unwrap();
+    let expected = logkeeper_proto::AppendExpectation::for_records(segment.id, Lsn(1), &records).unwrap();
     let end = writer.send(Lsn(1), records).unwrap()
         .resolve_verified(&segment, &expected, &*fixture.memory.identities()).await.unwrap();
     let seal = writer.committed_seal(Lsn(1)).unwrap();
@@ -2279,8 +2186,7 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
             writer_epoch: parked.version.0, sealed: kept.bytes().unwrap(),
         }).await.unwrap();
     let named = log.name_checkpoint(checkpoint, &proven).await.unwrap();
-    fixture.log.drop_segment(&segment, &named).await.unwrap();
-    log.release_fixture(&segment).await.unwrap();
+    assert!(fixture.log.trim_through(segment.log_ref(), Lsn(1), &named).await.unwrap().retirement.is_complete());
     let record = evidence_record(writer.segment().id, &bytes);
     let opening = rtdb_log::segment_log::commitment::StoredFrame::decode(&record.bytes).unwrap().opening;
     let pack = rtdb_log::seal_pack::encode(&segment.genesis, &[seal], &[opening], logkeeper_contract::Replication::Standard).unwrap();
@@ -2332,14 +2238,14 @@ async fn heads_returns_fence_backed_evidence_that_cannot_anchor_a_batch() {
     let db = fixture.create("parked", 1).await;
     let address = address(db);
     let cold = fixture.log.head(&log_address::log_ref(&address)).await.unwrap().unwrap();
-    let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&log_address::log_ref(&address), cold.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
+    let (hot, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address), cold.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
     let writer_ref = writer.as_ref().unwrap();
     let writer_segment = writer_ref.segment().clone();
     let records = vec![evidence_record(writer_segment.id, &9i64.to_be_bytes())];
-    let expected = logkeeper_contract::AppendExpectation::for_records(writer_segment.id, Lsn(1), &records, None).unwrap();
+    let expected = logkeeper_proto::AppendExpectation::for_records(writer_segment.id, Lsn(1), &records).unwrap();
     let at = writer_ref.send(Lsn(1), records).unwrap()
         .resolve_verified(&writer_segment, &expected, &*fixture.memory.identities()).await.unwrap().end();
-    let continuation = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&log_address::log_ref(&address), hot.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_head();
+    let continuation = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address), hot.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_head();
     let segment = continuation.value.segment().unwrap();
     let log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(db.0);
     let cut = log.observe_head().await.unwrap().cut;
@@ -2421,12 +2327,12 @@ async fn footprint_counts_only_confirmed_catalog_storage_at_a_parked_cut() {
     let db = fixture.create("parked", 1).await;
     let address = address(db);
     let cold = fixture.log.head(&log_address::log_ref(&address)).await.unwrap().unwrap();
-    let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&log_address::log_ref(&address), cold.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
+    let (hot, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address), cold.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
     let writer = writer.unwrap();
     let segment = writer.segment().clone();
     let bytes = 9i64.to_be_bytes();
     let records = vec![evidence_record(segment.id, &bytes)];
-    let expected = logkeeper_contract::AppendExpectation::for_records(segment.id, Lsn(1), &records, None).unwrap();
+    let expected = logkeeper_proto::AppendExpectation::for_records(segment.id, Lsn(1), &records).unwrap();
     let end = writer.send(Lsn(1), records).unwrap()
         .resolve_verified(&segment, &expected, &*fixture.memory.identities()).await.unwrap();
     let root = ColdRoot::Root(RootRef {
@@ -2481,7 +2387,7 @@ async fn scoped_head_confirmation_checks_the_writer_epoch() {
     let fixture = Fixture::new();
     let db = fixture.create("awake", 1).await;
     let cold = fixture.log.head(&log_address::log_ref(&address(db))).await.unwrap().unwrap();
-    let (hot, _) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&log_address::log_ref(&address(db)), cold.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
+    let (hot, _) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&address(db)), cold.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
     let epoch = hot.version.0;
     let principal = reader(&["awake"]).await;
     let route = Arc::clone(&fixture.heads);
@@ -2498,7 +2404,7 @@ async fn serving_scope_survives_an_in_place_roll_and_changes_at_the_next_install
     let database = address(db);
     let query = query(db);
     let cold = fixture.log.head(&log_address::log_ref(&database)).await.unwrap().unwrap();
-    let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&log_address::log_ref(&database), cold.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
+    let (hot, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&database), cold.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
     let writer = Seat::new(writer.unwrap(), Vec::new(), std::time::Instant::now);
     writer.append(Lsn(1), vec![evidence_record(writer.segment().id, b"before roll")], AppendKind::Other, fixture.memory.identities()).await.unwrap();
     let principal = reader(&["orders"]).await;
@@ -2519,7 +2425,7 @@ async fn serving_scope_survives_an_in_place_roll_and_changes_at_the_next_install
     let current = route.bind(Arc::clone(&principal), Some(before.r#ref.as_ref().unwrap().writer_epoch)).heads(DecodedHeadsRequest::unchallenged(vec![DatabaseId::from_slice(&query.database_id).unwrap().into()])).await.into_parts().0;
     assert!(matches!(current[0].head, Some(Kind::Awake(_))));
 
-    let successor = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&log_address::log_ref(&database), rolled.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_head();
+    let successor = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&database), rolled.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_head();
     let new_scope = route.bind(Arc::clone(&principal), None).serving_scope(DatabaseId::from_slice(&query.database_id).unwrap()).await.unwrap();
     assert_eq!(new_scope.r#ref.as_ref().unwrap().writer_epoch, successor.version.0);
     assert!(new_scope.r#ref.as_ref().unwrap().writer_epoch > before.r#ref.as_ref().unwrap().writer_epoch);
@@ -2652,7 +2558,7 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
     let db_address = address(db);
     let pool = Pool::new("pool");
 
-    let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&log_address::log_ref(&db_address), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
+    let (hot, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(&log_address::log_ref(&db_address), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None }))
         .await.unwrap().into_parts();
     let segment = hot.value.segment().unwrap();
     let writer = Seat::new(writer.unwrap(), Vec::new(), std::time::Instant::now);
@@ -2773,15 +2679,15 @@ pub(super) async fn feed_range_reader(fixture: &Fixture, store: rtdb_blob::Regis
 }
 
 #[tokio::test(start_paused = true)]
-async fn an_owner_that_never_reports_an_advance_cannot_hide_it() {
+async fn a_keeper_that_never_names_a_commit_cannot_hide_it() {
     use proto::subscription_event::Event;
     use std::sync::atomic::Ordering;
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-    let source = Arc::new(EmptyAdvanceSource::default());
-    let fixture = Fixture::with_advance_source(DueStore::new(store.clone()), source.clone());
+    let source = Arc::new(NamedCommits::default());
+    let fixture = Fixture::with_commits(DueStore::new(store.clone()), source.clone());
     let db = fixture.create("orders", u128::from(b'a') << 120).await;
-    let (_, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(
+    let (_, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(
         &log_address::log_ref(&address(db)), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None },
     )).await.unwrap().into_parts();
     let writer = writer.unwrap();
@@ -2805,15 +2711,15 @@ async fn an_owner_that_never_reports_an_advance_cannot_hide_it() {
     let Some(Event::Changed(changed)) = event.event else { panic!("expected the advance") };
     assert_eq!(changed.through.unwrap().position.unwrap(), 5);
     assert!(started.elapsed() < 2 * rtdb_pool_feed::HEAD_READ_PERIOD);
-    assert!(source.reads.load(Ordering::Relaxed) >= 2, "every page the owner answered was empty");
+    assert!(source.reads.load(Ordering::Relaxed) >= 2, "every page the keeper answered was empty");
 }
 
-/// The range owner names no database at all, as after a restart of the reader. The idle one is told at once.
+/// No keeper names a database, as after a restart of the reader. The idle one is told at once.
 #[tokio::test(start_paused = true)]
 async fn a_pool_feed_tells_the_head_of_an_idle_database_asked_for_by_id_and_no_reason_for_the_others() {
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-    let source = Arc::new(EmptyAdvanceSource::default());
-    let fixture = Fixture::with_advance_source(DueStore::new(store.clone()), source);
+    let source = Arc::new(NamedCommits::default());
+    let fixture = Fixture::with_commits(DueStore::new(store.clone()), source);
     let within = |ordinal: u128| (u128::from(b'a') << 120) | ordinal;
     let idle = fixture.create("idle", within(1)).await;
     let outside = fixture.create("outside", u128::from(b'c') << 120).await;
@@ -2854,13 +2760,13 @@ async fn a_pool_feed_tells_the_head_of_an_idle_database_asked_for_by_id_and_no_r
 }
 
 #[tokio::test(start_paused = true)]
-async fn an_owner_that_hides_an_advance_cannot_have_the_feed_claim_to_be_complete() {
+async fn a_feed_claims_to_be_complete_only_after_it_told_a_commit_that_no_keeper_named() {
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-    let source = Arc::new(EmptyAdvanceSource { complete_through_us: Some(i64::MAX), ..Default::default() });
-    let fixture = Fixture::with_advance_source(DueStore::new(store.clone()), source);
+    let source = Arc::new(NamedCommits::default());
+    let fixture = Fixture::with_commits(DueStore::new(store.clone()), source);
     let db = fixture.create("orders", u128::from(b'a') << 120).await;
     let db_address = address(db);
-    let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(
+    let (hot, writer) = fixture.log.seal(logkeeper_proto::SealEnvelope::new(
         &log_address::log_ref(&db_address), logkeeper_contract::HeadVersion(1), Next::Open { checkpoint: None, last_allowed: None },
     )).await.unwrap().into_parts();
     let segment = hot.value.segment().unwrap();
@@ -2898,7 +2804,7 @@ async fn an_owner_that_hides_an_advance_cannot_have_the_feed_claim_to_be_complet
         pages += 1;
     };
     assert!(named_in <= pages, "a claim speaks for no database that only its own page names");
-    assert!(told, "the advance is delivered before the range is said to be complete");
-    assert!(claimed <= fixture.heads.pool_watch.as_ref().unwrap().wall.now().as_micros(), "the owner's word alone goes no further");
+    assert!(told, "the commit is told before the range is said to be complete");
+    assert!(claimed <= fixture.heads.pool_watch.as_ref().unwrap().wall.now().as_micros());
 }
 

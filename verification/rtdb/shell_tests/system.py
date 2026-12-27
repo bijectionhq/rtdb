@@ -870,7 +870,7 @@ class SystemShellTests(ShellCase):
             ("the site availability query reads the build feature",
              "    cfg!(feature = \"buggify\")\n}", "    true\n}"),
             ("only the current fault guard receives the inverted enable flag",
-             "faults.pause(!enabled);", "faults.pause(enabled);"),
+             "fault_sites::pause(!enabled);", "fault_sites::pause(enabled);"),
         ):
             self.check_rejected_replacements("host-effects", law, original, (mutant,))
 

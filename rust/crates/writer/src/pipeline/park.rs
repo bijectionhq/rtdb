@@ -5,16 +5,16 @@
 use rtdb_value::error::public;
 use rtdb_fold_persisted::obligations::Disposition;
 use rtdb_history::attachment::due::DueSet;
-use rtdb_fold_persisted::durable_roots::{ColdImage, RootRef};
+use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, RootRef};
 use rtdb_log::{ComparedEnd, RecoveredEnd, fenced_end, no_writer, scoped_head::RecordedCut};
 use rtdb_log::write_anomaly;
-use logkeeper_contract::{Checkpoint, Head, HeadVersion, KeyDigest, Lsn, NO_ROOT, Refusal, TenureEvidence, TenureSigner, Versioned, WriteError};
+use {logkeeper_contract::{Checkpoint, Generation, HeadVersion, KeyDigest, Lsn, NO_ROOT, root_digest}, logkeeper_proto::{Head, Cause, Versioned, WriteFailure}};
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{
     AppendAuthority, WriterCore,
     flush::{CutRoot, root_basis::{RolledLeft, keeps_rolled}},
-    seat::{SeatLifecycle, fence_follows, fence_sent, move_keeps_writer},
+    seat::{SeatLifecycle, SeatStatus, fence_follows, fence_sent, move_keeps_writer},
 };
 
 #[path = "park_step.rs"]
@@ -44,17 +44,19 @@ pub struct ColdParked {
     pub(super) admission: rtdb_reclaim_ledger::collection::ParkAdmission,
 }
 
-/// The prepared final root and the segment authority that can certify it before a park fences.
+/// The prepared final root and what the writer can state of its own hold on the log before a park fences.
 pub struct ParkImage<'a> {
     pub database: uuid::Uuid,
     pub epoch: rtdb_value::coord::WriterEpoch,
     pub root: &'a RootRef,
     pub segment: logkeeper_contract::SegmentId,
-    pub signer: TenureSigner,
-    pub evidence: TenureEvidence,
+    /// The hold that the parking writer has on the log.
+    pub generation: Generation,
+    /// The committed cut of `root`, in the segment of `generation`. It names `root` by its digest.
+    pub checkpoint: Checkpoint,
 }
 
-/// Certifies the exact root while the writer has closed admission and still holds its tenure.
+/// Certifies the exact root while the writer has closed admission and still holds its log.
 #[async_trait::async_trait]
 pub trait CertifyPark: Send + Sync {
     async fn certify(&self, image: ParkImage<'_>) -> Result<()>;
@@ -115,6 +117,22 @@ pub enum ParkControl {
 
 impl ColdParked {
     pub fn recorded_cut(&self) -> RecordedCut { self.recorded }
+}
+
+impl SeatStatus<'_> {
+    /// The hold on the log that this writer has at `epoch`, and the committed checkpoint of that hold at `through`, a batch
+    /// end of its segment. The checkpoint names no root. Refuses a cut of an earlier segment, whose hold is over.
+    pub(super) async fn committed_tenure(
+        &self, epoch: rtdb_value::coord::WriterEpoch, through: Lsn,
+    ) -> Result<(Generation, Checkpoint)> {
+        let generation = self.generation(epoch).await?;
+        let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
+        let checkpoint = seat.writer.checkpoint(through, NO_ROOT).await.map_err(rtdb_log::log_error)?;
+        if !generation.is_of(checkpoint.genesis().id()) {
+            return Err(rtdb_log::log_error(Cause::Fenced));
+        }
+        Ok((generation, checkpoint))
+    }
 }
 
 impl WriterCore {
@@ -228,10 +246,13 @@ impl SeatLifecycle<'_> {
         self.database.require_settled_restore(&observed)?;
         if let Some(certify) = certify {
             let certified = async {
-                let (signer, evidence) = seat.writer.tenure().await.map_err(rtdb_log::log_error)?;
+                let digest = root_digest(&ColdRoot::Root(root.clone()).encode()?);
+                // Admission is closed and this call has the writer, so nothing rolls between the two reads.
+                let generation = seat.writer.generation().await.map_err(rtdb_log::log_error)?;
+                let checkpoint = seat.writer.checkpoint(root.through, digest).await.map_err(rtdb_log::log_error)?;
                 certify.certify(ParkImage {
                     database: seat.log.database(), epoch: writer_epoch.epoch, root,
-                    segment: seat.segment().id, signer, evidence,
+                    segment: seat.segment().id, generation, checkpoint,
                 }).await
             }.await;
             certified.map_err(|error| {
@@ -339,15 +360,15 @@ impl SeatLifecycle<'_> {
                 self.database.flush_read().register_parked_root(own, &head, admission, stored).await.map_err(Anomaly::with_prior_use_unknown)?;
                 Ok(head)
             }
-            Err(WriteError::Definite(Refusal::TailBeyondRoot { .. })) => Err(tail_moving()),
+            Err(WriteFailure::Definite(Cause::TailBeyondRoot { .. })) => Err(tail_moving()),
             Err(error) => Err(write_anomaly(error)),
         }
     }
 
     /// Drops every rolled segment before the seal, below the boundary roots the park's flush loop published: the
     /// sealed head names no segment, so a segment left in the tail would keep its `K_S` with no writer to reach it. It
-    /// neither publishes nor rolls. Refuses `rtdb/park-tail-retained` while one stays, as a drop the log answered
-    /// `Needed` or `Pending` leaves it.
+    /// neither publishes nor rolls. Refuses `rtdb/park-tail-retained` while one is not given up. What a silent keeper still
+    /// holds of a given-up one is on the durable row, and any node finishes it.
     async fn drop_rolled_for_park(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         if !self.keeps_rolled_segment().await? { return Ok(()); }
         // Segment retirement requires its predecessor cut to be protected by the root register.
@@ -360,21 +381,15 @@ impl SeatLifecycle<'_> {
         Ok(())
     }
 
-    /// Whether a rolled segment, or the record of one, still waits for its drop.
+    /// Whether a rolled segment, or one below the tail, was not given up.
     async fn keeps_rolled_segment(&self) -> Result<bool> {
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
-        let (tail, predecessor) = {
+        let (tail, below) = {
             let stand = seat.stand();
-            (park_step::holds_tail(stand.tail.len()), super::flush::immediate_covered_predecessor(&stand, &seat.log.db))
+            (park_step::holds_tail(stand.tail.len()), super::flush::covered_predecessor_end(&stand, &seat.log.db))
         };
         let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
-        let retirements = records.segment_retirements(self.database.options.database).await?;
-        Ok(keeps_rolled(RolledLeft {
-            tail,
-            undated: retirements.iter().any(|(_, record)| park_step::is_undated(record.state.deadline())),
-            tiled: predecessor.map(|(id, base, end)| rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
-                &retirements, uuid::Uuid::from_u128(id.0), base, end,
-            )),
-        }))
+        let given_up = records.log_retirement(self.database.options.database).await?.through();
+        Ok(keeps_rolled(RolledLeft { tail, below: below.map(|end| end.0), given_up: given_up.0 }))
     }
 }
