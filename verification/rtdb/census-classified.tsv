@@ -17335,15 +17335,11 @@ rust/crates/format/src/alp.rs	run_extent	shell	folds the integers of a run in ei
 rust/crates/format/src/alp.rs	scan	shell	rows_from and page_part decide; visits each page that a range meets
 rust/crates/format/src/alp.rs	scan_decimal	shell	walks the runs and the exceptions of one decimal page
 rust/crates/format/src/alp.rs	selected	shell	appends each run of a range
-rust/crates/format/src/batch.rs	admission_at	shell	batch_step decides
-rust/crates/format/src/batch.rs	admissions	shell	batch_step decides
 rust/crates/format/src/batch.rs	admit	shell	batch_step decides
 rust/crates/format/src/batch.rs	append_empty_delete_units	shell	batch_step decides
 rust/crates/format/src/batch.rs	append_empty_retry_horizons	shell	batch_step decides
-rust/crates/format/src/batch.rs	append_empty_write_admissions	shell	batch_step decides
 rust/crates/format/src/batch.rs	append_event_positions	shell	batch_step decides
 rust/crates/format/src/batch.rs	append_origins	shell	batch_step decides
-rust/crates/format/src/batch.rs	append_put_admission	shell	batch_step decides
 rust/crates/format/src/batch.rs	append_retry_horizons	shell	batch_step decides
 rust/crates/format/src/batch.rs	attach_keyed_columns	shell	batch_step decides
 rust/crates/format/src/batch.rs	attach_put_keys	shell	batch_step decides
@@ -17459,7 +17455,6 @@ rust/crates/format/src/batch.rs	timestamp_values	shell	batch_step decides
 rust/crates/format/src/batch.rs	try_copy_put_column_fast	shell	batch_step decides
 rust/crates/format/src/batch.rs	units	shell	batch_step decides
 rust/crates/format/src/batch.rs	units_at	shell	batch_step decides
-rust/crates/format/src/batch.rs	validate_admissions	shell	batch_step decides
 rust/crates/format/src/batch.rs	validate_delete_units	shell	batch_step decides
 rust/crates/format/src/batch.rs	validate_filled_columns	shell	batch_step decides
 rust/crates/format/src/batch.rs	validate_mixed_positions	shell	batch_step decides
@@ -17473,7 +17468,6 @@ rust/crates/format/src/batch.rs	with_event_positions	shell	batch_step decides
 rust/crates/format/src/batch.rs	with_evidence_columns	shell	batch_step decides
 rust/crates/format/src/batch.rs	with_retry_horizons	shell	batch_step decides
 rust/crates/format/src/batch.rs	with_same_schema	shell	batch_step decides
-rust/crates/format/src/batch.rs	with_write_admissions	shell	batch_step decides
 rust/crates/format/src/batch/columns.rs	add_copy_bound	shell	maps the common spill_column_cell_bound refusal to the event allocation error
 rust/crates/format/src/batch/columns.rs	align_source	shell	reserves scratch for the selected cells before copying them into relayout_source
 rust/crates/format/src/batch/columns.rs	align_sources	shell	retains source order with one optional replacement per source
@@ -17500,8 +17494,11 @@ rust/crates/format/src/batch/columns.rs	valid_struct	shell	asks each field of th
 rust/crates/format/src/batch/columns.rs	valid_text	shell	parses the text of a URI column and takes any other
 rust/crates/format/src/batch/columns.rs	valid_values	shell	hands a cell to the check of its Arrow type
 rust/crates/format/src/batch/layout.rs	has_put_leg	shell	Extracts Arrow union tags and leg kinds for page_rules::has_put_leg and reports the resulting fault.
+rust/crates/format/src/batch/layout.rs	missing_field	shell	Names the required field that event_columns::places reported missing.
 rust/crates/format/src/batch/layout.rs	of	shell	Collects field descriptors from Arrow and delegates placement and put-leg validation to places and has_put_leg.
+rust/crates/format/src/batch/layout.rs	payload_requirement	shell	Names the Arrow representation required by event_columns::declared for a non-clock column.
 rust/crates/format/src/batch/layout.rs	refusal	shell	Renders the layout fault and its column as an event data anomaly.
+rust/crates/format/src/batch/layout.rs	unfit_field	shell	Renders timestamp errors and forwards other layout errors to payload_requirement.
 rust/crates/format/src/batch/page_rules.rs	leg_of	shell	forwards the Arrow field name and optional column kind to leg_name and leg_kind
 rust/crates/format/src/batch/selected.rs	as_it_lies	shell	reusable_packed_child decides over the one span
 rust/crates/format/src/batch/selected.rs	build_primitive	shell	copies each value in its order
@@ -17750,7 +17747,6 @@ rust/crates/format/src/errors.rs	of	shell	Wraps the code that public::CORRUPT_OB
 rust/crates/format/src/errors.rs	says	shell	Combines the stored damage code and the caller's wording.
 rust/crates/format/src/errors.rs	stored	shell	blames_caller decides; moves the context to the damage
 rust/crates/format/src/errors.rs	unread	shell	failed_read decides once the error carries no anomaly of its own
-rust/crates/format/src/event.rs	admission_bytes	shell	thin event-model wrapper delegating pure phase, byte-bound, and evidence decisions to event_step/stored_op/unit_set
 rust/crates/format/src/event.rs	change_event_key	shell	thin event-model wrapper delegating pure phase, byte-bound, and evidence decisions to event_step/stored_op/unit_set
 rust/crates/format/src/event.rs	change_event_order_prefix	shell	thin event-model wrapper delegating pure phase, byte-bound, and evidence decisions to event_step/stored_op/unit_set
 rust/crates/format/src/event.rs	column	shell	thin event-model wrapper delegating pure phase, byte-bound, and evidence decisions to event_step/stored_op/unit_set
@@ -17804,7 +17800,6 @@ rust/crates/format/src/event.rs	validate_document	shell	thin event-model wrapper
 rust/crates/format/src/event.rs	value	shell	thin event-model wrapper delegating pure phase, byte-bound, and evidence decisions to event_step/stored_op/unit_set
 rust/crates/format/src/event.rs	within	shell	thin event-model wrapper delegating pure phase, byte-bound, and evidence decisions to event_step/stored_op/unit_set
 rust/crates/format/src/event.rs	write	shell	thin event-model wrapper delegating pure phase, byte-bound, and evidence decisions to event_step/stored_op/unit_set
-rust/crates/format/src/event.rs	write_admission_field	shell	thin event-model wrapper delegating pure phase, byte-bound, and evidence decisions to event_step/stored_op/unit_set
 rust/crates/format/src/event.rs	writer_change_key	shell	thin event-model wrapper delegating pure phase, byte-bound, and evidence decisions to event_step/stored_op/unit_set
 rust/crates/format/src/event.rs	written_basis	shell	thin event-model wrapper delegating pure phase, byte-bound, and evidence decisions to event_step/stored_op/unit_set
 rust/crates/format/src/event_file.rs	as_arrow	shell	projects the Arrow reader
@@ -17867,7 +17862,8 @@ rust/crates/format/src/ipc/event_projection.rs	output_schema	shell	projects the 
 rust/crates/format/src/ipc/event_projection.rs	projected_leg	shell	constructs put struct fields and selections from the same event_field steps and keeps non-put legs whole
 rust/crates/format/src/ipc/event_projection.rs	projected_operations	shell	rebuilds the dense union with original leg ids and delegates each leg to projected_leg
 rust/crates/format/src/ipc/event_projection.rs	select_decoded	shell	projects decoded columns in the repeated order from asked while preserving the original row count
-rust/crates/format/src/ipc/event_projection.rs	selected_column	shell	rebuilds selected Arrow children with original nulls, union tags and offsets
+rust/crates/format/src/ipc/event_projection.rs	selected_column	shell	Uses reading to borrow or rebuild the operation union with its original tags and offsets.
+rust/crates/format/src/ipc/event_projection.rs	selected_leg	shell	Uses reading to borrow a leg or rebuild the selected put children with their original validity and row count.
 rust/crates/format/src/ipc/file.rs	add	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	block_slice	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	decode_event_page	shell	read_step decides

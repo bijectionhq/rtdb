@@ -93,7 +93,7 @@ pub fn event_step(column: EventColumn) -> Step {
         EventColumn::Other | EventColumn::KeyCheck | EventColumn::EventOrdinal => Step::Skip,
         EventColumn::Iid | EventColumn::SystemFrom | EventColumn::ValidFrom | EventColumn::ValidTo | EventColumn::Recency
             | EventColumn::EntityKey | EventColumn::CommitPosition | EventColumn::Origin | EventColumn::EventPosition
-            | EventColumn::Admission | EventColumn::Units | EventColumn::RetryHorizon => Step::Keep,
+            | EventColumn::Units | EventColumn::RetryHorizon => Step::Keep,
     }
 }
 
@@ -221,6 +221,13 @@ pub fn asked(steps: &[Step], wanted: &[usize]) -> Option<Vec<usize>> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn event_projection_keeps_delete_units_and_retry_horizons_outside_the_document() {
+        assert_eq!(event_step(EventColumn::Units), Step::Keep);
+        assert_eq!(event_step(EventColumn::RetryHorizon), Step::Keep);
+        assert_eq!(event_step(EventColumn::Other), Step::Skip);
+    }
 
     #[test]
     fn event_fields_keep_the_identity_and_only_exact_names() {

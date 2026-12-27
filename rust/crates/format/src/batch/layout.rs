@@ -39,32 +39,46 @@ impl EventLayout {
 }
 
 fn refusal(fault: LayoutFault) -> Anomaly {
-    let time = |name| invalid(format!("{name} must contain non-null microsecond timestamps"));
     match fault {
         LayoutFault::Retired(EventColumn::KeyCheck) => invalid("The event page carries the retired key_check column"),
         LayoutFault::Retired(_) => invalid("Event pages require the current position encoding"),
-        LayoutFault::Missing(EventColumn::Iid) => invalid("Missing event field _iid"),
-        LayoutFault::Missing(EventColumn::SystemFrom) => invalid("Missing event field _system_from"),
-        LayoutFault::Missing(EventColumn::ValidFrom) => invalid("Missing event field _valid_from"),
-        LayoutFault::Missing(EventColumn::ValidTo) => invalid("Missing event field _valid_to"),
-        LayoutFault::Missing(_) => invalid("Missing event field op"),
-        LayoutFault::Unfit(column) => match column {
-            EventColumn::SystemFrom => time("_system_from"),
-            EventColumn::ValidFrom => time("_valid_from"),
-            EventColumn::ValidTo => time("_valid_to"),
-            EventColumn::Recency => time("_recency"),
-            EventColumn::Op => invalid("Event operations must use a dense Arrow union"),
-            EventColumn::EntityKey => invalid("Governed events require non-null binary entity keys"),
-            EventColumn::CommitPosition => invalid("Governed events require non-null UInt32 commit positions"),
-            EventColumn::Origin => invalid("Event origins have an invalid binary width"),
-            EventColumn::EventPosition => invalid("Event positions require a fixed-width binary column"),
-            EventColumn::Admission => invalid("Write admission requires a nullable binary column"),
-            EventColumn::Units => invalid("Delete units require a nullable binary column"),
-            EventColumn::RetryHorizon => invalid("Retry horizons require a nullable Int64 column"),
-            EventColumn::Iid | EventColumn::KeyCheck | EventColumn::EventOrdinal | EventColumn::Other =>
-                invalid("An event column has a type that no Arrow column has"),
-        },
+        LayoutFault::Missing(column) => missing_field(column),
+        LayoutFault::Unfit(column) => unfit_field(column),
         LayoutFault::Ungoverned => invalid("Governed event pages require commit positions"),
+    }
+}
+
+fn missing_field(column: EventColumn) -> Anomaly {
+    match column {
+        EventColumn::Iid => invalid("Missing event field _iid"),
+        EventColumn::SystemFrom => invalid("Missing event field _system_from"),
+        EventColumn::ValidFrom => invalid("Missing event field _valid_from"),
+        EventColumn::ValidTo => invalid("Missing event field _valid_to"),
+        _ => invalid("Missing event field op"),
+    }
+}
+
+fn unfit_field(column: EventColumn) -> Anomaly {
+    let time = |name| invalid(format!("{name} must contain non-null microsecond timestamps"));
+    match column {
+        EventColumn::SystemFrom => time("_system_from"),
+        EventColumn::ValidFrom => time("_valid_from"),
+        EventColumn::ValidTo => time("_valid_to"),
+        EventColumn::Recency => time("_recency"),
+        field => invalid(payload_requirement(field)),
+    }
+}
+
+fn payload_requirement(column: EventColumn) -> &'static str {
+    match column {
+        EventColumn::Op => "Event operations must use a dense Arrow union",
+        EventColumn::EntityKey => "Governed events require non-null binary entity keys",
+        EventColumn::CommitPosition => "Governed events require non-null UInt32 commit positions",
+        EventColumn::Origin => "Event origins have an invalid binary width",
+        EventColumn::EventPosition => "Event positions require a fixed-width binary column",
+        EventColumn::Units => "Delete units require a nullable binary column",
+        EventColumn::RetryHorizon => "Retry horizons require a nullable Int64 column",
+        _ => "An event column has a type that no Arrow column has",
     }
 }
 

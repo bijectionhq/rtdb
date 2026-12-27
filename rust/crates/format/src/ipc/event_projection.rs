@@ -134,24 +134,27 @@ fn selected_column(field: &FieldRef, array: &ArrayRef, selection: &ConfiguredFie
         Reading::Part(legs, form) => (legs, form),
     };
     let children = fields.iter().zip(legs).map(|((id, field), selection)| {
-        let child = source.child(id);
-        let parts = match selection { ConfiguredField::Children(children) => Some(children), ConfiguredField::Whole(_) => None };
-        let form = parts.and_then(|_| {
-            let DataType::Struct(fields) = field.data_type() else { return None };
-            child.as_any().downcast_ref::<StructArray>().map(|source| (source, fields))
-        });
-        let (children, (source, fields)) = match reading(parts, form) {
-            Reading::Whole => return Ok(Arc::clone(child)),
-            Reading::WrongForm => return Err(invalid("Projected put documents are not structs")),
-            Reading::Part(children, form) => (children, form),
-        };
-        let arrays = source.columns().iter().zip(children)
-            .filter(|(_, selection)| !selection.skips())
-            .map(|(array, _)| Arc::clone(array)).collect();
-        StructArray::try_new_with_length(fields.clone(), arrays, source.nulls().cloned(), source.len())
-            .map(|array| Arc::new(array) as ArrayRef).map_err(invalid)
+        selected_leg(field, source.child(id), selection)
     }).collect::<Result<Vec<_>>>()?;
     UnionArray::try_new(fields.clone(), source.type_ids().clone(), source.offsets().cloned(), children)
+        .map(|array| Arc::new(array) as ArrayRef).map_err(invalid)
+}
+
+fn selected_leg(field: &FieldRef, child: &ArrayRef, selection: &ConfiguredField) -> Result<ArrayRef> {
+    let parts = match selection { ConfiguredField::Children(children) => Some(children), ConfiguredField::Whole(_) => None };
+    let form = parts.and_then(|_| {
+        let DataType::Struct(fields) = field.data_type() else { return None };
+        child.as_any().downcast_ref::<StructArray>().map(|source| (source, fields))
+    });
+    let (children, (source, fields)) = match reading(parts, form) {
+        Reading::Whole => return Ok(Arc::clone(child)),
+        Reading::WrongForm => return Err(invalid("Projected put documents are not structs")),
+        Reading::Part(children, form) => (children, form),
+    };
+    let arrays = source.columns().iter().zip(children)
+        .filter(|(_, selection)| !selection.skips())
+        .map(|(array, _)| Arc::clone(array)).collect();
+    StructArray::try_new_with_length(fields.clone(), arrays, source.nulls().cloned(), source.len())
         .map(|array| Arc::new(array) as ArrayRef).map_err(invalid)
 }
 
