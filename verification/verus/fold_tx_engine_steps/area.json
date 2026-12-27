@@ -55,6 +55,9 @@
     "proof::reader_step::projected_needs_rebind": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
     "proof::reader_step::unique_buffer_size": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
     "proof::reader_step::requires_page_directory": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::replay_step::staged_carrier": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::staged_coordinates": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::staged_boundary": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::resume_state_seeded": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::root_covered_at_or_above_floor": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::root_releases_log": "rust/crates/tx/src/replay/replay_step.rs",
@@ -106,6 +109,57 @@
     "proof::laws::unflushed_custody_is_monotone": "verification/verus/fold_tx_engine_steps/laws.rs"
   },
   "controls": {
+    "tx_staged_carrier": {
+      "defect": "Promote the unrooted floor without ordinary replay.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "(root || !floor) && !fork && beacon",
+          "replace": "!fork && beacon"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "staged_carrier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_staged_coordinates": {
+      "defect": "Promote an aligned frame from a different stream.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "base && same_stream && aligned && !rooted",
+          "replace": "base && aligned && !rooted"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "staged_coordinates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_staged_boundary": {
+      "defect": "Cross a segment boundary during promotion.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    !boundary && same_staging\n",
+          "replace": "    same_staging\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "staged_boundary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "empty_birth_lineage_allows_ledger_successor": {
       "defect": "Ledger database with loss predecessor is classified as Ledger instead of InvalidImmutableSuccessor.",
       "mutate": [

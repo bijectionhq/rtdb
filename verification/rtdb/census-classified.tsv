@@ -34604,6 +34604,7 @@ rust/crates/tx/src/replay.rs	advance	shell	thin orchestration shell delegating p
 rust/crates/tx/src/replay.rs	apply	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	apply_checked	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	apply_log	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	apply_staged_group	shell	Obtain the group standing and bound rows, charge the candidate and adopt all transactions before retaining sections and advancing the prefix.
 rust/crates/tx/src/replay.rs	apply_with_version	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	assemble_over	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	at_basis	shell	Read admissions from the selected head for the same basis or open the exact basis object and pair its admissions with its chain.
@@ -34611,6 +34612,8 @@ rust/crates/tx/src/replay.rs	birth_root	shell	thin orchestration shell delegatin
 rust/crates/tx/src/replay.rs	born	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	born_with_window	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	bound_section_schema	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	can_promote_frame	shell	Check the carrier and alignment before consulting the segment seat and pass boundary and staging-root equality to staged_boundary.
+rust/crates/tx/src/replay.rs	can_promote_group	shell	Supply the census, stream and multi-frame erase facts to staged_group_precheck.
 rust/crates/tx/src/replay.rs	capture_basis	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	catalog_already_applied	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	catalog_dirty_since_root	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
@@ -34709,6 +34712,7 @@ rust/crates/tx/src/replay.rs	seeded_chain	shell	thin orchestration shell delegat
 rust/crates/tx/src/replay.rs	set	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	settle_erased_staging	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	shown	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	staged_standing	shell	Fold the checked receipt versions, root settlements and due frames in order before returning the final standing and metadata version.
 rust/crates/tx/src/replay.rs	stand_on	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	stand_on_acknowledged	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	stand_on_restore	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules

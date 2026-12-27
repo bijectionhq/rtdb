@@ -2142,42 +2142,54 @@ impl Committed {
         })
     }
 
-    /// Check the entire group before consuming any sections. None leaves every frame available for ordinary replay.
-    pub fn apply_staged_group(&mut self, log: &SegmentLog, frames: &mut [StagedFrame<'_>]) -> Result<Option<Vec<Receipt>>> {
-        let Some(last) = frames.last() else { return Ok(None); };
-        let multi_with_erase = frames.len() > 1 && frames.iter().any(|frame| {
-            crate::transact::state::tells_an_erase(frame.batch.write(), frame.batch.transaction().effects())
-        });
-        if !replay_step::staged_group_precheck(self.prepared_census.is_some(), self.stream_fixed, multi_with_erase) {
-            return Ok(None);
-        }
+    fn staged_standing(&self, log: &SegmentLog, frames: &[StagedFrame<'_>]) -> Option<(standing::Standing, Version)> {
+        let last = frames.last()?;
+        if !self.can_promote_group(frames) { return None; }
         let mut standing = self.standing;
         let mut predecessor = self.transactions.head().snapshot().tx_basis();
         let mut staging = self.transactions.head().meta.staging_root();
-        for frame in frames.iter() {
-            let entry = &*frame.entry;
+        for frame in frames {
             let tx = frame.batch.transaction();
-            let Some(version) = tx.receipt().promotion_version(frame.meta.head(), frame.batch.write().predecessor(), predecessor)
-                else { return Ok(None); };
+            let version = tx.receipt().promotion_version(frame.meta.head(), frame.batch.write().predecessor(), predecessor)?;
             if let Some(edit) = tx.staging_settlement() {
                 if !replay_step::staged_settlement_valid(edit.decision_time().is_some(), &edit.predecessor == staging, edit.next != edit.predecessor) {
-                    return Ok(None);
+                    return None;
                 }
                 staging = &edit.next;
             }
-            let Some(due) = standing.due(frame.at.0, entry.epoch.0) else { return Ok(None); };
-            if (self.root.is_none() && frame.at == self.log_floor)
-                || entry.fork.is_some() || entry.record != Record::Beacon
-                || require_base_entry(entry).is_err() || entry.coordinates != self.stream
-                || self.stream.check_aligned(frame.at, version).is_err() || self.rooted(version)
-                || matches!(FrameSegment::of(log, frame.at), FrameSegment::First { boundary: Some(_) })
-                || frame.meta.staging_root() != staging
-            {
-                return Ok(None);
-            }
+            let due = standing.due(frame.at.0, frame.entry.epoch.0)?;
+            if !self.can_promote_frame(log, frame, version, frame.meta.staging_root() == staging) { return None; }
             predecessor = Some(frame.batch.write().tx_key());
             standing = due.folded(true, version.0);
         }
+        Some((standing, last.batch.transaction().receipt().basis.version()))
+    }
+
+    fn can_promote_group(&self, frames: &[StagedFrame<'_>]) -> bool {
+        let multi_with_erase = frames.len() > 1 && frames.iter().any(|frame| {
+            crate::transact::state::tells_an_erase(frame.batch.write(), frame.batch.transaction().effects())
+        });
+        replay_step::staged_group_precheck(self.prepared_census.is_some(), self.stream_fixed, multi_with_erase)
+    }
+
+    fn can_promote_frame(&self, log: &SegmentLog, frame: &StagedFrame<'_>, version: Version, same_staging: bool) -> bool {
+        let entry = &*frame.entry;
+        if !replay_step::staged_carrier(self.root.is_some(), frame.at == self.log_floor, entry.fork.is_some(), entry.record == Record::Beacon) {
+            return false;
+        }
+        if !replay_step::staged_coordinates(
+            require_base_entry(entry).is_ok(), entry.coordinates == self.stream,
+            self.stream.check_aligned(frame.at, version).is_ok(), self.rooted(version),
+        ) {
+            return false;
+        }
+        let boundary = matches!(FrameSegment::of(log, frame.at), FrameSegment::First { boundary: Some(_) });
+        replay_step::staged_boundary(boundary, same_staging)
+    }
+
+    /// Check the entire group before consuming any sections. None leaves every frame available for ordinary replay.
+    pub fn apply_staged_group(&mut self, log: &SegmentLog, frames: &mut [StagedFrame<'_>]) -> Result<Option<Vec<Receipt>>> {
+        let Some((standing, last_version)) = self.staged_standing(log, frames) else { return Ok(None); };
         let Some(rows) = staged::bound(frames, |frame| frame.batch.matches(&frame.entry.sections)) else { return Ok(None); };
 
         // One rollback point covers all charges, witnesses and transaction adoptions.
@@ -2191,7 +2203,7 @@ impl Committed {
         }
         let receipts = candidate.prefix.transactions.adopt_staged_group(frames, &rows, witness_lo)?;
         let shown = candidate.prefix.shown(standing)?;
-        candidate.prefix.since_root.metadata = Some(last.batch.transaction().receipt().basis.version());
+        candidate.prefix.since_root.metadata = Some(last_version);
         candidate.previous = None;
         for frame in frames {
             let sections = std::mem::take(&mut frame.entry.sections);

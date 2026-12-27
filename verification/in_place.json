@@ -105126,6 +105126,9 @@
         "rtdb_tx::replay::packet::admits": "rust/crates/tx/src/replay/packet.rs",
         "rtdb_tx::replay::packet::turn": "rust/crates/tx/src/replay/packet.rs",
         "rtdb_tx::replay::quiet::moved": "rust/crates/tx/src/replay/quiet.rs",
+        "rtdb_tx::replay::replay_step::staged_carrier": "rust/crates/tx/src/replay/replay_step.rs",
+        "rtdb_tx::replay::replay_step::staged_coordinates": "rust/crates/tx/src/replay/replay_step.rs",
+        "rtdb_tx::replay::replay_step::staged_boundary": "rust/crates/tx/src/replay/replay_step.rs",
         "rtdb_tx::replay::replay_step::base_entry_coordinates_valid": "rust/crates/tx/src/replay/replay_step.rs",
         "rtdb_tx::replay::replay_step::census_transition_kind": "rust/crates/tx/src/replay/replay_step.rs",
         "rtdb_tx::replay::replay_step::custody_edep_admits": "rust/crates/tx/src/replay/replay_step.rs",
@@ -105903,6 +105906,24 @@
         "rtdb_tx::unexplained::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs"
       },
       "controls": {
+        "tx_staged_carrier": {
+          "function": "rtdb_tx::replay::replay_step::staged_carrier",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "(root || !floor) && !fork && beacon",
+          "replace": "!fork && beacon"
+        },
+        "tx_staged_coordinates": {
+          "function": "rtdb_tx::replay::replay_step::staged_coordinates",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "base && same_stream && aligned && !rooted",
+          "replace": "base && aligned && !rooted"
+        },
+        "tx_staged_boundary": {
+          "function": "rtdb_tx::replay::replay_step::staged_boundary",
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    !boundary && same_staging\n",
+          "replace": "    same_staging\n"
+        },
         "tx_retry_decision": {
           "function": "rtdb_tx::transact::state_step::retry_decision",
           "file": "rust/crates/tx/src/transact/state_step.rs",

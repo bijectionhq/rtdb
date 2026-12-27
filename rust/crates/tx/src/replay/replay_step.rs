@@ -243,6 +243,28 @@ pub fn restore_marker_order(
     }
 }
 
+/// Without a root, the floor frame must first establish the stream by ordinary replay.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> ((!root && floor) || fork || !beacon),
+))]
+pub(super) fn staged_carrier(root: bool, floor: bool, fork: bool, beacon: bool) -> bool {
+    (root || !floor) && !fork && beacon
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (!base || !same_stream || !aligned || rooted),
+))]
+pub(super) fn staged_coordinates(base: bool, same_stream: bool, aligned: bool, rooted: bool) -> bool {
+    base && same_stream && aligned && !rooted
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (boundary || !same_staging),
+))]
+pub(super) fn staged_boundary(boundary: bool, same_staging: bool) -> bool {
+    !boundary && same_staging
+}
+
 /// Precheck before adopting a group of staged frames on the fast path.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
