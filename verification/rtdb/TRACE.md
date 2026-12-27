@@ -1289,6 +1289,7 @@ The table says what is registered. A run record says what passed.
 | [`ingress_route`](../verus/ingress_route/area.json) | 53 | 37 | `rust/crates/adapter-api/src/pool_relay/route_step.rs`, `rust/crates/adapter-server/src/ingress/family_step.rs`, `rust/crates/adapter-server/src/ingress_call_step.rs`, `rust/crates/adapter-server/src/protocol/verb/ingress_step.rs`, `rust/crates/cell/src/edge/pool_connections_step.rs`, `rust/crates/wire/src/pool_rule.rs` |
 | [`int_step`](../verus/int_step/area.json) | 4 | 2 | `rust/crates/format/src/timeseries/int_step.rs` |
 | [`integer_result`](../verus/integer_result/area.json) | 3 | 6 | `rust/crates/lang/src/integer_result.rs` |
+| [`interest_cuts`](../verus/interest_cuts/area.json) | 12 | 12 | `rust/crates/row-deadlines/src/interest_cuts_step.rs` |
 | [`interest_keys`](../verus/interest_keys/area.json) | 22 | 11 | `rust/crates/adapter-server/src/protocol/interests/held_keys.rs`, `rust/crates/adapter-server/src/protocol/interests/held_keys_step.rs`, `rust/crates/adapter-server/src/protocol/interests/place_step.rs` |
 | [`interest_postings`](../verus/interest_postings/area.json) | 40 | 32 | `rust/crates/adapter-server/src/protocol/interests/posting_step.rs`, `rust/crates/adapter-server/src/protocol/interests/read_step.rs`, `rust/crates/adapter-server/src/protocol/interests/witness_step.rs` |
 | [`interest_reach`](../verus/interest_reach/area.json) | 8 | 6 | `rust/crates/adapter-server/src/protocol/interests/interval_step.rs` |
