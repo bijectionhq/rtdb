@@ -37479,7 +37479,7 @@ rust/crates/typed-memory/src/durable/local.rs	admit_read	shell	Holds the answer 
 rust/crates/typed-memory/src/durable/local.rs	advance_cursor_pin	shell	stages the advance through register and keeps the caller's pin when it is refused; open callees: advance_cursor_pin (typed-memory/src/memory)
 rust/crates/typed-memory/src/durable/local.rs	answer_guard	shell	Pairs the keeper guard with its delivery reference and applies may_answer to the journal fence.
 rust/crates/typed-memory/src/durable/local.rs	answering	shell	Passes the live reference count to the delivery rule.
-rust/crates/typed-memory/src/durable/local.rs	append	shell	Sends stamped decisions to the log and checks the barrier receipt, or delegates the batch to write_records.
+rust/crates/typed-memory/src/durable/local.rs	append	shell	Submits stamped decisions in order, checks the requested end before the barrier and passes the matching tip to receipt_through, or delegates to write_records.
 rust/crates/typed-memory/src/durable/local.rs	append_losing_reply	shell	Injects the test delivery error at the requested last decision of write_records.
 rust/crates/typed-memory/src/durable/local.rs	apply_register	shell	Routes the edit to the memory database or journal and projects its reply.
 rust/crates/typed-memory/src/durable/local.rs	checkpoint	shell	Wraps the supplied clock for try_checkpoint.
@@ -37538,7 +37538,7 @@ rust/crates/typed-memory/src/durable/local.rs	turn	shell	Checks readiness, runs 
 rust/crates/typed-memory/src/durable/local.rs	unsettled	shell	Clones the outstanding claim when the writer has a log.
 rust/crates/typed-memory/src/durable/local.rs	witness	shell	Checks readiness and delivers the signed frame and tip returned by the log.
 rust/crates/typed-memory/src/durable/local.rs	witness_time	shell	folds the witness through the journal, or on the database in memory
-rust/crates/typed-memory/src/durable/local.rs	write_records	shell	Commits the batch at the ordinals admitted by ends_at and checks each receipt before continuing.
+rust/crates/typed-memory/src/durable/local.rs	write_records	shell	Commits each ordinal admitted by ends_at and supplies the keeper end to receipt_through only for a matching position.
 rust/crates/typed-memory/src/durable/local/family.rs	admission_error	shell	Words an image that is too large as a capacity refusal and passes every other error on.
 rust/crates/typed-memory/src/durable/local/family.rs	admit_generation	shell	Installs one newly allocated generation on the directory and every supplied member.
 rust/crates/typed-memory/src/durable/local/family.rs	admits_member	shell	Refuses a reopened identity and asks birth_is_new about a member that was not there before.

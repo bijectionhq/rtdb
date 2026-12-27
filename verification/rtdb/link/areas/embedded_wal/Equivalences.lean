@@ -49,6 +49,13 @@ theorem link_expiry_plan_spec (witness : Int) (ordered : Option Int) (stamp : In
 #print axioms link_expiry_plan_spec
 #print axioms EmbeddedWal.expiry_stamp_is_least
 
+theorem link_receipt_through_spec (observed : Option Nat) (through : Nat) :
+    receipt_through_spec observed through ↔ EmbeddedWal.receiptThrough observed through := by
+  simp [receipt_through_spec, EmbeddedWal.receiptThrough]
+
+#print axioms link_receipt_through_spec
+#print axioms EmbeddedWal.receipt_covers_prefix
+
 theorem link_certain (stopped : Option Bool) :
     certain stopped ↔ EmbeddedWal.canServe stopped := by
   cases stopped with

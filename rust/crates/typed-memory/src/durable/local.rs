@@ -69,7 +69,8 @@ impl KeeperMedium {
             let position = Position::Decision(at);
             match self.0.commit(Write { position, bytes }).and_then(&delivered) {
                 Ok(Held(expected)) => {
-                    require!(expected.position == position && self.0.end() == at, "wrong keeper receipt");
+                    let end = (expected.position == position).then(|| self.0.end());
+                    require!(local_step::receipt_through(end, at), "wrong keeper receipt");
                     decisions.push(DecisionOutcome::Held(expected));
                 }
                 Err(source) => return failed_append(decisions, source, at, through),
@@ -203,7 +204,8 @@ impl Medium for LogMedium {
         require!(self.tip.sequence == through, "unexpected decision ordinal");
         match self.log.barrier() {
             Settled::Held(tip) => {
-                require!(tip == self.tip, "the log holds another tip");
+                let end = (tip == self.tip).then_some(tip.sequence);
+                require!(local_step::receipt_through(end, through), "the log holds another tip");
                 Ok(())
             }
             Settled::Refused(refusal) => Err(SubmissionFailure::Refused(refusal).into()),
@@ -785,6 +787,14 @@ mod tests {
         assert!(!local_w42_step::ends_at(start, 3, 0));
         assert!(local_w42_step::ends_at(u64::MAX, 0, u64::MAX));
         assert!(!local_w42_step::holds(false, u64::MAX, u64::MAX));
+    }
+
+    #[test]
+    fn a_matching_receipt_must_cover_exactly_the_requested_end() {
+        assert!(!local_step::receipt_through(None, 0));
+        assert!(!local_step::receipt_through(Some(6), 7));
+        assert!(!local_step::receipt_through(Some(8), 7));
+        assert!(local_step::receipt_through(Some(u64::MAX), u64::MAX));
     }
 
     #[test]

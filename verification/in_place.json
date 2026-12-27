@@ -103767,6 +103767,7 @@
         "rtdb_typed_memory::durable::local::family::manifest::tree::tree_step::placed": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
         "rtdb_typed_memory::durable::local::family::manifest::tree::tree_step::upper": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
         "rtdb_typed_memory::durable::local::local_step::may_answer": "rust/crates/typed-memory/src/durable/local_step.rs",
+        "rtdb_typed_memory::durable::local::local_step::receipt_through": "rust/crates/typed-memory/src/durable/local_step.rs",
         "rtdb_typed_memory::durable::local::local_w29_step::swept_cut": "rust/crates/typed-memory/src/durable/local_w29_step.rs",
         "rtdb_typed_memory::durable::local::local_w42_step::answering": "rust/crates/typed-memory/src/durable/local/local_w42_step.rs",
         "rtdb_typed_memory::durable::local::local_w42_step::bound_frame": "rust/crates/typed-memory/src/durable/local/local_w42_step.rs",
@@ -105630,6 +105631,12 @@
           "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
           "find": "    field.len() > 0\n",
           "replace": "    true\n"
+        },
+        "unmatched_batch_receipt": {
+          "function": "rtdb_typed_memory::durable::local::local_step::receipt_through",
+          "file": "rust/crates/typed-memory/src/durable/local_step.rs",
+          "find": "Some(end) => end == through,",
+          "replace": "Some(end) => end >= through,"
         },
         "w22_c04_local_may_answer": {
           "function": "rtdb_typed_memory::durable::local::local_step::may_answer",

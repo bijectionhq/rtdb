@@ -11,6 +11,12 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+/// Only a matching receipt supplies an observed end.
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.receiptThrough
+pub open spec fn receipt_through_spec(observed: Option<u64>, through: u64) -> bool {
+    observed == Some(through)
+}
+
 /// No writer, or one whose last write is known to stand.
 // lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.canServe
 pub open spec fn certain(stopped: Option<bool>) -> bool { stopped != Some(true) }
@@ -24,5 +30,14 @@ pub(crate) fn may_answer(stopped: Option<bool>) -> bool {
     match stopped {
         Some(stopped) => !stopped,
         None => true,
+    }
+}
+
+/// A missing receipt and an end on either side of the requested decision all fail.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == receipt_through_spec(observed, through)))]
+pub(crate) fn receipt_through(observed: Option<u64>, through: u64) -> bool {
+    match observed {
+        Some(end) => end == through,
+        None => false,
     }
 }

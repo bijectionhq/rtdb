@@ -112,12 +112,15 @@ fn local_reply_after_turn<F: wal::Medium>(input: wal::Log<F>, clock: Option<Vec<
 {
     let mut log = input;
     let before = log.stopped();
+    let ghost prior = log;
     let finish = log.finish_turn(&clock);
     let stopped = log.stopped();
     let ready = crate::local_step::may_answer(Some(stopped));
     assert(ready == (!before && finish is Ok));
     assert(before ==> finish is Err);
-    assert(ready ==> clock is None && log.answered());
+    assert(ready ==> clock is None && log.acknowledged());
+    assert(ready && prior.faithful() &&
+        (prior.pending().len() == 0 || log.persisted(&prior, prior.pending())) ==> log.answered());
 }
 
 /// Every decision accepted during capture belongs to the replay suffix.

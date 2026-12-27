@@ -182,6 +182,13 @@
     "theorem": "link_expiry_plan_spec"
   },
   {
+    "name": "wrong_batch_receipt",
+    "file": "rust/crates/typed-memory/src/durable/local_step.rs",
+    "find": "observed == Some(through)",
+    "replace": "observed != Some(through)",
+    "theorem": "link_receipt_through_spec"
+  },
+  {
     "name": "a_stopped_file_can_answer",
     "file": "rust/crates/typed-memory/src/durable/local_step.rs",
     "find": "stopped != Some(true)",

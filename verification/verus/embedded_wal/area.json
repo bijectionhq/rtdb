@@ -20,6 +20,7 @@
   ],
   "required_functions": {
     "proof::local_step::may_answer": "rust/crates/typed-memory/src/durable/local_step.rs",
+    "proof::local_step::receipt_through": "rust/crates/typed-memory/src/durable/local_step.rs",
     "proof::laws::local_reply_after_turn": "verification/verus/embedded_wal/laws.rs",
     "proof::laws::captured_prefix_retains_suffix": "verification/verus/embedded_wal/laws.rs",
     "proof::family_step::begin_family": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
@@ -290,9 +291,14 @@
       "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "self.grouping = !self.failed;", "replace": "self.grouping = true;"}],
       "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "begin_group", "category": "postcondition not satisfied"}]
     },
+    "unmatched_batch_receipt": {
+      "defect": "A later receipt can release an earlier batch without matching its end.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/local_step.rs", "find": "Some(end) => end == through,", "replace": "Some(end) => end >= through,"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/local_step.rs", "function": "receipt_through", "category": "postcondition not satisfied"}]
+    },
     "failed_append_answers": {
       "defect": "The writer replies despite failed acceptance of the group.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "if let Err(error) = self.file.append(self.sequence, self.buffer.as_slice()) {\n            return Err(Stop::File(error));\n        }", "replace": "let _ = self.file.append(self.sequence, self.buffer.as_slice());"}],
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "if let Err(error) = reply {\n            return Err(Stop::File(error));\n        }", "replace": "let _ = reply;"}],
       "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "write_out", "category": "postcondition not satisfied"}]
     },
     "uncertain_write_goes_on": {

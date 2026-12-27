@@ -122,7 +122,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`edep-wire-cutover`](shells/edep-wire-cutover.json) | 37 | 0 | - | `adapter-api`, `adapter-services`, `client-api`, `client`, `rust/proto` |
 | [`edep-xact-share`](shells/edep-xact-share.json) | 6 | 0 | - | `fold-persisted`, `tx` |
 | [`embedded-reservation`](shells/embedded-reservation.json) | 16 | 1 | `positional_form` | `domain`, `index`, `tx-contract`, `typed-engine`, `typed-memory`, `typed-model`, `value` |
-| [`embedded-wal`](shells/embedded-wal.json) | 41 | 0 | - | `typed-memory` |
+| [`embedded-wal`](shells/embedded-wal.json) | 42 | 0 | - | `typed-memory` |
 | [`erase-follow-up-dues`](shells/erase-follow-up-dues.json) | 19 | 2 | - | `cell`, `erasure`, `history`, `writer` |
 | [`erase-retirement-refused-until-safe`](shells/erase-retirement-refused-until-safe.json) | 1 | 0 | - | `erase-ledger` |
 | [`erase-retirement`](shells/erase-retirement.json) | 71 | 0 | - | `cell`, `database`, `erase-ledger`, `erasure`, `lineage`, `reclaim-ledger`, `tx`, `writer` |

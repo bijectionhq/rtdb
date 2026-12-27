@@ -20,7 +20,7 @@ verus! {
     impl<F> Log<F> {
         /// Every record that this log took, written or not.
         pub closed spec fn accepted(&self) -> Seq<Vec<u8>> {
-            holds(self.file) + self.buffer@
+            self.confirmed@ + self.buffer@
         }
 
         pub closed spec fn pending(&self) -> Seq<Vec<u8>> {
@@ -39,18 +39,32 @@ verus! {
             self.failed
         }
 
+        /// The opening was settled and every successful append extended it durably.
+        pub closed spec fn faithful(&self) -> bool {
+            self.agrees@
+        }
+
+        /// Physical premise for one successful append, independent of the reply.
+        pub closed spec fn persisted(&self, before: &Self, batch: Seq<Vec<u8>>) -> bool {
+            holds(self.file) == holds(before.file) + batch && settled(self.file)
+        }
+
         /// Every accepted decision survives a crash.
         pub closed spec fn answered(&self) -> bool {
-            !self.failed && synced(self.file) == self.accepted() && self.files_settled()
+            !self.failed && synced(self.file) == self.accepted() && settled(self.file)
         }
 
-        pub closed spec fn files_settled(&self) -> bool {
-            settled(self.file)
+        pub closed spec fn acknowledgements(&self) -> Seq<Vec<u8>> {
+            self.confirmed@
         }
 
-        /// A log that has not stopped and buffers nothing has nothing left to sync.
+        /// A live reply covers all accepted bytes. Crash survival also needs faithful storage.
+        pub open spec fn acknowledged(&self) -> bool {
+            !self.has_stopped() && self.acknowledgements() == self.accepted() && (self.faithful() ==> self.answered())
+        }
+
         pub closed spec fn wf(&self) -> bool {
-            !self.failed && self.buffer@.len() == 0 ==> self.files_settled()
+            !self.failed && self.faithful() ==> holds(self.file) == self.confirmed@ && settled(self.file)
         }
     }
 }
@@ -68,9 +82,8 @@ pub trait Medium: Sized {
     /// The bound of a root behind a decision that adds to the database, where the host set one.
     fn growth_limit(&self) -> usize { self.object_limit() }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out is Ok ==> holds(*final(self)) == holds(*old(self)) + records@ && settled(*final(self)),
-    ))]
+    /// Success reports the complete batch held through the given ordinal.
+    /// The WAL checks its own transitions for arbitrary replies from this port.
     fn append(&mut self, through: u64, records: &[Vec<u8>]) -> Result<(), Self::Error>;
 
     #[cfg(any(test, feature = "test-support"))]
@@ -98,6 +111,11 @@ pub struct Log<F> {
     pub(super) file: F,
     /// What was accepted since the last write.
     buffer: Vec<Vec<u8>>,
+    /// The opening prefix followed by exactly the batches acknowledged by the medium.
+    #[cfg(verus_keep_ghost)]
+    confirmed: Ghost<Seq<Vec<u8>>>,
+    #[cfg(verus_keep_ghost)]
+    agrees: Ghost<bool>,
     grouping: bool,
     failed: bool,
     sequence: u64,
@@ -112,11 +130,15 @@ impl<F: Medium> Log<F> {
     /// The log of `file`, whose bytes all crossed its barrier and end with the decision `sequence`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires settled(file),
-        ensures out.wf(), out.decisions() == sequence, !out.has_stopped(),
+        ensures out.wf(), out.faithful(), out.acknowledged(), out.decisions() == sequence, !out.has_stopped(),
             !out.grouped(), out.pending().len() == 0, out.answered(), out.accepted() == holds(file),
     ))]
     pub fn opened(file: F, sequence: u64) -> Self {
         let log = Self {
+            #[cfg(verus_keep_ghost)]
+            confirmed: verus_exec_expr!(Ghost(holds(file))),
+            #[cfg(verus_keep_ghost)]
+            agrees: verus_exec_expr!(Ghost(true)),
             file,
             buffer: Vec::new(),
             grouping: false,
@@ -154,33 +176,36 @@ impl<F: Medium> Log<F> {
     /// Whether the log stands between two decisions, with one file.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.wf(),
-        ensures out ==> self.answered() && !self.grouped(),
+        ensures out ==> self.acknowledged() && !self.grouped(),
             out <==> (!self.has_stopped() && !self.grouped()
                 && self.pending().len() == 0),
     ))]
     pub fn idle(&self) -> bool {
         let idle = !self.failed && !self.grouping && self.buffer.is_empty();
         #[cfg(verus_keep_ghost)]
-        proof! { if idle { assert(self.accepted() =~= holds(self.file)); } }
+        proof! { if idle { assert(self.accepted() =~= self.confirmed@); } }
         idle
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures
         final(self).wf(), final(self).has_stopped(), final(self).decisions() == old(self).decisions(),
+        final(self).faithful() == old(self).faithful(),
         final(self).accepted() == old(self).accepted(), final(self).grouped() == old(self).grouped(),
     ))]
     pub fn stop(&mut self) {
         self.failed = true;
     }
 
-    /// Takes one decision. Outside a group it has survived a crash when this answers.
+    /// Takes one decision. Outside a group it waits for the medium to acknowledge the batch.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires old(self).wf(),
         ensures
             final(self).wf(),
             out is Ok ==> final(self).accepted() == old(self).accepted() + seq![record]
                 && final(self).decisions() == old(self).decisions() + 1
-                && (old(self).grouped() || final(self).answered()),
+                && (old(self).grouped() || final(self).acknowledged()),
+            out is Ok ==> final(self).faithful() == (old(self).faithful() &&
+                (old(self).grouped() || final(self).persisted(old(self), old(self).pending().push(record)))),
             out is Err ==> final(self).has_stopped(),
     ))]
     pub fn record(&mut self, record: Vec<u8>) -> Result<(), Stop<F::Error>> {
@@ -205,7 +230,7 @@ impl<F: Medium> Log<F> {
         ensures
             out <==> (*clock is None && !self.has_stopped() && !self.grouped()
                 && self.pending().len() == 0),
-            out ==> self.answered(),
+            out ==> self.acknowledged(),
     ))]
     pub(super) fn between_turns(&self, clock: &Option<Vec<u8>>) -> bool {
         self.idle() && clock.is_none()
@@ -217,6 +242,7 @@ impl<F: Medium> Log<F> {
         ensures
             final(self).wf(),
             final(self).grouped() == !old(self).has_stopped(),
+            final(self).faithful() == old(self).faithful(),
             final(self).has_stopped() == old(self).has_stopped(),
             final(self).accepted() == old(self).accepted(),
             final(self).decisions() == old(self).decisions(),
@@ -241,7 +267,9 @@ impl<F: Medium> Log<F> {
             out is Ok ==> final(self).has_stopped() == old(self).has_stopped(),
             out is Ok ==> *clock is None && final(self).accepted() == old(self).accepted()
                 && final(self).decisions() == old(self).decisions()
-                && final(self).answered(),
+                && final(self).acknowledged(),
+            out is Ok ==> final(self).faithful() == (old(self).faithful() &&
+                (old(self).pending().len() == 0 || final(self).persisted(old(self), old(self).pending()))),
     ))]
     pub(super) fn finish_turn(&mut self, clock: &Option<Vec<u8>>) -> Result<(), FinishError<F::Error>> {
         if clock.is_some() {
@@ -259,7 +287,9 @@ impl<F: Medium> Log<F> {
         ensures
             final(self).wf(),
             !final(self).grouped(),
-            out is Ok ==> final(self).answered()
+            out is Ok ==> final(self).faithful() == (old(self).faithful() &&
+                (old(self).pending().len() == 0 || final(self).persisted(old(self), old(self).pending()))),
+            out is Ok ==> final(self).acknowledged()
                 && final(self).accepted() == old(self).accepted()
                 && final(self).decisions() == old(self).decisions(),
             out is Ok ==> final(self).has_stopped() == old(self).has_stopped(),
@@ -273,7 +303,7 @@ impl<F: Medium> Log<F> {
         }
         if self.buffer.is_empty() {
             #[cfg(verus_keep_ghost)]
-            proof! { assert(self.accepted() =~= holds(self.file)); }
+            proof! { assert(self.accepted() =~= self.confirmed@); }
             return Ok(());
         }
         match self.write_out() {
@@ -285,13 +315,16 @@ impl<F: Medium> Log<F> {
         }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        final(self).failed == old(self).failed,
-        final(self).grouped() == old(self).grouped(),
-        final(self).decisions() == old(self).decisions(),
-        out is Ok ==> final(self).buffer@.len() == 0 && final(self).files_settled()
-            && synced(final(self).file) == old(self).accepted()
-            && final(self).accepted() == old(self).accepted(),
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(self).wf(), !old(self).has_stopped(), old(self).pending().len() > 0,
+        ensures
+            final(self).failed == old(self).failed,
+            final(self).grouped() == old(self).grouped(),
+            final(self).decisions() == old(self).decisions(),
+            out is Ok ==> final(self).wf() && final(self).acknowledged()
+                && final(self).pending().len() == 0 && final(self).accepted() == old(self).accepted(),
+            out is Ok ==> final(self).faithful() == (old(self).faithful() &&
+                final(self).persisted(old(self), old(self).pending())),
     ))]
     fn write_out(&mut self) -> Result<(), Stop<F::Error>> {
         #[cfg(any(test, feature = "test-support"))]
@@ -300,7 +333,17 @@ impl<F: Medium> Log<F> {
             self.file.append_losing_reply(self.sequence, self.buffer.as_slice()).map_err(Stop::File)?;
             return Err(Stop::Injected);
         }
-        if let Err(error) = self.file.append(self.sequence, self.buffer.as_slice()) {
+        #[cfg(verus_keep_ghost)]
+        let before = verus_exec_expr!(Ghost(holds(self.file)));
+        let reply = self.file.append(self.sequence, self.buffer.as_slice());
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if reply is Ok {
+                self.agrees = Ghost(self.agrees@ && holds(self.file) == before@ + self.buffer@ && settled(self.file));
+                self.confirmed = Ghost(self.confirmed@ + self.buffer@);
+            }
+        }
+        if let Err(error) = reply {
             return Err(Stop::File(error));
         }
         #[cfg(any(test, feature = "test-support"))]
@@ -310,7 +353,7 @@ impl<F: Medium> Log<F> {
         self.buffer.clear();
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(self.accepted() =~= holds(self.file));
+            assert(self.accepted() =~= self.confirmed@);
         }
         Ok(())
     }

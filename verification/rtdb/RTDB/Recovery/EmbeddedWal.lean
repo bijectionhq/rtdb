@@ -297,6 +297,19 @@ the accepted decision ordinal. The keeper must agree on the end. -/
 def coversPrefix (previous captured accepted keeperEnd : Nat) : Prop :=
   previous ≤ captured ∧ captured ≤ accepted ∧ accepted = keeperEnd
 
+/-- A mismatched identity supplies no end, even if its ordinal is correct. -/
+def receiptThrough (observed : Option Nat) (through : Nat) : Prop :=
+  observed = some through
+
+theorem receipt_covers_prefix {previous captured accepted : Nat} {observed : Option Nat}
+    (ordered : previous ≤ captured) (bounded : captured ≤ accepted)
+    (receipt : receiptThrough observed accepted) :
+    ∃ keeperEnd, observed = some keeperEnd ∧ coversPrefix previous captured accepted keeperEnd ∧
+      ∀ other, receiptThrough observed other → other = accepted := by
+  refine ⟨accepted, receipt, ⟨ordered, bounded, rfl⟩, ?_⟩
+  intro other second
+  exact Option.some.inj (Eq.trans (Eq.symm second) receipt)
+
 theorem newly_covered {previous captured accepted keeperEnd : Nat}
     (ready : coversPrefix previous captured accepted keeperEnd) (number : Nat) :
     (previous < number ∧ number ≤ accepted) ↔
