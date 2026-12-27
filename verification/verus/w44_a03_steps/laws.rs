@@ -1,5 +1,6 @@
 //! A refused literal keeps its reason through advertisement checking.
 
+use crate::endpoint_step::{Advertisement, MemberAddressError, advertised, advertisement, listener, literal};
 use vstd::prelude::*;
 
 verus! {
@@ -9,36 +10,38 @@ spec fn wrong_family(error: MemberAddressError) -> bool {
 }
 
 /// Both IPv4 representations stop before name resolution with a family error.
-proof fn ipv4_stops_at_family(v6: Option<((), bool)>)
+fn ipv4_stops_at_family(v6: Option<((), bool)>)
     requires v6 == None || v6 == Some(((), true)),
-    ensures
-        match family(v6) {
-            Err(error) => wrong_family(error) && check(Err(error)) == Check::Refuse(error),
-            Ok(()) => false,
-        },
 {
+    let address = listener(v6);
+    let result = advertisement(address);
+    assert(match address {
+        Err(error) => wrong_family(error) && result == Advertisement::Refused(error),
+        Ok(()) => false,
+    });
 }
 
 /// A native listener becomes a valid advertisement exactly when its socket identifies a peer.
-proof fn native_advertisement(unspecified: bool, multicast: bool, port: u16, scope: u32)
-    requires !(unspecified && multicast),
-    ensures
-        family(Some(((), false))) == Ok(()),
-        check(if peer(unspecified, multicast, port, scope) { Ok(()) } else { Err(MemberAddressError::NotEndpoint) })
-            == if !unspecified && !multicast && port != 0 && scope == 0 {
-                Check::Accept
-            } else {
-                Check::Refuse(MemberAddressError::NotEndpoint)
-            },
-        !wrong_family(MemberAddressError::NotEndpoint),
-{
+fn native_advertisement(unspecified: bool, multicast: bool, port: u16, scope: u32) {
+    let native = listener(Some(((), false)));
+    let endpoint = advertised((), unspecified, multicast, port, scope);
+    let result = advertisement(endpoint);
+    assert(native == Ok(()));
+    assert(result == if !unspecified && !multicast && port != 0 && scope == 0 {
+        Advertisement::Accepted
+    } else {
+        Advertisement::Refused(MemberAddressError::NotEndpoint)
+    });
+    assert(!wrong_family(MemberAddressError::NotEndpoint));
 }
 
-proof fn only_parse_failure_resolves(error: MemberAddressError)
-    ensures
-        check(Err(error)) == Check::ResolveName <==> error == MemberAddressError::NotLiteral,
-        wrong_family(error) ==> check(Err(error)) != Check::ResolveName,
-{
+fn only_parse_failure_resolves(error: MemberAddressError) {
+    let failed = literal::<(), ()>(Err(()));
+    let fallback = advertisement(failed);
+    let result = advertisement::<()>(Err(error));
+    assert(fallback is CheckName);
+    assert(result is CheckName <==> error is NotLiteral);
+    assert(wrong_family(error) ==> result is Refused);
 }
 
 }

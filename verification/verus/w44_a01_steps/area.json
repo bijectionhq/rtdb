@@ -12,12 +12,12 @@
     "silent"
   ],
   "required_functions": {
-    "proof::secret_w44_step::secret_field": "rust/crates/deploy-config/src/secret_w44_step.rs",
-    "proof::secret_w44_step::accepts_field": "rust/crates/deploy-config/src/secret_w44_step.rs",
     "proof::accounts_w44_step::is_account_number": "rust/crates/identity-aws/src/accounts_w44_step.rs",
     "proof::laws::only_the_providers_own_secret_is_visited": "verification/verus/w44_a01_steps/laws.rs",
     "proof::laws::changing_provider_excludes_the_previous_secret": "verification/verus/w44_a01_steps/laws.rs",
-    "proof::laws::a_non_digit_anywhere_excludes_an_account": "verification/verus/w44_a01_steps/laws.rs"
+    "proof::laws::a_non_digit_anywhere_excludes_an_account": "verification/verus/w44_a01_steps/laws.rs",
+    "proof::secret_step::is_authn": "rust/crates/deploy-config/src/secret_step.rs",
+    "proof::secret_step::secret_field": "rust/crates/deploy-config/src/secret_step.rs"
   },
   "controls": {
     "w44-a01-accounts-is-account-number": {
@@ -33,6 +33,40 @@
         {
           "file": "rust/crates/identity-aws/src/accounts_w44_step.rs",
           "function": "is_account_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w44-a01-is-authn": {
+      "defect": "Skips the authentication section.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "    name == \"authn\"\n",
+          "replace": "    name == \"auth\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "function": "is_authn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w44-a01-secret-field": {
+      "defect": "Treats the client secret as a root password.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "tag == \"!SingleRootUser\" && field == \"password\"",
+          "replace": "tag == \"!SingleRootUser\" && field == \"clientSecret\""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "function": "secret_field",
           "category": "postcondition not satisfied"
         }
       ]

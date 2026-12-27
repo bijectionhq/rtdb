@@ -11,12 +11,82 @@
     "silent"
   ],
   "required_functions": {
-    "proof::member_endpoint_w44_step::member_family": "rust/crates/domain/src/member_endpoint_w44_step.rs",
-    "proof::member_endpoint_w44_step::dialable": "rust/crates/domain/src/member_endpoint_w44_step.rs",
-    "proof::member_endpoint_w44_step::check_literal": "rust/crates/domain/src/member_endpoint_w44_step.rs",
     "proof::laws::ipv4_stops_at_family": "verification/verus/w44_a03_steps/laws.rs",
     "proof::laws::native_advertisement": "verification/verus/w44_a03_steps/laws.rs",
-    "proof::laws::only_parse_failure_resolves": "verification/verus/w44_a03_steps/laws.rs"
+    "proof::laws::only_parse_failure_resolves": "verification/verus/w44_a03_steps/laws.rs",
+    "proof::endpoint_step::listener": "rust/crates/domain/src/endpoint_step.rs",
+    "proof::endpoint_step::literal": "rust/crates/domain/src/endpoint_step.rs",
+    "proof::endpoint_step::advertised": "rust/crates/domain/src/endpoint_step.rs",
+    "proof::endpoint_step::advertisement": "rust/crates/domain/src/endpoint_step.rs"
   },
-  "controls": {}
+  "controls": {
+    "w44-a03-listener": {
+      "defect": "Reports a mapped address as native IPv4.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "find": "Some((_, true)) => Err(MemberAddressError::Ipv4Mapped),",
+          "replace": "Some((_, true)) => Err(MemberAddressError::Ipv4),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "function": "listener",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w44-a03-literal": {
+      "defect": "Classifies a parse failure as a refused endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "find": "        Err(_) => Err(MemberAddressError::NotLiteral),",
+          "replace": "        Err(_) => Err(MemberAddressError::NotEndpoint),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "function": "literal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w44-a03-advertised": {
+      "defect": "Admits a scoped address as a peer endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "find": "if unspecified || multicast || port == 0 || scope != 0 {",
+          "replace": "if unspecified || multicast || port == 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "function": "advertised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w44-a03-advertisement": {
+      "defect": "Attempts name resolution for a refused literal.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "find": "Err(error) => Advertisement::Refused(error),",
+          "replace": "Err(_) => Advertisement::CheckName,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "function": "advertisement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
 }
