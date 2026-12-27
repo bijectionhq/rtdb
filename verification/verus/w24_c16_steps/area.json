@@ -1,6 +1,7 @@
 {
   "summary": "Pure decisions for founder authority, wall time, owner counters, family erase retries and place selectors. A nonempty batch of whole-place ranges yields exactly the distinct places, while one partial range refuses the batch.",
   "caller_sources": [
+    "rust/crates/value/src/errors.rs",
     "rust/crates/cell-records/src/founder_declaration.rs",
     "rust/crates/effects/src/lib.rs",
     "rust/crates/effects/src/panics.rs",
@@ -34,7 +35,7 @@
     "proof::effects_step::query_parts": "rust/crates/effects/src/effects_step.rs",
     "proof::effects_step::stop_message": "rust/crates/effects/src/effects_step.rs",
     "proof::effects_step::panic_text": "rust/crates/effects/src/effects_step.rs",
-    "proof::effects_step::entropy_message": "rust/crates/effects/src/effects_step.rs",
+    "proof::errors_step::entropy_message": "rust/crates/value/src/errors_step.rs",
     "proof::effects_step::timed_wait": "rust/crates/effects/src/effects_step.rs",
     "proof::laws::only_an_acquired_turn_separates_the_policies": "verification/verus/w24_c16_steps/laws.rs",
     "proof::owner_counters_step::noted": "rust/crates/fold-persisted/src/history/owner_counters_step.rs",
@@ -717,14 +718,14 @@
       "defect": "Reports cancellation for entropy failure.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/effects_step.rs",
+          "file": "rust/crates/value/src/errors_step.rs",
           "find": "    \"Could not draw random bytes from the entropy source\"\n",
           "replace": "    \"The task was cancelled\"\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/effects_step.rs",
+          "file": "rust/crates/value/src/errors_step.rs",
           "function": "entropy_message",
           "category": "postcondition not satisfied"
         }
