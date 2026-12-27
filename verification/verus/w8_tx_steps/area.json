@@ -723,13 +723,13 @@
         }
       ]
     },
-    "log_entry_step_replace_first_removal": {
-      "defect": "A later removal replaces the first preparation named by the record.",
+    "log_entry_step_loses_family_hold": {
+      "defect": "A family hold becomes unbound.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/log_entry_step.rs",
-          "find": "        (HoldMask::Removal(unit), _) => HoldMask::Removal(unit),\n        (_, HoldMask::Removal(unit)) => HoldMask::Removal(unit),",
-          "replace": "        (_, HoldMask::Removal(unit)) => HoldMask::Removal(unit),\n        (HoldMask::Removal(unit), _) => HoldMask::Removal(unit),"
+          "find": "(HoldMask::Family, _) | (_, HoldMask::Family) => HoldMask::Family,",
+          "replace": "(HoldMask::Family, _) | (_, HoldMask::Family) => HoldMask::Unbound,"
         }
       ],
       "expect": [
@@ -1489,12 +1489,12 @@
       ]
     },
     "state_step_rebindable_header_matches_breaks_postcondition": {
-      "defect": "Rebindable header check ignores client admission digest.",
+      "defect": "A rebind accepts a different digest.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/state_step.rs",
-          "find": "    key_eq && require_eq && window_eq && anchor_eq && digest_eq && admission_eq && client_digest_eq\n}",
-          "replace": "    key_eq && require_eq && window_eq && anchor_eq && digest_eq && admission_eq\n}"
+          "find": "fn rebindable_header_matches(\n    key_eq: bool,\n    require_eq: bool,\n    window_eq: bool,\n    anchor_eq: bool,\n    digest_eq: bool,\n) -> bool {\n    key_eq && require_eq && window_eq && anchor_eq && digest_eq",
+          "replace": "fn rebindable_header_matches(\n    key_eq: bool,\n    require_eq: bool,\n    window_eq: bool,\n    anchor_eq: bool,\n    digest_eq: bool,\n) -> bool {\n    key_eq && require_eq && window_eq && anchor_eq"
         }
       ],
       "expect": [

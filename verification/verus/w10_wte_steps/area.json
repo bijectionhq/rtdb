@@ -982,8 +982,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
-          "find": "        || has_admission\n        || has_binding\n}",
-          "replace": "        || has_admission\n}"
+          "find": "|| has_counter || has_binding",
+          "replace": "|| has_counter"
         }
       ],
       "expect": [

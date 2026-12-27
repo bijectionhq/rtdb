@@ -921,12 +921,12 @@
       "expect": [{"file":"rust/crates/adapter-services/src/protocol/native/native_step.rs","function":"data_frame","category":"postcondition not satisfied"}]
     },
     "w13_c10_native_ordered_frame": {
-      "defect": "The ordered frame drops the generation lease requirement.",
+      "defect": "A quorum frame escapes ordering.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
-          "find": "    tag || lease || versions || quorum\n}",
-          "replace": "    tag || epochs || quorum\n}"
+          "find": "fn ordered_frame(lease: bool, versions: bool, quorum: bool) -> bool {\n    lease || versions || quorum",
+          "replace": "fn ordered_frame(lease: bool, versions: bool, quorum: bool) -> bool {\n    lease || versions"
         }
       ],
       "expect": [
@@ -1448,12 +1448,12 @@
       ]
     },
     "w13_c10_image_base_contents": {
-      "defect": "A base may omit its deadline slots.",
+      "defect": "A base image omits its erasures.",
       "mutate": [
         {
           "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
-          "find": "root != 0 && deadlines != 0 && erases != 0",
-          "replace": "root != 0 && erases != 0"
+          "find": "root != 0 && erases != 0",
+          "replace": "root != 0"
         }
       ],
       "expect": [

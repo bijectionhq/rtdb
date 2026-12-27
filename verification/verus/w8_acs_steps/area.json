@@ -343,13 +343,13 @@
         }
       ]
     },
-    "w8_verbs_read_basis_skips_edep": {
-      "defect": "Read basis check ignores EDEP evidence mismatch.",
+    "w8_verbs_read_basis_skips_evidence": {
+      "defect": "A read accepts mismatched evidence.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
-          "find": "    db_matches && speculative_matches && cut_matches && evidence_matches\n        && edep_matches\n}",
-          "replace": "    db_matches && speculative_matches && cut_matches && evidence_matches\n}"
+          "find": "fn read_page_basis_matches(\n    db_matches: bool,\n    speculative_matches: bool,\n    cut_matches: bool,\n    evidence_matches: bool,\n) -> bool {\n    db_matches && speculative_matches && cut_matches && evidence_matches",
+          "replace": "fn read_page_basis_matches(\n    db_matches: bool,\n    speculative_matches: bool,\n    cut_matches: bool,\n    evidence_matches: bool,\n) -> bool {\n    db_matches && speculative_matches && cut_matches"
         }
       ],
       "expect": [
@@ -428,13 +428,13 @@
         }
       ]
     },
-    "w8_decode_sealed_range_names_a_database": {
-      "defect": "An open of a sealed range may name its database.",
+    "w8_decode_ignores_seal_evidence": {
+      "defect": "A seal evidence request skips the live feed.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
-          "find": "    asks.named || asks.seal_evidence || asks.event_pages || asks.enrolls\n}",
-          "replace": "    asks.seal_evidence || asks.event_pages || asks.enrolls\n}"
+          "find": "fn asks_live_feed(asks: LiveFeedAsks) -> bool {\n    asks.named || asks.seal_evidence || asks.event_pages",
+          "replace": "fn asks_live_feed(asks: LiveFeedAsks) -> bool {\n    asks.named || asks.event_pages"
         }
       ],
       "expect": [

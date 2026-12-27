@@ -194,8 +194,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
-          "find": "retention_hold || matches!(live_binding, Some(false))",
-          "replace": "retention_hold || matches!(live_binding, Some(true))"
+          "find": "matches!(live_binding, Some(false))",
+          "replace": "matches!(live_binding, Some(true))"
         }
       ],
       "expect": [

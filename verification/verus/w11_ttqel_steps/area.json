@@ -2397,13 +2397,13 @@
         }
       ]
     },
-    "w11_pred_guard_scan_ignores_hold": {
-      "defect": "Skips legal-hold table with empty unit_keys.",
+    "w11_pred_guard_scan_ignores_binding": {
+      "defect": "A bound table skips its unit scan.",
       "mutate": [
         {
           "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "find": "    !unit_keys_empty || is_bound || is_hold\n}",
-          "replace": "    !unit_keys_empty || is_bound\n}"
+          "find": "fn guard_table_needs_unit_scan(\n    unit_keys_empty: bool,\n    is_bound: bool,\n) -> bool {\n    !unit_keys_empty || is_bound",
+          "replace": "fn guard_table_needs_unit_scan(\n    unit_keys_empty: bool,\n    is_bound: bool,\n) -> bool {\n    !unit_keys_empty"
         }
       ],
       "expect": [

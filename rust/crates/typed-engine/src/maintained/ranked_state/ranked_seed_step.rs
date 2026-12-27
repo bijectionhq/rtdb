@@ -123,7 +123,7 @@ pub(crate) fn describe_ready(index: usize, legs: usize, preceding_done: bool) ->
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> predicate_allowed_rule(all_times, membership, retention_hold),
+    ensures out <==> predicate_allowed_rule(all_times, membership),
 ))]
 pub(crate) fn predicate_allowed(all_times: bool, membership: bool) -> bool {
     all_times && !membership

@@ -1785,8 +1785,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "find": ") -> bool {\n    removed_rows || ended_armings || affected_series_nonempty\n}",
-          "replace": ") -> bool {\n    removed_rows || ended_armings\n}"
+          "find": "fn cut_needs_payload_purge(\n    removed_rows: bool,\n    affected_series_nonempty: bool,\n) -> bool {\n    removed_rows || affected_series_nonempty",
+          "replace": "fn cut_needs_payload_purge(\n    removed_rows: bool,\n    affected_series_nonempty: bool,\n) -> bool {\n    removed_rows"
         }
       ],
       "expect": [

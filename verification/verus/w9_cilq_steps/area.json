@@ -1341,13 +1341,13 @@
         }
       ]
     },
-    "w9_names_drop_target_allows_fork": {
-      "defect": "Drop target admits unserved fork with reservation.",
+    "w9_names_drop_target_allows_successor": {
+      "defect": "A drop accepts a target with a successor.",
       "mutate": [
         {
           "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
-          "find": "    name_matches && !has_succeeds && !has_fork_reservation\n}",
-          "replace": "    name_matches && !has_succeeds\n}"
+          "find": "fn drop_target_unserved_admitted(\n    name_matches: bool,\n    has_succeeds: bool,\n) -> bool {\n    name_matches && !has_succeeds",
+          "replace": "fn drop_target_unserved_admitted(\n    name_matches: bool,\n    has_succeeds: bool,\n) -> bool {\n    name_matches"
         }
       ],
       "expect": [

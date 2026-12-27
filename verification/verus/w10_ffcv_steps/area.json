@@ -1498,13 +1498,13 @@
         }
       ]
     },
-    "w10_rd_seek_versions_and": {
-      "defect": "Uses full VisibleAll instead of VisibleAt for index or deadlines tables.",
+    "w10_rd_seek_index_all_versions": {
+      "defect": "An index seek scans all versions.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
-          "find": "    if is_index_table || is_deadlines_table {\n        SeekVersionsMode::VisibleAt",
-          "replace": "    if is_index_table && is_deadlines_table {\n        SeekVersionsMode::VisibleAt"
+          "find": "if is_index_table {\n        SeekVersionsMode::VisibleAt",
+          "replace": "if !is_index_table {\n        SeekVersionsMode::VisibleAt"
         }
       ],
       "expect": [

@@ -95,13 +95,13 @@
         }
       ]
     },
-    "a_fork_that_an_attach_has_is_ended": {
-      "defect": "The step goes on with a fork that an attach has.",
+    "loss_despite_another_owner": {
+      "defect": "Loss is attempted while another owner holds the record.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
-          "find": "                Owner::Fork | Owner::Elsewhere => Next::Done(Ok(End::Settled)),",
-          "replace": "                Owner::Elsewhere => Next::Done(Ok(End::Settled)),\n                Owner::Fork => Next::Ask(Act::Loss(None), UnboundRun { again, stage: Stage::Losing }),"
+          "find": "Owner::Elsewhere => Next::Done(Ok(End::Settled)),",
+          "replace": "Owner::Elsewhere => Next::Ask(Act::Loss(None), UnboundRun { again, stage: Stage::Losing }),"
         }
       ],
       "expect": [
@@ -112,13 +112,13 @@
         }
       ]
     },
-    "a_discard_is_dropped_as_unbound": {
-      "defect": "The step does not finish the discard that took the fork, so its retry never finds its own end.",
+    "pending_loss_is_free": {
+      "defect": "A pending loss is treated as free.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
-          "find": "Next::Ask(Act::Discard(discard), UnboundRun { again, stage: Stage::Discarding }),",
-          "replace": "{\n                    let _ = discard;\n                    Next::Ask(Act::Loss(None), UnboundRun { again, stage: Stage::Losing })\n                }"
+          "find": "Loss::Pending => true,",
+          "replace": "Loss::Pending => false,"
         }
       ],
       "expect": [

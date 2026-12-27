@@ -1531,13 +1531,13 @@
         }
       ]
     },
-    "w11_term_outcome_maps_split_to_sealed": {
-      "defect": "Maps Split terminal decision to Sealed.",
+    "w11_term_outcome_maps_sealed_to_over": {
+      "defect": "A sealed database is reported as dropped or lost.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
-          "find": "        TerminalDecisionTag::Split => TerminalOutcomeKind::Split,",
-          "replace": "        TerminalDecisionTag::Split => TerminalOutcomeKind::Sealed,"
+          "find": "TerminalDecisionTag::Sealed => TerminalOutcomeKind::Sealed,",
+          "replace": "TerminalDecisionTag::Sealed => TerminalOutcomeKind::Over,"
         }
       ],
       "expect": [

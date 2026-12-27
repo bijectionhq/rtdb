@@ -279,12 +279,12 @@
       ]
     },
     "w13_c03_unit_filter_ordinary_posting": {
-      "defect": "Reads held postings as ordinary keys.",
+      "defect": "A non-put is treated as an ordinary posting.",
       "mutate": [
         {
           "file": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
-          "find": "    put && units && !held\n}",
-          "replace": "    units && put\n}"
+          "find": "put && units",
+          "replace": "put || units"
         }
       ],
       "expect": [
