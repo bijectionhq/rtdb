@@ -799,10 +799,15 @@ impl ControlRecords {
 
             let realm = CellName::try_from(cell.as_str().to_owned())?;
             let binding = self.binding(cell, birth.database).await?.ok_or_else(not_admitted)?;
-            if !birth.valid() || birth.feed_key != rtdb_log::feed_key::at_birth(&binding.birth.feed_key, birth.database.0)
-                || !binding.access.admits(owner.actor.member_in(&realm))
-                || !self.read_route(cell, birth.database).await?.is_some_and(|route| route.value.pool == *pool)
-            {
+            if !step::may_bind(
+                birth.valid(),
+                birth.feed_key == rtdb_log::feed_key::at_birth(&binding.birth.feed_key, birth.database.0),
+                binding.access.admits(owner.actor.member_in(&realm)),
+            ) {
+                return Err(not_admitted());
+            }
+            let route = self.read_route(cell, birth.database).await?;
+            if !step::routed_here(route.map(|route| route.value.pool == *pool)) {
                 return Err(not_admitted());
             }
 
@@ -825,7 +830,7 @@ async fn read_birth(
     register: &Register<ReceiptBirthRow>, key: &RegisterKey, owner: &ReceiptBirthOwner,
 ) -> Result<Option<ReceiptBirth>> {
     let Some(row) = register.read(key).await.map_err(Anomaly::with_prior_use_unknown)? else { return Ok(None) };
-    if row.value != owner.row(row.value.birth.clone()) || !row.value.birth.valid() {
+    if !step::answers_for(row.value == owner.row(row.value.birth.clone()), row.value.birth.valid()) {
         return Err(unknown_birth());
     }
     Ok(Some(row.value.birth))

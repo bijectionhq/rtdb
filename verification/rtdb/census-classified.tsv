@@ -5056,6 +5056,7 @@ rust/crates/cell-registers/src/records/pool_kek.rs	settle_pool_kek	shell	telling
 rust/crates/cell-registers/src/records/principal_receipt_births.rs	advance_receipt_birth_floor	shell	exchanges the floor row under floor_ruling and names each answer
 rust/crates/cell-registers/src/records/principal_receipt_births.rs	after_page	shell	builds the pass after a page; pass_bound, swept_through and births_step::another_pass decide
 rust/crates/cell-registers/src/records/principal_receipt_births.rs	authority_matches	shell	compares the active incarnation with the one that is asked for
+rust/crates/cell-registers/src/records/principal_receipt_births.rs	bind_receipt_birth	shell	Claims the key before lookup and after the reply, consults may_bind and routed_here before ordering under the revocation snapshot, and reads the winner on conflict.
 rust/crates/cell-registers/src/records/principal_receipt_births.rs	birth_key	shell	names the register of a binding, and refuses a key that is no digest
 rust/crates/cell-registers/src/records/principal_receipt_births.rs	birth_parts	shell	splits a register name in two and reads the horizon of the key that births_step::hex_decoded spells
 rust/crates/cell-registers/src/records/principal_receipt_births.rs	claim	shell	asks whether the actor is revoked, and gives back what was prepared or its refusal
@@ -5075,7 +5076,7 @@ rust/crates/cell-registers/src/records/principal_receipt_births.rs	key	shell	nam
 rust/crates/cell-registers/src/records/principal_receipt_births.rs	new	shell	makes the value from its parts
 rust/crates/cell-registers/src/records/principal_receipt_births.rs	not_admitted	shell	names the refusal of an actor
 rust/crates/cell-registers/src/records/principal_receipt_births.rs	project_receipt_birth_floor	shell	acquires the policy, then publishes a witness that raises the floor while its process leads
-rust/crates/cell-registers/src/records/principal_receipt_births.rs	read_birth	shell	reads one binding, and refuses one that is another owner's or no valid birth
+rust/crates/cell-registers/src/records/principal_receipt_births.rs	read_birth	shell	Reads one binding and passes owner-key equality and birth validity to answers_for before returning it.
 rust/crates/cell-registers/src/records/principal_receipt_births.rs	read_swept_birth	shell	reads one binding and names what stands there
 rust/crates/cell-registers/src/records/principal_receipt_births.rs	receipt_birth	shell	reads the birth between the two claims of the owner; claim decides; open callees: claim (this file), read_birth (this file)
 rust/crates/cell-registers/src/records/principal_receipt_births.rs	receipt_birth_floor	shell	takes the lower bound of the snapshot
@@ -5139,11 +5140,13 @@ rust/crates/cell-registers/src/records/receipt_reclamation.rs	pool_receipt_sweep
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	pool_sweep_matches_lease	shell	reads the stored sweep for `holds_lease`
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	pool_sweep_policy_floor	shell	one read of the sweep
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	prefix	shell	the key prefix of each source, one arm each
+rust/crates/cell-registers/src/records/receipt_reclamation.rs	prepare_receipt_sweep	shell	Acquires the evidence policy, consults receipt_watermark_cutoff and raises_watermark, and rechecks rank immediately before publishing.
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	project_pool_policy	shell	one exchange under the answer of `widening`
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	read_expired	shell	reads one receipt for `is_over`
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	receipt_authority_matches	shell	reads the active authority and compares it with the asked one
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	receipt_is_referred	shell	reads the route and the fork that a receipt names
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	receipt_parts	shell	splits a name at its separators and parses the time; `spells_time` judges the digits
+rust/crates/cell-registers/src/records/receipt_reclamation.rs	reclaim_expired_receipts_owned	shell	Bounds the request, checks authority, prepares the watermark, and calls the page sweep only after the idle and visit_claimed checks.
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	replace_pool_backlog_cursor	shell	sends one conditional write and settles it
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	require_receipt_authority	shell	refuses where `receipt_authority_matches` does not hold
 rust/crates/cell-registers/src/records/receipt_reclamation.rs	reserve_probe_window	shell	one conditional write of the probe's place

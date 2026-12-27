@@ -162,3 +162,20 @@ pub(super) fn policy_widened(required: bool, covered: Option<bool>) -> bool {
 /// Whether a pool can be left alone: it is swept to its watermark, under a policy that still holds.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> widened || !swept))]
 pub(super) fn is_idle(widened: bool, swept: bool) -> bool { !widened && swept }
+
+/// Publishing an equal watermark would needlessly require a live leadership check and a write.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> held is None || (held matches Some(at) && at < through),
+))]
+pub(super) fn raises_watermark(held: Option<i64>, through: i64) -> bool {
+    match held {
+        None => true,
+        Some(at) => at < through,
+    }
+}
+
+/// A competing sweep can finish between the idle check and the claim.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> skip_if_idle && !has_work))]
+pub(super) fn visit_claimed(skip_if_idle: bool, has_work: bool) -> bool {
+    !skip_if_idle || has_work
+}

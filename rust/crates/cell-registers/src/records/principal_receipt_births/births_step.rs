@@ -200,3 +200,21 @@ pub(super) fn lease_stands(same_tag: bool, same_write: bool, same_tenure: bool) 
 pub(super) fn tries_again(attempt: usize, budget: usize) -> bool {
     attempt < budget && budget - attempt > 1
 }
+
+/// Check the birth and its audience before looking up the current route.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> valid && same_feed && member))]
+pub(super) fn may_bind(valid: bool, same_feed: bool, member: bool) -> bool {
+    valid && same_feed && member
+}
+
+/// A missing route gives no pool authority to bind the key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> here == Some(true)))]
+pub(super) fn routed_here(here: Option<bool>) -> bool {
+    matches!(here, Some(true))
+}
+
+/// A row answers for this key only if the owner and issued key match and its feed is well formed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> same_owner_key && valid))]
+pub(super) fn answers_for(same_owner_key: bool, valid: bool) -> bool {
+    same_owner_key && valid
+}

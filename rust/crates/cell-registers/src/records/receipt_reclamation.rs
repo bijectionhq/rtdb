@@ -16,7 +16,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod receipt_reclamation_step;
 
-use std::{collections::BTreeSet, convert::Infallible};
+use std::{collections::BTreeSet, convert::Infallible, ops::ControlFlow};
 
 use rtdb_effects::plan::drive;
 use rtdb_register_schema::register::RegisterPrefix;
@@ -815,6 +815,37 @@ impl ControlRecords {
         ).await?;
 
         let wm_key = self.receipt_watermark_key(pool)?;
+        let required_policy = match self.prepare_receipt_sweep(
+            cell, pool, &wm_key, leader, authority, advance, retry_for, max_future_skew_millis,
+        ).await? {
+            ControlFlow::Break(fenced) => return Ok(fenced),
+            ControlFlow::Continue(policy) => policy,
+        };
+
+        let Some(watermark) = self.receipt_watermarks().read_identified(&wm_key).await? else {
+            return Ok(ReceiptReclaimOutcome::default());
+        };
+
+        if skip_if_idle && self.sweep_is_idle(cell, pool, authority, required_policy, watermark.value).await? {
+            return Ok(ReceiptReclaimOutcome::default());
+        }
+
+        let lease = self
+            .claim_pool_receipt_sweep(cell, pool, leader, authority)
+            .await?;
+        if !reclamation_step::visit_claimed(skip_if_idle, lease.has_work_at(watermark.value)) {
+            return Ok(ReceiptReclaimOutcome::default());
+        }
+        self.sweep_expired_receipts_page(cell, &lease, page_limit, delete_limit)
+            .await
+    }
+
+    /// Acquire the requested policy before projecting a witnessed cutoff, or stop on loss of rank.
+    #[allow(clippy::too_many_arguments)]
+    async fn prepare_receipt_sweep(
+        &self, cell: &Cell, pool: &Pool, wm_key: &RegisterKey, leader: impl ReceiptLeader,
+        authority: Option<Uuid>, advance: WatermarkAdvanceEvidence, retry_for: Duration, max_future_skew_millis: i64,
+    ) -> Result<ControlFlow<ReceiptReclaimOutcome, Option<ValidatedClockBounds>>> {
         let required_policy = match advance {
             WatermarkAdvanceEvidence::DrainOnly => None,
             WatermarkAdvanceEvidence::NoWitness { target_policy } => {
@@ -829,32 +860,16 @@ impl ControlRecords {
                 let effective = target_policy.join(persisted).join(snapshot.value.bounds);
                 if let ReceiptCutoff::AdvanceTo(through) = crate::timing::receipt_watermark_cutoff(
                     &witness, effective, retry_for, max_future_skew_millis,
-                ) && self.receipt_watermarks().read(&wm_key).await?.is_none_or(|row| row.value < through) {
+                ) && reclamation_step::raises_watermark(self.receipt_watermarks().read(wm_key).await?.map(|row| row.value), through) {
                     if !leader.ranked(authority).await? {
-                        return Ok(ReceiptReclaimOutcome { fenced: true, more: true, ..Default::default() });
+                        return Ok(ControlFlow::Break(ReceiptReclaimOutcome { fenced: true, more: true, ..Default::default() }));
                     }
                     self.decide_clock(cell, &snapshot, Publication::Watermark { pool: pool.clone(), through }).await?;
                 }
                 Some(persisted)
             }
         };
-
-        let Some(watermark) = self.receipt_watermarks().read_identified(&wm_key).await? else {
-            return Ok(ReceiptReclaimOutcome::default());
-        };
-
-        if skip_if_idle && self.sweep_is_idle(cell, pool, authority, required_policy, watermark.value).await? {
-            return Ok(ReceiptReclaimOutcome::default());
-        }
-
-        let lease = self
-            .claim_pool_receipt_sweep(cell, pool, leader, authority)
-            .await?;
-        if skip_if_idle && !lease.has_work_at(watermark.value) {
-            return Ok(ReceiptReclaimOutcome::default());
-        }
-        self.sweep_expired_receipts_page(cell, &lease, page_limit, delete_limit)
-            .await
+        Ok(ControlFlow::Continue(required_policy))
     }
 
     /// Whether the stored sweep of `pool` came to `watermark` under a policy that covers the `required` one.

@@ -121352,6 +121352,7 @@
         "rtdb_cell_registers::records::names::names_step::unserved_database_ended": "rust/crates/cell-registers/src/records/names/names_step.rs",
         "rtdb_cell_registers::records::pool_hold::hold_step::holds_any": "rust/crates/cell-registers/src/records/pool_hold/hold_step.rs",
         "rtdb_cell_registers::records::principal_receipt_births::births_step::another_pass": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
+        "rtdb_cell_registers::records::principal_receipt_births::births_step::answers_for": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
         "rtdb_cell_registers::records::principal_receipt_births::births_step::asks_nothing": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
         "rtdb_cell_registers::records::principal_receipt_births::births_step::birth_turn": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
         "rtdb_cell_registers::records::principal_receipt_births::births_step::hex_byte": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
@@ -121359,10 +121360,12 @@
         "rtdb_cell_registers::records::principal_receipt_births::births_step::hex_digit": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
         "rtdb_cell_registers::records::principal_receipt_births::births_step::keeps_tenure": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
         "rtdb_cell_registers::records::principal_receipt_births::births_step::lease_stands": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
+        "rtdb_cell_registers::records::principal_receipt_births::births_step::may_bind": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
         "rtdb_cell_registers::records::principal_receipt_births::births_step::may_rest": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
         "rtdb_cell_registers::records::principal_receipt_births::births_step::names_a_feed": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
         "rtdb_cell_registers::records::principal_receipt_births::births_step::page_bound": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
         "rtdb_cell_registers::records::principal_receipt_births::births_step::raises_floor": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
+        "rtdb_cell_registers::records::principal_receipt_births::births_step::routed_here": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
         "rtdb_cell_registers::records::principal_receipt_births::births_step::tries_again": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
         "rtdb_cell_registers::records::quarantine::quarantine_step::clear": "rust/crates/cell-registers/src/records/quarantine_step.rs",
         "rtdb_cell_registers::records::quarantine::quarantine_step::evidence_lengths": "rust/crates/cell-registers/src/records/quarantine_step.rs",
@@ -121395,10 +121398,12 @@
         "rtdb_cell_registers::records::receipt_reclamation::receipt_reclamation_step::names_pool": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
         "rtdb_cell_registers::records::receipt_reclamation::receipt_reclamation_step::pause_after": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
         "rtdb_cell_registers::records::receipt_reclamation::receipt_reclamation_step::policy_widened": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+        "rtdb_cell_registers::records::receipt_reclamation::receipt_reclamation_step::raises_watermark": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
         "rtdb_cell_registers::records::receipt_reclamation::receipt_reclamation_step::spelled": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
         "rtdb_cell_registers::records::receipt_reclamation::receipt_reclamation_step::spells_time": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
         "rtdb_cell_registers::records::receipt_reclamation::receipt_reclamation_step::still_asks": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
         "rtdb_cell_registers::records::receipt_reclamation::receipt_reclamation_step::visit": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+        "rtdb_cell_registers::records::receipt_reclamation::receipt_reclamation_step::visit_claimed": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
         "rtdb_cell_registers::records::receipt_write_step::finishing": "rust/crates/cell-registers/src/records/receipt_write_step.rs",
         "rtdb_cell_registers::records::receipt_write_step::fork_stamp": "rust/crates/cell-registers/src/records/receipt_write_step.rs",
         "rtdb_cell_registers::records::receipt_write_step::repeating": "rust/crates/cell-registers/src/records/receipt_write_step.rs",
@@ -123610,6 +123615,36 @@
           "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
           "find": "    dropped || loss_decided || ended_record\n}",
           "replace": "    dropped || ended_record\n}"
+        },
+        "binding_ignores_the_audience": {
+          "function": "rtdb_cell_registers::records::principal_receipt_births::births_step::may_bind",
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
+          "find": "    valid && same_feed && member",
+          "replace": "    valid && same_feed"
+        },
+        "binding_accepts_an_absent_route": {
+          "function": "rtdb_cell_registers::records::principal_receipt_births::births_step::routed_here",
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
+          "find": "matches!(here, Some(true))",
+          "replace": "matches!(here, Some(true) | None)"
+        },
+        "another_owners_row_answers": {
+          "function": "rtdb_cell_registers::records::principal_receipt_births::births_step::answers_for",
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
+          "find": "    same_owner_key && valid",
+          "replace": "    valid"
+        },
+        "equal_watermark_demands_leadership": {
+          "function": "rtdb_cell_registers::records::receipt_reclamation::receipt_reclamation_step::raises_watermark",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "find": "Some(at) => at < through,",
+          "replace": "Some(at) => at <= through,"
+        },
+        "forced_sweep_skips_a_completed_claim": {
+          "function": "rtdb_cell_registers::records::receipt_reclamation::receipt_reclamation_step::visit_claimed",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "find": "    !skip_if_idle || has_work",
+          "replace": "    has_work"
         }
       },
       "areas_only": [
