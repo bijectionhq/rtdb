@@ -79,7 +79,7 @@ impl<'a> SpatialTests<'a> {
             };
             Scored { field, value, row, tests: self }
         };
-        self.terms.iter().all(|term| meaning::decided(term, &read, true))
+        self.terms.iter().all(|term| meaning::decided(term, &read, true)) && self.refusal.get().is_none()
     }
 
     /// Check a single row before the caller can stop or publish a partial page.
@@ -121,6 +121,25 @@ impl Cell for Scored<'_, '_> {
 mod tests {
     use super::*;
     use crate::{filter::{Column, ValidSelect}, model::{F64, TableName, ValidTime}};
+
+    #[test]
+    fn a_true_disjunct_cannot_publish_a_row_after_a_spatial_refusal() {
+        let predicate = Predicate {
+            table: TableName::new("app", "places").unwrap(), places: [vec![2]].into(),
+            families: Default::default(), valid: ValidSelect::All,
+            filter: Some(Filter::Or(vec![
+                Filter::Spatial { column: "bad".into(), area: SpatialArea::Knn { lon: F64(0.0), lat: F64(0.0) } },
+                Filter::Compare { column: Column::Field("ok".into()), op: crate::filter::Compare::Eq, value: Value::Int64(1) },
+            ])),
+        };
+        let row = Row {
+            id: vec![1], place: vec![2], valid: ValidTime::ALWAYS, expires: None, units: Default::default(),
+            columns: [("bad".into(), Value::Geometry(vec![0])), ("ok".into(), Value::Int64(1))].into(),
+        };
+        let tests = SpatialTests::new(&predicate).unwrap();
+        assert!(!tests.matches(&row));
+        assert!(tests.finish().unwrap_err().code.is(&crate::errors::STORED_GEOMETRY));
+    }
 
     #[test]
     fn one_area_on_two_columns_keeps_distinct_scorers_and_sql_unknowns() {

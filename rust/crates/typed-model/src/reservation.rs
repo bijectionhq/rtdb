@@ -158,17 +158,20 @@ impl Footprint {
         let predicate = self.predicate();
         let change = changes.get(&predicate.table);
         if change.is_some_and(|change| change.wholesale.is_some()) { return true; }
-        let Self::Signed { dependency, .. } = self else {
-            return change.is_some_and(|change| change.images.iter().any(|(_, row)| predicate.matches(row)));
-        };
+        let row_changed = change.is_some_and(|change| {
+            let Ok(tests) = crate::filter::SpatialTests::new(predicate) else { return true };
+            change.images.iter().any(|(_, row)| {
+                let Ok(selected) = tests.check(row) else { return true };
+                let Self::Signed { dependency, .. } = self else { return selected };
+                touches(&dependency.parts_at(&row.place), Asked {
+                    selected, timed: predicate.valid.admits(&row.valid), grows: predicate.grows(),
+                })
+            })
+        });
+        let Self::Signed { dependency, .. } = self else { return row_changed };
         let registry_replaced = dependency.memberships()
             .any(|membership| TableName::new(&membership.section.table.schema, &membership.section.table.table)
                 .and_then(|table| changes.get(&table)).is_some_and(|change| change.wholesale.is_some()));
-        let row_changed = change.is_some_and(|change| change.images.iter().any(|(_, row)| {
-            touches(&dependency.parts_at(&row.place), Asked {
-                selected: predicate.matches(row), timed: predicate.valid.admits(&row.valid), grows: predicate.grows(),
-            })
-        }));
         // A posting that expired before the instant the guard read at was never in its answer.
         let read = |section: &SectionKey, entry: &SignedEntry| dependency.live_at(section).is_none_or(|instant| {
             entry.temporal_bounds().is_none_or(|(_, expires)| instant.0 < expires)
@@ -218,6 +221,28 @@ mod tests {
             table: TableName::new("app", "items").unwrap(), places: [place.to_vec()].into(), families: Default::default(),
             valid: ValidSelect::All, filter: None,
         })
+    }
+
+    #[test]
+    fn unreadable_geometry_conflicts_even_without_a_signed_posting() {
+        use crate::{filter::Filter, model::{F64, Row, ValidTime, Value}, query::SpatialArea};
+
+        let mut predicate = footprint(b"a").predicate().clone();
+        predicate.filter = Some(Filter::Spatial {
+            column: "shape".into(), area: SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(1.0) },
+        });
+        let row = Row {
+            id: vec![1], place: b"a".to_vec(), valid: ValidTime::ALWAYS, expires: None, units: Default::default(),
+            columns: [("shape".into(), Value::Geometry(vec![0]))].into(),
+        };
+        let change = TableChanges { images: vec![(rtdb_value::coord::Version(1), row)], ..Default::default() };
+        let changes = BTreeMap::from([(predicate.table.clone(), change)]);
+        for held in [
+            Footprint::Predicate(predicate.clone()),
+            Footprint::Signed { predicate, dependency: DerivedFootprint::place_selection() },
+        ] {
+            assert!(held.changed(&changes, &IndexDelta::default(), &BTreeSet::new()));
+        }
     }
 
     #[test]

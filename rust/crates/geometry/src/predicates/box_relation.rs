@@ -384,24 +384,21 @@ fn between_poles(p: Pos, q: Pos, work: &mut GeometryWork) -> Result<Vec<Run>, Ge
         let pole = if arcs::descent(a, b, a, work)? < 0 { 90.0 } else { -90.0 };
         return Ok(vec![meridian(p[0], p[1], pole), meridian(q[0], pole, q[1])]);
     }
-    // Subtraction can round to exactly half a turn even when the plane
-    // misses both poles. Unwrap the written endpoint in the exact direction.
-    let far = if near_half_turn {
-        if eastward > 0 && q[0] < p[0] {
-            q[0] + crate::boxes::TURN
-        } else if eastward < 0 && q[0] > p[0] {
-            q[0] - crate::boxes::TURN
-        } else {
-            q[0]
-        }
+    // Near a half turn the exact orientation decides which way to unwrap.
+    // Shift the larger longitude so a small offset from zero survives rounding.
+    let (from, to) = if !near_half_turn {
+        (p[0], shorter_way(p[0], q[0]))
+    } else if eastward > 0 && q[0] < p[0] || eastward < 0 && q[0] > p[0] {
+        let turn = if eastward > 0 { crate::boxes::TURN } else { -crate::boxes::TURN };
+        if p[0].abs() >= q[0].abs() { (p[0] - turn, q[0]) } else { (p[0], q[0] + turn) }
     } else {
-        shorter_way(p[0], q[0])
+        (p[0], q[0])
     };
-    if !leaves_its_meridian(eastward, p[0], far) {
+    if !leaves_its_meridian(eastward, from, to) {
         // The ends' longitudes differ by less than their directions resolve.
-        return Ok(vec![Run::Meridian { west: p[0].min(far), east: p[0].max(far), from: p[1], to: q[1] }]);
+        return Ok(vec![Run::Meridian { west: from.min(to), east: from.max(to), from: p[1], to: q[1] }]);
     }
-    let (start, end) = ((p[0], p[1]), (far, q[1]));
+    let (start, end) = ((from, p[1]), (to, q[1]));
     Ok(vec![Run::Arc(if eastward > 0 {
         Arc { west: a, east: b, from: start, to: end }
     } else {
@@ -605,6 +602,30 @@ mod tests {
             assert!(box_covers(&line, area(-180.0, 0.0, 0.0, 0.0), work)?);
             let [west, _, east, _] = arcs::arc_bounds(a, b);
             assert!(west <= -90.0 && east >= -90.0 || west <= 270.0 && east >= 270.0);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn unwrapping_a_near_half_turn_preserves_the_small_endpoint_in_both_directions() -> Result<(), GeometryRefusal> {
+        let work = &mut GeometryWork::default();
+        for sign in [1.0, -1.0] {
+            let seam = [sign * 180.0, 0.0];
+            let line = |x, reverse| {
+                let end = [sign * x, 0.0];
+                let points = if reverse { vec![end, seam] } else { vec![seam, end] };
+                prepared(Kind::LineString, Coords::Points(points))
+            };
+            let (outside, short) = if sign > 0.0 {
+                (area(0.0, -1.0, 10.0, 1.0), area(-180.0, 0.0, -2.5e-14, 0.0))
+            } else {
+                (area(-10.0, -1.0, 0.0, 1.0), area(2.5e-14, 0.0, 180.0, 0.0))
+            };
+            for reverse in [false, true] {
+                assert!(!box_intersects(&line(-1e-14, reverse), outside, work)?);
+                assert!(!box_covers(&line(-2e-14, reverse), short, work)?);
+                assert!(box_covers(&line(-2.5e-14, reverse), short, work)?);
+            }
         }
         Ok(())
     }

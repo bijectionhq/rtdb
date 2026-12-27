@@ -45432,3 +45432,4 @@ rust/crates/xtql/src/literal.rs	utc_instant	shell	complete abbreviated UTC dates
 rust/crates/xtql/src/literal.rs	value	shell	dispatch scalar EDN forms and tagged values
 rust/crates/xtql/src/literal.rs	within_limit	shell	thin XTQL EDN/literal/cast shell delegating pure validation and variant decisions to verified xtql_step
 rust/crates/xtql/src/literal.rs	zoned_instant	shell	select the requested zone representation after parsing
+rust/crates/typed-model/src/query/spatial_join.rs	stored_region	shell	validates a stored spatial-join left geometry and maps corruption or work limits to STORED_GEOMETRY or LimitExceeded

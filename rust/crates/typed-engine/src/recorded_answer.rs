@@ -543,10 +543,12 @@ impl RecordedAnswer {
             Shape::Fuse { components, .. } => components.first().map(|component| &component.staged),
             _ => None,
         }.unwrap_or(&self.query.staged);
+        let tests = rtdb_typed_model::filter::SpatialTests::new(predicate);
         admitted_staged_rows(staged, self.witness.cut().system_time, access, visibility)
             .filter(move |row| match self.query.shape {
                 Shape::Text { .. } | Shape::Fuse { .. } => predicate.admits_place(&row.place) && predicate.valid.admits(&row.valid),
-                _ => predicate.matches(row),
+                // Only a definite miss can remove a dependency from custody and expiry checks.
+                _ => !tests.as_ref().is_ok_and(|tests| matches!(tests.check(row), Ok(false))),
             })
     }
 
@@ -1058,6 +1060,35 @@ mod tests {
                 assert_eq!(RecordedAnswer::open_live_witness(presented, &body, supplied_recipe, |_, _| Ok(())).unwrap_err().code, invalid);
             }
         }
+    }
+
+    #[test]
+    fn a_refused_staged_spatial_test_retains_custody_and_expiry() {
+        use rtdb_typed_model::{
+            filter::{Filter, Predicate}, model::{ValidTime, Value}, query::{SpatialArea, Staged},
+        };
+
+        let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(39) };
+        let predicate = Predicate {
+            table: TableName::new("app", "places").unwrap(), places: [vec![2]].into(),
+            families: Default::default(), valid: ValidSelect::All,
+            filter: Some(Filter::Spatial {
+                column: "shape".into(), area: SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(1.0) },
+            }),
+        };
+        let staged = Staged::new(vec![Row {
+            id: vec![1], place: vec![2], valid: ValidTime::ALWAYS, expires: Some(40), units: [vec![3]].into(),
+            columns: [("shape".into(), Value::Geometry(vec![0]))].into(),
+        }], vec![]).unwrap();
+        let answer = RecordedAnswer {
+            witness: WitnessEvidence::new(cut, 1, &ScopeFilter::Unrestricted, (&predicate).into(),
+                DerivedFootprint::place_selection(), cut.system_time),
+            query: Query { predicate, shape: Shape::Count, staged, section_after: None },
+            spans_places: false, digest: [0; 32], erasure: AnswerErasure::default(), aggregate_page: false, live_summary: None,
+        };
+        assert_eq!(answer.staged_dependencies(RowAccess::All, None).count(), 1);
+        assert!(answer.staged_expired_at(Timestamp(40), RowAccess::All, None));
+        assert!(!answer.staged_expired_at(Timestamp(40), RowAccess::Hidden, None));
     }
 
     #[test]

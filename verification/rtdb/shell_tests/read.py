@@ -970,8 +970,13 @@ class ReadShellTests(ShellCase):
     def test_a_nearest_join_refuses_a_list_that_was_cut_short(self):
         self.check_rejected_replacements(
             "answer-guard", "a nearest join passes on a right list only when it is whole",
-            "if !crate::request_limit::is_whole_list(page.rows.len(), page.resume.is_some(), *per as usize) {",
+            "if !rtdb_typed_model::request_limit::is_whole_list(page.rows.len(), page.resume.is_some(), per) {",
             ("if page.rows.is_empty() {",),
+        )
+        self.check_rejected_replacements(
+            "answer-guard", "a nearest join passes on a right list only when it is whole",
+            "pages.push(nearest_right_page(side, *per as usize, &mut bytes, max_page_bytes)?);",
+            ("pages.push(nearest_right_page(side, 0, &mut bytes, max_page_bytes)?);",),
         )
 
     def test_a_claim_about_the_present_needs_a_confirmed_head(self):

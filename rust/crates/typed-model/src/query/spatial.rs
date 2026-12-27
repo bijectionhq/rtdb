@@ -269,7 +269,7 @@ pub fn split(entry: &SignedEntry) -> ReadResult<(Vec<u8>, u64, Vec<u8>)> {
 }
 
 /// A read whose exact predicates exceed the geometry work bound is refused as a limit, as one over its candidate bound is.
-fn geometry_limit(refusal: GeometryRefusal) -> Anomaly {
+pub(super) fn geometry_limit(refusal: GeometryRefusal) -> Anomaly {
     match spatial_step::map_geometry_refusal(refusal.bound.is_some()) {
         RefusalMapping::RowCountLimit => Anomaly::from_code(
             Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount)).code(),
@@ -302,7 +302,13 @@ impl SpatialArea {
             }
             Self::NearGeometry { wkb, radius_m } => prepare_near_geometry(wkb, *radius_m, &mut GeometryWork::default()),
             Self::Knn { lon, lat } if point(lon.0, lat.0) => Area::distance([lon.0, lat.0], f64::INFINITY),
-            Self::Intersects { wkb, relation, distance_m } => prepare_intersects(wkb, *relation, *distance_m),
+            Self::Intersects { wkb, relation, distance_m } => {
+                relation.check_distance(*distance_m)?;
+                if !spatial_step::prepare_intersects_valid(wkb.len(), distance_m.is_some(), distance_m.is_none_or(distance)) {
+                    return Err("Invalid spatial coordinates, distance, or WKB size".into());
+                }
+                prepare_intersects(wkb, *relation, *distance_m, &mut GeometryWork::default()).map_err(|refusal| refusal.to_string())
+            }
             _ => Err("Invalid spatial coordinates, distance, or WKB size".into()),
         }
     }
@@ -327,17 +333,13 @@ pub(super) fn prepare_near_geometry(wkb: &[u8], radius_m: Option<F64>, work: &mu
     Ok(Area::Distance { centre: None, origin: Some(origin), radius_m })
 }
 
-fn prepare_intersects(wkb: &[u8], relation: SpatialRelation, distance_m: Option<F64>) -> Result<Area, String> {
-    relation.check_distance(distance_m)?;
-    if !spatial_step::prepare_intersects_valid(wkb.len(), distance_m.is_some(), distance_m.is_none_or(distance)) {
-        return Err("Invalid spatial coordinates, distance, or WKB size".into());
-    }
+pub(super) fn prepare_intersects(
+    wkb: &[u8], relation: SpatialRelation, distance_m: Option<F64>, work: &mut GeometryWork,
+) -> Result<Area, GeometryRefusal> {
     let declaration = GeometryDeclaration { space: GeometrySpace::wgs84_xy(), size: Size::Large };
-    let mut work = GeometryWork::default();
-    let region = decode_with_work(wkb, &declaration.space, &declaration.limits(), &mut work)
-        .map_err(|refusal| refusal.to_string())?;
+    let region = decode_with_work(wkb, &declaration.space, &declaration.limits(), work)?;
     if region.is_empty() { return Ok(Area::Empty); }
-    let region = PreparedGeometry::new(region, Preparation::Topology, &mut work).map_err(|refusal| refusal.to_string())?;
+    let region = PreparedGeometry::new(region, Preparation::Topology, work)?;
     let predicate = match distance_m {
         Some(distance) => RegionPredicate::Distance(distance.0),
         None => RegionPredicate::Topology(relation),

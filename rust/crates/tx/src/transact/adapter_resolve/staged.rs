@@ -15,6 +15,7 @@ impl TransactState {
         &self, reads: &rtdb_fold_persisted::persisted::ReadSet, part: &crate::publication::Part,
     ) -> Result<Lookup<Option<rtdb_fold_persisted::history::StagedUnchangedPrefix>>> {
         use rtdb_fold_persisted::history::StagedUnchangedPrefix;
+        use rtdb_typed_model::filter::SpatialTests;
         crate::transact::receipts::lookup_view(reads, self.head(), |view| {
             let through = view.cut.basis.position();
             let definitions = definitions(view)?;
@@ -26,7 +27,8 @@ impl TransactState {
                     if !predicate.has_membership() && predicate.pinned_keys().is_none()
                         && definition_at_or_before(view, &predicate.table.table_ref(), through)
                         && predicate.check(&def.def).is_ok()
-                        && staged_step::all_clear(&sought_rows(view, def, predicate)?, |row| !predicate.matches(row))
+                        && let Ok(tests) = SpatialTests::new(predicate)
+                        && staged_step::all_clear(&sought_rows(view, def, predicate)?, |row| matches!(tests.check(row), Ok(false)))
                     {
                         absent_guards.insert(u32::try_from(index).map_err(|_| invalid_record())?);
                     }
@@ -35,11 +37,12 @@ impl TransactState {
                 let adapter::Guard::Unchanged { predicate, since } = guard else { continue; };
                 let Some(def) = definitions.get(&predicate.table).filter(|def| prefix_eligible(view, def)) else { continue; };
                 if *since > through || predicate.check(&def.def).is_err() { continue; }
+                let Ok(tests) = SpatialTests::new(predicate) else { continue; };
                 if let Ok(changes) = place_changes(view, def, predicate, Version(*since), view.cut.system_time)?
                     && staged_step::review_changes(changes.wholesale.is_some(), changes.expiring.len(), changes.redacted.is_some())
                     && staged_step::all_clear(&changes.images, |(at, row)| {
                         rtdb_typed_model::judge::judge_step::image_in_window(*since, through, at.0)
-                            .is_some_and(|in_window| !in_window || !predicate.matches(row))
+                            .is_some_and(|in_window| !in_window || matches!(tests.check(row), Ok(false)))
                     })
                 {
                     guards.insert(u32::try_from(index).map_err(|_| invalid_record())?);

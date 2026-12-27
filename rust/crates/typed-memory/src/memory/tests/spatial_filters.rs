@@ -434,3 +434,55 @@ fn both_joins_share_one_ceiling_across_the_left_and_two_right_pages() {
         assert!(refusal.reason.code.is(&rtdb_typed_model::errors::READ_PAGE_BYTES));
     }
 }
+
+#[test]
+fn joins_charge_only_emitted_left_projections_even_when_resuming_with_a_skip() {
+    use rtdb_typed_model::{query::{JoinRight, SpatialRelation}, read::AnswerCharge};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![Mutation::Define(definition_with_locations(true))]);
+    let wide = vec![3; 32 * 1024];
+    apply(&mut db, 2, (1..=3).map(|id| put_scoped_vector(location(id, f64::from(id), "fox", 1, &wide))).collect());
+    let at = db.cut().basis.position();
+    let exact = |query: &Query| {
+        let read = |cap| complete(db.read_bounded(
+            std::slice::from_ref(query), Some(at), &ScopeFilter::Unrestricted, 1 << 24, cap, Timestamp(20), None,
+        ));
+        let expected = read(None).unwrap().result.answers.remove(0).answer;
+        let mut charge = AnswerCharge::new(Some(u64::MAX));
+        charge.materialized(&expected, None);
+        let cap = u64::MAX - charge.remaining().unwrap();
+        assert_eq!(read(Some(cap)).unwrap().result.answers[0].answer, expected);
+        expected
+    };
+    let project = Projection::Columns(["amount".into()].into());
+    let right = JoinRight { predicate: text().predicate, index: "geo".into(), project: project.clone(), staged: Staged::default() };
+    let area = SpatialArea::Knn { lon: F64(0.0), lat: F64(0.0) };
+    let mut spatial = Query {
+        shape: Shape::SpatialJoin {
+            index: "geo".into(), area: area.clone(), right: right.clone(), relation: SpatialRelation::Intersects,
+            distance_m: None, project: project.clone(), limit: 1, after: None,
+        },
+        ..text()
+    };
+    for id in 1_u8..=3 {
+        let Answer::Joined { left, resume, .. } = exact(&spatial) else { panic!("joined page") };
+        assert_eq!(left.rows.len(), 1);
+        let ((row, _), _) = &left.rows[0];
+        assert_eq!(row.id, vec![id]);
+        assert_eq!(row.columns, BTreeMap::from([("amount".into(), Value::Int64(1))]));
+        assert_eq!(resume.as_ref().map(|cursor| cursor.skip), (id < 3).then_some(u32::from(id)));
+        let Shape::SpatialJoin { after, .. } = &mut spatial.shape else { unreachable!() };
+        *after = resume;
+    }
+    let nearest = Query {
+        shape: Shape::NearestJoin {
+            left: Box::new(Shape::Spatial { index: "geo".into(), area, project, limit: 2, after: None }),
+            origin: "location".into(), right, radius_m: F64(100.0), per: 1, after: None,
+        },
+        ..text()
+    };
+    let Answer::Joined { left, right, resume, .. } = exact(&nearest) else { panic!("joined page") };
+    assert_eq!((left.rows.len(), right.len()), (2, 2));
+    assert!(resume.is_some());
+}

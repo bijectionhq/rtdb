@@ -22,12 +22,14 @@
 //! of at most [`NEAREST_PER`] facts. Each right read is complete, so a page
 //! always ends after its last left fact and resumes the left ranking alone.
 
-use rtdb_geometry::GeometryWork;
+use rtdb_geometry::{GeometryWork, TierBound};
 use serde::{Deserialize, Serialize};
 
 use rtdb_value::{coord::Cut, error::Result as ReadResult};
 
-use super::spatial::{Area, ground_point, of_row, point, prepare_near_geometry, stored_geometry};
+use super::spatial::{
+    Area, MAX_WKB_BYTES, SpatialRelation, geometry_limit, ground_point, of_row, point, prepare_intersects, prepare_near_geometry,
+};
 use super::{Nearness, Projection, Query, RankedCursor, Shape, SpatialArea, Staged, answer_admission as admission, check_ranked_cut};
 use crate::{
     filter::Predicate,
@@ -158,6 +160,19 @@ fn geometry_origin(wkb: &[u8], radius_m: F64, work: &mut GeometryWork) -> ReadRe
     Ok(Some(SpatialArea::NearGeometry { wkb: wkb.to_vec(), radius_m: Some(radius_m) }))
 }
 
+/// Prepare the stored operand with the same work allowance as its right probe.
+fn stored_region(wkb: &[u8], relation: SpatialRelation, distance_m: Option<F64>, work: &mut GeometryWork) -> ReadResult<()> {
+    let corrupt = |detail: String| rtdb_value::error::Anomaly::from_code(crate::errors::STORED_GEOMETRY, detail);
+    if wkb.len() > MAX_WKB_BYTES { return Err(corrupt("A stored join geometry exceeds the WKB size limit".into())); }
+    prepare_intersects(wkb, relation, distance_m, work).map(drop).map_err(|refusal| {
+        if refusal.bound.is_some_and(|bound| matches!(bound.kind, TierBound::WorkSteps | TierBound::AllocatedBytes)) {
+            geometry_limit(refusal)
+        } else {
+            corrupt(refusal.to_string())
+        }
+    })
+}
+
 impl Query {
     /// The join's left page: its own index and area, every column, so each
     /// fact's geometry is at hand, and the left cursor of `after`.
@@ -179,10 +194,21 @@ impl Query {
     pub fn join_right(&self, row: &Row, column: &str, after: Option<RankedCursor>, limit: u32) -> ReadResult<Option<Query>> {
         let Shape::SpatialJoin { right, relation, distance_m, .. } = &self.shape else { return Err(super::other_shape()) };
         relation.check_distance(*distance_m).map_err(crate::read::invalid_predicate)?;
+        if distance_m.is_some_and(|distance| !admission::valid_distance(distance.0.to_bits())) {
+            return Err(crate::read::invalid_predicate(join_refusal(JoinFault::Distance)));
+        }
         let wkb = match row.columns.get(column) {
-            Some(Value::Point { lon, lat }) => ground_point([lon.0, lat.0]).wkb(),
+            Some(Value::Point { lon, lat }) => {
+                if !point(lon.0, lat.0) {
+                    return Err(of_row(rtdb_value::error::Anomaly::from_code(
+                        crate::errors::STORED_GEOMETRY, "A stored join point lies outside WGS84",
+                    ), row));
+                }
+                ground_point([lon.0, lat.0]).wkb()
+            }
             Some(Value::Geometry(wkb)) => {
-                stored_geometry(wkb).map_err(|refusal| of_row(refusal, row))?;
+                stored_region(wkb, *relation, *distance_m, &mut GeometryWork::default())
+                    .map_err(|refusal| of_row(refusal, row))?;
                 wkb.clone()
             }
             _ => return Ok(None),
@@ -336,7 +362,11 @@ fn join_refusal(fault: JoinFault) -> String {
 #[test]
 fn a_stored_origin_that_exhausts_probe_preparation_is_not_a_bad_request() {
     let wkb = ground_point([1.0, 2.0]).wkb();
-    assert!(stored_geometry(&wkb).is_ok());
+    use rtdb_value::error::{IncorrectKind, Kind, LimitKind};
+
+    assert!(super::spatial::stored_geometry(&wkb).is_ok());
+    let refused = stored_region(&wkb, SpatialRelation::Intersects, None, &mut GeometryWork::with_limits(0, 0)).unwrap_err();
+    assert!(refused.is(&Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount))));
     let refused = geometry_origin(&wkb, F64(10.0), &mut GeometryWork::with_limits(0, 0)).unwrap_err();
     assert!(refused.code.is(&crate::errors::STORED_GEOMETRY));
 }

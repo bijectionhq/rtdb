@@ -494,6 +494,7 @@ rule ReleaseAbandonedPublication {
 -- A lapsed leg refuses the whole decision with no edits, and a retained Publish receipt still answers its original decision.
 -- Stage can retain a checked prefix for a public, non-expiring Unchanged guard, including a guard in the shared condition.
 -- Stage can record a proven Absent range on a public, non-expiring table whose local definition is held.
+-- If spatial preparation or an in-scope row test refuses, Stage certifies no prefix for that guard.
 -- Publish checks only changed keys against a proven absence while its definition, mask and readable prefix still hold.
 -- A pinned key, membership-backed predicate, failed absence or invalidated prefix uses the ordinary check.
 -- The guard prefix is bound to the part leaf, its observed erasure admission and the staged predecessor.

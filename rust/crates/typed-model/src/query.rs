@@ -1195,7 +1195,6 @@ mod tests {
     #[test]
     fn both_spatial_joins_identify_the_left_row_that_holds_unreadable_geometry() {
         let (mut left, _) = row(&[0x0a, 0xff], &[7], 1, "");
-        left.columns.insert("shape".into(), Value::Geometry(vec![1, 2, 3]));
         let area = SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(500.0) };
         let right = JoinRight {
             predicate: query(Shape::Count).predicate, index: "by_shape".into(), project: Projection::All, staged: Staged::default(),
@@ -1208,17 +1207,18 @@ mod tests {
             left: Box::new(Shape::Spatial { index: "by_point".into(), area, project: Projection::All, limit: 1, after: None }),
             origin: "shape".into(), right, radius_m: F64(500.0), per: 1, after: None,
         });
-        for refused in [join.join_right(&left, "shape", None, 1).unwrap_err(), nearest.nearest_right(&left).unwrap_err()] {
-            assert!(refused.code.is(&crate::errors::STORED_GEOMETRY));
-            assert_eq!(refused.context.get("row-id"), Some(&serde_json::json!("0aff")));
-            assert_eq!(refused.context.get("row-place"), Some(&serde_json::json!("07")));
-        }
-        for (lon, lat) in [(f64::NAN, 0.0), (181.0, 0.0), (0.0, -91.0)] {
-            left.columns.insert("shape".into(), Value::Point { lon: F64(lon), lat: F64(lat) });
-            let refused = nearest.nearest_right(&left).unwrap_err();
-            assert!(refused.code.is(&crate::errors::STORED_GEOMETRY));
-            assert_eq!(refused.context.get("row-id"), Some(&serde_json::json!("0aff")));
-            assert_eq!(refused.context.get("row-place"), Some(&serde_json::json!("07")));
+        for value in [
+            Value::Geometry(vec![1, 2, 3]),
+            Value::Point { lon: F64(f64::NAN), lat: F64(0.0) },
+            Value::Point { lon: F64(181.0), lat: F64(0.0) },
+            Value::Point { lon: F64(0.0), lat: F64(-91.0) },
+        ] {
+            left.columns.insert("shape".into(), value);
+            for refused in [join.join_right(&left, "shape", None, 1).unwrap_err(), nearest.nearest_right(&left).unwrap_err()] {
+                assert!(refused.code.is(&crate::errors::STORED_GEOMETRY));
+                assert_eq!(refused.context.get("row-id"), Some(&serde_json::json!("0aff")));
+                assert_eq!(refused.context.get("row-place"), Some(&serde_json::json!("07")));
+            }
         }
         left.columns.insert("shape".into(), Value::Bool(true));
         assert!(nearest.nearest_right(&left).unwrap_err().code.is(&crate::errors::INVALID_PREDICATE));

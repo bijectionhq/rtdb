@@ -128,6 +128,7 @@ rule TypedPointCoverSeeksEveryRankedMatch {
     -- A box meets it where a position of it lies between the box's meridians and parallels, sides included.
     -- Each edge's part between the box's meridians reaches the latitudes between its ends and its plane's vertex, so no side is densified.
     -- An edge between opposite meridians passes the nearer pole, and an edge ends at its vertices exactly.
+    -- Reversing an edge preserves its box contacts and coverage, including when its longitude span rounds to half a turn.
     -- Whether an edge passes a corner of the box, or its highest point a parallel, is decided exactly on the directions of the positions, so a box that only touches an edge meets it.
     -- Indexed, prepared and portable evaluation share the closed box for intersection, disjointness and coverage by a box, including their converses.
     -- Two boxes meet at a shared pole or at a shared latitude and meridian.
@@ -192,6 +193,7 @@ rule TypedSpatialFiltersPreserveExactSelection {
     -- A full-cover index filter refuses after 65,536 admitted candidate versions because it cannot continue a partial selection.
     -- Boolean membership evaluates the prepared area without computing rank cells.
     -- A read that encounters unreadable stored geometry identifies the row and place and propagates the refusal even under negation.
+    -- A later true disjunct cannot select a row after an evaluated spatial term has refused.
     -- Evaluate the entire predicate on each surviving image before grouping, ordering, continuing or projecting.
     -- With no usable conjunct or when reading expired rows, evaluate the predicate on the selected rows directly.
     when: TypedSpatialFilterEvaluated(selected_pieces, exact_visible_matches)
@@ -216,6 +218,7 @@ rule TypedSpatialJoinPairsEachLeftFactWithItsRightMatches {
     -- The right geometry is the first operand of the join relation and the left geometry is the second, independently of the left selection.
     -- The relation defaults to Intersects and any other relation combined with a distance is refused before reading.
     -- A left fact without geometry pairs nothing, and an unreadable stored left geometry refuses the join with the stored-geometry fault and the left row's ID and place.
+    -- An invalid stored point or malformed region identifies that left fact, and exhausting the geometry work allowance while preparing its region refuses the read as a limit.
     -- Each side keeps its cover, its exact predicate, its once-per-read shape, its visibility, staged edits, valid time and erasure, and its own derived footprint.
     -- Pairs follow the left page's order, then each right read's leaf order, and a page holds at most its limit of pairs.
     -- A page that fills inside a left fact's matches resumes that fact's right read; otherwise it resumes after the left facts it completed, or after the left page when every one is complete.

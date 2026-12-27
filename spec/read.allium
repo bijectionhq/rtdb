@@ -331,6 +331,7 @@
 -- A nearest join lists for each left row its nearest right rows, up to its count or all within the radius. Rows at one distance are ordered by the rest of their position, so ties at the count are decided the same way on every read.
 -- A byte ceiling that would cut such a list short refuses the page, because no page reads the rest of it.
 -- Spatial and nearest joins share one byte ceiling across the left page and all right pages, including the footprints of empty probes.
+-- The left ranking supplies full rows for probes and cursor validation, but only the projected left rows returned on this page count toward the ceiling.
 -- Before requesting evidence, the validated dependency and barrier graph, disclosure, policy, valid time and staging determine any static order and its exact receipt without probing statistics or sending materialized counts.
 -- A structural decision carries no read authority or cut.
 -- Competing orders require source admission even for materialized inputs whose counts depend on reader scope.

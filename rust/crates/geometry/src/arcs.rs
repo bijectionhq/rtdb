@@ -920,15 +920,17 @@ pub(crate) fn fraction(
 /// The cross product has length sin(ω), small both near zero and near π.
 /// Only on the acute side does a small sine also bound the bulge above the ends.
 fn plane_rounding(a: Vector, b: Vector) -> f64 {
-    let (a, b) = (unit(a), unit(b));
-    let d = norm(cross(a, b));
+    let (na, nb) = (norm(a), norm(b));
+    let scale = na * nb;
+    if scale == 0.0 { return 180.0; }
+    let d = norm(arc_normal(a, b)) / scale;
     let acute = dot(a, b) > 0.0;
     if d == 0.0 {
         return if acute { 0.0 } else { 180.0 };
     }
     let mut pad = 8.0 * f64::EPSILON / d;
     if acute {
-        let axis = libm::hypot(a[0], a[1]).min(libm::hypot(b[0], b[1]));
+        let axis = (libm::hypot(a[0], a[1]) / na).min(libm::hypot(b[0], b[1]) / nb);
         if axis > 0.0 {
             pad = pad.min(d * d / axis);
         }

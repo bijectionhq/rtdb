@@ -147,6 +147,7 @@
 -- Point-raise receipts expose their committed value and last-change version.
 -- A fence-only no-op reports its committed cut without allocating or attesting a frame.
 -- The adapter refuses a fence-only no-op carrying commit evidence, write admission or a replay claim.
+-- A spatial test that refuses cannot clear a reservation conflict or exclude an admitted staged row from erasure and expiry dependencies.
 -- R84 tenure claims in the batch use the ordered predecessor's register before any mutation in the batch.
 -- A claim requires enrollment for this writer open, a confirmation in this incarnation, and the exact nonzero value it names.
 -- A raise joins at the greater value and a sealed range dominates every slot of each lineage it contains.
