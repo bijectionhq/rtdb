@@ -71,8 +71,8 @@ Provision tenant access separately from the account's database rights or capabil
 A database without a tenant grant stays closed.
 State each genesis database's birth in `process.control.genesisDatabases[].statement`, 64 lowercase hexadecimal digits, not all zero, and each operator `admin create` in its `statement`.
 The signed birth carries the bytes for the database's life, and RTDB never interprets them.
-Declare additional tenant selectors at birth in `process.control.genesisDatabases[].tenantGrants`, in Cell Create, or through operator `admin create`.
-Extend Erase or Export to one stable assigned key of that audience with `explicitCeilings` entries of `{identity, rights}` (rights spelled `erase` and `export`) in `process.control.genesisDatabases[]`, `RestrictedTenant.explicit_ceilings` in Cell Create and Attach, or `explicit_ceilings` in operator `admin create`.
+Declare additional tenant selectors at birth in `process.control.genesisDatabases[].tenantGrants` or through operator `admin create`. Cell Create and Attach take capability keys alone, in `CapabilityAudience.keys`.
+Extend Erase or Export to one stable assigned key of that audience with `explicitCeilings` entries of `{identity, rights}` (rights spelled `erase` and `export`) in `process.control.genesisDatabases[]` or `explicit_ceilings` in operator `admin create`, and with `erase` and `export` of its `AdmittedKey` in Cell Create and Attach.
 No aggregate grants either right; local and OIDC accounts take them from their configured grants.
 In a cell, state the nodes' `authn` grants to the control process as `process.control.configuredAccess`, in the same shape.
 The control process records the policy's digest in the cell's grant-root stream, and a node whose own grants differ refuses every configured-grant read and write with `rtdb.multi/grant-roots`.

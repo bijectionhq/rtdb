@@ -517,7 +517,7 @@ class ProtocolsShellTests(ShellCase):
     def test_copy_publication_mutants(self):
         for law, original, mutant in (
             ("the two Attach dispositions are mutually exclusive",
-             "request.tenant_disposition.is_some(), request.fresh_tenant_disposition.is_some(),", "false, request.fresh_tenant_disposition.is_some(),"),
+             "request.audience.is_some(), request.fresh_audience.is_some(),", "false, request.fresh_audience.is_some(),"),
             ("first attachment requires explicit Export before resolving a fresh source",
              "exports: capability.held_rights().contains(rtdb_auth::Right::Export)", "exports: capability.held_rights().contains(rtdb_auth::Right::Read)"),
             ("Control verifies the source route and signed chain before admitting Export",

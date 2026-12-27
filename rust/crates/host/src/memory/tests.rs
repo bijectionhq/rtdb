@@ -439,8 +439,8 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
         feed_key: Default::default(),
         fork_retry_key: fork_retry_key.into(),
         name: None,
-        tenant_disposition: None,
-        fresh_tenant_disposition: None,
+        audience: None,
+        fresh_audience: None,
         fresh_publication_consent: None,
     };
     let reply = client.attach(with_chain(attach.clone(), &shape)).await.unwrap().into_inner();
@@ -452,12 +452,10 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     assert!(matches!(reply.outcome, Some(proto::attach_reply::Outcome::Refusal(refusal))
         if matches!(refusal.reason, Some(Reason::ForkReservationMissing(_)))));
     let mut fresh = attach;
-    fresh.fresh_tenant_disposition = Some(proto::TenantDisposition {
-        disposition: Some(proto::tenant_disposition::Disposition::Restricted(proto::RestrictedTenant {
-            identities: vec![proto::IdentitySelector { identity: Some(proto::identity_selector::Identity::Local(proto::identity_selector::Local {
-                realm: "cell".into(), subject: "recipient".into(), incarnation: vec![1; 16].into(),
-            })) }], explicit_ceilings: Vec::new(),
-        })),
+    fresh.fresh_audience = Some(proto::CapabilityAudience {
+        keys: vec![proto::AdmittedKey {
+            key: Some(proto::CapabilityKey { cell: "cell".into(), key_digest: vec![1; 32].into() }), erase: false, export: false,
+        }],
     });
     fresh.fresh_publication_consent = Some(proto::CopyPublicationConsent {
         subject_public_key: Vec::new().into(), signed_statement: Vec::new().into(),

@@ -660,73 +660,41 @@ fn due_table(table: Option<proto::Table>) -> Result<TableRef, Status> {
     Ok(TableRef::new(table.schema, table.name))
 }
 
-fn tenant_disposition(
-    disposition: Option<proto::TenantDisposition>,
-) -> rtdb_value::error::Result<Option<rtdb_domain::tenant::TenantSelectors>> {
-    use proto::tenant_disposition::Disposition;
-    use rtdb_value::{
-        error::{Anomaly, Kind, UnsupportedKind},
-    };
-    use rtdb_domain::tenant::{INVALID_TENANT_SELECTOR, TenantSelectors};
+/// The keys that a create or an attach names, with the Erase and Export that the birth adds to each. The rights are
+/// structurally checked: Control checks that each also names a member of the final audience.
+fn capability_audience(
+    audience: Option<&proto::CapabilityAudience>,
+) -> rtdb_value::error::Result<(Option<rtdb_domain::tenant::TenantSelectors>, rtdb_domain::tenant::ExplicitCeilings)> {
+    use rtdb_domain::tenant::{ExplicitCeiling, ExplicitCeilings, ExtendedRights, TenantSelectors};
 
-    let Some(disposition) = disposition else { return Ok(None) };
-    let restricted = match disposition.disposition {
-        Some(Disposition::Restricted(restricted)) => restricted,
-        Some(Disposition::Open(_)) => return Err(Anomaly::from_code(
-            Kind::Unsupported(UnsupportedKind::Unsupported).code(), "Open tenant publication requires separate authority",
-        ).with_context("feature", "tenant-open-publication".into())),
-        None => return Err(Anomaly::from_code(INVALID_TENANT_SELECTOR, "A tenant grant requires an exact identity selector")),
-    };
-    let identities = restricted.identities.into_iter().map(identity_selector)
-        .collect::<rtdb_value::error::Result<BTreeSet<_>>>()?;
-    TenantSelectors::try_from(identities).map(Some)
+    let Some(audience) = audience else { return Ok((None, ExplicitCeilings::NONE)) };
+    let mut identities = BTreeSet::new();
+    let mut ceilings = Vec::new();
+    for admitted in &audience.keys {
+        let identity = capability_key(admitted.key.as_ref().ok_or_else(invalid_key)?)?;
+        let rights = ExtendedRights { erase: admitted.erase, export: admitted.export };
+        if !rights.is_empty() {
+            ceilings.push(ExplicitCeiling { identity: identity.clone(), rights });
+        }
+        if !identities.insert(identity) {
+            return Err(invalid_key());
+        }
+    }
+    Ok((Some(TenantSelectors::try_from(identities)?), ExplicitCeilings::try_from(ceilings)?))
 }
 
-/// The explicit Erase and Export extensions of a restricted disposition, structurally checked: each names a distinct
-/// capability key with at least one right. Control checks that each also names a member of the final audience.
-fn explicit_ceilings(
-    disposition: Option<&proto::TenantDisposition>,
-) -> rtdb_value::error::Result<rtdb_domain::tenant::ExplicitCeilings> {
-    use proto::tenant_disposition::Disposition;
-    use rtdb_domain::tenant::{ExplicitCeiling, ExplicitCeilings, ExtendedRights};
-
-    let Some(Disposition::Restricted(restricted)) = disposition.and_then(|disposition| disposition.disposition.as_ref()) else {
-        return Ok(ExplicitCeilings::NONE);
-    };
-    let entries = restricted.explicit_ceilings.iter().map(|ceiling| Ok(ExplicitCeiling {
-        identity: identity_selector(ceiling.identity.clone().unwrap_or_default())?,
-        rights: ExtendedRights { erase: ceiling.erase, export: ceiling.export },
-    })).collect::<rtdb_value::error::Result<Vec<_>>>()?;
-    ExplicitCeilings::try_from(entries)
-}
-
-/// One exact identity selector, decoded as written. Whether it is a valid member of a realm is the caller's judgment.
-pub(crate) fn identity_selector(
-    selector: proto::IdentitySelector,
-) -> rtdb_value::error::Result<rtdb_domain::tenant::TenantSelector> {
-    use proto::identity_selector::Identity;
-    use rtdb_value::error::Anomaly;
-    use rtdb_domain::{
-        names::CellName,
-        tenant::{AccountIncarnation, INVALID_TENANT_SELECTOR, TenantSelector},
-    };
-
-    let invalid = || Anomaly::from_code(INVALID_TENANT_SELECTOR, "A tenant grant requires an exact identity selector");
-    Ok(match selector.identity.ok_or_else(invalid)? {
-        Identity::Local(local) => TenantSelector::Local {
-            realm: CellName::try_from(local.realm)?,
-            subject: local.subject,
-            incarnation: AccountIncarnation::from_bytes(local.incarnation[..].try_into().map_err(|_| invalid())?),
-        },
-        Identity::Oidc(oidc) => TenantSelector::Oidc { issuer: oidc.issuer, subject: oidc.subject },
-        Identity::CapabilityKey(key) => {
-            let key_digest: &[u8] = key.key_digest.as_ref();
-            TenantSelector::CapabilityKey {
-                cell: CellName::try_from(key.cell)?,
-                key_digest: key_digest.try_into().map_err(|_| invalid())?,
-            }
-        },
+/// One capability key, decoded as written. Whether it is a key of a given Cell is the caller's judgment.
+pub(crate) fn capability_key(key: &proto::CapabilityKey) -> rtdb_value::error::Result<rtdb_domain::tenant::TenantSelector> {
+    Ok(rtdb_domain::tenant::TenantSelector::CapabilityKey {
+        cell: rtdb_domain::names::CellName::try_from(key.cell.clone())?,
+        key_digest: key.key_digest[..].try_into().map_err(|_| invalid_key())?,
     })
+}
+
+fn invalid_key() -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::from_code(
+        rtdb_domain::tenant::INVALID_TENANT_SELECTOR, "An audience names each capability key once, by its Cell and its 32-byte digest",
+    )
 }
 
 const STATEMENT_REQUIRED: &str = "a birth statement is exactly 32 bytes, not all zero";
@@ -767,6 +735,7 @@ impl TryFrom<proto::CreateRequest> for DecodedCreate {
 
         let invalid = |error| Invalid { database, error };
         let name = DatabaseName::parse(&request.name).map_err(invalid)?;
+        let (audience, ceilings) = capability_audience(request.audience.as_ref()).map_err(invalid)?;
         let placement = PlacedCreate {
             custody: if request.standalone { rtdb_history::disposal::Custody::Standalone } else { rtdb_history::disposal::Custody::Managed },
             custody_edep: request.custody_edep,
@@ -779,8 +748,8 @@ impl TryFrom<proto::CreateRequest> for DecodedCreate {
             lineage_policy,
             statement,
             census,
-            ceilings: explicit_ceilings(request.tenant_disposition.as_ref()).map_err(invalid)?,
-            audience: tenant_disposition(request.tenant_disposition).map_err(invalid)?,
+            ceilings,
+            audience,
             feed_key: request.feed_key.to_vec(),
         };
         Ok(Self { placement, retry_key: request.retry_key })
@@ -788,15 +757,11 @@ impl TryFrom<proto::CreateRequest> for DecodedCreate {
 }
 
 #[cfg(test)]
-fn restricted_test_audience(subjects: &[&str]) -> proto::TenantDisposition {
-    proto::TenantDisposition {
-        disposition: Some(proto::tenant_disposition::Disposition::Restricted(proto::RestrictedTenant {
-            identities: subjects.iter().map(|subject| proto::IdentitySelector {
-                identity: Some(proto::identity_selector::Identity::Local(proto::identity_selector::Local {
-                    realm: "cell".to_owned(), subject: (*subject).to_owned(), incarnation: Bytes::from_static(&[1; 16]),
-                })),
-            }).collect(), explicit_ceilings: Vec::new(),
-        })),
+fn test_audience(keys: &[u8]) -> proto::CapabilityAudience {
+    proto::CapabilityAudience {
+        keys: keys.iter().map(|key| proto::AdmittedKey {
+            key: Some(proto::CapabilityKey { cell: "cell".to_owned(), key_digest: vec![*key; 32].into() }), erase: false, export: false,
+        }).collect(),
     }
 }
 
@@ -1008,28 +973,28 @@ fn decode_attach_audience(
 ) -> Result<(AttachAudience, rtdb_domain::tenant::ExplicitCeilings), LifecycleDecodeError> {
     use LifecycleDecodeError::{Invalid, Malformed};
     let named = audience(
-        request.tenant_disposition.is_some(), request.fresh_tenant_disposition.is_some(), request.fresh_publication_consent.is_some(),
+        request.audience.is_some(), request.fresh_audience.is_some(), request.fresh_publication_consent.is_some(),
     );
-    let invalid = |error| Invalid { database: child, error };
-    let ceilings = explicit_ceilings(request.fresh_tenant_disposition.as_ref().or(request.tenant_disposition.as_ref()))
-        .map_err(invalid)?;
-    let audience = match named {
+    let decode = |audience: Option<&proto::CapabilityAudience>| capability_audience(audience).map_err(|error| Invalid { database: child, error });
+    match named {
         Audience::Fresh => {
             let consent = request.fresh_publication_consent.as_ref()
-                .ok_or_else(|| Malformed(invalid_request_status("a fresh tenant disposition and its publication consent are given together")))?;
-            let audience = tenant_disposition(request.fresh_tenant_disposition.clone()).map_err(invalid)?
-                .ok_or_else(|| Malformed(invalid_request_status("a fresh tenant disposition requires an audience")))?;
-            AttachAudience::Fresh { audience, consent: PublicationConsent {
+                .ok_or_else(|| Malformed(invalid_request_status("a fresh audience and its publication consent are given together")))?;
+            let (audience, ceilings) = decode(request.fresh_audience.as_ref())?;
+            let audience = audience.ok_or_else(|| Malformed(invalid_request_status("a fresh publication requires an audience")))?;
+            Ok((AttachAudience::Fresh { audience, consent: PublicationConsent {
                 subject_public_key: consent.subject_public_key.to_vec(), signed_statement: consent.signed_statement.to_vec(),
-            } }
+            } }, ceilings))
         }
-        Audience::Inherited => AttachAudience::Inherited(tenant_disposition(request.tenant_disposition.clone()).map_err(invalid)?),
-        Audience::TwoNamed => return Err(Malformed(invalid_request_status(
-            "inherited and fresh tenant dispositions are mutually exclusive"))),
-        Audience::Unpaired => return Err(Malformed(invalid_request_status(
-            "a fresh tenant disposition and its publication consent are given together"))),
-    };
-    Ok((audience, ceilings))
+        Audience::Inherited => {
+            let (audience, ceilings) = decode(request.audience.as_ref())?;
+            Ok((AttachAudience::Inherited(audience), ceilings))
+        }
+        Audience::TwoNamed => Err(Malformed(invalid_request_status(
+            "an inherited and a fresh audience are mutually exclusive"))),
+        Audience::Unpaired => Err(Malformed(invalid_request_status(
+            "a fresh audience and its publication consent are given together"))),
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1365,34 +1330,27 @@ mod tests {
     use rtdb_adapter_api::data::v1::HeadQuery;
 
     #[test]
-    fn tenant_disposition_requires_a_valid_restricted_audience() {
-        use proto::{identity_selector::{CapabilityKey, Identity}, tenant_disposition::{Disposition, Open}};
+    fn an_audience_names_each_capability_key_once_and_adds_only_the_rights_it_states() {
+        use rtdb_domain::{names::CellName, tenant::{AccountIncarnation, ExplicitCeilings, TenantMember}};
 
-        assert_eq!(tenant_disposition(None).unwrap(), None);
-        assert!(tenant_disposition(Some(proto::TenantDisposition::default())).is_err());
-        assert!(tenant_disposition(Some(restricted_test_audience(&[]))).is_err());
-        for incarnation in [vec![], vec![1; 15], vec![1; 17]] {
-            let mut nameless = restricted_test_audience(&["alice"]);
-            let Some(Disposition::Restricted(tenant)) = &mut nameless.disposition else { unreachable!() };
-            let Some(Identity::Local(local)) = &mut tenant.identities[0].identity else { unreachable!() };
-            local.incarnation = incarnation.into();
-            assert!(tenant_disposition(Some(nameless)).is_err(), "a local account is its name and its whole incarnation");
-        }
-        assert!(tenant_disposition(Some(proto::TenantDisposition {
-            disposition: Some(Disposition::Open(Open {})),
-        })).is_err());
-        let declaration = |key_digest: Vec<u8>| proto::TenantDisposition {
-            disposition: Some(Disposition::Restricted(proto::RestrictedTenant {
-                identities: vec![proto::IdentitySelector {
-                    identity: Some(Identity::CapabilityKey(CapabilityKey { cell: "cell".into(), key_digest: key_digest.into() })),
-                }], explicit_ceilings: Vec::new(),
-            })),
-        };
-        assert!(tenant_disposition(Some(declaration(vec![7; 31]))).is_err());
-        let access = tenant_disposition(Some(declaration(vec![7; 32]))).unwrap().unwrap();
-        let cell = rtdb_domain::names::CellName::try_from("cell".to_owned()).unwrap();
-        assert!(access.admits(&cell, rtdb_domain::tenant::TenantMember::CapabilityKey { cell: &cell, key_digest: [7; 32] }));
-        assert!(!access.admits(&cell, rtdb_domain::tenant::TenantMember::Local { subject: "cell", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }));
+        assert_eq!(capability_audience(None).unwrap(), (None, ExplicitCeilings::NONE));
+        assert!(capability_audience(Some(&test_audience(&[]))).is_err());
+        assert!(capability_audience(Some(&test_audience(&[7, 7]))).is_err(), "a key named twice");
+        assert!(capability_audience(Some(&proto::CapabilityAudience { keys: vec![proto::AdmittedKey::default()] })).is_err());
+        let mut short = test_audience(&[7]);
+        short.keys[0].key.as_mut().unwrap().key_digest = vec![7; 31].into();
+        assert!(capability_audience(Some(&short)).is_err());
+
+        let mut named = test_audience(&[7, 8]);
+        named.keys[1].erase = true;
+        let (audience, ceilings) = capability_audience(Some(&named)).unwrap();
+        let (audience, cell) = (audience.unwrap(), CellName::try_from("cell".to_owned()).unwrap());
+        assert!(audience.admits(&cell, TenantMember::CapabilityKey { cell: &cell, key_digest: [7; 32] }));
+        assert!(!audience.admits(&cell, TenantMember::Local { subject: "cell", incarnation: AccountIncarnation::from_bytes([1; 16]) }));
+        let [ceiling] = ceilings.entries() else { panic!("only the key that states a right has an extension") };
+        assert_eq!(ceiling.identity, capability_key(named.keys[1].key.as_ref().unwrap()).unwrap());
+        assert!(ceiling.rights.erase && !ceiling.rights.export);
+        ceilings.require_within(&audience).unwrap();
     }
 
     #[test]
@@ -1407,7 +1365,7 @@ mod tests {
             lineage_policy: proto::LineagePolicy::Immutable.into(),
             window_micros: Some(23),
             stale_work_bound_micros: Some(2_592_000_000_000),
-            tenant_disposition: Some(restricted_test_audience(&["alice", "bob", "alice"])),
+            audience: Some(test_audience(&[1, 2])),
             feed_key: Bytes::from_static(b"orders-and-returns"),
             statement: Bytes::from_static(&[0x5a; 32]),
             ..Default::default()
@@ -1424,7 +1382,7 @@ mod tests {
         assert_eq!(standalone.placement.custody, rtdb_history::disposal::Custody::Standalone);
         assert_eq!(decoded.placement.history_window, Some(Duration::from_micros(23)));
         assert_eq!(decoded.placement.stale_work_bound_micros, request.stale_work_bound_micros);
-        assert_eq!(decoded.placement.audience, tenant_disposition(Some(restricted_test_audience(&["bob", "alice"]))).unwrap());
+        assert_eq!(decoded.placement.audience, capability_audience(Some(&test_audience(&[2, 1]))).unwrap().0);
         assert_eq!(decoded.placement.feed_key, b"orders-and-returns");
         assert_eq!(decoded.placement.census, rtdb_value::census::CensusRegister::ungrouped());
 
@@ -1453,8 +1411,8 @@ mod tests {
             feed_key: Bytes::new(),
             fork_retry_key: fork_retry_key.clone(),
             name: None,
-            tenant_disposition: Some(restricted_test_audience(&["alice", "alice"])),
-            fresh_tenant_disposition: None,
+            audience: Some(test_audience(&[1])),
+            fresh_audience: None,
             fresh_publication_consent: None,
         };
         let unnamed = DecodedAttach::try_from(request.clone()).unwrap();
@@ -1476,7 +1434,7 @@ mod tests {
         assert!(malformed(proto::AttachRequest { feed_key: vec![0; rtdb_log::feed_key::MAX_FEED_KEY + 1].into(), ..request.clone() }));
         assert_eq!(unnamed.fork_retry_key.wire_bytes().as_slice(), fork_retry_key.as_ref());
         assert!(unnamed.name.is_none());
-        assert_eq!(unnamed.audience, AttachAudience::Inherited(tenant_disposition(Some(restricted_test_audience(&["alice"]))).unwrap()));
+        assert_eq!(unnamed.audience, AttachAudience::Inherited(capability_audience(Some(&test_audience(&[1]))).unwrap().0));
 
         request.name = Some("orders".into());
         let named = DecodedAttach::try_from(request.clone()).unwrap();
@@ -1491,7 +1449,7 @@ mod tests {
 
     #[test]
     fn attach_fresh_audience_is_explicit_exclusive_and_consented() {
-        let fresh = restricted_test_audience(&["destination-service"]);
+        let fresh = test_audience(&[3]);
         let consent = proto::CopyPublicationConsent {
             subject_public_key: Bytes::from_static(&[1; 44]), signed_statement: Bytes::from_static(&[2; 64]),
         };
@@ -1501,11 +1459,11 @@ mod tests {
             feed_key: Bytes::from_static(b"fork-feed"),
             fork_retry_key: Bytes::from_static(&[0x11; 32]),
             name: None,
-            tenant_disposition: None,
-            fresh_tenant_disposition: Some(fresh.clone()),
+            audience: None,
+            fresh_audience: Some(fresh.clone()),
             fresh_publication_consent: Some(consent.clone()),
         };
-        let expected = tenant_disposition(Some(fresh.clone())).unwrap().unwrap();
+        let expected = capability_audience(Some(&fresh)).unwrap().0.unwrap();
         let decoded = DecodedAttach::try_from(request.clone()).unwrap();
         assert_eq!(decoded.feed_key, b"fork-feed");
         assert_eq!(decoded.audience, AttachAudience::Fresh {
@@ -1514,8 +1472,8 @@ mod tests {
         let malformed = |request| matches!(DecodedAttach::try_from(request), Err(LifecycleDecodeError::Malformed(status))
             if status.code() == tonic::Code::InvalidArgument);
         assert!(malformed(proto::AttachRequest { fresh_publication_consent: None, ..request.clone() }));
-        assert!(malformed(proto::AttachRequest { fresh_tenant_disposition: None, ..request.clone() }));
-        request.tenant_disposition = Some(fresh);
+        assert!(malformed(proto::AttachRequest { fresh_audience: None, ..request.clone() }));
+        request.audience = Some(fresh);
         assert!(malformed(request));
     }
 

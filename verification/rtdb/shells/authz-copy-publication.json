@@ -5,7 +5,7 @@
         "rust/crates/adapter-server/src/protocol/decode/cell.rs"
       ],
       "require": {
-        "the two Attach dispositions are mutually exclusive": "let named = audience\\(\\s*request\\.tenant_disposition\\.is_some\\(\\), request\\.fresh_tenant_disposition\\.is_some\\(\\), request\\.fresh_publication_consent\\.is_some\\(\\),\\s*\\);(?s:.*?)Audience::TwoNamed => return Err\\(",
+        "the two Attach dispositions are mutually exclusive": "let named = audience\\(\\s*request\\.audience\\.is_some\\(\\), request\\.fresh_audience\\.is_some\\(\\), request\\.fresh_publication_consent\\.is_some\\(\\),\\s*\\);(?s:.*?)Audience::TwoNamed => Err\\(",
         "a fresh audience and its publication consent are given together": "Audience::Fresh => \\{(?s:.*?)Audience::Inherited => AttachAudience::Inherited\\((?s:.*?)Audience::Unpaired => return Err\\(Malformed\\("
       }
     },

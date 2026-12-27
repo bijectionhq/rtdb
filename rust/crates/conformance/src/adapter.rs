@@ -814,8 +814,8 @@ impl Runner for Adapter {
             feed_key: Bytes::new(),
             fork_retry_key: key,
             name: Some(name.clone()),
-            tenant_disposition: None,
-            fresh_tenant_disposition: None,
+            audience: None,
+            fresh_audience: None,
             fresh_publication_consent: None,
         });
         let reply = self.cell.attach(request).await?.into_inner();

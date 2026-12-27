@@ -96,8 +96,8 @@ message CreateRequest {
   optional uint64 custody_edep = 13;
   reserved 14;
   reserved "escrow_issuer_principal";
-  // Omission admits just the authenticated creator. Restricted adds exact identities.
-  TenantDisposition tenant_disposition = 15;
+  // Keys admitted beside the authenticated creator. Omission admits just the creator.
+  CapabilityAudience audience = 15;
   // The initial founder stale-work bound. Absent leaves the founder undeclared.
   optional uint64 stale_work_bound_micros = 16;
   // Required: 32 bytes, not all zero. RTDB signs them in the birth and never interprets or changes them.
@@ -108,54 +108,27 @@ message CreateRequest {
   bool standalone = 18;
 }
 
-message TenantDisposition {
-  message Open {}
-  oneof disposition {
-    RestrictedTenant restricted = 1;
-    // Reserved for separately authorized open publication. This provisioning cut refuses it.
-    Open open = 2;
-  }
+// Whom a database admits: signed capability keys, and nobody by an account name. RTDB knows no other identity here.
+message CapabilityAudience {
+  // At least one. A key named twice is refused.
+  repeated AdmittedKey keys = 1;
 }
 
-message RestrictedTenant {
-  // A present restriction must contain at least one valid identity.
-  repeated IdentitySelector identities = 1;
-  // Per-principal Erase and Export ceiling extensions. Each names a distinct capability_key selector that is also in
-  // identities, with at least one right. No aggregate ever yields either right. A chain under the assignment root gains
-  // a right on this database only where its stable assigned key is named here and every signed link carries the right
-  // and its Access bit. Inherited history keeps its source's extensions; a fresh audience carries only its own. An
-  // invalid entry refuses as an invalid tenant disposition.
-  repeated ExplicitCeiling explicit_ceilings = 2;
-}
-
-message ExplicitCeiling {
-  IdentitySelector identity = 1;
+// One key of an audience and what this database's birth adds to it. No aggregate right ever yields Erase or Export. A
+// chain under the assignment root gains one on this database only where its stable assigned key says so here and every
+// signed link carries the right and its Access bit. Inherited history keeps its source's additions; a fresh audience
+// carries only its own.
+message AdmittedKey {
+  CapabilityKey key = 1;
   bool erase = 2;
   bool export = 3;
 }
 
-message IdentitySelector {
-  message Local {
-    string realm = 1;
-    string subject = 2;
-    // The 16-byte incarnation the cell's configuration assigns the account; all zero for the single root account.
-    // Required: a selector without it names no account.
-    bytes incarnation = 3;
-  }
-  message Oidc {
-    string issuer = 1;
-    string subject = 2;
-  }
-  message CapabilityKey {
-    string cell = 1;
-    // 32-byte SHA-256 digest of the canonical SPKI admitted as the stable tenant member.
-    bytes key_digest = 2;
-  }
-  oneof identity {
-    Local local = 1;
-    Oidc oidc = 2;
-    CapabilityKey capability_key = 3;
-  }
+// The stable assigned key of a capability chain, which a rotated process key does not change.
+message CapabilityKey {
+  string cell = 1;
+  // 32-byte SHA-256 digest of the canonical SPKI admitted as the stable tenant member.
+  bytes key_digest = 2;
 }
 
 // Whether the state of a database may be created again from an earlier cut. Recorded immutably with its birth.
@@ -526,10 +499,10 @@ message AttachRequest {
   optional string name = 3;
   reserved 4;
   reserved "grants";
-  // Omission admits just the authenticated preparer. A restricted audience must fit the source audience.
-  TenantDisposition tenant_disposition = 5;
+  // Omission admits just the authenticated preparer. A stated audience must fit the source audience.
+  CapabilityAudience audience = 5;
   // Authorize a fresh audience for this copy at its first attachment. Mutually exclusive with field 5.
-  TenantDisposition fresh_tenant_disposition = 6;
+  CapabilityAudience fresh_audience = 6;
   // The client's consent to exactly this fresh-audience publication, signed by the key its capability chain names.
   // Required with field 6 and refused without it.
   CopyPublicationConsent fresh_publication_consent = 7;

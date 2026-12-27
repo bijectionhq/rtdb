@@ -136,6 +136,13 @@ It does not retry either.
 RTDB never forks, restores, rewinds or succeeds an immutable database, and refuses such a request with `Refusal.immutable_lineage` (`rtdb.multi/immutable-lineage`).
 The birth record of a database names the policy under a new field, so a cell of an earlier build has to be made anew.
 
+=== The Cell service names an audience by its capability keys alone
+
+`TenantDisposition`, `RestrictedTenant`, `ExplicitCeiling` and `IdentitySelector` are gone. `CreateRequest.audience`, `AttachRequest.audience` and `AttachRequest.fresh_audience` are a `CapabilityAudience`: a list of keys, each with the Erase and Export that the birth adds to it.
+A key named twice is refused. An open audience, which was always refused, can no longer be written down.
+`ResolveFenceActorRequest.key` is a `CapabilityKey`.
+A local or OIDC account can no longer be admitted through these calls. The genesis databases of a configuration and the operator's `admin create` still take one, for a host that logs its own users in.
+
 === One interface for an embedded and a hosted database
 
 `rtdb-client-api` declares `Database`: submit, settle, read, follow changes, pin, raise the floor and retire a scope.

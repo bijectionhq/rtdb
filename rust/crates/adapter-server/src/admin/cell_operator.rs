@@ -172,7 +172,7 @@ impl OperatorReads<'_> {
         })
     }
 
-    /// The stable fence actor digest of one operator-named identity in this cell, by the same derivation that identity's
+    /// The stable fence actor digest of one operator-named capability key in this cell, by the same derivation its holder's
     /// own authenticated calls use. It grants nothing: a forced swap or rebuild still names the digest explicitly.
     pub(super) async fn resolve_fence_actor(&self, body: proto::ResolveFenceActorRequest) -> Result<proto::ResolveFenceActorReply, Status> {
         let realm = rtdb_domain::names::CellName::try_from(self.cell().to_owned()).map_err(not_applied)?;
@@ -222,14 +222,11 @@ mod tests {
 
     #[test]
     fn the_operator_fence_actor_read_resolves_the_digest_a_capability_holder_derives_for_itself() {
-        use cell::identity_selector::{CapabilityKey, Identity};
         use rtdb_domain::{names::CellName, tenant::TenantSelector};
 
         let cell = CellName::try_from("cell".to_owned()).unwrap();
         let named = |cell: &str, key_digest: Vec<u8>| proto::ResolveFenceActorRequest {
-            identity: Some(cell::IdentitySelector {
-                identity: Some(Identity::CapabilityKey(CapabilityKey { cell: cell.into(), key_digest: key_digest.into() })),
-            }),
+            key: Some(cell::CapabilityKey { cell: cell.into(), key_digest: key_digest.into() }),
         };
         let resolved = resolve_fence_actor(&cell, named("cell", vec![7; 32])).unwrap();
         let derived = rtdb_principal::fence_actor_digest(Some(TenantSelector::CapabilityKey { cell: cell.clone(), key_digest: [7; 32] }))
@@ -253,13 +250,13 @@ mod tests {
     }
 }
 
-/// Decodes the named identity and resolves its fence actor in `realm`: a malformed selector is refused with its typed
-/// selector code, and one that is no member of `realm` with `rtdb.auth/no-stable-actor`.
+/// Decodes the named capability key and resolves its fence actor in `realm`: a malformed key is refused with its typed
+/// selector code, and one that is no key of `realm` with `rtdb.auth/no-stable-actor`.
 fn resolve_fence_actor(
     realm: &rtdb_domain::names::CellName, body: proto::ResolveFenceActorRequest,
 ) -> Result<proto::ResolveFenceActorReply, Status> {
-    let identity = body.identity.ok_or_else(|| invalid_request_status("A fence actor read names one identity"))?;
-    let selector = crate::protocol::decode::cell::identity_selector(identity).map_err(not_applied)?;
+    let key = body.key.ok_or_else(|| invalid_request_status("A fence actor read names one capability key"))?;
+    let selector = crate::protocol::decode::cell::capability_key(&key).map_err(not_applied)?;
     let actor = rtdb_principal::fence_actor_digest(rtdb_principal::named_stable_actor(realm, &selector)).map_err(not_applied)?;
     Ok(proto::ResolveFenceActorReply {
         fence_actor: crate::protocol::fences::actor_to_wire(rtdb_typed::fence::FenceActor::new(actor)).to_vec(),

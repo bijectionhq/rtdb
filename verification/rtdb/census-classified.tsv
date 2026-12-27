@@ -2055,6 +2055,8 @@ rust/crates/adapter-server/src/protocol/continuation.rs	told_status	shell	page_t
 rust/crates/adapter-server/src/protocol/database.rs	admit	shell	Renders the identifier returned by route_identifier as a rebound to that exact binding
 rust/crates/adapter-server/src/protocol/database.rs	gone	shell	Constructs the unscoped Gone message with the supplied cause and no rescope
 rust/crates/adapter-server/src/protocol/database.rs	rebound	shell	Wraps the bound database wire image in a Rebound rescope without a certificate or prefix
+rust/crates/adapter-server/src/protocol/decode/cell.rs	capability_audience	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
+rust/crates/adapter-server/src/protocol/decode/cell.rs	capability_key	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-server/src/protocol/decode/cell.rs	census_register	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-server/src/protocol/decode/cell.rs	decode	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-server/src/protocol/decode/cell.rs	decode_attach_audience	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
@@ -2067,20 +2069,18 @@ rust/crates/adapter-server/src/protocol/decode/cell.rs	decode_scope	shell	thin c
 rust/crates/adapter-server/src/protocol/decode/cell.rs	decode_seal_cause	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-server/src/protocol/decode/cell.rs	decode_split_cause	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-server/src/protocol/decode/cell.rs	due_table	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
-rust/crates/adapter-server/src/protocol/decode/cell.rs	explicit_ceilings	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-server/src/protocol/decode/cell.rs	feed_interval	shell	puts each value in the field that names it
 rust/crates/adapter-server/src/protocol/decode/cell.rs	fork_filter	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-server/src/protocol/decode/cell.rs	fork_mode	shell	lifecycle_mode_admitted refuses a mode that was left out; an unknown number is no mode
 rust/crates/adapter-server/src/protocol/decode/cell.rs	fork_reservation	shell	reservation_pair and ends_a_parent decide; reads the ids and the cut, and bounds the feed key
 rust/crates/adapter-server/src/protocol/decode/cell.rs	hold_decision	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
-rust/crates/adapter-server/src/protocol/decode/cell.rs	identity_selector	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
+rust/crates/adapter-server/src/protocol/decode/cell.rs	invalid_key	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-server/src/protocol/decode/cell.rs	lifecycle_mode	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-server/src/protocol/decode/cell.rs	named_cut	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-server/src/protocol/decode/cell.rs	route_limit	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-server/src/protocol/decode/cell.rs	route_pool	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-server/src/protocol/decode/cell.rs	seal_bytes	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-server/src/protocol/decode/cell.rs	selector	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
-rust/crates/adapter-server/src/protocol/decode/cell.rs	tenant_disposition	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-server/src/protocol/decode/cell.rs	try_from	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-server/src/protocol/decode/data.rs	charge_walked	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	check_bytes	shell	Checks aggregate continuation credit against the type allowance and charges payload_bytes against the request budget.

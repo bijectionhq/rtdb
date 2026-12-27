@@ -401,13 +401,11 @@ message ListCellAccountsReply {
   optional string next_after_account_id = 2;
 }
 
-// ResolveFenceActor, served only on the same-cell operator listener: the stable fence actor digest of one identity in
-// this Cell, computed by the same derivation the identity's own authenticated calls use. A capability_key names
-// CapabilityKey{cell, first-delegated key digest}. A missing or malformed selector is refused InvalidRequest, and a
-// well-formed identity that is no member of this Cell (a Local realm or capability key of another Cell, an invalid
-// OIDC issuer) is refused rtdb.auth/no-stable-actor. Reading it grants no authority.
+// ResolveFenceActor, served only on the same-cell operator listener: the stable fence actor digest of one capability key
+// in this Cell, computed by the same derivation the calls of the key's holder use. A missing or malformed key is refused
+// InvalidRequest, and a key of another Cell rtdb.auth/no-stable-actor. Reading it grants no authority.
 message ResolveFenceActorRequest {
-  rtdb.cell.v1.IdentitySelector identity = 1;
+  rtdb.cell.v1.CapabilityKey key = 1;
 }
 
 message ResolveFenceActorReply {
