@@ -1343,7 +1343,7 @@ It rounds the configured bound up to whole microseconds and refuses overflow bef
 The order for a branch says that the branch's parent recorded its end (`EndedBranch`), and it is refused if it names another parent than the birth record.
 For the successor of a declared loss it names the successor and the parent of the branch that was lost.
 `rtdb.admin.v1.Admin` is the whole lifecycle of a named database for a configured account: `CreateDatabase`, `ForkDatabase`, `SuspendDatabase`, `RestoreDatabase`, `ResumeDatabase` and `DeleteDatabase`.
-The package has a second service, `RegionAdmin`, with the one call `FailoverRegion`. It ends the writers of a whole cell, so Control alone serves it, to operators, on its operator listener ([storage.md](storage.md)).
+The package has a second service, `RegionAdmin`, with the one call `FailoverRegion`. It carries every order about a lost cell and can end the writers of a whole one, so Control alone serves it, to operators, on its operator listener ([storage.md](storage.md)).
 An administrator needs `rtdb.cell.v1` for none of it. `SuspendDatabase` answers the suspension that the resume and the statement of the delete are ordered over.
 `RestoreDatabase` takes a database that serves back to one of its versions in one call (`cell/lifecycle/in_place.rs`). It is built and unverified.
 It suspends the database, compares the fence with the `expected_head` that the caller judged, restores under exactly that suspension, and resumes where the restore left it. So nothing is committed between the comparison and the cut, and a caller keeps no record of steps.

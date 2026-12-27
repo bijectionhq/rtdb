@@ -213,9 +213,18 @@ Stored drop records of an earlier build are not read: reset the deployment.
 
 === The statement about a destroyed region carries no decision about legal holds
 
-`rtdb.operator.v1.RegionHoldDecision` is gone. `RecordDestroyedRegionRequest.holds` (5) and `DestroyedRegion.holds` (7) are reserved, and `rtdb destroyed-region` no longer takes `--holds`, `--readings`, `--read-micros` and `--release`.
+`rtdb.operator.v1.RegionHoldDecision` is gone. A statement about a destroyed region has no field for it, and its command no longer takes `--holds`, `--readings`, `--read-micros` and `--release`.
 RTDB no longer asks whether somebody has to keep the commits of the lost cell above its certified cut, and no longer refuses a statement for it. Settle that before you destroy anything, and keep your own record of it.
 The signed statement (`destroyed-region/v4`), its record (format 4) and the recovery image that carries it (`image-base/v15`) change. Those of an earlier build are not read: reset the deployment.
+
+=== One call carries every order about a lost region
+
+`rtdb.operator.v1.Operator` no longer has `ReadCellRecovery`, `ReadSurvivingRecoveryCertificate` and `RecordDestroyedRegion`. `rtdb.admin.v1.RegionAdmin.FailoverRegion` takes their place, and its request and reply change.
+
+* `FailoverRegionRequest` has the lost cell and one `order`: `read_cut`, `take_over` or `destroyed`. `FailoverRegionReply` has the outcome of that order.
+* `read_cut` answers the newest certified cut that Control verified: its digest, each database that can be taken over with its last version and the end of its image, and the databases that are lost. It no longer hands out the certificate and the view of the key home.
+* Nobody reads the evidence of an import any more. Control checks it before it admits a replacement.
+* `rtdb failover-region` takes an action: `cut`, `take-over` (the former `rtdb failover-region`) or `destroyed` (the former `rtdb destroyed-region`).
 
 === A record names its actor by one opaque key
 
@@ -422,7 +431,6 @@ The module has six outputs: `ingress_endpoint` (with `private_link` for the stor
 
 * `Admin/CreateInstallation` and `Admin/DeleteInstallation` are `Admin/CreateDatabase` and `Admin/DeleteDatabase`, with `CreateDatabaseRequest` and `DeleteDatabaseRequest`. The answer `Installation` is `NamedDatabase`.
 * The field `installation` of both requests, of the answer and of `ErasureProof` is `name`.
-* `rtdb.operator.v1.ReadSurvivingRecoveryCertificateRequest.installation` is `replacement`.
 * The node settings `installationAdminPrincipals` and `installationCreatePrincipals` are `databaseAdminPrincipals` and `databaseCreatePrincipals`. The new build refuses the former ones.
 * The codes `rtdb.multi/installation-forbidden`, `rtdb.multi/installation-gone` and `rtdb/installation-admin-principal` are `rtdb.multi/database-forbidden`, `rtdb.multi/database-gone` and `rtdb/database-admin-principal`.
 * A data node asks Control for the create under a new name. `CreateDatabase` fails until Control and the node are both of this build.
@@ -783,8 +791,8 @@ It says nothing about another database, and it is about when a change was acknow
 
 * `PurgeReceipt.lost_regions` (field 19) is new and part of the sealed content.
 It names each lost region whose copies an erase waited for, with the digest of the signed statement that ended the wait.
-`rtdb destroyed-region` records that statement (`Operator.RecordDestroyedRegion`).
-* `rtdb failover-region` (`rtdb.admin.v1.RegionAdmin.FailoverRegion`) takes databases of a lost cell over in one call and prints one signed certificate.
+`rtdb failover-region destroyed` records that statement.
+* `rtdb failover-region take-over` (`rtdb.admin.v1.RegionAdmin.FailoverRegion`) takes databases of a lost cell over in one call and prints one signed certificate.
 It replaces `Operator.FenceRegionLoss`, `Operator.ImportRegionLoss` and `Operator.ReleaseRegionImport`, which are gone.
 A database whose replacement ID was spent before the birth is freed by the same call. That is refused once the witness names a replacement for it, and when the witness cannot be read.
 * `PurgeReceipt.erasure_assurance` (field 22) is new and part of the sealed content. It replaces `key_home` (field 21), which named the storage medium of the keys and is reserved.

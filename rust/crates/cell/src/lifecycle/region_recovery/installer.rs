@@ -457,7 +457,8 @@ impl RegionalReplacementInstaller {
     }
 
     /// The key of this Control now.
-    pub(super) fn control_key(&self) -> &PublicKey {
+    #[cfg(test)]
+    fn control_key(&self) -> &PublicKey {
         self.signer.public_key()
     }
 

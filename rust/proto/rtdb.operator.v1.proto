@@ -2,19 +2,10 @@ syntax = "proto3";
 
 package rtdb.operator.v1;
 
-import "cell/administration.proto";
-import "cell/lifecycle.proto";
-import "data/erasure_and_retention.proto";
-import "data/evidence.proto";
 import "data/refusal.proto";
-import "data/types.proto";
-import "rtdb.disposal.v1.proto";
 
 // Control alone serves these calls under mutually authenticated operator TLS.
 service Operator {
-  rpc ReadCellRecovery(ReadCellRecoveryRequest) returns (ReadCellRecoveryReply);
-  rpc ReadSurvivingRecoveryCertificate(ReadSurvivingRecoveryCertificateRequest) returns (ReadSurvivingRecoveryCertificateReply);
-  rpc RecordDestroyedRegion(RecordDestroyedRegionRequest) returns (DestroyedRegion);
   rpc SetCellAccount(SetCellAccountRequest) returns (SetCellAccountReply);
   rpc GetCellAccount(GetCellAccountRequest) returns (GetCellAccountReply);
   rpc ListCellAccounts(ListCellAccountsRequest) returns (ListCellAccountsReply);
@@ -169,87 +160,6 @@ message PrincipalRevoked {
   bytes principal = 1;
   // Identifies the terminal Control row. An individual database's admission cut has separate log evidence.
   bytes revocation_id = 2;
-}
-
-message ReadCellRecoveryRequest {
-  string source_cell = 1;
-}
-
-message ReadCellRecoveryReply {
-  reserved 1;
-  rtdb.data.v1.RecoveryCertificateEnvelope certificate = 3;
-  // The trust root for the certificate, on this authenticated connection alone.
-  rtdb.cell.v1.CellRecoveryView view = 2;
-}
-
-message ReadSurvivingRecoveryCertificateRequest {
-  string source_cell = 1;
-  bytes source_database_id = 2;
-  bytes manifest_digest = 3;
-  // Reopen this settled replacement database against the current surviving image.
-  rtdb.cell.v1.DeclaredLossBirth replacement = 4;
-}
-
-// Accept the observation only on the authenticated surviving operator connection.
-// Import still reopens its own evidence and registers exposure.
-message SurvivingRecoveryCertificate {
-  ReadCellRecoveryReply cell_recovery = 1;
-  bytes sealed_certificate = 2;
-  rtdb.data.v1.RecoveryCertifiedHead certified_head = 3;
-  rtdb.data.v1.RecoveryFamilyHead checked_family_head = 4;
-  int64 witnessed_now_micros = 5;
-  // Only for a settled replacement database, on the pinned operator connection.
-  optional bytes checked_root = 6;
-  // The key that signed the replacement birth of the request, or this Control's key where the request names none.
-  bytes control_spki = 7;
-}
-
-message ReadSurvivingRecoveryCertificateReply {
-  oneof outcome {
-    SurvivingRecoveryCertificate certificate = 1;
-    rtdb.data.v1.Empty recovery_certificate_unavailable = 2;
-    rtdb.data.v1.Empty recovery_certificate_integrity = 3;
-  }
-}
-
-// An operator states that everything a lost cell stored is destroyed: its
-// objects, its recovery images in every region, its log on the keepers and the
-// keys of each. Every erase of a fork family imported from that cell waits for
-// the statement, so a false one reports rows as purged that still exist.
-//
-// The lost cell can have acknowledged commits above the certified cut that the
-// replacement has not. They go with it. Whether somebody has to keep them is
-// for the caller to settle BEFORE anything is destroyed: RTDB does not ask and
-// records nothing about it. Only this statement waits meanwhile: the
-// replacement serves, and the erases that wait for the lost cell go on waiting.
-message RecordDestroyedRegionRequest {
-  // A database of this cell whose family was imported from the lost cell.
-  bytes database_id = 1;
-  string source_cell = 2;
-  // The operation of the declared loss.
-  bytes loss_operation_id = 3;
-  // How it is known, in 1 to 1024 bytes.
-  string statement = 4;
-  // A decision about legal holds, which RTDB no longer asks for.
-  reserved 5;
-  reserved "holds";
-}
-
-// The statement on record, which covers every family imported by that loss for
-// good. The first one for a loss stands.
-message DestroyedRegion {
-  string source_cell = 1;
-  bytes loss_operation_id = 2;
-  string replacement_cell = 3;
-  string statement = 4;
-  // Control's detached COSE_Sign1 over the statement: the four fields above
-  // and the cell that an image carried it from.
-  bytes signature = 5;
-  // When the cell recorded it, by the keepers' clock.
-  sint64 recorded_micros = 6;
-  // A decision about legal holds.
-  reserved 7;
-  reserved "holds";
 }
 
 // SetCellAccount. Control records the AWS account after provisioning it, or

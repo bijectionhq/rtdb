@@ -16,7 +16,7 @@ pub open spec fn numbered(open: bool) -> i32 { if open { 1 } else { 2 } }
 
 /// Whether a read names the Cell that it is about.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> name_len > 0))]
-pub(super) fn names_cell(name_len: usize) -> bool {
+pub(crate) fn names_cell(name_len: usize) -> bool {
     name_len > 0
 }
 

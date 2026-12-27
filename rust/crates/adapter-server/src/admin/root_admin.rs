@@ -92,16 +92,10 @@ impl OperatorDialer {
         Ok(())
     }
 
-    pub async fn record_destroyed_region(
-        &self, addr: &str, request: proto::RecordDestroyedRegionRequest,
-    ) -> rtdb_value::error::Result<proto::DestroyedRegion> {
-        self.client(addr).await?.record_destroyed_region(request).await.map(Response::into_inner).map_err(refusal)
-    }
-
-    /// Has the Control at `addr` take over databases of a lost region ([`rtdb_adapter_api::RegionAdminClient`]).
+    /// Gives the Control at `addr` an order about a lost region ([`rtdb_adapter_api::RegionAdminClient`]).
     pub async fn failover_region(
         &self, addr: &str, request: rtdb_adapter_api::admin_v1::FailoverRegionRequest,
-    ) -> rtdb_value::error::Result<rtdb_adapter_api::admin_v1::FailoverCertificate> {
+    ) -> rtdb_value::error::Result<rtdb_adapter_api::admin_v1::FailoverRegionReply> {
         let mut client = rtdb_adapter_api::RegionAdminClient::new(connect_operator(self, addr).await?);
         client.failover_region(request).await.map(Response::into_inner).map_err(refusal)
     }

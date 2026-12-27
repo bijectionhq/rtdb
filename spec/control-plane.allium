@@ -234,7 +234,10 @@
 
 -- An E2 regional loss is declared by Control and binds a source Cell, a replacement Cell in the partner region, a certified manifest digest, and the expected Cell writer generation.
 -- The surviving operator listener authorizes a failover using a same-cell operator certificate and a live permit.
--- One order, rtdb.admin.v1.RegionAdmin.FailoverRegion, fences the source Cell and takes over every database that it names, one after the other.
+-- rtdb.admin.v1.RegionAdmin.FailoverRegion carries every order about a lost region: read the certified cut, take databases over, or record the destruction of the lost Cell.
+-- The read runs under a read permit, and each other order under a write permit.
+-- The read answers only a cut that Control verified against a fresh independent view, and names each database whose image a takeover still accepts.
+-- A takeover fences the source Cell and takes over every database that it names, one after the other.
 -- It names the certified manifest digest, and Control supplies the expected generation, the replacement Cell, the region and the end of the reader grant.
 -- An order that names another digest than the newest certified cut, a database without a live image in it, or a replacement identity that the cut names fences nothing.
 -- A database whose replacement identity was spent before its birth is freed from it, once the witness names no replacement for that database.
@@ -256,12 +259,10 @@
 -- ServingScope and ConfirmScopes advertise the independently witnessed latest covered position and logical version and its manifest and database certificate digests when the source Cell is live and coverage verifies.
 -- An absent coverage advertisement authorizes no outbound effect, and a cause above the advertised covered position must wait for later coverage.
 -- A partner imports only the certified database cut selected by the settled loss into a distinct replacement database identity.
--- Surviving Control can check the same image selected by the settled loss without contacting the source writer.
+-- Before it admits a replacement, surviving Control checks the same image selected by the settled loss without contacting the source writer.
 -- This read checks the manifest, exact database and fence, verifies the regional image and live bucket and family authorities, and reopens the independent Cell view.
 -- A changed fence, manifest or witness head withholds the answer.
--- Only import can register exposure, and it opens its own evidence before doing so.
--- ReadSurvivingRecoveryCertificate is operator-only and requires the exact source Cell, database UUID and manifest digest.
--- Its response is an observation on the authenticated operator connection.
+-- Only import can register exposure, and it opens its own evidence before doing so. No caller reads that evidence.
 -- The replacement birth receipt authenticates the loss, fenced generation, source cut, sealed certificate digest and committed replacement birth digest.
 -- Installation and its receipt are idempotent on the exact loss and database mapping, and only the installed replacement may serve that birth.
 -- The replacement Cell's Control registers first claim the replacement database for one source database, then record that source's import, which settles once with the signed receipt.

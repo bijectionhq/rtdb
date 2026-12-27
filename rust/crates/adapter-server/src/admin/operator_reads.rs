@@ -2,30 +2,24 @@
 
 use std::sync::Arc;
 
-use rtdb_adapter_api::evidence::recovery_certificate::CellCoverageRead;
-use rtdb_cell::{
-    control::ControlPlane,
-    lifecycle::region_recovery::{OperatorRecovery, SurvivingCertificate, SurvivingCertificateRequest},
-};
+use rtdb_cell::control::ControlPlane;
 use rtdb_cell_records::records::StoreAdmissionRecord;
 use rtdb_domain::cell_account::{AccountId, CellAccount, CellAccountPage};
-use rtdb_keys::family_head::recovery::CertificateReadRefusal;
 use rtdb_value::error::Result;
 
 use super::{cell_operator::CellOperatorService, grant_roots::{GrantRootAdmin, GrantRootReads}};
 
-/// The control plane, the recovery service and the grant roots as a call that changes nothing sees them.
-/// Its holder can give none of them an order.
+/// The control plane and the grant roots as a call that changes nothing sees them.
+/// Its holder can give neither of them an order.
 pub(super) struct OperatorReads<'a> {
     plane: &'a ControlPlane,
     home: Option<&'a AccountId>,
-    recovery: &'a OperatorRecovery,
     roots: &'a dyn GrantRootReads,
 }
 
 impl<'a> OperatorReads<'a> {
     pub fn of(service: &'a CellOperatorService, roots: &'a Arc<dyn GrantRootAdmin>) -> Self {
-        Self { plane: service.plane.as_ref(), home: service.home.as_ref(), recovery: &service.recovery, roots: roots.as_ref() }
+        Self { plane: service.plane.as_ref(), home: service.home.as_ref(), roots: roots.as_ref() }
     }
 
     pub fn cell(&self) -> &'a str { self.plane.desk().cell().as_str() }
@@ -44,19 +38,4 @@ impl<'a> OperatorReads<'a> {
     }
 
     pub async fn store_admission(&self) -> Result<Option<StoreAdmissionRecord>> { self.plane.store_admission().await }
-
-    /// The certified cuts of other cells. Refused while recovery is disabled.
-    pub fn coverage(&self) -> Result<&'a dyn CellCoverageRead> {
-        let port = self.recovery.service()?;
-        Ok(port)
-    }
-
-    pub async fn surviving_certificate(
-        &self, request: SurvivingCertificateRequest,
-    ) -> std::result::Result<SurvivingCertificate, CertificateReadRefusal> {
-        match self.recovery.service() {
-            Ok(port) => port.read_surviving_certificate(request).await,
-            Err(error) => Err(error.into()),
-        }
-    }
 }

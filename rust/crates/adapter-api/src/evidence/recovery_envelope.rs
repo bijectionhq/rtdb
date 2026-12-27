@@ -17,7 +17,7 @@ use rtdb_history::{
     frame_header::LOCAL_CELL,
     writer_evidence::admit_segment,
 };
-use rtdb_keys::family_head::recovery::cell::{CellCertificate, verify_cell_cut};
+use rtdb_keys::family_head::recovery::cell::{CellCertificate, DatabaseCut, VerifiedCellCut, verify_cell_cut};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use uuid::Uuid;
 
@@ -138,10 +138,15 @@ pub fn verify_recovery_certificate(
     }
 }
 
+/// The cuts that an import accepts at the time of the view.
+pub(super) fn restorable<'a>(cut: &VerifiedCellCut<'a>) -> impl Iterator<Item = &'a DatabaseCut> {
+    cut.living().filter(|(entry, _)| recovery_envelope_step::is_restorable(entry.open_erase)).map(|(entry, _)| entry)
+}
+
 fn verify_hosted_quorum(certificate: &CellCertificate, cell: &str, view: &cell::CellRecoveryView) -> Result<VerifiedRecovery> {
     let view = recovery_certificate::decode_view(view)?;
     let cut = verify_cell_cut(certificate, cell, &view)?;
-    let points = cut.living().filter(|(entry, _)| recovery_envelope_step::is_restorable(entry.open_erase)).map(|(entry, _)| RecoveryPoint {
+    let points = restorable(&cut).map(|entry| RecoveryPoint {
         database: entry.bucket.database,
         position: entry.covered_position,
         version: entry.covered_version,
@@ -178,7 +183,7 @@ fn verify_single_log(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::evidence::recovery_certificate::{DatabaseCut, encode_view, tests::{cut, observed, observed_of}};
+    use crate::evidence::recovery_certificate::{encode_view, tests::{cut, observed, observed_of}};
 
     fn wired(envelope: &RecoveryCertificateEnvelope) -> RecoveryCertificateEnvelope {
         let bytes = envelope.to_wire().encode_to_vec();

@@ -250,7 +250,6 @@ rust/crates/adapter-api/src/evidence/recovery_certificate.rs	verify_covered_cut	
 rust/crates/adapter-api/src/evidence/recovery_certificate.rs	verify_declared_loss_birth	shell	Wire protobuf/CBOR codec and signature shell delegating validation and tag mapping to recovery_certificate_step and rtdb_keys
 rust/crates/adapter-api/src/evidence/recovery_certificate.rs	verify_regional_head	shell	Wire protobuf/CBOR codec and signature shell delegating validation and tag mapping to recovery_certificate_step and rtdb_keys
 rust/crates/adapter-api/src/evidence/recovery_certificate.rs	verify_writer_fence	shell	Wire protobuf/CBOR codec and signature shell delegating validation and tag mapping to recovery_certificate_step and rtdb_keys
-rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	certified_cut	shell	copies the fields of a certified cut into the compared form
 rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	decode	shell	has_items decides; reads the fields in order
 rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	decode_cbor	shell	has_items decides; reads the fields of a statement in order
 rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	encode	shell	writes the fields of a head in order
@@ -265,11 +264,8 @@ rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	invalid	shell	
 rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	is_sound	shell	names_bucket, regions_ascend, are_numbered and bucket_holds decide; reads the fields of a head
 rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	live_coverage	shell	verify and from_head decide; looks for the region among the certified keys
 rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	read_family	shell	has_items decides; reads the two fields of a family head
-rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	reopened_cut	shell	copies the fields of a reopened head into the compared form; an absent field is refused
-rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	require_continuity	shell	are_digests and family_continues decide; reads both family heads
 rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	seal	shell	signs the statement of one read
 rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	seal_projection	shell	seals the bytes of a projection
-rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	surviving_coverage	shell	same_cut, is_reopened, family_continues and is_witnessed decide; reads the certified and the reopened cut
 rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	verify	shell	checks the signature against the statement that the read makes
 rust/crates/adapter-api/src/evidence/recovery_envelope.rs	from_wire	shell	takes the two known kinds from the wire and refuses every other
 rust/crates/adapter-api/src/evidence/recovery_envelope.rs	hosted_quorum	shell	encodes the certificate under its kind
@@ -917,15 +913,10 @@ rust/crates/adapter-api/src/whole_stream.rs	size_hint	shell	forwards the remaini
 rust/crates/adapter-api/src/whole_stream.rs	whole_answer	shell	passes status header presence to answer_opens and pins the response body
 rust/crates/adapter-api/src/whole_stream.rs	whole_request	shell	wraps the tonic request body in WholeRequest for frame inspection
 rust/crates/adapter-server/src/admin/cell_operator.rs	encode_record	shell	state_number decides; copies the revision
-rust/crates/adapter-server/src/admin/cell_operator.rs	encode_surviving	shell	copies the opened certificate into its wire form
 rust/crates/adapter-server/src/admin/cell_operator.rs	get	shell	reads one account for a managing home; open callees: managing (this file)
-rust/crates/adapter-server/src/admin/cell_operator.rs	invalid_evidence	shell	words the refusal of malformed evidence
 rust/crates/adapter-server/src/admin/cell_operator.rs	list	shell	reads one page of accounts for a managing home; open callees: managing (this file), encode_record (this file)
 rust/crates/adapter-server/src/admin/cell_operator.rs	managing	shell	refuses a call to a cell without a managing home
 rust/crates/adapter-server/src/admin/cell_operator.rs	not_applied	shell	words the status of an anomaly whose effect was not applied
-rust/crates/adapter-server/src/admin/cell_operator.rs	read_recovery	shell	names_cell decides; reads the latest cut and has its certificate verified
-rust/crates/adapter-server/src/admin/cell_operator.rs	read_surviving_certificate	shell	decodes the request, makes one call and names each answer
-rust/crates/adapter-server/src/admin/cell_operator.rs	record_destroyed_region	shell	decodes the request, makes one call and copies the record into its wire form
 rust/crates/adapter-server/src/admin/cell_operator.rs	set	shell	ordered decides the state; edits one account and words the outcome
 rust/crates/adapter-server/src/admin/cell_operator.rs	told	shell	runs the read of a request and marks its refusal
 rust/crates/adapter-server/src/admin/database.rs	database_id	shell	maps named_database rejection to the admin RPC status
@@ -967,9 +958,7 @@ rust/crates/adapter-server/src/admin/operator.rs	store_admission	shell	projects 
 rust/crates/adapter-server/src/admin/operator_reads.rs	account	shell	reads one account at the desk
 rust/crates/adapter-server/src/admin/operator_reads.rs	accounts	shell	reads one page of accounts at the desk
 rust/crates/adapter-server/src/admin/operator_reads.rs	cell	shell	gives back what it holds; open callees: cell (adapter-server/src/data/adapter/publication.rs)
-rust/crates/adapter-server/src/admin/operator_reads.rs	coverage	shell	hands out the recovery port
 rust/crates/adapter-server/src/admin/operator_reads.rs	store_admission	shell	reads the store admission of the cell; open callees: store_admission (adapter-server/src/admin/operator.rs)
-rust/crates/adapter-server/src/admin/operator_reads.rs	surviving_certificate	shell	asks the recovery port for a certificate; open callees: read_surviving_certificate (adapter-server/src/admin/cell_operator.rs)
 rust/crates/adapter-server/src/admin/root_admin.rs	admit	shell	hands each connection with an accepted handshake to the server and logs any other
 rust/crates/adapter-server/src/admin/root_admin.rs	channel	shell	opens a channel over one stream and words its error
 rust/crates/adapter-server/src/admin/root_admin.rs	client	shell	makes one call and words its error
@@ -984,7 +973,6 @@ rust/crates/adapter-server/src/admin/root_admin.rs	poll_shutdown	shell	passes th
 rust/crates/adapter-server/src/admin/root_admin.rs	poll_write	shell	passes the call on with its own arguments
 rust/crates/adapter-server/src/admin/root_admin.rs	read	shell	makes one call and words its error
 rust/crates/adapter-server/src/admin/root_admin.rs	read_store_admission	shell	makes one call and words its error
-rust/crates/adapter-server/src/admin/root_admin.rs	record_destroyed_region	shell	makes one call and words its error
 rust/crates/adapter-server/src/admin/root_admin.rs	refusal	shell	gives the encoded refusal and the words of the status to operator_step::worded
 rust/crates/adapter-server/src/admin/root_admin.rs	register	shell	makes one call and words its error
 rust/crates/adapter-server/src/admin/root_admin.rs	remove	shell	makes one call and words its error
@@ -6124,7 +6112,7 @@ rust/crates/cell/src/lifecycle/region_recovery.rs	get	shell	refuses a name outsi
 rust/crates/cell/src/lifecycle/region_recovery.rs	import	shell	installs after the destination and replacement checks, then reopens and checks the same cut before admission and after publication
 rust/crates/cell/src/lifecycle/region_recovery.rs	latest	shell	passes the call to the view
 rust/crates/cell/src/lifecycle/region_recovery.rs	out_of_scope	shell	wraps the supplied message in OutOfScope
-rust/crates/cell/src/lifecycle/region_recovery.rs	read_surviving_certificate	shell	reads the settled signer and partner evidence, checks the reopened cut and verifies the paired root before returning the signer
+rust/crates/cell/src/lifecycle/region_recovery.rs	read_surviving_certificate	shell	reads the settled signer and partner evidence, checks the reopened cut and verifies the paired root before it answers the view
 rust/crates/cell/src/lifecycle/region_recovery.rs	record_destroyed	shell	signs the statement of the operator and hands it to the partner
 rust/crates/cell/src/lifecycle/region_recovery.rs	recovery_unavailable	shell	wraps the supplied message in KEY_HOME
 rust/crates/cell/src/lifecycle/region_recovery.rs	require_replacement	shell	projects the UUID and source manifest membership into fresh_replacement and returns the scope refusal
@@ -7018,13 +7006,18 @@ rust/crates/cli/src/arguments.rs	present	shell	thin CLI orchestration/IO shell d
 rust/crates/cli/src/arguments.rs	required	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/arguments.rs	required_number	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/arguments.rs	usage	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/failover_region.rs	certified_cut	shell	copies the certified cut into JSON
+rust/crates/cli/src/failover_region.rs	failover_region	shell	makes one operator call for the order of the action and prints its outcome
+rust/crates/cli/src/failover_region.rs	hex	shell	writes bytes as hexadecimal digits
+rust/crates/cli/src/failover_region.rs	id	shell	reads one UUID of a flag
+rust/crates/cli/src/failover_region.rs	order	shell	reads the flags of one action into its order
+rust/crates/cli/src/failover_region.rs	taken_over	shell	copies the certificate into JSON
 rust/crates/cli/src/grant_root.rs	grant_root	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/grant_root.rs	json_file	shell	reads the named file and has serde_json check that it is JSON; open callees: required (cli/src/arguments.rs)
 rust/crates/cli/src/grant_root.rs	published	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/main.rs	asked_head	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/main.rs	birth_look	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/main.rs	destroyed_keeper_store	shell	parses the arguments and passes the statement to record_destroyed_keeper_store; open callees: required (cli/src/arguments.rs), parse (cli/src/arguments.rs), register_store (deploy/src/providers.rs), record_destroyed_keeper_store (cell-records/src/records/keeper_release.rs)
-rust/crates/cli/src/main.rs	destroyed_region	shell	parses the arguments, makes one operator call and prints its answer; open callees: required (cli/src/arguments.rs)
 rust/crates/cli/src/main.rs	driver_result	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/main.rs	due_signing_key	shell	opens the stores of the deployment and passes the version to GrantRoots::activate_signer after confirm_pool_domain; open callees: required (cli/src/arguments.rs), own_pool (cell/src/peer.rs), register_store (deploy/src/providers.rs), confirm_pool_domain (cell-records/src/records/domain_media.rs)
 rust/crates/cli/src/main.rs	ended_node_logs	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
@@ -7047,6 +7040,7 @@ rust/crates/cli/src/main.rs	run_parsed	shell	thin CLI orchestration/IO shell del
 rust/crates/cli/src/main.rs	run_special	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/main.rs	run_storage_command	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/main.rs	run_store_admission_subcommand	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/main.rs	run_failover_region_subcommand	shell	parses the arguments of one named action and passes them on
 rust/crates/cli/src/members.rs	read	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/members.rs	unexpected	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/provenance.rs	compiled_build_info	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step

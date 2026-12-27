@@ -1,14 +1,39 @@
-//! The certificate of `rtdb.admin.v1.RegionAdmin.FailoverRegion`.
+//! The certified cut and the certificate that `rtdb.admin.v1.RegionAdmin.FailoverRegion` answers.
 use std::num::NonZeroU64;
 
 use rtdb_crypto::PublicKey;
 use rtdb_keys::family_head::recovery::{
-    cell::{ReaderGrant, RegionLoss, WriterFence},
+    cell::{ReaderGrant, RegionLoss, VerifiedCoverage, WriterFence},
     failover::{FailedOver, Failover, FailoverEnd, SignedFailover, TakenOver},
 };
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_wire::admin::v1::{self as wire, failed_over_database::{IdSpent, Outcome, Serves}};
 use uuid::Uuid;
+
+/// What a lost Cell can be taken over from. Every other database that its census named is told by its id.
+pub fn encode_certified_cut(coverage: &VerifiedCoverage<'_>) -> wire::CertifiedCut {
+    let cut = coverage.cut();
+    let manifest = cut.manifest();
+    let databases: Vec<_> = super::recovery_envelope::restorable(cut).map(|database| wire::CertifiedDatabase {
+        database_id: database.bucket.database.as_bytes().to_vec(),
+        covered_version: database.covered_version,
+        covered_micros: database.covered_time.0,
+        image_ends_micros: database.bucket.expires_at.0,
+    }).collect();
+    let named: std::collections::BTreeSet<_> =
+        manifest.databases.iter().map(|database| database.bucket.database).chain(manifest.behind.keys().copied()).collect();
+    let lost_database_ids = named.iter().map(|id| id.as_bytes().to_vec())
+        .filter(|id| databases.iter().all(|kept| kept.database_id != *id)).collect();
+    wire::CertifiedCut {
+        lost_cell: manifest.cell.clone(),
+        source_region: manifest.source_region.clone(),
+        partner_region: manifest.partner_region.clone(),
+        manifest_digest: cut.digest().to_vec(),
+        witnessed_micros: cut.witnessed_now().0,
+        databases,
+        lost_database_ids,
+    }
+}
 
 pub fn encode_failover(signed: &SignedFailover) -> wire::FailoverCertificate {
     let SignedFailover { failover: Failover { grant: ReaderGrant { fence, expires_at }, databases }, signature, control_spki } = signed;
@@ -116,6 +141,19 @@ mod tests {
     use rtdb_trust::capability::PoolSigner;
 
     use super::*;
+
+    #[test]
+    fn a_certified_cut_tells_what_an_import_accepts_and_names_every_other_database() {
+        use crate::evidence::recovery_certificate::{DatabaseCut, tests::{cut, observed_of}, verify_latest_cell_cut};
+        let (certificate, view) = observed_of(vec![cut(1), DatabaseCut { open_erase: Some(3), ..cut(2) }]);
+        let told = encode_certified_cut(&verify_latest_cell_cut(&certificate, "source", &view).unwrap());
+        assert_eq!(told.manifest_digest, certificate.manifest.digest().unwrap());
+        assert_eq!((told.partner_region.as_str(), told.witnessed_micros), ("west", view.now.0));
+        assert_eq!(told.databases, [wire::CertifiedDatabase {
+            database_id: Uuid::from_u128(1).as_bytes().to_vec(), covered_version: 11, covered_micros: 18, image_ends_micros: 40,
+        }]);
+        assert_eq!(told.lost_database_ids, [Uuid::from_u128(2).as_bytes().to_vec()], "no import accepts the image of an open erase");
+    }
 
     #[test]
     fn a_certificate_passes_the_wire_whole_and_opens_under_its_signer_alone() {

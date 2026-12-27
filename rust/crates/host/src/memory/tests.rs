@@ -887,9 +887,9 @@ async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_ref
 }
 
 #[tokio::test]
-async fn surviving_recovery_read_reaches_control_without_a_writer_and_reports_disabled() {
-    use rtdb_adapter_api::{OperatorClient, operator::v1::{
-        ReadSurvivingRecoveryCertificateRequest, read_surviving_recovery_certificate_reply::Outcome,
+async fn a_failover_reaches_control_without_a_writer_and_no_order_of_it_runs_while_recovery_is_disabled() {
+    use rtdb_adapter_api::{RegionAdminClient, admin_v1::{
+        FailoverRegionRequest, ReadCertifiedCut, RecordDestroyed, TakeOver, TakeOverDatabases, failover_region_request::Order,
     }};
 
     let media = media();
@@ -911,17 +911,20 @@ async fn surviving_recovery_read_reaches_control_without_a_writer_and_reports_di
     let run = tokio::spawn(driver.run());
     let address = tokio::time::timeout(Duration::from_secs(10), lifecycle.serving()).await.unwrap().unwrap().operator.unwrap();
     let channel = rtdb_adapter_server::admin::root_admin::connect_operator(&dialer, &address.to_string()).await.unwrap();
-    let mut client = OperatorClient::new(channel);
-    let mut request = ReadSurvivingRecoveryCertificateRequest {
-        source_cell: "lost".into(),
-        source_database_id: vec![1; 16].into(),
-        manifest_digest: vec![2; 31].into(),
-        replacement: None,
-    };
-    assert_eq!(client.read_surviving_recovery_certificate(request.clone()).await.unwrap_err().code(), tonic::Code::InvalidArgument);
-    request.manifest_digest = vec![2; 32].into();
-    let reply = client.read_surviving_recovery_certificate(request).await.unwrap().into_inner();
-    assert!(matches!(reply.outcome, Some(Outcome::RecoveryCertificateUnavailable(_))));
+    let mut client = RegionAdminClient::new(channel);
+    let unsaid = FailoverRegionRequest { lost_cell: "lost".into(), order: None };
+    assert_eq!(client.failover_region(unsaid).await.unwrap_err().code(), tonic::Code::InvalidArgument);
+    let databases = vec![TakeOver { lost_database_id: vec![1; 16], replacement_database_id: vec![2; 16] }];
+    for order in [
+        Order::ReadCut(ReadCertifiedCut {}),
+        Order::TakeOver(TakeOverDatabases { operation_id: vec![3; 16], manifest_digest: vec![4; 32], databases }),
+        Order::Destroyed(RecordDestroyed { operation_id: vec![3; 16], replacement_database_id: vec![2; 16], statement: "gone".into() }),
+    ] {
+        let nameless = FailoverRegionRequest { lost_cell: String::new(), order: Some(order.clone()) };
+        assert_eq!(client.failover_region(nameless).await.unwrap_err().code(), tonic::Code::InvalidArgument);
+        let refused = client.failover_region(FailoverRegionRequest { lost_cell: "lost".into(), order: Some(order) }).await.unwrap_err();
+        assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&refused).unwrap().code, rtdb_keys::errors::KEY_HOME);
+    }
     handle.shutdown();
     run.await.unwrap().unwrap();
 }

@@ -173,8 +173,6 @@
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::same_bytes": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::same_route": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::stated_revision": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
-        "rtdb_adapter_api::evidence::recovery_certificate_read::recovery_certificate_read_w38_step::are_digests": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/recovery_certificate_read_w38_step.rs",
-        "rtdb_adapter_api::evidence::recovery_certificate_read::recovery_certificate_read_w38_step::is_reopened": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/recovery_certificate_read_w38_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_step::bucket_regional_key_count_ok": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_step::coverage_digest": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_step::coverage_fields": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
@@ -3712,18 +3710,6 @@
           "find": "{ held.0 + 1 } else",
           "replace": "{ held.0 } else",
           "defect": "Leaves an erase out of the count."
-        },
-        "w38_c04_certificate_are_digests": {
-          "function": "rtdb_adapter_api::evidence::recovery_certificate_read::recovery_certificate_read_w38_step::are_digests",
-          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/recovery_certificate_read_w38_step.rs",
-          "find": "    certified == 32 && checked == 32\n",
-          "replace": "    certified == 32\n"
-        },
-        "w38_c04_certificate_is_reopened": {
-          "function": "rtdb_adapter_api::evidence::recovery_certificate_read::recovery_certificate_read_w38_step::is_reopened",
-          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/recovery_certificate_read_w38_step.rs",
-          "find": "    certificate != 0 && same\n",
-          "replace": "    same\n"
         },
         "w38_c09_analytical_cut_time": {
           "function": "rtdb_adapter_api::typed::analytical::analytical_step::cut_time",

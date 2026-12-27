@@ -1017,7 +1017,7 @@ impl ErasureIncident {
             Self::LostRegionHeld { database, erase, regions } => {
                 tracing::warn!(metric = IncidentKind::LostRegionHeld.metric(), %database, position = ?erase.map(|(at, _)| at),
                     erase_by = ?erase.map(|(_, by)| by.0), ?regions,
-                    "A region that this family was imported from still holds copies, and also commits that nobody else has. Settle first whether somebody has to keep those: until then destroy nothing, and the wait is in order. Then destroy everything each lost Cell stored and record it with `rtdb destroyed-region`");
+                    "A region that this family was imported from still holds copies, and also commits that nobody else has. Settle first whether somebody has to keep those: until then destroy nothing, and the wait is in order. Then destroy everything each lost Cell stored and record it with `rtdb failover-region destroyed`");
                 (IncidentKind::LostRegionHeld, Some(*database))
             }
             Self::LedgerShort { issuer, code, refusal } => {

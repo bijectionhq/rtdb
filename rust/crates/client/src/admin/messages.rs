@@ -56,10 +56,13 @@ pub(super) fn delete(order: &DeleteDatabase) -> proto::DeleteDatabaseRequest {
 
 pub(super) fn failover(order: &FailoverRegion) -> proto::FailoverRegionRequest {
     proto::FailoverRegionRequest {
-        operation_id: order.loss.to_vec(), lost_cell: order.lost_cell.to_string(), manifest_digest: order.cut.to_vec(),
-        databases: order.databases.iter().map(|named| proto::TakeOver {
-            lost_database_id: named.lost.0.to_vec(), replacement_database_id: named.replacement.0.to_vec(),
-        }).collect(),
+        lost_cell: order.lost_cell.to_string(),
+        order: Some(proto::failover_region_request::Order::TakeOver(proto::TakeOverDatabases {
+            operation_id: order.loss.to_vec(), manifest_digest: order.cut.to_vec(),
+            databases: order.databases.iter().map(|named| proto::TakeOver {
+                lost_database_id: named.lost.0.to_vec(), replacement_database_id: named.replacement.0.to_vec(),
+            }).collect(),
+        })),
     }
 }
 
@@ -127,8 +130,9 @@ pub(super) fn deleted(order: &DeleteDatabase, told: proto::ErasureProof) -> Resu
     Ok(ErasureProof { record: told.proof, unreadable_by: told.unreadable_by_micros.map(Timestamp) })
 }
 
-pub(super) fn failed_over(order: &FailoverRegion, told: proto::FailoverCertificate) -> Result<FailoverCertificate, Anomaly> {
-    use proto::failed_over_database::Outcome;
+pub(super) fn failed_over(order: &FailoverRegion, told: proto::FailoverRegionReply) -> Result<FailoverCertificate, Anomaly> {
+    use proto::{failed_over_database::Outcome, failover_region_reply::Outcome as Answer};
+    let Some(Answer::Certificate(told)) = told.outcome else { return Err(malformed()) };
     let same_loss = told.operation_id == order.loss && told.lost_cell == order.lost_cell.as_str() && told.manifest_digest == order.cut;
     if !same_loss || told.databases.len() != order.databases.len() { return Err(malformed()); }
     let databases = order.databases.iter().zip(&told.databases).map(|(named, ended)| {
@@ -236,6 +240,8 @@ mod tests {
             databases: vec![TakeOver { lost: id(3), replacement: id(4) }, TakeOver { lost: id(5), replacement: id(6) }],
         };
         let sent = failover(&order);
+        assert_eq!(sent.lost_cell, "lost");
+        let Some(proto::failover_region_request::Order::TakeOver(sent)) = sent.order else { panic!("it takes over") };
         assert_eq!((sent.databases[1].lost_database_id.as_slice(), sent.databases[1].replacement_database_id.as_slice()), (&[5; 16][..], &[6; 16][..]));
         let ended = |lost: u8, replacement: u8, outcome| proto::FailedOverDatabase {
             lost_database_id: vec![lost; 16], replacement_database_id: vec![replacement; 16], outcome,
@@ -245,7 +251,9 @@ mod tests {
             operation_id: vec![1; 16], lost_cell: "lost".into(), manifest_digest: vec![2; 32], replacement_cell: "partner".into(),
             databases: vec![ended(3, 4, serves), ended(5, 6, Some(Outcome::IdSpent(IdSpent {})))], ..Default::default()
         };
-        let read = failed_over(&order, told.clone()).unwrap();
+        let answer = |outcome| proto::FailoverRegionReply { outcome: Some(outcome) };
+        let certificate = |told| answer(proto::failover_region_reply::Outcome::Certificate(told));
+        let read = failed_over(&order, certificate(told.clone())).unwrap();
         assert_eq!(read.databases[0].1, TakeOverEnd::Serves { covered: Version(9) });
         assert_eq!(read.databases[1], (order.databases[1], TakeOverEnd::IdSpent));
         for other in [
@@ -255,8 +263,11 @@ mod tests {
             proto::FailoverCertificate { databases: told.databases.iter().rev().cloned().collect(), ..told.clone() },
             proto::FailoverCertificate { databases: vec![told.databases[0].clone(), ended(5, 6, None)], ..told.clone() },
         ] {
-            assert_eq!(failed_over(&order, other), Err(malformed()));
+            assert_eq!(failed_over(&order, certificate(other)), Err(malformed()));
         }
+        let cut = answer(proto::failover_region_reply::Outcome::CertifiedCut(Default::default()));
+        assert_eq!(failed_over(&order, cut), Err(malformed()), "it answers another order");
+        assert_eq!(failed_over(&order, proto::FailoverRegionReply { outcome: None }), Err(malformed()));
     }
 
     #[test]

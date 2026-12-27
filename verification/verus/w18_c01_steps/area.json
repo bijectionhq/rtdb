@@ -4,7 +4,7 @@
     "rust/crates/history/src/history_pin.rs",
     "rust/crates/host/src/metric_export/mod.rs",
     "rust/crates/index/src/occupancy.rs",
-    "rust/crates/adapter-server/src/admin/cell_operator.rs",
+    "rust/crates/adapter-server/src/admin/region_admin.rs",
     "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs",
     "rust/crates/maintenance/src/unit_purge.rs"
   ],
@@ -346,23 +346,6 @@
         {
           "file": "rust/crates/index/src/occupancy_step.rs",
           "function": "widened",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c01_order_names_expiry": {
-      "defect": "Takes a fence without an expiry.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
-          "find": "    expires_at > 0\n",
-          "replace": "    expires_at >= 0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
-          "function": "names_expiry",
           "category": "postcondition not satisfied"
         }
       ]

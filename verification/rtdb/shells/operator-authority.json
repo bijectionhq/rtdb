@@ -77,7 +77,7 @@
         "rust/crates/adapter-server/src/admin/region_admin.rs"
       ],
       "require": {
-        "a failover runs under the write permit of an operator and advances it before release": "(?s)target: OperatorTarget::Recovery \\{ source: request\\.get_ref\\(\\)\\.lost_cell\\.clone\\(\\) \\}, effect: OperatorEffect::Write,\\s*request: digest\\(request\\.get_ref\\(\\)\\).*?authorize_operator\\(peer\\.actor, operation\\)\\.await.*?port\\.failover\\(order\\)\\.await.*?advance_operator\\(&permit\\)\\.await.*?ended\\.map\\("
+        "an order about a lost region runs under a permit of an operator and advances it before release": "(?s)Order::ReadCut\\(_\\) => OperatorEffect::Read,\\s*Order::TakeOver\\(_\\) \\| Order::Destroyed\\(_\\) => OperatorEffect::Write,.*?target: OperatorTarget::Recovery \\{ source: body\\.lost_cell\\.clone\\(\\) \\}, effect, request \\};\\s*let permit = cell\\.plane\\.authorize_operator\\(peer\\.actor, operation\\)\\.await.*?self\\.carry_out\\(body\\.lost_cell, order\\)\\.await;\\s*cell\\.plane\\.advance_operator\\(&permit\\)\\.await.*?ended\\.map\\("
       }
     },
     {
@@ -209,7 +209,7 @@
         "rust/crates/adapter-server/src/admin/operator_reads.rs"
       ],
       "require": {
-        "the operator read port keeps the control plane private": "pub\\(super\\) struct OperatorReads<'a> \\{\\s*plane: &'a ControlPlane,\\s*home: Option<&'a AccountId>,\\s*recovery: &'a OperatorRecovery,\\s*roots: &'a dyn GrantRootReads,\\s*\\}"
+        "the operator read port keeps the control plane private": "pub\\(super\\) struct OperatorReads<'a> \\{\\s*plane: &'a ControlPlane,\\s*home: Option<&'a AccountId>,\\s*roots: &'a dyn GrantRootReads,\\s*\\}"
       }
     }
   ]

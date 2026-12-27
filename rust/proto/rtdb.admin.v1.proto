@@ -183,29 +183,109 @@ message ErasureProof {
 // The takeover of a lost region. Control of the replacement cell serves it on its operator listener, and only to the
 // certificate of an operator of that cell. A pool does not serve it, and no account or capability can call it.
 service RegionAdmin {
-  // Declares that lost_cell is lost, and brings the named databases back in this cell under new ids. One call does all
-  // of it: it retires every writer of the lost cell for good, takes each database over from the certified cut, and frees a
-  // database whose new id was spent before the replacement was born.
+  // Everything that an operator does about a lost cell, in the order in which they do it. Each order is complete in itself, and no
+  // state of a call has to be carried to the next one:
   //
-  // It cannot be undone. Whatever the lost cell acknowledged after the certified cut stays lost.
+  // - `read_cut` changes nothing. It answers what the lost cell can be taken over from, and until when.
+  // - `take_over` declares that lost_cell is lost, and brings the named databases back in this cell under new ids. One call
+  //   does all of it: it retires every writer of the lost cell for good, takes each database over from the certified cut, and
+  //   frees a database whose new id was spent before the replacement was born.
+  // - `destroyed` records that everything the lost cell stored is destroyed. It takes nothing over, and it needs no image.
   //
-  // Repeat the same call until it answers a certificate. A repeat goes on where the last one stopped, and a database that
-  // was taken over keeps its first answer. Each named database has to have a live image, so finish before the images end.
+  // A takeover cannot be undone. Whatever the lost cell acknowledged after the certified cut stays lost.
+  //
+  // Repeat the same `take_over` until it answers a certificate. A repeat goes on where the last one stopped, and a database
+  // that was taken over keeps its first answer. Each named database has to have a live image, so finish before the images end.
   // An error says that at least one database is not settled: the others can be, and the lost cell can already be fenced.
   // More databases of the same loss take another call under the same operation_id. A call can take as long as the images of
   // its databases take to be read, so give it no short deadline.
-  rpc FailoverRegion(FailoverRegionRequest) returns (FailoverCertificate);
+  rpc FailoverRegion(FailoverRegionRequest) returns (FailoverRegionReply);
 }
 
 message FailoverRegionRequest {
+  string lost_cell = 1;
+  // Required. A request without an order is refused and does nothing.
+  oneof order {
+    ReadCertifiedCut read_cut = 2;
+    TakeOverDatabases take_over = 3;
+    RecordDestroyed destroyed = 4;
+  }
+}
+
+// The answer to the order of the request.
+message FailoverRegionReply {
+  oneof outcome {
+    CertifiedCut certified_cut = 1;
+    FailoverCertificate certificate = 2;
+    DestroyedRegion destroyed = 3;
+  }
+}
+
+message ReadCertifiedCut {}
+
+// The newest certified cut of a cell. Control verified it against a fresh view of the key home, which a majority of three
+// regions keeps. It is an observation on this authenticated connection, and carries no signature.
+message CertifiedCut {
+  string lost_cell = 1;
+  string source_region = 2;
+  string partner_region = 3;
+  // TakeOverDatabases.manifest_digest names the cut by it.
+  bytes manifest_digest = 4;
+  // The witnessed time at which Control verified the cut.
+  sint64 witnessed_micros = 5;
+  // What can be taken over at that time, in ascending order of the ids.
+  repeated CertifiedDatabase databases = 6;
+  // The other databases of the cell. The cut has no image of them, or an image that no takeover accepts any more.
+  repeated bytes lost_database_ids = 7;
+}
+
+message CertifiedDatabase {
+  bytes database_id = 1;
+  // The last version that a replacement has. What came after it is lost.
+  uint64 covered_version = 2;
+  // The time of the data at that version.
+  sint64 covered_micros = 3;
+  // The image can be read before this time only.
+  sint64 image_ends_micros = 4;
+}
+
+message TakeOverDatabases {
   // Names the loss, 16 bytes of the caller's choice. A cell is lost once: any other operation is refused afterwards.
   bytes operation_id = 1;
-  string lost_cell = 2;
   // The certified cut that the caller read, by the 32-byte digest of its manifest. The call is refused and fences nothing if the
   // cell has a newer one: read that cut, and decide again what would be lost.
-  bytes manifest_digest = 3;
+  bytes manifest_digest = 2;
   // 1 to 64. Each id stands in the list once.
-  repeated TakeOver databases = 4;
+  repeated TakeOver databases = 3;
+}
+
+// An operator states that everything a lost cell stored is destroyed: its objects, its recovery images in every region, its log
+// on the keepers and the keys of each. Every erase of a fork family imported from that cell waits for the statement, so a false
+// one reports rows as purged that still exist.
+//
+// The lost cell can have acknowledged commits above the certified cut that the replacement has not. They go with it. Whether
+// somebody has to keep them is for the caller to settle BEFORE anything is destroyed: RTDB does not ask and records nothing
+// about it. Only this statement waits meanwhile: the replacement serves, and the erases that wait for the lost cell go on
+// waiting.
+message RecordDestroyed {
+  // The operation of the declared loss.
+  bytes operation_id = 1;
+  // A database of this cell whose family was imported by that loss.
+  bytes replacement_database_id = 2;
+  // How it is known, in 1 to 1024 bytes.
+  string statement = 3;
+}
+
+// The statement on record, which covers every family imported by that loss for good. The first one for a loss stands.
+message DestroyedRegion {
+  bytes operation_id = 1;
+  string lost_cell = 2;
+  string replacement_cell = 3;
+  string statement = 4;
+  // Control's detached COSE_Sign1 over the statement: the four fields above and the cell that an image carried it from.
+  bytes signature = 5;
+  // When the cell recorded it, by the keepers' clock.
+  sint64 recorded_micros = 6;
 }
 
 message TakeOver {

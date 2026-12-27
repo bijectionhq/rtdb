@@ -5,7 +5,7 @@ use std::{collections::BTreeSet, num::NonZeroU64, sync::Arc};
 use async_trait::async_trait;
 use rtdb_blob::ObjectKey;
 use rtdb_keys::family_head::recovery::{
-    CertificateReadRefusal, CertificateReadReport, RecoveryActivation, RecoveryAuthority, RecoveryRead,
+    CertificateReadRefusal, RecoveryActivation, RecoveryAuthority, RecoveryRead,
     RegionalFamilyRead,
     cell::{
         AdmittedLoss, BirthBinding, CellCertificate, CellCoverageRead, CellRecoveryRead, CellRecoveryView,
@@ -91,29 +91,21 @@ fn expected_generation(writer: &WriterGeneration) -> NonZeroU64 {
     }
 }
 
-pub struct SurvivingCertificateRequest {
-    pub source_cell: CellName,
-    pub source_database: Uuid,
-    pub manifest_digest: [u8; 32],
-    pub replacement: Option<DeclaredLossBirth>,
+struct SurvivingCertificateRequest {
+    source_cell: CellName,
+    source_database: Uuid,
+    manifest_digest: [u8; 32],
+    replacement: Option<DeclaredLossBirth>,
 }
 
-pub struct SurvivingCertificate {
-    pub certificate: CellCertificate,
-    pub view: CellRecoveryView,
-    /// The checked database certificate, as this Cell's designated recovery node opened it.
-    pub database: CertificateReadReport,
-    pub checked_root: Option<[u8; 32]>,
-    /// The key that signed the birth of the named replacement. Without one it is the key of this Control now.
-    pub control_spki: Vec<u8>,
+struct SurvivingCertificate {
+    view: CellRecoveryView,
+    checked_root: Option<[u8; 32]>,
 }
 
 /// The view, fence and image installation come from mounted, surviving authorities.
 #[async_trait]
 pub trait RegionalRecovery: CellCoverageRead {
-    async fn read_surviving_certificate(
-        &self, request: SurvivingCertificateRequest,
-    ) -> std::result::Result<SurvivingCertificate, CertificateReadRefusal>;
     /// Fence the lost writer, then take every named database over or free it from an id that can never be born. It is signed only
     /// when each has its end. A repeat of the same order goes on where the last one stopped.
     async fn failover(&self, request: FailoverRequest) -> Result<SignedFailover>;
@@ -374,17 +366,8 @@ impl RecoveryLifecycle {
         };
         admission.await.map_err(Anomaly::with_prior_use_unknown)
     }
-}
 
-#[async_trait]
-impl CellCoverageRead for RecoveryLifecycle {
-    async fn latest(&self, cell: &str) -> Result<Option<(CellCertificate, CellRecoveryView)>> {
-        self.view.latest(cell).await
-    }
-}
-
-#[async_trait]
-impl RegionalRecovery for RecoveryLifecycle {
+    /// Opens the certificate and image of one database again under the settled fence, and the witness after them.
     async fn read_surviving_certificate(
         &self, request: SurvivingCertificateRequest,
     ) -> std::result::Result<SurvivingCertificate, CertificateReadRefusal> {
@@ -417,19 +400,22 @@ impl RegionalRecovery for RecoveryLifecycle {
         let view = self.view.read_index(&certificate.manifest).await?;
         require_same_loss_view(&first, &view)?;
         let current = verify_fenced_database_cut(&certificate, source, request.manifest_digest, request.source_database, &view)?;
-        let signer = match evidence {
-            loss_step::Evidence::Source => self.installer.control_key(),
-            loss_step::Evidence::Installed((proof, signer), root) => {
-                proof.verify(current.cell_cut(), &view, &self.cell, proof.binding.replacement_database, root, signer)?;
-                signer
-            }
-        };
-        Ok(SurvivingCertificate {
-            certificate, view, database: checked.database, checked_root: checked.checked_root,
-            control_spki: signer.spki().to_vec(),
-        })
+        if let loss_step::Evidence::Installed((proof, signer), root) = evidence {
+            proof.verify(current.cell_cut(), &view, &self.cell, proof.binding.replacement_database, root, signer)?;
+        }
+        Ok(SurvivingCertificate { view, checked_root: checked.checked_root })
     }
+}
 
+#[async_trait]
+impl CellCoverageRead for RecoveryLifecycle {
+    async fn latest(&self, cell: &str) -> Result<Option<(CellCertificate, CellRecoveryView)>> {
+        self.view.latest(cell).await
+    }
+}
+
+#[async_trait]
+impl RegionalRecovery for RecoveryLifecycle {
     async fn failover(&self, request: FailoverRequest) -> Result<SignedFailover> {
         let FailoverRequest { operation, source_cell, manifest_digest, databases } = request;
         let (certificate, view) = self.latest(&source_cell).await?

@@ -1094,12 +1094,10 @@ class ControlPlaneShellTests(ShellCase):
         commands = methods("operator")
         self.assertTrue({
             "Admin", "Move", "Drain", "RetirePool", "RevokePrincipal", "FinishBlock", "SetReservationLimits",
-            "SetCellAccount", "GetCellAccount", "ListCellAccounts", "ResolveFenceActor", "SwapFenceLineage",
-            "RebuildFenceRegisters", "ReadFenceRebuild", "DisposeFenceRebuildMember", "ReadCellRecovery",
-            "ReadSurvivingRecoveryCertificate", "RecordDestroyedRegion", "ReadGrantRoots",
-            "RegisterGrantRoot", "RemoveGrantRoot", "WidenGrantRoot",
+            "SetCellAccount", "GetCellAccount", "ListCellAccounts",
+            "ReadGrantRoots", "RegisterGrantRoot", "RemoveGrantRoot", "WidenGrantRoot",
         } <= commands)
-        self.assertEqual(commands & (methods("admin") | methods("data") | methods("cell")), {"SwapFenceLineage"})
+        self.assertEqual(commands & (methods("admin") | methods("data") | methods("cell")), set())
         self.assertEqual(methods("admin"), {"CreateDatabase", "DeleteDatabase", "ForkDatabase", "RestoreDatabase",
                                             "SuspendDatabase", "ResumeDatabase", "FailoverRegion"})
         self.assertTrue({"Create", "Drop", "Fork", "DiscardFork", "Attach", "Restore", "SealTerminal",

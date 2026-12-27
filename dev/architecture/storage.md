@@ -493,7 +493,7 @@ Its retirement is the retirement of any other keyring, and counts only once `Uni
   `rtdb_erasure` `settlement/source_region.rs` then keeps each erase of the family pending. Once this storage domain owes nothing, the status names each such region with the time of the certified cut (`ErasePending.replica_unavailable` on the wire).
   An erase of a row that was written only after the import waits as well. The source may have acknowledged commits above the certified cut, and the replacement cannot know what they wrote.
 - That wait ends when an operator states that everything the lost Cell stored is destroyed: its objects, its recovery images in every region, its log on the keepers and the keys of each.
-  `rtdb destroyed-region` gives Control the statement for one declared loss. Control signs it, and the designated recovery node records it once for the storage domain (`record_region_destruction`). It covers every family that the loss brought here, for good.
+  `rtdb failover-region destroyed` gives Control the statement for one declared loss. Control signs it, and the designated recovery node records it once for the storage domain (`record_region_destruction`). It covers every family that the loss brought here, for good.
   This is also the only discharge of a region that returned. Its writer is retired for good, so it can accept no erase from the replacement.
   Every storage node checks the signature before it ends a wait, under the trust root that its host registered (`UnitStore::with_statement_roots`). The erase engine names no signer.
   A hosted Cell registers `ControlStatementCheck`, which judges its own Control against the trust history that the founder entries use. Only that check forms the value that ends a wait (`CheckedDestruction`).
@@ -577,7 +577,7 @@ The test `after_the_loss_of_a_region_exactly_the_newest_cut_of_each_database_com
 
 **A loss has a deadline.** Nobody makes a new image for a lost Cell, so all of its data ends with the buckets of its last cut. Counted from that cut this is at least `windowSeconds` less `widthSeconds` for a database that is served. With 4 hours and 1 hour that is 3 hours.
 Every database has to be imported before. The window is short on purpose, since an image outlives an erase by no more than it.
-`ReadCellRecovery` shows the buckets of the last cut, each with the time at which it ends. Choose `windowSeconds` by the time that people need to declare a loss and import every database of the Cell.
+`rtdb failover-region cut` shows the databases of the last cut, each with the time at which its image ends. Choose `windowSeconds` by the time that people need to declare a loss and import every database of the Cell.
 
 ### What a rebuilt cell receives
 
@@ -586,15 +586,19 @@ Every database has to be imported before. The window is short on purpose, since 
 A region loss is a Control-declared event; RTDB decides nothing about it.
 A cell rebuilt in the recovery region is a new RTDB cell: it gets fresh registers, a fresh deployment and identity, fresh pool signers and fresh grant roots, and its callers mint fresh roots of their own.
 It receives history, never keys (RG-673(2)): whatever Control restores into it arrives as history, which the new cell seals under its own keys.
-`ReadCellRecovery` obtains the latest certificate and its live key-home view on the surviving Control operator connection.
-The certificate travels as a `RecoveryCertificateEnvelope`: a proof kind and bytes that RTDB alone reads. A failover names it by the digest of its manifest.
-A caller verifies it with `verify_recovery_certificate` (`rtdb_adapter_api::evidence::recovery_envelope`) against trust roots that it obtained apart from the envelope, and learns the certified digest and each database's recovery point.
+A `RecoveryCertificateEnvelope` is a proof kind and bytes that RTDB alone reads.
+A caller verifies one with `verify_recovery_certificate` (`rtdb_adapter_api::evidence::recovery_envelope`) against trust roots that it obtained apart from the envelope, and learns the certified digest and each database's recovery point.
 The same entry point judges a hosted quorum's certificate under the key-home view, and an embedded database's committed frame under the authority that certifies its writer. A proof of one kind is refused under the root of the other.
+No RPC hands out a hosted Cell's certificate and view: Control verifies them itself, and answers what follows from them.
 The view carries the Cell writer generation from the same observation: the serving generation, which a declared loss must name as its expected generation, with any loss already admitted against it and that loss's current reader expiry, or the settled fence with the current expiry of its grant.
 Control reads the expected generation there; no operator supplies it.
 
-`rtdb.admin.v1.RegionAdmin/FailoverRegion` is the one call that takes a lost Cell over. It carries the id of the loss, the lost Cell, the digest of the cut that the caller read, and 1 to 64 databases, each with the id under which it goes on.
-Control of the replacement Cell runs it on its operator listener (`RecoveryLifecycle::failover`):
+`rtdb.admin.v1.RegionAdmin/FailoverRegion` is the one call about a lost Cell. Control of the replacement Cell serves it on its operator listener, and it names the lost Cell and carries one order:
+- `read_cut` answers the newest certified cut after Control verified it against a fresh key-home view: the digest of its manifest, each database that can still be taken over with its covered version and the end of its image, and the databases that cannot. It runs under a read permit and changes nothing.
+- `take_over` takes databases over. It carries the id of the loss, the digest of the cut that the caller read, and 1 to 64 databases, each with the id under which it goes on.
+- `destroyed` records the statement that everything the lost Cell stored is destroyed.
+
+A takeover runs so (`RecoveryLifecycle::failover`):
 1. It reads the newest certified cut. Another digest than the one named is refused, and so is a database that the cut cannot restore or a replacement id that the cut names. Nothing is fenced then.
 2. It admits the loss with a reader grant of six hours, and fences the lost writer. Each repeat moves the end of the grant.
 3. It imports the databases one after the other. One whose replacement id was spent before its birth is freed from that id instead.
@@ -610,12 +614,9 @@ The committed receipt permanently retires the lost Cell's writer generation and 
 Enrolled writers read the same authority before sending and before returning an acknowledgement.
 A keeper acknowledgement received across a failed authority check has an indeterminate outcome.
 
-`ReadSurvivingRecoveryCertificate` opens the selected manifest and settled loss fence on the replacement Cell's operator listener.
+After an import Control reopens its evidence before it admits the replacement (`read_surviving_certificate`).
 It opens the named database's certificate and image from the partner region's own seals through the partner-region reader and the partner generation from the live key-home, then reopens the Cell witness.
-It can return this checked observation after the source writer is fenced.
-The response carries the signed certificate and checked heads for that request on the authenticated operator connection.
-Import independently reopens its evidence and registers exposure.
-The operator read answers unavailable while E2 is disabled.
+That works after the source writer is fenced, and no caller is told of it.
 
 The import of a database takes the fence, certificate and exact source-to-replacement database mapping.
 The reader grants only exact object reads under the manifest prefix in the partner bucket.
@@ -669,7 +670,7 @@ The disposal of a database gives up a route that was reserved for it and never p
 
 What an operator does about a failover that does not end:
 
-1. Repeat the same `rtdb failover-region`, with the same replacement IDs, while the images of the databases last. It goes on where it stopped, or returns what stands.
+1. Repeat the same `rtdb failover-region take-over`, with the same replacement IDs, while the images of the databases last. It goes on where it stopped, or returns what stands.
 2. If it answers that a source is bound to another import, ask which replacement ID the first attempt used, and repeat with that one.
 3. If the certificate says `id_spent` for a database, name that database again with a new ID, under the same loss.
 4. If the ID is spent and the call still answers an error, the witness of the lost cell names the replacement or cannot be read. A named one was born from the source's image or can still be. RTDB opens the image for no other one. Only the database that was born from it can continue the source.
@@ -752,7 +753,7 @@ Because there are no transactions, every fact one protocol step observes atomica
 The Cell record holds the Cell's issuer chain, the latest publication with its successor links, and the writer generation with its admitted loss or settled fence, so the latest manifest and the fence come from the same strongly consistent observation.
 Its size does not depend on the number of databases, and a publication resets its successor links.
 The live bucket generations with their class windows and restorable floors lie in 256 bucket pages beside it, each database on the page that a digest of its identity selects.
-`ReadCellRecovery` and the fence and import views read the pages of the databases they name after the Cell record.
+The read of the certified cut and the fence and import views read the pages of the databases they name after the Cell record.
 That needs no common observation: a bucket is only ever closed and its floor only ever raised, so a later page can refuse a certificate and never admits one that the Cell record did not name.
 A page keeps the latest expiry of the buckets destroyed on it and refuses to register a bucket that expires by then, so closed epochs leave nothing behind.
 Each item is bounded below the 400 KB item limit, and a write that would exceed the bound is refused.

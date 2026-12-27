@@ -111,9 +111,6 @@ pub mod region_admin_paths {
 
 pub mod operator_paths {
     pub const SERVICE: &str = "rtdb.operator.v1.Operator";
-    pub const READ_CELL_RECOVERY: &str = "/rtdb.operator.v1.Operator/ReadCellRecovery";
-    pub const READ_SURVIVING_RECOVERY_CERTIFICATE: &str = "/rtdb.operator.v1.Operator/ReadSurvivingRecoveryCertificate";
-    pub const RECORD_DESTROYED_REGION: &str = "/rtdb.operator.v1.Operator/RecordDestroyedRegion";
     pub const SET_CELL_ACCOUNT: &str = "/rtdb.operator.v1.Operator/SetCellAccount";
     pub const GET_CELL_ACCOUNT: &str = "/rtdb.operator.v1.Operator/GetCellAccount";
     pub const LIST_CELL_ACCOUNTS: &str = "/rtdb.operator.v1.Operator/ListCellAccounts";
@@ -433,7 +430,7 @@ where
     T::ResponseBody: Body<Data = Bytes> + Send + 'static,
     <T::ResponseBody as Body>::Error: Into<StdError> + Send,
 {
-    unary!(failover_region, region_admin_paths::FAILOVER_REGION, admin::FailoverRegionRequest, admin::FailoverCertificate);
+    unary!(failover_region, region_admin_paths::FAILOVER_REGION, admin::FailoverRegionRequest, admin::FailoverRegionReply);
 }
 
 client!(
@@ -448,9 +445,6 @@ where
     T::ResponseBody: Body<Data = Bytes> + Send + 'static,
     <T::ResponseBody as Body>::Error: Into<StdError> + Send,
 {
-    unary!(read_cell_recovery, operator_paths::READ_CELL_RECOVERY, operator::ReadCellRecoveryRequest, operator::ReadCellRecoveryReply);
-    unary!(read_surviving_recovery_certificate, operator_paths::READ_SURVIVING_RECOVERY_CERTIFICATE, operator::ReadSurvivingRecoveryCertificateRequest, operator::ReadSurvivingRecoveryCertificateReply);
-    unary!(record_destroyed_region, operator_paths::RECORD_DESTROYED_REGION, operator::RecordDestroyedRegionRequest, operator::DestroyedRegion);
     unary!(set_cell_account, operator_paths::SET_CELL_ACCOUNT, operator::SetCellAccountRequest, operator::SetCellAccountReply);
     unary!(get_cell_account, operator_paths::GET_CELL_ACCOUNT, operator::GetCellAccountRequest, operator::GetCellAccountReply);
     unary!(list_cell_accounts, operator_paths::LIST_CELL_ACCOUNTS, operator::ListCellAccountsRequest, operator::ListCellAccountsReply);
@@ -614,9 +608,6 @@ mod tests {
     async fn every_operator_rpc_travels_on_its_own_path() {
         let (paths, service) = recording();
         let mut client = OperatorClient::new(service);
-        client.read_cell_recovery(operator::ReadCellRecoveryRequest::default()).await.unwrap_err();
-        client.read_surviving_recovery_certificate(operator::ReadSurvivingRecoveryCertificateRequest::default()).await.unwrap_err();
-        client.record_destroyed_region(operator::RecordDestroyedRegionRequest::default()).await.unwrap_err();
         client.set_cell_account(operator::SetCellAccountRequest::default()).await.unwrap_err();
         client.get_cell_account(operator::GetCellAccountRequest::default()).await.unwrap_err();
         client.list_cell_accounts(operator::ListCellAccountsRequest::default()).await.unwrap_err();
@@ -634,12 +625,6 @@ mod tests {
         client.read_store_admission(operator::ReadStoreAdmissionRequest::default()).await.unwrap_err();
         client.set_store_admission(operator::SetStoreAdmissionRequest::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
-            operator_paths::READ_CELL_RECOVERY,
-            operator_paths::READ_SURVIVING_RECOVERY_CERTIFICATE,
-            operator_paths::FENCE_REGION_LOSS,
-            operator_paths::IMPORT_REGION_LOSS,
-            operator_paths::RECORD_DESTROYED_REGION,
-            operator_paths::RELEASE_REGION_IMPORT,
             operator_paths::SET_CELL_ACCOUNT,
             operator_paths::GET_CELL_ACCOUNT,
             operator_paths::LIST_CELL_ACCOUNTS,

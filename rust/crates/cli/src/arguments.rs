@@ -24,8 +24,9 @@ Usage: rtdb --build-info\n\
        rtdb due-signing-key --config FILE --cell CELL --pool POOL --version N\n\
        rtdb destroyed-keeper-store --config FILE --cell CELL --keeper UUID --store UUID --statement TEXT\n\
        rtdb ended-node-logs --config FILE --cell CELL --pool POOL --node UUID --statement TEXT\n\
-       rtdb destroyed-region OPERATOR --control ADDR --db-id DATABASE --lost-cell CELL --loss UUID --statement TEXT\n\
-       rtdb failover-region OPERATOR --control ADDR --lost-cell CELL --loss UUID --manifest HEX --databases LOST=NEW[,LOST=NEW...]\n\
+       rtdb failover-region cut OPERATOR --control ADDR --lost-cell CELL\n\
+       rtdb failover-region take-over OPERATOR --control ADDR --lost-cell CELL --loss UUID --manifest HEX --databases LOST=NEW[,LOST=NEW...]\n\
+       rtdb failover-region destroyed OPERATOR --control ADDR --lost-cell CELL --loss UUID --db-id DATABASE --statement TEXT\n\
        rtdb bind-pool-domain --config FILE --pool POOL\n\
        rtdb move-domain-media --from FILE --config FILE\n\
        rtdb pool-domains --config FILE --pools POOL[,POOL...]\n\
@@ -172,17 +173,19 @@ ended-node-logs gives up for good what the logs of the ended node NODE still hel
 missing: the incidents of reads that a declared loss took back. A node of the pool then ends these logs as far as it can and\n\
 forgets them, also where a claim is open or the keepers are gone. It is refused while the node is a member. Run it only\n\
 after an incident names the node, with the operator's register grants.\n\
-destroyed-region records for good that everything the lost cell CELL stored is destroyed: its objects, its recovery\n\
+failover-region cut prints what the cell CELL can be taken over from: for each database the last version that a replacement\n\
+has and the time at which its recovery image ends, and the databases that nothing brings back. It changes nothing.\n\
+failover-region take-over declares the cell CELL lost and brings databases of it back in this cell, each LOST database under the id NEW.\n\
+It retires every writer of the lost cell for good and cannot be undone. HEX is the `manifest` that `cut` printed;\n\
+what the lost cell acknowledged after that cut stays lost. Repeat the same command until it prints the certificate that\n\
+Control signed: a repeat goes on where the last one stopped. A database that answers id_spent is free, and takes a\n\
+further call under another id. Take all databases over before their recovery images end.\n\
+failover-region destroyed records for good that everything the lost cell CELL stored is destroyed: its objects, its recovery\n\
 images in every region, its log on the keepers and the keys of each. DATABASE is a database of this cell whose family was\n\
 imported by the declared loss UUID. Every erase of a family imported by that loss waits for it, and RTDB cannot check it:\n\
 a false statement makes erase receipts false. Control signs it. A second loss needs a statement of its own.\n\
 The lost cell can hold commits above its certified cut that nobody else has. They go with it, so settle BEFORE you destroy\n\
 anything whether somebody has to keep them. RTDB does not ask, and only this statement waits meanwhile.\n\
-failover-region declares the cell CELL lost and brings databases of it back in this cell, each LOST database under the id NEW.\n\
-It retires every writer of the lost cell for good and cannot be undone. HEX is the digest of the certified cut that you read;\n\
-what the lost cell acknowledged after that cut stays lost. Repeat the same command until it prints the certificate that\n\
-Control signed: a repeat goes on where the last one stopped. A database that answers id_spent is free, and takes a\n\
-further call under another id. Take all databases over before their recovery images end.\n\
 bind-pool-domain binds the pool to the storage domain of the deployment in FILE. The first pool of a domain also binds the\n\
 names of its object store and both key stores, once for all pools of the domain. A process whose document names others does\n\
 not start. An edit of a document never changes the binding.\n\
@@ -240,8 +243,9 @@ const COMMAND_SPECS: &[(&str, &[&str], bool)] = &[
     ("due-signing-key", &["config", "cell", "pool", "version"], false),
     ("destroyed-keeper-store", &["config", "cell", "keeper", "store", "statement"], false),
     ("ended-node-logs", &["config", "cell", "pool", "node", "statement"], false),
-    ("destroyed-region", &["control", "db-id", "lost-cell", "loss", "statement"], true),
-    ("failover-region", &["control", "lost-cell", "loss", "manifest", "databases"], true),
+    ("failover-region cut", &["control", "lost-cell"], true),
+    ("failover-region take-over", &["control", "lost-cell", "loss", "manifest", "databases"], true),
+    ("failover-region destroyed", &["control", "lost-cell", "loss", "db-id", "statement"], true),
     ("bind-pool-domain", &["config", "pool"], false),
     ("move-domain-media", &["config", "from"], false),
     ("pool-domains", &["config", "pools"], false),
