@@ -41273,9 +41273,6 @@ rust/crates/value/src/diagnostics.rs	write_str	shell	diagnostic-forms checks tha
 rust/crates/value/src/diagnostics.rs	write_type	shell	takes the child depth from child_depth and writes each wrapper with its framing
 rust/crates/value/src/diagnostics.rs	write_type_map	shell	diagnostic-forms checks that key and value writers receive the child depth
 rust/crates/value/src/diagnostics.rs	write_type_sequence	shell	diagnostic-forms checks framing and depth across the whole sequence
-rust/crates/value/src/epoch_timestamp.rs	from_epoch_parts	shell	maps each typed epoch conversion failure to its corresponding anomaly
-rust/crates/value/src/epoch_timestamp.rs	next	shell	delegates to following with the typed refusal at the final chronon
-rust/crates/value/src/epoch_timestamp.rs	no_following_chronon	shell	names the overflow refusal for the final chronon
 rust/crates/value/src/error.rs	capacity_exceeded	shell	raises the kind under its own code
 rust/crates/value/src/error.rs	class	shell	Passes the stored detail and kind to classify for the caller action.
 rust/crates/value/src/error.rs	code	shell	Names each route refusal and forwards overload dimensions to overload_code.
@@ -41903,14 +41900,8 @@ rust/crates/value/src/temporal_text/iso_interval.rs	period_parts	shell	gathers t
 rust/crates/value/src/temporal_text/iso_interval.rs	seconds_parts	shell	separates a fractional suffix only on seconds using the selected syntax
 rust/crates/value/src/temporal_text/iso_interval.rs	signed_body	shell	strips one sign and checks the designator
 rust/crates/value/src/temporal_text/iso_interval.rs	signed_digits	shell	gathers the inputs and acts on the result; interval_step decides
-rust/crates/value/src/time.rs	at	shell	temporal-adapters checks that the caller delegates to the timestamp successor and propagates errors.
-rust/crates/value/src/time.rs	between	shell	temporal-adapters checks that the caller delegates inclusive conversion to following_or_last and range validation to new.
 rust/crates/value/src/time.rs	default	shell	temporal-adapters checks that the caller returns the all-time range.
-rust/crates/value/src/time.rs	from_micros	shell	temporal-adapters checks that the caller wraps both microsecond endpoints for interval construction.
-rust/crates/value/src/time.rs	new	shell	temporal-adapters checks that the caller delegates to certified or ordered with the typed refusal constructor.
-rust/crates/value/src/time.rs	reversed_range	shell	temporal-adapters checks that the caller constructs the typed range refusal.
 rust/crates/value/src/time.rs	try_from	shell	temporal-adapters checks that the caller forwards the stored endpoints to interval construction.
-rust/crates/value/src/time.rs	uncertified_cutoff	shell	temporal-adapters checks that the caller constructs the typed cutoff refusal.
 rust/crates/value/src/tzdb.rs	byte	shell	reads a single byte and translates the error
 rust/crates/value/src/tzdb.rs	checked_local_transition	shell	translates local_allowed into the decoder error
 rust/crates/value/src/tzdb.rs	checked_offset	shell	translates offset_allowed into the decoder error

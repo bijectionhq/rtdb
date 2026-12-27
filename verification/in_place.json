@@ -110177,8 +110177,7 @@
         "rust/crates/value/src/error/after_apply.rs",
         "rust/crates/value/src/error/public.rs",
         "rust/crates/value/src/error/write_end.rs",
-        "rust/crates/value/src/exact_sum.rs",
-        "rust/crates/value/src/time.rs"
+        "rust/crates/value/src/exact_sum.rs"
       ],
       "left_out": {
         "rust/crates/value/src/codec.rs": 2,
@@ -111474,6 +111473,8 @@
         "rtdb_value::temporal_text::temporal_text_step::valid_fraction": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
         "rtdb_value::temporal_text::temporal_text_step::write_seconds": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
         "rtdb_value::tighter_limit::tighter_limit": "rust/crates/value/src/tighter_limit.rs",
+        "rtdb_value::time::admission::reversed_range": "rust/crates/value/src/time/admission.rs",
+        "rtdb_value::time::admission::uncertified_cutoff": "rust/crates/value/src/time/admission.rs",
         "rtdb_value::time::event_order::NewestEvent::covers": "rust/crates/value/src/time/event_order.rs",
         "rtdb_value::time::event_order::NewestEvent::shown": "rust/crates/value/src/time/event_order.rs",
         "rtdb_value::time::event_order::is_before": "rust/crates/value/src/time/event_order.rs",
@@ -111495,16 +111496,16 @@
         "rtdb_value::time::header::RowVersion::precedence": "rust/crates/value/src/time/header.rs",
         "rtdb_value::time::header::RowVersion::transaction_version": "rust/crates/value/src/time/header.rs",
         "rtdb_value::time::interval::Interval::ascending": "rust/crates/value/src/time/interval.rs",
-        "rtdb_value::time::interval::Interval::at": "rust/crates/value/src/time.rs",
-        "rtdb_value::time::interval::Interval::between": "rust/crates/value/src/time.rs",
+        "rtdb_value::time::interval::Interval::at": "rust/crates/value/src/time/admission.rs",
+        "rtdb_value::time::interval::Interval::between": "rust/crates/value/src/time/admission.rs",
         "rtdb_value::time::interval::Interval::contains": "rust/crates/value/src/time/interval.rs",
-        "rtdb_value::time::interval::Interval::from_micros": "rust/crates/value/src/time.rs",
+        "rtdb_value::time::interval::Interval::from_micros": "rust/crates/value/src/time/admission.rs",
         "rtdb_value::time::interval::Interval::intersection": "rust/crates/value/src/time/interval.rs",
         "rtdb_value::time::interval::Interval::intersects": "rust/crates/value/src/time/interval.rs",
         "rtdb_value::time::interval::Interval::is_empty": "rust/crates/value/src/time/interval.rs",
         "rtdb_value::time::interval::Interval::is_point": "rust/crates/value/src/time/interval.rs",
         "rtdb_value::time::interval::Interval::lower": "rust/crates/value/src/time/interval.rs",
-        "rtdb_value::time::interval::Interval::new": "rust/crates/value/src/time.rs",
+        "rtdb_value::time::interval::Interval::new": "rust/crates/value/src/time/admission.rs",
         "rtdb_value::time::interval::Interval::ordered": "rust/crates/value/src/time/interval.rs",
         "rtdb_value::time::interval::Interval::upper": "rust/crates/value/src/time/interval.rs",
         "rtdb_value::time::interval::TemporalBounds::admit_fragment": "rust/crates/value/src/time/interval.rs",
@@ -111512,13 +111513,12 @@
         "rtdb_value::time::log_cutoff::TimedLogCutoff::before": "rust/crates/value/src/time/log_cutoff.rs",
         "rtdb_value::time::log_cutoff::TimedLogCutoff::certificate_sha256": "rust/crates/value/src/time/log_cutoff.rs",
         "rtdb_value::time::log_cutoff::TimedLogCutoff::certified": "rust/crates/value/src/time/log_cutoff.rs",
-        "rtdb_value::time::log_cutoff::TimedLogCutoff::new": "rust/crates/value/src/time.rs",
+        "rtdb_value::time::log_cutoff::TimedLogCutoff::new": "rust/crates/value/src/time/admission.rs",
         "rtdb_value::time::origin_bytes::encode": "rust/crates/value/src/time/origin_bytes.rs",
         "rtdb_value::time::origin_bytes::ordinal": "rust/crates/value/src/time/origin_bytes.rs",
         "rtdb_value::time::origin_bytes::source": "rust/crates/value/src/time/origin_bytes.rs",
         "rtdb_value::time::position_bytes::decode": "rust/crates/value/src/time/position_bytes.rs",
         "rtdb_value::time::position_bytes::encode": "rust/crates/value/src/time/position_bytes.rs",
-        "rtdb_value::time::reversed_range": "rust/crates/value/src/time.rs",
         "rtdb_value::time::row_rank::one_order": "rust/crates/value/src/time/row_rank.rs",
         "rtdb_value::time::row_rank::precedes": "rust/crates/value/src/time/row_rank.rs",
         "rtdb_value::time::time_step::join_half": "rust/crates/value/src/time_step.rs",
@@ -111529,7 +111529,6 @@
         "rtdb_value::time::time_step::read_pair": "rust/crates/value/src/time_step.rs",
         "rtdb_value::time::time_step::read_word": "rust/crates/value/src/time_step.rs",
         "rtdb_value::time::time_step::row_rank": "rust/crates/value/src/time_step.rs",
-        "rtdb_value::time::uncertified_cutoff": "rust/crates/value/src/time.rs",
         "rtdb_value::time_bins::bins_over": "rust/crates/value/src/time_bins.rs",
         "rtdb_value::time_bins::covered": "rust/crates/value/src/time_bins.rs",
         "rtdb_value::timestamp::Timestamp::after_at_the_latest": "rust/crates/value/src/timestamp.rs",
@@ -111745,7 +111744,7 @@
         },
         "a_cutoff_drops_its_certificate": {
           "function": "rtdb_value::time::log_cutoff::TimedLogCutoff::new",
-          "file": "rust/crates/value/src/time.rs",
+          "file": "rust/crates/value/src/time/admission.rs",
           "find": "Self::certified(before, certificate_sha256, uncertified_cutoff)",
           "replace": "Self::certified(before, [0u8; 32], uncertified_cutoff)"
         },
@@ -111762,8 +111761,8 @@
           "replace": "{ [0; 32] }"
         },
         "a_cutoff_reports_a_range_error": {
-          "function": "rtdb_value::time::uncertified_cutoff",
-          "file": "rust/crates/value/src/time.rs",
+          "function": "rtdb_value::time::admission::uncertified_cutoff",
+          "file": "rust/crates/value/src/time/admission.rs",
           "find": "Anomaly::from_code(crate::errors::TIMED_LOG_CUTOFF,",
           "replace": "Anomaly::from_code(crate::errors::INVALID_TEMPORAL_RANGE,"
         },
@@ -112123,7 +112122,7 @@
         },
         "a_point_forgets_its_only_instant": {
           "function": "rtdb_value::time::interval::Interval::at",
-          "file": "rust/crates/value/src/time.rs",
+          "file": "rust/crates/value/src/time/admission.rs",
           "find": "Ok(end) => Self::new(at, end)",
           "replace": "Ok(end) => Self::new(end, end)"
         },
@@ -112170,8 +112169,8 @@
           "replace": "self.with_key(Key::Compared)"
         },
         "a_reversed_range_reports_overflow": {
-          "function": "rtdb_value::time::reversed_range",
-          "file": "rust/crates/value/src/time.rs",
+          "function": "rtdb_value::time::admission::reversed_range",
+          "file": "rust/crates/value/src/time/admission.rs",
           "find": "Anomaly::from_code(crate::errors::INVALID_TEMPORAL_RANGE,",
           "replace": "Anomaly::from_code(crate::errors::TIME_OVERFLOW,"
         },
@@ -112519,19 +112518,19 @@
         },
         "an_interval_excludes_its_inclusive_end": {
           "function": "rtdb_value::time::interval::Interval::between",
-          "file": "rust/crates/value/src/time.rs",
+          "file": "rust/crates/value/src/time/admission.rs",
           "find": "Self::new(lower, inclusive_upper.following_or_last())",
           "replace": "Self::new(lower, inclusive_upper)"
         },
         "an_interval_loses_its_lower_bound": {
           "function": "rtdb_value::time::interval::Interval::from_micros",
-          "file": "rust/crates/value/src/time.rs",
+          "file": "rust/crates/value/src/time/admission.rs",
           "find": "Self::new(Timestamp(lower), Timestamp(upper))",
           "replace": "Self::new(Timestamp(upper), Timestamp(upper))"
         },
         "an_interval_reverses_the_endpoints": {
           "function": "rtdb_value::time::interval::Interval::new",
-          "file": "rust/crates/value/src/time.rs",
+          "file": "rust/crates/value/src/time/admission.rs",
           "find": "Self::ordered(lower, upper, reversed_range)",
           "replace": "Self::ordered(upper, lower, reversed_range)"
         },

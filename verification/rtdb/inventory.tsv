@@ -11086,7 +11086,9 @@ rust/crates/value/src/ending.rs	seat_recovery	verus	keep	r-w1-core	One rule says
 rust/crates/value/src/ending.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
 rust/crates/value/src/ending.rs	w19_c06_steps	verus	keep	r-w1-core	W19-C06: Pure decisions for runtime schema types, kept database ends, certificate admission, live unit bindings, ingress relays and declared-loss reads. (w19_c06_steps)	design	active
 rust/crates/value/src/epoch_timestamp.rs	event_time	verus	keep	r-w1-core	RTDB.Core.Span inter and RTDB.Core.Temporal project: the interval, the event position, the origin bytes, the log cutoff and the timestamp step that ship (event_time)	inferred	active
+rust/crates/value/src/epoch_timestamp.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
 rust/crates/value/src/epoch_timestamp.rs	w26_c01_steps	verus	keep	r-w1-core	W26-C01: Pure transitions for meter reads, live census clocks, staged selection keys, Arrow record and result funding, and epoch timestamp conversion. (w26_c01_steps)	inferred	active
+rust/crates/value/src/epoch_timestamp_step.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
 rust/crates/value/src/epoch_timestamp_step.rs	w26_c01_steps	verus	keep	r-w1-core	W26-C01: Pure transitions for meter reads, live census clocks, staged selection keys, Arrow record and result funding, and epoch timestamp conversion. (w26_c01_steps)	design	active
 rust/crates/value/src/error.rs	anomaly_kind	verus	keep	r-w1-core	The category, effect, retry advice and limit of a refusal kind agree with each other (RTDB.Core.Outcome)	inferred	active
 rust/crates/value/src/error.rs	error_codes	verus	keep	r-w1-core	When two error codes are one.	inferred	active
@@ -11491,6 +11493,7 @@ rust/crates/value/src/interval_step.rs	event_time	verus	keep	r-w1-core	RTDB.Core
 rust/crates/value/src/interval_step.rs	interval_intersection	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 rust/crates/value/src/interval_step.rs	row_span	verus	keep	r-w1-core	A write reads from the least start that it can have, and its row lives exactly until it expires (row_span)	design	active
 rust/crates/value/src/interval_step.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
+rust/crates/value/src/interval_step.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
 rust/crates/value/src/interval_step.rs	written_valid_time	verus	keep	r-w1-core	Shared input of written_valid_time: the intersection of two half-open intervals and the check of a fragment	inferred	active
 rust/crates/value/src/key_id.rs	retry_identity	verus	keep	r-w1-core	Directory and custody ranges isolate exact receipts and reverse rows [P7-05]	design	active
 rust/crates/value/src/key_id.rs	w16_c06_steps	verus	keep	r-w1-core	W16-C06: Pure decisions for attachment cells and protected units, session inquiries, process settings, hold gates, restore cuts and typed answer pages. (w16_c06_steps)	inferred	active
@@ -11877,7 +11880,9 @@ rust/crates/value/src/time.rs	event_page	verus	keep	r-w4-query	RTDB.Read.PageByt
 rust/crates/value/src/time.rs	event_time	verus	keep	r-w1-core	RTDB.Core.Span inter and RTDB.Core.Temporal project: the interval, the event position, the origin bytes, the log cutoff and the timestamp step that ship (event_time)	inferred	active
 rust/crates/value/src/time.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/value/src/time.rs	row_heads	verus	keep	r-w4-query	RTDB.Repr.Heap: a scan reads the versions of a row newest first over all its pages, each row of a page once, and leaves an answered row in every page and no other row [spec/read.allium]	design	active
+rust/crates/value/src/time.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
 rust/crates/value/src/time.rs	w22_c19_steps	verus	keep	r-w1-core	W22-C19: Row ranks, patch endpoints, scan admission, terminal counters and client input. (w22_c19_steps)	inferred	active
+rust/crates/value/src/time/admission.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
 rust/crates/value/src/time/event_op.rs	event_time	verus	keep	r-w1-core	Event position, origin and version order preserve the source coordinates and the row identity (event_time)	design	active
 rust/crates/value/src/time/event_op.rs	masked_row	verus	keep	r-w2-fold	Shared input of masked_row: the production operation of a stored event	inferred	active
 rust/crates/value/src/time/event_op.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
@@ -11893,8 +11898,10 @@ rust/crates/value/src/time/header.rs	event_time	verus	keep	r-w1-core	Event posit
 rust/crates/value/src/time/interval.rs	event_time	verus	keep	r-w1-core	RTDB.Core.Span inter and RTDB.Core.Temporal project: the interval, the event position, the origin bytes, the log cutoff and the timestamp step that ship (event_time)	design	active
 rust/crates/value/src/time/interval.rs	row_span	verus	keep	r-w1-core	A write reads from the least start that it can have, and its row lives exactly until it expires (row_span)	design	active
 rust/crates/value/src/time/interval.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
+rust/crates/value/src/time/interval.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
 rust/crates/value/src/time/interval.rs	written_valid_time	verus	keep	r-w1-core	Shared input of written_valid_time: half-open intervals of time	inferred	active
 rust/crates/value/src/time/log_cutoff.rs	event_time	verus	keep	r-w1-core	RTDB.Core.Span inter and RTDB.Core.Temporal project: the interval, the event position, the origin bytes, the log cutoff and the timestamp step that ship (event_time)	design	active
+rust/crates/value/src/time/log_cutoff.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
 rust/crates/value/src/time/origin_bytes.rs	event_time	verus	keep	r-w1-core	RTDB.Core.Span inter and RTDB.Core.Temporal project: the interval, the event position, the origin bytes, the log cutoff and the timestamp step that ship (event_time)	design	active
 rust/crates/value/src/time/position_bytes.rs	event_page	verus	keep	r-w4-query	RTDB.Read.PageBytes EVENT-PAGE-1..3: the columns of a page name each row's operation, its own document and its position as they were written	design	active
 rust/crates/value/src/time/position_bytes.rs	event_time	verus	keep	r-w1-core	Event position, origin and version order preserve the source coordinates and the row identity (event_time)	design	active
@@ -12001,6 +12008,7 @@ rust/crates/value/src/timestamp.rs	stored_words	verus	keep	r-w1-core	A stored wo
 rust/crates/value/src/timestamp.rs	system_time	verus	keep	r-w4-temporal	Typed timestamps consumed by GrantedTime::assigned and TimeWindow::fit	design	active
 rust/crates/value/src/timestamp.rs	table_versions	verus	keep	r-w1-core	The versions of a database's tables, beside RTDB.Read.EpochSlice: what one commit advances, by table, which entries of an expectation are read and which differ, and what a mismatch says (table_versions)	design	active
 rust/crates/value/src/timestamp.rs	temporal	verus	keep	r-w1-core	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
+rust/crates/value/src/timestamp.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
 rust/crates/value/src/timestamp.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
 rust/crates/value/src/timestamp.rs	time_order	verus	keep	r-w1-core	Dates, local timestamps and instants order as time, and a tie is one place (time_order)	design	active
 rust/crates/value/src/timestamp.rs	time_search	verus	keep	r-w2-fold	Shared input of time_search: the signed microseconds of an instant, their distance and the instant after one	inferred	active

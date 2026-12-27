@@ -1,10 +1,11 @@
 {
-  "summary": "Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes. Recurring changes follow the last listed offset and use the weekday and reference clock recorded in each TZDB rule.",
+  "summary": "Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes. Recurring changes follow the last listed offset and use the weekday and reference clock recorded in each TZDB rule. Interval construction preserves both endpoints, handles the last chronon and rejects uncertified cutoffs and invalid epoch parts with distinct codes.",
   "caller_sources": [
     "rust/crates/value/src/calendar.rs",
     "rust/crates/value/src/zone.rs",
     "rust/crates/value/src/sql_time.rs",
-    "rust/crates/value/src/tzdb.rs"
+    "rust/crates/value/src/tzdb.rs",
+    "rust/crates/value/src/time.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -41,7 +42,17 @@
     "proof::yearly::a_new_year_turns_nothing": "rust/crates/value/src/zone/yearly.rs",
     "proof::yearly::falls_in": "rust/crates/value/src/zone/yearly.rs",
     "proof::yearly::is_calm": "rust/crates/value/src/zone/yearly.rs",
-    "proof::yearly::offset_at": "rust/crates/value/src/zone/yearly.rs"
+    "proof::yearly::offset_at": "rust/crates/value/src/zone/yearly.rs",
+    "proof::epoch_timestamp::no_following_chronon": "rust/crates/value/src/epoch_timestamp.rs",
+    "proof::interval::Interval::at": "rust/crates/value/src/time/admission.rs",
+    "proof::interval::Interval::between": "rust/crates/value/src/time/admission.rs",
+    "proof::interval::Interval::from_micros": "rust/crates/value/src/time/admission.rs",
+    "proof::interval::Interval::new": "rust/crates/value/src/time/admission.rs",
+    "proof::log_cutoff::TimedLogCutoff::new": "rust/crates/value/src/time/admission.rs",
+    "proof::admission::reversed_range": "rust/crates/value/src/time/admission.rs",
+    "proof::admission::uncertified_cutoff": "rust/crates/value/src/time/admission.rs",
+    "proof::timestamp::Timestamp::from_epoch_parts": "rust/crates/value/src/epoch_timestamp.rs",
+    "proof::timestamp::Timestamp::next": "rust/crates/value/src/epoch_timestamp.rs"
   },
   "controls": {
     "a_month_too_short_keeps_the_day": {
@@ -584,6 +595,176 @@
         {
           "file": "rust/crates/value/src/zone/yearly.rs",
           "function": "is_calm",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bad_fraction_is_misreported_as_overflow": {
+      "defect": "A bad fraction is misreported as overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epoch_timestamp.rs",
+          "find": "Err(Anomaly::from_code(crate::errors::INVALID_INSTANT,",
+          "replace": "Err(Anomaly::from_code(crate::errors::TIME_OVERFLOW,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epoch_timestamp.rs",
+          "function": "from_epoch_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cutoff_drops_its_certificate": {
+      "defect": "A cutoff drops its certificate.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/admission.rs",
+          "find": "Self::certified(before, certificate_sha256, uncertified_cutoff)",
+          "replace": "Self::certified(before, [0u8; 32], uncertified_cutoff)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/admission.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cutoff_reports_a_range_error": {
+      "defect": "A cutoff reports a range error.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/admission.rs",
+          "find": "Anomaly::from_code(crate::errors::TIMED_LOG_CUTOFF,",
+          "replace": "Anomaly::from_code(crate::errors::INVALID_TEMPORAL_RANGE,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/admission.rs",
+          "function": "uncertified_cutoff",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_last_timestamp_reports_an_invalid_instant": {
+      "defect": "A last timestamp reports an invalid instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epoch_timestamp.rs",
+          "find": "from_code(crate::errors::TIME_OVERFLOW, \"Timestamp has",
+          "replace": "from_code(crate::errors::INVALID_INSTANT, \"Timestamp has"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epoch_timestamp.rs",
+          "function": "no_following_chronon",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_point_forgets_its_only_instant": {
+      "defect": "A point forgets its only instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/admission.rs",
+          "find": "Ok(end) => Self::new(at, end)",
+          "replace": "Ok(end) => Self::new(end, end)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/admission.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reversed_range_reports_overflow": {
+      "defect": "A reversed range reports overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/admission.rs",
+          "find": "Anomaly::from_code(crate::errors::INVALID_TEMPORAL_RANGE,",
+          "replace": "Anomaly::from_code(crate::errors::TIME_OVERFLOW,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/admission.rs",
+          "function": "reversed_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_timestamp_advances_twice": {
+      "defect": "A timestamp advances twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epoch_timestamp.rs",
+          "find": "self.following(no_following_chronon)",
+          "replace": "self.following_or_last().following(no_following_chronon)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epoch_timestamp.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_interval_excludes_its_inclusive_end": {
+      "defect": "An interval excludes its inclusive end.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/admission.rs",
+          "find": "Self::new(lower, inclusive_upper.following_or_last())",
+          "replace": "Self::new(lower, inclusive_upper)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/admission.rs",
+          "function": "between",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_interval_loses_its_lower_bound": {
+      "defect": "An interval loses its lower bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/admission.rs",
+          "find": "Self::new(Timestamp(lower), Timestamp(upper))",
+          "replace": "Self::new(Timestamp(upper), Timestamp(upper))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/admission.rs",
+          "function": "from_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_interval_reverses_the_endpoints": {
+      "defect": "An interval reverses the endpoints.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/admission.rs",
+          "find": "Self::ordered(lower, upper, reversed_range)",
+          "replace": "Self::ordered(upper, lower, reversed_range)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/admission.rs",
+          "function": "new",
           "category": "postcondition not satisfied"
         }
       ]
