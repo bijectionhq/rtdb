@@ -368,12 +368,12 @@
       ]
     },
     "w18_c09_frame_is_effectless": {
-      "defect": "Passes over what was erased.",
+      "defect": "An erase-only frame is treated as effectless.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-          "find": "    writes == 0 && adds == 0 && deadlines == 0 && erasures == 0\n",
-          "replace": "    writes == 0 && adds == 0 && deadlines == 0\n"
+          "find": "fn is_effectless(writes: usize, adds: usize, erasures: usize) -> bool {\n    writes == 0 && adds == 0 && erasures == 0",
+          "replace": "fn is_effectless(writes: usize, adds: usize, erasures: usize) -> bool {\n    writes == 0 && adds == 0"
         }
       ],
       "expect": [

@@ -701,12 +701,12 @@
       ]
     },
     "w21_c13_request_receipt_domain": {
-      "defect": "Merges the two receipt namespaces.",
+      "defect": "The erasure domain loses its terminating zero byte.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/request_step.rs",
-          "find": "    if resolution { \"rtdb/v1/family-erase-receipt\\0\" } else { \"rtdb/v1/held-copies-receipt\\0\" }\n",
-          "replace": "    \"rtdb/v1/held-copies-receipt\\0\"\n"
+          "find": "    \"rtdb/v1/family-erase-receipt\\0\"\n}",
+          "replace": "    \"rtdb/v1/family-erase-receipt\"\n}"
         }
       ],
       "expect": [
@@ -718,12 +718,12 @@
       ]
     },
     "w21_c13_request_fingerprint_domain": {
-      "defect": "Uses the resolution domain for held copies.",
+      "defect": "The erasure domain loses its terminating zero byte.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/request_step.rs",
-          "find": "    if resolution { \"rtdb/family-erase/v1\\0\" } else { \"rtdb/held-copies/v1\\0\" }\n",
-          "replace": "    \"rtdb/family-erase/v1\\0\"\n"
+          "find": "    \"rtdb/family-erase/v1\\0\"\n}",
+          "replace": "    \"rtdb/family-erase/v1\"\n}"
         }
       ],
       "expect": [
@@ -735,12 +735,12 @@
       ]
     },
     "w21_c13_request_key_prefix": {
-      "defect": "Labels a resolution as held copies.",
+      "defect": "The erasure domain loses its terminating zero byte.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/request_step.rs",
-          "find": "    if resolution { \"family-erase\\0\" } else { \"held-copies\\0\" }\n",
-          "replace": "    \"held-copies\\0\"\n"
+          "find": "    \"family-erase\\0\"\n}",
+          "replace": "    \"family-erase\"\n}"
         }
       ],
       "expect": [

@@ -988,8 +988,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
-          "find": "owner && name && audience && export\n}",
-          "replace": "name && audience && export\n}"
+          "find": "fn same_binding(owner: bool, name: bool, audience: bool) -> bool {\n    owner && name && audience",
+          "replace": "fn same_binding(owner: bool, name: bool, audience: bool) -> bool {\n    name && audience"
         }
       ],
       "expect": [

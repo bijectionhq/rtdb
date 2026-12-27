@@ -54,12 +54,12 @@
   },
   "controls": {
     "grpc_unpulled_limit_is_exclusive": {
-      "defect": "Waits another watch interval when an answer reaches its idle limit with a live grant.",
+      "defect": "An unread stream at the limit is kept open.",
       "mutate": [
         {
           "file": "rust/crates/grpc/src/egress_step.rs",
-          "find": "Some(ns) if ns < limit => Unread::CheckEgress,",
-          "replace": "Some(ns) if ns <= limit => Unread::CheckEgress,"
+          "find": "Some(ns) if ns < limit => Unread::WithinLimit,",
+          "replace": "Some(ns) if ns <= limit => Unread::WithinLimit,"
         }
       ],
       "expect": [

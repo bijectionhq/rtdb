@@ -113,10 +113,22 @@
       "mutate": [{"file":"rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs","find":" && same_time(signed.2, marker.1)","replace":""}],
       "expect": [{"file":"rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs","function":"marker_versions","category":"postcondition not satisfied"}]
     },
-    "restore_keeps_the_parent": {
-      "defect": "The original database is also named as its kept fork.",
-      "mutate": [{"file":"rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs","find":"(true, Some((16, false))) | (false, None)","replace":"(true, Some((16, _))) | (false, None)"}],
-      "expect": [{"file":"rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs","function":"restore_scope","category":"postcondition not satisfied"}]
+    "restore_crosses_places": {
+      "defect": "A restore crosses places.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+          "find": "predecessor >= suspended && same_place",
+          "replace": "predecessor >= suspended"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+          "function": "restore_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "restore_ignores_target_time": {
       "defect": "A timed request accepts a surviving cut at a different time.",

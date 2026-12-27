@@ -870,12 +870,12 @@
       ]
     },
     "w16_c09_feed_ids_follow_keys": {
-      "defect": "Computes the id of a legal hold from its key.",
+      "defect": "Untyped feeds follow keys while typed feeds do not.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_set/feed_step.rs",
-          "find": "    typed && !holds\n",
-          "replace": "    typed\n"
+          "find": "    typed\n}",
+          "replace": "    !typed\n}"
         }
       ],
       "expect": [

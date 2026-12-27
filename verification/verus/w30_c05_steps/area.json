@@ -201,12 +201,12 @@
       ]
     },
     "w30_c05_family_bore": {
-      "defect": "Lets a closed fork bear a member.",
+      "defect": "A database can be its own parent.",
       "mutate": [
         {
           "file": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
-          "find": "!own_parent && same_root && !reserved && !closed",
-          "replace": "!own_parent && same_root && !reserved"
+          "find": "!own_parent && same_root",
+          "replace": "same_root"
         }
       ],
       "expect": [
@@ -218,12 +218,12 @@
       ]
     },
     "w30_c05_family_known_ancestor": {
-      "defect": "Counts a closed fork among the ancestors.",
+      "defect": "A live ancestor also needs a shared root.",
       "mutate": [
         {
           "file": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
-          "find": "pub(super) fn known_ancestor(live: bool, same_root: bool, closed: bool) -> bool {\n    live || (same_root && !closed)\n}\n",
-          "replace": "pub(super) fn known_ancestor(live: bool, same_root: bool, closed: bool) -> bool {\n    live || same_root\n}\n"
+          "find": "fn known_ancestor(live: bool, same_root: bool) -> bool {\n    live || same_root",
+          "replace": "fn known_ancestor(live: bool, same_root: bool) -> bool {\n    live && same_root"
         }
       ],
       "expect": [

@@ -845,15 +845,39 @@
       "mutate": [{"file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs", "find": "!family || since != cut_time", "replace": "!family"}],
       "expect": [{"file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs", "function": "birth_check", "category": "postcondition not satisfied"}]
     },
-    "partner_birth_accepts_a_ledger": {
-      "defect": "Bears a ledger as a replacement.",
-      "mutate": [{"file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs", "find": "if immutable { return BirthCheck::Immutable; }", "replace": "if !immutable { return BirthCheck::Immutable; }"}],
-      "expect": [{"file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs", "function": "birth_check", "category": "postcondition not satisfied"}]
+    "partner_birth_ignores_family": {
+      "defect": "A birth is accepted outside the source family.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
+          "find": "if !whole || !bound || !cut || !family || since != cut_time",
+          "replace": "if !whole || !bound || !cut || since != cut_time"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
+          "function": "birth_check",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
-    "partner_birth_accepts_a_filtered_source": {
-      "defect": "Treats a filtered cut as a whole database.",
-      "mutate": [{"file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs", "find": "if filtered || replacement == 0", "replace": "if replacement == 0"}],
-      "expect": [{"file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs", "function": "whole_source", "category": "postcondition not satisfied"}]
+    "partner_birth_allows_same_source": {
+      "defect": "The source replaces itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
+          "find": "if replacement == 0 || replacement == source",
+          "replace": "if replacement == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
+          "function": "whole_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "partner_retains_an_unrelated_window": {
       "defect": "Extends the window to include a later expiry from an unrelated family.",

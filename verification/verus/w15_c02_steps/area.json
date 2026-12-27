@@ -737,12 +737,12 @@
       ]
     },
     "w15_c02_desk_receipt_at_birth": {
-      "defect": "Looks for the receipt of a birth on a route that does not exist.",
+      "defect": "A new database gets no receipt.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/desk/desk_step.rs",
-          "find": "Order::Create | Order::Attach => true,",
-          "replace": "Order::Create | Order::Attach => false,"
+          "find": "Order::Create => true,",
+          "replace": "Order::Create => false,"
         }
       ],
       "expect": [
@@ -754,12 +754,12 @@
       ]
     },
     "w15_c02_desk_rebuilds_base": {
-      "defect": "Rebuilds a state without naming its base.",
+      "defect": "A restored database skips rebuilding its base.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/desk/desk_step.rs",
-          "find": "Order::Fork | Order::PrepareFork | Order::Restore => true,",
-          "replace": "Order::Fork | Order::PrepareFork | Order::Restore => false,"
+          "find": "Order::Fork | Order::Restore => true,",
+          "replace": "Order::Fork | Order::Restore => false,"
         }
       ],
       "expect": [
@@ -771,12 +771,12 @@
       ]
     },
     "w15_c02_desk_plan": {
-      "defect": "Plans no id for the fork that a restore keeps.",
+      "defect": "A restore plans a new name.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/desk/desk_step.rs",
-          "find": "if keeps { Plan::Fresh } else { Plan::Nothing }",
-          "replace": "if keeps { Plan::Nothing } else { Plan::Fresh }"
+          "find": "Order::Restore => Plan::Nothing,",
+          "replace": "Order::Restore => Plan::Named,"
         }
       ],
       "expect": [

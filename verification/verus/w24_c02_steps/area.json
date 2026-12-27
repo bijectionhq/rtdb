@@ -340,12 +340,12 @@
       ]
     },
     "w24_c02_asked_slot_of": {
-      "defect": "Lets an index expiry run beside a pass and cancel its jobs.",
+      "defect": "Maintenance occupies the row expiry slot.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
-          "find": "        Asked::Pass | Asked::ExpireIndex => Slot::Jobs,\n        Asked::HeldCopies => Slot::HeldCopies,\n        Asked::DamagedRoot => Slot::DamagedRoot,\n        Asked::PruneHistory => Slot::PruneHistory,\n        Asked::HoldLease => Slot::HoldLease,\n        Asked::RowExpiry => Slot::RowExpiry,\n    }\n}\n\n#[cfg_attr",
-          "replace": "        Asked::Pass => Slot::Jobs,\n        Asked::HeldCopies => Slot::HeldCopies,\n        Asked::DamagedRoot => Slot::DamagedRoot,\n        Asked::PruneHistory => Slot::PruneHistory,\n        Asked::HoldLease => Slot::HoldLease,\n        Asked::RowExpiry | Asked::ExpireIndex => Slot::RowExpiry,\n    }\n}\n\n#[cfg_attr"
+          "find": "fn slot_of(asked: Asked) -> Slot {\n    match asked {\n        Asked::Pass | Asked::ExpireIndex => Slot::Jobs,",
+          "replace": "fn slot_of(asked: Asked) -> Slot {\n    match asked {\n        Asked::Pass | Asked::ExpireIndex => Slot::RowExpiry,"
         }
       ],
       "expect": [
@@ -357,12 +357,12 @@
       ]
     },
     "w24_c02_asked_asker_of": {
-      "defect": "Answers the due of a maintenance pass for a damaged root.",
+      "defect": "A maintenance pass is attributed to collection.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
-          "find": "        Asked::Pass => AskedBy::Maintenance,\n        Asked::ExpireIndex => AskedBy::IndexExpiry,\n        Asked::HeldCopies => AskedBy::HeldCopies,\n        Asked::DamagedRoot | Asked::PruneHistory => AskedBy::Collect,\n        Asked::HoldLease => AskedBy::Awake,\n        Asked::RowExpiry => AskedBy::RowExpiry,\n    }\n}\n\n/// Whether a failure",
-          "replace": "        Asked::Pass | Asked::DamagedRoot => AskedBy::Maintenance,\n        Asked::ExpireIndex => AskedBy::IndexExpiry,\n        Asked::HeldCopies => AskedBy::HeldCopies,\n        Asked::PruneHistory => AskedBy::Collect,\n        Asked::HoldLease => AskedBy::Awake,\n        Asked::RowExpiry => AskedBy::RowExpiry,\n    }\n}\n\n/// Whether a failure"
+          "find": "fn asker_of(asked: Asked) -> AskedBy {\n    match asked {\n        Asked::Pass => AskedBy::Maintenance,",
+          "replace": "fn asker_of(asked: Asked) -> AskedBy {\n    match asked {\n        Asked::Pass => AskedBy::Collect,"
         }
       ],
       "expect": [

@@ -126,12 +126,12 @@
       ]
     },
     "w20_c01_reads_end_can_be_forked": {
-      "defect": "A lost database is forked at its end.",
+      "defect": "A sealed database cannot be forked.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
-          "find": "        Ending::Sealed | Ending::Split => true,\n        Ending::Dropped | Ending::Lost => false,",
-          "replace": "        Ending::Sealed | Ending::Split | Ending::Lost => true,\n        Ending::Dropped => false,"
+          "find": "Ending::Sealed => true,",
+          "replace": "Ending::Sealed => false,"
         }
       ],
       "expect": [

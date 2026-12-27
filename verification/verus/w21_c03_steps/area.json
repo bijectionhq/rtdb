@@ -417,12 +417,12 @@
       ]
     },
     "w21_c03_admission_one_actor": {
-      "defect": "Gives one actor every place though a chain can name another.",
+      "defect": "Bearer credentials are counted as one actor.",
       "mutate": [
         {
           "file": "rust/crates/grpc/src/admission_step.rs",
-          "find": "    !chains && one_account\n",
-          "replace": "    one_account\n"
+          "find": "fn one_actor(bearers: bool, one_account: bool) -> bool {\n    !bearers && one_account",
+          "replace": "fn one_actor(bearers: bool, one_account: bool) -> bool {\n    one_account"
         }
       ],
       "expect": [

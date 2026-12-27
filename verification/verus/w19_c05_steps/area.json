@@ -1132,12 +1132,12 @@
       ]
     },
     "w19_c05_collector_wait_told": {
-      "defect": "Tells of a staging that no verdict waits for.",
+      "defect": "A pending birth is reported as unknown.",
       "mutate": [
         {
           "file": "rust/crates/gc/src/collector_step.rs",
-          "find": "{ WaitTold::ForkStaging } else { WaitTold::Unknown }",
-          "replace": "{ WaitTold::ForkStaging } else { WaitTold::ForkStaging }"
+          "find": "if awaits { WaitTold::PendingBirth } else { WaitTold::Unknown }",
+          "replace": "if awaits { WaitTold::Unknown } else { WaitTold::PendingBirth }"
         }
       ],
       "expect": [

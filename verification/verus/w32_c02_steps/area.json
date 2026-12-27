@@ -110,12 +110,12 @@
       ]
     },
     "w32_c02_image_successor_stands": {
-      "defect": "Takes a filtered fork for the successor of a whole database.",
+      "defect": "An unpublished fork passes as a successor.",
       "mutate": [
         {
           "file": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
-          "find": "    forked && published && !filtered && at_cut\n",
-          "replace": "    forked && published && at_cut\n"
+          "find": "fn successor_stands(forked: bool, published: bool, at_cut: bool) -> bool {\n    forked && published && at_cut",
+          "replace": "fn successor_stands(forked: bool, published: bool, at_cut: bool) -> bool {\n    forked && at_cut"
         }
       ],
       "expect": [
@@ -144,12 +144,12 @@
       ]
     },
     "w32_c02_image_copy_stands": {
-      "defect": "Takes a filtered copy that kept the restores of its source.",
+      "defect": "A bare image is accepted as a copy.",
       "mutate": [
         {
           "file": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
-          "find": "    same_edge && filtered == bare && at_root\n",
-          "replace": "    same_edge && at_root\n"
+          "find": "fn copy_stands(same_edge: bool, bare: bool) -> bool {\n    same_edge && !bare",
+          "replace": "fn copy_stands(same_edge: bool, bare: bool) -> bool {\n    same_edge"
         }
       ],
       "expect": [

@@ -263,12 +263,12 @@
       ]
     },
     "w29_c02_output_null_flag": {
-      "defect": "Sets the word of nulls for an array of text.",
+      "defect": "A column with nulls reports none.",
       "mutate": [
         {
           "file": "rust/crates/pg-codec/src/output_w29_step.rs",
-          "find": "    if floats && has_nulls { 1 }",
-          "replace": "    if has_nulls { 1 }"
+          "find": "if has_nulls { 1 } else { 0 }",
+          "replace": "if has_nulls { 0 } else { 1 }"
         }
       ],
       "expect": [
@@ -280,12 +280,12 @@
       ]
     },
     "w29_c02_output_owes_null_flag": {
-      "defect": "Writes the word of nulls into a text payload.",
+      "defect": "A binary column without nulls owes a null flag.",
       "mutate": [
         {
           "file": "rust/crates/pg-codec/src/output_w29_step.rs",
-          "find": "    binary && saw_null && floats\n",
-          "replace": "    saw_null && floats\n"
+          "find": "fn owes_null_flag(binary: bool, saw_null: bool) -> bool {\n    binary && saw_null",
+          "replace": "fn owes_null_flag(binary: bool, saw_null: bool) -> bool {\n    binary || saw_null"
         }
       ],
       "expect": [
@@ -297,12 +297,12 @@
       ]
     },
     "w29_c02_output_null_cell": {
-      "defect": "Writes a null that an integer reader refuses.",
+      "defect": "Binary nulls are spelled as words.",
       "mutate": [
         {
           "file": "rust/crates/pg-codec/src/output_w29_step.rs",
-          "find": "    } else {\n        NullCell::Refused\n",
-          "replace": "    } else {\n        NullCell::Length\n"
+          "find": "if binary { NullCell::Length } else { NullCell::Word }",
+          "replace": "if binary { NullCell::Word } else { NullCell::Length }"
         }
       ],
       "expect": [

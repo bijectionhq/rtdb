@@ -354,12 +354,12 @@
       ]
     },
     "tx_rebind_clean_outcome": {
-      "defect": "Rebinding ignores erasures.",
+      "defect": "An erasure passes as a clean outcome.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
-          "find": "    has_writes && no_bindings && no_deadlines && no_cancellations && no_erasures\n",
-          "replace": "    has_writes && no_bindings && no_deadlines && no_cancellations\n"
+          "find": "fn clean_outcome(\n    has_writes: bool, no_bindings: bool, no_erasures: bool,\n) -> bool {\n    has_writes && no_bindings && no_erasures",
+          "replace": "fn clean_outcome(\n    has_writes: bool, no_bindings: bool, no_erasures: bool,\n) -> bool {\n    has_writes && no_bindings"
         }
       ],
       "expect": [
@@ -677,7 +677,7 @@
       ]
     },
     "w41-c10-client-write-is-versioned": {
-      "defect": "Keeps no version for the tables of clients.",
+      "defect": "Typed and untyped client writes lose versioning.",
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/client_write_w41_step.rs",

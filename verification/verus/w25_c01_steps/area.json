@@ -537,12 +537,12 @@
       ]
     },
     "w25_c01_clock_control_code": {
-      "defect": "Names a register record as a firing.",
+      "defect": "Collection and clock share one code.",
       "mutate": [
         {
           "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
-          "find": "-> u8 {\n    match control {\n        Control::Register => 1,\n        Control::Firing => 2,\n        Control::Collection => 3,\n        Control::Clock => 4,\n    }\n}\n\n/// The lower",
-          "replace": "-> u8 {\n    match control {\n        Control::Register => 2,\n        Control::Firing => 2,\n        Control::Collection => 3,\n        Control::Clock => 4,\n    }\n}\n\n/// The lower"
+          "find": "fn control_code(control: Control) -> u8 {\n    match control {\n        Control::Register => 1,\n        Control::Collection => 3,",
+          "replace": "fn control_code(control: Control) -> u8 {\n    match control {\n        Control::Register => 1,\n        Control::Collection => 4,"
         }
       ],
       "expect": [
