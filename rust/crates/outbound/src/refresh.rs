@@ -94,6 +94,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn concurrent_callers_share_the_first_unfinished_refresh() {
+        let cache = Refreshing::new(Arc::new(Clock::default()), Duration::ZERO);
+        let first = cache.get_or_refresh(|| async {
+            tokio::task::yield_now().await;
+            Ok(("first", CredentialLifetime::Unbounded))
+        });
+        let second = cache.get_or_refresh(|| ready(Ok(("second", CredentialLifetime::Unbounded))));
+        let (a, b) = tokio::join!(biased; first, second);
+        assert_eq!((a.unwrap(), b.unwrap()), ("first", "first"));
+    }
+
+    #[tokio::test]
     async fn only_transient_refresh_failure_can_use_a_still_live_credential() {
         let clock = Arc::new(Clock::default());
         let cache = Refreshing::new(clock.clone(), Duration::from_secs(60));

@@ -269,6 +269,8 @@ mod tests {
         let probe = FlightProbe::default();
         let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
         router.register_flight(probe.clone(), unadmitted(), None);
+        let mut cx = Context::from_waker(std::task::Waker::noop());
+        assert_eq!(Service::<http::Request<Body>>::poll_ready(&mut router, &mut cx), Poll::Ready(Ok(())));
         let methods = [
             "Handshake", "ListFlights", "GetFlightInfo", "PollFlightInfo", "GetSchema",
             "DoGet", "DoPut", "DoExchange", "DoAction", "ListActions",
