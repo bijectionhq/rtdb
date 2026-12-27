@@ -517,6 +517,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn point_queries_check_the_centre_and_any_explicit_radius() {
+        assert!(prepare_centre(F64(180.0), F64(-90.0), None).is_ok());
+        assert!(prepare_centre(F64(0.0), F64(91.0), None).is_err());
+        assert!(prepare_centre(F64(0.0), F64(0.0), Some(F64(-1.0))).is_err());
+        assert!(prepare_centre(F64(0.0), F64(0.0), Some(F64(0.0))).is_ok());
+        assert!(matches!(SpatialRelation::CoveredBy.predicate(), TopologyPredicate::CoveredBy));
+        assert!(matches!(SpatialRelation::Covers.predicate(), TopologyPredicate::Covers));
+    }
+
+    #[test]
     fn the_knn_radius_sentinel_is_never_a_measured_distance() {
         for value in [0.0, -0.0, f64::from_bits(1), f64::MAX] {
             assert!(distance(F64(value)));
