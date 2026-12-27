@@ -15,8 +15,8 @@
   "async-stream": ["adapter-server", "flight-sql", "query"],
   "async-trait": "*",
   "proc-macro2": ["codec-derive"],
-  "prost-build": ["catalog", "fold-persisted", "format", "history", "tx", "wire"],
-  "protoc-bin-vendored": ["catalog", "fold-persisted", "format", "history", "tx", "wire"],
+  "prost-build": ["catalog", "fold-persisted", "format", "history", "tx-contract", "wire"],
+  "protoc-bin-vendored": ["catalog", "fold-persisted", "format", "history", "tx-contract", "wire"],
   "quote": ["codec-derive"],
   "syn": ["codec-derive"],
   "thiserror": "*",
@@ -29,7 +29,7 @@
   "flatbuffers": ["arrow-ipc", "format", "ipc"],
   "lz4_flex": ["arrow-ipc"],
   "parquet": ["format"],
-  "prost": ["adapter-server", "catalog", "flight-sql", "fold-persisted", "format", "grpc", "history", "tx", "wire"],
+  "prost": ["adapter-server", "catalog", "flight-sql", "fold-persisted", "format", "grpc", "history", "tx", "tx-contract", "wire"],
   "prost-types": ["fold-persisted", "format", "history", "wire"],
   "quick-xml": [],
   "serde": "*",
@@ -122,7 +122,7 @@
   "tempfile": []
  },
  "L-observe": {
-  "tracing": ["adapter-server", "auth", "cell", "cell-due", "collection", "database", "erase-ledger", "erasure", "fold-persisted", "gc", "identity", "log", "maintenance", "pgwire", "query", "reclaim-ledger", "session", "trust", "tx", "writer"]
+  "tracing": ["adapter-server", "auth", "cell", "cell-due", "database", "erase-ledger", "erasure", "fold-persisted", "gc", "identity", "log", "maintenance", "pgwire", "query", "reclaim-ledger", "session", "trust", "tx", "writer"]
  },
  "L-fixture": {
   "ts-rs": ["geometry"]

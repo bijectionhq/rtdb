@@ -43,6 +43,8 @@ VOCABULARY = {
         'the two rewrite incidents that maintenance reports in its logs and metrics'),
     'rtdb-fold-core': (('rtdb-fold-persisted',),
         'the erasure rule that the persisted fold applies to its reads'),
+    'rtdb-gc': (('rtdb-erasure',),
+        'the disposal and coverage decisions that the erasure executor applies'),
     'rtdb-head-look': (('rtdb-cell', 'rtdb-cell-records'),
         'the identity of the database that a head names'),
     'rtdb-history': (('rtdb-frame-evidence',),
