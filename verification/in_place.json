@@ -65524,6 +65524,7 @@
         "rtdb_log::limits::roll_lead_step::shorter": "rust/crates/log/src/roll_lead_step.rs",
         "rtdb_log::log_address::log_address_w40_step::name_of": "rust/crates/log/src/log_address/log_address_w40_step.rs",
         "rtdb_log::lost_end::evidence::extends": "rust/crates/log/src/lost_end/evidence.rs",
+        "rtdb_log::lost_end::evidence::follows": "rust/crates/log/src/lost_end/evidence.rs",
         "rtdb_log::lost_end::evidence::holds": "rust/crates/log/src/lost_end/evidence.rs",
         "rtdb_log::lost_end::evidence::nothing_above": "rust/crates/log/src/lost_end/evidence.rs",
         "rtdb_log::lost_end::evidence::replaced_by": "rust/crates/log/src/lost_end/evidence.rs",
@@ -66175,6 +66176,12 @@
           "file": "rust/crates/log/src/head_annex/control.rs",
           "find": "Some((ControlKind::Move, entry)) => WriteFence::Move(entry),",
           "replace": "Some((ControlKind::Move, _)) => WriteFence::Open,"
+        },
+        "a_record_given_up_is_left_out": {
+          "function": "rtdb_log::lost_end::evidence::follows",
+          "file": "rust/crates/log/src/lost_end/evidence.rs",
+          "find": "survivor < from && from - survivor == 1",
+          "replace": "survivor < from"
         },
         "a_resume_cannot_be_consumed": {
           "function": "rtdb_log::head_annex::control::selects_transfer",
@@ -116256,7 +116263,6 @@
         "rtdb_writer::pipeline::writer::append::append_w33_step::is_erasure_work": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
         "rtdb_writer::pipeline::writer::append::append_w33_step::is_single": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
         "rtdb_writer::pipeline::writer::append::append_w33_step::reads_trust": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
-        "rtdb_writer::pipeline::writer::append::send_step::ends_claim": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
         "rtdb_writer::pipeline::writer::append::send_step::send_timing": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
         "rtdb_writer::pipeline::writer::append::send_step::ticket_action": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
         "rtdb_writer::pipeline::writer::append::send_step::claim_holds": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
