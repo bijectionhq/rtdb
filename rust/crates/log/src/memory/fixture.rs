@@ -1,5 +1,6 @@
 //! In-process keeper cell with a manually advanced clock and injectable network faults.
 
+use std::collections::HashMap;
 use super::*;
 use bytes::Bytes;
 use logkeeper::Objects;

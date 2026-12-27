@@ -8,7 +8,7 @@
 //! long, or it latched a log regression) is dropped at once, read or not: it holds the database's decoded rows, and it
 //! applies no erasure any more. The next read follows the database afresh from its current head.
 
-use std::{collections::HashMap, sync::{Arc, Weak}};
+use std::{collections::BTreeMap, sync::{Arc, Weak}};
 
 use parking_lot::Mutex;
 use rtdb_cell_bridge::standing_admission::StandingAdmission;
@@ -35,7 +35,7 @@ type Slot<T> = OnceCell<(Arc<DatabaseHandle>, T)>;
 
 struct Cache<T> {
     ready: Lru<DatabaseId, Arc<Slot<T>>>,
-    opening: HashMap<DatabaseId, Weak<Slot<T>>>,
+    opening: BTreeMap<DatabaseId, Weak<Slot<T>>>,
 }
 
 /// The evidence captured with an open belongs to the same slot as its replica.
@@ -56,7 +56,7 @@ impl<T: Clone + Send + Sync + 'static> Followers<T> {
     pub fn new(capacity: usize) -> Self {
         let capacity = step::seats(capacity, Semaphore::MAX_PERMITS);
         Self {
-            followed: Arc::new(Mutex::new(Cache { ready: Lru::new(capacity), opening: HashMap::new() })),
+            followed: Arc::new(Mutex::new(Cache { ready: Lru::new(capacity), opening: BTreeMap::new() })),
             permits: Semaphore::new(capacity),
         }
     }
@@ -302,7 +302,7 @@ pub(crate) async fn open_pool_follower(
 #[derive(Clone, Debug)]
 pub struct FollowerPushHub {
     capacity: usize,
-    feeds: Arc<Mutex<HashMap<DatabaseId, ReplicaPushFeed>>>,
+    feeds: Arc<Mutex<BTreeMap<DatabaseId, ReplicaPushFeed>>>,
 }
 
 impl Default for FollowerPushHub {
@@ -316,7 +316,7 @@ impl FollowerPushHub {
     pub fn new(capacity: usize) -> Self {
         Self {
             capacity: step::feed_capacity(capacity),
-            feeds: Arc::new(Mutex::new(HashMap::new())),
+            feeds: Arc::new(Mutex::new(BTreeMap::new())),
         }
     }
 

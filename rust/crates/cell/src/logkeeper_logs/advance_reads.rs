@@ -14,6 +14,8 @@
 //! - [`held_wait`] tells those two apart by the routes, and holds again only where they changed. It never waits before it asks.
 //! - `crate::pool_feed::FeedSubscription` alone backs off, and alone reads the pages.
 
+#![allow(clippy::disallowed_types, reason = "Flights are joined and removed by exact cursor or head, never iterated.")]
+
 #[path = "advance_reads_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod advance_reads_step;

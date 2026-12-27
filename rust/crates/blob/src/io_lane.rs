@@ -2,7 +2,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod io_lane_step;
 
-use std::{collections::{HashMap, VecDeque}, sync::Arc};
+use std::{collections::{BTreeMap, VecDeque}, sync::Arc};
 
 use parking_lot::Mutex;
 use tokio::sync::oneshot;
@@ -51,7 +51,7 @@ struct State {
     used: Capacity,
     classes: [Class; 3],
     time: u128,
-    active_by_deployment: HashMap<Arc<str>, usize>,
+    active_by_deployment: BTreeMap<Arc<str>, usize>,
 }
 
 #[derive(Default)]

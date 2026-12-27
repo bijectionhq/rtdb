@@ -3,7 +3,7 @@
 //! [`KeeperPorts`] handle (Pass O §2, §3.2, N7, N10(c), X9, X9-v).
 
 use std::{
-    collections::HashMap,
+    collections::BTreeMap,
     fs, io,
     path::PathBuf,
     sync::{Arc, Weak},
@@ -116,7 +116,7 @@ impl IdentitySigner for KeeperSigningKey {
 }
 
 struct KeeperPublicKeys {
-    keepers: HashMap<KeeperId, ([u8; 32], Zone)>,
+    keepers: BTreeMap<KeeperId, ([u8; 32], Zone)>,
     writer_authority: [u8; 32],
 }
 
@@ -213,7 +213,7 @@ struct SharedKeepers {
     /// Each keeper with the store it runs now: a keeper started over `Fresh` media is a new store
     /// (STORE-INCARNATION) and replaces its entry.
     members: RwLock<Vec<Member>>,
-    signers: HashMap<KeeperId, Arc<KeeperSigningKey>>,
+    signers: BTreeMap<KeeperId, Arc<KeeperSigningKey>>,
     writer_authority: Signer,
     verifier: Arc<KeeperPublicKeys>,
     wall: Arc<dyn WallClock>,
@@ -222,7 +222,7 @@ struct SharedKeepers {
     monotonic: Arc<dyn Monotonic>,
     entropy: Arc<dyn Entropy>,
     keys: KeyReads,
-    slots: HashMap<KeeperId, RwLock<Option<Arc<KeeperStore>>>>,
+    slots: BTreeMap<KeeperId, RwLock<Option<Arc<KeeperStore>>>>,
     // Drop the stores and their WAL workers before removing the media.
     _root_guard: LocalDirectory,
 }
@@ -742,7 +742,7 @@ fn open_keepers(
         // Generation 0: each keeper's first store is drawn from it when `open_one` creates it below.
         members.push(Member { keeper, zone, store: StoreIncarnation::volatile(keeper) });
     }
-    let signers: HashMap<_, _> = members.iter().map(|member| {
+    let signers: BTreeMap<_, _> = members.iter().map(|member| {
         let keeper = member.keeper;
         Ok((keeper, Arc::new(KeeperSigningKey { keeper, signer: signer_for(keeper)? })))
     }).collect::<Result<_>>()?;
@@ -770,7 +770,7 @@ fn open_keepers(
         monotonic,
         entropy,
         keys: KeyReads::default(),
-        slots: HashMap::with_capacity(keeper_count),
+        slots: BTreeMap::new(),
     };
     for member in shared.members() {
         let store = shared.open_one(&member, KeeperMedia::Retained, Skew::NONE)?;

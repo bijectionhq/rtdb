@@ -15,7 +15,7 @@
 mod enrollment_step;
 use enrollment_step as step;
 
-use std::{collections::HashMap, num::NonZeroU64, sync::Arc, time::Duration};
+use std::{collections::BTreeMap, num::NonZeroU64, sync::Arc, time::Duration};
 
 use logkeeper_effects::{Monotonic, RelayAnchor, Tick};
 use logkeeper_contract::{BoxFuture, ReadResult, Refusal};
@@ -125,7 +125,7 @@ pub struct ShippedCuts {
 /// The version that one certified cut covers of each database that it can restore, and when the census that certified it had
 /// ended.
 #[derive(Default)]
-struct Covered(HashMap<uuid::Uuid, CoveredDatabase>);
+struct Covered(BTreeMap<uuid::Uuid, CoveredDatabase>);
 
 #[derive(Clone, Copy)]
 struct CoveredDatabase {

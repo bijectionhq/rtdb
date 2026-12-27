@@ -298,7 +298,7 @@ pub struct NodePoolDueWork {
     acts: Arc<LifecycleActs>,
     family_peers: Option<Arc<crate::agent::mover::Mover>>,
     /// The members that a review on this node is waking. A second review of one waits, and then reads what the wake left.
-    waking: parking_lot::Mutex<std::collections::HashMap<Uuid, std::sync::Weak<tokio::sync::Mutex<()>>>>,
+    waking: parking_lot::Mutex<std::collections::BTreeMap<Uuid, std::sync::Weak<tokio::sync::Mutex<()>>>>,
 }
 
 /// A turn of [`NodePoolDueWork::wake_turn`]. The limit on a due's wait for its database covers this one too.

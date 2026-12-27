@@ -6,7 +6,7 @@
 mod key_watch_step;
 use key_watch_step as step;
 
-use std::{collections::HashMap, time::Duration};
+use std::{collections::BTreeMap, time::Duration};
 
 use futures::StreamExt;
 use logkeeper_effects::Tick;
@@ -158,13 +158,13 @@ fn micros(duration: Duration) -> u64 { wait_step::capped_micros(duration.as_micr
 
 /// Looks at the seats in doubt until the node stops. A look treats every seat to its end before the next one begins.
 pub(super) async fn watch_segment_keys(mover: &Mover, cancellation: CancellationToken) {
-    run_job(KeyWatch { mover, doubts: HashMap::new() }, stopped_by(&cancellation, &mover.exit)).await;
+    run_job(KeyWatch { mover, doubts: BTreeMap::new() }, stopped_by(&cancellation, &mover.exit)).await;
 }
 
 /// The node's looks at the seats in doubt, and what each look leaves for the next.
 struct KeyWatch<'a> {
     mover: &'a Mover,
-    doubts: HashMap<DatabaseId, Doubt>,
+    doubts: BTreeMap<DatabaseId, Doubt>,
 }
 
 impl Job for KeyWatch<'_> {
@@ -177,7 +177,7 @@ impl Job for KeyWatch<'_> {
 }
 
 impl Mover {
-    async fn look_at_keys(&self, doubts: &mut HashMap<DatabaseId, Doubt>) {
+    async fn look_at_keys(&self, doubts: &mut BTreeMap<DatabaseId, Doubt>) {
         // A drain already moves every database.
         if self.presence.is_draining() { return; }
         let now = self.dialer.monotonic().now();

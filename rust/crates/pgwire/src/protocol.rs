@@ -1,4 +1,4 @@
-use std::{borrow::Cow, collections::{BTreeMap, HashMap}};
+use std::{borrow::Cow, collections::BTreeMap};
 use std::sync::{Arc, Weak};
 use arrow_schema::SchemaRef;
 use rtdb_columnar::FundedBatch;
@@ -280,7 +280,7 @@ struct OrdinaryNonControl {
 /// Keyed by exact SQL text (up to `MAX_SQL_BYTES`); zero cross-connection lock contention.
 struct ParsedSqlCache {
     /// Each classification with the clock of its last use.
-    entries: HashMap<Arc<str>, (OrdinaryNonControl, u64)>,
+    entries: BTreeMap<Arc<str>, (OrdinaryNonControl, u64)>,
     /// The key last used at each clock value, oldest first.
     order: BTreeMap<u64, Arc<str>>,
     clock: u64,
@@ -292,7 +292,7 @@ impl ParsedSqlCache {
     const MAX_SQL_BYTES: usize = 4096;
 
     fn new(capacity: usize) -> Self {
-        Self { entries: HashMap::new(), order: BTreeMap::new(), clock: 0, capacity }
+        Self { entries: BTreeMap::new(), order: BTreeMap::new(), clock: 0, capacity }
     }
 
     fn get(&mut self, sql: &str) -> Option<OrdinaryNonControl> {

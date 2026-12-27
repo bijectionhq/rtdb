@@ -8,7 +8,7 @@
 //! activations and paces rather than refusing, up to a bounded queue and wait.
 
 use rtdb_database::attached::AWAKE_IDLE_FOOTPRINT;
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc};
 use std::time::Duration;
 
 use parking_lot::Mutex;
@@ -126,9 +126,9 @@ struct State {
     /// Who waits, whose turn it is, and how many activations hold a slot.
     queue: Queue,
     /// What wakes each waiter.
-    signals: HashMap<u64, Arc<Notify>>,
+    signals: BTreeMap<u64, Arc<Notify>>,
     geneses: Bucket,
-    prefixes: HashMap<u8, Bucket>,
+    prefixes: BTreeMap<u8, Bucket>,
     /// The newest decisions, oldest first, at most [`MAX_OBSERVED`] ([`Admission::observed`]).
     observed: BoundedVec<Observed, MAX_OBSERVED>,
 }
@@ -272,9 +272,9 @@ impl Admission {
             monotonic,
             state: Mutex::new(State {
                 queue: Queue::empty(),
-                signals: HashMap::new(),
+                signals: BTreeMap::new(),
                 geneses: Bucket::new(options.geneses_per_second, now),
-                prefixes: HashMap::new(),
+                prefixes: BTreeMap::new(),
                 observed: BoundedVec::new(),
             }),
             options,

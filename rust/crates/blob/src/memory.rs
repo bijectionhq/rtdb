@@ -1,7 +1,7 @@
 use crate::Tag;
 use std::{
     cell::OnceCell,
-    collections::{BTreeMap, HashMap},
+    collections::BTreeMap,
     num::NonZeroUsize,
     ops::{Bound, Range},
     sync::{Arc, atomic::{AtomicU64, Ordering}},
@@ -76,8 +76,8 @@ struct StagedEntry {
 #[derive(Default)]
 struct State {
     objects: BTreeMap<ObjectKey, StoredEntry>,
-    staged: HashMap<Uuid, StagedEntry>,
-    fork_allocations: HashMap<Uuid, ForkUploadToken>,
+    staged: BTreeMap<Uuid, StagedEntry>,
+    fork_allocations: BTreeMap<Uuid, ForkUploadToken>,
     now: i64,
 }
 
@@ -294,7 +294,7 @@ impl MemoryBlobStore {
     fn create_staged_object(
         &self,
         objects: &mut BTreeMap<ObjectKey, StoredEntry>,
-        staged: &mut HashMap<Uuid, StagedEntry>,
+        staged: &mut BTreeMap<Uuid, StagedEntry>,
         id: Uuid,
         token: &UploadToken,
     ) -> Result<CreateOutcome> {
@@ -747,7 +747,7 @@ fn push_child_entry(
 
 fn settle_completed_by_id(
     objects: &BTreeMap<ObjectKey, StoredEntry>,
-    staged: &HashMap<Uuid, StagedEntry>,
+    staged: &BTreeMap<Uuid, StagedEntry>,
     id: Uuid,
     token: &UploadToken,
 ) -> Result<CreateOutcome> {

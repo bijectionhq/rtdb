@@ -421,7 +421,7 @@ impl crate::DatabaseLog {
                     return Err(Refusal::Corrupted);
                 }
                 let mut current = SegmentRef::new(genesis);
-                let mut visited = std::collections::HashSet::new();
+                let mut visited = std::collections::BTreeSet::new();
                 loop {
                     if !frame_step::lies_above(current.id == segment.id, current.genesis.base.0, at.0) {
                         return Err(tombstoned.clone());

@@ -1,3 +1,5 @@
+#![allow(clippy::disallowed_types, reason = "Each database looks up its own probe. Retention only discards expired weak references and emits no ordered result.")]
+
 use std::collections::HashMap;
 
 use parking_lot::Mutex;

@@ -11368,3 +11368,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Token metadata belongs to the issuer and the number requirement to the language.
   Register settlement, egress denial, query cancellation and dependent input failures use their owners’ constructors with unchanged codes and wording.
   Owes Rust checks of the affected crates, the token, query, AWS policy and root-register tests, and the corresponding verification shells.
+- **R3 deterministic collections (2026-12-27, unverified).** Cell scheduling, keeper lookup and predecessor traversal, blob staging and the SQL parse cache use ordered collections.
+  The fresh-probe cache only prunes expired weak handles and the in-flight read table performs keyed operations only.
+  Owes targeted cell admission, follower, handoff and recovery tests, log predecessor and in-memory keeper tests, blob staging and I/O lane tests, pgwire cache tests and simulation replay.

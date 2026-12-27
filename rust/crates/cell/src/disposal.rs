@@ -1,7 +1,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod disposal_step;
 
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc};
 
 use logkeeper_contract::{Checkpoint, Head, Refusal, Versioned};
 use rtdb_log::{DeadlineVerdict, KeeperTime, LastHead, PoolLog, WitnessedDeadline, log_error};
@@ -23,7 +23,7 @@ pub(crate) struct DisposalRunner {
     log: PoolLog,
     databases: Arc<dyn WriterDatabases>,
     /// How many passes in a row each database's disposal was deferred here. A restarted node counts from zero again.
-    deferred: parking_lot::Mutex<HashMap<uuid::Uuid, u32>>,
+    deferred: parking_lot::Mutex<BTreeMap<uuid::Uuid, u32>>,
 }
 
 /// Answers of keeper stores that the operator recorded as destroyed, since this process started.

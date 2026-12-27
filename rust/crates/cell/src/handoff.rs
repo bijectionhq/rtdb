@@ -6,7 +6,7 @@
 mod handoff_step;
 use handoff_step as step;
 
-use std::{collections::HashMap, future::Future, sync::Arc, time::Duration};
+use std::{collections::BTreeMap, future::Future, sync::Arc, time::Duration};
 
 use logkeeper_contract::{Head, HeadVersion, Lsn, Predecessor, SegmentId};
 use parking_lot::Mutex;
@@ -413,14 +413,14 @@ pub trait PreWarmPort: Send + Sync {
 /// until Phase 2 claims them for delta-only writer activation or discards them on abort.
 pub struct PreWarmedTargetHost {
     target: LocalPreWarmTarget,
-    staged: Mutex<HashMap<DatabaseId, PreWarmedSeat>>,
+    staged: Mutex<BTreeMap<DatabaseId, PreWarmedSeat>>,
 }
 
 impl PreWarmedTargetHost {
     pub fn new(log: PoolLog, opener: DatabaseOpener) -> Self {
         Self {
             target: LocalPreWarmTarget::new(log, opener),
-            staged: Mutex::new(HashMap::new()),
+            staged: Mutex::new(BTreeMap::new()),
         }
     }
 
