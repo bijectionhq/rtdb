@@ -10,10 +10,12 @@ publish.workspace = true
 verify = true
 
 [features]
+default = []
+aws = ["dep:aws-credential-types", "dep:aws-smithy-runtime-api", "dep:aws-smithy-types"]
 # The channels of gRPC over the network port.
 grpc = ["dep:tonic", "dep:tower"]
 # An HTTPS origin in memory, for the tests of the crates that call a service.
-test-support = ["dep:rcgen", "dep:rtdb-effects"]
+test-support = ["aws", "dep:rcgen", "dep:rtdb-effects"]
 verus = [
     "logkeeper-effects/verus",
     "rtdb-budget/verus",
@@ -24,9 +26,9 @@ verus = [
 [dependencies]
 logkeeper-effects.workspace = true
 async-trait.workspace = true
-aws-credential-types = "=1.4.0"
-aws-smithy-runtime-api = { version = "1", features = ["client", "http-1x"] }
-aws-smithy-types = { version = "1", features = ["http-body-1-x"] }
+aws-credential-types = { version = "=1.4.0", optional = true }
+aws-smithy-runtime-api = { version = "1", optional = true, features = ["client", "http-1x"] }
+aws-smithy-types = { version = "1", optional = true, features = ["http-body-1-x"] }
 rtdb-budget.workspace = true
 rtdb-net.workspace = true
 rtdb-effects = { workspace = true, optional = true }

@@ -23,7 +23,7 @@ logkeeper-proto.workspace = true
 logkeeper-net = { workspace = true, features = ["s3"] }
 rtdb-blob.workspace = true
 rtdb-effects.workspace = true
-rtdb-outbound.workspace = true
+rtdb-outbound = { workspace = true, features = ["aws"] }
 rtdb-value.workspace = true
 serde.workspace = true
 serde_json.workspace = true

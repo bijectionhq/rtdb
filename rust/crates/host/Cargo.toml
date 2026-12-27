@@ -149,7 +149,7 @@ rtdb-observe.workspace = true
 async-trait.workspace = true
 chrono.workspace = true
 serde.workspace = true
-rtdb-outbound.workspace = true
+rtdb-outbound = { workspace = true, features = ["aws"] }
 rtdb-writer.workspace = true
 rtdb-erasure.workspace = true
 rtdb-identity.workspace = true

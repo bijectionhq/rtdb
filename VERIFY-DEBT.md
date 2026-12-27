@@ -896,6 +896,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- **build(outbound): opt into Smithy and pin the workspace KMS SDK (unverified)**
+  Owes  `cargo test --locked -p rtdb-outbound --features aws`, the default feature build, and the AWS provider builds and the affected static and proof gates.
+
 - refactor(cell-records,cell-bridge,tx,tx-contract,typed,log)!: the registers of a cell link no data plane (2026-12-27, by reading). Nothing was compiled, linted, tested or proved, and `protoc` did not read `cell-records/proto/founder_authority.proto`.
   Owes `cargo test --locked` of `rtdb-cell-records`, `rtdb-cell-membership`, `rtdb-cell-bridge`, `rtdb-tx`, `rtdb-tx-contract`, `rtdb-typed`, `rtdb-fold-persisted`, `rtdb-log`, `rtdb-writer`, `rtdb-cell`, `rtdb-adapter-server` and `rtdb-host`, and `cargo metadata --locked` here and in `bench`, whose lock files were edited by hand.
   Owes a new pin of `rtdb.fold.TxBatch` in `placed-only-descriptors-frozen.json`, because the founder body left the closure of `outcome.proto`. The source digest of `outcome.proto` was computed with `shell_gate.proto_source_digest`.

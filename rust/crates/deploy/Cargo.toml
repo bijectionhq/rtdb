@@ -45,11 +45,11 @@ async-trait.workspace = true
 rtdb-budget.workspace = true
 rtdb-dr-recovery.workspace = true
 rtdb-head-look.workspace = true
-rtdb-outbound.workspace = true
+rtdb-outbound = { workspace = true, features = ["aws"] }
 aws-config.workspace = true
 aws-credential-types = "=1.4.0"
 aws-sdk-dynamodb.workspace = true
-aws-sdk-kms = { version = "1", default-features = false, features = ["rt-tokio"] }
+aws-sdk-kms.workspace = true
 aws-sdk-s3.workspace = true
 aws-sdk-sts = { version = "=1.134.0", default-features = false, features = ["rt-tokio"] }
 bytes.workspace = true

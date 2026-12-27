@@ -25,7 +25,7 @@ verus = [
 logkeeper-effects.workspace = true
 rtdb-domain.workspace = true
 http.workspace = true
-rtdb-outbound.workspace = true
+rtdb-outbound = { workspace = true, features = ["aws"] }
 url.workspace = true
 async-trait.workspace = true
 aws-config.workspace = true

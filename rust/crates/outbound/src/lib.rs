@@ -13,6 +13,7 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 mod connection_pool;
+#[cfg(feature = "aws")]
 mod aws;
 pub mod binding;
 pub mod connector;
@@ -31,6 +32,7 @@ pub mod timeout;
 pub mod errors;
 
 pub use connector::External;
+#[cfg(feature = "aws")]
 pub use aws::{AwsHttpClient, AwsScope};
 pub use egress::{Destination, DestinationScheme, EgressPolicy, HostRule};
 pub use http_client::{HttpAuth, HttpClient, HttpExchange, HttpMethod, HttpRequest, HttpResponse};
