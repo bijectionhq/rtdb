@@ -411,8 +411,6 @@ async fn a_boundary_without_a_member_certificate_writes_nothing() {
         logkeeper_contract::SegmentKeyRetirement::Present,
     );
     assert!(reader.keeper_inspection(&Scope { cell, pool }).is_none());
-    assert!(matches!(log.start_retirements(), Err(Cause::NotInScope)));
-    assert!(matches!(log.wake_retirements(&db), Err(Cause::NotInScope)));
     assert!(matches!(log.probe_keys(&db, segment).await, Err(WriteFailure::Definite(Cause::NotInScope))));
     assert!(matches!(
         read.create(&db, SegmentId(91), created.version, &logkeeper_contract::Key32::new([2; 32])).await,

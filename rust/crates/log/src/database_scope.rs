@@ -963,14 +963,6 @@ impl PoolLog {
         Ok(Some(chain))
     }
 
-    /// Re-offer a known database to the native keeper worker. Separately supplied
-    /// roles have no native queue. Admission never certifies a retirement.
-    pub fn wake_retirements(&self, database: Uuid) -> Result<()> {
-        if let Some(log) = &self.view.native {
-            log.wake_retirements(&log_address::log_ref(&self.scope.db(database))).map_err(crate::log_error)?;
-        }
-        Ok(())
-    }
 
     /// Route reads within the domain without transferring the node's local keeper or append authority.
     pub fn routed_to(mut self, pool: PoolId) -> ReadResult<Self> {
@@ -1301,7 +1293,20 @@ impl DatabaseLog {
     /// Simulate an external retirement outside the RTDB journal in recovery tests.
     #[cfg(any(test, feature = "test-fixtures"))]
     pub async fn drop_segment_fixture(&self, segment: &SegmentRef, coverage: &NamedCheckpoint) -> WriteResult<()> {
-        self.view.maintenance.drop_segment(segment, coverage).await
+        self.trim_segment(segment, coverage.checkpoint().through, coverage).await
+    }
+
+    async fn trim_segment(&self, segment: &SegmentRef, through: Lsn, coverage: &NamedCheckpoint) -> WriteResult<()> {
+        let log = self.log_ref();
+        if !self.owns(segment) { return Err(Cause::InvalidBasis.into()); }
+        let receipt = self.view.maintenance.trim_through(&log, through, coverage).await?;
+        if receipt.through != through || !receipt.retirement.log_ref.same_log(&log)
+            || !receipt.verify(self.verifier.now(), None)
+        {
+            return Err(Cause::Corrupted.into());
+        }
+        if receipt.retirement.owes(segment.id) { return Err(Cause::Busy.into()); }
+        Ok(())
     }
 
     /// One read-only quorum-fence round of `segment`, a segment of this database (Logkeeper QUORUM-FENCE-CERT). It
@@ -1498,23 +1503,17 @@ impl DatabaseLog {
     /// The permission to reclaim below `checkpoint`: its evidence verifies, `root` proves that its root is stored, and the
     /// public head of its database names its cut. A restore's private view names nothing, since its turn can be cancelled.
     pub async fn name_checkpoint(&self, checkpoint: &Checkpoint, root: &ProvenRoot) -> ReadResult<NamedCheckpoint> {
-        self.name_checkpoint_past(checkpoint, root, &[]).await
-    }
-
-    pub(crate) async fn name_checkpoint_past(
-        &self, checkpoint: &Checkpoint, root: &ProvenRoot, unheld: &dyn logkeeper_contract::UnheldSource,
-    ) -> ReadResult<NamedCheckpoint> {
         self.require_public_head()?;
         if !root.proves(checkpoint) { return Err(Cause::InvalidBasis); }
-        NamedCheckpoint::confirm_past(
-            checkpoint.clone(), unheld, self.head_reads().as_ref(), self.segments().as_ref(), self.verifier.as_ref(),
+        NamedCheckpoint::confirm(
+            checkpoint.clone(), self.head_reads().as_ref(), self.segments().as_ref(), self.verifier.as_ref(),
         ).await
     }
 
     /// Destroys the key of `segment`, whose records end at `end`, all below `basis`. Logkeeper finds the segment's end itself
     /// before it sends the delete, and refuses one past the same checkpoint, so a wrong `end` lets nothing more go.
     pub async fn drop_covered_segment(
-        &self, segment: &SegmentRef, end: Lsn, basis: &crate::TrimBasis, unheld: &dyn logkeeper_contract::UnheldSource,
+        &self, segment: &SegmentRef, end: Lsn, basis: &crate::TrimBasis,
         receipt: &crate::KeeperJournaled<SegmentKeepers>,
     ) -> WriteResult<RegionalSegmentDrop> {
         self.require_public_head()?;
@@ -1523,7 +1522,7 @@ impl DatabaseLog {
         {
             return Err(Cause::InvalidBasis.into());
         }
-        self.view.maintenance.drop_segment_past(segment, basis.named(), unheld).await?;
+        self.trim_segment(segment, end, basis.named()).await?;
         Ok(self.regional_segment_drop(segment.id))
     }
 
@@ -1597,7 +1596,7 @@ impl DatabaseLog {
         if let Some(ack) = self.confirm_tombstoned_segment_drop(id).await? {
             return Ok(ack);
         }
-        self.delete_segment_key(&ended.dead_key(id)).await?;
+        self.dispose_ended(ended).await?;
         self.confirm_tombstoned_segment_drop(id).await?.ok_or_else(|| crate::log_error(Cause::Busy))
     }
 
@@ -1614,6 +1613,17 @@ impl DatabaseLog {
     /// Fails closed (`reconciliation_complete: false`, `saw_work: true`) when no two-region
     /// reconciliation port is configured, so terminal finality can never rely on a single-region or
     /// live-only listing.
+    async fn dispose_ended(&self, ended: &EndedLog) -> Result<()> {
+        let log = self.log_ref();
+        if !ended.log_ref().same_log(&log) { return Err(crate::log_error(Cause::InvalidBasis)); }
+        let disposed = self.view.maintenance.dispose_log(&log).await.map_err(crate::refusal::write_error)?;
+        if !disposed.retirement.log_ref.same_log(&log) || !disposed.verify(self.verifier.now(), None) {
+            return Err(crate::log_error(Cause::Corrupted));
+        }
+        if !disposed.retirement.is_complete() { return Err(crate::log_error(Cause::Busy)); }
+        Ok(())
+    }
+
     async fn retire_terminal_segment_batch(
         &self, ended: &EndedLog, mut segments: Vec<SegmentId>, attempted: &mut Option<SegmentId>,
         budget: usize, page_next_after: Option<SegmentId>,
@@ -1639,6 +1649,7 @@ impl DatabaseLog {
         max_deletes: usize,
     ) -> Result<TerminalKeySweepPage> {
         let ended = inventory.ended();
+        self.dispose_ended(ended).await?;
         let after = *attempted;
         let scope = log_address::scope_id(&self.db.pool.domain);
         let inventory = self.retirement_inventory(&scope)?;
@@ -1721,7 +1732,6 @@ impl DatabaseLog {
         walked_tombstoned: &[SegmentRef],
         barrier_parent: &SegmentRef,
         held_segments: impl IntoIterator<Item = SegmentId>,
-        unheld: &dyn logkeeper_contract::UnheldSource,
     ) -> Result<Option<PreBarrierAuthorization>> {
         observed.require_source(&self.db, self.scoped_heads().map(Arc::as_ref)).map_err(crate::log_error)?;
         let checkpoint = basis.checkpoint();
@@ -1736,7 +1746,7 @@ impl DatabaseLog {
         )? else { return Ok(None) };
         let covered = match logkeeper_contract::admit_covered_keys(
             self.head_reads().as_ref(), self.segments().as_ref(), self.segment_keys.as_ref(), &log, drop_limit, basis.named(),
-            unheld, self.verifier.as_ref(),
+            self.verifier.as_ref(),
         ).await {
             Ok(covered) => covered,
             // A moved head or a needed segment authorizes nothing in this pass.
@@ -3046,11 +3056,10 @@ impl DatabaseLog {
     /// quorum reached, and only the installed chain says which end the segment has.
     pub async fn named_read_basis(
         &self, segment: &SegmentRef, named: &NamedCheckpoint, root: &ProvenRoot,
-        unheld: &dyn logkeeper_contract::UnheldSource,
     ) -> ReadResult<NamedCheckpoint> {
         match self.sealed_read_basis(segment, named.checkpoint()).await? {
             std::borrow::Cow::Borrowed(_) => Ok(named.clone()),
-            std::borrow::Cow::Owned(sealed) => self.name_checkpoint_past(&sealed, root, unheld).await,
+            std::borrow::Cow::Owned(sealed) => self.name_checkpoint(&sealed, root).await,
         }
     }
 
@@ -3149,16 +3158,6 @@ impl DatabaseLog {
     pub async fn probe_parked_retirement(
         &self, checkpoint: &Checkpoint, root: Option<&ProvenRoot>,
     ) -> ReadResult<Option<SegmentRetirementProbe>> {
-        self.probe_parked_retirement_past(checkpoint, root, &[]).await
-    }
-
-    /// Probe a park below missing intermediate segments with the same evidence as the drop.
-    ///
-    /// `root` is the root of `checkpoint`, read back, and `None` where its object is gone. That never names a checkpoint: a
-    /// segment whose key is live then stays undropped.
-    pub async fn probe_parked_retirement_past(
-        &self, checkpoint: &Checkpoint, root: Option<&ProvenRoot>, unheld: &dyn logkeeper_contract::UnheldSource,
-    ) -> ReadResult<Option<SegmentRetirementProbe>> {
         let genesis = checkpoint.genesis();
         if !genesis.log_ref.same_log(&self.log_ref()) {
             return Ok(None);
@@ -3175,7 +3174,7 @@ impl DatabaseLog {
         let SegmentRetirementProbe::Undropped { segment, key: SegmentKeyState::Live } = probe else {
             return Ok(Some(probe));
         };
-        let SealedProbe::Read(missing) = self.probe_sealed_segment(&segment, checkpoint, root, unheld).await? else {
+        let SealedProbe::Read(missing) = self.probe_sealed_segment(&segment, checkpoint, root).await? else {
             return Ok(Some(SegmentRetirementProbe::Undropped { segment, key: SegmentKeyState::Live }));
         };
         // Even a successful payload can come from a cached lease. A trim
@@ -3188,10 +3187,10 @@ impl DatabaseLog {
     }
 
     async fn probe_sealed_segment(
-        &self, segment: &SegmentRef, checkpoint: &Checkpoint, root: &ProvenRoot, unheld: &dyn logkeeper_contract::UnheldSource,
+        &self, segment: &SegmentRef, checkpoint: &Checkpoint, root: &ProvenRoot,
     ) -> ReadResult<SealedProbe> {
         let sealed = self.sealed_read_basis(segment, checkpoint).await?;
-        let sealed = match self.name_checkpoint_past(&sealed, root, unheld).await {
+        let sealed = match self.name_checkpoint(&sealed, root).await {
             Ok(sealed) => sealed,
             Err(Cause::NotFound | Cause::Punctured | Cause::Lapsed) => {
                 return Ok(SealedProbe::Deferred);
@@ -3895,7 +3894,7 @@ mod history_holding_tests {
             async move {
                 logkeeper_contract::admit_covered_keys(
                     log.head_reads().as_ref(), log.segments().as_ref(), keys.as_ref(), &log.log_ref(), through, &named,
-                    &[], log.verifier.as_ref(),
+                    log.verifier.as_ref(),
                 ).await
             }
         };

@@ -25,7 +25,6 @@ impl CollectionRecords<'_> {
     /// It never reads the root. Nothing else makes a [`TrimBasis`], and no log record goes without one while its log is open.
     pub async fn trim_basis(
         &self, log: &DatabaseLog, evidence: TrimEvidence, roots: &dyn RootReadBack,
-        unheld: &dyn logkeeper_contract::UnheldSource,
     ) -> Result<std::result::Result<TrimBasis, TrimRefusal>> {
         let register = self.read_root_register(log.database()).await?;
         let Some(selected) = register.and_then(|register| register.select(evidence)) else {
@@ -35,7 +34,7 @@ impl CollectionRecords<'_> {
         let cut = selected.basis(root.cut().through).ok_or_else(|| Anomaly::from_code(
             crate::errors::ROOT_REGISTRY, "The object of the checkpoint that replaces these records holds another cut",
         ))?;
-        match log.confirm_trim(cut, &root, unheld).await {
+        match log.confirm_trim(cut, &root).await {
             Ok(basis) => Ok(Ok(basis)),
             Err(Cause::NotFound | Cause::Punctured | Cause::Lapsed) => Ok(Err(TrimRefusal::Unnamed)),
             Err(error) => Err(rtdb_log::log_error(error)),

@@ -142,10 +142,8 @@ impl DutyRunner {
     async fn collect(&self) -> Result<Left> {
         let Storage { pool, opener, collection, .. } = self.storage.as_ref();
         // Refused keepers do not hold the collection back.
-        let woken = pool.wake_retirements(self.database());
         let collected = collection.collect_parked(opener, pool, self.database()).await;
         let collected = self.arming_damaged(collected).await?;
-        woken?;
         if collected.pending > 0 {
             self.follow_collection().await?;
             return Ok(self.later());
@@ -188,7 +186,6 @@ impl DutyRunner {
         if !CollectionRecords::new(opener.store().as_ref()).retired_key_leases(self.database()).await?.pending_segments.is_empty() {
             self.dues.arm(Duty::Collect, NOW);
         }
-        pool.wake_retirements(self.database())?;
         seated.writer.apply_lineage_masks().await?;
         seated.writer.flush().await?;
         // A pass that failed does not hold the receipts back. Its error ends the run after them.

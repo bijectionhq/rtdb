@@ -691,17 +691,17 @@ impl WriteView<'_> {
     /// The ledger's trim decision for a checkpoint. It reads the root object back as this database's own, since a replacement
     /// writer has nothing else to recover from.
     pub(super) async fn trim_decision(
-        &self, log: &DatabaseLog, evidence: TrimEvidence, unheld: &dyn logkeeper_contract::UnheldSource,
+        &self, log: &DatabaseLog, evidence: TrimEvidence,
     ) -> Result<std::result::Result<TrimBasis, TrimRefusal>> {
         rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref())
-            .trim_basis(log, evidence, self.database.options.parent_roots.as_ref(), unheld).await
+            .trim_basis(log, evidence, self.database.options.parent_roots.as_ref()).await
     }
 
     /// [`Self::trim_decision`] for a caller that can only try again later.
     pub(super) async fn trim_basis(
-        &self, log: &DatabaseLog, evidence: TrimEvidence, unheld: &dyn logkeeper_contract::UnheldSource,
+        &self, log: &DatabaseLog, evidence: TrimEvidence,
     ) -> Result<TrimBasis> {
-        self.trim_decision(log, evidence, unheld).await?.map_err(records_kept)
+        self.trim_decision(log, evidence).await?.map_err(records_kept)
     }
 
     pub async fn drop_parked_history(
@@ -718,8 +718,8 @@ impl WriteView<'_> {
         }
         let descriptions = segment_descriptions(self.database.store.as_ref(), &self.database.options);
         let unheld = descriptions.source(log);
-        let basis = &self.trim_basis(log, TrimEvidence::Parked(coverage.clone()), &unheld).await?;
-        let drop = records.drop_journalled_segment(log, segment, coverage.through, basis, &unheld,
+        let basis = &self.trim_basis(log, TrimEvidence::Parked(coverage.clone())).await?;
+        let drop = records.drop_journalled_segment(log, segment, coverage.through, basis,
             || self.puncture_segment_records(log, segment, coverage.through, basis, &unheld)).await;
         match drop {
             Ok(DropDisposition::Dropped) => Ok(()),
@@ -759,7 +759,7 @@ impl WriteView<'_> {
     /// ciphertext under a record's key is outside that key: the staged filter of a filtered fork, so its key goes here.
     pub(super) async fn puncture_segment_records(
         &self, log: &DatabaseLog, segment: &SegmentRef, through: Lsn, basis: &TrimBasis,
-        unheld: &dyn logkeeper_contract::UnheldSource,
+        unheld: &rtdb_reclaim_ledger::segment_description::DescriptionPass<'_>,
     ) -> Result<KeptRecords> {
         let span = puncture_run::Span { base: segment.genesis.base.0, through: through.0 };
         let port = PuncturePort { view: self, log, segment, through, basis, unheld, kept: None, sealed: None, page: None };
@@ -792,7 +792,7 @@ struct PuncturePort<'r> {
     segment: &'r SegmentRef,
     through: Lsn,
     basis: &'r TrimBasis,
-    unheld: &'r dyn logkeeper_contract::UnheldSource,
+    unheld: &'r rtdb_reclaim_ledger::segment_description::DescriptionPass<'r>,
     /// The archive's account of the segment.
     kept: Option<KeptRecords>,
     /// The seal of a parked segment under its own basis, which its keepers ask for.
@@ -814,7 +814,7 @@ impl PuncturePort<'_> {
             Ask::Restore => {
                 let only = log.restore_segment(&segment.genesis.header(), through).await.map_err(log_error)?.is_some();
                 if !only && basis.checkpoint().genesis().id() == segment.id {
-                    self.sealed = Some(log.named_read_basis(segment, basis.named(), basis.root(), self.unheld).await.map_err(log_error)?);
+                    self.sealed = Some(log.named_read_basis(segment, basis.named(), basis.root()).await.map_err(log_error)?);
                 }
                 return Ok(Told::Yes(only));
             }

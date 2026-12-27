@@ -8,8 +8,9 @@
 use std::{collections::BTreeMap, sync::Mutex};
 
 use logkeeper_contract::{
-    BoxFuture, Checkpoint, Lsn, Predecessor, ReadResult, Cause, SegmentId, SegmentRef, UnheldSegment, UnheldSource,
+    BoxFuture, Checkpoint, Lsn, Predecessor, ReadResult, Cause, SegmentId, SegmentRef,
 };
+use rtdb_log::unread::ArchivedAbsence;
 use rtdb_log::{DatabaseLog, ProvenRoot, SegmentKeyState, SegmentRetirementProbe, unread::DestroyedStores};
 use rtdb_unit_store::unit_store::UnitStore;
 
@@ -30,25 +31,25 @@ pub struct SegmentDescriptions<'a> {
 }
 
 /// What one pass has proved of the segments that no keeper describes, by [`segment_description_step::proof_key`].
-struct Pass<'a> {
+pub struct DescriptionPass<'a> {
     descriptions: SegmentDescriptions<'a>,
     log: &'a DatabaseLog,
-    proofs: Mutex<BTreeMap<(u128, u64), UnheldSegment>>,
+    proofs: Mutex<BTreeMap<(u128, u64), ArchivedAbsence>>,
 }
 
-impl Pass<'_> {
-    fn remembered(&self, key: (u128, u64)) -> ReadResult<Option<UnheldSegment>> {
+impl DescriptionPass<'_> {
+    fn remembered(&self, key: (u128, u64)) -> ReadResult<Option<ArchivedAbsence>> {
         Ok(self.proofs.lock().map_err(|_| Cause::Corrupted)?.get(&key).cloned())
     }
 
-    fn remember(&self, key: (u128, u64), proof: &UnheldSegment) -> ReadResult<()> {
+    fn remember(&self, key: (u128, u64), proof: &ArchivedAbsence) -> ReadResult<()> {
         self.proofs.lock().map_err(|_| Cause::Corrupted)?.insert(key, proof.clone());
         Ok(())
     }
 }
 
-impl UnheldSource for Pass<'_> {
-    fn lookup<'a>(&'a self, id: SegmentId, base: Lsn, end: Lsn) -> BoxFuture<'a, ReadResult<Option<UnheldSegment>>> {
+impl DescriptionPass<'_> {
+    pub fn lookup<'a>(&'a self, id: SegmentId, base: Lsn, end: Lsn) -> BoxFuture<'a, ReadResult<Option<ArchivedAbsence>>> {
         Box::pin(async move {
             let key = segment_description_step::proof_key(id.0, end.0);
             let cached = self.remembered(key)?;
@@ -68,23 +69,23 @@ impl UnheldSource for Pass<'_> {
 impl SegmentDescriptions<'_> {
     /// One reclamation pass can cross the same missing predecessor for a checkpoint,
     /// an older drop and the covered keys. Only complete proofs survive each lookup.
-    pub fn source<'a>(&'a self, log: &'a DatabaseLog) -> impl UnheldSource + 'a {
-        Pass { descriptions: *self, log, proofs: Mutex::new(BTreeMap::new()) }
+    pub fn source<'a>(&'a self, log: &'a DatabaseLog) -> DescriptionPass<'a> {
+        DescriptionPass { descriptions: *self, log, proofs: Mutex::new(BTreeMap::new()) }
     }
 
     /// [`DatabaseLog::probe_parked_retirement`], or the archive where no keeper describes the segment. `root` is `None` only where
     /// its object is gone because a newer root replaced it. A live key is then undropped, and no checkpoint is named.
     pub async fn probe_parked(
-        &self, log: &DatabaseLog, checkpoint: &Checkpoint, root: Option<&ProvenRoot>, source: &dyn UnheldSource,
+        &self, log: &DatabaseLog, checkpoint: &Checkpoint, root: Option<&ProvenRoot>, source: &DescriptionPass<'_>,
     ) -> ReadResult<Option<SegmentRetirementProbe>> {
-        let probe = log.probe_parked_retirement_past(checkpoint, root, source).await;
+        let probe = log.probe_parked_retirement(checkpoint, root).await;
         let header = checkpoint.genesis();
         self.or_archived(log, header.id(), header.base, checkpoint.through, probe, source).await
     }
 
     /// [`DatabaseLog::probe_predecessor_retirement`], or the archive where no keeper describes the segment.
     pub async fn probe_predecessor(
-        &self, log: &DatabaseLog, above: &SegmentRef, source: &dyn UnheldSource,
+        &self, log: &DatabaseLog, above: &SegmentRef, source: &DescriptionPass<'_>,
     ) -> ReadResult<Option<SegmentRetirementProbe>> {
         let Predecessor::Segment { id, base, end, .. } = &above.genesis.predecessor else { return Ok(None) };
         let probe = log.probe_predecessor_retirement(above).await;
@@ -94,7 +95,7 @@ impl SegmentDescriptions<'_> {
     /// The segment of one journal row, whose key lives: [`DatabaseLog::segment_at_base`], or the archive where no keeper
     /// describes it.
     pub async fn recorded(
-        &self, log: &DatabaseLog, id: SegmentId, base: Lsn, end: Lsn, source: &dyn UnheldSource,
+        &self, log: &DatabaseLog, id: SegmentId, base: Lsn, end: Lsn, source: &DescriptionPass<'_>,
     ) -> ReadResult<Option<SegmentRef>> {
         let described = log.segment_at_base(id, base).await;
         self.or_stored(log, id, base, end, described, source).await
@@ -102,7 +103,7 @@ impl SegmentDescriptions<'_> {
 
     /// The checkpoint itself supplies the requested header. It does not certify store absence.
     pub async fn checkpoint(
-        &self, log: &DatabaseLog, checkpoint: &Checkpoint, source: &dyn UnheldSource,
+        &self, log: &DatabaseLog, checkpoint: &Checkpoint, source: &DescriptionPass<'_>,
     ) -> ReadResult<Option<SegmentRef>> {
         let header = checkpoint.genesis();
         if !rtdb_log::log_address::names(&header.log_ref, &log.db) { return Err(Cause::InvalidBasis); }
@@ -112,7 +113,7 @@ impl SegmentDescriptions<'_> {
 
     async fn or_stored(
         &self, log: &DatabaseLog, id: SegmentId, base: Lsn, end: Lsn, described: ReadResult<Option<SegmentRef>>,
-        source: &dyn UnheldSource,
+        source: &DescriptionPass<'_>,
     ) -> ReadResult<Option<SegmentRef>> {
         if !segment_description_step::asks_archive(told_of(&described)) { return described; }
         let archived = self.archived(log, id, base, end, source).await?;
@@ -122,7 +123,7 @@ impl SegmentDescriptions<'_> {
 
     async fn or_archived(
         &self, log: &DatabaseLog, id: SegmentId, base: Lsn, end: Lsn, probe: ReadResult<Option<SegmentRetirementProbe>>,
-        source: &dyn UnheldSource,
+        source: &DescriptionPass<'_>,
     ) -> ReadResult<Option<SegmentRetirementProbe>> {
         if !matches!(&probe, Ok(Some(SegmentRetirementProbe::Unresolved { key: SegmentKeyState::Live, .. })) | Err(Cause::Unreachable)) {
             return probe;
@@ -132,7 +133,7 @@ impl SegmentDescriptions<'_> {
     }
 
     async fn archived(
-        &self, log: &DatabaseLog, id: SegmentId, base: Lsn, end: Lsn, source: &dyn UnheldSource,
+        &self, log: &DatabaseLog, id: SegmentId, base: Lsn, end: Lsn, source: &DescriptionPass<'_>,
     ) -> ReadResult<Option<SegmentRetirementProbe>> {
         let Some(unheld) = source.lookup(id, base, end).await? else { return Ok(None) };
         let found = unheld.segment();
@@ -144,7 +145,7 @@ impl SegmentDescriptions<'_> {
     /// incomplete inspection leaves the keeper read authoritative.
     pub async fn unheld(
         &self, log: &DatabaseLog, id: SegmentId, base: Lsn, end: Lsn,
-    ) -> ReadResult<Option<UnheldSegment>> {
+    ) -> ReadResult<Option<ArchivedAbsence>> {
         if base > end {
             return log.probe_empty_segment(id, base, end, self.destroyed).await;
         }

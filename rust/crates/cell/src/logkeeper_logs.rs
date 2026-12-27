@@ -285,10 +285,6 @@ impl LogkeeperLogs {
         self.tier.log().map_err(tier_error)
     }
 
-    pub fn start_retirements(&self) -> Result<()> {
-        self.writes.member()?;
-        self.tier.log().map_err(tier_error)?.start_retirements().map_err(rtdb_log::log_error)
-    }
 
     /// Refreshes keeper hints until cancelled.
     /// A failed read keeps the last hints.

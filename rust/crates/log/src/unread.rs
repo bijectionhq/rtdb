@@ -2,7 +2,7 @@
 
 use logkeeper_contract::{
     BoxFuture, Checkpoint, EndCause, Head, LogRef, Lsn, Member, Predecessor, ReadResult, Cause, SegmentGenesis, SegmentId,
-    SegmentRef, SignedDrop, StoreGone, UnheldSegment,
+    SegmentRef, SignedDrop,
 };
 use rtdb_effects::plan::{MayStop, drive, lent};
 use rtdb_value::error::{Anomaly, Result};
@@ -64,13 +64,21 @@ struct StoreEvidence {
     destroyed: Vec<DestroyedStore>,
 }
 
+/// Evidence held by RTDB for an archived segment whose members no longer retain it.
+#[derive(Clone, Debug)]
+pub struct ArchivedAbsence(SegmentRef);
+
+impl ArchivedAbsence {
+    pub fn segment(&self) -> &SegmentRef { &self.0 }
+}
+
 impl StoreEvidence {
-    fn prove(self, genesis: SegmentGenesis, verifier: &dyn logkeeper_contract::IdentityVerifier) -> Option<UnheldSegment> {
-        let stores: Vec<_> = self.signed.into_iter().map(StoreGone::Signed)
-            .chain(self.destroyed.into_iter().map(|gone| StoreGone::Destroyed {
-                keeper: gone.member.keeper, store: gone.member.store,
-            })).collect();
-        UnheldSegment::prove(genesis, &stores, verifier)
+    fn prove(self, genesis: SegmentGenesis, verifier: &dyn logkeeper_contract::IdentityVerifier) -> Option<ArchivedAbsence> {
+        let settled = genesis.members.iter().all(|member| {
+            self.signed.iter().any(|drop| drop.settles(member, genesis.id(), genesis.issued_ms(), verifier))
+                || self.destroyed.iter().any(|gone| gone.member == *member && !gone.statement.trim().is_empty())
+        });
+        settled.then(|| ArchivedAbsence(SegmentRef::new(genesis)))
     }
 }
 
@@ -461,7 +469,7 @@ impl DatabaseLog {
     /// Empty segments have no archive pack. A stored genesis only identifies the members to ask.
     pub async fn probe_empty_segment(
         &self, id: SegmentId, base: Lsn, end: Lsn, destroyed: &dyn DestroyedStores,
-    ) -> ReadResult<Option<UnheldSegment>> {
+    ) -> ReadResult<Option<ArchivedAbsence>> {
         if !crate::scoped_head::empty_restore(base.0, end.0) { return Err(Cause::InvalidBasis); }
         let Some(heads) = self.scoped_heads() else { return Ok(None) };
         let Some(genesis) = heads.empty_genesis(&self.db, id).await? else { return Ok(None) };
@@ -473,7 +481,7 @@ impl DatabaseLog {
     /// each operator statement comes from the same inspection of the named stores.
     pub async fn probe_stored_nowhere(
         &self, id: SegmentId, end: Lsn, genesis: SegmentGenesis, destroyed: &dyn DestroyedStores,
-    ) -> ReadResult<Option<UnheldSegment>> {
+    ) -> ReadResult<Option<ArchivedAbsence>> {
         let segment = SegmentRef::new(genesis);
         if segment.id != id || !log_address::names(segment.log_ref(), &self.db) { return Err(Cause::InvalidBasis); }
         self.verifier.now().replication().refuse_other(segment.members())?;
@@ -491,7 +499,7 @@ impl DatabaseLog {
     }
 
     /// A proof can be shared across the walk, but the live key observation cannot.
-    pub async fn probe_unheld_retirement(&self, unheld: &UnheldSegment) -> ReadResult<SegmentRetirementProbe> {
+    pub async fn probe_unheld_retirement(&self, unheld: &ArchivedAbsence) -> ReadResult<SegmentRetirementProbe> {
         let segment = unheld.segment();
         if !log_address::names(segment.log_ref(), &self.db) { return Err(Cause::InvalidBasis); }
         self.retirement_after_description(segment.log_ref(), segment.id, Ok(Some(segment.clone()))).await

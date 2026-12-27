@@ -714,7 +714,6 @@ impl PoolDueWork for NodePoolDueWork {
             if !records.retired_key_leases(db.0).await?.pending_segments.is_empty() {
                 arm_member_drops(&self.registers, &self.cell, &self.pool, db, db, &[DueKind::Collect]).await?;
             }
-            self.log.wake_retirements(db.0)?;
         }
         let peers = self.family_peers.as_ref().ok_or_else(|| {
             Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "The maintenance claim has no writer route")
@@ -880,10 +879,8 @@ impl PoolDueWork for NodePoolDueWork {
         let opener = self.databases.opener();
         // A refused keeper wake must not suppress the independent regional
         // follow. Neither acceptance nor an empty drop journal pays a lease.
-        let wake = self.log.wake_retirements(db.0);
         let collected = collection.collect_parked(opener, &self.log, db.0).await;
         let collected = self.arming_damaged(db, db, collected).await?;
-        wake?;
         if collected.pending > 0 && let Some(mover) = &self.family_peers {
             self.collect_follow_up(db, mover).await?;
         }

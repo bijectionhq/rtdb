@@ -157,7 +157,6 @@ impl NodeLog {
             Arc::clone(effects.monotonic()), LIMITS.clock_bounds,
         ).with_quiet_ms(LIMITS.quiet_ms()));
         claims.open().await?;
-        log.start_retirements().map_err(rtdb_log::log_error)?;
         let scope = Scope { cell, pool };
         let pool = PoolLog::for_node(&tier, LIMITS, scope, ClaimKeeper::Own(Arc::clone(&claims))).map_err(unopened)?;
         Ok(Self { tier, parent_roots, pool, claims, segments: log })

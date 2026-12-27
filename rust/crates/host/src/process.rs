@@ -862,8 +862,6 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
         // Followers and stateless readers share the log constructor but
         // never own regional key repair.
         let (handle, mut driver) = node(settings, domain, supervision).await?;
-        let retiring = Arc::clone(&logs);
-        driver.spawn(async move { retiring.start_retirements() });
         (handle, driver)
     };
     let cancellation = driver.cancellation();

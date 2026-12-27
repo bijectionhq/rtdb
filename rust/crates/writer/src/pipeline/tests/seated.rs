@@ -1280,13 +1280,13 @@ async fn a_trim_basis_outlives_the_entry_it_was_decided_on() {
     let coverage = sealed.value.checkpoint().unwrap().clone();
     let (through, above) = (coverage.through, Lsn(coverage.through.0 + 1));
 
-    let basis = writer.write_view().trim_basis(&handle, TrimEvidence::Parked(coverage.clone()), &[]).await.unwrap();
+    let basis = writer.write_view().trim_basis(&handle, TrimEvidence::Parked(coverage.clone())).await.unwrap();
     assert!(basis.covers(&coverage.log_ref, through) && !basis.covers(&coverage.log_ref, above));
     assert_eq!((basis.limit(above), basis.limit(Lsn(0))), (through, Lsn(0)));
 
     let records = CollectionRecords::new(cell.store.as_ref());
     records.write_root_register(DATABASE, epoch + 1, [(above.0, [4; 32])], None).await.unwrap();
-    let refused = writer.write_view().trim_basis(&handle, TrimEvidence::Parked(coverage.clone()), &[]).await.err()
+    let refused = writer.write_view().trim_basis(&handle, TrimEvidence::Parked(coverage.clone())).await.err()
         .expect("the register replaced the parked entry");
     assert_eq!(refused.code, crate::errors::PARK_TAIL_RETAINED);
     assert!(basis.covers(&coverage.log_ref, through));
@@ -1324,7 +1324,7 @@ async fn a_parked_segment_outlives_a_seal_the_register_does_not_select() {
 
     let refused = writer.write_view().drop_parked_history(&handle, &parked_on, coverage).await.unwrap_err();
     assert_eq!(refused.code, crate::errors::PARK_TAIL_RETAINED);
-    let refused = writer.write_view().trim_basis(&handle, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage.clone()), &[]).await.err().expect("an unregistered checkpoint lets no record go");
+    let refused = writer.write_view().trim_basis(&handle, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage.clone())).await.err().expect("an unregistered checkpoint lets no record go");
     assert_eq!(refused.code, crate::errors::PARK_TAIL_RETAINED);
     assert!(log.holds_key(parked_on.id));
     assert!(rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref())
@@ -1939,9 +1939,9 @@ async fn collector_resume_cannot_delete_a_key_while_writer_drop_is_refused_as_ne
     writing.set_fixture_maintenance(gate.clone());
 
     let records = CollectionRecords::new(cell.store.as_ref());
-    let basis = writer.write_view().trim_basis(&log, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage.clone()), &[]).await.unwrap();
+    let basis = writer.write_view().trim_basis(&log, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage.clone())).await.unwrap();
     let send = records.drop_journalled_segment(
-        &writing, &segment, coverage.through, &basis, &[], || archived(&cell, &log, &segment, coverage.through),
+        &writing, &segment, coverage.through, &basis, || archived(&cell, &log, &segment, coverage.through),
     );
     let collect = async {
         gate.entered.notified().await;
@@ -1976,26 +1976,26 @@ async fn a_held_segment_stops_the_rolls_and_refuses_clients_until_it_is_released
         fn fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, logkeeper_contract::WriteResult<logkeeper_contract::FenceCertificate>> {
             self.maintenance.fence(segment)
         }
-        fn drop_segment_past<'a>(
-            &'a self, segment: &'a SegmentRef, coverage: &'a logkeeper_contract::NamedCheckpoint,
-            unheld: &'a dyn logkeeper_contract::UnheldSource,
-        ) -> BoxFuture<'a, logkeeper_contract::WriteResult<()>> {
+        fn trim_through<'a>(&'a self, log_ref: &'a logkeeper_contract::LogRef, through: logkeeper_contract::Lsn, coverage: &'a logkeeper_contract::NamedCheckpoint) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<logkeeper_contract::Trimmed>> {
             if self.held.load(std::sync::atomic::Ordering::SeqCst) {
-                return Box::pin(async move { Err(WriteFailure::Definite(Cause::Needed { through: coverage.checkpoint().through })) });
+                return Box::pin(async move { Err(WriteFailure::Definite(Cause::Needed { through })) });
             }
-            self.maintenance.drop_segment_past(segment, coverage, unheld)
+            self.maintenance.trim_through(log_ref, through, coverage)
         }
-        fn drop_parked_orphan_key<'a>(
-            &'a self, db: &'a logkeeper_contract::LogRef, id: logkeeper_contract::SegmentId,
-            evidence: logkeeper_contract::ParkedEvidence<'a>,
-        ) -> BoxFuture<'a, logkeeper_contract::WriteResult<()>> {
-            self.maintenance.drop_parked_orphan_key(db, id, evidence)
+        fn dispose_log<'a>(&'a self, log_ref: &'a logkeeper_contract::LogRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<logkeeper_contract::Disposed>> {
+            self.maintenance.dispose_log(log_ref)
         }
-        fn release<'a>(
-            &'a self, db: &'a logkeeper_contract::LogRef, segment: logkeeper_contract::SegmentId,
-            members: &'a [logkeeper_contract::Member],
-        ) -> BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::ReleaseAnswer>> {
-            self.maintenance.release(db, segment, members)
+        fn attest_store_destroyed<'a>(&'a self, word: &'a logkeeper_contract::StoreDestroyed) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<()>> {
+            self.maintenance.attest_store_destroyed(word)
+        }
+        fn shred_through<'a>(&'a self, log_ref: &'a logkeeper_contract::LogRef, through: logkeeper_contract::Lsn) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<logkeeper_contract::ShredAttestation>> {
+            self.maintenance.shred_through(log_ref, through)
+        }
+        fn shred_ended<'a>(&'a self, log_ref: &'a logkeeper_contract::LogRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<logkeeper_contract::ShredAttestation>> {
+            self.maintenance.shred_ended(log_ref)
+        }
+        fn certify_unreadable<'a>(&'a self, log_ref: &'a logkeeper_contract::LogRef, range: std::ops::RangeInclusive<logkeeper_contract::Lsn>, loss_attestations: &'a [logkeeper_contract::StoreDestroyed]) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::UnreadableProof>> {
+            self.maintenance.certify_unreadable(log_ref, range, loss_attestations)
         }
     }
 
@@ -2038,29 +2038,27 @@ impl logkeeper_contract::Maintenance for NeededDrop {
         self.maintenance.fence(segment)
     }
 
-    fn drop_segment_past<'a>(
-        &'a self, _: &'a SegmentRef, coverage: &'a logkeeper_contract::NamedCheckpoint,
-        _: &'a dyn logkeeper_contract::UnheldSource,
-    ) -> BoxFuture<'a, logkeeper_contract::WriteResult<()>> {
+    fn trim_through<'a>(&'a self, _: &'a logkeeper_contract::LogRef, through: logkeeper_contract::Lsn, _: &'a logkeeper_contract::NamedCheckpoint) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<logkeeper_contract::Trimmed>> {
         Box::pin(async move {
             self.entered.notify_one();
             self.release.notified().await;
-            Err(WriteFailure::Definite(Cause::Needed { through: coverage.checkpoint().through }))
+            Err(WriteFailure::Definite(Cause::Needed { through }))
         })
     }
-
-    fn drop_parked_orphan_key<'a>(
-        &'a self, db: &'a logkeeper_contract::LogRef, id: logkeeper_contract::SegmentId,
-        evidence: logkeeper_contract::ParkedEvidence<'a>,
-    ) -> BoxFuture<'a, logkeeper_contract::WriteResult<()>> {
-        self.maintenance.drop_parked_orphan_key(db, id, evidence)
+    fn dispose_log<'a>(&'a self, log_ref: &'a logkeeper_contract::LogRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<logkeeper_contract::Disposed>> {
+        self.maintenance.dispose_log(log_ref)
     }
-
-    fn release<'a>(
-        &'a self, db: &'a logkeeper_contract::LogRef, segment: logkeeper_contract::SegmentId,
-        members: &'a [logkeeper_contract::Member],
-    ) -> BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::ReleaseAnswer>> {
-        self.maintenance.release(db, segment, members)
+    fn attest_store_destroyed<'a>(&'a self, word: &'a logkeeper_contract::StoreDestroyed) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<()>> {
+        self.maintenance.attest_store_destroyed(word)
+    }
+    fn shred_through<'a>(&'a self, log_ref: &'a logkeeper_contract::LogRef, through: logkeeper_contract::Lsn) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<logkeeper_contract::ShredAttestation>> {
+        self.maintenance.shred_through(log_ref, through)
+    }
+    fn shred_ended<'a>(&'a self, log_ref: &'a logkeeper_contract::LogRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<logkeeper_contract::ShredAttestation>> {
+        self.maintenance.shred_ended(log_ref)
+    }
+    fn certify_unreadable<'a>(&'a self, log_ref: &'a logkeeper_contract::LogRef, range: std::ops::RangeInclusive<logkeeper_contract::Lsn>, loss_attestations: &'a [logkeeper_contract::StoreDestroyed]) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::UnreadableProof>> {
+        self.maintenance.certify_unreadable(log_ref, range, loss_attestations)
     }
 }
 
@@ -2475,10 +2473,6 @@ async fn a_resumed_drop_retires_the_key_and_leaves_physical_release_to_the_ledge
 
     records.settle_segment_drops(&log, |dropped| assert!(dropped.is_empty())).await.unwrap();
     assert!(world.holds_key(segment.id), "settling follows a deletion and never starts one");
-    assert_eq!(
-        logkeeper_contract::Maintenance::release(&world.handle(KEY), &segment.genesis.log_ref, segment.id, segment.members()).await.unwrap(),
-        logkeeper_contract::ReleaseAnswer::NotAdmitted,
-    );
     writer.write_view().drop_parked_history(&log, &segment, coverage).await.unwrap();
     assert!(!world.holds_key(segment.id));
     assert!(records.owes_keeper_releases(DATABASE).await.unwrap());
@@ -2509,28 +2503,28 @@ async fn a_covered_resume_refused_as_not_found_keeps_a_live_segment_pending() {
     let extent = SegmentExtent::fenced(&segment.genesis, coverage.through);
     let id = Uuid::from_u128(segment.id.0);
     records.record_outstanding_segment_drop(DATABASE, id, extent).await.unwrap();
-    let basis = writer.write_view().trim_basis(&log, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage.clone()), &[]).await.unwrap();
+    let basis = writer.write_view().trim_basis(&log, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage.clone())).await.unwrap();
     let rejected = records.drop_journalled_segment(
-        &log, &segment, coverage.through, &basis, &[], || async { Err(rtdb_log::no_writer()) },
+        &log, &segment, coverage.through, &basis, || async { Err(rtdb_log::no_writer()) },
     ).await;
     assert!(matches!(rejected, Err(rtdb_log::segment_log::DropCoveredError::Evidence(_))));
     assert_eq!(records.segment_drop(DATABASE, id, extent).await.unwrap(), Some(SegmentRetirementState::Pending));
     faults.inject(LogCall::DropSegment, WriteFailure::Definite(Cause::NotFound));
     assert!(matches!(records.drop_journalled_segment(
-        &log, &segment, coverage.through, &basis, &[], || archived(&cell, &log, &segment, coverage.through),
+        &log, &segment, coverage.through, &basis, || archived(&cell, &log, &segment, coverage.through),
     ).await, Ok(DropDisposition::Pending)));
     assert!(matches!(records.segment_drop(DATABASE, id, extent).await.unwrap(), Some(SegmentRetirementState::First(_))));
 
     faults.inject(LogCall::DropSegment, WriteFailure::Definite(Cause::NotFound));
     assert!(matches!(records.drop_journalled_segment(
-        &log, &segment, coverage.through, &basis, &[],
+        &log, &segment, coverage.through, &basis,
         || async { panic!("a pending retry already prepared its evidence") },
     ).await, Ok(DropDisposition::Pending)));
     faults.inject(LogCall::DropSegment, WriteFailure::Definite(Cause::NotFound));
     assert_eq!(writer.write_view().drop_parked_history(&log, &segment, coverage).await.unwrap_err().code, crate::errors::PARK_TAIL_RETAINED);
     faults.inject(LogCall::DropSegment, WriteFailure::Definite(Cause::Needed { through: coverage.through }));
     assert!(matches!(records.drop_journalled_segment(
-        &log, &segment, coverage.through, &basis, &[],
+        &log, &segment, coverage.through, &basis,
         || async { panic!("a refused resend already prepared its evidence") },
     ).await, Ok(DropDisposition::StillNeeded)));
     assert_eq!(records.segment_drop(DATABASE, id, extent).await.unwrap(), Some(SegmentRetirementState::Shared));
@@ -2542,7 +2536,7 @@ async fn a_covered_resume_refused_as_not_found_keeps_a_live_segment_pending() {
     keys.mark_unsettled_retirement(&log.log_ref(), segment.id);
     faults.inject(LogCall::DropSegment, WriteFailure::Definite(Cause::Needed { through: coverage.through }));
     assert!(matches!(records.drop_journalled_segment(
-        &log, &segment, coverage.through, &basis, &[],
+        &log, &segment, coverage.through, &basis,
         || async { panic!("a shared send already prepared its evidence") },
     ).await, Ok(DropDisposition::Dropped)));
     assert!(matches!(records.segment_drop(DATABASE, id, extent).await.unwrap(), Some(SegmentRetirementState::Settled(_))));
@@ -2575,7 +2569,7 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     let available = child.segments().read(&segment, at, 1).await.unwrap();
     assert!(writer.db_log.open_frame(&available, at, &segment).await.unwrap().is_some());
     let coverage = cold.value.checkpoint().unwrap();
-    let basis = writer.write_view().trim_basis(&child, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage.clone()), &[]).await.unwrap();
+    let basis = writer.write_view().trim_basis(&child, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage.clone())).await.unwrap();
     let above = Lsn(coverage.through.0 + 1);
     assert!(writer.write_view().puncture_segment_records(&child, &segment, above, &basis, &[]).await.is_err(), "nothing above the basis goes");
     let rows = rtdb_unit_store::memory::units();
@@ -3020,7 +3014,7 @@ async fn prefix_disposal_refuses_a_forked_genesis_segment_without_a_durable_birt
     let manifest = rtdb_blob::key::ObjectKey::new(format!("{}/manifest", rtdb_reclaim_ledger::receipt_seals::prefix("test", CHILD).unwrap())).unwrap();
     cell.lose(&manifest).await;
     let coverage = cold.value.checkpoint().unwrap();
-    let basis = writer.write_view().trim_basis(&child, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage.clone()), &[]).await.unwrap();
+    let basis = writer.write_view().trim_basis(&child, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage.clone())).await.unwrap();
     let refused = writer.write_view()
         .puncture_segment_records(&child, &genesis, coverage.through, &basis, &[])
         .await
@@ -7446,14 +7440,13 @@ async fn live_s1_behind_purged_s2_retires_durably_without_collecting_reachable_h
     let wrong = records.read_root_register(DATABASE).await.unwrap().unwrap();
     assert_eq!(published_cp.published_cut(&wrong), None, "a reference digest cannot stand in for its catalog");
     let s2_end = s3.genesis.predecessor_end();
-    let basis = w3.write_view().trim_basis(&handle, published_cp.trim_evidence(), &[]).await.unwrap();
+    let basis = w3.write_view().trim_basis(&handle, published_cp.trim_evidence()).await.unwrap();
     assert!(matches!(
         CollectionRecords::new(cell.store.as_ref()).drop_journalled_segment(
             &handle,
             &s2,
             s2_end,
             &basis,
-            &[],
             || archived(&cell, &handle, &s2, s2_end),
         )
         .await,
@@ -8674,7 +8667,7 @@ async fn drop_below_lost_successor(empty: bool) {
     let publish = third.state().newest_root().unwrap().root_publish.clone();
     let checkpoint = PublishedCheckpoint::of(cell.store.as_ref(), DATABASE, &publish).await.unwrap().unwrap();
     assert_eq!(checkpoint.checkpoint().genesis().id(), s3.id);
-    let basis = third.write_view().trim_basis(&log, checkpoint.trim_evidence(), &[]).await.unwrap();
+    let basis = third.write_view().trim_basis(&log, checkpoint.trim_evidence()).await.unwrap();
     archived(&cell, &log, &s1, end1).await.unwrap();
     archived(&cell, &log, &s2, end2).await.unwrap();
     drop(third);
@@ -8686,7 +8679,7 @@ async fn drop_below_lost_successor(empty: bool) {
     assert!(!matches!(unknown.recorded(&log, s2.id, s2.genesis.base, end2, &silent).await, Ok(Some(_))));
     let records = CollectionRecords::new(cell.store.as_ref());
     let refused = records.drop_journalled_segment(
-        &log, &s1, end1, &basis, &silent, || archived(&cell, &log, &s1, end1),
+        &log, &s1, end1, &basis, || archived(&cell, &log, &s1, end1),
     ).await;
     assert!(matches!(refused, Err(rtdb_log::segment_log::DropCoveredError::Log(_)) | Ok(DropDisposition::StillNeeded)));
     assert_eq!(log.segment_key_state(&log.db, s1.id).await, SegmentKeyState::Live);
@@ -8694,7 +8687,7 @@ async fn drop_below_lost_successor(empty: bool) {
     let lost = SegmentDescriptions { destroyed: &EveryStoreDestroyed, ..unknown };
     let source = lost.source(&log);
     let result = records.drop_journalled_segment(
-        &log, &s1, end1, &basis, &source, || archived(&cell, &log, &s1, end1),
+        &log, &s1, end1, &basis, || archived(&cell, &log, &s1, end1),
     ).await;
     assert!(matches!(result, Ok(DropDisposition::Dropped)));
     assert_eq!(lost.recorded(&log, s2.id, s2.genesis.base, end2, &source).await.unwrap(), Some(s2.clone()));
@@ -8705,7 +8698,7 @@ async fn drop_below_lost_successor(empty: bool) {
 
     faults.inject(LogCall::DropSegment, WriteFailure::unknown(UnknownCause::Keepers));
     let refused = records.drop_journalled_segment(
-        &log, &s2, end2, &basis, &source, || archived(&cell, &log, &s2, end2),
+        &log, &s2, end2, &basis, || archived(&cell, &log, &s2, end2),
     ).await;
     assert!(matches!(refused, Err(rtdb_log::segment_log::DropCoveredError::Log(_))));
     assert_eq!(faults.pending(LogCall::DropSegment), 0);
@@ -8714,7 +8707,7 @@ async fn drop_below_lost_successor(empty: bool) {
     let reopened = lost.recorded(&log, s2.id, s2.genesis.base, end2, &retry).await.unwrap().unwrap();
     assert_eq!(reopened, s2);
     let result = records.drop_journalled_segment(
-        &log, &reopened, end2, &basis, &retry, || archived(&cell, &log, &s2, end2),
+        &log, &reopened, end2, &basis, || archived(&cell, &log, &s2, end2),
     ).await;
     assert!(matches!(result, Ok(DropDisposition::Dropped)));
     assert!(log.segment_key_state(&log.db, s2.id).await.is_tombstoned());

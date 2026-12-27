@@ -273,6 +273,10 @@ entity ReclamationState {
 ---- Rules
 
 entity KeeperRelease {
+    -- RTDB records the holds and keeper duties before authorizing a trim through a named checkpoint.
+    -- An ended log can be disposed of only after the terminal census has been journaled.
+    -- A signed receipt must identify the same log and any outstanding segment remains due.
+    -- Inspection of each original store distinguishes a final absence from a timeout.
     -- One keeper journal entry per database and segment owns the state of every genesis store, independently of the key retirement journal.
     -- Registration writes that entry, the database index and then the pool work name before requesting retirement or handing over the installation.
     -- A retry must match the pool, segment, issue time and roster and preserves partial and complete settlement.

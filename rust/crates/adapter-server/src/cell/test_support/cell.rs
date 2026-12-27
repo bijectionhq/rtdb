@@ -439,6 +439,10 @@ impl SegmentReads for Hooked {
     fn predecessor<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Option<SegmentRef>>> {
         SegmentReads::predecessor(&*self.inner, segment)
     }
+    fn recorded_genesis<'a>(&'a self, log: &'a LogRef, segment: SegmentId) -> BoxFuture<'a, ReadResult<Option<SegmentRef>>> {
+        SegmentReads::recorded_genesis(&*self.inner, log, segment)
+    }
+
     fn genesis<'a>(&'a self, log_ref: &'a LogRef, segment: SegmentId, members: &'a [Member]) -> BoxFuture<'a, ReadResult<SegmentRef>> {
         SegmentReads::genesis(&*self.inner, log_ref, segment, members)
     }
@@ -480,23 +484,23 @@ impl Maintenance for Hooked {
             Maintenance::fence(&*self.inner, segment).await
         })
     }
-    fn drop_segment_past<'a>(
-        &'a self, segment: &'a SegmentRef, coverage: &'a logkeeper_contract::NamedCheckpoint,
-        unheld: &'a dyn logkeeper_contract::UnheldSource,
-    ) -> BoxFuture<'a, WriteResult<()>> {
-        Maintenance::drop_segment_past(&*self.inner, segment, coverage, unheld)
+    fn trim_through<'a>(&'a self, log_ref: &'a logkeeper_contract::LogRef, through: logkeeper_contract::Lsn, coverage: &'a logkeeper_contract::NamedCheckpoint) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<logkeeper_contract::Trimmed>> {
+        Maintenance::trim_through(&*self.inner, log_ref, through, coverage)
     }
-    fn drop_parked_orphan_key<'a>(
-        &'a self, log_ref: &'a LogRef, id: logkeeper_contract::SegmentId,
-        evidence: logkeeper_contract::ParkedEvidence<'a>,
-    ) -> BoxFuture<'a, WriteResult<()>> {
-        Maintenance::drop_parked_orphan_key(&*self.inner, log_ref, id, evidence)
+    fn dispose_log<'a>(&'a self, log_ref: &'a logkeeper_contract::LogRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<logkeeper_contract::Disposed>> {
+        Maintenance::dispose_log(&*self.inner, log_ref)
     }
-    fn release<'a>(
-        &'a self, log_ref: &'a LogRef, segment: logkeeper_contract::SegmentId,
-        members: &'a [logkeeper_contract::Member],
-    ) -> BoxFuture<'a, ReadResult<logkeeper_contract::ReleaseAnswer>> {
-        Maintenance::release(&*self.inner, log_ref, segment, members)
+    fn attest_store_destroyed<'a>(&'a self, word: &'a logkeeper_contract::StoreDestroyed) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<()>> {
+        Maintenance::attest_store_destroyed(&*self.inner, word)
+    }
+    fn shred_through<'a>(&'a self, log_ref: &'a logkeeper_contract::LogRef, through: logkeeper_contract::Lsn) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<logkeeper_contract::ShredAttestation>> {
+        Maintenance::shred_through(&*self.inner, log_ref, through)
+    }
+    fn shred_ended<'a>(&'a self, log_ref: &'a logkeeper_contract::LogRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<logkeeper_contract::ShredAttestation>> {
+        Maintenance::shred_ended(&*self.inner, log_ref)
+    }
+    fn certify_unreadable<'a>(&'a self, log_ref: &'a logkeeper_contract::LogRef, range: std::ops::RangeInclusive<logkeeper_contract::Lsn>, loss_attestations: &'a [logkeeper_contract::StoreDestroyed]) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::UnreadableProof>> {
+        Maintenance::certify_unreadable(&*self.inner, log_ref, range, loss_attestations)
     }
 }
 

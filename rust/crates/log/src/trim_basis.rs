@@ -51,9 +51,9 @@ impl DatabaseLog {
     /// it on the chain that the public head names. Only the ledger can make a [`TrimCut`], and `TrimBasis` never gives its
     /// own back, so no other caller has one to pass.
     pub async fn confirm_trim(
-        &self, cut: TrimCut, root: &ProvenRoot, unheld: &dyn logkeeper_contract::UnheldSource,
+        &self, cut: TrimCut, root: &ProvenRoot,
     ) -> ReadResult<TrimBasis> {
-        let named = self.name_checkpoint_past(cut.checkpoint(), root, unheld).await?;
+        let named = self.name_checkpoint(cut.checkpoint(), root).await?;
         Ok(TrimBasis { cut, named, root: root.clone() })
     }
 }
