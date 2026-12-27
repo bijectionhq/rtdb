@@ -1624,6 +1624,7 @@ rust/crates/adapter-server/src/data/adapter.rs	admit_census_footprint	shell	thin
 rust/crates/adapter-server/src/data/adapter.rs	admit_change	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	admit_describe	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	admit_every_place	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
+rust/crates/adapter-server/src/data/adapter.rs	admit_query_places	shell	Projects Describe and every-place predicates to the call’s existing authorization checks.
 rust/crates/adapter-server/src/data/adapter.rs	advance_reader_authority	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	answer_evidence	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	answer_has_retained_cursor	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
@@ -1633,20 +1634,29 @@ rust/crates/adapter-server/src/data/adapter.rs	authorize	shell	thin adapter data
 rust/crates/adapter-server/src/data/adapter.rs	authorize_submit	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	bind	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	bind_read	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
+rust/crates/adapter-server/src/data/adapter.rs	bind_selection	shell	Signs nonempty selection bindings and stamps the scan predecessor from the same certificate.
 rust/crates/adapter-server/src/data/adapter.rs	bind_submit_writer	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	bind_writer	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	bound_scope	shell	passes the call on with its own arguments; open callees: scope_at (this file)
 rust/crates/adapter-server/src/data/adapter.rs	bound_scope_after_snapshot	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	capability_permit	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
+rust/crates/adapter-server/src/data/adapter.rs	capture_read	shell	Dispatches the admitted body to its bound attachment and sends every committed outcome through committed_read.
 rust/crates/adapter-server/src/data/adapter.rs	catalog	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	certify_read_index	shell	checks the reader, then asks the attachment for a read index in its scope; open callees: capability (adapter-server/src/data/service/family_subjects.rs), refusal_of (this file)
+rust/crates/adapter-server/src/data/adapter.rs	check_carrier	shell	Renders missing_carrier and empty_range_witness_refused as invalid witnesses.
+rust/crates/adapter-server/src/data/adapter.rs	check_confirmed	shell	Applies post_confirm_witness_missing to each recorded answer and inline witness.
 rust/crates/adapter-server/src/data/adapter.rs	check_read_scope	shell	dispatches read_scope to credential renewal, the bound scope, or its snapshot-ordered check
 rust/crates/adapter-server/src/data/adapter.rs	check_reader_authority	shell	passes the call on with its own arguments; open callees: advance_reader_authority (this file)
+rust/crates/adapter-server/src/data/adapter.rs	check_summary	shell	Projects the selection and aggregate footprint to placed_summary and complete_aggregate_witness_admitted.
 rust/crates/adapter-server/src/data/adapter.rs	checked_read_outcome	shell	rechecks scope after failure and on each streamed capture, passing the outcome through after_scope and discarding work when authority fails
 rust/crates/adapter-server/src/data/adapter.rs	clock_bounds_evidence	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
+rust/crates/adapter-server/src/data/adapter.rs	collect_witnesses	shell	Applies should_collect_read_witnesses and pairs each request with its captured answer for sealing.
+rust/crates/adapter-server/src/data/adapter.rs	committed_read	shell	Acquires the delivery grant before reporting a version mismatch or a refused version check.
+rust/crates/adapter-server/src/data/adapter.rs	confirm_page	shell	Pairs held records by answer index and refuses leftover fusion groups before confirmation.
 rust/crates/adapter-server/src/data/adapter.rs	cut_refusal_for_kind	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	database_id	shell	gives back what it holds
 rust/crates/adapter-server/src/data/adapter.rs	database_name	shell	gives back what it holds
+rust/crates/adapter-server/src/data/adapter.rs	deliver_read	shell	Checks the delivery grant before reporting failed work and hands the view to the reply stream.
 rust/crates/adapter-server/src/data/adapter.rs	erase_pending_to_wire	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	erase_status	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	erase_status_bound	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
@@ -1656,36 +1666,45 @@ rust/crates/adapter-server/src/data/adapter.rs	erased_frame_time	shell	thin adap
 rust/crates/adapter-server/src/data/adapter.rs	erased_late	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	family_member_routing	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	floor_holder_to_wire	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
+rust/crates/adapter-server/src/data/adapter.rs	for_query	shell	Uses select_witness for eligibility and copies query shapes for aggregate and count checks.
 rust/crates/adapter-server/src/data/adapter.rs	held	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
+rust/crates/adapter-server/src/data/adapter.rs	hold_components	shell	Uses component_record before issuing a held observation for a fusion component.
+rust/crates/adapter-server/src/data/adapter.rs	hold_fused	shell	Applies fused_records to the wire components, queries and available observations.
+rust/crates/adapter-server/src/data/adapter.rs	hold_records	shell	Holds each recorded answer and confirms the batch after every seal succeeds.
 rust/crates/adapter-server/src/data/adapter.rs	key_applied	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	may_learn_names	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	missing_db_line	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	missing_line_to_wire	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	name	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
+rust/crates/adapter-server/src/data/adapter.rs	page_evidence	shell	Opens scan evidence or renders the cut_proof choice at the answered position.
 rust/crates/adapter-server/src/data/adapter.rs	permit_change	shell	authority_step decides
 rust/crates/adapter-server/src/data/adapter.rs	pin_feed	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	pin_register	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	place_census	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	place_row	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	pool_statement	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
+rust/crates/adapter-server/src/data/adapter.rs	project_read	shell	Assembles evidence and witnesses, applies speculative_cursor_refused and confirm_records, then stamps the completed page.
 rust/crates/adapter-server/src/data/adapter.rs	raise_floor	shell	runs the checks of a change, then raises the floor; open callees: permit_change (this file), raise_floor_bound (this file)
 rust/crates/adapter-server/src/data/adapter.rs	raise_floor_bound	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-server/src/data/adapter.rs	read	shell	dispatches the bound database read, grants epoch errors and projects the cut and each observation through cut_proof, seal_selection, missing_carrier, confirm_records and fused_records before sealing and holding
+rust/crates/adapter-server/src/data/adapter.rs	read	shell	Admits all-place series, opens cursors and hands one captured view to projection and delivery.
 rust/crates/adapter-server/src/data/adapter.rs	read_cut_refusal	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	read_indexes	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	reader_scope	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	recheck_certified_read	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	refusal_of	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	release_feed_pin	shell	runs the checks of a change, then releases the caller's pin; open callees: permit_change (this file), refusal_of (this file)
+rust/crates/adapter-server/src/data/adapter.rs	retained_refusal	shell	Renders the count-redemption witness verdict before delegating cut errors.
 rust/crates/adapter-server/src/data/adapter.rs	right_of	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	scope_at	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	scoped_pin_account	shell	builds the value from its own arguments
+rust/crates/adapter-server/src/data/adapter.rs	seal_answer	shell	Seals the selected footprint only when seal_selection admits it.
 rust/crates/adapter-server/src/data/adapter.rs	seal_purged_outcome	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	seal_receipt	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	serving	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	serving_node	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	signed_cut	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	span_for_guard	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
+rust/crates/adapter-server/src/data/adapter.rs	stamp_page	shell	Copies serving route, clock, signed cut, versions and speculative header onto completed pages.
 rust/crates/adapter-server/src/data/adapter.rs	submit	shell	obtains the caller permits, runs submit_bound and checks the original erasure basis and live writer and reader only for an eligible refusal_work report
 rust/crates/adapter-server/src/data/adapter.rs	submit_admission	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	submit_bound	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step

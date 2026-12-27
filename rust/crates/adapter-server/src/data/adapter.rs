@@ -6,6 +6,14 @@
 //! (feed holds, erase status) and its erasures.
 
 
+use rtdb_database::feeds::{AdapterReadEvidence, AdapterRows};
+use rtdb_database::read_tokens::ReadTokens;
+use rtdb_database::serving::{CommittedReadOutcome, ReadBody};
+use rtdb_domain::table_versions::{ObservedVersions, VersionExpectation};
+use rtdb_typed::query::Query;
+use rtdb_typed::read::TypedAnswer;
+use rtdb_typed::recorded_answer::RecordedAnswer;
+
 use bytes::Bytes;
 use rtdb_adapter_api::evidence::edep;
 use rtdb_typed::filter::WitnessSelection;
@@ -478,6 +486,46 @@ impl From<Reason> for CheckedReadFailure {
     fn from(reason: Reason) -> Self { Self::Reason(reason) }
 }
 
+type FuseQueries = std::collections::BTreeMap<usize, Vec<Query>>;
+type CapturedRead = (
+    AdapterRows, Arc<dyn AdapterReadDelivery>, Option<ObservedVersions>, Option<proto::SpeculativeReadHeader>,
+);
+
+/// Inputs shared by capture and projection after the query body has moved to storage.
+struct ReadSettings {
+    at: typed_wire::ReadAt,
+    scope: ScopeFilter,
+    tokens: ReadTokens,
+    until: logkeeper_effects::Tick,
+    work: rtdb_typed::read::ReadReport,
+    max_page_bytes: Option<u64>,
+    versions: Option<VersionExpectation>,
+    witness: AnswerWitness,
+    redeems_count: bool,
+    read_evidence: AdapterReadEvidence,
+    query_digest: [u8; 32],
+    signed_cut: Option<crate::protocol::decode::data::HeldSegment>,
+}
+
+struct WitnessRequest {
+    selection: Option<(WitnessSelection, bool)>,
+    counted: bool,
+    complete: bool,
+}
+
+impl WitnessRequest {
+    fn for_query(query: &Query) -> Self {
+        use rtdb_typed::query::Shape;
+        let selection = adapter_step::select_witness(query.staged.is_empty(), query.predicate.every_place())
+            .then(|| (WitnessSelection::from(&query.predicate), query.predicate.exact_destinations().next().is_some()));
+        Self {
+            selection,
+            counted: matches!(query.shape, Shape::Count | Shape::CompleteCount),
+            complete: matches!(query.shape, Shape::CompleteGroups { .. } | Shape::LiveMin { .. }),
+        }
+    }
+}
+
 impl ReadCall {
     /// Claims the caller's current read authority for one page handed to transport: the exact capability, advanced
     /// now and bounded by its own window, or the configured account's current grant.
@@ -542,13 +590,6 @@ impl ReadCall {
     /// it is checked at the selected cut before executing any query scan or page I/O. Unchecked: a read is served only
     /// through [`ReadCall::checked_read`] or [`ReadCall::checked_read_outcome`].
     async fn read(&self, request: DecodedRead) -> std::result::Result<AdapterRead, CheckedReadFailure> {
-        use adapter_step::CutProof;
-        use rtdb_database::feeds::AdapterReadEvidence;
-        use rtdb_database::serving::{CommittedReadOutcome, ReadBody};
-        use rtdb_typed::query::join_read::JOIN_FEATURE;
-        use rtdb_typed::filter::ValidSelect;
-
-        let database = self.database_id();
         let at = request.at;
         // A whole-table series receipt requires a committed writer view,
         // even for a principal allowed to scan every place.
@@ -558,292 +599,400 @@ impl ReadCall {
         ) {
             return Err(Reason::Unauthorized(Default::default()).into());
         }
-        let expect_versions = request.versions;
         let (queries, join) = (request.queries?, request.join?);
+        self.admit_query_places(&queries, join.as_ref())?;
+        let tokens = self.attachment().read_tokens();
+        let queries = crate::protocol::read_cursors::open_section_cursors(queries, &tokens).await?;
+        let redeems_count = queries.iter().any(|query| matches!(query.shape, rtdb_typed::query::Shape::CountContributors(_)));
+        let fuse_queries: FuseQueries = queries.iter().enumerate()
+            .filter_map(|(index, query)| query.fuse_queries().map(|components| (index, components.collect())))
+            .collect();
+        let witnesses = queries.iter().map(WitnessRequest::for_query).collect();
+        let read_evidence = if request.cut_evidence { AdapterReadEvidence::Exact } else { AdapterReadEvidence::None };
+        let until = self.monotonic.now().saturating_add(request.wait);
+        let scope = self.reader_scope();
+        let queries = join.map_or_else(|| ReadBody::Queries(queries), |join| ReadBody::Join(Box::new(join)));
+        let request = ReadSettings {
+            at, scope, tokens, until, work: request.work, max_page_bytes: request.max_page_bytes,
+            versions: request.versions, witness: request.witness, redeems_count, read_evidence,
+            query_digest: request.query_digest, signed_cut: request.signed_cut,
+        };
+        let (read, view, observed, speculative) = self.capture_read(&request, queries).await?;
+        let page = self.project_read(&request, read, observed, speculative, witnesses, fuse_queries).await;
+        self.deliver_read(&request, view, page).await
+    }
+
+    fn admit_query_places(
+        &self, queries: &[typed_wire::DecodedQuery], join: Option<&rtdb_typed::query::join_read::JoinQuery>,
+    ) -> Outcome<()> {
         if queries.iter().any(|query| query.query.is_describe()) {
             self.admit_describe()?;
         }
         self.admit_every_place(queries.iter().filter(|query| !query.query.is_describe()).flat_map(|query| query.query.predicates())
             .chain(join.iter().flat_map(|join| join.predicates())).any(|predicate| predicate.every_place()))?;
-        let tokens = self.attachment().read_tokens();
-        let queries = crate::protocol::read_cursors::open_section_cursors(queries, &tokens).await?;
-        let redeems_count = queries.iter().any(|query| matches!(query.shape, rtdb_typed::query::Shape::CountContributors(_)));
-        let retained_refusal = |error: Anomaly| {
-            if adapter_step::count_redemption_invalid_witness(
-                redeems_count,
-                error.is(&Kind::NotFound(NotFoundKind::CutRetired)),
-                error.is(&Kind::Conflict(rtdb_value::error::ConflictKind::CutUndone)),
-            ) {
-                Reason::InvalidReadWitness(Default::default())
-            } else {
-                read_cut_refusal(database, at.exact(), &error)
-            }
-        };
-        let fuse_queries: std::collections::BTreeMap<_, Vec<_>> = queries.iter().enumerate()
-            .filter_map(|(index, query)| query.fuse_queries().map(|components| (index, components.collect())))
-            .collect();
-        let counts: Vec<bool> = queries.iter()
-            .map(|query| matches!(query.shape, rtdb_typed::query::Shape::Count | rtdb_typed::query::Shape::CompleteCount)).collect();
-        let complete_aggregates: Vec<_> = queries.iter()
-            .map(|query| matches!(query.shape, rtdb_typed::query::Shape::CompleteGroups { .. } | rtdb_typed::query::Shape::LiveMin { .. })).collect();
-        let selections: Vec<_> = queries.iter().map(|query| {
-            (query.staged.is_empty() && !query.predicate.every_place())
-                .then(|| (WitnessSelection::from(&query.predicate), query.predicate.exact_destinations().next().is_some()))
-        }).collect();
-        let read_evidence = if request.cut_evidence { AdapterReadEvidence::Exact } else { AdapterReadEvidence::None };
-        let until = self.monotonic.now().saturating_add(request.wait);
-        let scope = self.reader_scope();
+        Ok(())
+    }
+
+    async fn capture_read(
+        &self, request: &ReadSettings, queries: ReadBody,
+    ) -> Result<CapturedRead, CheckedReadFailure> {
+        use rtdb_typed::query::join_read::JOIN_FEATURE;
+
+        let database = self.database_id();
+        let at = request.at;
+        let until = request.until;
+        let read_evidence = request.read_evidence;
+        let scope = &request.scope;
+        let expect_versions = &request.versions;
         let record_answers = request.witness == AnswerWitness::Recorded;
-        let unwitnessed = request.witness == AnswerWitness::Unasked;
-        let queries = join.map_or_else(|| ReadBody::Queries(queries), |join| ReadBody::Join(Box::new(join)));
-        let (read, view, observed_versions, speculative) = match (&self.database, at) {
+        let retained_refusal = |error| Self::retained_refusal(database, request, error);
+        let outcome = match (&self.database, at) {
             (Reading::Replica { .. }, typed_wire::ReadAt::Speculative) => return Err(Reason::NotSeat(proto::Empty {}).into()),
             (Reading::Catalog(_), typed_wire::ReadAt::Speculative) => {
                 let queries = queries.into_queries()
                     .ok_or_else(|| Reason::Unsupported(proto::refusal::Unsupported { feature: JOIN_FEATURE.into() }))?;
                 let (rows, view, generation, position) = self.attachment().adapter_read_speculative_columnar_bounded(
                     queries, self.writer_epoch, self.principal.capability().map(|capability| capability.pool().as_str()),
-                    &scope, &self.cancellation, request.work.clone(), request.max_page_bytes,
+                    scope, &self.cancellation, request.work.clone(), request.max_page_bytes,
                 ).await.map_err(|error| read_cut_refusal(database, None, &error))?;
-                (rows, view, None, Some(proto::SpeculativeReadHeader {
+                return Ok((rows, view, None, Some(proto::SpeculativeReadHeader {
                     generation: Some(typed_wire::speculative_generation_to_wire(generation)), position,
-                }))
+                })));
             }
             (Reading::Replica { attachment, read, .. }, _) => {
-                match attachment.adapter_read_replica_bounded(
-                    queries, *read, until, read_evidence, &scope, &self.cancellation,
+                attachment.adapter_read_replica_bounded(
+                    queries, *read, until, read_evidence, scope, &self.cancellation,
                     request.work.clone(), request.max_page_bytes, expect_versions.as_ref(), record_answers,
-                ).await.map_err(retained_refusal)? {
-                    CommittedReadOutcome::Read(read) => (read.rows, read.delivery, read.observed_versions, None),
-                    CommittedReadOutcome::VersionMismatch { cut, mismatch, history_truncated, delivery } => {
-                        delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
-                        let expected = expect_versions.as_ref().ok_or(Reason::Internal(proto::Empty {}))?;
-                        let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut)?;
-                        return Err(CheckedReadFailure::VersionMismatch(
-                            rtdb_adapter_api::typed::table_versions::version_mismatch_to_wire(
-                                expected, &mismatch, Some(wire_cut), history_truncated,
-                            ).ok_or(Reason::Internal(proto::Empty {}))?,
-                        ));
-                    }
-                    CommittedReadOutcome::VersionRefused { cut, refusal, delivery } => {
-                        delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
-                        let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut)?;
-                        return Err(CheckedReadFailure::VersionRefused { cut: wire_cut, refusal });
-                    }
-                }
+                ).await.map_err(retained_refusal)?
             }
             (Reading::Catalog(_), typed_wire::ReadAt::AtLeast(position)) => {
                 let min_cut = MinCut { position, until };
-                match self.attachment().adapter_read_at_least_columnar_bounded(
-                    queries, min_cut, read_evidence, &scope, &self.cancellation,
+                self.attachment().adapter_read_at_least_columnar_bounded(
+                    queries, min_cut, read_evidence, scope, &self.cancellation,
                     request.work.clone(), request.max_page_bytes, expect_versions.as_ref(), record_answers,
-                ).await.map_err(|error| read_cut_refusal(database, None, &error))? {
-                    CommittedReadOutcome::Read(read) => (read.rows, read.delivery, read.observed_versions, None),
-                    CommittedReadOutcome::VersionMismatch { cut, mismatch, history_truncated, delivery } => {
-                        delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
-                        let expected = expect_versions.as_ref().ok_or(Reason::Internal(proto::Empty {}))?;
-                        let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut)?;
-                        return Err(CheckedReadFailure::VersionMismatch(
-                            rtdb_adapter_api::typed::table_versions::version_mismatch_to_wire(
-                                expected, &mismatch, Some(wire_cut), history_truncated,
-                            ).ok_or(Reason::Internal(proto::Empty {}))?,
-                        ));
-                    }
-                    CommittedReadOutcome::VersionRefused { cut, refusal, delivery } => {
-                        delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
-                        let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut)?;
-                        return Err(CheckedReadFailure::VersionRefused { cut: wire_cut, refusal });
-                    }
-                }
+                ).await.map_err(|error| read_cut_refusal(database, None, &error))?
             }
             (Reading::Catalog(_), typed_wire::ReadAt::Head | typed_wire::ReadAt::Exact(_)) => {
-                match self.attachment().adapter_read_columnar_bounded(
-                    queries, at.exact(), read_evidence, &scope, &self.cancellation,
+                self.attachment().adapter_read_columnar_bounded(
+                    queries, at.exact(), read_evidence, scope, &self.cancellation,
                     request.work.clone(), request.max_page_bytes, expect_versions.as_ref(), record_answers,
-                ).await.map_err(retained_refusal)? {
-                    CommittedReadOutcome::Read(read) => (read.rows, read.delivery, read.observed_versions, None),
-                    CommittedReadOutcome::VersionMismatch { cut, mismatch, history_truncated, delivery } => {
-                        delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
-                        let expected = expect_versions.as_ref().ok_or(Reason::Internal(proto::Empty {}))?;
-                        let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut)?;
-                        return Err(CheckedReadFailure::VersionMismatch(
-                            rtdb_adapter_api::typed::table_versions::version_mismatch_to_wire(
-                                expected, &mismatch, Some(wire_cut), history_truncated,
-                            ).ok_or(Reason::Internal(proto::Empty {}))?,
-                        ));
-                    }
-                    CommittedReadOutcome::VersionRefused { cut, refusal, delivery } => {
-                        delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
-                        let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut)?;
-                        return Err(CheckedReadFailure::VersionRefused { cut: wire_cut, refusal });
-                    }
-                }
+                ).await.map_err(retained_refusal)?
             }
         };
-        let mut read = read;
-        let page = async {
-            let cut = read_cut(database, &read)?;
-            let answered = read.cut.basis.position();
-            let (mut evidence, scan_opening) = if let Some(scan) = &read.scan {
-                let (evidence, opening) = crate::protocol::pages::strict_scan_evidence(&read, scan)
-                    .map_err(|error| read_cut_refusal(database, Some(answered), &error))?;
-                (Some(evidence), opening)
-            } else {
-                let evidence = match adapter_step::cut_proof(matches!(read_evidence, AdapterReadEvidence::Exact), read.birth.is_some(), answered) {
-                    CutProof::Omit => None,
-                    CutProof::Birth => {
-                        read.birth.as_deref().map(crate::protocol::pages::birth_cut_evidence).transpose()
-                            .map_err(|error| read_cut_refusal(database, Some(answered), &error))?
-                    }
-                    CutProof::Frame { seal } => {
-                        let exact = if seal { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) } else { None };
-                        let frame = read.frame.as_ref().map(crate::protocol::seal_evidence::frame_evidence).transpose()
-                            .map_err(|error| read_cut_refusal(database, Some(answered), &error))?;
-                        Some(proto::ReadCutEvidence { frame, ..crate::protocol::pages::cut_evidence(read.frame_digest, exact) })
-                    }
-                };
-                (evidence, None)
+        self.committed_read(outcome, expect_versions.as_ref()).await
+    }
+
+    fn retained_refusal(database: DatabaseId, request: &ReadSettings, error: Anomaly) -> Reason {
+        if adapter_step::count_redemption_invalid_witness(
+            request.redeems_count,
+            error.is(&Kind::NotFound(NotFoundKind::CutRetired)),
+            error.is(&Kind::Conflict(rtdb_value::error::ConflictKind::CutUndone)),
+        ) {
+            Reason::InvalidReadWitness(Default::default())
+        } else {
+            read_cut_refusal(database, request.at.exact(), &error)
+        }
+    }
+
+    async fn committed_read(
+        &self, outcome: CommittedReadOutcome, expect_versions: Option<&VersionExpectation>,
+    ) -> Result<CapturedRead, CheckedReadFailure> {
+        let database = self.database_id();
+        match outcome {
+            CommittedReadOutcome::Read(read) => Ok((read.rows, read.delivery, read.observed_versions, None)),
+            CommittedReadOutcome::VersionMismatch { cut, mismatch, history_truncated, delivery } => {
+                delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
+                let expected = expect_versions.ok_or(Reason::Internal(proto::Empty {}))?;
+                let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut)?;
+                Err(CheckedReadFailure::VersionMismatch(
+                    rtdb_adapter_api::typed::table_versions::version_mismatch_to_wire(
+                        expected, &mismatch, Some(wire_cut), history_truncated,
+                    ).ok_or(Reason::Internal(proto::Empty {}))?,
+                ))
+            }
+            CommittedReadOutcome::VersionRefused { cut, refusal, delivery } => {
+                delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
+                let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut)?;
+                Err(CheckedReadFailure::VersionRefused { cut: wire_cut, refusal })
+            }
+        }
+    }
+
+    async fn project_read(
+        &self, request: &ReadSettings, mut read: AdapterRows, observed_versions: Option<ObservedVersions>,
+        speculative: Option<proto::SpeculativeReadHeader>, expected: Vec<WitnessRequest>, fuse_queries: FuseQueries,
+    ) -> Outcome<proto::ReadPage> {
+        let (cut, evidence) = self.page_evidence(request, &mut read)?;
+        let witnesses = self.collect_witnesses(request, &read, speculative.as_ref(), expected).await?;
+        let unwitnessed = request.witness == AnswerWitness::Unasked;
+        let tokens = &request.tokens;
+        if adapter_step::speculative_cursor_refused(speculative.is_some(), read.answers.iter().any(answer_has_retained_cursor)) {
+            return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "typed.speculative-retained-cursor".into() }));
+        }
+        let mut page = typed_read_page(cut, &read, evidence, (!unwitnessed).then_some(witnesses.as_slice()), tokens).await?;
+        if adapter_step::confirm_records(speculative.is_some(), unwitnessed, read.recorded_answers.len(), page.answers.len())
+            .map_err(|_| Reason::InvalidReadWitness(Default::default()))?
+        {
+            Self::confirm_page(&mut read, tokens, &mut page, fuse_queries, witnesses, request.redeems_count).await?;
+        }
+        self.stamp_page(request, &mut page, observed_versions, speculative).await?;
+        Ok(page)
+    }
+
+    fn page_evidence(
+        &self, request: &ReadSettings, read: &mut AdapterRows,
+    ) -> Outcome<(proto::Cut, Option<proto::ReadCutEvidence>)> {
+        use adapter_step::CutProof;
+        let database = self.database_id();
+        let read_evidence = request.read_evidence;
+        let cut = read_cut(database, read)?;
+        let answered = read.cut.basis.position();
+        let (mut evidence, scan_opening) = if let Some(scan) = &read.scan {
+            let (evidence, opening) = crate::protocol::pages::strict_scan_evidence(read, scan)
+                .map_err(|error| read_cut_refusal(database, Some(answered), &error))?;
+            (Some(evidence), opening)
+        } else {
+            let evidence = match adapter_step::cut_proof(matches!(read_evidence, AdapterReadEvidence::Exact), read.birth.is_some(), answered) {
+                CutProof::Omit => None,
+                CutProof::Birth => {
+                    read.birth.as_deref().map(crate::protocol::pages::birth_cut_evidence).transpose()
+                        .map_err(|error| read_cut_refusal(database, Some(answered), &error))?
+                }
+                CutProof::Frame { seal } => {
+                    let exact = if seal { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) } else { None };
+                    let frame = read.frame.as_ref().map(crate::protocol::seal_evidence::frame_evidence).transpose()
+                        .map_err(|error| read_cut_refusal(database, Some(answered), &error))?;
+                    Some(proto::ReadCutEvidence { frame, ..crate::protocol::pages::cut_evidence(read.frame_digest, exact) })
+                }
             };
-            if let Some(certificate) = evidence.as_mut().and_then(|evidence| evidence.certificate.as_mut())
-                && !read.read_bindings.is_empty()
+            (evidence, None)
+        };
+        self.bind_selection(request, read, &cut, &mut evidence, scan_opening)?;
+        Ok((cut, evidence))
+    }
+
+    fn bind_selection(
+        &self, request: &ReadSettings, read: &mut AdapterRows, cut: &proto::Cut,
+        evidence: &mut Option<proto::ReadCutEvidence>, scan_opening: Option<rtdb_typed::query::ScanCertificateOpening>,
+    ) -> Outcome<()> {
+        if let Some(certificate) = evidence.as_mut().and_then(|evidence| evidence.certificate.as_mut())
+            && !read.read_bindings.is_empty()
+        {
+            let required = || Reason::CertificateRequired(proto::refusal::CertificateRequired { cut: Some(cut.clone()) });
+            let capability = self.principal.capability().ok_or_else(required)?;
+            let signer = capability.pool_signer().ok_or_else(required)?;
+            rtdb_adapter_api::evidence::read_selection::seal(
+                cut, certificate, request.query_digest, &read.read_bindings,
+                capability.cell().as_str(), capability.pool().as_str(), &signer,
+            ).map_err(|_| required())?;
+        }
+        if let Some(opening) = scan_opening
+            && let Some(certificate) = evidence.as_ref().and_then(|evidence| evidence.certificate.as_ref())
+            && let [rtdb_typed::read::TypedAnswer { answer: rtdb_typed::query::Answer::SectionRows { resume, .. }, .. }] =
+                read.answers.as_mut_slice()
+            && let rtdb_typed::query::SectionPosition::StrictScan { predecessor, .. } = &mut resume.position
+        {
+            *predecessor = Some(rtdb_adapter_api::evidence::certificate::scan_predecessor(certificate, opening));
+        }
+        Ok(())
+    }
+
+    async fn collect_witnesses(
+        &self, request: &ReadSettings, read: &AdapterRows, speculative: Option<&proto::SpeculativeReadHeader>,
+        expected: Vec<WitnessRequest>,
+    ) -> Outcome<Vec<Option<Vec<u8>>>> {
+        let unwitnessed = request.witness == AnswerWitness::Unasked;
+        let redeems_count = request.redeems_count;
+        let mut witnesses = Vec::new();
+        if adapter_step::should_collect_read_witnesses(unwitnessed, redeems_count, read.local_sections, speculative.is_some()) {
+            let now = rtdb_value::timestamp::Timestamp(self.wall.now().as_micros());
+            for (number, (wanted, answer)) in expected.into_iter().zip(&read.answers).enumerate() {
+                let recordable = read.recorded_answers.get(number).is_some_and(Option::is_some);
+                let indexed_members = answer.read_footprint().and_then(|footprint| footprint.derived.as_ref())
+                    .is_some_and(|footprint| footprint.memberships().next().is_some());
+                let complete = wanted.complete;
+                let placed_summary = Self::check_summary(read, speculative, answer, &wanted, indexed_members)?;
+                let witness = Self::seal_answer(request, read, speculative, answer, wanted.selection,
+                    indexed_members, placed_summary, now).await?;
+                Self::check_carrier(answer, indexed_members, placed_summary, complete, &witness, recordable)?;
+                witnesses.push(witness);
+            }
+        }
+        Ok(witnesses)
+    }
+
+    fn check_summary(
+        read: &AdapterRows, speculative: Option<&proto::SpeculativeReadHeader>, answer: &TypedAnswer,
+        wanted: &WitnessRequest, indexed_members: bool,
+    ) -> Outcome<bool> {
+        let WitnessRequest { ref selection, counted, complete } = *wanted;
+        // A summary of named places uses the same pinned witness judgment across owners as an indexed selection. One that names
+        // dynamic place families pins their window together with any membership groups (R86).
+        let aggregate = answer.read_footprint().is_some_and(|footprint| footprint.aggregate_contributor_digest.is_some());
+        let placed_summary = adapter_step::placed_summary(
+            read.local_sections, speculative.is_some(), counted, aggregate,
+            selection.as_ref().is_some_and(|(selection, _)| !selection.every_place()),
+        );
+        if !adapter_step::complete_aggregate_witness_admitted(
+            complete, read.local_sections, indexed_members,
+            selection.as_ref().is_some_and(|(_, exact)| *exact), placed_summary,
+        ) {
+            return Err(Reason::InvalidReadWitness(Default::default()));
+        }
+        Ok(placed_summary)
+    }
+
+    async fn seal_answer(
+        request: &ReadSettings, read: &AdapterRows, speculative: Option<&proto::SpeculativeReadHeader>,
+        answer: &TypedAnswer, selection: Option<(WitnessSelection, bool)>, indexed_members: bool,
+        placed_summary: bool, now: Timestamp,
+    ) -> Outcome<Option<Vec<u8>>> {
+        use rtdb_typed::filter::ValidSelect;
+        let tokens = &request.tokens;
+        let scope = &request.scope;
+        let uses_text = matches!(&answer.answer, rtdb_typed::query::Answer::Ranked(_) | rtdb_typed::query::Answer::Fused { .. });
+        let witness = match (selection, answer.read_footprint().and_then(|footprint| footprint.derived.clone())) {
+            (Some((selection, exact_destinations)), Some(footprint))
+                if adapter_step::seal_selection(
+                    read.local_sections, speculative.is_some(), indexed_members, exact_destinations, placed_summary,
+                    (uses_text, answer.def.valid_time(), matches!(selection.valid, ValidSelect::At(_))),
+                ) =>
             {
-                let required = || Reason::CertificateRequired(proto::refusal::CertificateRequired { cut: Some(cut.clone()) });
-                let capability = self.principal.capability().ok_or_else(required)?;
-                let signer = capability.pool_signer().ok_or_else(required)?;
-                rtdb_adapter_api::evidence::read_selection::seal(
-                    &cut, certificate, request.query_digest, &read.read_bindings,
-                    capability.cell().as_str(), capability.pool().as_str(), &signer,
-                ).map_err(|_| required())?;
+                let evidence = WitnessEvidence::new(read.cut, read.incarnation, scope, selection, footprint, now);
+                tokens.seal_witness(&evidence).await.map_err(|error| refusal_of(&error))?.map(|token| token.encode())
             }
-            if let Some(opening) = scan_opening
-                && let Some(certificate) = evidence.as_ref().and_then(|evidence| evidence.certificate.as_ref())
-                && let [rtdb_typed::read::TypedAnswer { answer: rtdb_typed::query::Answer::SectionRows { resume, .. }, .. }] =
-                    read.answers.as_mut_slice()
-                && let rtdb_typed::query::SectionPosition::StrictScan { predecessor, .. } = &mut resume.position
-            {
-                *predecessor = Some(rtdb_adapter_api::evidence::certificate::scan_predecessor(certificate, opening));
+            _ => None,
+        };
+        Ok(witness)
+    }
+
+    fn check_carrier(
+        answer: &TypedAnswer, indexed_members: bool, placed_summary: bool, complete: bool,
+        witness: &Option<Vec<u8>>, recordable: bool,
+    ) -> Outcome<()> {
+        // A footprint above the inline token's cap is held, never dropped: the placed answer's held handle retains it
+        // across the owners, and a requested summary witness requires one of those two forms.
+        if adapter_step::missing_carrier(indexed_members, placed_summary, complete, witness.is_some(), recordable) {
+            return Err(Reason::InvalidReadWitness(Default::default()));
+        }
+        if adapter_step::empty_range_witness_refused(
+            matches!(answer.answer, rtdb_typed::query::Answer::EmptyRange { first_occupied: None }),
+            witness.is_some(),
+        ) {
+            return Err(Reason::InvalidReadWitness(Default::default()));
+        }
+        Ok(())
+    }
+
+    async fn confirm_page(
+        read: &mut AdapterRows, tokens: &ReadTokens, page: &mut proto::ReadPage, fuse_queries: FuseQueries,
+        witnesses: Vec<Option<Vec<u8>>>, redeems_count: bool,
+    ) -> Outcome<()> {
+        let mut fuse_records = std::mem::take(&mut read.fuse_records);
+        let records = std::mem::take(&mut read.recorded_answers);
+        for (index, wire) in page.answers.iter_mut().enumerate() {
+            let Some(queries) = fuse_queries.get(&index) else { continue };
+            let shared = records.get(index).is_some_and(Option::is_some);
+            let components = fuse_records.remove(&index);
+            Self::hold_fused(read, tokens, wire, queries, shared, components).await?;
+        }
+        if !fuse_records.is_empty() { return Err(Reason::InvalidReadWitness(Default::default())); }
+        Self::hold_records(read, tokens, page, records).await?;
+        Self::check_confirmed(read, page, &witnesses, redeems_count)
+    }
+
+    async fn hold_fused(
+        read: &mut AdapterRows, tokens: &ReadTokens, wire: &mut proto::Answer, queries: &[Query],
+        shared: bool, components: Option<Vec<Option<RecordedAnswer>>>,
+    ) -> Outcome<()> {
+        let Some(proto::answer::Answer::Fused(fused)) = &mut wire.answer else {
+            return Err(Reason::Internal(proto::Empty {}));
+        };
+        // record_pages issues one observation for a shared selection.
+        // It already binds every rank input and the combined membership.
+        if !adapter_step::fused_records(
+            fused.components.len(), queries.len(), shared, components.as_ref().map(|records| records.len()),
+            queries.iter().any(|query| query.predicate.has_membership()),
+        ) {
+            return Err(Reason::InvalidReadWitness(Default::default()));
+        }
+        if let Some(records) = components {
+            Self::hold_components(read, tokens, fused, queries, records).await?;
+        }
+        Ok(())
+    }
+
+    async fn hold_components(
+        read: &mut AdapterRows, tokens: &ReadTokens, fused: &mut proto::answer::Fused,
+        queries: &[Query], records: Vec<Option<RecordedAnswer>>,
+    ) -> Outcome<()> {
+        for ((component, record), query) in fused.components.iter_mut().zip(&records).zip(queries) {
+            let record = adapter_step::component_record(query.predicate.has_membership(), record.as_ref())
+                .map_err(|_| Reason::InvalidReadWitness(Default::default()))?;
+            if let Some(record) = record {
+                let observation = read.hold_answer(tokens, record).await.map_err(|error| refusal_of(&error))?;
+                component.recorded_answer = observation.sealed.into();
+                component.answer_recipe = observation.recipe.into();
             }
-            let mut witnesses = Vec::new();
-            if adapter_step::should_collect_read_witnesses(unwitnessed, redeems_count, read.local_sections, speculative.is_some()) {
-                let now = rtdb_value::timestamp::Timestamp(self.wall.now().as_micros());
-                let expected = selections.into_iter().zip(counts).zip(complete_aggregates);
-                for (number, (((selection, counted), complete), answer)) in expected.zip(&read.answers).enumerate() {
-                    let recordable = read.recorded_answers.get(number).is_some_and(Option::is_some);
-                    let uses_text = matches!(&answer.answer, rtdb_typed::query::Answer::Ranked(_) | rtdb_typed::query::Answer::Fused { .. });
-                    let indexed_members = answer.read_footprint().and_then(|footprint| footprint.derived.as_ref())
-                        .is_some_and(|footprint| footprint.memberships().next().is_some());
-                    // A summary of named places uses the same pinned witness judgment across owners as an indexed selection. One that names
-                    // dynamic place families pins their window together with any membership groups (R86).
-                    let aggregate = answer.read_footprint().is_some_and(|footprint| footprint.aggregate_contributor_digest.is_some());
-                    let placed_summary = adapter_step::placed_summary(
-                        read.local_sections, speculative.is_some(), counted, aggregate,
-                        selection.as_ref().is_some_and(|(selection, _)| !selection.every_place()),
-                    );
-                    if !adapter_step::complete_aggregate_witness_admitted(
-                        complete, read.local_sections, indexed_members,
-                        selection.as_ref().is_some_and(|(_, exact)| *exact), placed_summary,
-                    ) {
-                        return Err(Reason::InvalidReadWitness(Default::default()));
-                    }
-                    let witness = match (selection, answer.read_footprint().and_then(|footprint| footprint.derived.clone())) {
-                        (Some((selection, exact_destinations)), Some(footprint))
-                            if adapter_step::seal_selection(
-                                read.local_sections, speculative.is_some(), indexed_members, exact_destinations, placed_summary,
-                                (uses_text, answer.def.valid_time(), matches!(selection.valid, ValidSelect::At(_))),
-                            ) =>
-                        {
-                            let evidence = WitnessEvidence::new(read.cut, read.incarnation, &scope, selection, footprint, now);
-                            tokens.seal_witness(&evidence).await.map_err(|error| refusal_of(&error))?.map(|token| token.encode())
-                        }
-                        _ => None,
-                    };
-                    // A footprint above the inline token's cap is held, never dropped: the placed answer's held handle retains it
-                    // across the owners, and a requested summary witness requires one of those two forms.
-                    if adapter_step::missing_carrier(indexed_members, placed_summary, complete, witness.is_some(), recordable) {
-                        return Err(Reason::InvalidReadWitness(Default::default()));
-                    }
-                    if adapter_step::empty_range_witness_refused(
-                        matches!(answer.answer, rtdb_typed::query::Answer::EmptyRange { first_occupied: None }),
-                        witness.is_some(),
-                    ) {
-                        return Err(Reason::InvalidReadWitness(Default::default()));
-                    }
-                    witnesses.push(witness);
-                }
+        }
+        Ok(())
+    }
+
+    async fn hold_records(
+        read: &mut AdapterRows, tokens: &ReadTokens, page: &mut proto::ReadPage, records: Vec<Option<RecordedAnswer>>,
+    ) -> Outcome<()> {
+        for (recorded, wire) in records.iter().zip(&mut page.answers) {
+            if let Some(recorded) = recorded {
+                let observation = read.hold_answer(tokens, recorded).await.map_err(|error| refusal_of(&error))?;
+                wire.recorded_answer = observation.sealed.into();
+                wire.answer_recipe = observation.recipe.into();
             }
-            if adapter_step::speculative_cursor_refused(speculative.is_some(), read.answers.iter().any(answer_has_retained_cursor)) {
-                return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "typed.speculative-retained-cursor".into() }));
+        }
+        read.confirm_answers(tokens).await.map_err(|error| refusal_of(&error))?;
+        Ok(())
+    }
+
+    fn check_confirmed(
+        read: &AdapterRows, page: &proto::ReadPage, witnesses: &[Option<Vec<u8>>], redeems_count: bool,
+    ) -> Outcome<()> {
+        for ((answer, wire), witness) in read.answers.iter().zip(&page.answers).zip(witnesses) {
+            let has_memberships = answer.read_footprint().and_then(|footprint| footprint.derived.as_ref())
+                .is_some_and(|footprint| footprint.memberships().next().is_some());
+            if adapter_step::post_confirm_witness_missing(redeems_count, witness.is_some(), wire.recorded_answer.is_empty(), has_memberships) {
+                return Err(Reason::InvalidReadWitness(Default::default()));
             }
-            let mut page = typed_read_page(cut, &read, evidence, (!unwitnessed).then_some(witnesses.as_slice()), &tokens).await?;
-            if adapter_step::confirm_records(speculative.is_some(), unwitnessed, read.recorded_answers.len(), page.answers.len())
-                .map_err(|_| Reason::InvalidReadWitness(Default::default()))?
-            {
-                let mut fuse_records = std::mem::take(&mut read.fuse_records);
-                let records = std::mem::take(&mut read.recorded_answers);
-                for (index, wire) in page.answers.iter_mut().enumerate() {
-                    let Some(queries) = fuse_queries.get(&index) else { continue };
-                    let Some(proto::answer::Answer::Fused(fused)) = &mut wire.answer else {
-                        return Err(Reason::Internal(proto::Empty {}));
-                    };
-                    // record_pages issues one observation for a shared selection.
-                    // It already binds every rank input and the combined membership.
-                    let shared = records.get(index).is_some_and(Option::is_some);
-                    let components = fuse_records.remove(&index);
-                    if !adapter_step::fused_records(
-                        fused.components.len(), queries.len(), shared, components.as_ref().map(|records| records.len()),
-                        queries.iter().any(|query| query.predicate.has_membership()),
-                    ) {
-                        return Err(Reason::InvalidReadWitness(Default::default()));
-                    }
-                    if let Some(records) = components {
-                        for ((component, record), query) in fused.components.iter_mut().zip(&records).zip(queries) {
-                            if let Some(record) = record {
-                                let observation = read.hold_answer(&tokens, record).await.map_err(|error| refusal_of(&error))?;
-                                component.recorded_answer = observation.sealed.into();
-                                component.answer_recipe = observation.recipe.into();
-                            } else if query.predicate.has_membership() {
-                                return Err(Reason::InvalidReadWitness(Default::default()));
-                            }
-                        }
-                    }
-                }
-                if !fuse_records.is_empty() { return Err(Reason::InvalidReadWitness(Default::default())); }
-                for (recorded, wire) in records.iter().zip(&mut page.answers) {
-                    if let Some(recorded) = recorded {
-                        let observation = read.hold_answer(&tokens, recorded).await.map_err(|error| refusal_of(&error))?;
-                        wire.recorded_answer = observation.sealed.into();
-                        wire.answer_recipe = observation.recipe.into();
-                    }
-                }
-                read.confirm_answers(&tokens).await.map_err(|error| refusal_of(&error))?;
-                for ((answer, wire), witness) in read.answers.iter().zip(&page.answers).zip(&witnesses) {
-                    let has_memberships = answer.read_footprint().and_then(|footprint| footprint.derived.as_ref())
-                        .is_some_and(|footprint| footprint.memberships().next().is_some());
-                    if adapter_step::post_confirm_witness_missing(redeems_count, witness.is_some(), wire.recorded_answer.is_empty(), has_memberships) {
-                        return Err(Reason::InvalidReadWitness(Default::default()));
-                    }
-                }
+        }
+        Ok(())
+    }
+
+    async fn stamp_page(
+        &self, request: &ReadSettings, page: &mut proto::ReadPage, observed_versions: Option<ObservedVersions>,
+        speculative: Option<proto::SpeculativeReadHeader>,
+    ) -> Outcome<()> {
+        // Stamp only completed query work, before validation and delivery.
+        // A relay forwards this page without substituting its own route.
+        for work in &mut page.work {
+            work.served_by_replica = Some(matches!(&self.database, Reading::Replica { .. }));
+        }
+        if let Some(cut) = page.cut.as_ref() {
+            page.clock_bounds = self.clock_bounds_evidence(cut)?;
+            if let Some(held) = request.signed_cut {
+                let at = cut.told().map_err(|_| Reason::Internal(proto::Empty {}))?.position;
+                page.signed_cut = self.signed_cut(at).await.map(|signed| held.without_held(signed));
             }
-            // Stamp only completed query work, before validation and delivery.
-            // A relay forwards this page without substituting its own route.
-            for work in &mut page.work {
-                work.served_by_replica = Some(matches!(&self.database, Reading::Replica { .. }));
-            }
-            if let Some(cut) = page.cut.as_ref() {
-                page.clock_bounds = self.clock_bounds_evidence(cut)?;
-                if let Some(held) = request.signed_cut {
-                    let at = cut.told().map_err(|_| Reason::Internal(proto::Empty {}))?.position;
-                    page.signed_cut = self.signed_cut(at).await.map(|signed| held.without_held(signed));
-                }
-            }
-            page.versions = expect_versions
-                .as_ref()
-                .zip(observed_versions.as_ref())
-                .map(|(expected, observed)| crate::protocol::table_versions::versions_to_wire(expected, observed))
-                .transpose()?;
-            page.speculative = speculative;
-            Ok(page)
-        }.await;
+        }
+        page.versions = request.versions
+            .as_ref()
+            .zip(observed_versions.as_ref())
+            .map(|(expected, observed)| crate::protocol::table_versions::versions_to_wire(expected, observed))
+            .transpose()?;
+        page.speculative = speculative;
+        Ok(())
+    }
+
+    async fn deliver_read(
+        &self, request: &ReadSettings, view: Arc<dyn AdapterReadDelivery>, page: Outcome<proto::ReadPage>,
+    ) -> Result<AdapterRead, CheckedReadFailure> {
         if page.is_err() && request.work.enabled()
             && let Err(error) = view.grant(&self.cancellation).await
         {
@@ -1778,6 +1927,9 @@ mod tests {
     #[test]
     fn a_placed_summary_needs_committed_evidence_and_ranked_valid_time_needs_an_instant() {
         use adapter_step::{CutProof, cut_proof, missing_carrier, placed_summary, seal_selection};
+        assert!(adapter_step::select_witness(true, false));
+        assert!(!adapter_step::select_witness(true, true));
+        assert!(!adapter_step::select_witness(false, false));
         assert_eq!(cut_proof(true, false, 0), CutProof::Frame { seal: false });
         assert_eq!(cut_proof(true, false, 1), CutProof::Frame { seal: true });
         assert_eq!(cut_proof(true, true, 1), CutProof::Birth);
@@ -1793,7 +1945,10 @@ mod tests {
 
     #[test]
     fn a_fused_membership_uses_one_shared_or_one_per_component_record_list() {
-        use adapter_step::{InvalidRecords, confirm_records, fused_records};
+        use adapter_step::{InvalidRecords, component_record, confirm_records, fused_records};
+        assert_eq!(component_record(true, Some(7)), Ok(Some(7)));
+        assert_eq!(component_record(true, None::<u8>), Err(InvalidRecords));
+        assert_eq!(component_record(false, None::<u8>), Ok(None));
         assert_eq!(confirm_records(true, false, 1, 2), Ok(false));
         assert_eq!(confirm_records(false, false, 1, 2), Err(InvalidRecords));
         assert_eq!(confirm_records(false, false, 0, 2), Ok(true));

@@ -2102,7 +2102,7 @@ class ReadShellTests(ShellCase):
             ("confirmation checks the entire batch on the issuing mount",
              "Ok(fence) => reserve_run::Told::Fence(fence),", ("Ok(_) => reserve_run::Told::Fence(batch.admission.fence),",)),
             ("the adapter confirms after sealing the batch",
-             "read.confirm_answers(&tokens).await.map_err(|error| refusal_of(&error))?;", ("",)),
+             "read.confirm_answers(tokens).await.map_err(|error| refusal_of(&error))?;", ("",)),
             ("lease retirement confirms absence at the same mount",
              "is_absent(custody.head_fresh(key).await)", ("is_absent(stale_head)",)),
             ("embedded held custody binds its address to its own unit dependencies",

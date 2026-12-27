@@ -2843,7 +2843,7 @@ class ProtocolsShellTests(ShellCase):
              ("ReadConsistency::of(None, exact, at_least) else {",)),
             ("a replica-bound call answers only the bounded read it was bound to",
              ("attachment.adapter_read_replica_bounded(\n"
-              "                    queries, *read, until, read_evidence, &scope, &self.cancellation,"),
+              "                    queries, *read, until, read_evidence, scope, &self.cancellation,"),
              (("attachment.adapter_read(\n"
                "                    queries, request.at, read_evidence, &scope, &self.cancellation,"),)),
             ("a followed handle is handed out only for a bounded read",

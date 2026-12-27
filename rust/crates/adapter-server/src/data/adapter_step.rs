@@ -128,6 +128,24 @@ pub fn fused_records(components: usize, queries: usize, shared: bool, records: O
     }
 }
 
+/// A query can pin a selection only without staged edits and with a bounded place set.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> unstaged && !every_place,
+))]
+pub fn select_witness(unstaged: bool, every_place: bool) -> bool {
+    unstaged && !every_place
+}
+
+/// In a per-component batch, every membership must have its own observation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Err <==> membership && record is None,
+    out matches Ok(observation) ==> observation == record,
+))]
+pub fn component_record<T>(membership: bool, record: Option<T>) -> Result<Option<T>, InvalidRecords> {
+    if membership && record.is_none() { return Err(InvalidRecords); }
+    Ok(record)
+}
+
 /// Whether a read collects per-answer witness tokens.
 #[cfg_attr(verus_keep_ghost, verus_spec(collect =>
     ensures

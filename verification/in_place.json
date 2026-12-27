@@ -4220,6 +4220,7 @@
         "rtdb_adapter_server::data::adapter::change_feed::change_feed_step::witness_stamp": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
         "rtdb_adapter_server::data::adapter_step::all_place_series_admitted": "rust/crates/adapter-server/src/data/adapter_step.rs",
         "rtdb_adapter_server::data::adapter_step::complete_aggregate_witness_admitted": "rust/crates/adapter-server/src/data/adapter_step.rs",
+        "rtdb_adapter_server::data::adapter_step::component_record": "rust/crates/adapter-server/src/data/adapter_step.rs",
         "rtdb_adapter_server::data::adapter_step::confirm_records": "rust/crates/adapter-server/src/data/adapter_step.rs",
         "rtdb_adapter_server::data::adapter_step::count_redemption_invalid_witness": "rust/crates/adapter-server/src/data/adapter_step.rs",
         "rtdb_adapter_server::data::adapter_step::cut_proof": "rust/crates/adapter-server/src/data/adapter_step.rs",
@@ -4230,6 +4231,7 @@
         "rtdb_adapter_server::data::adapter_step::post_confirm_witness_missing": "rust/crates/adapter-server/src/data/adapter_step.rs",
         "rtdb_adapter_server::data::adapter_step::read_cut_refusal_kind": "rust/crates/adapter-server/src/data/adapter_step.rs",
         "rtdb_adapter_server::data::adapter_step::seal_selection": "rust/crates/adapter-server/src/data/adapter_step.rs",
+        "rtdb_adapter_server::data::adapter_step::select_witness": "rust/crates/adapter-server/src/data/adapter_step.rs",
         "rtdb_adapter_server::data::adapter_step::should_collect_read_witnesses": "rust/crates/adapter-server/src/data/adapter_step.rs",
         "rtdb_adapter_server::data::adapter_step::speculative_cursor_refused": "rust/crates/adapter-server/src/data/adapter_step.rs",
         "rtdb_adapter_server::data::service::call_step::carried": "rust/crates/adapter-server/src/data/service/call_step.rs",
@@ -5324,6 +5326,12 @@
           "find": "if components != queries { return false; }",
           "replace": "if components < queries { return false; }"
         },
+        "fusion_loses_membership_record": {
+          "function": "rtdb_adapter_server::data::adapter_step::component_record",
+          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "find": "if membership && record.is_none() { return Err(InvalidRecords); }",
+          "replace": "if !membership && record.is_none() { return Err(InvalidRecords); }"
+        },
         "future_creation_epoch": {
           "function": "rtdb_adapter_server::verbs::directory::directory_step::created_fits",
           "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
@@ -5917,6 +5925,12 @@
           "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
           "find": "if spent { OrderKnowledge::Nothing }",
           "replace": "if spent { OrderKnowledge::Settled }"
+        },
+        "staged_query_pins_selection": {
+          "function": "rtdb_adapter_server::data::adapter_step::select_witness",
+          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "find": "    unstaged && !every_place\n}",
+          "replace": "    !every_place\n}"
         },
         "stale_parked_chain": {
           "function": "rtdb_adapter_server::verbs::directory::directory_step::parked_fits",
