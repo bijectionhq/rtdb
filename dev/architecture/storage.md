@@ -47,7 +47,7 @@ Erasing the marker revokes every outstanding send against its tag, even after ca
 A marker created too late to be listed cannot carry a pre-fence payload.
 A unit publisher supplies the pager to `UnitStore`.
 `rtdb-format::ipc::pages` cuts Arrow IPC files on their own block boundaries.
-`rtdb-format::page_layout` supplies the fixed pager for opaque bytes and defines the layout consumed by the sealer of `rtdb-seal`.
+`rtdb-value::page_layout` supplies the fixed pager for opaque bytes and defines the layout consumed by the sealer of `rtdb-seal`.
 `rtdb-seal` implements pure `Frames` and `Record` AEAD sealing with domain-separated `KeySource` and AAD `Binding`; `rtdb-keys` owns `KeyService`, dense per-database `DatabaseKeys`, publication `UnitKeyrings`, and protected-read tokens.
 Sealed units carry a lineage, keyring and object locator followed by an RTDBF frame container.
 A unit's keyring is the one that sealed it, for its whole life: an upload that finds its key already holding the same plaintext adopts the stored unit, names it on that original keyring through both key-home regions before returning (refusing once that keyring is retired), and withdraws it from its own publication keyring, which names only units it sealed.

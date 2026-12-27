@@ -143,7 +143,7 @@ Callers name it directly.
 `rtdb-guidance` supplies coverage callbacks, corpus management and fault mutation to simulation tests only.
 The `relay` module of `rtdb-net` judges a relayed answer by the count of this host's clock since it asked, and owns the `RelayWitness` that crosses a hop.
 Logkeeper's law judges one witness and bounds a rate.
-Its `actor` module owns the one loop of an Active Object over a pure core: `contract::ActorCore` (one message in, the next state and the effects to start out), `drive`, which holds the state and every running effect, `run_passes`, which drives the `passes` core for work that falls due and is taken up one pass at a time, `exclusive::ExclusiveCore` and `drive_exclusive` for an actor that does one act at a time on what it alone holds, where the state orders the sources it listens to and says which of them end an act early, and for tests `tla`, which writes the transitions of a core as a TLA+ module.
+The `actor` module of `rtdb-effects` owns the one loop of an Active Object over a pure core: `contract::ActorCore` (one message in, the next state and the effects to start out), `drive`, which holds the state and every running effect, `run_passes`, which drives the `passes` core for work that falls due and is taken up one pass at a time, `exclusive::ExclusiveCore` and `drive_exclusive` for an actor that does one act at a time on what it alone holds, where the state orders the sources it listens to and says which of them end an act early, and for tests `tla`, which writes the transitions of a core as a TLA+ module.
 `rtdb-derivation` owns passive population maintenance, checkpoint images, the private closure protocol, portable archive objects, the custody inventory and lifecycle of derived copies, and the register that excludes two publications of one database.
 It is [internal to RTDB](#internal-crates), and [consumer-layer custody](#custody-quarantine) that no server links.
 No engine crate holds derived-copy custody: `rtdb-typed` keeps only the observation contract that a copy reads, and `rtdb-database` follows the physical log.
@@ -154,8 +154,12 @@ The storage adapter implements its journal and closure ports without granting ac
 It names no type of Logkeeper's contract: a birth is placed by the plain words of `LinePlace`.
 `rtdb-frame-evidence` owns what a reader proves from a signed Logkeeper frame: the frame header and its coordinates, commit proofs, the decision log's frames, writer fences, selected historical cuts, retained lineage pages, unborn proofs, the audit chain and the certificates.
 It stands in Foundation over `rtdb-history`, because clients and the embedded engine verify the same frames as the servers. It is internal to RTDB too.
-`rtdb-format` owns the trie encoding and layout, the pages and chunks that a sealed object is cut into (`page_layout`), table storage keys, and the structural `log_record` envelope and dedicated turn edit codec.
-It also owns the pages of events in Arrow IPC files and their projection (`ipc`), the funded framing of a stored batch, funded diagnostics and their persisted JSON encoding.
+`rtdb-value` owns the shared page descriptors and fixed pager (`page_layout`), the HyperLogLog registers and the client parameter checks over values.
+`rtdb-schema-vocab` owns the opaque event admission bytes and the choice of copy format.
+`rtdb-tx-contract` owns retained anomalies and their funded JSON encoding.
+`rtdb-wire` owns the session basis token codecs.
+`rtdb-format` owns the trie encoding and layout, table storage keys, and the structural `log_record` envelope and dedicated turn edit codec.
+It also owns the pages of events in Arrow IPC files and their projection (`ipc`) and the funded framing of a stored batch.
 `rtdb-ipc` owns Arrow IPC messages under RTDB's memory accounts: what a message may make its decoder allocate, and the readers and writers of streams, schemas, files and file blocks.
 It knows no stored object and no protocol.
 A crate that only carries Arrow messages depends on it and not on `rtdb-format`: `rtdb-grpc` holds the decoder of a Flight upload (`flight`), and `rtdb-pg-codec` holds the codecs of `COPY` (`copy_input` and `copy_stream`).
@@ -467,9 +471,9 @@ The cell, session and protocols use `rtdb-database` to serve. The registers of t
 `rtdb-embedded` is the [embedded composition](embedded.md): it opens the standalone, registered or linked typed writer over `rtdb-local-log` and binds its clock, recovery, publication and guarded observation contracts.
 It supplies the [decision log](../../rust/crates/frame-evidence/src/decision_log.rs) of a standalone database and the [journal](../../rust/crates/journal/src/lib.rs) of an installation or a family.
 It answers `rtdb-client-api::Database` and `rtdb-client-api::archive::ArchiveSource` with the `EmbeddedDatabase` that `bind` puts under an authority, and `ArchiveJournal` with its `DirectoryJournal`.
-It may use `rtdb-typed-memory`, `rtdb-client-api`, and Foundation's `rtdb-domain`, `rtdb-effects`, `rtdb-frame-evidence`, `rtdb-history`, `rtdb-typed` and `rtdb-value`, and Logkeeper's client, contract, local log and publication barriers, its `keyhome` for sealing images, and the port traits of `logkeeper-effects`.
+It may use `rtdb-typed-memory`, `rtdb-client-api`, and Foundation's `rtdb-domain`, `rtdb-frame-evidence`, `rtdb-history`, `rtdb-journal`, `rtdb-typed` and `rtdb-value`, and Logkeeper's client, contract, local log and publication barriers, its `keyhome` for sealing images, and the port traits of `logkeeper-effects`.
 The crate-graph check refuses it every other crate of the Logkeeper repository, whatever its name.
-It takes the runtime of its worker from `rtdb-effects::system`, and never names Logkeeper's `Host`.
+Its tests use `rtdb-effects::system` to supply a clock.
 `rtdb-ffi` is the one production crate that depends on it, and Conformance drives it as well.
 The typed engine knows only the two ports, and uses the composition in tests and examples.
 `rtdb-typed-memory` uses Foundation, including the shared judge and read models in `rtdb-typed` and the signed sections in `rtdb-index`.

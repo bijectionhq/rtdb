@@ -11428,3 +11428,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - **fix(erase-ledger): drive owned page reads on single-thread runtimes (unverified)**
   Owes rtdb-effects task group cancellation and cross-thread submission tests, plus rtdb-erase-ledger closed_units repeated asks and cancellation tests on the deterministic runtime.
+
+- **docs(verification): assign moved foundation decisions and controls to their owners (unverified)**
+  Owes in-place verification and mutation checks for the moved decision modules, plus architecture and proof inventory review. Paths and moved control text were compared with local sources only.
