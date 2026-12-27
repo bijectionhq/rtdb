@@ -23,14 +23,10 @@ proof fn only_an_admitted_order_undoes<R, S, E>(order: Order, sealed: S, receipt
 {
 }
 
-/// An order that keeps the undone state is told as done only after the fork of that state stands.
-proof fn what_is_undone_is_kept<R, S, E>(order: Order, end: Result<Answer<R, S>, Refusal<E>>)
-    requires
-        true_of(order, end),
-        end is Ok,
-        !(end->Ok_0 is Recorded),
-        order.keeps,
-    ensures kept(),
+/// A reply that changes nothing still needs an admitted frontier.
+proof fn an_unchanged_order_was_admitted<R, S, E>(order: Order)
+    requires true_of::<R, S, E>(order, Ok(Answer::Unchanged)),
+    ensures unrecorded(), goes(order, false),
 {
 }
 

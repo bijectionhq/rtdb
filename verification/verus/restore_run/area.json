@@ -19,7 +19,7 @@
     "proof::restore_run::RestoreRun::step": "rust/crates/cell/src/lifecycle/acts/restoration/restore_run.rs",
     "proof::laws::a_repeat_hears_of_its_own_restore": "verification/verus/restore_run/laws.rs",
     "proof::laws::only_an_admitted_order_undoes": "verification/verus/restore_run/laws.rs",
-    "proof::laws::what_is_undone_is_kept": "verification/verus/restore_run/laws.rs"
+    "proof::laws::an_unchanged_order_was_admitted": "verification/verus/restore_run/laws.rs"
   },
   "controls": {
     "a_pending_restore_is_left": {
@@ -214,8 +214,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/restoration/restore_run.rs",
-          "find": "unrecorded() && goes(order, true) && restored(sealed) && (order.keeps ==> kept())\n",
-          "replace": "unrecorded() && restored(sealed) && (order.keeps ==> kept())\n"
+          "find": "unrecorded() && goes(order, true) && restored(sealed)",
+          "replace": "unrecorded() && restored(sealed)"
         }
       ],
       "expect": [
@@ -226,19 +226,19 @@
         }
       ]
     },
-    "a_missing_fork_is_not_told": {
-      "defect": "The word that nothing was undone no longer says that the fork stands.",
+    "unchanged_without_admission": {
+      "defect": "An unchanged reply skips the admission check.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/restoration/restore_run.rs",
-          "find": "unrecorded() && goes(order, false) && (order.keeps ==> kept() && same_head()),",
-          "replace": "unrecorded() && goes(order, false),"
+          "find": "Ok(Answer::Unchanged) => unrecorded() && goes(order, false),",
+          "replace": "Ok(Answer::Unchanged) => unrecorded(),"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/restore_run/laws.rs",
-          "function": "what_is_undone_is_kept",
+          "function": "an_unchanged_order_was_admitted",
           "category": "postcondition not satisfied"
         }
       ]

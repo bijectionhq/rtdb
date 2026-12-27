@@ -212,8 +212,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/restore/settle_run.rs",
-          "find": "standing_is(true, ends) && covered() && copied(kept),\n        Job::Left",
-          "replace": "standing_is(true, ends) && copied(kept),\n        Job::Left"
+          "find": "standing_is(true, ends) && covered(),",
+          "replace": "standing_is(true, ends),"
         }
       ],
       "expect": [
@@ -258,13 +258,13 @@
         }
       ]
     },
-    "an_end_says_nothing_of_the_copy": {
-      "defect": "The word that a new restore has ended no longer says that the kept copy is whole.",
+    "settlement_forgets_the_head": {
+      "defect": "A successful restore need not replace the head that was judged.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/restore/settle_run.rs",
-          "find": "covered() && copied(kept),\n        Job::Left",
-          "replace": "covered(),\n        Job::Left"
+          "find": "head_is(expected, true) && standing_is(true, ends) && covered(),",
+          "replace": "standing_is(true, ends) && covered(),"
         }
       ],
       "expect": [

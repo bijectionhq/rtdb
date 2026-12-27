@@ -1,5 +1,5 @@
 {
-  "summary": "A row's identity: the bytes of a typed id and the ranges over them, the sixteen bytes of an iid, which table names belong to the engine or survive a restore, and which placement classes a table may declare. A range holds an id exactly when the id's handle lies between its bounds, so a range over one tag holds the ids of one type. Every index table of the held copies survives a restore with them.",
+  "summary": "A row's identity: the bytes of a typed id and the ranges over them, the sixteen bytes of an iid, which table names belong to the engine or survive a restore, and which placement classes a table may declare. A range holds an id exactly when the id's handle lies between its bounds, so a range over one tag holds the ids of one type. The receipts table survives a restore.",
   "caller_sources": [
     "rust/crates/value/src/id.rs"
   ],
@@ -35,7 +35,7 @@
     "proof::placement_class::PlacementClass::declarable_in_catalog": "rust/crates/value/src/id/placement_rule.rs",
     "proof::laws::a_range_over_one_tag_holds_one_type": "verification/verus/row_identity/laws.rs",
     "proof::laws::a_placed_iid_reads_back": "verification/verus/row_identity/laws.rs",
-    "proof::laws::an_index_of_the_held_copies_survives": "verification/verus/row_identity/laws.rs",
+    "proof::laws::the_receipts_table_survives": "verification/verus/row_identity/laws.rs",
     "proof::laws::the_catalog_takes_a_declared_class": "verification/verus/row_identity/laws.rs"
   },
   "controls": {
@@ -520,14 +520,14 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/id/table.rs",
-          "find": "ensures out == (is_receipts(*table) || holds_copies(*table))",
-          "replace": "ensures out ==> (is_receipts(*table) || holds_copies(*table))"
+          "find": "ensures out == is_receipts(*table)",
+          "replace": "ensures out ==> is_receipts(*table)"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/row_identity/laws.rs",
-          "function": "an_index_of_the_held_copies_survives",
+          "function": "the_receipts_table_survives",
           "category": "postcondition not satisfied"
         }
       ]

@@ -34,8 +34,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
-          "find": "    match change {\n        Change::Put => asks.row || asks.table || asks.copies,\n        Change::Erase => asks.units,",
-          "replace": "    match change {\n        Change::Put => asks.row || asks.table || asks.copies,\n        Change::Erase => asks.row,"
+          "find": "    match change {\n        Change::Put => asks.row || asks.table,\n        Change::Erase => asks.units,",
+          "replace": "    match change {\n        Change::Put => asks.row || asks.table,\n        Change::Erase => asks.row,"
         }
       ],
       "expect": [
@@ -51,12 +51,12 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
-          "find": "    ensures out == match change {\n        Change::Put => asks.row || asks.table || asks.copies,",
+          "find": "    ensures out == match change {\n        Change::Put => asks.row || asks.table,",
           "replace": "    ensures out == match change {\n        Change::Put => true,"
         },
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
-          "find": "asks: Asks) -> bool {\n    match change {\n        Change::Put => asks.row || asks.table || asks.copies,",
+          "find": "asks: Asks) -> bool {\n    match change {\n        Change::Put => asks.row || asks.table,",
           "replace": "asks: Asks) -> bool {\n    match change {\n        Change::Put => true,"
         }
       ],

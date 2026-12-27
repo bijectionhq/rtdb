@@ -52,7 +52,7 @@ fn a_row_that_no_operation_names_stands(owner: Owner, change: Change, asks: Asks
     let remove = may_touch(Caller::Typed, owner, Act::Remove);
     let ruled = ruling(Occasion::BeforeAppend, licensed(By::Batch, owner, change, names(change, asks), bare));
     if (put || remove) && !asks.row {
-        assert(change is Put && ruled is Pass ==> asks.table || asks.copies);
+        assert(change is Put && ruled is Pass ==> asks.table);
         assert(change is Erase && ruled is Pass ==> asks.units);
         assert(change is Drop && ruled is Pass ==> asks.table);
         assert(!(change is Put) && !(change is Erase) && !(change is Drop) && ruled is Pass ==> change is Declare);
