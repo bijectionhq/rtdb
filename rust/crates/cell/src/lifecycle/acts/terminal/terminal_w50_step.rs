@@ -34,11 +34,6 @@ pub(super) enum HeadState { Ended, Unpublished, Published }
 #[cfg(verus_keep_ghost)]
 verus! {
 
-// The standalone proof mounts the run itself. In place its public enum is outside the verified module.
-#[cfg(feature = "verus")]
-#[verifier::external_type_specification]
-pub struct UnboundAct<R, N, V>(Act<R, N, V>);
-
 pub(super) open spec fn selected<R, N, V>(act: Act<R, N, V>) -> Action<R, N, V> {
     match act {
         Act::Record => Action::Observe(Observation::Record),

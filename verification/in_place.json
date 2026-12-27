@@ -18538,6 +18538,13 @@
           "replace": "Act::Began => Observation::Head,",
           "defect": "Reads the head instead of checking whether birth began."
         },
+        "w50-a03-terminal-publish": {
+          "function": "rtdb_cell::lifecycle::acts::terminal::terminal_w50_step::action",
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w50_step.rs",
+          "find": "Act::Publish(named) => return Action::Publish(named),",
+          "replace": "Act::Publish(named) => Observation::Caller(named),",
+          "defect": "Routes publication of a named birth back to a caller lookup."
+        },
         "w50-a03-terminal-head-state": {
           "function": "rtdb_cell::lifecycle::acts::terminal::terminal_w50_step::head_state",
           "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w50_step.rs",

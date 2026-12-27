@@ -17,6 +17,7 @@ pub const JUDGES_AGAIN: u8 = 1;
 
 /// One act of the timer. `R` is the birth record, `D` the discard that took the fork, `N` the caller that waits for the id with
 /// the name it asked for, and `V` a head as it was read.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Act<R, N, V> {
     /// Read the birth record, whether its name leads to the database, and the disposition of a reserved fork.
     Record,
