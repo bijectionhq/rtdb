@@ -51,7 +51,9 @@
       ],
       "require": {
         "FX2 only a connection of the pool relay carries a call about a family member": "if admission_step::stray_member\\(route, origin\\.relayed\\) \\{\\s*return Err\\(routed_origin_refused\\(\\)\\);\\s*\\}",
-        "FX2 the receiving listener re-admits the chain against the routed proof": "let chain = login::capability_chain\\(headers\\)\\?;[\\s\\S]*?login::admit_chain\\(\\s*&inner\\.authenticator, origin\\.listener, &credentials, peer\\.as_deref\\(\\), \"gRPC\",\\s*chains, raw, origin\\.proof, inner\\.wall\\.now\\(\\),\\s*\\)\\.await"
+        "FX2 certificate login uses the proof of the admitted origin": "let logging_in = self\\.log_in\\(&origin, credentials\\);[\\s\\S]*?Credentials::None => inner\\.authenticator\\.admit_certificate\\(origin\\.proof\\)\\.map_err\\(login::auth_error\\),",
+        "FX2 bearer login requires secret transport and checks the presented token at the listener time": "Credentials::Bearer\\(token\\) => \\{\\s*origin\\.listener\\.require_secret_transport\\(\\)\\.map_err\\(login::auth_error\\)\\?;\\s*inner\\.bearers\\.as_ref\\(\\)\\s*\\.ok_or_else\\(\\|\\| login::unauthenticated\\(\"No database issuer configured\"\\)\\)\\?\\s*\\.admit\\(token\\.as_bytes\\(\\), inner\\.wall\\.now\\(\\)\\)\\.await\\.map_err\\(login::auth_error\\)",
+        "FX2 the listener checks the origin before assigning the route its seat": "let origin = self\\.origin_for\\(origin, route\\)\\?;\\s*let delivery_route = headers\\.get\\(DELEGATION_HEADER\\);\\s*let seat = admission_step::seat\\(route\\);"
       }
     },
     {
@@ -59,7 +61,7 @@
         "rust/crates/grpc/src/login.rs"
       ],
       "require": {
-        "FX2 the shared login passes the connection proof through to chain admission": "pub async fn admit_chain\\([\\s\\S]*?require_chain_key\\(proof\\)\\.map_err\\(auth_error\\)\\?;[\\s\\S]*?chains\\.admit_login\\(raw, proof, outcome, now\\)\\.await"
+        "FX2 configured login cannot accept a bearer as an account": "async fn outcome\\([\\s\\S]*?Credentials::Bearer\\(_\\) => Err\\(unauthenticated\\(\"unknown session\"\\)\\),"
       }
     },
     {
