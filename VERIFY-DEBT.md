@@ -993,6 +993,8 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - tidy(verification): follow moved proof sources and retire removed targets (unverified) — Run the changed Verus areas and their negative controls, review remaining coverage and mutation text against the new implementations, and reconcile proof summaries after the credential, erasure, delivery and deadline cutovers.
 
+- fix(wire): preserve refusal nesting after reservation retirement (unverified) — Exercise protobuf generation and descriptor tests for Refusal and ErrorDiagnostics and check Admin lifecycle and domain principal wire consumers after fed3e8e9556.
+
 - tidy(storage): reconcile persisted names after wire cutovers (unverified) — Run `dev/check-static.sh` and `cargo test --locked -p rtdb-cell-registers` at qualification and verify fresh deployment round trips for each reset wire family.
 
 - refactor(value): separate behavioral kinds from public refusal codes (unverified)

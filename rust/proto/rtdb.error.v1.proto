@@ -310,9 +310,6 @@ message RouteRefusal {
   }
 }
 
-  reserved "limit";
-}
-
 message ErrorDiagnostics {
   // Present only when a producer diagnosed a delay; used only as a backoff floor on Later.
   optional google.protobuf.Duration retry_after = 1;

@@ -131,8 +131,6 @@ message Refusal {
       reserved "site";
     }
   }
-    reserved "limit";
-  }
   message UnknownTable { Table table = 1; }
   message IncompatibleDefinition {
     uint32 mutation_index = 1;
