@@ -21,7 +21,7 @@
         "rust/crates/grpc/src/egress.rs"
       ],
       "require": {
-        "every answer of a listener ends in order only after its status": "pub fn fenced\\([^{]*\\{\\s*whole_answer\\(response\\)\\.map\\(\\|body\\| \\{\\s*let body = Body::new\\(body\\);"
+        "every answer of a listener ends in order only after its status": "pub fn watch_response\\([^{]*\\{\\s*whole_answer\\(response\\)\\.map\\(\\|body\\| \\{\\s*let body = Body::new\\(body\\);"
       }
     },
     {
