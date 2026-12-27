@@ -298,6 +298,34 @@ impl LineageSuccessors {
         Ok(overlay)
     }
 
+    fn chain_too_long(file: &publication::File) -> Anomaly {
+        corrupt(format!("{} links more than {SUCCESSOR_CHAIN} successors", file.trie_key.as_deref().unwrap_or("a file")))
+    }
+
+    fn replace_metadata(replaced: &mut publication::File, patch: publication::File) {
+        if let Some(data) = patch.data {
+            replaced.data = Some(data);
+            replaced.cold_unit = None;
+            replaced.pair_sha256 = None;
+            replaced.dir_commitment = None;
+        }
+        replaced.metadata = patch.metadata;
+        replaced.run_index = patch.run_index;
+        // The patch carries the file's whole index section set, each section an erased version's entries reached
+        // rewritten without them.
+        replaced.sections = patch.sections;
+        replaced.unit_set = None;
+        replaced.unit_count = None;
+        replaced.index_backfills.clear();
+    }
+
+    fn retain_artefacts(replaced: &mut publication::File, key: &ObjectKey) {
+        let view = rtdb_format::derived::OwnerView::Patched { metadata_key: key.to_string() };
+        replaced.artefacts.retain(|artefact| {
+            artefact.metadata.as_ref().is_some_and(|record| record.typed_owner_view() == view)
+        });
+    }
+
     /// `file` through every successor it has here, with the erases whose patches the walk met, or `None` where it has none.
     async fn follow_with(&self, file: &Arc<publication::File>, read: ChainRead) -> Result<Option<FollowedFile>> {
         let mut followed: Option<publication::File> = None;
@@ -309,37 +337,28 @@ impl LineageSuccessors {
             let Some(successor) = self.successor(key, *seal, 0, read).await? else { break };
             links += 1;
             if erasure_step::successor_chain_exceeded(links, SUCCESSOR_CHAIN) {
-                return Err(corrupt(format!("{} links more than {SUCCESSOR_CHAIN} successors", file.trie_key.as_deref().unwrap_or("a file"))));
+                return Err(Self::chain_too_long(file));
             }
             patched_by.insert(patching_erase(&successor.patch)?);
             let patch = read_metadata_patch(self.store.as_ref(), &successor).await?;
             patch_overlay = erasure_step::overlay_after(patch_overlay, patch.overlay, patch.file.data.is_some());
             let replaced = followed.get_or_insert_with(|| file.as_ref().clone());
-            if let Some(data) = patch.file.data {
-                replaced.data = Some(data);
-                replaced.cold_unit = None;
-                replaced.pair_sha256 = None;
-                replaced.dir_commitment = None;
-            }
-            replaced.metadata = patch.file.metadata;
-            replaced.run_index = patch.file.run_index;
-            // The patch carries the file's whole index section set, each section an erased version's entries reached
-            // rewritten without them.
-            replaced.sections = patch.file.sections;
-            replaced.unit_set = None;
-            replaced.unit_count = None;
-            replaced.index_backfills.clear();
+            Self::replace_metadata(replaced, patch.file);
             metadata = sealed_object(replaced.metadata.as_ref())?;
             if metadata.is_none() { return Err(corrupt(format!("{} names an unsealed metadata object", successor.patch))) }
         }
         if let Some(replaced) = &mut followed {
             let (key, _, _) = metadata.ok_or_else(|| corrupt("A followed metadata view has no final object"))?;
-            let view = rtdb_format::derived::OwnerView::Patched { metadata_key: key.to_string() };
-            // Derived files belong to the metadata view they were built from.
-            replaced.artefacts.retain(|artefact| {
-                artefact.metadata.as_ref().is_some_and(|record| record.typed_owner_view() == view)
-            });
+            Self::retain_artefacts(replaced, &key);
         }
+        self.follow_data(file, read, &mut followed, patch_overlay, &mut patched_by).await?;
+        Ok(followed.map(|file| FollowedFile { file: Arc::new(file), patched_by }))
+    }
+
+    async fn follow_data(
+        &self, file: &Arc<publication::File>, read: ChainRead, followed: &mut Option<publication::File>,
+        patch_overlay: Option<BTreeMap<u32, PatchPage>>, patched_by: &mut PatchedBy,
+    ) -> Result<()> {
         let current = followed.as_ref().unwrap_or(file.as_ref());
         if let Some((key, seal, pages)) = sealed_object(current.data.as_ref())? {
             let overlay = match patch_overlay {
@@ -354,7 +373,7 @@ impl LineageSuccessors {
                 sealed.overlay = Some(rtdb_catalog::page_overlay(&view));
             }
         }
-        Ok(followed.map(|file| FollowedFile { file: Arc::new(file), patched_by }))
+        Ok(())
     }
 }
 
@@ -523,90 +542,124 @@ pub(crate) async fn removal_began(store: &UnitStore, key: &ObjectKey) -> Result<
 async fn follow_successors(
     store: &UnitStore, units: &UnitStore, keys: Vec<ObjectKey>, scope: SuccessorWalk<'_>,
 ) -> Result<Walked<Replaced, Anomaly>> {
-    let mut seen: BTreeSet<ObjectKey> = keys.iter().cloned().collect();
-    let mut all = keys.clone();
-    let (mut links, mut unfollowed, mut recorded) = (Vec::new(), Vec::new(), BTreeMap::new());
-    let mut gap: Option<Anomaly> = None;
-    let mut pending = keys;
-    while let Some(key) = pending.pop() {
+    let mut walk = SuccessorInventory {
+        seen: keys.iter().cloned().collect(),
+        reached: Replaced { objects: keys.clone(), ..Replaced::default() },
+        pending: keys,
+        gap: None,
+    };
+    while let Some(key) = walk.pending.pop() {
         if !rtdb_unit_store::unit_name::is_unit(&key) { continue; }
-        let (seal, pages) = match units.header_of(&key).await {
-            Ok(header) => (header.seal, header.page_count()),
+        let Some((seal, pages)) = walk.header(store, units, scope, &key).await? else { continue };
+        let Some(ring) = walk.primary(store, units, scope, &key, seal).await? else { continue };
+        for (_, successor) in ring.object_successors(pages) {
+            walk.follow_patch(store, scope, &key, successor).await?;
+        }
+    }
+    Ok(Walked::new(walk.reached, walk.gap))
+}
+
+/// The first gap and every edge survive deduplication of the objects still to visit.
+struct SuccessorInventory {
+    seen: BTreeSet<ObjectKey>,
+    reached: Replaced,
+    pending: Vec<ObjectKey>,
+    gap: Option<Anomaly>,
+}
+
+impl SuccessorInventory {
+    fn missed(&mut self, key: &ObjectKey, error: Anomaly) {
+        self.gap.get_or_insert(error);
+        self.reached.unfollowed.push(key.clone());
+    }
+
+    async fn header(
+        &mut self, store: &UnitStore, units: &UnitStore, scope: SuccessorWalk<'_>, key: &ObjectKey,
+    ) -> Result<Option<(UnitSeal, u32)>> {
+        match units.header_of(key).await {
+            Ok(header) => Ok(Some((header.seal, header.page_count()))),
             Err(missing @ rtdb_blob::error::Error::MissingObject(_)) => {
-                if scope.accounts_for(store, &key).await? { continue; }
-                let Some(seal) = scope.recorded_seal(&key) else {
-                    gap.get_or_insert(missing.into());
-                    unfollowed.push(key);
-                    continue;
+                if scope.accounts_for(store, key).await? { return Ok(None); }
+                let Some(seal) = scope.recorded_seal(key) else {
+                    self.missed(key, missing.into());
+                    return Ok(None);
                 };
-                // Only the lost header knew how many pages it has, so each page that an object can have is asked.
-                (seal, 1 << rtdb_keys::keyrings::PAGE_BITS)
+                // Without a header ask for every possible page.
+                Ok(Some((seal, 1 << rtdb_keys::keyrings::PAGE_BITS)))
             }
             Err(damaged @ (rtdb_blob::error::Error::CorruptUnit { .. } | rtdb_blob::error::Error::InvalidRange { .. })) if scope.passes_damage() => {
-                gap.get_or_insert(damaged.into());
-                unfollowed.push(key);
-                continue;
+                self.missed(key, damaged.into());
+                Ok(None)
             }
-            Err(error) => return Err(error.into()),
-        };
-        let keyring = match units.keys().primary_keyring(&key, seal).await {
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    async fn primary(
+        &mut self, store: &UnitStore, units: &UnitStore, scope: SuccessorWalk<'_>, key: &ObjectKey, seal: UnitSeal,
+    ) -> Result<Option<rtdb_keys::keyrings::PrimaryKeyring>> {
+        match units.keys().primary_keyring(key, seal).await {
             Err(missing @ rtdb_blob::error::Error::UnitKeyMissing { .. }) => {
-                if !scope.removed(store, &key).await? {
-                    gap.get_or_insert(missing.into());
-                    unfollowed.push(key);
-                }
-                continue;
+                if !scope.removed(store, key).await? { self.missed(key, missing.into()); }
+                Ok(None)
             }
-            result => result?,
-        };
-        for (_, successor) in keyring.object_successors(pages) {
-            let patch = ObjectKey::new(successor.patch.clone())?;
-            links.push((key.clone(), patch.clone()));
-            if !seen.insert(patch.clone()) { continue; }
-            all.push(patch.clone());
-            match PatchKind::of(patch.as_str())? {
-                PatchKind::Pages => pending.push(patch),
-                PatchKind::Metadata => {
-                    let replacement = match read_metadata_patch(store, &successor).await {
-                        // A birth can still route original objects through the edge after its old patches have retired.
-                        Err(error) if error.is(&rtdb_blob::error::MISSING_OBJECT.kind)
-                            || error.has_detail(public::KEY_LOST)
-                            || error.is(&rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::KeyMissing)) =>
-                        {
-                            if !scope.removed(store, &patch).await? {
-                                gap.get_or_insert(error);
-                                unfollowed.push(patch);
-                            }
-                            continue;
-                        }
-                        Err(damaged) if scope.passes_damage() && damaged.has_detail(public::CORRUPT_OBJECT) => {
-                            gap.get_or_insert(damaged);
-                            unfollowed.push(patch);
-                            continue;
-                        }
-                        result => result?,
-                    };
-                    for object in replacement.file.recorded_objects() {
-                        let Reached { key: object, recorded: bytes } = object?;
-                        recorded.insert(object.clone(), bytes);
-                        links.push((patch.clone(), object.clone()));
-                        if seen.insert(object.clone()) {
-                            all.push(object.clone());
-                            pending.push(object);
-                        }
-                    }
-                    for object in replacement.overlay_keys() {
-                        links.push((patch.clone(), object.clone()));
-                        if seen.insert(object.clone()) {
-                            all.push(object.clone());
-                            pending.push(object.clone());
-                        }
-                    }
+            result => Ok(Some(result?)),
+        }
+    }
+
+    fn link(&mut self, from: &ObjectKey, to: &ObjectKey) -> bool {
+        self.reached.links.push((from.clone(), to.clone()));
+        if !self.seen.insert(to.clone()) { return false; }
+        self.reached.objects.push(to.clone());
+        true
+    }
+
+    async fn follow_patch(
+        &mut self, store: &UnitStore, scope: SuccessorWalk<'_>, key: &ObjectKey, successor: Successor,
+    ) -> Result<()> {
+        let patch = ObjectKey::new(successor.patch.clone())?;
+        if !self.link(key, &patch) { return Ok(()); }
+        match PatchKind::of(patch.as_str())? {
+            PatchKind::Pages => self.pending.push(patch),
+            PatchKind::Metadata => {
+                if let Some(replacement) = self.metadata(store, scope, &patch, &successor).await? {
+                    self.enqueue_replacements(&patch, replacement)?;
                 }
             }
         }
+        Ok(())
     }
-    Ok(Walked::new(Replaced { objects: all, links, unfollowed, recorded }, gap))
+
+    async fn metadata(
+        &mut self, store: &UnitStore, scope: SuccessorWalk<'_>, patch: &ObjectKey, successor: &Successor,
+    ) -> Result<Option<patch::Replacement>> {
+        match read_metadata_patch(store, successor).await {
+            Err(error) if erasure_step::patch_lost(
+                error.is(&rtdb_blob::error::MISSING_OBJECT.kind), error.has_detail(public::KEY_LOST),
+                error.is(&rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::KeyMissing)),
+            ) => {
+                if !scope.removed(store, patch).await? { self.missed(patch, error); }
+                Ok(None)
+            }
+            Err(damaged) if erasure_step::skip_damaged_patch(scope.passes_damage(), damaged.has_detail(public::CORRUPT_OBJECT)) => {
+                self.missed(patch, damaged);
+                Ok(None)
+            }
+            result => result.map(Some),
+        }
+    }
+
+    fn enqueue_replacements(&mut self, patch: &ObjectKey, replacement: patch::Replacement) -> Result<()> {
+        for object in replacement.file.recorded_objects() {
+            let Reached { key, recorded } = object?;
+            self.reached.recorded.insert(key.clone(), recorded);
+            if self.link(patch, &key) { self.pending.push(key); }
+        }
+        for key in replacement.overlay_keys() {
+            if self.link(patch, key) { self.pending.push(key.clone()); }
+        }
+        Ok(())
+    }
 }
 
 /// What an erase job did for one erase.

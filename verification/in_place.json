@@ -29184,7 +29184,9 @@
         "rtdb_erasure::passes::erasure::frames::frames_step::kept_segment": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::archive_barrier": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::member_cleared": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
-        "rtdb_erasure::passes::erasure::erasure_step::pass_contended": "rust/crates/erasure/src/passes/erasure/erasure_step.rs"
+        "rtdb_erasure::passes::erasure::erasure_step::pass_contended": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+        "rtdb_erasure::passes::erasure::erasure_step::patch_lost": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+        "rtdb_erasure::passes::erasure::erasure_step::skip_damaged_patch": "rust/crates/erasure/src/passes/erasure/erasure_step.rs"
       },
       "controls": {
         "a_blocked_erase_is_finished": {
@@ -30905,6 +30907,18 @@
           "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
           "find": "    !blocked && moved\n}",
           "replace": "    moved\n}"
+        },
+        "patch_lost_defect": {
+          "function": "rtdb_erasure::passes::erasure::erasure_step::patch_lost",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "    missing || lost || unavailable\n}",
+          "replace": "    missing || unavailable\n}"
+        },
+        "skip_damaged_patch_defect": {
+          "function": "rtdb_erasure::passes::erasure::erasure_step::skip_damaged_patch",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "    disposal && corrupt\n}",
+          "replace": "    corrupt\n}"
         }
       }
     },

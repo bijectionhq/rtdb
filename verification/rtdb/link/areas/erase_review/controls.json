@@ -481,5 +481,19 @@
     "find": "ensures out == (!blocked && moved)",
     "replace": "ensures out == (moved)",
     "theorem": "link_pass_contended"
+  },
+  {
+    "name": "patch_lost_changed",
+    "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "find": "ensures out == (missing || lost || unavailable)",
+    "replace": "ensures out == (missing || unavailable)",
+    "theorem": "link_patch_lost"
+  },
+  {
+    "name": "skip_damaged_patch_changed",
+    "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "find": "ensures out == (disposal && corrupt)",
+    "replace": "ensures out == (corrupt)",
+    "theorem": "link_skip_damaged_patch"
   }
 ]

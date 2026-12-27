@@ -490,4 +490,16 @@ theorem link_pass_contended (blocked moved : Bool) :
 
 #print axioms link_pass_contended
 
+theorem link_patch_lost (missing lost unavailable : Bool) :
+    patch_lost missing lost unavailable ↔ Review.PatchLost missing lost unavailable := by
+  simp [patch_lost, Review.PatchLost]
+
+#print axioms link_patch_lost
+
+theorem link_skip_damaged_patch (disposal corrupt : Bool) :
+    skip_damaged_patch disposal corrupt ↔ Review.SkipDamagedPatch disposal corrupt := by
+  simp [skip_damaged_patch, Review.SkipDamagedPatch]
+
+#print axioms link_skip_damaged_patch
+
 end RTDB.Link.erase_review

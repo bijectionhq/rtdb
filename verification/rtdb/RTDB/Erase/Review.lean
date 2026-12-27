@@ -567,4 +567,10 @@ def MemberCleared (frames images : Bool) : Prop :=
 def PassContended (blocked moved : Bool) : Prop :=
   blocked = false ∧ moved = true
 
+def PatchLost (missing lost unavailable : Bool) : Prop :=
+  missing = true ∨ lost = true ∨ unavailable = true
+
+def SkipDamagedPatch (disposal corrupt : Bool) : Prop :=
+  disposal = true ∧ corrupt = true
+
 end RTDB.Erase.Review

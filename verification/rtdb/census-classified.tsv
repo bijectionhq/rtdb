@@ -12089,6 +12089,7 @@ rust/crates/erasure/src/passes/collector.rs	unknown	shell	builds the order that 
 rust/crates/erasure/src/passes/collector.rs	wait_of	shell	wait_told decides; hands on the wait
 rust/crates/erasure/src/passes/erasure.rs	accounts_for	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	archive_stands	shell	Projects both evidence readings and the member checks into archive_barrier.
+rust/crates/erasure/src/passes/erasure.rs	chain_too_long	shell	Formats the chain bound refusal with the file label when present.
 rust/crates/erasure/src/passes/erasure.rs	check_disposed_archive	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	claim_window	shell	Collects root and staging readings and asks departed then can_retire about each missing member under owner-mask-fence
 rust/crates/erasure/src/passes/erasure.rs	cleared_disposals	shell	clears the late writes of each settled member and records only what disposal_credit returns
@@ -12099,15 +12100,22 @@ rust/crates/erasure/src/passes/erasure.rs	corrupt	shell	thin erasure pass wrappe
 rust/crates/erasure/src/passes/erasure.rs	data_key	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	data_object	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	discharge_issuer	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
+rust/crates/erasure/src/passes/erasure.rs	enqueue_replacements	shell	Records descriptor evidence and queues newly linked descriptor and overlay objects.
 rust/crates/erasure/src/passes/erasure.rs	erase_positions	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	erase_scope	shell	passes the call to ErasePlan::scope; open callees: scope (erasure/src/passes/erasure/plan.rs)
 rust/crates/erasure/src/passes/erasure.rs	failure	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	follow	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
+rust/crates/erasure/src/passes/erasure.rs	follow_data	shell	Installs the patch overlay or reads it from successors, naming each patching erase.
+rust/crates/erasure/src/passes/erasure.rs	follow_patch	shell	Dispatches new page patches to the queue and metadata patches to the descriptor reader.
+rust/crates/erasure/src/passes/erasure.rs	follow_successors	shell	Drains the successor inventory through unit headers and primary keyrings and returns all links and the first gap.
+rust/crates/erasure/src/passes/erasure.rs	follow_with	shell	Follows bounded metadata successors, composes overlay_after, prunes derived files and passes patch provenance through follow_data.
 rust/crates/erasure/src/passes/erasure.rs	follows	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	frame_review_due	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
+rust/crates/erasure/src/passes/erasure.rs	header	shell	Reads the header, consulting accounts_for and the recorded seal on absence and recording disposal gaps.
 rust/crates/erasure/src/passes/erasure.rs	issuer_lineage_resolved	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	leased	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	lineage	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
+rust/crates/erasure/src/passes/erasure.rs	link	shell	Appends every edge and records a destination once through set insertion.
 rust/crates/erasure/src/passes/erasure.rs	log_deadline_incident	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	log_deadline_incident_extra	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	log_held_incident	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
@@ -12120,6 +12128,8 @@ rust/crates/erasure/src/passes/erasure.rs	log_storage_incident	shell	thin erasur
 rust/crates/erasure/src/passes/erasure.rs	log_storage_incident_extra	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	lost_staging	shell	reads the staged payload pages of each lost predecessor through staging_hit
 rust/crates/erasure/src/passes/erasure.rs	may_hold_units	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
+rust/crates/erasure/src/passes/erasure.rs	metadata	shell	Uses patch_lost and skip_damaged_patch to route read failures to removal checks or gap recording.
+rust/crates/erasure/src/passes/erasure.rs	missed	shell	Stores the first gap and appends every unfollowed object.
 rust/crates/erasure/src/passes/erasure.rs	of	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	offer_archive_work	shell	Lists covered and lost members, prioritizes member_needs_archive_review results and arms two frame reviews or runs one image review inline.
 rust/crates/erasure/src/passes/erasure.rs	overlay	shell	follows each successor in turn; successor_hop_exhausted bounds the chain
@@ -12133,16 +12143,19 @@ rust/crates/erasure/src/passes/erasure.rs	passes_damage	shell	thin erasure pass 
 rust/crates/erasure/src/passes/erasure.rs	patch_page	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	patch_prefix	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	patching_erase	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
+rust/crates/erasure/src/passes/erasure.rs	primary	shell	Reads only the primary ring and records an unaccounted missing key as a gap.
 rust/crates/erasure/src/passes/erasure.rs	publish_archive	shell	withdraws or publishes the receipt; unreceipted decides how a visit without one ends
 rust/crates/erasure/src/passes/erasure.rs	raise	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	raise_if_suspended_segment_late	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	recorded_seal	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	removal_began	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	removed	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
+rust/crates/erasure/src/passes/erasure.rs	replace_metadata	shell	Copies the replacement descriptor and clears dependent fields invalidated by metadata or data replacement.
 rust/crates/erasure/src/passes/erasure.rs	resolved	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	resume_after_failure	shell	Offers each unread position to resume_unread and warns on individual recovery failures.
 rust/crates/erasure/src/passes/erasure.rs	resume_archive	shell	reads the entry of an invitation and passes it on, or names why nothing is published
 rust/crates/erasure/src/passes/erasure.rs	resume_unread	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
+rust/crates/erasure/src/passes/erasure.rs	retain_artefacts	shell	Keeps derived records of the final patched owner view.
 rust/crates/erasure/src/passes/erasure.rs	retained_may_hold_units	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	retirement_successors	shell	passes the claims to follow_successors; open callees: follow_successors (this file)
 rust/crates/erasure/src/passes/erasure.rs	rewrite_condemned_owed	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step

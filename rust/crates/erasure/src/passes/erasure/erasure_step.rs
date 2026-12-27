@@ -233,9 +233,31 @@ pub(super) fn pass_contended(blocked: bool, moved: bool) -> bool {
     !blocked && moved
 }
 
+/// Only a missing patch or lost key can be excused by a recorded removal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (missing || lost || unavailable)))]
+// lean-link: erase_review = RTDB.Erase.Review.PatchLost
+pub(super) fn patch_lost(missing: bool, lost: bool, unavailable: bool) -> bool {
+    missing || lost || unavailable
+}
+
+/// Only disposal can proceed past a corrupt metadata patch, retaining a gap.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (disposal && corrupt)))]
+// lean-link: erase_review = RTDB.Erase.Review.SkipDamagedPatch
+pub(super) fn skip_damaged_patch(disposal: bool, corrupt: bool) -> bool {
+    disposal && corrupt
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lost_and_corrupt_patches_need_different_evidence() {
+        assert!(patch_lost(false, true, false));
+        assert!(!patch_lost(false, false, false));
+        assert!(!skip_damaged_patch(false, true));
+        assert!(skip_damaged_patch(true, true));
+    }
 
     #[test]
     fn archive_evidence_must_still_agree_after_recovery() {

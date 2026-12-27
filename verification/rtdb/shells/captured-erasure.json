@@ -520,7 +520,7 @@
         "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {
-        "the successor walk names the erase of each patch it follows": "async fn follow_with\\([\\s\\S]*?patched_by\\.insert\\(patching_erase\\(&successor\\.patch\\)\\?\\);[\\s\\S]*?for page in overlay\\.values\\(\\) \\{ patched_by\\.insert\\(patching_erase\\(page\\.patch\\.as_str\\(\\)\\)\\?\\); \\}[\\s\\S]*?Ok\\(followed\\.map\\(\\|file\\| FollowedFile \\{ file: Arc::new\\(file\\), patched_by \\}\\)\\)"
+        "the successor walk names the erase of each patch it follows": "(?s)async fn follow_with\\(.*?patched_by\\.insert\\(patching_erase\\(&successor\\.patch\\)\\?\\);.*?self\\.follow_data\\(file, read, &mut followed, patch_overlay, &mut patched_by\\)\\.await\\?;\\s*Ok\\(followed\\.map\\(\\|file\\| FollowedFile \\{ file: Arc::new\\(file\\), patched_by \\}\\)\\).*?async fn follow_data\\(.*?for page in overlay\\.values\\(\\) \\{ patched_by\\.insert\\(patching_erase\\(page\\.patch\\.as_str\\(\\)\\)\\?\\); \\}"
       }
     },
     {
