@@ -1886,3 +1886,22 @@ mod single_log_recovery {
         assert!(single.open_hosted_quorum().is_err());
     }
 }
+
+#[test]
+fn an_empty_point_has_exactly_one_encoding() {
+    assert!(matches!(read_proof(&[0]), Some(DurablePoint::Empty)));
+    for bytes in [&[][..], &[0, 0], &[1], &[2]] {
+        assert!(read_proof(bytes).is_none());
+    }
+}
+
+#[test]
+fn parked_proof_requires_every_coordinate_and_a_root() {
+    use seal_evidence_step::binds_parked_head;
+    assert!(binds_parked_head(true, true, 7, 7, true, true));
+    assert!(!binds_parked_head(false, true, 7, 7, true, true));
+    assert!(!binds_parked_head(true, false, 7, 7, true, true));
+    assert!(!binds_parked_head(true, true, 6, 7, true, true));
+    assert!(!binds_parked_head(true, true, 7, 7, false, true));
+    assert!(!binds_parked_head(true, true, 7, 7, true, false));
+}

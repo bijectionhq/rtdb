@@ -374,4 +374,12 @@ theorem admitted_occurrence {left over : Bool} {frame memory width remaining chi
 #print axioms link_next_exceeds
 #print axioms admitted_occurrence
 
+theorem link_join_read (queries : Nat) (unwitnessed report pageLimit speculative : Bool) :
+    join_read queries unwitnessed report pageLimit speculative ↔
+      joinRead queries unwitnessed report pageLimit speculative := by
+  cases unwitnessed <;> cases report <;> cases pageLimit <;> cases speculative <;>
+    simp [join_read, joinRead, and_assoc]
+
+#print axioms link_join_read
+
 end RTDB.Link.wire_evidence

@@ -1,5 +1,12 @@
 [
   {
+    "name": "join_accepts_other_queries",
+    "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+    "find": "out == (queries == 0 && unwitnessed",
+    "replace": "out == (queries >= 0 && unwitnessed",
+    "theorem": "link_join_read"
+  },
+  {
     "name": "untimed_cursor_for_wrong_second_tag",
     "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "find": "Some(bytes) => match tail {\n            None => None,",

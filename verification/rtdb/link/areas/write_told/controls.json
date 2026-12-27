@@ -1,5 +1,12 @@
 [
   {
+    "name": "pin_rewrites_specific_reason",
+    "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
+    "find": "out == (unavailable && may_have_applied)",
+    "replace": "out == may_have_applied",
+    "theorem": "link_pin_untaken"
+  },
+  {
     "name": "a_repeated_header_can_settle",
     "file": "rust/crates/adapter-api/src/status/admission/step.rs",
     "find": "if metadata { count == 1 } else { count == 0 }",

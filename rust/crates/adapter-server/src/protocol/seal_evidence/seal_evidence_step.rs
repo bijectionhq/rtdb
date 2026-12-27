@@ -256,6 +256,33 @@ pub fn frame_fact_is_unsupported_extension(is_extension_unsupported: bool) -> bo
     is_extension_unsupported
 }
 
+/// Only the empty point forbids payload bytes at the tag boundary.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum PointForm { Empty, Checkpoint }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out == Some(PointForm::Empty)) <==> (tag == 0 && payload == 0),
+    (out == Some(PointForm::Checkpoint)) <==> tag == 1,
+    out is None <==> (tag != 1 && (tag != 0 || payload != 0)),
+))]
+pub(super) fn point_form(tag: u8, payload: usize) -> Option<PointForm> {
+    match tag {
+        0 if payload == 0 => Some(PointForm::Empty),
+        1 => Some(PointForm::Checkpoint),
+        _ => None,
+    }
+}
+
+/// A checkpoint binds all coordinates of the parked head, including the root.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (rooted && same_log && through == parked && same_chain && same_root),
+))]
+pub(super) fn binds_parked_head(
+    rooted: bool, same_log: bool, through: u64, parked: u64, same_chain: bool, same_root: bool,
+) -> bool {
+    rooted && same_log && through == parked && same_chain && same_root
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::{FloorProof, read_floor, write_floor};

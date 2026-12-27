@@ -4398,6 +4398,7 @@
         "rtdb_adapter_server::protocol::decode::data_step::clamp_read_wait_millis": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
         "rtdb_adapter_server::protocol::decode::data_step::family_cursor_len_valid": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
         "rtdb_adapter_server::protocol::decode::data_step::held_segment_matches_signed": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+        "rtdb_adapter_server::protocol::decode::data_step::join_read": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
         "rtdb_adapter_server::protocol::decode::data_step::max_page_bytes_valid": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
         "rtdb_adapter_server::protocol::decode::data_step::payload_bytes": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
         "rtdb_adapter_server::protocol::decode::data_step::query_has_staged_edits": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
@@ -4596,6 +4597,7 @@
         "rtdb_adapter_server::protocol::renewal_step::retry_micros": "rust/crates/adapter-server/src/protocol/renewal_step.rs",
         "rtdb_adapter_server::protocol::requirement_step::judge": "rust/crates/adapter-server/src/protocol/requirement_step.rs",
         "rtdb_adapter_server::protocol::requirement_step::known_feature": "rust/crates/adapter-server/src/protocol/requirement_step.rs",
+        "rtdb_adapter_server::protocol::seal_evidence::seal_evidence_step::binds_parked_head": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
         "rtdb_adapter_server::protocol::seal_evidence::seal_evidence_step::created_birth_genesis_valid": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
         "rtdb_adapter_server::protocol::seal_evidence::seal_evidence_step::created_birth_identity_valid": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
         "rtdb_adapter_server::protocol::seal_evidence::seal_evidence_step::decode_genesis_source": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
@@ -4609,6 +4611,7 @@
         "rtdb_adapter_server::protocol::seal_evidence::seal_evidence_step::parked_cut_matches": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
         "rtdb_adapter_server::protocol::seal_evidence::seal_evidence_step::parked_exact_continuity_valid": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
         "rtdb_adapter_server::protocol::seal_evidence::seal_evidence_step::parked_exact_shape_valid": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+        "rtdb_adapter_server::protocol::seal_evidence::seal_evidence_step::point_form": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
         "rtdb_adapter_server::protocol::seal_evidence::seal_evidence_step::read_floor": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
         "rtdb_adapter_server::protocol::seal_evidence::seal_evidence_step::restored_opening_continuity_valid": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
         "rtdb_adapter_server::protocol::seal_evidence::seal_evidence_step::seal_has_batch_bytes": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
@@ -4639,6 +4642,7 @@
         "rtdb_adapter_server::protocol::status::status_step::grpc_code_reason_group": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::status_step::handler_unsettled": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::status_step::observe_page_opening_kind": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
+        "rtdb_adapter_server::protocol::status::status_step::pin_untaken": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::status_step::refusal_route": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::status_step::relayed_placed_next": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::status_step::status_after_handoff_rechecks": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
@@ -5137,6 +5141,12 @@
           "find": "if micros > u64::MAX as u128 { u64::MAX }",
           "replace": "if micros > u64::MAX as u128 { 0 }"
         },
+        "empty_point_takes_a_suffix": {
+          "function": "rtdb_adapter_server::protocol::seal_evidence::seal_evidence_step::point_form",
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "find": "0 if payload == 0 => Some(PointForm::Empty)",
+          "replace": "0 => Some(PointForm::Empty)"
+        },
         "envelope_demands_a_capability": {
           "function": "rtdb_adapter_server::cell::heads::route::reach_step::cell_reach",
           "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
@@ -5449,6 +5459,12 @@
           "find": "Work::ChangesUnderKey => true,\n        Work::Reads | Work::Changes | Work::ChangesByOrder => false,",
           "replace": "Work::ChangesUnderKey => false,\n        Work::Reads | Work::Changes | Work::ChangesByOrder => false,"
         },
+        "join_reads_a_speculative_head": {
+          "function": "rtdb_adapter_server::protocol::decode::data_step::join_read",
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "find": "&& !page_limit && !speculative\n}",
+          "replace": "&& !page_limit\n}"
+        },
         "keyed_write_settled_before_handoff": {
           "function": "rtdb_adapter_server::protocol::status::effect::write_behind",
           "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
@@ -5545,11 +5561,23 @@
           "find": "work == if report { queries } else { 0 }",
           "replace": "work <= if report { queries } else { 0 }"
         },
+        "parked_checkpoint_ignores_root": {
+          "function": "rtdb_adapter_server::protocol::seal_evidence::seal_evidence_step::binds_parked_head",
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "find": "through == parked && same_chain && same_root\n}",
+          "replace": "through == parked && same_chain\n}"
+        },
         "partial_genesis_id": {
           "function": "rtdb_adapter_server::verbs::directory::directory_step::segment_named",
           "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
           "find": "else { id == 0 && chain == 0",
           "replace": "else { chain == 0"
+        },
+        "pin_rewrites_settled_failure": {
+          "function": "rtdb_adapter_server::protocol::status::status_step::pin_untaken",
+          "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
+          "find": "    unavailable && may_have_applied\n}",
+          "replace": "    unavailable\n}"
         },
         "placed_count_skipped": {
           "function": "rtdb_adapter_server::data::adapter_step::placed_summary",

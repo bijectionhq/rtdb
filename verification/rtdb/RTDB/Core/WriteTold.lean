@@ -139,4 +139,10 @@ theorem recorded_settlement (reason uncertain : Bool) :
 #print axioms continuing_settles
 #print axioms told_iff
 
+def pinUntaken (unavailable mayHaveApplied : Bool) : Prop :=
+  unavailable = true ∧ mayHaveApplied = true
+
+theorem settled_pin_keeps_reason (unavailable : Bool) : ¬ pinUntaken unavailable false := by
+  simp [pinUntaken]
+
 end RTDB.Core.WriteTold

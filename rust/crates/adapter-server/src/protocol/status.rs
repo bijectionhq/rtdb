@@ -135,9 +135,10 @@ pub(crate) fn feed_refusal(pin: FeedPin, reason: Reason) -> Refusal {
 /// The reason that a refused request for a named pin tells. Where nobody knows whether the writer took the pin's floor, or
 /// gave it up, the refusal says that, and the caller settles it with the same request.
 fn pin_reason(reason: Reason, effect: RefusalEffect) -> Reason {
-    match reason {
-        Reason::Unavailable(_) if effect == RefusalEffect::MayHaveApplied => Reason::PinFloorUntaken(Empty {}),
-        reason => reason,
+    if status_step::pin_untaken(matches!(reason, Reason::Unavailable(_)), effect == RefusalEffect::MayHaveApplied) {
+        Reason::PinFloorUntaken(Empty {})
+    } else {
+        reason
     }
 }
 

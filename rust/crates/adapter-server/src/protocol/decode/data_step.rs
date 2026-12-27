@@ -229,3 +229,12 @@ pub fn clamp_read_wait_millis(wait_millis: u32, max_millis: u64) -> u64 {
         max_millis
     }
 }
+
+/// A join consumes the whole committed read and has no per-query options.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (queries == 0 && unwitnessed && !report && !page_limit && !speculative),
+))]
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.joinRead
+pub(super) fn join_read(queries: usize, unwitnessed: bool, report: bool, page_limit: bool, speculative: bool) -> bool {
+    queries == 0 && unwitnessed && !report && !page_limit && !speculative
+}

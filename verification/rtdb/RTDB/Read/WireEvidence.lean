@@ -438,4 +438,12 @@ theorem exact_pins (same : Bool) (p q : Nat) :
 #print axioms complete_pair
 #print axioms exact_pins
 
+def joinRead (queries : Nat) (unwitnessed report pageLimit speculative : Bool) : Prop :=
+  queries = 0 ∧ unwitnessed = true ∧ report = false ∧ pageLimit = false ∧ speculative = false
+
+theorem join_excludes_records {queries : Nat} {unwitnessed report pageLimit speculative recorded : Bool}
+    (join : joinRead queries unwitnessed report pageLimit speculative)
+    (mode : permitted unwitnessed recorded) : recorded = false :=
+  mode join.2.1
+
 end RTDB.Read.WireEvidence

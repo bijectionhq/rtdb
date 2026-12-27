@@ -1131,6 +1131,7 @@ rust/crates/adapter-server/src/admin/root_admin.rs	connect	shell	opens one strea
 rust/crates/adapter-server/src/admin/root_admin.rs	connect_info	shell	clones the peer that the connection was admitted with
 rust/crates/adapter-server/src/admin/root_admin.rs	connect_operator	shell	makes one call and words its error
 rust/crates/adapter-server/src/admin/root_admin.rs	drain	shell	makes one call and words its error
+rust/crates/adapter-server/src/admin/root_admin.rs	failover_region	shell	opens an operator channel, forwards one failover request and unwraps the reply or maps the refusal
 rust/crates/adapter-server/src/admin/root_admin.rs	move_database	shell	makes one call and words its error
 rust/crates/adapter-server/src/admin/root_admin.rs	poll_flush	shell	passes the call on with its own arguments
 rust/crates/adapter-server/src/admin/root_admin.rs	poll_read	shell	passes the call on with its own arguments
@@ -1148,6 +1149,7 @@ rust/crates/adapter-server/src/cell/heads.rs	confirmed	shell	Maps each Confirmed
 rust/crates/adapter-server/src/cell/heads.rs	floor_evidence	shell	Projects the boundary seal and frame together, takes the inherited cut from the birth proof and dispatches the three cases through write_floor
 rust/crates/adapter-server/src/cell/heads.rs	moved	shell	puts each value in the field that names it
 rust/crates/adapter-server/src/cell/heads.rs	name_gone	shell	Projects NameGone to its typed refusal and renders the redirect and optional prefix paired by lost_rescope
+rust/crates/adapter-server/src/cell/heads.rs	proof_bytes	shell	wraps the canonical durable_point_bytes encoding in Bytes
 rust/crates/adapter-server/src/cell/heads.rs	unbound	shell	Projects the binding refusal into Unbound and renders only the state permitted by tells
 rust/crates/adapter-server/src/cell/heads/route.rs	access	shell	gives a reference to its own field
 rust/crates/adapter-server/src/cell/heads/route.rs	admitted_here	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
@@ -2015,6 +2017,7 @@ rust/crates/adapter-server/src/ingress.rs	ingress_refusal	shell	ingress_step::ke
 rust/crates/adapter-server/src/ingress.rs	lost_call	shell	maps the loss verdict to a deadline or transport status carrying the handed-off effect
 rust/crates/adapter-server/src/ingress.rs	lost_open	shell	passes the loss claim to feed_status on local expiry or feed_open_status on a channel refusal
 rust/crates/adapter-server/src/ingress.rs	new	shell	starts with an empty channel map
+rust/crates/adapter-server/src/ingress.rs	open_channel	shell	opens the pool transport over the supplied stream and reports the ingress I/O anomaly on failure
 rust/crates/adapter-server/src/ingress.rs	passed_deadline	shell	walks the transport error chain for the tonic timeout type
 rust/crates/adapter-server/src/ingress.rs	private_exchange	shell	names the refusal of a family exchange that a client sends
 rust/crates/adapter-server/src/ingress.rs	refuse_family_exchange	shell	maps family_exchange_path to the refusal
@@ -2094,6 +2097,7 @@ rust/crates/adapter-server/src/protocol/decode/cell.rs	try_from	shell	thin cell-
 rust/crates/adapter-server/src/protocol/decode/data.rs	charge_walked	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	check_bytes	shell	Checks aggregate continuation credit against the type allowance and charges payload_bytes against the request budget.
 rust/crates/adapter-server/src/protocol/decode/data.rs	check_frame_budget	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
+rust/crates/adapter-server/src/protocol/decode/data.rs	check_read_join	shell	passes the request shape to join_read and decodes each named relation with table
 rust/crates/adapter-server/src/protocol/decode/data.rs	check_read_redemption	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	database	shell	Wraps the 16 bytes admitted by exact_bytes as DatabaseId or reports an invalid request
 rust/crates/adapter-server/src/protocol/decode/data.rs	decode	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
@@ -2170,6 +2174,7 @@ rust/crates/adapter-server/src/protocol/interests.rs	add_scope	shell	Interest in
 rust/crates/adapter-server/src/protocol/interests.rs	admission	shell	gives back what it holds
 rust/crates/adapter-server/src/protocol/interests.rs	admit	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-server/src/protocol/interests.rs	amend_rows	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
+rust/crates/adapter-server/src/protocol/interests.rs	authorities_asked	shell	buffers calls for live authorities under lasts_a_handoff and cuts_short and returns each result or Unauthorized with its handle
 rust/crates/adapter-server/src/protocol/interests.rs	authorities_lapsed	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-server/src/protocol/interests.rs	authorities_released	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-server/src/protocol/interests.rs	decode	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
@@ -2339,6 +2344,8 @@ rust/crates/adapter-server/src/protocol/seal_evidence.rs	from	shell	Wire seal-ev
 rust/crates/adapter-server/src/protocol/seal_evidence.rs	last_restore_evidence	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-server/src/protocol/seal_evidence.rs	parked_fence	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-server/src/protocol/seal_evidence.rs	parked_fence_parts	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
+rust/crates/adapter-server/src/protocol/seal_evidence.rs	proof_is_of	shell	decodes the point and passes checkpoint and head coordinates to binds_parked_head
+rust/crates/adapter-server/src/protocol/seal_evidence.rs	read_proof	shell	decodes the payload selected by point_form and requires a byte-for-byte round trip through durable_point_bytes
 rust/crates/adapter-server/src/protocol/seal_evidence.rs	read_restore_chain_page	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-server/src/protocol/seal_evidence.rs	restored_record_opening	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-server/src/protocol/seal_evidence.rs	seal_evidence	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
@@ -2390,6 +2397,7 @@ rust/crates/adapter-server/src/protocol/status.rs	observe_wire_edep	shell	gRPC s
 rust/crates/adapter-server/src/protocol/status.rs	open_effect	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-server/src/protocol/status.rs	open_refusal	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-server/src/protocol/status.rs	outcome_unknown	shell	class::outcome_unknown decides; open callees: class (this file)
+rust/crates/adapter-server/src/protocol/status.rs	pin_reason	shell	renders PinFloorUntaken when pin_untaken selects it and otherwise returns the original reason
 rust/crates/adapter-server/src/protocol/status.rs	read_status	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-server/src/protocol/status.rs	reason_for_code	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-server/src/protocol/status.rs	reason_for_group	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect

@@ -604,8 +604,9 @@ fn check_read_redemption(request: &proto::ReadRequest, at: ReadAt) -> std::resul
 /// speculative head answers none.
 fn check_read_join(request: &proto::ReadRequest, at: ReadAt) -> std::result::Result<(), Status> {
     let Some(join) = &request.join else { return Ok(()) };
-    let alone = request.queries.is_empty() && request.unwitnessed && !request.report_work && request.max_page_bytes.is_none();
-    if !alone || at == ReadAt::Speculative {
+    if !data_step::join_read(
+        request.queries.len(), request.unwitnessed, request.report_work, request.max_page_bytes.is_some(), at == ReadAt::Speculative,
+    ) {
         return Err(invalid_request_status("a join is the one question of a committed, unwitnessed read"));
     }
     for relation in join.base.iter().chain(join.steps.iter().filter_map(|step| step.relation.as_ref())) {

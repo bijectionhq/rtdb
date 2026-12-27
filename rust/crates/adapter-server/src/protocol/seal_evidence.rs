@@ -61,10 +61,11 @@ pub fn fence_backed(evidence: FenceBacked) -> proto::FenceBacked {
 
 /// The proof that a head carries on the wire. `None` for any bytes that [`durable_point_bytes`] does not write.
 pub(crate) fn read_proof(bytes: &[u8]) -> Option<DurablePoint> {
-    let point = match bytes.split_first()? {
-        (0, []) => DurablePoint::Empty,
-        (1, checkpoint) => DurablePoint::Checkpoint(Box::new(Checkpoint::decode(checkpoint)?)),
-        _ => return None,
+    use seal_evidence_step::PointForm;
+    let (&tag, payload) = bytes.split_first()?;
+    let point = match seal_evidence_step::point_form(tag, payload.len())? {
+        PointForm::Empty => DurablePoint::Empty,
+        PointForm::Checkpoint => DurablePoint::Checkpoint(Box::new(Checkpoint::decode(payload)?)),
     };
     (durable_point_bytes(&point) == bytes).then_some(point)
 }
@@ -104,9 +105,11 @@ pub fn verify_parked_exact(head: &proto::HeadEvidence) -> Result<VerifiedSeal, S
 fn proof_is_of(parked: &proto::ParkedHead, genesis: &SegmentGenesis) -> Result<bool, SealRefused> {
     let proof = read_proof(&parked.proof).ok_or(SealRefused::Malformed)?;
     Ok(proof.checkpoint().is_some_and(|checkpoint| {
-        checkpoint.has_root() && checkpoint.log_ref == genesis.log_ref && checkpoint.through.0 == parked.through
-            && checkpoint.chain.as_slice() == parked.chain.as_ref()
-            && checkpoint.opaque_root_digest.as_slice() == parked.opaque_root_digest.as_ref()
+        seal_evidence_step::binds_parked_head(
+            checkpoint.has_root(), checkpoint.log_ref == genesis.log_ref, checkpoint.through.0, parked.through,
+            checkpoint.chain.as_slice() == parked.chain.as_ref(),
+            checkpoint.opaque_root_digest.as_slice() == parked.opaque_root_digest.as_ref(),
+        )
     }))
 }
 
