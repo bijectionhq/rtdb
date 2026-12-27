@@ -8,7 +8,7 @@ This check closes that escape hatch in production code:
 1. A method access to open_units may appear in production code only in `crates/blob/src/spaces.rs` (its definition) and
    `crates/unit-store/src/unit_store.rs` (its sole consumer, `UnitStore::open_provider`).
 2. Outside `rtdb-blob` and `rtdb-unit-store`, production code may neither name `UnitSpace` nor call
-   `units.{publish, publish_file, stage}(...)`.
+   `units.{publish, stage}(...)`.
 
 Test code (`#[cfg(test)]`, `tests/`/`benches/`/`examples/`, and test-only features) is exempt.
 
@@ -33,7 +33,7 @@ UNIT_SPACE_ALLOWED_CRATES = {'rtdb-blob', 'rtdb-unit-store'}
 OPEN_UNITS_RE = re.compile(r'(?:\.|::)\s*open_units\b(?!\s*::(?!\s*<))')
 UNIT_SPACE_TYPE_RE = re.compile(r'\bUnitSpace\b')
 UNITS_WRITE_RE = re.compile(
-    r'\bunits\s*\.\s*(publish|publish_file|stage)\s*(?:::\s*<[^>]*>\s*)?\('
+    r'\bunits\s*\.\s*(publish|stage)\s*(?:::\s*<[^>]*>\s*)?\('
 )
 
 
@@ -111,10 +111,10 @@ def selftest():
             'pub async fn raw_write(units: &T, key: &K, bytes: Bytes) { let _ = units.publish(key, bytes).await; }\n',
         ),
         (
-            'writer units.publish_file outside storage',
+            'writer qualified units.publish outside storage',
             'rtdb-writer',
             'crates/writer/src/opener.rs',
-            'pub async fn raw_file(self) { let _ = self.units.publish_file(&k, path).await; }\n',
+            'pub async fn raw_bytes(self) { let _ = self.units.publish(&k, bytes).await; }\n',
         ),
         (
             'host units.stage outside storage',

@@ -344,7 +344,7 @@ impl BlobStore for Provider {
     async fn transfer_fork(&self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject) -> Result<ForkReply<CreateOutcome>> {
         let upload = self.fork_upload(token)?;
         let stage = self.stage_key(&upload)?;
-        let ready = ready_body(payload.into_verified_bytes(token.key(), expected).await?)?;
+        let ready = ready_body(payload.into_verified_bytes(token.key(), expected)?)?;
         self.run(&ReadContext::foreground(), ready.len() as u64, move |store| async move {
             let name = stage.as_str();
             let (body, tag) = store.get(name).await.map_err(|e| failure(name, e))?
@@ -375,7 +375,7 @@ impl BlobStore for Provider {
         let id = UploadOperationId::mint();
         let token = UploadToken::mint(self.profile.namespace.clone(), key.clone(), UPLOAD, id.0.as_bytes());
         let stage = self.stage_key(&token)?;
-        let ready = ready_body(payload.into_bytes().await?)?;
+        let ready = ready_body(payload.0)?;
         self.run(&ReadContext::foreground(), ready.len() as u64, move |store| async move {
             store.put_if_none_match(stage.as_str(), ready).await.map_err(|e| failure(stage.as_str(), e))
         }).await?;
@@ -510,10 +510,10 @@ mod tests {
             "none".into(), crate::StageExpiry { observed: "test".into(), max_age: std::time::Duration::from_secs(60) }).unwrap();
         let key = ObjectKey::new("immutable/one").unwrap();
         let bytes = Bytes::from_static(b"one");
-        let revoked = open().stage(&key, StagePayload::Bytes(bytes.clone())).await.unwrap();
+        let revoked = open().stage(&key, StagePayload(bytes.clone())).await.unwrap();
         assert_eq!(open().abort(&revoked).await.unwrap(), AbortOutcome::Revoked);
         assert!(open().complete(&revoked).await.is_err());
-        let upload = open().stage(&key, StagePayload::Bytes(bytes.clone())).await.unwrap();
+        let upload = open().stage(&key, StagePayload(bytes.clone())).await.unwrap();
         let CreateOutcome::Created(tag) = open().complete(&upload).await.unwrap() else { panic!() };
         assert_eq!(open().completed(&upload).await.unwrap().unwrap().tag, tag);
         assert!(open().completed(&revoked).await.unwrap().is_none());

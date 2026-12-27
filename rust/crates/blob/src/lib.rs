@@ -52,7 +52,7 @@ pub use object::{
     AbortOutcome, BlobMeta, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome, Dated,
     DeleteOutcome, EraseOutcome, ExpectedObject, ForkReply, ForkUploadId, ForkUploadToken,
     Gathering, ListContinuation, ListPage, Listing, ListingWalk, Observed, ReadSince, ReplaceOutcome, StagePayload, UPLOAD_OPERATION_METADATA_KEY, Walked,
-    UploadOperationId, UploadToken, digest_mismatch, file_sha256, reader_sha256,
+    UploadOperationId, UploadToken, digest_mismatch,
     sha256, wrong_size,
 };
 pub use profile::{
@@ -60,7 +60,7 @@ pub use profile::{
     RetentionHolds, StageExpiry, VersionEntry, VersionInventory, VersionPage, Versioning,
 };
 pub use publish::{
-    EndedUploadObservation, Published, publish, publish_file, publish_staged,
+    EndedUploadObservation, Published, publish, publish_staged,
     settle_ended_upload_observation,
 };
 pub use read_lease::ReadLease;
@@ -99,19 +99,13 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn publish_file_hashes_and_verifies_on_retry() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("blob.bin");
-        std::fs::write(&path, b"payload-bytes").unwrap();
-        let store = MemoryBlobStore::without_native_sha256("ns-file");
+    #[test]
+    fn upload_source_must_match_the_sealed_length_and_digest() {
         let key = ObjectKey::new("files/one").unwrap();
-        let first = publish_file(rtdb_effects::system::monotonic().as_ref(), store.as_ref(), &key, &path).await.unwrap();
-        let retry = publish_file(rtdb_effects::system::monotonic().as_ref(), store.as_ref(), &key, &path).await.unwrap();
-        assert_eq!(first.digest, retry.digest);
-        std::fs::write(&path, b"different-len").unwrap();
-        let conflict = publish_file(rtdb_effects::system::monotonic().as_ref(), store.as_ref(), &key, &path).await;
-        assert!(matches!(conflict, Err(Error::ConflictingObject(_))));
+        let digest = sha256(b"hello");
+        publish::verify_source(&key, b"hello", digest, 5).unwrap();
+        assert!(matches!(publish::verify_source(&key, b"hello", digest, 4), Err(Error::CorruptUnit { .. })));
+        assert!(matches!(publish::verify_source(&key, b"other", digest, 5), Err(Error::CorruptUnit { .. })));
     }
 
     #[tokio::test]
@@ -178,7 +172,7 @@ mod tests {
         let s1 = MemoryBlobStore::new("ns-1");
         let s2 = MemoryBlobStore::new("ns-2");
         let key = ObjectKey::new("staged/item").unwrap();
-        let token = s1.stage(&key, StagePayload::Bytes(Bytes::from_static(b"abc"))).await.unwrap();
+        let token = s1.stage(&key, StagePayload(Bytes::from_static(b"abc"))).await.unwrap();
         let ctx = ReadContext::foreground();
         assert!(matches!(s1.read(&key, None, &ctx).await, Err(Error::MissingObject(_))));
         assert!(matches!(s2.complete(&token).await, Err(Error::ForeignUploadToken { .. })));
@@ -188,7 +182,7 @@ mod tests {
         assert!(s1.complete(&token).await.is_err());
         assert_eq!(s1.completed(&token).await.unwrap(), None);
 
-        let token2 = s1.stage(&key, StagePayload::Bytes(Bytes::from_static(b"abc"))).await.unwrap();
+        let token2 = s1.stage(&key, StagePayload(Bytes::from_static(b"abc"))).await.unwrap();
         let published = publish_staged(s1.as_ref(), &token2, sha256(b"abc"), 3).await.unwrap();
         assert_eq!(published.size, 3);
         let meta2 = s1.completed(&token2).await.unwrap().expect("token2 completed");
@@ -411,27 +405,27 @@ mod tests {
         let key = ObjectKey::new("staged/item").unwrap();
         let digest = sha256(b"hello");
         let store = LostReplies::new(&[Fate::Lands]);
-        let token = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"hello"))).await.unwrap();
+        let token = store.stage(&key, StagePayload(Bytes::from_static(b"hello"))).await.unwrap();
         let published = publish_staged(&store, &token, digest, 5).await.unwrap();
         assert_eq!(store.sends(), 1);
         assert_eq!(published.digest, digest);
 
         let store = LostReplies::new(&[Fate::Vanishes]);
-        let token = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"hello"))).await.unwrap();
+        let token = store.stage(&key, StagePayload(Bytes::from_static(b"hello"))).await.unwrap();
         assert!(matches!(publish_staged(&store, &token, digest, 5).await, Err(Error::Remote { .. })));
 
         let store = LostReplies::new(&[Fate::Rival]);
-        let token = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"hello"))).await.unwrap();
+        let token = store.stage(&key, StagePayload(Bytes::from_static(b"hello"))).await.unwrap();
         assert!(matches!(publish_staged(&store, &token, digest, 5).await, Err(Error::ConflictingObject(_))));
 
         // Definite refusal or aborted token must NOT settle to Published even if matching bytes exist.
         let store = LostReplies::new(&[Fate::Refused]);
         store.inner.create(&key, Bytes::from_static(b"hello")).await.unwrap();
-        let token = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"hello"))).await.unwrap();
+        let token = store.stage(&key, StagePayload(Bytes::from_static(b"hello"))).await.unwrap();
         assert!(matches!(publish_staged(&store, &token, digest, 5).await, Err(Error::PermissionDenied { .. })));
 
         let mem = MemoryBlobStore::new("ns-aborted-occupied");
-        let aborted = mem.stage(&key, StagePayload::Bytes(Bytes::from_static(b"hello"))).await.unwrap();
+        let aborted = mem.stage(&key, StagePayload(Bytes::from_static(b"hello"))).await.unwrap();
         assert_eq!(mem.abort(&aborted).await.unwrap(), AbortOutcome::Revoked);
         mem.create(&key, Bytes::from_static(b"hello")).await.unwrap();
         assert!(matches!(publish_staged(mem.as_ref(), &aborted, digest, 5).await, Err(Error::Closed(_))));
@@ -439,7 +433,7 @@ mod tests {
         // Even when an unknown write error occurs while another upload wrote identical bytes,
         // publish_staged must not falsely credit the non-owning token via content-only read-back.
         let store = LostReplies::new(&[Fate::Vanishes]);
-        let sibling_token = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"hello"))).await.unwrap();
+        let sibling_token = store.stage(&key, StagePayload(Bytes::from_static(b"hello"))).await.unwrap();
         store.inner.create(&key, Bytes::from_static(b"hello")).await.unwrap();
         assert!(matches!(publish_staged(&store, &sibling_token, digest, 5).await, Err(Error::Remote { .. })));
 
@@ -505,7 +499,7 @@ mod tests {
         units.publish(&key, bytes.clone()).await.unwrap();
         let units = units.fork_uploads();
         let token = units.allocate_fork(&key, id, 5).await.unwrap();
-        let published = units.transfer_fork(&key, id, &token, StagePayload::Bytes(bytes.clone()), digest, 5).await.unwrap();
+        let published = units.transfer_fork(&key, id, &token, StagePayload(bytes.clone()), digest, 5).await.unwrap();
         assert!(published.into_publication(&token, &key, digest, 5).is_some());
 
         // 2. On an unconfirmed-cancel provider (S3/Azure), Occupied refuses with Error::Closed so
@@ -518,7 +512,7 @@ mod tests {
         let units = units.fork_uploads();
         let token = units.allocate_fork(&key, id, 5).await.unwrap();
         assert!(matches!(
-            units.transfer_fork(&key, id, &token, StagePayload::Bytes(bytes.clone()), digest, 5).await,
+            units.transfer_fork(&key, id, &token, StagePayload(bytes.clone()), digest, 5).await,
             Err(Error::Closed(_))
         ));
 
@@ -529,7 +523,7 @@ mod tests {
         let units = units.fork_uploads();
         let token = units.allocate_fork(&key, id, 5).await.unwrap();
         assert!(matches!(
-            units.transfer_fork(&key, id, &token, StagePayload::Bytes(bytes), digest, 5).await,
+            units.transfer_fork(&key, id, &token, StagePayload(bytes), digest, 5).await,
             Err(Error::Remote { .. })
         ));
     }

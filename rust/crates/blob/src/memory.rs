@@ -235,7 +235,7 @@ impl BlobStore for MemoryBlobStore {
     }
 
     async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
-        let bytes = payload.into_bytes().await?;
+        let bytes = payload.0;
         let mut state = self.state.lock();
         let id = Uuid::from_u128(u128::from(state.next()?));
         state.stages.insert(id, (key.clone(), Stage::Ready(bytes)));
@@ -285,7 +285,7 @@ impl BlobStore for MemoryBlobStore {
 
     async fn transfer_fork(&self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject) -> Result<ForkReply<CreateOutcome>> {
         let id = self.fork_id(token)?;
-        let bytes = payload.into_verified_bytes(token.key(), expected).await?;
+        let bytes = payload.into_verified_bytes(token.key(), expected)?;
         let mut state = self.state.lock();
         if state.forks.get(&id) != Some(token) { return Err(Error::Closed("Inactive fork upload".into())); }
         state.forks.remove(&id);
@@ -408,7 +408,7 @@ mod tests {
         let key = ObjectKey::new("page").unwrap();
         let ctx = ReadContext::foreground();
         let original = Bytes::from(vec![7; 4096]);
-        let token = store.stage(&key, StagePayload::Bytes(original.clone())).await.unwrap();
+        let token = store.stage(&key, StagePayload(original.clone())).await.unwrap();
         let CreateOutcome::Created(tag) = store.complete(&token).await.unwrap() else { panic!() };
         let full = store.read(&key, None, &ctx).await.unwrap();
         let range = store.read(&key, Some(13..77), &ctx).await.unwrap();

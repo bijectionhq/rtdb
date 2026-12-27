@@ -1,7 +1,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod object_step;
 
-use std::{collections::BTreeSet, fs::File, io::Read, num::NonZeroUsize, path::{Path, PathBuf}};
+use std::{collections::BTreeSet, num::NonZeroUsize};
 
 use bytes::Bytes;
 use rtdb_value::{format_tag, position::PhysicalObjectVersion, timestamp::Timestamp};
@@ -235,36 +235,12 @@ pub struct ListPage {
 
 /// Source bytes for a staged upload.
 #[derive(Clone, Debug)]
-pub enum StagePayload {
-    Bytes(Bytes),
-    File(PathBuf),
-}
-
-pub(crate) async fn read_staged_file(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
-    if tokio::runtime::Handle::try_current()
-        .is_ok_and(|handle| handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread)
-    {
-        std::fs::read(path)
-    } else {
-        tokio::fs::read(path).await
-    }
-}
+pub struct StagePayload(pub Bytes);
 
 impl StagePayload {
-    /// Reads an owned payload for providers whose upload request takes a whole buffer.
-    pub(crate) async fn into_bytes(self) -> Result<Bytes> {
-        match self {
-            Self::Bytes(bytes) => Ok(bytes),
-            Self::File(path) => read_staged_file(&path).await
-                .map(Bytes::from)
-                .map_err(|error| Error::io(&path, error)),
-        }
-    }
-
-    pub async fn into_verified_bytes(self, key: &ObjectKey, expected: ExpectedObject) -> Result<Bytes> {
-        let bytes = self.into_bytes().await?;
-        expected.check(key, sha256(&bytes), bytes.len() as u64)?;
-        Ok(bytes)
+    pub fn into_verified_bytes(self, key: &ObjectKey, expected: ExpectedObject) -> Result<Bytes> {
+        expected.check(key, sha256(&self.0), self.0.len() as u64)?;
+        Ok(self.0)
     }
 }
 
@@ -450,28 +426,6 @@ pub fn digest_mismatch(key: &ObjectKey) -> Error {
 
 pub fn wrong_size(key: &ObjectKey, expected: usize) -> Error {
     Error::ImmutableLength { key: key.to_string(), length: expected }
-}
-
-pub fn file_sha256(path: &Path) -> Result<([u8; 32], u64)> {
-    let mut file = File::open(path).map_err(|error| Error::io(path, error))?;
-    reader_sha256(&mut file, path)
-}
-
-pub fn reader_sha256(file: &mut impl Read, path: &Path) -> Result<([u8; 32], u64)> {
-    let mut context = Sha256::new();
-    let mut buffer = vec![0; 1 << 20];
-    let mut length = 0;
-    loop {
-        let read = file.read(&mut buffer).map_err(|error| Error::io(path, error))?;
-        if read == 0 {
-            break;
-        }
-        let bytes = buffer.get(..read)
-            .ok_or_else(|| Error::io(path, std::io::Error::other("a read returned more than its buffer holds")))?;
-        context.update(bytes);
-        length += read as u64;
-    }
-    Ok((context.finalize().into(), length))
 }
 
 #[cfg(test)]

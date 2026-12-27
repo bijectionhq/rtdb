@@ -10,13 +10,13 @@
 //! A scan reads a unit's ranges through the store and opens only the frames it covers. With a [`PlaintextCache`], a whole unit's opened bytes are kept for the lease of the
 //! keyring that opened them (DEC-E6).
 
-use std::{collections::BTreeMap, io::{Seek, SeekFrom}, ops::Range, path::{Path, PathBuf}, sync::Arc, time::Duration};
+use std::{collections::BTreeMap, io::{Read, Seek, SeekFrom}, ops::Range, path::Path, sync::Arc, time::Duration};
 use crate::publication::UploadTag;
 
 use async_trait::async_trait;
 use bytes::Bytes;
 use sha2::{Digest, Sha256};
-use crate::artefact_io::{ArtefactStager, LocalArtefactStager, StagingDirectory};
+use crate::artefact_io::{ArtefactStager, LocalArtefactStager};
 use rtdb_recovery_proof::replaced::ControlStatements;
 use rtdb_keys::keyrings::{Keyring, KeyringCommit, ObjectErasure, PublicationKeys, RangeLease, UnitKeyrings};
 use rtdb_value::page_layout::{PageLayout, Paging};
@@ -62,7 +62,7 @@ mod unit_store_w35_step;
 /// [`UnitStore`] writes a unit's family to its inner store from nothing else.
 struct SealedUnit<'a> {
     name: &'a UnitName,
-    body: SealedBody,
+    body: Bytes,
     stored: StoredUnit,
     layout: PageLayout,
 }
@@ -73,29 +73,10 @@ enum UnitCreate {
 }
 
 struct SealedFile {
-    spool: SealedSpool,
+    body: Bytes,
     stored: StoredUnit,
     layout: PageLayout,
     plaintext_digest: [u8; 32],
-}
-
-enum SealedBody {
-    Bytes(Bytes),
-    File(SealedSpool),
-}
-
-/// Provider file uploads take a path to the exact ciphertext, so keep its private staging directory alive.
-pub(crate) struct SealedSpool {
-    _directory: Box<dyn StagingDirectory>,
-    path: PathBuf,
-    digest: [u8; 32],
-    sealed_length: u64,
-}
-
-impl SealedSpool {
-    pub(crate) fn upload(&self) -> (&Path, [u8; 32], u64) {
-        (&self.path, self.digest, self.sealed_length)
-    }
 }
 
 impl SealedFile {
@@ -124,12 +105,17 @@ impl SealedFile {
             Err(ended) => return Ok(Err(ended)),
         };
         drop(output);
+        let ciphertext = stager.open(&path).map_err(|error| Error::io(&path, error))?;
+        let mut bytes = Vec::new();
+        ciphertext.take(sealed.sealed_length.saturating_add(1)).read_to_end(&mut bytes)
+            .map_err(|error| Error::io(&path, error))?;
+        rtdb_blob::publish::verify_source(name, &bytes, sealed.sealed_digest, sealed.sealed_length)?;
         let stored = StoredUnit {
             sha256: sealed.sealed_digest, length,
             sealed: Some(SealedPages { seal, pages: layout.page_count() as u32 }),
         };
         Ok(Ok(SealedFile {
-            spool: SealedSpool { _directory: directory, path, digest: sealed.sealed_digest, sealed_length: sealed.sealed_length },
+            body: Bytes::from(bytes),
             stored, layout, plaintext_digest: sealed.plaintext_digest,
         }))
     }
@@ -157,7 +143,7 @@ impl<'a> Sealer<'a> {
                 sha256: sha256(&sealed), length: plaintext.len() as u64,
                 sealed: Some(SealedPages { seal, pages: layout.page_count() as u32 }),
             };
-            return Ok(SealedUnit { name, body: SealedBody::Bytes(sealed), stored, layout });
+            return Ok(SealedUnit { name, body: sealed, stored, layout });
         }
         Err(lease_ended(key))
     }
@@ -177,8 +163,8 @@ impl<'a> Sealer<'a> {
                 let attempt = SealedFile::seal(&parent, &source, &object, pager, &assigned)?;
                 Ok((attempt, assigned))
             }).await?;
-            if let Ok(SealedFile { spool, stored, layout, plaintext_digest }) = attempt {
-                return Ok((SealedUnit { name, body: SealedBody::File(spool), stored, layout }, plaintext_digest));
+            if let Ok(SealedFile { body, stored, layout, plaintext_digest }) = attempt {
+                return Ok((SealedUnit { name, body, stored, layout }, plaintext_digest));
             }
             assigned = assignment;
         }
@@ -734,12 +720,7 @@ impl UnitStore {
     /// Never reconstruct it from a possibly changed file after the provider answers.
     async fn store(&self, unit: SealedUnit<'_>) -> Result<UnitCreate> {
         let key = unit.name.key();
-        let written = self.store_announced(key, async {
-            match &unit.body {
-                SealedBody::Bytes(sealed) => self.inner.put_sealed(key, sealed.clone()).await,
-                SealedBody::File(sealed) => self.inner.put_sealed_file(key, sealed).await,
-            }
-        }).await;
+        let written = self.store_announced(key, self.inner.put_sealed(key, unit.body)).await;
         Ok(match unless(written, |error| matches!(error, Error::ConflictingObject(_)))? {
             Some(()) => UnitCreate::Created(unit.stored),
             None => UnitCreate::Occupied(unit.layout),
@@ -858,7 +839,7 @@ impl UnitStore {
         if !self.transfer_registered(key, history.bucket_name()).await? { return Ok(false); }
         let Some(sealed) = history.read(key).await? else { return Ok(false) };
         self.open_sealed(key, &sealed).await?;
-        self.store_announced(key, self.inner.put_sealed(key, sealed, UploadStaging::Plain, self.keys.entropy().as_ref())).await?;
+        self.store_announced(key, self.inner.put_sealed(key, sealed)).await?;
         Ok(true)
     }
 
@@ -1837,16 +1818,6 @@ pub(crate) struct ProviderBackend {
 impl ProviderBackend {
     async fn put_sealed(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
         let _ = self.units.publish(key, bytes).await?;
-        Ok(())
-    }
-
-    async fn put_sealed_file(&self, key: &ObjectKey, source: &SealedSpool) -> Result<()> {
-        // The receipt states the digest of the sealed bytes. The upload hashes what it read back from the local
-        // file, so another digest here is a file that changed on this disk, and no record may name the object.
-        let published = self.units.publish_file(key, &source.path).await?;
-        if published.digest != source.digest {
-            return Err(Error::CorruptUnit { key: key.to_string(), reason: "The sealed file changed before its upload".into() });
-        }
         Ok(())
     }
 

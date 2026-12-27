@@ -293,7 +293,7 @@ mod tests {
         let probe = Probe::new();
         let store = probe.decorate(leaf);
         let key = ObjectKey::new("objects/a").unwrap();
-        let token = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"bytes"))).await.unwrap();
+        let token = store.stage(&key, StagePayload(Bytes::from_static(b"bytes"))).await.unwrap();
 
         probe.fail_next_write("objects/");
         assert!(store.complete(&token).await.is_err());

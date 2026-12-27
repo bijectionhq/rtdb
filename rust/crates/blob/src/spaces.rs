@@ -1,6 +1,6 @@
 use crate::upload::ForkCancellation;
 use crate::{Tag, TaggedObject};
-use std::{ops::Range, path::Path, sync::Arc};
+use std::{ops::Range, sync::Arc};
 
 use bytes::Bytes;
 
@@ -15,7 +15,7 @@ use crate::{
         ReplaceOutcome, StagePayload, UploadToken,
     },
     profile::ProviderProfile,
-    publish::{Published, publish, publish_file, publish_staged, verify_occupied},
+    publish::{Published, publish, publish_staged, verify_occupied},
     read_back::{ByHead, by_head, holds},
     spaces_step,
     store::{BlobRetirement, BlobStore, DEFAULT_LIST_PAGE_LIMIT, list_all},
@@ -89,11 +89,6 @@ impl MountedSpace {
     async fn publish(&self, key: &ObjectKey, bytes: Bytes) -> Result<Published> {
         let full = self.qualify(key)?;
         publish(self.clock.as_ref(), self.store.as_ref(), &full, bytes).await
-    }
-
-    async fn publish_file(&self, key: &ObjectKey, source: &Path) -> Result<Published> {
-        let full = self.qualify(key)?;
-        publish_file(self.clock.as_ref(), self.store.as_ref(), &full, source).await
     }
 
     async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
@@ -228,10 +223,6 @@ impl UnitSpace {
         // UnitStore charges one durable obligation for exactly one send.
         let digest = crate::object::sha256(&bytes);
         crate::publish::create_content(self.0.clock.as_ref(), self.0.store.as_ref(), &self.qualify(key)?, bytes, digest, 1).await
-    }
-
-    pub async fn publish_file(&self, key: &ObjectKey, source: &Path) -> Result<Published> {
-        crate::publish::publish_file_with_limit(self.0.clock.as_ref(), self.0.store.as_ref(), &self.qualify(key)?, source, 1).await
     }
 
     pub async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
@@ -489,10 +480,6 @@ impl ImmutableSpace {
     /// Immutable content-addressed publication: create-only + SHA-256 check on `Occupied`.
     pub async fn publish(&self, key: &ObjectKey, bytes: Bytes) -> Result<Published> {
         self.0.publish(key, bytes).await
-    }
-
-    pub async fn publish_file(&self, key: &ObjectKey, source: &Path) -> Result<Published> {
-        self.0.publish_file(key, source).await
     }
 
     pub async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
@@ -960,7 +947,7 @@ mod tests {
         let store = MemoryBlobStore::new("shared");
         let (opened, _) = store.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
         let (key, bytes) = (ObjectKey::new("object").unwrap(), Bytes::from_static(b"content"));
-        let token = opened.units.stage(&key, StagePayload::Bytes(bytes.clone())).await.unwrap();
+        let token = opened.units.stage(&key, StagePayload(bytes.clone())).await.unwrap();
         opened.units.complete_staged(&token, sha256(&bytes), bytes.len() as u64).await.unwrap();
         let meta = store.completed(&token).await.unwrap().unwrap();
         let prefix = opened.units.prefix();
@@ -986,8 +973,8 @@ mod tests {
         let bytes = Bytes::from_static(b"content");
         let unit = opened.units;
         let immutable = opened.immutable;
-        let unit_token = unit.stage(&key, StagePayload::Bytes(bytes.clone())).await.unwrap();
-        let immutable_token = immutable.stage(&key, StagePayload::Bytes(bytes.clone())).await.unwrap();
+        let unit_token = unit.stage(&key, StagePayload(bytes.clone())).await.unwrap();
+        let immutable_token = immutable.stage(&key, StagePayload(bytes.clone())).await.unwrap();
         let digest = sha256(&bytes);
         let size = bytes.len() as u64;
         for result in [

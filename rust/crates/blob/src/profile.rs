@@ -6,7 +6,6 @@ use std::{
     fs::File,
     io::{Read, Seek, SeekFrom},
     ops::Range,
-    path::Path,
     sync::Arc,
     time::Duration,
 };
@@ -16,7 +15,7 @@ use bytes::Bytes;
 use rtdb_value::{position::PhysicalObjectVersion, timestamp::Timestamp};
 
 use crate::{
-    error::{Error, Result},
+    error::Result,
     key::ObjectKey,
     namespace::NamespaceId,
     object::{BlobMeta, ListContinuation},
@@ -74,12 +73,6 @@ pub struct LocalFile {
 }
 
 impl LocalFile {
-    pub fn open(path: &Path) -> Result<Self> {
-        let file = File::open(path).map_err(|error| Error::io(path, error))?;
-        let length = file.metadata().map_err(|error| Error::io(path, error))?.len();
-        Ok(Self { file, length })
-    }
-
     pub fn from_file(file: File, length: u64) -> Self {
         Self { file, length }
     }

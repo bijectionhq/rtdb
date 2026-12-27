@@ -67,7 +67,7 @@ async fn replaces_only_its_tag(store: &dyn BlobStore, key: &ObjectKey, tag: &Tag
 
 /// A staged upload is invisible until it completes, and an aborted one cannot complete.
 async fn aborts_for_good(store: &dyn BlobStore, key: &ObjectKey, ctx: &ReadContext) -> UploadToken {
-    let aborted = store.stage(key, StagePayload::Bytes(Bytes::from_static(b"aborted"))).await.unwrap();
+    let aborted = store.stage(key, StagePayload(Bytes::from_static(b"aborted"))).await.unwrap();
     assert!(matches!(store.read(key, None, ctx).await, Err(Error::MissingObject(_))));
     let first_abort = store.abort(&aborted).await.unwrap();
     assert!(
@@ -93,7 +93,7 @@ fn abort_seen(outcome: &AbortOutcome) -> AbortSeen {
 }
 
 async fn completes_once(store: &dyn BlobStore, key: &ObjectKey, aborted: &UploadToken) {
-    let staged = store.stage(key, StagePayload::Bytes(Bytes::from_static(b"staged-ok"))).await.unwrap();
+    let staged = store.stage(key, StagePayload(Bytes::from_static(b"staged-ok"))).await.unwrap();
     let CreateOutcome::Created(staged_tag) = store.complete(&staged).await.unwrap() else {
         panic!("expected Created");
     };

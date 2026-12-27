@@ -26,7 +26,7 @@ use rtdb_blob::{
     ReplaceOutcome, RetirementHandle, StageExpiry, StagePayload, StorageRoot, Tag, UploadToken,
     Versioning,
     error::{Error, Result},
-    reader_sha256, sha256,
+    sha256,
 };
 use rtdb_value::page::{Page, PageSize};
 use serde::{Deserialize, Serialize};
@@ -229,26 +229,16 @@ fn prepare_stage<M: Media<File = File>>(
 fn write_stage(root: &Path, generation: Uuid, payload: StagePayload) -> Result<(tempfile::NamedTempFile, [u8; 32], u64)> {
     let directory = root.join(STAGE_DIR);
     let mut staged = tempfile::NamedTempFile::new_in(&directory).map_err(|error| Error::io(&directory, error))?;
-    let (digest, size) = match payload {
-        StagePayload::Bytes(bytes) => {
-            if rtdb_buggify::buggify!("store_fs::flush_stage_prefix") && bytes.len() > 1 {
-                let (prefix, tail) = bytes.split_at(bytes.len() / 2);
-                staged.write_all(prefix).map_err(|error| Error::io(staged.path(), error))?;
-                staged.as_file().sync_data().map_err(|error| Error::io(staged.path(), error))?;
-                staged.write_all(tail).map_err(|error| Error::io(staged.path(), error))?;
-            } else {
-                staged.write_all(&bytes).map_err(|error| Error::io(staged.path(), error))?;
-            }
-            (sha256(&bytes), bytes.len() as u64)
-        }
-        StagePayload::File(source) => {
-            let mut reader = File::open(&source).map_err(|error| Error::io(&source, error))?;
-            std::io::copy(&mut reader, &mut staged).map_err(|error| Error::io(staged.path(), error))?;
-            staged.seek(SeekFrom::Start(0)).map_err(|error| Error::io(staged.path(), error))?;
-            let path = staged.path().to_owned();
-            reader_sha256(staged.as_file_mut(), &path)?
-        }
-    };
+    let StagePayload(bytes) = payload;
+    if rtdb_buggify::buggify!("store_fs::flush_stage_prefix") && bytes.len() > 1 {
+        let (prefix, tail) = bytes.split_at(bytes.len() / 2);
+        staged.write_all(prefix).map_err(|error| Error::io(staged.path(), error))?;
+        staged.as_file().sync_data().map_err(|error| Error::io(staged.path(), error))?;
+        staged.write_all(tail).map_err(|error| Error::io(staged.path(), error))?;
+    } else {
+        staged.write_all(&bytes).map_err(|error| Error::io(staged.path(), error))?;
+    }
+    let (digest, size) = (sha256(&bytes), bytes.len() as u64);
     object_metadata::write(staged.as_file(), staged.path(), generation, digest)?;
     Ok((staged, digest, size))
 }
@@ -625,11 +615,11 @@ impl BlobStore for FsBlobStore {
             let created = match custody {
                 Custody::Durable => {
                     let objects = Publication { root: &root, apple_sync };
-                    let staged = prepare_stage(objects, &dest, &root, generation, StagePayload::Bytes(bytes))?;
+                    let staged = prepare_stage(objects, &dest, &root, generation, StagePayload(bytes))?;
                     lock.lock(custody)?.create(&key, staged.file)?
                 }
                 Custody::Ephemeral => {
-                    let (staged, _, _) = write_stage(&root, generation, StagePayload::Bytes(bytes))?;
+                    let (staged, _, _) = write_stage(&root, generation, StagePayload(bytes))?;
                     let _guard = lock.lock(custody)?;
                     link_unsynced(staged.path(), &dest)?
                 }
@@ -656,7 +646,7 @@ impl BlobStore for FsBlobStore {
             let durable = match custody {
                 Custody::Durable => {
                     let objects = Publication { root: &root, apple_sync };
-                    Some(prepare_stage(objects, &dest, &root, generation, StagePayload::Bytes(bytes.clone()))?)
+                    Some(prepare_stage(objects, &dest, &root, generation, StagePayload(bytes.clone()))?)
                 }
                 Custody::Ephemeral => None,
             };
@@ -1336,10 +1326,10 @@ mod tests {
         let opened = config.open(IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), &storage_root).await.unwrap();
         let key = ObjectKey::new("upload").unwrap();
         let bytes = Bytes::from_static(b"same");
-        let aborted = opened.immutable.stage(&key, StagePayload::Bytes(bytes.clone())).await.unwrap();
+        let aborted = opened.immutable.stage(&key, StagePayload(bytes.clone())).await.unwrap();
         assert_eq!(opened.immutable.abort(&aborted).await.unwrap(), AbortOutcome::Revoked);
         assert_eq!(opened.immutable.abort(&aborted).await.unwrap(), AbortOutcome::AlreadyEnded { completed: None });
-        let active = opened.immutable.stage(&key, StagePayload::Bytes(bytes.clone())).await.unwrap();
+        let active = opened.immutable.stage(&key, StagePayload(bytes.clone())).await.unwrap();
         let _retirement = config.open_retirement(IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), &storage_root).await.unwrap();
         let other_writer = config.open(IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), &storage_root).await.unwrap();
         let published = other_writer.immutable.complete_staged(&active, sha256(&bytes), 4).await.unwrap();
@@ -1430,12 +1420,12 @@ mod tests {
         assert_eq!(units.read(&key, Some(0..6), &ctx).await.unwrap(), Bytes::from_static(b"sealed"));
 
         let staged_key = ObjectKey::new("staged/02").unwrap();
-        let token = spaces.immutable.stage(&staged_key, StagePayload::Bytes(Bytes::from_static(b"xyz"))).await.unwrap();
+        let token = spaces.immutable.stage(&staged_key, StagePayload(Bytes::from_static(b"xyz"))).await.unwrap();
         assert!(matches!(spaces.immutable.read(&staged_key, None, &ctx).await, Err(Error::MissingObject(_))));
         spaces.immutable.abort(&token).await.unwrap();
         assert!(spaces.immutable.complete_staged(&token, sha256(b"xyz"), 3).await.is_err());
 
-        let token2 = spaces.immutable.stage(&staged_key, StagePayload::Bytes(Bytes::from_static(b"xyz"))).await.unwrap();
+        let token2 = spaces.immutable.stage(&staged_key, StagePayload(Bytes::from_static(b"xyz"))).await.unwrap();
         spaces.immutable.complete_staged(&token2, sha256(b"xyz"), 3).await.unwrap();
         assert!(spaces.immutable.completed(&token2).await.unwrap().is_some());
 

@@ -12153,3 +12153,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Exercise typed, Arrow and SQL key ordering, duplicate and null rejection, placement, update moves, snapshots and replay, page pruning and feed ranges.
   Verify writer, embedded, memory and conformance cases for autonomous backfill, bound seeding, same-name replacement, failed coverage, retries, stale work, recovery and ownership transfer.
   Reconcile the Verus and Lean models of ordered addresses, index lifecycle, admission, activation and the removed preparation paths.
+
+- **refactor(blob): stage owned bytes and verify scratch uploads in unit-store (unverified)**
+  Run `cargo test --locked -p rtdb-blob upload_source_must_match_the_sealed_length_and_digest`, `cargo test --locked -p rtdb-blob staged_upload`, `cargo test --locked -p rtdb-unit-store a_file_retry_authenticates_the_existing_unit_and_refuses_different_plaintext` and `cargo test --locked -p rtdb-store-fs stage`.
+  Check the storage shells and census against the removed file publication functions and the bounded local ciphertext read.

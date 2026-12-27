@@ -4,7 +4,7 @@ mod publish_step;
 use publish_step as step;
 
 use crate::Tag;
-use std::{path::Path, time::Duration};
+use std::time::Duration;
 
 use bytes::Bytes;
 use logkeeper_primitives::{Attempt, ImmutableSettlement, MutationSends, Sent, settle_immutable};
@@ -15,7 +15,7 @@ use crate::{
     error::{Error, Result},
     io_region::ReadContext,
     key::ObjectKey,
-    object::{BlobMeta, CreateOutcome, UploadToken, file_sha256, sha256},
+    object::{BlobMeta, CreateOutcome, UploadToken, sha256},
     read_back::{ByHead, by_head, holds},
     store::BlobStore,
 };
@@ -119,30 +119,12 @@ pub async fn publish(clock: &dyn bijection_effects::Monotonic, store: &dyn BlobS
     create_content(clock, store, key, bytes, digest, PUBLISH_SENDS).await
 }
 
-/// Two-pass immutable file publication (Pass L §3.2): hashes the file first, creates from its bytes,
-/// and verifies stored SHA-256 on `Occupied`.
-pub async fn publish_file(
-    clock: &dyn bijection_effects::Monotonic,
-    store: &dyn BlobStore,
-    key: &ObjectKey,
-    source: &Path,
-) -> Result<Published> {
-    publish_file_with_limit(clock, store, key, source, PUBLISH_SENDS).await
-}
-
-pub(crate) async fn publish_file_with_limit(
-    clock: &dyn bijection_effects::Monotonic,
-    store: &dyn BlobStore, key: &ObjectKey, source: &Path, sends_limit: u32,
-) -> Result<Published> {
-    let (digest, expected_size) = file_sha256(source)?;
-    let bytes = crate::object::read_staged_file(source).await.map_err(|error| Error::io(source, error))?;
-    if !step::source_size(bytes.len() as u64, expected_size) || sha256(&bytes) != digest {
-        return Err(Error::Unsent(format!(
-            "source file {} changed while publishing {key}",
-            source.display()
-        )));
+/// Refuse a changed source before the first immutable create.
+pub fn verify_source(key: &ObjectKey, bytes: &[u8], digest: [u8; 32], size: u64) -> Result<()> {
+    if !step::source_size(bytes.len() as u64, size) || sha256(bytes) != digest {
+        return Err(Error::CorruptUnit { key: key.to_string(), reason: "The sealed bytes changed before upload".into() });
     }
-    create_content(clock, store, key, Bytes::from(bytes), digest, sends_limit).await
+    Ok(())
 }
 
 /// Provider-gathered evidence from reading back a target object after an ended-session completion
