@@ -311,7 +311,8 @@ pub(crate) fn needs_witness(verb: Verb) -> bool {
         | Verb::RouteSnapshot | Verb::PoolEnvelope | Verb::ConfirmScopes | Verb::Create | Verb::Drop | Verb::Fork
         | Verb::DiscardFork | Verb::Attach | Verb::Restore | Verb::SealTerminal | Verb::Suspend
         | Verb::ReadSuspension | Verb::ListForks | Verb::Resume | Verb::ReadLossHolds | Verb::DecideLossHolds
-        | Verb::CreateDatabase | Verb::DeleteDatabase | Verb::ReadGrantRoots | Verb::RegisterGrantRoot
+        | Verb::CreateDatabase | Verb::DeleteDatabase | Verb::ForkDatabase | Verb::RestoreDatabase
+        | Verb::SuspendDatabase | Verb::ResumeDatabase | Verb::ReadGrantRoots | Verb::RegisterGrantRoot
         | Verb::RemoveGrantRoot | Verb::WidenGrantRoot | Verb::RevokePrincipal => false,
     }
 }

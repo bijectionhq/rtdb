@@ -1479,6 +1479,13 @@ mod pool_desk {
                     Ok(LifecycleOutcome::Created { database: db, writer_epoch: 1, pool: pool.clone(), birth_bytes: created_birth(db.0) })
                 }
                 LifecycleAct::Drop { db, record, .. } => Ok(LifecycleOutcome::Dropped { database: db, end_position: 4, record }),
+                LifecycleAct::Suspend { identity, .. } => Ok(LifecycleOutcome::Suspended {
+                    identity,
+                    cut: rtdb_cell_records::standing::SuspensionCut {
+                        head_position: 0, head_version: 2, cut_version: rtdb_value::coord::Version(0), time_micros: None, frame_digest: None,
+                    },
+                    sealed: None,
+                }),
                 other => panic!("unexpected act: {other:?}"),
             }
         }
@@ -1623,7 +1630,9 @@ impl rtdb_adapter_server::admin::database::DatabaseAdminAuthority for Administra
         assert!(matches!(actor, rtdb_domain::tenant::TenantSelector::Local { realm, subject, incarnation }
             if realm.as_str() == "c" && subject == "rtdb" && *incarnation == rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16])));
         assert!(matches!(action,
-            rtdb_adapter_server::admin::database::DatabaseAdminAction::Create { name: "ledger" } | rtdb_adapter_server::admin::database::DatabaseAdminAction::Delete { name: "ledger" }));
+            rtdb_adapter_server::admin::database::DatabaseAdminAction::Create { name: "ledger" }
+                | rtdb_adapter_server::admin::database::DatabaseAdminAction::Delete { name: "ledger" }
+                | rtdb_adapter_server::admin::database::DatabaseAdminAction::Suspend { .. }));
         Ok(())
     }
 }
@@ -1663,6 +1672,17 @@ async fn databases_are_administered_through_the_lifecycle_desk_over_admin_grpc()
             pool: "p".into(), cell: "c".into(),
         }),
     });
+    let mut retry_key = rtdb_effects::system::wall().now().as_millis().to_be_bytes().to_vec();
+    retry_key.extend([9; 8]);
+    let suspend = admin::SuspendDatabaseRequest {
+        retry_key: retry_key.clone(), scope: Some(admin::ScopeRef { database_id: TENANT.0.to_vec(), writer_epoch: 1 }),
+    };
+    let suspension = client.suspend_database(cell.request(suspend.clone())).await.unwrap().into_inner();
+    assert_eq!(suspension, admin::Suspension {
+        scope: created.scope.clone(), retry_key,
+        fence: Some(admin::Cut { database_id: TENANT.0.to_vec(), position: Some(0), time_micros: None }),
+    });
+    assert_eq!(client.suspend_database(cell.request(suspend)).await.unwrap().into_inner(), suspension, "a repeat answers the first receipt");
     let unnamed = client.delete_database(cell.request(admin::DeleteDatabaseRequest { name: "ledger".into(), ..Default::default() }))
         .await.unwrap_err();
     assert_eq!(unnamed.code(), tonic::Code::InvalidArgument, "a drop names the writer it suspended");
@@ -1674,7 +1694,7 @@ async fn databases_are_administered_through_the_lifecycle_desk_over_admin_grpc()
     let proof = proto::Dropped::decode(deleted.proof.as_slice()).unwrap();
     assert_eq!((proof.database_id, proof.unreadable_by_micros), (Bytes::from_static(&TENANT.0), deleted.unreadable_by_micros));
     let acts = pool.acts.lock().unwrap().clone();
-    assert!(matches!(acts.as_slice(), [LifecycleAct::Create { .. }, LifecycleAct::Drop { .. }]), "{acts:?}");
+    assert!(matches!(acts.as_slice(), [LifecycleAct::Create { .. }, LifecycleAct::Suspend { .. }, LifecycleAct::Drop { .. }]), "{acts:?}");
 
     let nil = admin::CreateDatabaseRequest { database_id: Some(vec![0; 16]), ..create.clone() };
     assert_eq!(client.create_database(cell.request(nil)).await.unwrap_err().code(), Code::InvalidArgument);
@@ -1688,7 +1708,7 @@ async fn databases_are_administered_through_the_lifecycle_desk_over_admin_grpc()
     let mut flight = Client::connect_with_database(&running.server, Some("rtdb:fixture-password"), Some("tenant")).await;
     let refused = flight.action("rtdb.admin.v1.CreateDatabase", create.encode_to_vec().into()).await.unwrap_err();
     assert_eq!(refused.code(), Code::Unimplemented);
-    assert_eq!(pool.acts.lock().unwrap().len(), 2, "no refused call reached the pool");
+    assert_eq!(pool.acts.lock().unwrap().len(), 3, "no refused call reached the pool");
     running.stop().await;
 }
 

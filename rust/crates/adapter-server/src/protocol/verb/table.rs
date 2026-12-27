@@ -101,6 +101,10 @@ pub enum Verb {
     DecideLossHolds,
     CreateDatabase,
     DeleteDatabase,
+    ForkDatabase,
+    RestoreDatabase,
+    SuspendDatabase,
+    ResumeDatabase,
     ReadGrantRoots,
     RegisterGrantRoot,
     RemoveGrantRoot,
@@ -134,7 +138,7 @@ pub(crate) fn work(verb: Verb) -> Work {
         | Verb::RegisterGrantRoot | Verb::RemoveGrantRoot | Verb::WidenGrantRoot | Verb::RevokePrincipal => Work::Changes,
         Verb::RetirePool | Verb::Create | Verb::Drop | Verb::Fork | Verb::DiscardFork | Verb::Attach | Verb::Restore
         | Verb::SealTerminal | Verb::Suspend | Verb::Resume | Verb::CreateDatabase
-        | Verb::DeleteDatabase => Work::ChangesByOrder,
+        | Verb::DeleteDatabase | Verb::ForkDatabase | Verb::RestoreDatabase | Verb::SuspendDatabase | Verb::ResumeDatabase => Work::ChangesByOrder,
         Verb::ReadFences | Verb::OwnerCounterPage | Verb::ReadGlobalGenerations | Verb::ObserveTransitions | Verb::SubscribeGlobalChanges
         | Verb::ListFenceEnrollments | Verb::ReadFenceActor | Verb::Read | Verb::PlanJoinOrder | Verb::ReadIndex
         | Verb::FamilyRelayCapabilities | Verb::FamilyScan | Verb::FamilyMemberPage | Verb::DescendantBindingProbe

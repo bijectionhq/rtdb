@@ -392,7 +392,8 @@ fn administrator_selector(field: &str, value: Yaml) -> Result<rtdb_domain::tenan
 #[cfg(all(test, feature = "servers"))]
 mod administration_tests {
     use super::*;
-    use rtdb_adapter_server::admin::database::DatabaseAdminAction::{Create, Delete};
+    use rtdb_adapter_server::admin::database::DatabaseAdminAction::{Create, Delete, Fork, Restore, Resume, Suspend};
+    use rtdb_cell_records::records::Db;
     use rtdb_domain::tenant::TenantSelector;
 
     #[test]
@@ -411,6 +412,11 @@ mod administration_tests {
         assert!(authority.authorize(&issuer("https://two.example"), create).is_err());
         assert!(authority.authorize(&local("one"), create).is_ok());
         assert!(authority.authorize(&local("one"), delete).is_err());
+        let database = Db(uuid::Uuid::from_u128(7));
+        for order in [Fork { parent: database, name: "branch" }, Restore { database }, Suspend { database }, Resume { database }] {
+            assert!(authority.authorize(&issuer("https://one.example"), order).is_ok(), "{order:?}");
+            assert!(authority.authorize(&local("one"), order).is_err(), "a creator only creates: {order:?}");
+        }
         assert!(authority.authorize(&local("two"), create).is_err());
         assert!(authority.authorize(&reassigned("one", 2), create).is_err(), "a reassigned name loses its predecessor's grant");
     }

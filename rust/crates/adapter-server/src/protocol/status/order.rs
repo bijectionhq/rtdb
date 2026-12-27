@@ -40,7 +40,7 @@ impl Refused {
 
     pub fn reason(&self) -> &Reason { &self.reason }
 
-    pub(super) fn told(self, verb: Verb) -> Refusal {
+    pub(crate) fn told(self, verb: Verb) -> Refusal {
         let Self { reason, known } = self;
         let decided = matches!(reason, Reason::BirthEndedUnborn(_) | Reason::RestoreGivenUp(_));
         let used = matches!(reason, Reason::KeyConflict(_) | Reason::KeyExpired(_));

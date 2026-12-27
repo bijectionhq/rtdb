@@ -1593,7 +1593,12 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The local pool desk executes its admitted seal without issuing or consuming peer authority.
 -- The desk records the request and its retry under the grant subject key.
 -- A first Create may wait for the pool’s published view within the act deadline when a member is already eligible and the view has not been loaded.
--- The pool's rtdb.admin.v1.Admin listener admits CreateDatabase and DeleteDatabase under the host's database administration grants and dispatches lifecycle create and drop.
+-- The pool's rtdb.admin.v1.Admin listener admits CreateDatabase, DeleteDatabase, ForkDatabase, RestoreDatabase, SuspendDatabase and ResumeDatabase under the host's database administration grants and dispatches the lifecycle's create, drop, fork, restore, suspend and resume.
+-- A principal with the grant to create alone orders none of the others.
+-- ForkDatabase, RestoreDatabase, SuspendDatabase and ResumeDatabase are orders of the configured account under a retry key that the account chose. Their refusals speak of every attempt under that key, as those of a capability's orders do.
+-- ForkDatabase branches a whole database at a version that the caller names, under a name and an unused id that it names too. The child keeps its parent's audience, explicit ceilings and birth statement, and has no row deadline and no reaction. It needs no Attach.
+-- RestoreDatabase and ResumeDatabase name the whole suspension that SuspendDatabase answered: its scope, its retry key and its fence. RestoreDatabase also needs the decision of the owner of the legal holds.
+-- An administrator that knows a suspension lifts it whoever began it, unless a Drop was ordered over it or a fence rebuild relies on it.
 -- An account credential carries no public cell lifecycle authority.
 -- An admitted Drop decodes its serving scope and checks its retry key and caller label length before lifecycle dispatch.
 -- The owner of the holds decides whether a named or census database may be dropped.
@@ -2569,6 +2574,7 @@ rule CreateChoosesOnePoolInTheRequestedClass {
     -- Every other refusal is MAY_HAVE_APPLIED with the same reason, also for a caller that lost its grant. A key conflict and an expired key never say that nothing applied.
     -- An order on a database that moved is never told as unrecorded, because its receipt can lie in the former pool.
     -- An order of CreateDatabase or DeleteDatabase has a new receipt for every call, so its refusal is always MAY_HAVE_APPLIED.
+    -- The other orders of rtdb.admin.v1 have the receipt of their own retry key.
     -- ForkIdSpent is final for the id and says nothing of the attempts. It is NOT_APPLIED only where no attempt was recorded, and a replay tells it as MAY_HAVE_APPLIED.
     -- The control desk chooses an eligible Open pool by bounded-load rendezvous on the database id.
     -- It chooses only among the pools that the pool ceiling of the caller's chain covers. The chosen pool is always one of them.
@@ -4137,7 +4143,7 @@ entity ScopeDueAdvance {
 
 -- Only Control serves rtdb.operator.v1, on process.control.operator and separately from process.control.peer.
 -- A package belongs to exactly one plane.
--- Tenant lifecycle under configured account or capability authority stays on the client plane, including CreateDatabase and DeleteDatabase.
+-- Tenant lifecycle under configured account or capability authority stays on the client plane, including every call of rtdb.admin.v1.
 -- Operator JSON administration, grant-root edits and reads, terminal revocations, cell accounts, fence recovery, forced swaps, region loss and recovery, retirement, reservation limits and store admission require operator authority.
 -- StoreAdmission: Control alone records which RTDB commits may write in a cell, as a generation, a set of one to eight commits and a floor.
 -- An absent record is generation 0 and admits every build; a build that states no commit is in no set.

@@ -220,6 +220,13 @@ The purpose of its deadline is `wakeup` in place of `duty`, so a pair that an ea
 * The codes `rtdb.multi/installation-forbidden`, `rtdb.multi/installation-gone` and `rtdb/installation-admin-principal` are `rtdb.multi/database-forbidden`, `rtdb.multi/database-gone` and `rtdb/database-admin-principal`.
 * A data node asks Control for the create under a new name. `CreateDatabase` fails until Control and the node are both of this build.
 
+=== An administrator needs no cell protocol
+
+`rtdb.admin.v1.Admin` also serves `ForkDatabase`, `RestoreDatabase`, `SuspendDatabase` and `ResumeDatabase`, for the accounts in `databaseAdminPrincipals`.
+`SuspendDatabase` answers the suspension that a restore, a resume and the hold decision of a delete name, so no administrator calls `rtdb.cell.v1` any more.
+The crate `rtdb-client` has the client of these calls, a hub that shares the change feed of a database between its followers, a stream of exact Arrow pages, and the narrowing of a capability to a read of one database.
+The crate `rtdb-analytical-client` is gone. Its reader is `rtdb_client::read_arrow_stream`.
+
 === The C interface is v7
 
 The library exports `rtdb_abi_v7` and no longer `rtdb_abi_v6`, so a binding for v6 does not load.

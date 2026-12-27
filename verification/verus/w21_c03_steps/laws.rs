@@ -67,7 +67,7 @@ proof fn every_box_is_narrower_than_the_last(
     assert(counts::radius(value, next) <= counts::radius(value, first));
 }
 
-/// A proved bearer cannot exercise configured authority through either admin RPC.
+/// A proved bearer cannot exercise configured authority through any admin RPC.
 fn a_capability_excludes_configured_authority<C, A>(grant: C, bearer: A, account: A) {
     let delegated = admin_step::configured_account(Some(grant), Some(bearer));
     let configured = admin_step::configured_account(None::<C>, Some(account));
@@ -75,12 +75,23 @@ fn a_capability_excludes_configured_authority<C, A>(grant: C, bearer: A, account
     assert(configured == Some(account));
 }
 
-/// A path that names neither call is served by neither, and one that names a call is not taken for the other.
-proof fn a_path_is_taken_for_its_own_call(create: bool, delete: bool)
-    requires !(create && delete),
+/// A path that names no call is served by none, and one that names a call is not taken for another.
+proof fn a_path_is_taken_for_its_own_call(path: admin_step::Paths)
+    requires
+        path.create ==> !path.delete && !path.fork && !path.restore && !path.suspend && !path.resume,
+        path.delete ==> !path.fork && !path.restore && !path.suspend && !path.resume,
+        path.fork ==> !path.restore && !path.suspend && !path.resume,
+        path.restore ==> !path.suspend && !path.resume,
+        path.suspend ==> !path.resume,
     ensures
-        admin_step::named(create, delete) is None <==> !create && !delete,
-        admin_step::named(create, delete) == Some(admin_step::Call::Delete) <==> delete,
+        admin_step::named(path) is None <==> !path.create && !path.delete && !path.fork && !path.restore && !path.suspend
+            && !path.resume,
+        admin_step::named(path) == Some(admin_step::Call::Create) <==> path.create,
+        admin_step::named(path) == Some(admin_step::Call::Delete) <==> path.delete,
+        admin_step::named(path) == Some(admin_step::Call::Fork) <==> path.fork,
+        admin_step::named(path) == Some(admin_step::Call::Restore) <==> path.restore,
+        admin_step::named(path) == Some(admin_step::Call::Suspend) <==> path.suspend,
+        admin_step::named(path) == Some(admin_step::Call::Resume) <==> path.resume,
 {
 }
 

@@ -1,5 +1,6 @@
 use rtdb_grpc::status;
 
+use rtdb_cell_records::records::Db;
 use rtdb_domain::tenant::TenantSelector;
 use tonic::Status;
 
@@ -10,6 +11,21 @@ pub enum DatabaseAdminAction<'a> {
     },
     Delete {
         name: &'a str,
+    },
+    /// A branch of `parent` under `name`.
+    Fork {
+        parent: Db,
+        name: &'a str,
+    },
+    /// Undoes commits of `database`.
+    Restore {
+        database: Db,
+    },
+    Suspend {
+        database: Db,
+    },
+    Resume {
+        database: Db,
     },
 }
 

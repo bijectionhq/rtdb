@@ -1,5 +1,5 @@
 //! The passive tonic gRPC service `rtdb.admin.v1.Admin` on the pool's one HTTP/2 listener (Pass N §3.3): the
-//! creation and deletion of named databases through the cell's lifecycle route, behind the shared admission
+//! lifecycle of named databases, from its creation to its deletion, through the cell's lifecycle route, behind the shared admission
 //! ([`rtdb_grpc::admission`]). Its client is [`rtdb_adapter_api::AdminClient`].
 //!
 //! Each call is authorized by the host's database administration grant ([`DatabaseAdminAuthority`]) before it
@@ -41,7 +41,7 @@ use tonic::{
 };
 
 use crate::protocol::{
-    RefusalEffect, Verb, decode::data::CheckedRequestCodec, requirement::require_known_features,
+    RefusalEffect, Verb, decode::{admin::DecodedDatabaseFork, cell::{DecodedRestore, DecodedResume, DecodedSuspend}, data::CheckedRequestCodec}, requirement::require_known_features,
     status::{WriteStatus, status_from_anomaly, status_from_external, unsupported_status, write_of},
 };
 
@@ -51,7 +51,7 @@ const MAX_MESSAGE_BYTES: usize = admin_step::message_limit();
 /// What the database administration drives; an absent part refuses its calls `Unsupported`.
 #[derive(Clone, Default)]
 pub struct AdminRoutes {
-    /// The cell lifecycle route used to create and drop databases.
+    /// The cell lifecycle route that carries out the orders.
     pub lifecycle: Option<Arc<dyn DatabaseLifecycle>>,
     /// The host's database administration grant.
     pub authority: Option<Arc<dyn DatabaseAdminAuthority>>,
@@ -100,6 +100,42 @@ impl AdminService {
         let proof = admitted.cancellation().run_until_cancelled(lifecycle.delete_database(request, &actor)).await;
         written(Verb::DeleteDatabase, proof)
     }
+
+    async fn fork_database(&self, request: Request<proto::ForkDatabaseRequest>) -> Result<Response<proto::NamedDatabase>, WriteStatus> {
+        let before = |status| WriteStatus::before(Verb::ForkDatabase, status);
+        let admitted = Admitted::of(&request).map_err(before)?;
+        let order = DecodedDatabaseFork::try_from(request.into_inner()).map_err(before)?;
+        let action = DatabaseAdminAction::Fork { parent: order.parent, name: order.name.as_str() };
+        let (lifecycle, actor) = self.admit(&admitted, action).map_err(before)?;
+        written(Verb::ForkDatabase, admitted.cancellation().run_until_cancelled(lifecycle.fork_database(order, &actor)).await)
+    }
+
+    async fn restore_database(&self, request: Request<proto::RestoreDatabaseRequest>) -> Result<Response<proto::RestoredDatabase>, WriteStatus> {
+        let before = |status| WriteStatus::before(Verb::RestoreDatabase, status);
+        let admitted = Admitted::of(&request).map_err(before)?;
+        let order = DecodedRestore::try_from(request.into_inner()).map_err(before)?;
+        let action = DatabaseAdminAction::Restore { database: order.scope.database_id };
+        let (lifecycle, actor) = self.admit(&admitted, action).map_err(before)?;
+        written(Verb::RestoreDatabase, admitted.cancellation().run_until_cancelled(lifecycle.restore_database(order, &actor)).await)
+    }
+
+    async fn suspend_database(&self, request: Request<proto::SuspendDatabaseRequest>) -> Result<Response<proto::Suspension>, WriteStatus> {
+        let before = |status| WriteStatus::before(Verb::SuspendDatabase, status);
+        let admitted = Admitted::of(&request).map_err(before)?;
+        let order = DecodedSuspend::try_from(request.into_inner()).map_err(before)?;
+        let action = DatabaseAdminAction::Suspend { database: order.scope.database_id };
+        let (lifecycle, actor) = self.admit(&admitted, action).map_err(before)?;
+        written(Verb::SuspendDatabase, admitted.cancellation().run_until_cancelled(lifecycle.suspend_database(order, &actor)).await)
+    }
+
+    async fn resume_database(&self, request: Request<proto::ResumeDatabaseRequest>) -> Result<Response<proto::ResumedDatabase>, WriteStatus> {
+        let before = |status| WriteStatus::before(Verb::ResumeDatabase, status);
+        let admitted = Admitted::of(&request).map_err(before)?;
+        let order = DecodedResume::try_from(request.into_inner()).map_err(before)?;
+        let action = DatabaseAdminAction::Resume { database: order.scope.database_id };
+        let (lifecycle, actor) = self.admit(&admitted, action).map_err(before)?;
+        written(Verb::ResumeDatabase, admitted.cancellation().run_until_cancelled(lifecycle.resume_database(order, &actor)).await)
+    }
 }
 
 fn unserved(absent: Absent) -> Status {
@@ -143,7 +179,14 @@ impl AdmittedRoutes for AdminService {
 
 /// The one reading of a path, by which a call is both admitted and dispatched.
 fn call_at(path: &str) -> Option<admin_step::Call> {
-    admin_step::call_named(path == admin_paths::CREATE_DATABASE, path == admin_paths::DELETE_DATABASE)
+    admin_step::call_named(admin_step::Paths {
+        create: path == admin_paths::CREATE_DATABASE,
+        delete: path == admin_paths::DELETE_DATABASE,
+        fork: path == admin_paths::FORK_DATABASE,
+        restore: path == admin_paths::RESTORE_DATABASE,
+        suspend: path == admin_paths::SUSPEND_DATABASE,
+        resume: path == admin_paths::RESUME_DATABASE,
+    })
 }
 
 fn unimplemented() -> http::Response<Body> {
@@ -163,6 +206,14 @@ impl AdminService {
                 unary_route!(service, request, create_database, proto::CreateDatabaseRequest, proto::NamedDatabase, CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
             Some(admin_step::Call::Delete) =>
                 unary_route!(service, request, delete_database, proto::DeleteDatabaseRequest, proto::ErasureProof, CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
+            Some(admin_step::Call::Fork) =>
+                unary_route!(service, request, fork_database, proto::ForkDatabaseRequest, proto::NamedDatabase, CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
+            Some(admin_step::Call::Restore) =>
+                unary_route!(service, request, restore_database, proto::RestoreDatabaseRequest, proto::RestoredDatabase, CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
+            Some(admin_step::Call::Suspend) =>
+                unary_route!(service, request, suspend_database, proto::SuspendDatabaseRequest, proto::Suspension, CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
+            Some(admin_step::Call::Resume) =>
+                unary_route!(service, request, resume_database, proto::ResumeDatabaseRequest, proto::ResumedDatabase, CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
             None => {
                 let answer = unimplemented();
                 Box::pin(async move { Ok(answer) })
@@ -175,13 +226,18 @@ impl AdminService {
 mod tests {
     use super::*;
 
+    const PATHS: [&str; 6] = [
+        admin_paths::CREATE_DATABASE, admin_paths::DELETE_DATABASE, admin_paths::FORK_DATABASE,
+        admin_paths::RESTORE_DATABASE, admin_paths::SUSPEND_DATABASE, admin_paths::RESUME_DATABASE,
+    ];
+
     #[tokio::test]
     async fn a_database_call_that_requires_an_unknown_feature_is_refused_by_its_name() {
         use crate::protocol::{proto::refusal::Reason, status::decode_status_refusal};
         use rtdb_adapter_api::requirement::REQUIRE_HEADER;
 
         let service = AdminService::new(AdminRoutes::default());
-        for path in [admin_paths::CREATE_DATABASE, admin_paths::DELETE_DATABASE] {
+        for path in PATHS {
             let request = http::Request::post(path).header(REQUIRE_HEADER, "typed.describe, typed.future").body(Body::empty()).unwrap();
             let response = service.dispatch(request).await.unwrap();
             let status = Status::from_header_map(response.headers()).expect("a refused call has its status in the headers");
@@ -202,8 +258,7 @@ mod tests {
 
     #[test]
     fn only_the_database_rpcs_are_admitted_on_the_pool_listener() {
-        assert_eq!(AdminService::route(admin_paths::CREATE_DATABASE), Some(Route::Ordinary));
-        assert_eq!(AdminService::route(admin_paths::DELETE_DATABASE), Some(Route::Ordinary));
+        for path in PATHS { assert_eq!(AdminService::route(path), Some(Route::Ordinary), "{path}"); }
         assert_eq!(AdminService::route(rtdb_adapter_api::operator_paths::READ_GRANT_ROOTS), None);
     }
 }

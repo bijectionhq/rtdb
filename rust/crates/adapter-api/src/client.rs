@@ -110,6 +110,10 @@ pub mod admin_paths {
     pub const SERVICE: &str = "rtdb.admin.v1.Admin";
     pub const CREATE_DATABASE: &str = "/rtdb.admin.v1.Admin/CreateDatabase";
     pub const DELETE_DATABASE: &str = "/rtdb.admin.v1.Admin/DeleteDatabase";
+    pub const FORK_DATABASE: &str = "/rtdb.admin.v1.Admin/ForkDatabase";
+    pub const RESTORE_DATABASE: &str = "/rtdb.admin.v1.Admin/RestoreDatabase";
+    pub const SUSPEND_DATABASE: &str = "/rtdb.admin.v1.Admin/SuspendDatabase";
+    pub const RESUME_DATABASE: &str = "/rtdb.admin.v1.Admin/ResumeDatabase";
 }
 
 pub mod operator_paths {
@@ -445,6 +449,10 @@ where
 {
     unary!(create_database, admin_paths::CREATE_DATABASE, admin::CreateDatabaseRequest, admin::NamedDatabase);
     unary!(delete_database, admin_paths::DELETE_DATABASE, admin::DeleteDatabaseRequest, admin::ErasureProof);
+    unary!(fork_database, admin_paths::FORK_DATABASE, admin::ForkDatabaseRequest, admin::NamedDatabase);
+    unary!(restore_database, admin_paths::RESTORE_DATABASE, admin::RestoreDatabaseRequest, admin::RestoredDatabase);
+    unary!(suspend_database, admin_paths::SUSPEND_DATABASE, admin::SuspendDatabaseRequest, admin::Suspension);
+    unary!(resume_database, admin_paths::RESUME_DATABASE, admin::ResumeDatabaseRequest, admin::ResumedDatabase);
 }
 
 client!(
@@ -614,7 +622,14 @@ mod tests {
         let mut client = AdminClient::new(service);
         client.create_database(admin::CreateDatabaseRequest::default()).await.unwrap_err();
         client.delete_database(admin::DeleteDatabaseRequest::default()).await.unwrap_err();
-        assert_eq!(*paths.lock().unwrap(), [admin_paths::CREATE_DATABASE, admin_paths::DELETE_DATABASE]);
+        client.fork_database(admin::ForkDatabaseRequest::default()).await.unwrap_err();
+        client.restore_database(admin::RestoreDatabaseRequest::default()).await.unwrap_err();
+        client.suspend_database(admin::SuspendDatabaseRequest::default()).await.unwrap_err();
+        client.resume_database(admin::ResumeDatabaseRequest::default()).await.unwrap_err();
+        assert_eq!(*paths.lock().unwrap(), [
+            admin_paths::CREATE_DATABASE, admin_paths::DELETE_DATABASE, admin_paths::FORK_DATABASE,
+            admin_paths::RESTORE_DATABASE, admin_paths::SUSPEND_DATABASE, admin_paths::RESUME_DATABASE,
+        ]);
     }
 
     #[tokio::test]
@@ -687,7 +702,10 @@ mod tests {
         for path in [cell_paths::HEADS, cell_paths::WATCH_SESSION, cell_paths::RESUME] {
             assert!(path.starts_with(&format!("/{}/", cell_paths::SERVICE)));
         }
-        for path in [admin_paths::CREATE_DATABASE, admin_paths::DELETE_DATABASE] {
+        for path in [
+            admin_paths::CREATE_DATABASE, admin_paths::DELETE_DATABASE, admin_paths::FORK_DATABASE,
+            admin_paths::RESTORE_DATABASE, admin_paths::SUSPEND_DATABASE, admin_paths::RESUME_DATABASE,
+        ] {
             assert!(path.starts_with(&format!("/{}/", admin_paths::SERVICE)));
         }
     }

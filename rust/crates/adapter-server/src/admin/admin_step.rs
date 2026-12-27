@@ -8,7 +8,18 @@ use vstd::prelude::*;
 
 /// The calls that `rtdb.admin.v1.Admin` serves on the pool listener.
 #[derive(Clone, Copy)]
-pub(crate) enum Call { Create, Delete }
+pub(crate) enum Call { Create, Delete, Fork, Restore, Suspend, Resume }
+
+/// Which path a request names. At most one holds, because the paths differ.
+#[derive(Clone, Copy)]
+pub(crate) struct Paths {
+    pub(crate) create: bool,
+    pub(crate) delete: bool,
+    pub(crate) fork: bool,
+    pub(crate) restore: bool,
+    pub(crate) suspend: bool,
+    pub(crate) resume: bool,
+}
 
 /// An account can bear a capability, but that account then acts only through the grant.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -25,19 +36,33 @@ pub(super) fn configured_account<C, A>(capability: Option<C>, proved: Option<A>)
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub(crate) open spec fn named(create: bool, delete: bool) -> Option<Call> {
-    if create { Some(Call::Create) } else if delete { Some(Call::Delete) } else { None }
+pub(crate) open spec fn named(path: Paths) -> Option<Call> {
+    if path.create { Some(Call::Create) }
+    else if path.delete { Some(Call::Delete) }
+    else if path.fork { Some(Call::Fork) }
+    else if path.restore { Some(Call::Restore) }
+    else if path.suspend { Some(Call::Suspend) }
+    else if path.resume { Some(Call::Resume) }
+    else { None }
 }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == named(create, delete),
+    ensures out == named(path),
 ))]
-pub(crate) fn call_named(create: bool, delete: bool) -> Option<Call> {
-    if create {
+pub(crate) fn call_named(path: Paths) -> Option<Call> {
+    if path.create {
         Some(Call::Create)
-    } else if delete {
+    } else if path.delete {
         Some(Call::Delete)
+    } else if path.fork {
+        Some(Call::Fork)
+    } else if path.restore {
+        Some(Call::Restore)
+    } else if path.suspend {
+        Some(Call::Suspend)
+    } else if path.resume {
+        Some(Call::Resume)
     } else {
         None
     }

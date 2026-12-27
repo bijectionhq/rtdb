@@ -4,11 +4,15 @@ package rtdb.admin.v1;
 import "rtdb.admission.v1.proto";
 import "rtdb.v1.proto";
 
-// A tonic gRPC service (Pass N §3.3). CreateDatabase and DeleteDatabase are served on the pool's one HTTP/2 listener
-// beside Flight SQL, behind the listener's shared admission and the host's database administration grant. The node
-// relays them to the cell's control process, which serves them as the lifecycle's create and drop (rtdb.cell.v1) under
-// retry keys derived from the request, so a retry answers the first call's outcome. The names in x-rtdb-require are judged as in
-// rtdb.cell.v1.
+// A tonic gRPC service (Pass N §3.3): the whole lifecycle of a named database, on the pool's one HTTP/2 listener beside
+// Flight SQL, behind the listener's shared admission and the host's database administration grant. An administrator
+// needs no other package for it. The node relays CreateDatabase to the cell's control process. The other calls are
+// orders to the pool that serves the database. The names in x-rtdb-require are judged as in rtdb.cell.v1.
+//
+// ForkDatabase, RestoreDatabase, SuspendDatabase and ResumeDatabase take a retry key of 16 to 64 bytes that belongs to the
+// calling principal. Its first 8 bytes are the time the caller made it, in Unix milliseconds and big-endian. The same
+// request under the same key answers the first outcome until the key expires, about a day after that time. An expired
+// key is refused KeyExpired, which leaves open whether an earlier attempt took effect.
 service Admin {
   // Idempotent: the same name and database id answer the same NamedDatabase, from the first call's retry record or
   // from the name already binding that id. Refused when the name binds another database, or the id names
@@ -19,6 +23,19 @@ service Admin {
   // ErasureProof for 24 hours; after that, a deleted database is refused NOT_FOUND. Only a principal the host's
   // database administration grant admits may delete, including a database they created.
   rpc DeleteDatabase(DeleteDatabaseRequest) returns (ErasureProof);
+  // Branches a database at one of its versions, under a name and an id of its own. The child inherits every row, the
+  // audience and the birth statement of its parent, and no row deadline and no reaction. The parent goes on unchanged.
+  // The parent's place, a filtered fork and a fork for another audience are orders of its tenant, not of an administrator.
+  rpc ForkDatabase(ForkDatabaseRequest) returns (NamedDatabase);
+  // Takes a suspended database back to one of its own versions. The database keeps its id and its name. A restore that
+  // undoes commits ends the suspension. One to the head undoes nothing and leaves the suspension for a ResumeDatabase.
+  rpc RestoreDatabase(RestoreDatabaseRequest) returns (RestoredDatabase);
+  // Stops every commit but an erase until a resume, a restore or a delete. Reads go on. The answer names what a
+  // RestoreDatabase, a ResumeDatabase and the hold decision of a DeleteDatabase are ordered over.
+  // Refused Suspended while another suspension stands.
+  rpc SuspendDatabase(SuspendDatabaseRequest) returns (Suspension);
+  // Lifts exactly the suspension that the request names, and admits a new writer epoch at the head.
+  rpc ResumeDatabase(ResumeDatabaseRequest) returns (ResumedDatabase);
 }
 message CreateDatabaseRequest {
   // Born parked under this name, at the tier's default history window.
@@ -30,9 +47,9 @@ message CreateDatabaseRequest {
 }
 message NamedDatabase {
   string name = 1;
-  // Absent: a created database has committed nothing.
+  // Absent: a created database has committed nothing, and a forked one stands at the version that its request named.
   rtdb.v1.Basis basis = 2;
-  // The attached database id confirmed by Create.
+  // The database id confirmed by CreateDatabase or ForkDatabase.
   bytes database_id = 3;
   ServingScope scope = 4;
 }
@@ -46,11 +63,94 @@ message ServingScope {
   string pool = 2;
   string cell = 3;
 }
+// A version of one database, with the time of its data. The position is required, also when it is zero.
+message Cut {
+  bytes database_id = 1;
+  optional uint64 position = 2;
+  // Absent if no batch has assigned a time at or below the position.
+  optional sint64 time_micros = 3;
+}
+message ForkDatabaseRequest {
+  bytes retry_key = 1;
+  // The 16-byte id of the database to branch.
+  bytes parent_database_id = 2;
+  // Required: the last version of the parent that the child takes over. It has to survive in the parent's history.
+  optional uint64 at = 3;
+  // The name of the child.
+  string name = 4;
+  // The 16-byte nonzero id of the child, which no database had before.
+  bytes database_id = 5;
+}
+message SuspendDatabaseRequest {
+  bytes retry_key = 1;
+  // The current writer epoch, or one the database ran under before it parked.
+  ScopeRef scope = 2;
+}
+// One suspension, for good: no other one has the same scope and retry key.
+message Suspension {
+  // The writer epoch that was stopped. DeleteDatabaseRequest.writer_epoch names it.
+  ServingScope scope = 1;
+  // The retry key of the SuspendDatabase that began it.
+  bytes retry_key = 2;
+  // The head that it fixed. No commit but an erase lies behind it.
+  Cut fence = 3;
+}
+message ResumeDatabaseRequest {
+  bytes retry_key = 1;
+  // As SuspendDatabase answered it.
+  Suspension suspension = 2;
+  // The head to go on from: the fence, or the later head that an erase under the suspension left. A mismatch is refused
+  // HeadMoved with the head that stands.
+  Cut expected_head = 3;
+}
+message ResumedDatabase {
+  // The database under the epoch that the resume admitted.
+  ServingScope scope = 1;
+  // The head that this epoch starts from.
+  Cut head = 2;
+}
+message RestoreDatabaseRequest {
+  bytes retry_key = 1;
+  // As SuspendDatabase answered it. The owner looked at the legal holds while it stood.
+  Suspension suspension = 2;
+  // A committed version of the same database that survives.
+  Cut to = 3;
+  // Keeps the undone head as a fork under this name. Absent discards it.
+  optional string keep_undone_as = 4;
+  RestoreHolds holds = 5;
+}
+// What the owner of the legal holds decided. A restore undoes commits, and a hold is a commit, so none is ordered while a
+// hold stands or while the owner cannot tell. RTDB cannot check it, and refuses an order without it.
+message RestoreHolds {
+  // The 16-byte id of the database that the decision allows to restore.
+  bytes restored_database_id = 1;
+  // No legal hold stood in this database, nor in the ledger that records its holds, while the suspension stood.
+  message NoneStands {}
+  oneof decision {
+    NoneStands none_stands = 2;
+  }
+}
+message RestoredDatabase {
+  // The database after the restore.
+  ServingScope scope = 1;
+  // What the restore undid. Absent for a restore to the head.
+  message Rewind {
+    // The last version visible after the restore.
+    uint64 through = 1;
+    // The version of the restore's own record, which every feed crossing it is told of.
+    uint64 at = 2;
+    // The time of the data at `through`.
+    optional sint64 through_time_micros = 3;
+  }
+  Rewind rewind = 2;
+  // The fork that keeps the undone head, when the request asked for one.
+  optional bytes kept_database_id = 3;
+}
 message DeleteDatabaseRequest {
   string name = 1;
   // Required. A retry keeps the decision the first call recorded.
   rtdb.admission.v1.HoldDecision holds = 2;
-  // Required: the writer epoch that `rtdb.cell.v1` `Suspend` froze before the owner looked at the holds. A call without it is
+  // Required: the writer epoch that SuspendDatabase stopped before the owner looked at the holds. A call without it is
   // refused `rtdb.cell/drop-writer`. The drop is refused if the epoch has moved.
   uint64 writer_epoch = 3;
   // Gives up the owner counters that the database still owes. Without it the call is refused while one is owed. The

@@ -1099,7 +1099,8 @@ class ControlPlaneShellTests(ShellCase):
             "RegisterGrantRoot", "RemoveGrantRoot", "WidenGrantRoot",
         } <= commands)
         self.assertEqual(commands & (methods("admin") | methods("data") | methods("cell")), {"SwapFenceLineage"})
-        self.assertEqual(methods("admin"), {"CreateDatabase", "DeleteDatabase"})
+        self.assertEqual(methods("admin"), {"CreateDatabase", "DeleteDatabase", "ForkDatabase", "RestoreDatabase",
+                                            "SuspendDatabase", "ResumeDatabase"})
         self.assertTrue({"Create", "Drop", "Fork", "DiscardFork", "Attach", "Restore", "SealTerminal",
                          "Suspend", "Resume"} <= methods("cell"))
         client = (ROOT / "rust/crates/adapter-api/src/client.rs").read_text()

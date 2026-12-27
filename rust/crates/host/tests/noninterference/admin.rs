@@ -6,6 +6,7 @@ use rtdb_adapter_server::admin::{
     database::{DatabaseAdminAction, DatabaseAdminAuthority},
 };
 use rtdb_adapter_server::cell::lifecycle::DatabaseLifecycle;
+use rtdb_adapter_server::protocol::decode::{admin::DecodedDatabaseFork, cell::{DecodedRestore, DecodedResume, DecodedSuspend}};
 use rtdb_value::{error::{Anomaly, ForbiddenKind, Kind, NotFoundKind, Result}};
 use rtdb_domain::{names::CellName, tenant::TenantSelector};
 use rtdb_wire::admin::v1 as proto;
@@ -74,6 +75,33 @@ impl DatabaseLifecycle for AdministeredDatabase {
         self.work.effect.fetch_add(1, Ordering::Relaxed);
         Ok(proto::ErasureProof { name: request.name, ..Default::default() })
     }
+
+    async fn fork_database(&self, _: DecodedDatabaseFork, _: &TenantSelector) -> Result<proto::NamedDatabase> {
+        self.answer(proto::NamedDatabase::default())
+    }
+
+    async fn restore_database(&self, _: DecodedRestore, _: &TenantSelector) -> Result<proto::RestoredDatabase> {
+        self.answer(proto::RestoredDatabase::default())
+    }
+
+    async fn suspend_database(&self, _: DecodedSuspend, _: &TenantSelector) -> Result<proto::Suspension> {
+        self.answer(proto::Suspension::default())
+    }
+
+    async fn resume_database(&self, _: DecodedResume, _: &TenantSelector) -> Result<proto::ResumedDatabase> {
+        self.answer(proto::ResumedDatabase::default())
+    }
+}
+
+impl AdministeredDatabase {
+    fn answer<T>(&self, done: T) -> Result<T> {
+        self.work.lookup.fetch_add(1, Ordering::Relaxed);
+        if !self.present {
+            return Err(Anomaly::from_code(Kind::NotFound(NotFoundKind::Database).code(), "The database is absent"));
+        }
+        self.work.effect.fetch_add(1, Ordering::Relaxed);
+        Ok(done)
+    }
 }
 
 #[tokio::test]
@@ -102,6 +130,13 @@ async fn denied_admin_requests_observe_the_same_reply_and_work_with_a_private_da
         assert_eq!(missing_erase.code(), tonic::Code::PermissionDenied);
         let denied = work.snapshot();
         assert_eq!(denied, WorkSnapshot { admission: 3, lookup: 0, effect: 0 });
+        let suspend = proto::SuspendDatabaseRequest {
+            retry_key: vec![7; 16], scope: Some(proto::ScopeRef { database_id: vec![3; 16], writer_epoch: 1 }),
+        };
+        let denied_suspend = client.suspend_database(authenticated(READER, suspend)).await.unwrap_err();
+        assert_eq!(denied_suspend.code(), tonic::Code::PermissionDenied);
+        let denied = work.snapshot();
+        assert_eq!(denied, WorkSnapshot { admission: 4, lookup: 0, effect: 0 });
 
         let owner = client.delete_database(authenticated(OWNER, delete)).await;
         if present {
@@ -109,7 +144,7 @@ async fn denied_admin_requests_observe_the_same_reply_and_work_with_a_private_da
         } else {
             assert_eq!(owner.unwrap_err().code(), tonic::Code::NotFound);
         }
-        assert_eq!(work.snapshot(), WorkSnapshot { admission: 4, lookup: 1, effect: usize::from(present) });
+        assert_eq!(work.snapshot(), WorkSnapshot { admission: 5, lookup: 1, effect: usize::from(present) });
         running.stop().await;
         (denied_create.into(), denied_delete.into(), missing_erase.into(), denied)
     }

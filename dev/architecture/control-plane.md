@@ -1348,6 +1348,9 @@ The same native deadline rule as an erase applies to each new drop, including an
 It rounds the configured bound up to whole microseconds and refuses overflow before sealing.
 The order for a branch names the end that the branch's parent recorded (`ParentEnd`), and it is refused if it names another parent than the birth record.
 For the successor of a declared loss it names the successor and the parent of the branch that was lost.
+`rtdb.admin.v1.Admin` is the whole lifecycle of a named database for a configured account: `CreateDatabase`, `ForkDatabase`, `SuspendDatabase`, `RestoreDatabase`, `ResumeDatabase` and `DeleteDatabase`.
+An administrator needs `rtdb.cell.v1` for none of it. `SuspendDatabase` answers the suspension that the restore, the resume and the hold decision of the delete are ordered over.
+`ForkDatabase` is the desk's fork in one step, which binds the name and keeps the parent's audience. A filtered fork, a fork for another audience and one that takes its parent's place stay orders of `rtdb.cell.v1` under a capability.
 `rtdb.admin.v1.Admin/DeleteDatabase` returns the database name, the encoded `rtdb.cell.v1.Dropped` reply and the unreadability deadline copied from that reply.
 Row deadlines run in store-microseconds, rewind on in-place restore with a new event id derived from the restore marker, defer without dropping while suspended, fire once after `Resume`, and fire destination-only after a pool move.
 The slot index binds each rekeyed event to its original arming and the restore marker that rekeyed it.
@@ -1924,7 +1927,7 @@ Reservation limits use the dedicated database's immutable birth ceiling and an e
 - One process binds one peer listener; every mutual TLS protocol between cell processes is an ALPN on it, so no protocol has a dedicated port.
 - No gRPC package is served by more than one plane, so a package's full method set answers on its plane and no listener answers a partial subset with `UNIMPLEMENTED`.
 - Operator-only RPCs live in `rtdb.operator.v1`: the cell accounts, fence actor resolution and fence register rebuild, region loss and recovery reads, the forced `SwapFenceLineage`, grant-root administration, `RevokePrincipal`, `RetirePool`, `Move`, `Drain`, reservation limits, store admission and `finish-block`.
-- Tenant lifecycle authorized by the tenant's own capability or configured account stays on the client plane: `Create`, `Drop`, `Fork`, `DiscardFork`, `Attach`, `Restore`, `SealTerminal`, `Suspend`, `Resume`, `CreateDatabase` and `DeleteDatabase`.
+- Tenant lifecycle authorized by the tenant's own capability or configured account stays on the client plane: `Create`, `Drop`, `Fork`, `DiscardFork`, `Attach`, `Restore`, `SealTerminal`, `Suspend`, `Resume`, and the six calls of `rtdb.admin.v1`.
 - A capability that covers the whole cell orders a `Drop`, `Restore`, `Suspend`, `ReadSuspension` or `Resume` only for a database whose audience holds its assigned key or account. Another tenant's database and an unknown one get the same `Forbidden`. A repeat of the caller's own admitted order is answered from its receipt after disposal deleted the birth record.
 - Read-only access is authorization only: a principal whose grant or capability lacks write is refused writes with `rtdb.auth/read-only-grant` on every protocol, and no listener carries a read-only mode.
 - Metrics leave the process only through its push exporters; the probe plane serves no metrics and no action.

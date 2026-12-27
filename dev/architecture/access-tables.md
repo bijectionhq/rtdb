@@ -156,6 +156,7 @@ The configured operator of the control plane reaches every database, but decides
 |---|---|---|---|
 | `Admin.CreateDatabase` | An account in `databaseCreatePrincipals` or `databaseAdminPrincipals` | The configuration | `NameTaken`, `Moved` with the pool, or `Gone`, and only such an account |
 | `Admin.DeleteDatabase` | An account in `databaseAdminPrincipals` | The configuration, and its right to erase the name | The same |
+| `Admin.ForkDatabase`, `Admin.RestoreDatabase`, `Admin.SuspendDatabase`, `Admin.ResumeDatabase` | An account in `databaseAdminPrincipals` | The configuration | Nothing: another caller is refused before the database is looked up |
 | `rtdb.operator.v1.Operator`, all calls | A process with an operator's certificate | The certificate, and `authorize_operator` | It sees the whole cell and serves no tenant |
 
 ### Data

@@ -207,6 +207,31 @@ impl LifecycleApi {
         }
     }
 
+    /// Branches a whole database under a name, with the audience and the birth statement of its parent. The parent is
+    /// addressed by its id, which stands for its name in the fingerprint of the order.
+    pub(super) async fn fork_database(
+        &self, caller: &CallerScope, order: crate::protocol::decode::admin::DecodedDatabaseFork,
+    ) -> Ordered<Done> {
+        let before = Refused::before_order;
+        let (now, key) = self.receipt_key(caller, &order.retry_key).map_err(before)?;
+        let parent = DatabaseName::parse(&order.parent.to_string()).map_err(|error| before(refusal(&error)))?;
+        let request = LifecycleRequest::Fork {
+            custody_edep: None,
+            parent,
+            parent_db: order.parent,
+            cut_position: order.at,
+            filter: None,
+            child: order.name,
+            pool: self.pool.clone(),
+            history_window: None,
+            planned: order.child,
+        };
+        match self.desk.admit(caller, &key, now, request).await {
+            Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|error| Err(Refused::open(refusal(&error)))),
+            Err(refused) => Err(desk_refusal(&refused)),
+        }
+    }
+
     pub(super) async fn delete_database(
         &self,
         caller: &CallerScope,
