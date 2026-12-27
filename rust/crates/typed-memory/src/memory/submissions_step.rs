@@ -170,3 +170,38 @@ pub fn submit_database_matches(same_database_id: bool) -> bool {
 pub fn unlabelled_write_admitted(admits_unlabelled: bool) -> bool {
     admits_unlabelled
 }
+
+/// Only a scoped write can resolve inherited erasures.
+/// A conditional request needs valid scope before reading versions.
+/// Otherwise the normal judge retains responsibility for the refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out == Ok(true)) == (scope is Ok),
+    (out == Ok(false)) == (scope is Err && !conditional),
+    scope matches Err(reason) && conditional ==> out == Err(reason),
+))]
+pub(super) fn resolution_scope<E>(scope: Result<(), E>, conditional: bool) -> Result<bool, E> {
+    match scope {
+        Ok(()) => Ok(true),
+        Err(reason) if conditional => Err(reason),
+        Err(_) => Ok(false),
+    }
+}
+
+/// A deferral leaves the reservation available for the eventual decision.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if deferred { None::<u64> } else { turn }),
+))]
+pub(super) fn spent_turn(turn: Option<u64>, deferred: bool) -> Option<u64> {
+    if deferred { None } else { turn }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn conditional_scope_precedes_versions_and_deferral_keeps_the_turn() {
+    assert_eq!(resolution_scope(Err(7), true), Err(7));
+    assert_eq!(resolution_scope(Err(7), false), Ok(false));
+    assert_eq!(resolution_scope(Ok::<_, u8>(()), true), Ok(true));
+    assert_eq!(spent_turn(Some(0), true), None);
+    assert_eq!(spent_turn(Some(0), false), Some(0));
+    assert_eq!(spent_turn(None, false), None);
+}

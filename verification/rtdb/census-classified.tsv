@@ -38307,16 +38307,19 @@ rust/crates/typed-memory/src/memory/stats.rs	tracker_step	shell	stats_w40_step::
 rust/crates/typed-memory/src/memory/stats.rs	turned	shell	stats_w40_step::counts_rows decides; takes the prior rows and then counts the next ones
 rust/crates/typed-memory/src/memory/stats.rs	uncounted	shell	lists the trackers without a key
 rust/crates/typed-memory/src/memory/stats.rs	unique_composite_prefixes	shell	certified: composite decides each index; lists its prefixes once
+rust/crates/typed-memory/src/memory/submissions.rs	admit_fresh_order	shell	Applies the prepared envelope and resolution_scope verdict, resolves inherited erasures, then checks requested versions under the family lock.
 rust/crates/typed-memory/src/memory/submissions.rs	admitted_advance	shell	admits the lanes and the definitions of a decision in order
 rust/crates/typed-memory/src/memory/submissions.rs	classify_pin_settlement	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
 rust/crates/typed-memory/src/memory/submissions.rs	decide_ordered	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
 rust/crates/typed-memory/src/memory/submissions.rs	decide_unsettled	shell	judge_fresh and defer_with_occupancy decide; stages and commits the decision
 rust/crates/typed-memory/src/memory/submissions.rs	exec_procedure	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
+rust/crates/typed-memory/src/memory/submissions.rs	finish_order	shell	Packages the ordered result and conflict evidence, releasing only the reservation selected by spent_turn.
 rust/crates/typed-memory/src/memory/submissions.rs	judge_fresh	shell	SubmitJudge decides; builds the decision from its answer
 rust/crates/typed-memory/src/memory/submissions.rs	judge_over	shell	SubmitJudge decides; repeats it once what it names is read
 rust/crates/typed-memory/src/memory/submissions.rs	literal_footprint	shell	takes the literal union or the predicate itself where submissions_w29_step::names_footprint admits it
 rust/crates/typed-memory/src/memory/submissions.rs	next_cut	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
 rust/crates/typed-memory/src/memory/submissions.rs	normalized_submit	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
+rust/crates/typed-memory/src/memory/submissions.rs	order_route	shell	Reads the retry route at the submitted lower bound and repeats the lookup at the fault injection point.
 rust/crates/typed-memory/src/memory/submissions.rs	prepare_order	shell	refuses an expired key and prepares the submission as fresh or retained
 rust/crates/typed-memory/src/memory/submissions.rs	publish	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
 rust/crates/typed-memory/src/memory/submissions.rs	publish_control	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
@@ -38332,10 +38335,12 @@ rust/crates/typed-memory/src/memory/submissions.rs	reservation_footprint	shell	t
 rust/crates/typed-memory/src/memory/submissions.rs	reserve_after_conflict	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
 rust/crates/typed-memory/src/memory/submissions.rs	retained_receipt	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
 rust/crates/typed-memory/src/memory/submissions.rs	retry_route	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
+rust/crates/typed-memory/src/memory/submissions.rs	submission_time	shell	Projects the incoming and retained witnesses into submission_lower and wraps the resulting lower bound.
 rust/crates/typed-memory/src/memory/submissions.rs	submit	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
 rust/crates/typed-memory/src/memory/submissions.rs	submit_ordered	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
+rust/crates/typed-memory/src/memory/submissions.rs	submit_ordered_recording	shell	Dispatches retry_route before fresh admission, then passes the admitted reservation and decision to finish_order.
 rust/crates/typed-memory/src/memory/submissions.rs	submit_ordered_with_erasure	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
-rust/crates/typed-memory/src/memory/submissions.rs	submit_ordered_with_versions	shell	takes the answer of submit_ordered_recording; open callees: submit_ordered_recording (this file)
+rust/crates/typed-memory/src/memory/submissions.rs	submit_ordered_with_versions	shell	Prepares the request, delegates ordering to submit_ordered_recording and restores input ordinals.
 rust/crates/typed-memory/src/memory/submissions.rs	unticketed	shell	names the evidence or the refusal of each answer without a ticket
 rust/crates/typed-memory/src/memory/table_versions.rs	check_table_versions	shell	opens the requested retained cut or head and forwards the ledger independence flag and expectation to TableVersions::check
 rust/crates/typed-memory/src/memory/table_versions.rs	gates_erasure	shell	projects legal hold and binding membership for deletions into memory_step::epoch_gates_erasure

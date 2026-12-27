@@ -105,7 +105,9 @@
     "proof::submissions_step::unlabelled_write_admitted": "rust/crates/typed-memory/src/memory/submissions_step.rs",
     "proof::decided_step::decided_coherent": "rust/crates/typed-memory/src/memory/decided_step.rs",
     "proof::decided_step::pin_fence_verdict": "rust/crates/typed-memory/src/memory/decided_step.rs",
-    "proof::decided_step::custody_edep_next": "rust/crates/typed-memory/src/memory/decided_step.rs"
+    "proof::decided_step::custody_edep_next": "rust/crates/typed-memory/src/memory/decided_step.rs",
+    "proof::submissions_step::resolution_scope": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+    "proof::submissions_step::spent_turn": "rust/crates/typed-memory/src/memory/submissions_step.rs"
   },
   "controls": {
     "capture_despite_forked_ancestry": {

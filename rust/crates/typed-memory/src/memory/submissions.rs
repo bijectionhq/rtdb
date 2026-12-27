@@ -199,44 +199,69 @@ impl MemoryDatabase {
             return unrecorded(SubmitOrder::Refused(Refusal::EvidenceUnavailable));
         }
         let request = prepared.request();
-        let time = at.stamp;
-        let route = self.retry_route(principal, &request.retry_key, Some(at.lower));
-        if rtdb_buggify::buggify!("typed_memory.submissions.recheck_retry_route", 150_000) {
-            let recheck = self.retry_route(principal, &request.retry_key, Some(at.lower));
-            debug_assert_eq!(route, recheck);
-        }
+        let route = self.order_route(request, principal, at);
         match route {
             RetryRoute::Expired => return unrecorded(SubmitOrder::Refused(Refusal::KeyExpired)),
             RetryRoute::Retained => return unrecorded(self.replay_ordered(request, principal, cover)),
             RetryRoute::Fresh => {}
         }
-        if !prepared.admits_fresh(expected.is_some()) {
-            return unrecorded(SubmitOrder::Refused(Refusal::EvidenceUnavailable));
+        if let Some(reason) = self.admit_fresh_order(prepared, at.stamp, expected)? {
+            return unrecorded(SubmitOrder::Refused(reason));
         }
-        if self.require_submit_scope(request).is_ok() && self.resolve_before_write(time).is_err() {
-            return unrecorded(SubmitOrder::Refused(Refusal::EvidenceUnavailable));
-        }
-        if let Some(expected) = expected {
-            if let Err(reason) = self.require_submit_scope(request) {
-                return unrecorded(SubmitOrder::Refused(reason));
-            }
-            let family = self.erasures.lock().expect("memory erase ledger");
-            let id = DatabaseId(self.id);
-            if !family.open(id) { return unrecorded(SubmitOrder::Refused(Refusal::EvidenceUnavailable)); }
-            self.state.table_versions.require(expected, family.independent(id))?;
-        }
-        let turn = match self.reservations.admit(self.id, principal, order.attempt, time) {
+        let turn = match self.reservations.admit(self.id, principal, order.attempt, at.stamp) {
             Ok(turn) => turn,
             Err(refusal) => return unrecorded(SubmitOrder::ReservationRefused(refusal)),
         };
         let decided = self.decide_ordered(request, principal, visibility, at, turn, cover);
+        Ok(self.finish_order(request, principal, visibility, turn, decided))
+    }
+
+    fn order_route(&self, request: &Submit, principal: Digest, at: SubmissionTime) -> RetryRoute {
+        let route = self.retry_route(principal, &request.retry_key, Some(at.lower));
+        if rtdb_buggify::buggify!("typed_memory.submissions.recheck_retry_route", 150_000) {
+            let recheck = self.retry_route(principal, &request.retry_key, Some(at.lower));
+            debug_assert_eq!(route, recheck);
+        }
+        route
+    }
+
+    fn admit_fresh_order(
+        &mut self, prepared: &PreparedSubmission<'_>, time: Timestamp,
+        expected: Option<&rtdb_domain::table_versions::VersionExpectation>,
+    ) -> Result<Option<Refusal>, rtdb_domain::table_versions::VersionRefusal> {
+        if !prepared.admits_fresh(expected.is_some()) {
+            return Ok(Some(Refusal::EvidenceUnavailable));
+        }
+        let scope = self.require_submit_scope(prepared.request());
+        match submissions_step::resolution_scope(scope, expected.is_some()) {
+            Err(reason) => return Ok(Some(reason)),
+            Ok(false) => return Ok(None),
+            Ok(true) => {}
+        }
+        if self.resolve_before_write(time).is_err() {
+            return Ok(Some(Refusal::EvidenceUnavailable));
+        }
+        if let Some(expected) = expected {
+            let family = self.erasures.lock().expect("memory erase ledger");
+            let id = DatabaseId(self.id);
+            if !family.open(id) { return Ok(Some(Refusal::EvidenceUnavailable)); }
+            self.state.table_versions.require(expected, family.independent(id))?;
+        }
+        Ok(None)
+    }
+
+    fn finish_order(
+        &mut self, request: &Submit, principal: Digest, visibility: &DecisionScope, turn: Option<u64>,
+        decided: Result<OrderedDecision, Refusal>,
+    ) -> (SubmitOrder, Option<DecidedSubmit>) {
+        let spent = submissions_step::spent_turn(turn, matches!(&decided, Ok(OrderedDecision::Deferred { .. })));
         let answer = match decided {
             Ok(OrderedDecision::Decided(decided)) => {
-                self.reservations.finish(turn);
-                return Ok((decided.answer(), Some(*decided)));
+                self.reservations.finish(spent);
+                return (decided.answer(), Some(*decided));
             }
             Ok(OrderedDecision::Settled(evidence)) => SubmitOrder::Settled(evidence),
-            Ok(OrderedDecision::Deferred { until }) => return unrecorded(SubmitOrder::Deferred { until }),
+            Ok(OrderedDecision::Deferred { until }) => SubmitOrder::Deferred { until },
             Err(refusal @ Refusal::AssertFailed { guard, .. }) => SubmitOrder::Conflict {
                 refusal, previous: AfterConflict::new(
                     self.id, principal, self.state.incarnation,
@@ -245,8 +270,8 @@ impl MemoryDatabase {
             },
             Err(refusal) => SubmitOrder::Refused(refusal),
         };
-        self.reservations.finish(turn);
-        unrecorded(answer)
+        self.reservations.finish(spent);
+        (answer, None)
     }
 
     /// The request names this database and nothing that this engine lacks. A retry answers to it as a fresh decision does.

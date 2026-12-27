@@ -102943,6 +102943,8 @@
         "rtdb_typed_memory::memory::submissions_step::pin_settlement_outcome": "rust/crates/typed-memory/src/memory/submissions_step.rs",
         "rtdb_typed_memory::memory::submissions_step::procedure_epoch_matches": "rust/crates/typed-memory/src/memory/submissions_step.rs",
         "rtdb_typed_memory::memory::submissions_step::reserve_member_admitted": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+        "rtdb_typed_memory::memory::submissions_step::resolution_scope": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+        "rtdb_typed_memory::memory::submissions_step::spent_turn": "rust/crates/typed-memory/src/memory/submissions_step.rs",
         "rtdb_typed_memory::memory::submissions_step::submission_lower": "rust/crates/typed-memory/src/memory/submissions_step.rs",
         "rtdb_typed_memory::memory::submissions_step::submit_database_matches": "rust/crates/typed-memory/src/memory/submissions_step.rs",
         "rtdb_typed_memory::memory::submissions_step::unlabelled_write_admitted": "rust/crates/typed-memory/src/memory/submissions_step.rs",
@@ -106462,6 +106464,20 @@
           "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
           "find": "pub fn erase_status_is_pending(any_awaiting_live: bool, any_names_keys: bool) -> bool {\n    any_awaiting_live || any_names_keys\n}",
           "replace": "pub fn erase_status_is_pending(any_awaiting_live: bool, any_names_keys: bool) -> bool {\n    any_awaiting_live\n}"
+        },
+        "embedded_resolution_scope": {
+          "function": "rtdb_typed_memory::memory::submissions_step::resolution_scope",
+          "file": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+          "find": "Err(reason) if conditional => Err(reason),",
+          "replace": "Err(reason) if !conditional => Err(reason),",
+          "defect": "Lets a conditional request with invalid scope reach the ordinary judge."
+        },
+        "embedded_spent_turn": {
+          "function": "rtdb_typed_memory::memory::submissions_step::spent_turn",
+          "file": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+          "find": "if deferred { None } else { turn }",
+          "replace": "if deferred { turn } else { None }",
+          "defect": "Spends a deferred reservation and retains a completed one."
         }
       }
     },
