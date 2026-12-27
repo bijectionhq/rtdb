@@ -304,6 +304,8 @@ The port offers each query without families and memberships to `TypedReadView::d
 Every other query of the batch goes to one shared evaluation.
 The port joins both in request order and accounts for the finished queries of a refused batch.
 Persisted pages answer directly from covering indexes and from the columns of the primary order, and embedded memory leaves every query to the shared evaluation.
+Both stores build the Arrow columns of answered rows with `rtdb_typed_model::read::arrow_rows`.
+Only the hosted store also reads the physical encodings of persisted cells, which embedded memory never holds.
 
 A change feed page asks `TypedChangeStream` for its window, then for the events of the window.
 Its page is the events, the cap of a restore that undid the interval of the cursor, or the end of an expired feed.

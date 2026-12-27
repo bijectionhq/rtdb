@@ -1246,7 +1246,6 @@ rust/crates/adapter-feeds/src/feeds/adapter_read.rs	admit	shell	Passes the selec
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	append_columnar_part	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	append_primary_range	shell	Visits slices for each binary key and observes the key only after the history fits, rolling it back when PrimaryWalk ends before it.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	append_series_columns	shell	Charges and converts authorized row pages selected by series_columns into Arrow batches with the same resume key.
-rust/crates/adapter-feeds/src/feeds/adapter_read.rs	append_typed_value_to_array	shell	passes the values to the builder of the column type
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	apply_zone_map_access_filters	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	as_binary	shell	takes the value of one variant
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	as_bool	shell	takes the value of one variant
@@ -1266,13 +1265,11 @@ rust/crates/adapter-feeds/src/feeds/adapter_read.rs	build_decimal	shell	gathers 
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	build_fixed	shell	gathers a column of a fixed width type
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	build_nested	shell	gathers the values of a nested column
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	build_origin_arrays	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/adapter-feeds/src/feeds/adapter_read.rs	build_row_header_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	build_slice_header_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	build_wire_batch_from_rows	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	build_wire_batch_from_slices	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	build_zone_map_query	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	byte_range	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/adapter-feeds/src/feeds/adapter_read.rs	bytes_array	shell	collects the values of a byte type
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	bytes_value	shell	reads a cell of a byte type
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	capture_indexed_interest	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	capture_indexed_registry	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
@@ -1300,7 +1297,6 @@ rust/crates/adapter-feeds/src/feeds/adapter_read.rs	covering_request	shell	colle
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	covering_row_shape	shell	collects system and requested columns and uses asks_presence for the existence shortcut
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	covering_visibility	shell	projects scope and column metadata into label_lookup and copies the selected column name
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	covering_walk	shell	routes counts and ordered pages through the seek planner, keeps_primary_walk and leaves_id_order
-rust/crates/adapter-feeds/src/feeds/adapter_read.rs	decimal_array	shell	collects decimals and states their precision
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	decode_columnar_cells	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	decode_projected_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	decode_wire_batch_to_rows	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
@@ -1323,7 +1319,6 @@ rust/crates/adapter-feeds/src/feeds/adapter_read.rs	fast_path_plan_receipt	shell
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	filter_all_referenced_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	filter_columnar_prefix	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	finalize_columnar_slices	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/adapter-feeds/src/feeds/adapter_read.rs	fixed_array	shell	collects the values of a fixed width type
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	fixed_value	shell	reads a cell of a fixed width type
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	fronts	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	gather	shell	maps where each slice takes its value from to its reader
@@ -1342,7 +1337,6 @@ rust/crates/adapter-feeds/src/feeds/adapter_read.rs	kept_erased_places	shell	thi
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	kept_erased_total	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	keys	shell	seeks one key range by the kind of index; place_window_complete decides whether it is whole
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	late_materialize_put_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/adapter-feeds/src/feeds/adapter_read.rs	list_array	shell	collects the lengths and the items of each list
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	list_value	shell	reads each item of a list
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	lookup_cached_definitions	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	mask_unprojected_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
@@ -1360,7 +1354,6 @@ rust/crates/adapter-feeds/src/feeds/adapter_read.rs	page_before	shell	plan_page_
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	place_erasure	shell	adds the versions of one place to the obligation
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	plan_join_order_at	shell	plan_join_order_from_source chooses and validate_join_order_choice checks the choice; open callees: stats_access (typed/src/planning.rs), validate_join_order_choice (typed/src/planning.rs)
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	plan_typed_covering_query	shell	assembles the selected walk and complete section for plan_index_coverage after needs_evaluator
-rust/crates/adapter-feeds/src/feeds/adapter_read.rs	point_array	shell	collects both coordinates of each point
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	point_value	shell	reads both coordinates by name
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	populate_table_zone_maps	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	prepare_units	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
@@ -1416,8 +1409,6 @@ rust/crates/adapter-feeds/src/feeds/adapter_read.rs	store_cached_definitions	she
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	stored_bool	shell	reads a boolean that names no extension type
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	stored_cell	shell	maps a null cell, or reads its physical form
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	stored_decimal	shell	reads a decimal that the column admits
-rust/crates/adapter-feeds/src/feeds/adapter_read.rs	struct_array	shell	collects each field of the structs as a column of its own
-rust/crates/adapter-feeds/src/feeds/adapter_read.rs	struct_validity	shell	tells the present structs from the null ones
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	struct_value	shell	reads the fields that the column names
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	table_column_distinct	shell	column_distinct_sketches_usable and snapshot_row_counts decide
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	table_has_any_units	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
@@ -1430,7 +1421,6 @@ rust/crates/adapter-feeds/src/feeds/adapter_read.rs	trace_choices	shell	Emits ea
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	trace_read	shell	Locks both counter sinks for the observed view before logging the collected I/O and index work.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	typed_cell	shell	maps a null, or refuses a value that its reader does not take
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	typed_put	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/adapter-feeds/src/feeds/adapter_read.rs	vector_array	shell	collects components of the declared width
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	vector_value	shell	reads the components of a list cell
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	visibility_column	shell	takes the column of scope_column_at_cut
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	visit_columnar_versions	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps

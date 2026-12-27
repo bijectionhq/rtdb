@@ -37,6 +37,7 @@ use rtdb_typed_model::{
     filter::Predicate, interest::IndexedSelection,
     model::{Defined, ID, Row, TableName, ValidTime, retention_hold_definition}, query::Query,
     read::{self, AdapterOrigin, AdapterRow, OwnerSectionSource, TypedAnswer},
+    submit::columnar::arrow_value_at,
 };
 use rtdb_typed_engine::{
     interest::{RegistrySnapshot, WitnessInterest}, ordered_merge::{Candidate, OrderedMerge, Steps, order_slices},
@@ -1881,164 +1882,6 @@ fn as_binary(value: &rtdb_typed_model::model::Value) -> Option<&[u8]> {
     if let TV::Binary(held) | TV::Id(held) = value { Some(held.as_slice()) } else { None }
 }
 
-fn append_typed_value_to_array(ty: &rtdb_typed_model::model::ColumnType, values: &[&rtdb_typed_model::model::Value]) -> Result<arrow_array::ArrayRef> {
-    use rtdb_typed_model::model::ColumnType;
-
-    match ty {
-        ColumnType::Bool | ColumnType::Int64 | ColumnType::Float64 | ColumnType::Timestamp => fixed_array(ty, values),
-        ColumnType::Decimal { precision, scale } => decimal_array(ty, *precision, *scale, values),
-        ColumnType::Utf8 | ColumnType::Binary | ColumnType::Id | ColumnType::Geometry => bytes_array(ty, values),
-        ColumnType::Vector { dims } => vector_array(ty, *dims, values),
-        ColumnType::Point => point_array(ty, values),
-        ColumnType::List(element) => list_array(ty, element, values),
-        ColumnType::Struct(fields) => struct_array(ty, fields, values),
-    }
-}
-
-fn fixed_array(ty: &rtdb_typed_model::model::ColumnType, values: &[&rtdb_typed_model::model::Value]) -> Result<arrow_array::ArrayRef> {
-    use arrow_array::{BooleanArray, Float64Array, Int64Array, TimestampMicrosecondArray};
-    use rtdb_typed_model::model::ColumnType;
-
-    Ok(match ty {
-        ColumnType::Bool => Arc::new(values.iter().map(|v| typed_cell(ty, v, as_bool)).collect::<Result<BooleanArray>>()?),
-        ColumnType::Int64 => Arc::new(values.iter().map(|v| typed_cell(ty, v, as_int64)).collect::<Result<Int64Array>>()?),
-        ColumnType::Float64 => Arc::new(values.iter().map(|v| typed_cell(ty, v, as_float64)).collect::<Result<Float64Array>>()?),
-        _ => Arc::new(
-            values.iter().map(|v| typed_cell(ty, v, as_timestamp)).collect::<Result<TimestampMicrosecondArray>>()?.with_timezone("UTC"),
-        ),
-    })
-}
-
-fn decimal_array(
-    ty: &rtdb_typed_model::model::ColumnType, precision: u8, scale: u8, values: &[&rtdb_typed_model::model::Value],
-) -> Result<arrow_array::ArrayRef> {
-    let cells = values.iter().map(|v| typed_cell(ty, v, |v| as_decimal(ty, v))).collect::<Result<arrow_array::Decimal128Array>>()?;
-    Ok(Arc::new(cells.with_precision_and_scale(precision, scale as i8).map_err(|_| cell_mismatch(ty))?))
-}
-
-fn bytes_array(ty: &rtdb_typed_model::model::ColumnType, values: &[&rtdb_typed_model::model::Value]) -> Result<arrow_array::ArrayRef> {
-    use arrow_array::{BinaryArray, StringArray};
-    use rtdb_typed_model::model::ColumnType;
-
-    Ok(match ty {
-        ColumnType::Utf8 => Arc::new(values.iter().map(|v| typed_cell(ty, v, as_utf8)).collect::<Result<StringArray>>()?),
-        ColumnType::Geometry => Arc::new(values.iter().map(|v| typed_cell(ty, v, as_geometry)).collect::<Result<BinaryArray>>()?),
-        _ => Arc::new(values.iter().map(|v| typed_cell(ty, v, as_binary)).collect::<Result<BinaryArray>>()?),
-    })
-}
-
-fn vector_array(
-    ty: &rtdb_typed_model::model::ColumnType, dims: u16, values: &[&rtdb_typed_model::model::Value],
-) -> Result<arrow_array::ArrayRef> {
-    use arrow_array::{FixedSizeListArray, Float32Array};
-    use arrow_schema::{DataType, Field};
-    use rtdb_typed_model::model::{F32, Value as TV};
-
-    let width = usize::from(dims);
-    let mut items = Vec::with_capacity(values.len() * width);
-    let mut valid = Vec::with_capacity(values.len());
-    for v in values {
-        match v {
-            TV::Vector(vec) if vec.len() == width => {
-                items.extend(vec.iter().map(|F32(x)| *x));
-                valid.push(true);
-            }
-            TV::Null => {
-                items.extend(std::iter::repeat_n(0.0, width));
-                valid.push(false);
-            }
-            _ => return Err(cell_mismatch(ty)),
-        }
-    }
-    let item = Arc::new(Field::new("item", DataType::Float32, false));
-    let nulls = Some(arrow_buffer::NullBuffer::from(valid));
-    let array = FixedSizeListArray::try_new(item, i32::from(dims), Arc::new(Float32Array::from(items)), nulls);
-    Ok(Arc::new(array.map_err(|_| cell_mismatch(ty))?))
-}
-
-fn point_array(ty: &rtdb_typed_model::model::ColumnType, values: &[&rtdb_typed_model::model::Value]) -> Result<arrow_array::ArrayRef> {
-    use arrow_array::{ArrayRef, Float64Array, StructArray};
-    use arrow_schema::{DataType, Field, Fields};
-    use rtdb_typed_model::model::{F64, Value as TV};
-
-    let (mut lons, mut lats, mut valid) = (Vec::with_capacity(values.len()), Vec::with_capacity(values.len()), Vec::with_capacity(values.len()));
-    for v in values {
-        let (lon, lat) = match v {
-            TV::Point { lon: F64(lon), lat: F64(lat) } => (*lon, *lat),
-            TV::Null => (0.0, 0.0),
-            _ => return Err(cell_mismatch(ty)),
-        };
-        lons.push(lon);
-        lats.push(lat);
-        valid.push(!v.is_null());
-    }
-    let fields = Fields::from(vec![
-        Field::new("lon", DataType::Float64, false),
-        Field::new("lat", DataType::Float64, false),
-    ]);
-    let cols: Vec<ArrayRef> = vec![Arc::new(Float64Array::from(lons)), Arc::new(Float64Array::from(lats))];
-    let array = StructArray::try_new(fields, cols, Some(arrow_buffer::NullBuffer::from(valid)));
-    Ok(Arc::new(array.map_err(|_| cell_mismatch(ty))?))
-}
-
-fn list_array(
-    ty: &rtdb_typed_model::model::ColumnType, element: &rtdb_typed_model::model::ColumnType, values: &[&rtdb_typed_model::model::Value],
-) -> Result<arrow_array::ArrayRef> {
-    use arrow_buffer::{NullBuffer, OffsetBuffer};
-    use rtdb_typed_model::model::Value as TV;
-
-    let mut lengths = Vec::with_capacity(values.len());
-    let mut items = Vec::new();
-    let mut valid = Vec::with_capacity(values.len());
-    for v in values {
-        let before = items.len();
-        match v {
-            TV::List(list) => items.extend(list.iter()),
-            TV::Null => {}
-            _ => return Err(cell_mismatch(ty)),
-        }
-        valid.push(!v.is_null());
-        lengths.push(items.len() - before);
-    }
-    let child = append_typed_value_to_array(element, &items)?;
-    let item = Arc::new(read::arrow_field("item", element, true));
-    let array = arrow_array::ListArray::try_new(item, OffsetBuffer::from_lengths(lengths), child, Some(NullBuffer::from(valid)));
-    Ok(Arc::new(array.map_err(|_| cell_mismatch(ty))?))
-}
-
-/// Which values of a struct column are present.
-fn struct_validity(ty: &rtdb_typed_model::model::ColumnType, values: &[&rtdb_typed_model::model::Value]) -> Result<Vec<bool>> {
-    use rtdb_typed_model::model::Value as TV;
-
-    values.iter().map(|v| match v {
-        TV::Struct(_) => Ok(true),
-        TV::Null => Ok(false),
-        _ => Err(cell_mismatch(ty)),
-    }).collect()
-}
-
-fn struct_array(
-    ty: &rtdb_typed_model::model::ColumnType, fields: &[rtdb_typed_model::model::FieldType], values: &[&rtdb_typed_model::model::Value],
-) -> Result<arrow_array::ArrayRef> {
-    use arrow_array::StructArray;
-    use rtdb_typed_model::model::Value as TV;
-
-    let nulls = Some(arrow_buffer::NullBuffer::from(struct_validity(ty, values)?));
-    if fields.is_empty() {
-        return Ok(Arc::new(StructArray::new_empty_fields(values.len(), nulls)));
-    }
-    let null = TV::Null;
-    let cols = fields.iter().map(|f| {
-        let children: Vec<&TV> = values.iter().map(|v| match v {
-            TV::Struct(m) => m.get(&f.name).unwrap_or(&null),
-            _ => &null,
-        }).collect();
-        append_typed_value_to_array(&f.ty, &children)
-    }).collect::<Result<Vec<_>>>()?;
-    let arrow_fields = arrow_schema::Fields::from(fields.iter().map(|f| read::arrow_field(&f.name, &f.ty, f.nullable)).collect::<Vec<_>>());
-    Ok(Arc::new(StructArray::try_new(arrow_fields, cols, nulls).map_err(|_| cell_mismatch(ty))?))
-}
-
 fn cell_to_typed_value(ty: &rtdb_typed_model::model::ColumnType, cell: rtdb_columnar::ArrowCell<'_>) -> Result<rtdb_typed_model::model::Value> {
     use rtdb_typed_model::model::{ColumnType, Value as TV};
 
@@ -2324,7 +2167,8 @@ impl<'a> SliceColumn<'a> {
 
     fn build_nested(&self) -> Result<arrow_array::ArrayRef> {
         let values = self.slices.iter().map(|slice| self.nested_value(slice)).collect::<Result<Vec<_>>>()?;
-        append_typed_value_to_array(&self.column.ty, &values.iter().collect::<Vec<_>>())
+        read::arrow_rows::build(&self.column.ty, &values.iter().collect::<Vec<_>>())
+            .map_err(|error| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, error))
     }
 
     fn nested_value(&self, slice: &'a ColumnarSlice) -> Result<rtdb_typed_model::model::Value> {
@@ -2785,9 +2629,8 @@ fn decode_wire_row_columns(
 ) -> Result<BTreeMap<String, rtdb_typed_model::model::Value>> {
     let mut columns = BTreeMap::new();
     for (col_idx, col) in def.columns.iter().enumerate() {
-        let field = batch.schema_ref().field(6 + col_idx);
-        let array = batch.column(6 + col_idx).as_ref();
-        let value = cell_to_typed_value(&col.ty, rtdb_columnar::ArrowCell { field, array, row: row_idx })?;
+        let value = arrow_value_at(&col.ty, batch.column(6 + col_idx).as_ref(), row_idx)
+            .map_err(|error| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, error))?;
         if !value.is_null() {
             columns.insert(col.name.clone(), value);
         }
@@ -3301,59 +3144,18 @@ fn plan_typed_covering_query(
     })
 }
 
-fn build_row_header_columns(rows: &[AdapterRow], columns: &mut Vec<arrow_array::ArrayRef>) {
-    use arrow_array::{
-        BinaryArray, TimestampMicrosecondArray,
-        builder::{BinaryBuilder, ListBuilder},
-    };
-    use arrow_schema::{DataType, Field};
-
-    columns.push(Arc::new(rows.iter().map(|(r, _)| Some(r.id.as_slice())).collect::<BinaryArray>()));
-    columns.push(Arc::new(rows.iter().map(|(r, _)| Some(r.place.as_slice())).collect::<BinaryArray>()));
-    let mut units = ListBuilder::new(BinaryBuilder::new()).with_field(Arc::new(Field::new("item", DataType::Binary, false)));
-    for (r, _) in rows {
-        for unit in &r.units {
-            units.values().append_value(unit);
-        }
-        units.append(true);
-    }
-    columns.push(Arc::new(units.finish()));
-    columns.push(Arc::new(
-        TimestampMicrosecondArray::from_iter(rows.iter().map(|(r, _)| (r.valid != ValidTime::ALWAYS).then_some(r.valid.from)))
-            .with_timezone("UTC"),
-    ));
-    columns.push(Arc::new(TimestampMicrosecondArray::from_iter(rows.iter().map(|(r, _)| r.valid.to)).with_timezone("UTC")));
-    columns.push(Arc::new(TimestampMicrosecondArray::from_iter(rows.iter().map(|(r, _)| r.expires)).with_timezone("UTC")));
-}
-
+/// The batch that the embedded store answers with the same rows, without the columns that `project` leaves out.
 fn build_wire_batch_from_rows(
     def: &rtdb_typed_model::model::TableDef,
     rows: &[AdapterRow],
     project: Option<&rtdb_typed_model::query::Projection>,
 ) -> Result<arrow_array::RecordBatch> {
-    use arrow_array::{ArrayRef, RecordBatch, new_null_array};
-    use rtdb_typed_model::model::Value as TV;
-
-    let schema = read::arrow_read_schema(def);
-    if rows.is_empty() {
-        return Ok(RecordBatch::new_empty(schema));
+    let batch = read::arrow_rows::answered_batch(def, rows, None)
+        .map_err(|error| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, error))?;
+    match project {
+        Some(project) => mask_unprojected_columns(batch, def, project),
+        None => Ok(batch),
     }
-    let mut columns: Vec<ArrayRef> = Vec::with_capacity(schema.fields().len());
-    build_row_header_columns(rows, &mut columns);
-    let null = TV::Null;
-    for col in &def.columns {
-        if project.is_some_and(|p| !p.keeps(&col.name)) {
-            columns.push(new_null_array(&read::arrow_data_type(&col.ty), rows.len()));
-            continue;
-        }
-        let vals: Vec<&TV> = rows.iter().map(|(r, _)| r.columns.get(&col.name).unwrap_or(&null)).collect();
-        columns.push(append_typed_value_to_array(&col.ty, &vals)?);
-    }
-    let (origins, origin_dbs) = build_origin_arrays(rows.iter().map(|(_, o)| *o))?;
-    columns.push(origins);
-    columns.push(origin_dbs);
-    RecordBatch::try_new(schema, columns)
-        .map_err(|e| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, format!("Index-only batch mismatch: {e}")))
 }
 
 fn entry_visibility_admitted(
