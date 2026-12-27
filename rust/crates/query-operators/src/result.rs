@@ -160,7 +160,13 @@ fn emit_result_column<'a>(
         };
         return Ok((array, scratch, funding::relayout(original)));
     }
-    if let Some((array, scratch)) = column.relayout_floats(batch.len, layout, memory)? {
+    copy_result_column(column, batch.len, logical, layout, memory)
+}
+
+fn copy_result_column<'a>(
+    column: &'a Column, rows: usize, logical: &LogicalType, layout: &ArrowField, memory: &Arc<MemoryBudget>,
+) -> Result<(ArrayRef, Arc<MemoryReservation>, EmittedFunding<&'a ArrayRef, &'a Arc<MemoryReservation>>)> {
+    if let Some((array, scratch)) = column.relayout_floats(rows, layout, memory)? {
         return Ok((array, scratch, EmittedFunding::Copy));
     }
     // The full writer still determines error order and reports original row positions.
@@ -171,7 +177,7 @@ fn emit_result_column<'a>(
     }
     let short = rtdb_lang::has_short_integer(logical);
     let mut members = memory.reserve(0)?;
-    let (array, scratch) = rtdb_columnar::copy_evaluated_cells(logical, batch.len, memory,
+    let (array, scratch) = rtdb_columnar::copy_evaluated_cells(logical, rows, memory,
         |row| column.bound(row), |row| {
             let value = column.value(row)?;
             if !short { return Ok(value); }

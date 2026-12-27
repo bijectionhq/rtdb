@@ -106,24 +106,23 @@ async fn execute_effect(
                 return Err(invalid(crate::errors::SLEEP_ARITY, "sleep requires 1 duration argument"));
             };
             let duration = sleep_duration(arg)?;
-            if !duration.is_zero() {
-                let monotonic = context.monotonic().ok_or_else(|| {
-                    Anomaly::from_code(crate::errors::MISSING_MONOTONIC, "Effect sleep requires a monotonic clock on ExpressionContext")
-                })?;
-                let sleep = monotonic.sleep(duration);
-                let completed = context
-                    .owner_cancellation()
-                    .run_until_cancelled(context.cancellation().run_until_cancelled(sleep))
-                    .await
-                    .flatten();
-                if completed.is_none() {
-                    return Err(Anomaly::from_code(crate::errors::QUERY_CANCELLED, "Query cancelled during sleep"));
-                }
-            }
+            if !duration.is_zero() { wait_for_sleep(duration, context).await?; }
             Ok(Value::Null)
         }
         EffectId::Extension(id) => Err(Anomaly::from_code(crate::errors::UNSUPPORTED_EXTENSION_EFFECT, format!("Host extension effect {:?} is not installed", id))),
     }
+}
+
+async fn wait_for_sleep(duration: Duration, context: &dyn ExpressionContext) -> Result<()> {
+    let monotonic = context.monotonic().ok_or_else(|| {
+        Anomaly::from_code(crate::errors::MISSING_MONOTONIC, "Effect sleep requires a monotonic clock on ExpressionContext")
+    })?;
+    let sleep = monotonic.sleep(duration);
+    let completed = context.owner_cancellation().run_until_cancelled(
+        context.cancellation().run_until_cancelled(sleep),
+    ).await;
+    crate::expression_execution_step::sleep_step(completed).map(|_| ())
+        .ok_or_else(|| Anomaly::from_code(crate::errors::QUERY_CANCELLED, "Query cancelled during sleep"))
 }
 
 #[cfg(test)]

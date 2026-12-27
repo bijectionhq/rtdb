@@ -48,6 +48,18 @@ struct LocalWorkerHeap {
     _res: Arc<MemoryReservation>,
 }
 
+impl LocalWorkerHeap {
+    fn reserve(charge: Option<Arc<MemoryReservation>>, limit: usize) -> MorselOutcome<Self> {
+        match charge {
+            None => MorselOutcome::Fallback,
+            Some(reservation) => MorselOutcome::Done(Self {
+                items: Vec::with_capacity(step::first_room(limit)),
+                _res: reservation,
+            }),
+        }
+    }
+}
+
 /// How the rows of the retained and the incoming batch compare.
 #[derive(Clone, Copy)]
 struct RowOrder<'a> {
@@ -147,6 +159,14 @@ impl TopKHeap {
         self.heap.len()
     }
 
+    fn bind_keys<'a>(&self, batch: &'a ColumnBatch) -> Option<(Vec<SortColumn<'a>>, SortColumn<'a>)> {
+        let columns = self.key_columns.iter().zip(&self.keys).map(|(&column, key)| {
+            SortColumn::bind(batch.columns.get(column)?, batch.len, key.kind)
+        }).collect::<Option<Vec<_>>>()?;
+        let leading = *columns.first()?;
+        Some((columns, leading))
+    }
+
     /// Processes an incoming `batch`. Returns `Ok(None)` if handled by the Top-K
     /// heap, or `Ok(Some(batch))` if `batch` has an incompatible layout and the
     /// caller should fall back to `Block`.
@@ -162,11 +182,7 @@ impl TopKHeap {
             Page::Select => {}
         }
         let context = plan.work.as_ref();
-        let bound: Option<Vec<SortColumn<'_>>> = self.key_columns.iter().zip(&self.keys).map(|(&column, key)| {
-            SortColumn::bind(batch.columns.get(column)?, batch.len, key.kind)
-        }).collect();
-        let Some(columns) = bound else { return Ok(Some(batch)) };
-        let Some(&leading) = columns.first() else { return Ok(Some(batch)) };
+        let Some((columns, leading)) = self.bind_keys(&batch) else { return Ok(Some(batch)) };
 
         // Choose a slot before any eviction. Slots released during this pass may
         // be reused by the next batch, never by comparisons against this one.
@@ -193,18 +209,19 @@ impl TopKHeap {
                 keys: &self.keys, key_columns: &self.key_columns, sources: &self.sources, incoming: Some((incoming, &columns)),
             };
             let offer = order.offer(&mut self.heap, self.limit, item, |item| item);
-            let (survivors, evicted) = top_rows::account_offer(accepted_from_batch, incoming, offer)
-                .ok_or_else(sort_size_error)?;
-            accepted_from_batch = survivors;
-            if let Some(page) = evicted {
-                self.decrement_source(page as usize, plan)?;
-            }
+            accepted_from_batch = self.apply_offer(accepted_from_batch, incoming, offer, plan)?;
         }
         drop(worker_heaps);
         self.next_seq = next_seq;
 
         self.retain_source(plan, batch, incoming, accepted_from_batch)?;
         Ok(None)
+    }
+
+    fn apply_offer(&mut self, held: usize, incoming: u32, offer: Offer<HeapItem>, plan: &SortPlan) -> Result<usize> {
+        let (survivors, evicted) = top_rows::account_offer(held, incoming, offer).ok_or_else(sort_size_error)?;
+        if let Some(page) = evicted { self.decrement_source(page as usize, plan)?; }
+        Ok(survivors)
     }
 
     fn worker_heaps(
@@ -219,7 +236,7 @@ impl TopKHeap {
         let order = RowOrder {
             keys: &self.keys, key_columns: &self.key_columns, sources: &self.sources, incoming: Some(incoming),
         };
-        let cutoff = self.heap.first().copied().filter(|_| step::is_full(self.heap.len(), limit));
+        let cutoff = step::cutoff_step(self.heap.first().copied(), self.heap.len(), limit);
         let ranges = config.balanced_morsel_ranges(rows, 2, 1);
         let memory = context.memory();
         let local_bytes = step::charge_array(64, limit, size_of::<IncomingItem>());
@@ -228,15 +245,7 @@ impl TopKHeap {
             config,
             &ranges,
             || context.check_cancelled(),
-            |_| -> Result<MorselOutcome<LocalWorkerHeap>> {
-                let Some(res) = memory.try_reserve(local_bytes) else {
-                    return Ok(MorselOutcome::Fallback);
-                };
-                Ok(MorselOutcome::Done(LocalWorkerHeap {
-                    items: Vec::with_capacity(step::first_room(limit)),
-                    _res: res,
-                }))
-            },
+            |_| Ok(LocalWorkerHeap::reserve(memory.try_reserve(local_bytes), limit)),
             |state, _, range, aborted| -> Result<MorselOutcome<()>> {
                 let work = ScopedMorselWork::new(context, aborted);
                 for row in range.start..range.end {

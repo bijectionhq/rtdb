@@ -176,3 +176,22 @@ pub(crate) fn correlated_lookup_step(
         None => CorrelatedLookupStep::Missing,
     }
 }
+
+/// A timed effect completes only when both the owner and the query permit it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match completion { None => None, Some(inner) => inner },
+))]
+pub(crate) fn sleep_step<T>(completion: Option<Option<T>>) -> Option<T> {
+    match completion {
+        Some(inner) => inner,
+        None => None,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn either_cancellation_aborts_a_timed_effect() {
+    assert_eq!(sleep_step::<u8>(None), None);
+    assert_eq!(sleep_step::<u8>(Some(None)), None);
+    assert_eq!(sleep_step(Some(Some(5))), Some(5));
+}

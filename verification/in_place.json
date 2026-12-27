@@ -84315,6 +84315,7 @@
         "rtdb_query_operators::expression_execution_step::outer_rows_next_len": "rust/crates/query-operators/src/expression_execution_step.rs",
         "rtdb_query_operators::expression_execution_step::outer_rows_reservation_bytes": "rust/crates/query-operators/src/expression_execution_step.rs",
         "rtdb_query_operators::expression_execution_step::sleep_nanos": "rust/crates/query-operators/src/expression_execution_step.rs",
+        "rtdb_query_operators::expression_execution_step::sleep_step": "rust/crates/query-operators/src/expression_execution_step.rs",
         "rtdb_query_operators::expression_execution_step::token_cancellation_active": "rust/crates/query-operators/src/expression_execution_step.rs",
         "rtdb_query_operators::expression_execution_step::vector_eval_outcome": "rust/crates/query-operators/src/expression_execution_step.rs",
         "rtdb_query_operators::expressions::expressions_step::answers_whole": "rust/crates/query-operators/src/expressions/expressions_step.rs",
@@ -84824,6 +84825,7 @@
         "rtdb_query_operators::sort::top_k::top_k_step::batch_fate": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
         "rtdb_query_operators::sort::top_k::top_k_step::charge_array": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
         "rtdb_query_operators::sort::top_k::top_k_step::compare_row": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+        "rtdb_query_operators::sort::top_k::top_k_step::cutoff_step": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
         "rtdb_query_operators::sort::top_k::top_k_step::first_room": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
         "rtdb_query_operators::sort::top_k::top_k_step::gather_charge": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
         "rtdb_query_operators::sort::top_k::top_k_step::gather_slot": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
@@ -85958,12 +85960,26 @@
           "replace": "Some(_) => batch,\n        None => batch,",
           "defect": "A borrowed view releases the actual source charge."
         },
+        "query_operators_cutoff_step": {
+          "function": "rtdb_query_operators::sort::top_k::top_k_step::cutoff_step",
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "find": "if is_full(kept, limit) { worst } else { None }",
+          "replace": "if kept != 0 { worst } else { None }",
+          "defect": "A partial heap prunes an incoming row despite a free slot."
+        },
         "query_operators_read_cell_step": {
           "function": "rtdb_query_operators::flat_keys::flat_keys_step::read_cell_step",
           "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
           "find": "if is_missing(valid) { null } else { read() }",
           "replace": "if is_missing(valid) || valid.is_none() { null } else { read() }",
           "defect": "Without a validity mask every key becomes null."
+        },
+        "query_operators_sleep_step": {
+          "function": "rtdb_query_operators::expression_execution_step::sleep_step",
+          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "find": "Some(inner) => inner,\n        None => None,",
+          "replace": "Some(_) => None,\n        None => None,",
+          "defect": "Even a completed sleep is reported as cancelled."
         },
         "query_operators_view_step": {
           "function": "rtdb_query_operators::keys::selection::selection_step::view_step",

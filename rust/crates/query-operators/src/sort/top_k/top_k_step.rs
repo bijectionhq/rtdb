@@ -437,3 +437,19 @@ mod tests {
         assert_eq!(skipped(usize::MAX, 5), 5);
     }
 }
+
+/// Until the heap fills, even a row worse than its root could win a slot.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if kept == limit { worst } else { None },
+))]
+pub(super) fn cutoff_step<T>(worst: Option<T>, kept: usize, limit: usize) -> Option<T> {
+    if is_full(kept, limit) { worst } else { None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_partial_heap_never_prunes_a_worker_row() {
+    assert_eq!(cutoff_step(Some(5), 1, 2), None);
+    assert_eq!(cutoff_step(Some(5), 2, 2), Some(5));
+    assert_eq!(cutoff_step::<u8>(None, 0, 0), None);
+}

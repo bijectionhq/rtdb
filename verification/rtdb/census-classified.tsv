@@ -27814,6 +27814,7 @@ rust/crates/query-operators/src/cursors.rs	skip_complete_pages	shell	Forwards th
 rust/crates/query-operators/src/effect.rs	execute_effect	shell	Awaits a positive sleep_duration through the monotonic clock under both cancellation tokens and reports unavailable ports or extensions.
 rust/crates/query-operators/src/effect.rs	next_batch	shell	Evaluates arguments in row order, resolves a per-leg overload through the catalog, awaits the effect and appends the packed results.
 rust/crates/query-operators/src/effect.rs	sleep_duration	shell	Maps null to zero and delegates to TimeUnit::nanos and sleep_nanos for typed durations or Duration::try_from_secs_f64 for numeric seconds.
+rust/crates/query-operators/src/effect.rs	wait_for_sleep	shell	Waits on both cancellation scopes and reports the completion selected by sleep_step
 rust/crates/query-operators/src/expression_execution.rs	append_numeric_list_items	shell	thin expression execution wrapper delegating dual-token cancellation, constant work/error routing, vectorized fallback, numeric list admission, outer frame sizing/bounds, and correlated lookup routing to expression_execution_step
 rust/crates/query-operators/src/expression_execution.rs	arrow_backing	shell	thin expression execution wrapper delegating dual-token cancellation, constant work/error routing, vectorized fallback, numeric list admission, outer frame sizing/bounds, and correlated lookup routing to expression_execution_step
 rust/crates/query-operators/src/expression_execution.rs	arrow_cell	shell	thin expression execution wrapper delegating dual-token cancellation, constant work/error routing, vectorized fallback, numeric list admission, outer frame sizing/bounds, and correlated lookup routing to expression_execution_step
@@ -28392,6 +28393,7 @@ rust/crates/query-operators/src/result.rs	cached	shell	Returns the caller's cach
 rust/crates/query-operators/src/result.rs	cached_column_batch	shell	Forwards all columns to emit_columns with no deferred fields
 rust/crates/query-operators/src/result.rs	check_output_width	shell	Attaches ROW_WIDTH to a mismatch reported by funding::width_matches.
 rust/crates/query-operators/src/result.rs	column_batch	shell	Checks width and builds the Arrow schema before forwarding to cached_column_batch
+rust/crates/query-operators/src/result.rs	copy_result_column	shell	Uses mixed_copy before the row-ordered writer, charging declared integer conversions to the member reservation
 rust/crates/query-operators/src/result.rs	emit_columns	shell	Feeds each emitted array and the admission tuple from funding to FundedColumn and absorbs any residual into the page.
 rust/crates/query-operators/src/result.rs	emit_result_column	shell	Tries Arrow conversion and relayout with funding::conformed and relayout, passes speculative results through mixed_copy and delegates ordered cell conversion to the full writer.
 rust/crates/query-operators/src/result.rs	emit_result_page	shell	Reserves funding::page_bytes, invokes the column emitter for each field and transfers the reservation to the funded batch.
@@ -28557,6 +28559,8 @@ rust/crates/query-operators/src/sort/mod.rs	stands_after	shell	passes the succes
 rust/crates/query-operators/src/sort/mod.rs	type_bytes	shell	folds retained sizes into the checked array charge
 rust/crates/query-operators/src/sort/mod.rs	validate	shell	passes each type to sort key validation
 rust/crates/query-operators/src/sort/top_k.rs	absent_source	shell	Constructs the typed missing source page anomaly
+rust/crates/query-operators/src/sort/top_k.rs	apply_offer	shell	Decrements the evicted page named by account_offer and returns its survivor count
+rust/crates/query-operators/src/sort/top_k.rs	bind_keys	shell	Binds the requested SortColumns and borrows their leading reader before any source slot is taken
 rust/crates/query-operators/src/sort/top_k.rs	column	shell	Borrows the columns selected by incoming_columns or binds the corresponding retained page column.
 rust/crates/query-operators/src/sort/top_k.rs	compact	shell	Gathers the surviving rows when may_compact permits, rebinds their columns and installs the page with compact_positions preserving arrival order.
 rust/crates/query-operators/src/sort/top_k.rs	compare	shell	Supplies the first word comparison, key readers and original occurrences to compare_row.
@@ -28567,6 +28571,7 @@ rust/crates/query-operators/src/sort/top_k.rs	gather_survivors	shell	Reserves ga
 rust/crates/query-operators/src/sort/top_k.rs	into_fallback_batch	shell	Sorts survivors by original arrival before gathering them for the stable block sort.
 rust/crates/query-operators/src/sort/top_k.rs	offer	shell	Reserves the capacity from selection_capacity before delegating the row choice to top_rows::offer
 rust/crates/query-operators/src/sort/top_k.rs	push_batch	shell	Binds the admitted page, runs worker or serial offers, applies account_offer to evictions and hands the original page to retain_source.
+rust/crates/query-operators/src/sort/top_k.rs	reserve	shell	Constructs a worker heap of first_room capacity under the charge or reports a morsel fallback
 rust/crates/query-operators/src/sort/top_k.rs	reserve_source_slot	shell	Extends the lease on a full source table and reserves both vectors by the increments from source_room and source_growth.
 rust/crates/query-operators/src/sort/top_k.rs	retain_source	shell	Returns or installs the source selected by batch_fate, applies the retained totals and invokes compaction when needs_compaction requests it.
 rust/crates/query-operators/src/sort/top_k.rs	try_new	shell	Checks heap_layout and heap_bytes, reserves memory and binds each SortKind before allocating first_room rows.
