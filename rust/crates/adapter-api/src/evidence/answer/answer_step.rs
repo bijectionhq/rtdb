@@ -6,6 +6,26 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// The kinds of answer a pool signer states.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Kind {
+    Erasure,
+    PoolWatch,
+}
+
+/// The first part of the scope digest is fixed by the kind of answer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    kind is Erasure ==> out@ == "erasure-certificate/v1"@,
+    kind is PoolWatch ==> out@ == "pool-watch"@,
+))]
+pub(super) fn domain(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Erasure => "erasure-certificate/v1",
+        Kind::PoolWatch => "pool-watch",
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 

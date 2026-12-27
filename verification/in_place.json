@@ -7,6 +7,7 @@
       "required": {
         "rtdb_adapter_api::v1::tables::causes_w50_step::fork_spent": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
         "rtdb_adapter_api::v1::tables::causes_w50_step::consistent": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+        "rtdb_adapter_api::evidence::answer::answer_step::domain": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
         "rtdb_adapter_api::evidence::answer::answer_step::claim_items": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
         "rtdb_adapter_api::evidence::answer::answer_step::is_claim": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
         "rtdb_adapter_api::evidence::answer::answer_step::part_word": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
@@ -3409,6 +3410,13 @@
           "find": "Some(agrees) => same_effect && agrees,",
           "replace": "Some(_) => same_effect,",
           "defect": "A conflicting witness overrides the public class."
+        },
+        "pool_watch_uses_erasure_scope": {
+          "function": "rtdb_adapter_api::evidence::answer::answer_step::domain",
+          "file": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
+          "find": "Kind::PoolWatch => \"pool-watch\",",
+          "replace": "Kind::PoolWatch => \"erasure-certificate/v1\",",
+          "defect": "Gives a pool watch answer the domain of an erasure certificate."
         },
         "zero_retirement_opener": {
           "function": "rtdb_adapter_api::evidence::floors::admission_step::opener",

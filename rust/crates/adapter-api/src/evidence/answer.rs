@@ -24,21 +24,7 @@ use crate::{admin::observation::v1 as cell, v1::tables as proto};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod answer_step;
 
-/// The kinds of answer a pool signer states.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
-    Erasure,
-    PoolWatch,
-}
-
-impl Kind {
-    const fn name(self) -> &'static [u8] {
-        match self {
-            Self::Erasure => b"erasure-certificate/v1",
-            Self::PoolWatch => b"pool-watch",
-        }
-    }
-}
+use answer_step::Kind;
 
 /// The cell and pool an answer comes from.
 #[derive(Clone, Copy, Debug)]
@@ -84,7 +70,7 @@ struct Stated {
 
 impl Stated {
     fn claim(&self, origin: Origin<'_>, activation: u64) -> AnswerClaim {
-        let scope = digest([self.kind.name(), origin.cell.as_bytes(), origin.pool.as_bytes()]);
+        let scope = digest([answer_step::domain(self.kind).as_bytes(), origin.cell.as_bytes(), origin.pool.as_bytes()]);
         AnswerClaim { activation, scope, subject: self.subject, content: self.content }
     }
 
@@ -154,6 +140,14 @@ mod tests {
     use super::*;
 
     const ORIGIN: Origin<'static> = Origin { cell: "cell", pool: "pool" };
+
+    #[test]
+    fn answer_scopes_use_the_wire_domain_of_each_kind() {
+        for (kind, label) in [(Kind::Erasure, "erasure-certificate/v1"), (Kind::PoolWatch, "pool-watch")] {
+            let stated = Stated { kind, subject: [0; 32], content: [0; 32] };
+            assert_eq!(stated.claim(ORIGIN, 1).scope, digest([label.as_bytes(), ORIGIN.cell.as_bytes(), ORIGIN.pool.as_bytes()]));
+        }
+    }
 
     #[test]
     fn erasure_binds_scope_issuer_id_time_and_status() {

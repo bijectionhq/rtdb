@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::answer_step::domain": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
     "proof::answer_step::claim_items": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
     "proof::answer_step::is_claim": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
     "proof::answer_step::part_word": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
@@ -51,6 +52,23 @@
     "proof::laws::a_full_share_leaves_room_for_reads": "verification/verus/w18_c08_steps/laws.rs"
   },
   "controls": {
+    "pool_watch_uses_erasure_scope": {
+      "defect": "Gives a pool watch answer the domain of an erasure certificate.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
+          "find": "Kind::PoolWatch => \"pool-watch\",",
+          "replace": "Kind::PoolWatch => \"erasure-certificate/v1\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
+          "function": "domain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "tx_put_target": {
       "defect": "Consume the right id in a different place.",
       "mutate": [
