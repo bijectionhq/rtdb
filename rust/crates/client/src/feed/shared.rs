@@ -290,6 +290,16 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn a_ready_opening_error_wins_when_the_deadline_is_also_ready() {
+        let patience = Duration::from_secs(3);
+        let mut feed = SharedFeed::new(ID, Version(3), Arc::new(crate::test_clock::TestClock), patience, |_| {
+            futures::future::ready(Err(malformed())).boxed()
+        });
+        tokio::time::advance(patience).await;
+        assert!(matches!(feed.hear().await, Some(Notice::Failed(error)) if error.code == malformed().code));
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn a_silent_opening_breaks_the_feed_at_its_deadline() {
         let patience = Duration::from_secs(3);
         let mut feed = SharedFeed::new(ID, Version(3), Arc::new(crate::test_clock::TestClock), patience, |_| {

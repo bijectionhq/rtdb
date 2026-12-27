@@ -132,11 +132,15 @@ ReplyReady(r) ==
   /\ UNCHANGED <<connState, peerExpired, callConn, deadlineHit, bodyStalled, poolCheckedOut>>
 
 TriggerDeadline(r) ==
-  /\ callState[r] \in {"admitted", "streaming"}
+  /\ callState[r] \in {"admitted", "streaming", "ready"}
   /\ ~deadlineHit[r]
   /\ deadlineHit' = [deadlineHit EXCEPT ![r] = TRUE]
-  /\ callState' = [callState EXCEPT ![r] = "fenced"]
-  /\ UNCHANGED <<connState, peerExpired, callConn, bodyStalled, poolCheckedOut>>
+  /\ IF callState[r] = "ready"
+        THEN /\ callState' = [callState EXCEPT ![r] = "done"]
+             /\ callConn' = [callConn EXCEPT ![r] = "none"]
+        ELSE /\ callState' = [callState EXCEPT ![r] = "fenced"]
+             /\ UNCHANGED callConn
+  /\ UNCHANGED <<connState, peerExpired, bodyStalled, poolCheckedOut>>
 
 TriggerBodyStall(r) ==
   /\ callState[r] \in {"admitted", "streaming"}
@@ -207,7 +211,8 @@ ClosingConnReachesClosed ==
   \A c \in Conns : (connState[c] = "closing") ~> (connState[c] = "closed")
 
 ReadyReplyWins ==
-  \A r \in Calls : [][callState[r] = "ready" => callState'[r] \in {"ready", "done"}]_vars
+  \A r \in Calls : [][callState[r] = "ready" =>
+      (callState'[r] \in {"ready", "done"} /\ (deadlineHit'[r] => callState'[r] = "done"))]_vars
 
 FencedCallReachesDone ==
   \A r \in Calls : (callState[r] = "fenced") ~> (callState[r] = "done")
