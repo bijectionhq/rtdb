@@ -145,7 +145,14 @@ message Query {
     repeated bytes ids = 1;
     optional bytes prefix = 2;
     uint32 limit = 3;
+    // Exclusive continuation in traversal order. Descending continues before this instant.
     Keyset after = 4;
+    enum Direction {
+      DIRECTION_UNSPECIFIED = 0;
+      ASCENDING = 1;
+      DESCENDING = 2;
+    }
+    Direction direction = 5;
   }
   // A page can end early, also without a row. Only an answer without
   // Answer.Rows.resume is the last one.

@@ -151,8 +151,9 @@ fn row_page(query: &Query, def: &TableDef, rows: &[AdapterRow], resume: Option<&
         Shape::UnitRows { after, project, limit } =>
             rows.iter().all(|r| projected(project, r)) && storage(StoragePage::unit(predicate, *limit, after.as_ref(), resume)),
         Shape::StrictScan { project, .. } => resume.is_none() && rows.iter().all(|r| projected(project, r)),
-        Shape::InstantSeries { ids, prefix, limit, after } => {
+        Shape::InstantSeries { ids, prefix, limit, after, direction } => {
             let series = SeriesPage {
+                direction,
                 predicate, ids, prefix: prefix.as_deref(), limit: *limit, after: after.as_ref(), edits: &query.staged.instant_series,
             };
             series.admits(rows.iter().map(|(r, _)| Sample {

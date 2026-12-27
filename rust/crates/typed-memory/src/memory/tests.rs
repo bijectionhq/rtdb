@@ -13667,7 +13667,7 @@ fn series_answer_guards(every_place: bool) {
         expires_micros: None, accepted_micros: None, expires_after_micros: None,
     }));
     let mut query = text();
-    query.shape = Shape::InstantSeries { ids: Default::default(), prefix: Some(vec![7]), limit: 1, after: None };
+    query.shape = Shape::InstantSeries { direction: rtdb_typed::query::SeriesDirection::Ascending, ids: Default::default(), prefix: Some(vec![7]), limit: 1, after: None };
     query.predicate.valid = ValidSelect::Present(1);
     if every_place {
         query.predicate.places.clear();
@@ -13739,7 +13739,7 @@ fn a_series_answer_for_a_later_instant_commits_on_a_quiet_database() {
     });
     apply(&mut db, 2, vec![sample(1, 5), sample(2, 9)]);
     let mut query = text();
-    query.shape = Shape::InstantSeries { ids: Default::default(), prefix: Some(vec![7]), limit: 10, after: None };
+    query.shape = Shape::InstantSeries { direction: rtdb_typed::query::SeriesDirection::Ascending, ids: Default::default(), prefix: Some(vec![7]), limit: 10, after: None };
     let read = |db: &MemoryDatabase, query: &Query| {
         let read = complete(db.read(std::slice::from_ref(query), None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(6), None)).unwrap();
         let Answer::Rows { rows, .. } = &read.result.answers[0].answer else { panic!("series rows") };

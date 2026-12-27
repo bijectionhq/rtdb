@@ -39,6 +39,7 @@ pub(super) fn valid_request(
 }
 
 pub struct SeriesPage<'a> {
+    pub direction: &'a super::SeriesDirection,
     pub predicate: &'a Predicate,
     pub ids: &'a BTreeSet<Vec<u8>>,
     pub prefix: Option<&'a [u8]>,
@@ -73,7 +74,12 @@ impl SeriesPage<'_> {
             ValidSelect::Present(t) => series::SeriesOrder::Around(t),
             ValidSelect::All | ValidSelect::Overlaps(_) => series::SeriesOrder::Increasing,
         };
-        series::follows_sample(order, previous < next, (previous.0, previous.1) == (next.0, next.1), previous.2, next.2)
+        let increasing = if matches!(self.direction, super::SeriesDirection::Descending)
+            && matches!(self.predicate.valid, ValidSelect::All | ValidSelect::Overlaps(_))
+        {
+            (previous.0, previous.1, !previous.2) < (next.0, next.1, !next.2)
+        } else { previous < next };
+        series::follows_sample(order, increasing, (previous.0, previous.1) == (next.0, next.1), previous.2, next.2)
     }
 
     fn request_admitted(&self, count: usize, limit: usize) -> bool {
@@ -133,13 +139,13 @@ mod tests {
         let next = sample(&[1], 1);
         let later = sample(&[1], i64::MAX);
         let other = sample(&[2], i64::MIN);
-        let page = SeriesPage { predicate: &predicate, ids: &ids, prefix: None, limit: 3, after: None, edits: &[] };
+        let page = SeriesPage { direction: &super::super::SeriesDirection::Ascending, predicate: &predicate, ids: &ids, prefix: None, limit: 3, after: None, edits: &[] };
         assert!(page.admits([at, next, other].into_iter(), None));
         assert!(!page.admits([before, at].into_iter(), None));
         assert!(!page.admits([at, next, later].into_iter(), None));
         assert!(!page.admits([other, at].into_iter(), None));
         predicate.valid = ValidSelect::At(0);
-        let point = SeriesPage { predicate: &predicate, ids: &ids, prefix: None, limit: 3, after: None, edits: &[] };
+        let point = SeriesPage { direction: &super::super::SeriesDirection::Ascending, predicate: &predicate, ids: &ids, prefix: None, limit: 3, after: None, edits: &[] };
         assert!(point.admits([before, other].into_iter(), None));
         assert!(!point.admits([before, at].into_iter(), None));
         assert!(!point.admits([next].into_iter(), None));
@@ -156,7 +162,7 @@ mod tests {
         ]);
         let ids = [vec![2]].into();
         let lower = cursor(1, 1, 9);
-        let page = SeriesPage { predicate: &predicate, ids: &ids, prefix: None, limit: 1, after: Some(&lower), edits: &[] };
+        let page = SeriesPage { direction: &super::super::SeriesDirection::Ascending, predicate: &predicate, ids: &ids, prefix: None, limit: 1, after: Some(&lower), edits: &[] };
         let row = Sample { place: &[1], id: &[2], from: i64::MAX, to: None, expires: None };
         assert!(page.admits([row].into_iter(), Some(&cursor(1, 1, i64::MAX))));
         assert!(!page.admits([row].into_iter(), Some(&cursor(2, 1, i64::MAX))));

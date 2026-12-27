@@ -293,7 +293,7 @@ impl Seats {
                 table: history_table(), places: [b"public".to_vec()].into(), families: Default::default(),
                 valid: ValidSelect::All, filter: None,
             },
-            shape: Shape::InstantSeries { ids: [id.to_vec()].into(), prefix: None, limit: 8, after: None },
+            shape: Shape::InstantSeries { direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [id.to_vec()].into(), prefix: None, limit: 8, after: None },
             staged: Default::default(), section_after: None,
         };
         let cancel = CancellationToken::new();

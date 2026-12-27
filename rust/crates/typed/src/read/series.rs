@@ -165,7 +165,7 @@ pub fn select<S: Seek>(
     time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
     closed: impl Fn(&KeyId) -> bool, budget: &mut impl Admission, purpose: Purpose,
 ) -> Result<Selection> {
-    let Shape::InstantSeries { ids, prefix, limit, after } = &query.shape else { return Err(crate::query::other_shape()) };
+    let Shape::InstantSeries { ids, prefix, limit, after, direction } = &query.shape else { return Err(crate::query::other_shape()) };
     // The capture and every replay share this instant, so a sample expired there is in neither. One that expires later
     // still changes the replay at the commit that passes its deadline.
     let time = query.predicate.expiry_instant(time);
@@ -232,8 +232,10 @@ pub fn select<S: Seek>(
         let empty = Reduction::default();
         let overlay = overlays.get(&key).unwrap_or(&empty);
         let (first, second) = window::probes(query.predicate.valid);
+        let descending = !point && matches!(direction, crate::query::SeriesDirection::Descending);
 
         for (mut lo, mut hi, reverse) in [first, second].into_iter().flatten() {
+            let reverse = reverse || descending;
             let mut stream = None;
             if !point && let Some(hash) = &mut digest {
                 if let Some(index) = source.as_ref().and_then(Seek::index) {
@@ -241,20 +243,26 @@ pub fn select<S: Seek>(
                     cover.commit(hash, &key);
                     if purpose == Purpose::Replay || turn.more { continue; }
                 } else {
-                    stream = Some(range::Stream::default());
+                    stream = Some(range::Stream::ordered(descending));
                 }
             }
             // Even after lookahead, subsequent addresses still contribute evidence.
             if !point && stream.is_none() && let Some((address, at)) = &cursor {
-                let Some(from) = pages::from_cursor(pages::beside(named(&key), named(address)), *at, lo) else { continue };
-                lo = from;
+                let stood = pages::beside(named(&key), named(address));
+                if descending {
+                    let Some(from) = pages::from_cursor(stood, !*at, !hi) else { continue };
+                    hi = !from;
+                } else {
+                    let Some(from) = pages::from_cursor(stood, *at, lo) else { continue };
+                    lo = from;
+                }
             }
             while lo <= hi {
                 let Some((version, sample)) = candidate(source.as_mut(), overlay, lo, hi, reverse, &mut scratch, budget)? else { break };
                 let at = sample.at_micros;
                 if visible(sample, time, access, visibility, place, &closed) {
                     let stood = match &cursor {
-                        Some((address, instant)) if !turn.found => pages::beside(named(&key), named(address)).then(at.cmp(instant)),
+                        Some((address, instant)) if !turn.found => pages::beside(named(&key), named(address)).then(if descending { instant.cmp(&at) } else { at.cmp(instant) }),
                         _ => Ordering::Equal,
                     };
                     let (next, deliver, then) = pages::met(reading, turn, stood, stream.is_some());
@@ -342,8 +350,8 @@ impl Selection {
     }
 
     pub(super) fn page(self, query: &Query, cut: &SectionPageCut) -> Result<(Answer<AdapterRow>, AnswerErasure)> {
-        let Shape::InstantSeries { ids, prefix, after, .. } = &query.shape else { return Err(crate::query::other_shape()) };
-        let binding = ("rtdb.instant.cursor/v2", &query.predicate, ids, prefix, &query.staged, cut.cut.basis.database_id(),
+        let Shape::InstantSeries { ids, prefix, after, direction, .. } = &query.shape else { return Err(crate::query::other_shape()) };
+        let binding = ("rtdb.instant.cursor/v3", direction, &query.predicate, ids, prefix, &query.staged, cut.cut.basis.database_id(),
             cut.cut.basis.position(), cut.cut.system_time.0, cut.scope, cut.erasures, cut.incarnation);
         let mut writer = crate::Sha256Writer::new(Sha256::new());
         bincode::serialize_into(&mut writer, &binding).map_err(|_| cursor_error())?;
@@ -373,7 +381,7 @@ mod tests {
         Query {
             predicate: Predicate { table: TableName::new("app", "ticks").unwrap(), places: [vec![1], vec![2]].into(),
                 families: Default::default(), valid, filter: None },
-            shape: Shape::InstantSeries { ids: Default::default(), prefix: Some(vec![3]), limit: 1, after: None },
+            shape: Shape::InstantSeries { direction: crate::query::SeriesDirection::Ascending, ids: Default::default(), prefix: Some(vec![3]), limit: 1, after: None },
             staged: Default::default(), section_after: None,
         }
     }
@@ -390,6 +398,26 @@ mod tests {
         let live = times.iter().map(|&at| (at, (Version(1), sample(at)))).collect();
         select_fixture(query, Series::from([((vec![1], vec![3]), live)]), Timestamp(0),
             RowAccess::All, None, |_| false, &mut Workspace::default()).unwrap()
+    }
+
+    #[test]
+    fn descending_resumes_before_negative_instants_and_preserves_full_evidence() {
+        let times = [i64::MIN, -9, -1, 0, 7, i64::MAX];
+        let mut q = query(ValidSelect::Overlaps(ValidTime { from: i64::MIN, to: Some(0) }));
+        let digest = select_at(&q, &times).digest;
+        let cut = SectionPageCut { cut: TimedCut { basis: Cut::new([2; 16], 7), system_time: Timestamp(0) },
+            scope: [0; 32], erasures: [0; 32], incarnation: 1 };
+        let Shape::InstantSeries { direction, .. } = &mut q.shape else { panic!() };
+        *direction = crate::query::SeriesDirection::Descending;
+        for expected in [-1, -9, i64::MIN] {
+            let selected = select_at(&q, &times);
+            assert_eq!(selected.digest, digest);
+            let (Answer::Rows { rows, resume }, _) = selected.page(&q, &cut).unwrap() else { panic!() };
+            assert_eq!(rows[0].0.valid.from, expected);
+            assert_eq!(resume.is_some(), expected != i64::MIN);
+            let Shape::InstantSeries { after, .. } = &mut q.shape else { panic!() };
+            *after = resume;
+        }
     }
 
     #[test]

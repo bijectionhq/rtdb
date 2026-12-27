@@ -169,7 +169,11 @@
 -- At selects the greatest remaining start at or before the probe per series, including a non-equal predecessor.
 -- Present also selects the least strictly later start, even when no predecessor exists.
 -- Overlaps selects sample starts inside its half-open interval.
--- Order by place, series id and signed instant, resuming exclusively under the same cut, scope, overlay and selection.
+-- Order by place and series id, then signed instant ascending or descending for All and Overlaps.
+-- At and Present retain their probe order.
+-- Resume exclusively after the selected row in that order under the same direction, cut, scope, overlay and selection.
+-- In descending order the next start of that series lies strictly before the anchor.
+-- Both directions commit the full visible range in canonical ascending order.
 -- A derived range index belongs to one resolved series and knowledge cut.
 -- Split an inclusive signed range before any interior right start, retaining both vacant and occupied positions.
 -- Only adjacent, ordered portions of that same selection compose, with the union of their erasure subjects.

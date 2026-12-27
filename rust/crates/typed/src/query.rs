@@ -197,8 +197,11 @@ pub enum Measure {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SeriesDirection { Ascending, Descending }
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Shape {
-    InstantSeries { ids: BTreeSet<Vec<u8>>, prefix: Option<Vec<u8>>, limit: u32, after: Option<Keyset> },
+    InstantSeries { direction: SeriesDirection, ids: BTreeSet<Vec<u8>>, prefix: Option<Vec<u8>>, limit: u32, after: Option<Keyset> },
     Rows { project: Projection, order: Vec<OrderKey>, limit: u32, after: Option<Keyset> },
     Count,
     Aggregate { group_by: Vec<String>, measures: Vec<Measure> },

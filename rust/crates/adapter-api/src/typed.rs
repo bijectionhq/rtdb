@@ -1154,7 +1154,17 @@ fn decode_shape_scan_or_count(wire: &proto::query::Shape) -> Result<Shape, Statu
     match wire {
         Wire::Rows(rows) => Ok(Shape::Rows { project: projection(rows.project.as_ref()), order: order(&rows.order)?, limit: rows.limit, after: rows.after.as_ref().map(keyset).transpose()? }),
         Wire::UnitRows(rows) => Ok(Shape::UnitRows { project: projection(rows.project.as_ref()), limit: rows.limit, after: rows.after.as_ref().map(keyset).transpose()? }),
-        Wire::InstantSeries(rows) => Ok(Shape::InstantSeries { ids: rows.ids.iter().map(|id| id.to_vec()).collect(), prefix: rows.prefix.as_ref().map(|p| p.to_vec()), limit: rows.limit, after: rows.after.as_ref().map(keyset).transpose()? }),
+        Wire::InstantSeries(rows) => Ok(Shape::InstantSeries {
+            direction: match rows.direction {
+                1 => rtdb_typed::query::SeriesDirection::Ascending,
+                2 => rtdb_typed::query::SeriesDirection::Descending,
+                _ => return Err(invalid("a series read requires ascending or descending order")),
+            },
+            ids: rows.ids.iter().map(|id| id.to_vec()).collect(),
+            prefix: rows.prefix.as_ref().map(|p| p.to_vec()),
+            limit: rows.limit,
+            after: rows.after.as_ref().map(keyset).transpose()?,
+        }),
         Wire::PrimaryRows(rows) => Ok(Shape::PrimaryRows { project: projection(rows.project.as_ref()), limit: rows.limit, after: rows.after.as_ref().map(keyset).transpose()?, include_system_from: rows.include_system_from }),
         _ => decode_shape_scan_count_tail(wire),
     }

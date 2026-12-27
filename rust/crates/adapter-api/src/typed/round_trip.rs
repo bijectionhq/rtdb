@@ -336,6 +336,10 @@ fn codec_round_trips_every_typed_query_shape() {
     let project = Projection::Columns(BTreeSet::from(["name".to_owned()]));
     let opaque = section();
     let shapes = [
+        Shape::InstantSeries {
+            direction: rtdb_typed::query::SeriesDirection::Descending,
+            ids: [vec![7]].into(), prefix: None, limit: 1, after: None,
+        },
         Shape::Rows {
             project: project.clone(),
             order: order(),

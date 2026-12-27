@@ -7337,7 +7337,7 @@ fn ordered_series_edits_survive_takeover_and_restore_the_exact_predecessor() {
         }));
         let mutations = |edits: Vec<Edit>| edits.into_iter().map(Mutation::InstantSeries).collect::<Vec<_>>();
         let mut query = notes_query(Shape::InstantSeries {
-            ids: [b"tick".to_vec()].into(), prefix: None, limit: 8, after: None,
+            direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [b"tick".to_vec()].into(), prefix: None, limit: 8, after: None,
         });
         query.predicate.valid = ValidSelect::Present(15);
         clock.store(200, Ordering::SeqCst);
@@ -7481,7 +7481,7 @@ async fn all_place_series_answer_needs_a_writer_and_conflicts_on_the_first_new_p
     let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), cell.memory.clone());
     let cancel = CancellationToken::new();
     let mut query = notes_query(Shape::InstantSeries {
-        ids: [b"tick".to_vec()].into(), prefix: None, limit: 1, after: None,
+        direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [b"tick".to_vec()].into(), prefix: None, limit: 1, after: None,
     });
     query.predicate.places.clear();
     query.predicate.valid = ValidSelect::At(10);
@@ -7577,7 +7577,7 @@ fn an_empty_series_page_after_retraction_cannot_replace_its_earlier_witness() {
             expires_micros: None, accepted_micros: None, expires_after_micros: None,
         }));
         let mut range = notes_query(Shape::InstantSeries {
-            ids: [b"tick".to_vec()].into(), prefix: None, limit: 8, after: None,
+            direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [b"tick".to_vec()].into(), prefix: None, limit: 8, after: None,
         });
         range.predicate.valid = ValidSelect::Overlaps(ValidTime { from: 12, to: Some(15) });
         let mut guards = Vec::new();

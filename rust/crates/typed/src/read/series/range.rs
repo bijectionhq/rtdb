@@ -91,13 +91,25 @@ impl Piece {
 /// Pending separators have strictly increasing prefix lengths (at most 64).
 #[derive(Default)]
 pub struct Stream {
+    descending: bool,
     lower: Vec<Piece>,
     top: Option<Piece>,
 }
 
 impl Stream {
+    pub(super) fn ordered(descending: bool) -> Self { Self { descending, ..Self::default() } }
+
     pub fn push(&mut self, version: Version, sample: &Sample) {
-        self.append(Piece::leaf(version, sample));
+        let mut piece = Piece::leaf(version, sample);
+        // Complementing signed keys reverses order and preserves every radix split.
+        // Keep the original leaf hash and restore child order at each merge.
+        if self.descending { piece.span = Span { lo: !sample.at_micros, hi: !sample.at_micros }; }
+        self.append(piece);
+    }
+
+    fn merge(descending: bool, previous: Piece, top: Piece) -> Piece {
+        if !descending { return previous.branch(top); }
+        Piece { span: Span { lo: previous.span.lo, hi: top.span.hi }, hash: top.branch(previous).hash }
     }
 
     fn append(&mut self, piece: Piece) {
@@ -106,7 +118,7 @@ impl Stream {
             assert!(range_step::precedes(last, piece.span.lo), "series starts must be strictly ordered");
             let depth = shared(last, piece.span.lo);
             while let Some(previous) = self.lower.pop_if(|previous| !range_step::splits_off(shared(previous.span.hi, top.span.lo), depth)) {
-                top = previous.branch(top);
+                top = Self::merge(self.descending, previous, top);
             }
             self.lower.push(top);
         }
@@ -117,7 +129,7 @@ impl Stream {
     /// A physical key with no visible starts equals an absent physical key.
     pub fn commit(mut self, hash: &mut Sha256, key: &Address) {
         let Some(mut top) = self.top else { return };
-        while let Some(previous) = self.lower.pop() { top = previous.branch(top); }
+        while let Some(previous) = self.lower.pop() { top = Self::merge(self.descending, previous, top); }
         field(hash, &key.0);
         field(hash, &key.1);
         hash.update(top.hash);
