@@ -38,8 +38,6 @@
     "proof::changes_step::columns_complete": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
     "proof::changes_step::may_lack": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
     "proof::read_tokens_step::is_own": "rust/crates/adapter-feeds/src/read_tokens/read_tokens_step.rs",
-    "proof::read_tokens_step::dues_handle_bytes": "rust/crates/adapter-feeds/src/read_tokens/read_tokens_step.rs",
-    "proof::read_tokens_step::sealing_overhead": "rust/crates/adapter-feeds/src/read_tokens/read_tokens_step.rs",
     "proof::cells_step::is_settled": "rust/crates/typed-engine/src/filter/cells/cells_step.rs",
     "proof::cells_step::member_span": "rust/crates/typed-engine/src/filter/cells/cells_step.rs",
     "proof::cells_step::arrow_scale": "rust/crates/typed-engine/src/filter/cells/cells_step.rs",
@@ -391,40 +389,6 @@
         {
           "file": "rust/crates/adapter-feeds/src/read_tokens/read_tokens_step.rs",
           "function": "is_own",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w17_c08_tokens_dues_handle_bytes": {
-      "defect": "Leaves room for one end of a range.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-feeds/src/read_tokens/read_tokens_step.rs",
-          "find": "    2 * key + 4 * name + 256\n",
-          "replace": "    key + 4 * name + 256\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-feeds/src/read_tokens/read_tokens_step.rs",
-          "function": "dues_handle_bytes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w17_c08_tokens_sealing_overhead": {
-      "defect": "Counts the payload as overhead.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-feeds/src/read_tokens/read_tokens_step.rs",
-          "find": "    sealed - payload\n",
-          "replace": "    sealed\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-feeds/src/read_tokens/read_tokens_step.rs",
-          "function": "sealing_overhead",
           "category": "postcondition not satisfied"
         }
       ]

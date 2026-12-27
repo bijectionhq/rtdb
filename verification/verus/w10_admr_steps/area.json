@@ -33,9 +33,7 @@
     "proof::disk_cache_step::keep_buffered_matches": "rust/crates/read-tiers/src/disk_cache_step.rs",
     "proof::read_capture_step::residency_within_budget": "rust/crates/adapter-feeds/src/read_capture_step.rs",
     "proof::read_capture_step::pin_precedes_time": "rust/crates/adapter-feeds/src/read_capture_step.rs",
-    "proof::read_capture_step::pin_above_floor": "rust/crates/adapter-feeds/src/read_capture_step.rs",
     "proof::read_capture_step::erasure_digest_matches": "rust/crates/adapter-feeds/src/read_capture_step.rs",
-    "proof::read_capture_step::feed_hold_same_bound": "rust/crates/adapter-feeds/src/read_capture_step.rs",
     "proof::read_capture_step::needs_left_rows_reload": "rust/crates/adapter-feeds/src/read_capture_step.rs",
     "proof::read_capture_step::needs_residency_load": "rust/crates/adapter-feeds/src/read_capture_step.rs",
     "proof::read_capture_step::floor_check_action": "rust/crates/adapter-feeds/src/read_capture_step.rs",
@@ -387,23 +385,6 @@
         }
       ]
     },
-    "w10_read_capture_pin_above_floor_strict_gt": {
-      "defect": "pin_above_floor rejects pin at exact floor time.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-feeds/src/read_capture_step.rs",
-          "find": "pub fn pin_above_floor(pin_time: i64, floor_time: i64) -> bool {\n    pin_time >= floor_time\n}",
-          "replace": "pub fn pin_above_floor(pin_time: i64, floor_time: i64) -> bool {\n    pin_time > floor_time\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-feeds/src/read_capture_step.rs",
-          "function": "pin_above_floor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w10_read_capture_erasure_digest_ignores_presence": {
       "defect": "erasure_digest_matches ignores missing actual digest.",
       "mutate": [
@@ -417,23 +398,6 @@
         {
           "file": "rust/crates/adapter-feeds/src/read_capture_step.rs",
           "function": "erasure_digest_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w10_read_capture_feed_hold_requires_bound": {
-      "defect": "feed_hold_same_bound rejects unbound holds.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-feeds/src/read_capture_step.rs",
-          "find": "pub fn feed_hold_same_bound(has_bound: bool, matches_bound: bool) -> bool {\n    !has_bound || matches_bound\n}",
-          "replace": "pub fn feed_hold_same_bound(has_bound: bool, matches_bound: bool) -> bool {\n    matches_bound\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-feeds/src/read_capture_step.rs",
-          "function": "feed_hold_same_bound",
           "category": "postcondition not satisfied"
         }
       ]

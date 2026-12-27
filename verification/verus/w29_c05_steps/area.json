@@ -387,12 +387,12 @@
       ]
     },
     "w29_c05_adapter_read_obliges_entries": {
-      "defect": "Takes the entries of a legal hold for its obligation.",
+      "defect": "A labelled reader records an entry obligation.",
       "mutate": [
         {
           "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w29_step.rs",
-          "find": "    recorded && !(labelled || hold || ancestry)\n",
-          "replace": "    recorded && !(labelled || ancestry)\n"
+          "find": "    recorded && !(labelled || ancestry)\n",
+          "replace": "    recorded && !ancestry\n"
         }
       ],
       "expect": [

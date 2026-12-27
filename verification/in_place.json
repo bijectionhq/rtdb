@@ -124868,19 +124868,13 @@
         "forget_readable_predecessor": {
           "function": "rtdb_adapter_feeds::scope_filter::image_step::project_predecessor",
           "file": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
-          "find": "    *admission = None;\n    seen",
-          "replace": "    *admission = None;\n    false"
+          "find": "    *operation = deletion;\n    seen",
+          "replace": "    *operation = deletion;\n    false"
         },
         "denied_predecessor_keeps_body": {
           "function": "rtdb_adapter_feeds::scope_filter::image_step::project_predecessor",
           "file": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
           "find": "    *operation = deletion;",
-          "replace": ""
-        },
-        "denied_predecessor_keeps_admission": {
-          "function": "rtdb_adapter_feeds::scope_filter::image_step::project_predecessor",
-          "file": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
-          "find": "    *admission = None;",
           "replace": ""
         },
         "a_later_image_tells_of_the_erase": {
@@ -125952,9 +125946,9 @@
         "w29_c05_adapter_read_obliges_entries": {
           "function": "rtdb_adapter_feeds::feeds::adapter_read::adapter_read_w29_step::obliges_entries",
           "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w29_step.rs",
-          "find": "    recorded && !(labelled || hold || ancestry)\n",
-          "replace": "    recorded && !(labelled || ancestry)\n",
-          "defect": "Takes the entries of a legal hold for its obligation."
+          "find": "    recorded && !(labelled || ancestry)\n",
+          "replace": "    recorded && !ancestry\n",
+          "defect": "A labelled reader records an entry obligation."
         },
         "w29_c05_adapter_read_splits_places": {
           "function": "rtdb_adapter_feeds::feeds::adapter_read::adapter_read_w29_step::splits_places",

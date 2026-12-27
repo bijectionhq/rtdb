@@ -65,26 +65,25 @@ fn a_page_without_a_last_event_takes_its_commit_whole(through: u64, at: Version,
 /// A page opens only where each history that it reads is whole after its cursor.
 fn an_open_page_reads_whole_histories(
     start: PageStart, seen: u64, least: u64, series: Option<u64>, owner: u64, home: u64, named: Option<u64>,
-    shown: Option<u64>, restore: Option<(u64, u8)>,
+    restore: Option<(u64, u8)>,
 ) {
     let floor = floor_of(least, series, owner, home, named);
-    let opening = Cursor { start, seen, floor, named, shown, restore }.opening();
+    let opening = Cursor { start, seen, floor, named, restore }.opening();
     assert(opening is Open ==> {
         &&& least <= start.after && owner <= start.after && home <= start.after
         &&& (series matches Some(at) ==> at <= start.after)
         &&& (named matches Some(at) ==> at <= start.after && !(start.inside && at == start.after))
-        &&& shown is None
     });
 }
 
-/// A restore that undid the cursor is always told, unless the history before it is gone or no change tells of its copies.
+/// A restore that undid the cursor is always told, unless the history before it is gone.
 fn a_restore_is_never_passed_over(cursor: Cursor<u8>)
     requires cursor.is_undone(),
 {
     let ghost given = cursor;
     let opening = cursor.opening();
     assert(!(opening is Open) && !(opening is Ahead));
-    assert(!given.is_unread() && given.shown is None ==> opening is Restored);
+    assert(!given.is_unread() ==> opening is Restored);
 }
 
 /// Where the time floor has passed a version that the page would show, the feed says so.

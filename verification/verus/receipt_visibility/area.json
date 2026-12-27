@@ -240,8 +240,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
-          "find": "    *admission = None;\n    seen",
-          "replace": "    *admission = None;\n    false"
+          "find": "    *operation = deletion;\n    seen",
+          "replace": "    *operation = deletion;\n    false"
         }
       ],
       "expect": [
@@ -258,23 +258,6 @@
         {
           "file": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
           "find": "    *operation = deletion;",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
-          "function": "project_predecessor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "denied_predecessor_keeps_admission": {
-      "defect": "A denied predecessor discloses admission evidence.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
-          "find": "    *admission = None;",
           "replace": ""
         }
       ],

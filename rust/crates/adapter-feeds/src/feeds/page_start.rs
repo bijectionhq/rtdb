@@ -64,8 +64,7 @@ impl PageStart {
         if first < drop && drop <= end { drop - 1 } else { end }
     }
 
-    /// How far the page may read. A version after the cursor is in reach if the reader asked for it, the head holds it, no
-    /// copy in it is hidden until a later record, and it lies within the `most` versions of one page.
+    /// A page reaches requested versions held by the head within `most` versions of the cursor.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         self.after <= out,
         forall|at: u64| self.after < at ==> (#[trigger] is_within(at, self.after, out, self.inside) == (

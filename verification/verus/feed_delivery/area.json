@@ -1205,12 +1205,12 @@
         }
       ]
     },
-    "a_page_passes_a_hidden_copy": {
-      "defect": "A page reads past a held copy that no record shows yet.",
+    "a_page_passes_the_requested_bound": {
+      "defect": "A page reads past the upper bound requested by the caller.",
       "mutate": [
         {
           "file": "rust/crates/adapter-feeds/src/feeds/page_start.rs",
-          "find": "        if settled < end { end = settled; }\n",
+          "find": "        if asked < end { end = asked; }",
           "replace": ""
         }
       ],

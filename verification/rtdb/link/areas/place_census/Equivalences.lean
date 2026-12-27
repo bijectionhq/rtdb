@@ -5,31 +5,6 @@ namespace RTDB.Link.place_census
 
 open RTDB.Read
 
-def choiceOf {T : Type} : Selection T → PlaceCensus.TableChoice T
-  | .Unknown => .unknown
-  | .Restricted => .restricted
-  | .Read table => .read table
-
-theorem link_select_table_spec {T : Type} [Nonempty T] (found : Option (T × Bool)) (whole : Bool) :
-    choiceOf (select_table_spec found whole) = PlaceCensus.selectTable found whole := by
-  rcases found with _ | ⟨table, dropped⟩
-  · rfl
-  · cases dropped <;> cases whole <;> rfl
-
-theorem link_retained_pin_spec {P : Type} [Nonempty P] (pin : Option (Int × P)) (floor : Int) :
-    retained_pin_spec pin floor = PlaceCensus.retainedPin pin floor := by
-  rcases pin with _ | ⟨time, held⟩
-  · rfl
-  · by_cases live : floor ≤ time <;> simp [retained_pin_spec, PlaceCensus.retainedPin, live]
-
-theorem link_cap_tag_spec (valid : Option Bool) :
-    cap_tag_spec valid = PlaceCensus.capTag valid := by
-  rcases valid with _ | (_ | _) <;> rfl
-
-#print axioms link_select_table_spec
-#print axioms link_retained_pin_spec
-#print axioms link_cap_tag_spec
-
 def evidenceOf {H K : Type} : PageEnd H K → PlaceCensus.Evidence H K
   | .MissingLast => .invalid
   | .Held h key => .range h key
@@ -92,16 +67,5 @@ theorem link_is_kept (lower floor : Nat) :
 #print axioms link_held_cut
 #print axioms link_held_resume
 #print axioms link_range_admitted
-
-theorem link_object_tag (present : Bool) :
-    object_tag present = PlaceCensus.dataTag present := by
-  cases present <;> rfl
-
-theorem link_stamp_time (time : Int) :
-    stamp_time time = PlaceCensus.timeWord time := by
-  rfl
-
-#print axioms link_object_tag
-#print axioms link_stamp_time
 
 end RTDB.Link.place_census

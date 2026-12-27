@@ -255,13 +255,13 @@
         }
       ]
     },
-    "copies_that_no_change_names_are_passed_over": {
-      "defect": "A page opens after a record that showed copies which no change names.",
+    "last_visible_version_is_ahead": {
+      "defect": "A cursor at the last visible version is reported as ahead.",
       "mutate": [
         {
           "file": "rust/crates/adapter-feeds/src/feeds/opening.rs",
-          "find": "        if let Some(shown) = self.shown { return Opening::Untold(shown); }\n",
-          "replace": ""
+          "find": "        if after > self.seen { Opening::Ahead } else { Opening::Open { ends_here } }",
+          "replace": "        if after >= self.seen { Opening::Ahead } else { Opening::Open { ends_here } }"
         }
       ],
       "expect": [

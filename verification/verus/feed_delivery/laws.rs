@@ -435,11 +435,11 @@ fn the_scan_starts_where_the_page_does(start: PageStart, through: u64, at: u64) 
 }
 
 /// A page goes past its cursor whenever a version after it is in reach, and never past the head.
-fn a_page_with_a_version_in_reach_advances(start: PageStart, asked: Option<u64>, seen: u64, settled: u64, most: u64) -> (out: u64)
-    requires start.after < seen, start.after < settled, 0 < most, asked matches Some(end) ==> start.after < end,
+fn a_page_with_a_version_in_reach_advances(start: PageStart, asked: Option<u64>, seen: u64, most: u64) -> (out: u64)
+    requires start.after < seen, 0 < most, asked matches Some(end) ==> start.after < end,
     ensures start.after < out <= seen,
 {
-    let out = start.reach(asked, seen, settled, most);
+    let out = start.reach(asked, seen, most);
     proof {
         let next = (start.after + 1) as u64;
         assert(is_within(next, start.after, out, start.inside));
