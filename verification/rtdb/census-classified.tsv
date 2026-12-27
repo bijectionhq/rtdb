@@ -30181,7 +30181,7 @@ rust/crates/resolve/src/resolver/writer_batch.rs	failed	shell	constructs the typ
 rust/crates/resolve/src/resolver/writer_batch.rs	open	shell	observed_time admits the clock before the writer assigns a key and opens the buffer
 rust/crates/resolve/src/resolver/writer_batch.rs	operation	shell	takes the staged writes and installs the plan and claim attachments
 rust/crates/resolve/src/resolver/writer_batch.rs	read	shell	opens the base read over the staged private writes
-rust/crates/row-deadlines/src/ended_copies.rs	checkpoint_rows	shell	builds deletions for application slots selected by ended_copies_step and automatic indexes
+rust/crates/row-deadlines/src/ended_copies.rs	checkpoint_rows	shell	collects row, named-slot and expiry deletions and returns them when ended_copies_step::scrub_needed holds
 rust/crates/row-deadlines/src/ended_copies.rs	cuts_through	shell	decodes stored cuts in the requested key range
 rust/crates/row-deadlines/src/ended_copies.rs	deadline_of	shell	decodes slots and applies ended_copies_step deadline membership
 rust/crates/row-deadlines/src/ended_copies.rs	delete_all	shell	removes the secret then deletes listed objects with bounded concurrency
@@ -30190,6 +30190,7 @@ rust/crates/row-deadlines/src/ended_copies.rs	expiries_of	shell	visits expiry pr
 rust/crates/row-deadlines/src/ended_copies.rs	list_unreached	shell	scans register pages with ended_copies_step bounds and collects unreferenced tags
 rust/crates/row-deadlines/src/ended_copies.rs	owes_scrub	shell	asks checkpoint_rows for each bounded cut until a deletion is found
 rust/crates/row-deadlines/src/ended_copies.rs	record_tag	shell	separates reachable objects and the index secret from unknown keys and deletion candidates
+rust/crates/row-deadlines/src/ended_copies.rs	scrub_interest_cuts	shell	applies checkpoint_rows deletions through the cut and rewrites the directory only when ended_copies_step::scrub_needed holds
 rust/crates/row-deadlines/src/interest_cuts.rs	cut_key	shell	writes the word of interest_cuts_step::directory_word below the namespace
 rust/crates/row-deadlines/src/interest_cuts.rs	cut_version	shell	decodes the version that cut_namespace and version_bytes find in a key
 rust/crates/row-deadlines/src/interest_cuts.rs	encode_cut	shell	encodes one slot root

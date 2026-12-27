@@ -100,7 +100,7 @@ impl RowDeadlineIndex<'_> {
             let scrubbed = self.apply(Some(checkpoint), Some(&base), rows, None).await?;
             edits.insert(key, Some(encode_cut(scrubbed)?));
         }
-        if edits.is_empty() { return Ok(roots); }
+        if !ended_copies_step::scrub_needed(edits.len()) { return Ok(roots); }
         // Only the checkpoint directory changes. The inline checkpoint still names the same state.
         let slots = self.apply(roots.slots, Some(&root), edits, inline_cut(&root)?).await?;
         Ok(RowDeadlineRoots { slots, ..roots })
@@ -170,7 +170,7 @@ impl RowDeadlineIndex<'_> {
                 Ok(true)
             }).await?;
         }
-        Ok((!edits.is_empty()).then_some((base, edits)))
+        Ok(ended_copies_step::scrub_needed(edits.len()).then_some((base, edits)))
     }
 
     /// Deletes every listed object that `live` and `retained` do not reach, once the head moved after the listing.
@@ -262,8 +262,11 @@ mod tests {
         let ended = index.stage_rows(checkpointed, BTreeMap::from([(gone.clone(), Slots::default())])).await.unwrap();
         assert!(stores(&index, b"erased-row-key").await);
 
-        let live = index.scrub_interest_cuts(ended, Version(9)).await.unwrap();
+        assert_eq!(index.scrub_interest_cuts(ended, Version(2)).await.unwrap(), ended);
+        assert!(index.owes_scrub(ended, Version(3)).await.unwrap());
+        let live = index.scrub_interest_cuts(ended, Version(3)).await.unwrap();
         assert!(!index.owes_scrub(live, Version(9)).await.unwrap());
+        assert_eq!(index.scrub_interest_cuts(live, Version(9)).await.unwrap(), live);
         let stored = index.list_unreached(live, None, None).await.unwrap();
         assert!(index.delete_unreached(stored, live, None).await.unwrap().damaged.is_empty());
 

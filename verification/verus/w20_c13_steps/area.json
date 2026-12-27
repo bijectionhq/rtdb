@@ -30,6 +30,7 @@
     "proof::ended_copies_step::list_more": "rust/crates/row-deadlines/src/ended_copies_step.rs",
     "proof::ended_copies_step::listing_bytes": "rust/crates/row-deadlines/src/ended_copies_step.rs",
     "proof::ended_copies_step::include_expiry": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+    "proof::ended_copies_step::scrub_needed": "rust/crates/row-deadlines/src/ended_copies_step.rs",
     "proof::ended_copies_step::visit_expiries": "rust/crates/row-deadlines/src/ended_copies_step.rs",
     "proof::ended_copies_step::reuse_listing": "rust/crates/row-deadlines/src/ended_copies_step.rs",
     "proof::node_step::cache_limit": "rust/crates/host/src/config/node_step.rs",
@@ -324,6 +325,23 @@
         {
           "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
           "function": "include_expiry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_ended_copies_scrub_needed": {
+      "defect": "Leaves the last slot or the only edited checkpoint unscrubbed.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "find": "    edits != 0\n",
+          "replace": "    edits > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "function": "scrub_needed",
           "category": "postcondition not satisfied"
         }
       ]

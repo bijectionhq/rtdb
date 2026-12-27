@@ -1,4 +1,4 @@
-//! Listing and expiry searches for ended deadlines.
+//! Listing, checkpoint scrubbing and expiry searches for ended deadlines.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -18,6 +18,14 @@ pub open spec fn keep_searching(scoped: bool, found: bool) -> bool {
 ))]
 pub(crate) fn list_more(count: usize, round: usize) -> bool {
     count < round
+}
+
+/// A checkpoint or its directory needs rewriting exactly when there are edits to apply.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (edits > 0),
+))]
+pub(crate) fn scrub_needed(edits: usize) -> bool {
+    edits != 0
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

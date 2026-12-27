@@ -97352,6 +97352,7 @@
         "rtdb_row_deadlines::ended_copies::ended_copies_step::list_more": "rust/crates/row-deadlines/src/ended_copies_step.rs",
         "rtdb_row_deadlines::ended_copies::ended_copies_step::listing_bytes": "rust/crates/row-deadlines/src/ended_copies_step.rs",
         "rtdb_row_deadlines::ended_copies::ended_copies_step::reuse_listing": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+        "rtdb_row_deadlines::ended_copies::ended_copies_step::scrub_needed": "rust/crates/row-deadlines/src/ended_copies_step.rs",
         "rtdb_row_deadlines::ended_copies::ended_copies_step::visit_expiries": "rust/crates/row-deadlines/src/ended_copies_step.rs",
         "rtdb_row_deadlines::head_fence::fences_publication": "rust/crates/row-deadlines/src/head_fence.rs",
         "rtdb_row_deadlines::interest_cuts::interest_cuts_step::cut_namespace": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
@@ -97501,6 +97502,13 @@
           "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
           "find": "    same_live && same_retained",
           "replace": "    same_live"
+        },
+        "w20_c13_ended_copies_scrub_needed": {
+          "function": "rtdb_row_deadlines::ended_copies::ended_copies_step::scrub_needed",
+          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "find": "    edits != 0\n",
+          "replace": "    edits > 1\n",
+          "defect": "Leaves the last slot or the only edited checkpoint unscrubbed."
         },
         "w20_c13_ended_copies_visit_expiries": {
           "function": "rtdb_row_deadlines::ended_copies::ended_copies_step::visit_expiries",
