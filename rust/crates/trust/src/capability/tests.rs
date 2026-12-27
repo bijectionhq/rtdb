@@ -303,6 +303,16 @@ const P256_KEY: &[u8] = &[
 ];
 
 #[test]
+fn one_required_signature_does_not_excuse_a_conflicting_second_signature() {
+    let (a, b) = (signer(1), signer(2));
+    let rule = threshold(1, &[&a, &b]);
+    let first = custodian_leaf(RightSet::only(Right::Read));
+    let other = custodian_leaf(RightSet::only(Right::Write));
+    let signed = RootSigned::new(vec![Signed::sign(&first, &a).unwrap(), Signed::sign(&other, &b).unwrap()]).unwrap();
+    assert!(rule.verify(&signed).is_none());
+}
+
+#[test]
 fn a_threshold_root_refuses_a_duplicate_signer() {
     let leaf = custodian_leaf(RightSet::only(Right::Read));
     let once = Signed::sign(&leaf, &signer(1)).unwrap();

@@ -33705,6 +33705,7 @@ rust/crates/trust/src/capability.rs	unverified_delegations	shell	decodes unverif
 rust/crates/trust/src/capability.rs	unverified_leaf	shell	decodes unverified leaf payload before trusted roots are available
 rust/crates/trust/src/capability.rs	unverified_payload	shell	decodes unverified CBOR payload across RootSigned signatures for pre-trust inspection
 rust/crates/trust/src/capability.rs	valid	shell	delegates validation to verified chain_step, link_step, or root_change helpers
+rust/crates/trust/src/capability.rs	verify	shell	RootRule dispatches signatures, ThresholdRule checks keys with Signed::verify and delegates count, agreement and quorum to threshold_step, Prefix checks signed links and pool admission, Chain projects verify_member
 rust/crates/trust/src/capability.rs	verify_at	shell	verifies Ed25519 signature and delegates activation/expiry to verified link_step::statement_counts
 rust/crates/trust/src/capability.rs	verify_at_root	shell	checks cell match, resolves root, and checks version and pool ceiling before verifying links
 rust/crates/trust/src/capability.rs	verify_links	shell	verifies signatures and delegates chain narrowing/expiry to verified chain_step::chain_joins
@@ -33802,6 +33803,7 @@ rust/crates/trust/src/trust_roots.rs	wait_for_version	shell	awaits watch observa
 rust/crates/trust/src/trust_roots.rs	with_proof_clock	shell	constructs TrustRootFreshness watch channel and Notify
 rust/crates/trust/src/trust_roots/follower.rs	new	shell	constructs TrustRootFollower wrapping Arc<TrustRootFreshness>
 rust/crates/trust/src/trust_roots/follower.rs	open_signer	shell	opens custody signer for installed pool_signer_slot and calls install_signer
+rust/crates/trust/src/trust_roots/follower.rs	with_proof_clock	shell	constructs the freshness monitor from the supplied clock and shares its monotonic source with the follower
 rust/crates/tx-contract/src/adapter.rs	decide	shell	sets the one mark that the copies of a request share
 rust/crates/tx-contract/src/adapter.rs	is_decided	shell	reads the mark that the copies of a request share
 rust/crates/tx-contract/src/adapter.rs	premises	shell	puts the basis and the versions of the options in the fields that name them

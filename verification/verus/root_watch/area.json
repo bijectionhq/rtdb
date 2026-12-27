@@ -9,6 +9,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::root_watch::backstop": "rust/crates/trust/src/root_watch.rs",
     "proof::root_watch::offered": "rust/crates/trust/src/root_watch.rs",
     "proof::root_watch::told_of": "rust/crates/trust/src/root_watch.rs",
     "proof::root_watch::judged": "rust/crates/trust/src/root_watch.rs",
@@ -21,6 +22,23 @@
     "proof::root_watch::may_cover_database": "rust/crates/trust/src/root_watch.rs"
   },
   "controls": {
+    "trust_read_retry_period": {
+      "defect": "A failed read waits a full period instead of the retry interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/root_watch.rs",
+          "find": "RefreshEvent::Requested => Backstop::Immediate,\n        RefreshEvent::ReadFailed | RefreshEvent::ReadTimeout => Backstop::FromNow(retry),",
+          "replace": "RefreshEvent::Requested => Backstop::Immediate,\n        RefreshEvent::ReadFailed | RefreshEvent::ReadTimeout => Backstop::FromNow(period),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/root_watch.rs",
+          "function": "backstop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_late_read_replaces_what_was_told": {
       "defect": "A read that is behind what the node was told of is taken.",
       "mutate": [

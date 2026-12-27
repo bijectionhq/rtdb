@@ -10,12 +10,48 @@
     "silent"
   ],
   "required_functions": {
+    "proof::threshold_step::signature_count": "rust/crates/trust/src/capability/threshold_step.rs",
+    "proof::threshold_step::consistent_payload": "rust/crates/trust/src/capability/threshold_step.rs",
     "proof::threshold_step::is_rule": "rust/crates/trust/src/capability/threshold_step.rs",
     "proof::threshold_step::enough": "rust/crates/trust/src/capability/threshold_step.rs",
     "proof::laws::as_many_keys_as_the_rule_asks": "verification/verus/threshold_rule/laws.rs",
     "proof::laws::one_key_is_never_two": "verification/verus/threshold_rule/laws.rs"
   },
   "controls": {
+    "trust_extra_signatures": {
+      "defect": "The root accepts extra signatures beyond its key count.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/threshold_step.rs",
+          "find": "count >= minimum && count <= keys",
+          "replace": "count >= minimum"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/threshold_step.rs",
+          "function": "signature_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_unequal_payloads": {
+      "defect": "Different payloads can count towards a single quorum.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/threshold_step.rs",
+          "find": "Some(equal) => equal,",
+          "replace": "Some(equal) => !equal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/threshold_step.rs",
+          "function": "consistent_payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_rule_of_one_key_is_a_threshold": {
       "defect": "One key makes a threshold rule.",
       "mutate": [

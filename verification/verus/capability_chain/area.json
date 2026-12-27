@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::chain_step::for_pool": "rust/crates/trust/src/capability/chain_step.rs",
+    "proof::chain_step::tenant_candidate": "rust/crates/trust/src/capability/chain_step.rs",
     "proof::chain_step::holds_name": "rust/crates/trust/src/capability/chain_step.rs",
     "proof::chain_step::holds_each": "rust/crates/trust/src/capability/chain_step.rs",
     "proof::chain_step::names_admit": "rust/crates/trust/src/capability/chain_step.rs",
@@ -40,6 +42,40 @@
     "proof::versions::RootVersions::of_root": "rust/crates/trust/src/capability/versions.rs"
   },
   "controls": {
+    "trust_wrong_pool": {
+      "defect": "A chain is admitted in a foreign pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "if admitted { Some(grant) } else { None }\n}",
+          "replace": "if !admitted { Some(grant) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "function": "for_pool",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_holder_replaces_delegate": {
+      "defect": "The holder replaces the first delegate as the tenant.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "(Issuer::Operator, Some(delegate)) => Some(delegate),",
+          "replace": "(Issuer::Operator, Some(delegate)) => Some(holder),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "function": "tenant_candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_wider_last_link_joins": {
       "defect": "The reach of the leaf is not compared with that of the link above, so the last link of a chain may name more pools, databases and labels than its delegate has.",
       "mutate": [
