@@ -252,11 +252,10 @@ impl ControlRecords {
         Ok(slot.is_some_and(|slot| matches!(slot.value.state(), RouteState::BirthReserved(_))))
     }
 
-    /// The reservation that an import holds for `db`, while its route is not published. The one that the attach of a fork made is no import's.
+    /// The reservation that an import holds until its route is published.
     pub async fn import_reservation(&self, cell: &Cell, db: Db) -> Result<Option<PoolReference>> {
         let slot = self.routes().read(&self.route_key(cell, db)?).await?;
         let Some(RouteState::BirthReserved(held)) = slot.map(|slot| slot.value.state().clone()) else { return Ok(None) };
-        // A fork has its birth record and its claim before its attach reserves a route, so this read misses none.
         Ok(match self.named(cell, db).await? {
             _ => Some(held),
         })
@@ -833,10 +832,10 @@ impl ControlRecords {
     /// move brought there and that its route does not follow. Nor does it close over the other work that only a node of this
     /// pool does ([`Self::pool_still_needed`]).
     ///
-    /// The pool drains before the scan that lets it close. A fork's preparation and its attach write their own record first and
-    /// read the drain after it, so either the scan finds the record or its writer finds the drain and gives up. A pool that
-    /// the first scan finds in use is refused and stays open. One that is taken into use between the two scans is refused and
-    /// stays draining. `drained` is set once this call has begun the drain, and whatever fails after that is told behind it.
+    /// The pool drains before the scan that lets it close.
+    /// A pool in use at the first scan stays open.
+    /// Work found at the second scan keeps the pool draining.
+    /// The caller records any failure after it starts draining in the context of that drain.
     async fn retire_route_pool_at(
         &self, cell: &Cell, pool: &Pool, observed: Option<&Tagged<RouteJournalBounds>>, tenure: Option<Uuid>, drained: &mut bool,
     ) -> Result<Option<RoutePosition>> {
@@ -862,9 +861,8 @@ impl ControlRecords {
         Ok(None)
     }
 
-    /// What a node of `pool` still has to do, if anything. Each kind of work is read before the kinds that it can turn into, so
-    /// none is missed on its way. A timer turns into the claim of an attach only under a pool that does not drain
-    /// ([`Self::name_attach`]), and an attach into a route only with an entry in the journal that the closure compares against.
+    /// A route can leave a segment hold behind, so the scan reads holds after routes.
+    /// An armed timer also needs a node of this pool, even when its queue entry is missing.
     pub async fn pool_still_needed(&self, cell: &Cell, pool: &Pool) -> Result<Option<LeftInPool>> {
         let left = |work, database| Some(LeftInPool { work, database, timer: None, next_at_millis: None });
         if let Some(database) = self.route_in_pool(cell, pool).await? { return Ok(left(PoolWork::Route, Some(database))); }
