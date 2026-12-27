@@ -21,14 +21,14 @@ use super::{
 };
 use rtdb_history::lineage::Birth;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, header_image_model))]
 use super::{commitment::named, header::restored, layout::{one_sheet, unwritten}, local::{no_local, unwritten_local}};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, header_image_model))]
 use rtdb_history::lineage::birth_image::{BirthFields, BirthRecord, said};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, header_image_model))]
 use vstd::prelude::*;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, header_image_model))]
 verus! {
 
 /// A created database has a name, and its writers count from one.
@@ -108,7 +108,7 @@ pub open spec fn refused(bytes: Seq<u8>) -> bool {
 
 } // verus!
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, header_image_model), verus_spec(out => ensures
     forall|fields: BirthFields| #[trigger] said(*birth, fields) ==> out == founded(fields),
 ))]
 fn is_founded(birth: &Birth) -> bool {
@@ -116,7 +116,7 @@ fn is_founded(birth: &Birth) -> bool {
         Birth::Created { database, writer_epoch, .. } => {
             let unnamed = DatabaseId([0u8; 16]);
             let named = !database.same(unnamed);
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, header_image_model))]
             proof! { if database.0@ == unnamed.0@ { assert(database.0 =~= unnamed.0); } }
             named && writer_epoch.0 != 0
         }
@@ -125,7 +125,7 @@ fn is_founded(birth: &Birth) -> bool {
 }
 
 /// The evidence of an idle Beacon. The exact floor over no earlier segment needs none.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, header_image_model), verus_spec(out => ensures
     (out is None) == (floor == ClockBounds::EXACT && tail@.is_empty()),
     out matches Some(commitment) ==>
         (commitment matches Commitment::IdleTail(evidence) && evidence.floor == floor && evidence.tail == tail),
@@ -137,9 +137,9 @@ pub(super) fn idle_commitment(floor: ClockBounds, tail: BTreeMap<SegmentId, Segm
     Some(Commitment::IdleTail(IdleEvidence { floor, tail }))
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, header_image_model), verus_verify)]
 impl ContinuingHeader {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, header_image_model), verus_spec(out => ensures
         out matches Ok(bytes) ==> written(FrameHeader::Continuing(*self), bytes@),
         out is Err && !(self.time is Idle) ==> forall|sheet: Sheet<'_>| sheet.admitted()
             ==> !#[trigger] says(FrameHeader::Continuing(*self), sheet),
@@ -180,7 +180,7 @@ impl ContinuingHeader {
             }
         };
         let sheet = Sheet { segment: self.segment.0, digest: self.digest, time, offset: line.offset, body };
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, header_image_model))]
         proof! { assert(says(FrameHeader::Continuing(*self), sheet)); }
         match sheet.write() {
             Some(bytes) => Ok(bytes),
@@ -189,7 +189,7 @@ impl ContinuingHeader {
     }
 
     /// The continuing header that a sheet says.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => requires sheet.admitted(), ensures
+    #[cfg_attr(all(verus_keep_ghost, header_image_model), verus_spec(out => requires sheet.admitted(), ensures
         out matches Ok(next) ==> says(FrameHeader::Continuing(next), sheet),
         out is Err ==> sheet.body is Genesis || sheet.body is Idle,
     ))]
@@ -220,11 +220,11 @@ impl ContinuingHeader {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, header_image_model), verus_verify)]
 impl FrameHeader {
     /// The version, the variant, the segment and the hiding digest come first. The tag says which of the time and the offset
     /// follow, and the birth, the commitment or the idle rounds come last.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, header_image_model), verus_spec(out => ensures
         out matches Ok(bytes) ==> written(*self, bytes@),
         out is Err && self.readable() && !(self.time() is Idle)
             ==> forall|sheet: Sheet<'_>| sheet.admitted() ==> !#[trigger] says(*self, sheet),
@@ -243,7 +243,7 @@ impl FrameHeader {
                 let sheet = Sheet {
                     segment: segment.0, digest: *digest, time: None, offset: line.offset, body: Body::Genesis(bytes.as_slice()),
                 };
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, header_image_model))]
                 proof! {
                     assert(born(*birth, bytes@));
                     assert(says(*self, sheet));
@@ -266,7 +266,7 @@ impl FrameHeader {
     }
 
     /// The header whose image is exactly `encoded`.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, header_image_model), verus_spec(out => ensures
         out matches Ok(header) ==> written(header, encoded@) && (!header.readable() ==> unwritten(encoded@) && no_local(encoded@)),
         out is Err ==> refused(encoded@),
     ))]
@@ -284,7 +284,7 @@ impl FrameHeader {
             }
             None => return Err(super::malformed()),
         };
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, header_image_model))]
         proof! {
             assert forall|other: Sheet<'_>| other.admitted() && #[trigger] other.image() == encoded@ implies other.same(sheet) by {
                 one_sheet(other, sheet);
@@ -302,14 +302,14 @@ impl FrameHeader {
                     segment: SegmentId(sheet.segment), birth, coordinates: FrameCoordinates::aligned(sheet.offset),
                     digest: sheet.digest,
                 };
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, header_image_model))]
                 proof! {
                     assert(born(birth, bytes@));
                     assert(says(header, sheet));
                 }
                 Ok(header)
             } else {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, header_image_model))]
                 proof! {
                     let held = choose|record: BirthRecord| #[trigger] said(birth, record.fields()) && bytes@ == record.image();
                     assert forall|record: BirthRecord| record.fields().admitted() && founded(record.fields())
@@ -323,7 +323,7 @@ impl FrameHeader {
         }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, header_image_model), verus_spec(out => ensures
         out matches Ok(header) ==> header is Genesis && written(header, bytes@),
     ))]
     pub fn decode_genesis(bytes: &[u8]) -> Result<Self> {
@@ -333,7 +333,7 @@ impl FrameHeader {
         }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, header_image_model), verus_spec(out => ensures
         out matches Ok(header) ==> !(header is Genesis) && written(header, bytes@),
     ))]
     pub fn decode_continuing(bytes: &[u8]) -> Result<Self> {

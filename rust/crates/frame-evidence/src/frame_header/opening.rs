@@ -9,9 +9,9 @@ use rtdb_value::{error::Result, framing::Framing, record_field};
 
 use super::header::FrameHeader;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, header_image_model))]
 use super::{layout::unwritten, local::no_local, wire::{refused, written}};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, header_image_model))]
 use vstd::prelude::*;
 
 /// An opening that can be held after the record's salt and plaintext are erased.
@@ -21,7 +21,7 @@ pub struct FrameOpening {
     pub record_leaf: [u8; 32],
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, header_image_model))]
 verus! {
 
 /// `bytes` are the image of `opening`.
@@ -33,14 +33,14 @@ pub open spec fn opened(opening: FrameOpening, bytes: Seq<u8>) -> bool {
 
 } // verus!
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, header_image_model), verus_spec(out => ensures
     (out is None) == (bytes@.len() < 32),
     out matches Some((record_leaf, header)) ==> record_leaf@ == bytes@.take(32) && header@ == bytes@.skip(32),
 ))]
 fn parted(bytes: &[u8]) -> Option<([u8; 32], &[u8])> {
     if bytes.len() < 32 { return None; }
     let (record_leaf, header) = bytes.split_at(32);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, header_image_model))]
     proof! {
         assert(record_leaf@ =~= bytes@.take(32));
         assert(header@ =~= bytes@.skip(32));
@@ -51,9 +51,9 @@ fn parted(bytes: &[u8]) -> Option<([u8; 32], &[u8])> {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, header_image_model), verus_verify)]
 impl FrameOpening {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out matches Ok(bytes) ==> opened(*self, bytes@)))]
+    #[cfg_attr(all(verus_keep_ghost, header_image_model), verus_spec(out => ensures out matches Ok(bytes) ==> opened(*self, bytes@)))]
     pub fn encode(&self) -> Result<Vec<u8>> {
         let header = match self.header.encode() {
             Ok(header) => header,
@@ -61,7 +61,7 @@ impl FrameOpening {
         };
         let mut bytes = Framing::new(&self.record_leaf);
         bytes.fixed(header.as_slice());
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, header_image_model))]
         proof! {
             assert(bytes@.take(32) =~= self.record_leaf@);
             assert(bytes@.skip(32) =~= header@);
@@ -69,7 +69,7 @@ impl FrameOpening {
         Ok(bytes.into_bytes())
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, header_image_model), verus_spec(out => ensures
         out matches Ok(opening) ==> opened(opening, bytes@)
             && (!opening.header.readable() ==> unwritten(bytes@.skip(32)) && no_local(bytes@.skip(32))),
         out is Err ==> bytes@.len() < 32 || refused(bytes@.skip(32)),
@@ -82,7 +82,7 @@ impl FrameOpening {
         }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, header_image_model), verus_spec(out => ensures
         out matches Ok(opening) ==> opening.header is Genesis && opened(opening, bytes@),
     ))]
     pub fn decode_genesis(bytes: &[u8]) -> Result<Self> {
@@ -93,7 +93,7 @@ impl FrameOpening {
         }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, header_image_model), verus_spec(out => ensures
         out matches Ok(opening) ==> !(opening.header is Genesis) && opened(opening, bytes@),
     ))]
     pub fn decode_continuing(bytes: &[u8]) -> Result<Self> {

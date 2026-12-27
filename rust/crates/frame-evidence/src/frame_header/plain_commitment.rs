@@ -8,12 +8,12 @@
 
 use rtdb_value::{domain_hash, hash::Digest, hashing::Hashing};
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, reply_inputs_model))]
 use rtdb_value::{domain_hash::message_layout, hashing::sha256};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, reply_inputs_model))]
 use vstd::prelude::*;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, reply_inputs_model))]
 verus! {
 
 /// Both digests have 32 bytes, so where the first ends is known.
@@ -25,7 +25,7 @@ pub open spec fn commit_layout(domain: Seq<u8>, header: Seq<u8>, leaf: Seq<u8>) 
 } // verus!
 
 /// The commitment to the frame whose header has the bytes `header`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, reply_inputs_model), verus_spec(out =>
     ensures out@ == sha256(commit_layout(commit_domain@, sha256(message_layout(header_domain@, header@)), leaf@)),
 ))]
 pub(super) fn of(header_domain: &[u8], commit_domain: &[u8], header: &[u8], leaf: &Digest) -> Digest {
@@ -33,7 +33,7 @@ pub(super) fn of(header_domain: &[u8], commit_domain: &[u8], header: &[u8], leaf
     let mut input = Hashing::new(commit_domain);
     input.part(&named);
     input.part(leaf);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, reply_inputs_model))]
     proof! { assert(input@ =~= commit_layout(commit_domain@, named@, leaf@)); }
     input.finish()
 }
