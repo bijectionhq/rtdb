@@ -1,4 +1,4 @@
-import RTDB.Recovery.CanonicalPages
+import RTDB.Repr.CanonicalPages
 import RTDB.Recovery.CheckpointReadback
 import RTDB.System.Multi.RecoveredImage
 

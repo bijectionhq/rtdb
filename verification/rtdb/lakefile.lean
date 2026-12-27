@@ -20,7 +20,6 @@ lean_lib RTDB.Writer where
     .one `RTDB.Writer.Handoff,
     .one `RTDB.Writer.Outcome,
     .one `RTDB.Writer.Policy,
-    .one `RTDB.Writer.Replay,
   ]
 
 lean_lib RTDB.Serve where
@@ -43,19 +42,15 @@ lean_lib RTDB.Core where
 
 lean_lib RTDB.Recovery where
   globs := #[
-    .one `RTDB.Recovery.CanonicalPages,
     .one `RTDB.Recovery.CheckpointReadback,
     .one `RTDB.Recovery.Controls,
     .one `RTDB.Recovery.Cover,
-    .one `RTDB.Recovery.CoverLedger,
-    .one `RTDB.Recovery.Cursor,
     .one `RTDB.Recovery.Derivation,
     .one `RTDB.Recovery.ForkLineage,
     .one `RTDB.Recovery.Framing,
     .one `RTDB.Recovery.Image,
     .one `RTDB.Recovery.Install,
     .one `RTDB.Recovery.ProtoRecord,
-    .one `RTDB.Recovery.Readiness,
     .one `RTDB.Recovery.ReclaimedReceipts,
     .one `RTDB.Recovery.Select,
     .one `RTDB.Recovery.StoredRecords,

@@ -1,4 +1,4 @@
-import RTDB.Recovery.CanonicalPages
+import RTDB.Repr.CanonicalPages
 
 set_option autoImplicit false
 

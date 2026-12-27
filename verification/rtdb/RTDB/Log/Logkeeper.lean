@@ -1,6 +1,6 @@
+import RTDB.Log.FencedLog
 import RTDB.Log.Port
 import RTDB.Log.Settle
-import RTDB.Writer.Safety
 import Logkeeper.Ideal.Durability
 import Logkeeper.Boundary
 import Logkeeper.Composition

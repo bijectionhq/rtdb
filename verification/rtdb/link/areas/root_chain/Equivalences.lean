@@ -1,5 +1,5 @@
 import RTDB.Link.Generated
-import RTDB.Multi.RootChain
+import RTDB.Recovery.RootChain
 
 /-! `counted` in Verus area `fold`, which `linked_is_counted` proves equal to the chain that `tx/src/replay/chain.rs`
 `FrameChain` holds, is Lean `RTDB.Multi.RootChain.linkN`. The digest of a frame and the link stay parameters. -/

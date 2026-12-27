@@ -1,5 +1,5 @@
 import RTDB.Link.Generated
-import RTDB.Query.Relational
+import RTDB.Core.Relational
 import RTDB.System.Execution.ByteRange
 
 namespace RTDB.Link.lex_order

@@ -1,4 +1,4 @@
-import RTDB.Multi.RootChain
+import RTDB.Recovery.RootChain
 
 /-!
 Resident digest evidence in a fixed database. Positions start at one.

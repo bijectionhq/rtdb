@@ -1,4 +1,4 @@
-import RTDB.Transaction.SeriesInstant
+import RTDB.Core.SeriesInstant
 
 set_option autoImplicit false
 

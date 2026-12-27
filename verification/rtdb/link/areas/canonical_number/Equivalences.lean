@@ -1,5 +1,5 @@
 import RTDB.Link.Generated
-import RTDB.Recovery.CanonicalPages
+import RTDB.Repr.CanonicalPages
 
 /-! `scalar/src/varint.rs` `bytes`, which Verus area `varint` proves that `append` writes and that `consume` reads back, is
 Lean `RTDB.Recovery.CanonicalPages.varintBytes`. Lean writes a byte as a natural. -/

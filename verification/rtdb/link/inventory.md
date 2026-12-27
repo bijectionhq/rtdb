@@ -657,7 +657,7 @@ What ties each to production is named here, and `TRACE.md` lists its laws.
 | `System/Multi/SuccessorFlush.lean` | The replay of a whole schedule after a takeover | The positions follow from `SegmentStart::boundary` and the fold; no Rust function computes the schedule |
 | `Transaction/AppendedNothing.lean` | The order of a mark, an append and an answer | Shell `appended-nothing` |
 
-The decisions inside `Recovery/CanonicalPages.lean` are linked for `formatOf` (`data_format`) and `varintBytes` (`canonical_number`).
+The decisions inside `Repr/CanonicalPages.lean` are linked for `formatOf` (`data_format`) and `varintBytes` (`canonical_number`).
 Its `checked` is one equality of byte strings, which Verus `codec` proves of `is_encoding`.
 
 ## Retired link areas

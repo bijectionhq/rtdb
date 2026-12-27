@@ -1,5 +1,5 @@
 import RTDB.Link.Generated
-import RTDB.Serve.RestorableFloor
+import RTDB.Reclaim.RestorableFloor
 
 /-! The floor of a head only rises. `log/src/restorable_floor/raise.rs` `may_raise`, under which `judge` lets a raise go on,
 is narrower than Lean `RestorableFloor.raiseAnnex`: production also refuses an ended head, another authority and a parked

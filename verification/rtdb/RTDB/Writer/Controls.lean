@@ -1,6 +1,4 @@
 import RTDB.Writer.Safety
-import RTDB.Multi.Activation
-import RTDB.Serve.Lease
 
 namespace RTDB.Writer.Controls
 
@@ -100,11 +98,6 @@ private def afterAnyFence (same whole : Bool) (applied basis : Nat) : Bool :=
 
 theorem reappend_after_writer_fence :
     canRetake true true false 4 4 = false ∧ afterAnyFence true true 4 4 = true := by decide
-
-private def publishWhileOpen (base : Nat) : Bool := decide (base = 4)
-
-theorem publish_without_end :
-    Multi.Activation.mayPublish .open 4 = false ∧ publishWhileOpen 4 = true := by decide
 
 private def opening : Claim := ⟨7, 2, 0⟩
 private def reseal : Claim := ⟨7, 2, 1⟩

@@ -1,5 +1,5 @@
 import RTDB.Link.Generated
-import RTDB.Multi.ClaimCut
+import RTDB.Writer.ClaimCut
 
 /-! `tx/src/transact/cut_step.rs` `source`, `claimed` and `recorded`, the contracts of `cut_source`, `claim_source` and
 `recorded_time` in Verus area `claim_cut`, are Lean `RTDB.Multi.ClaimCut.source`, `claim` and `recordedTime`. -/

@@ -1,4 +1,4 @@
-import RTDB.Recovery.Cursor
+import RTDB.Log.Cursor
 import RTDB.Recovery.Install
 import RTDB.Recovery.Trace
 import RTDB.Read.Changes

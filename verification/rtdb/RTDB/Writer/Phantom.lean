@@ -1,7 +1,7 @@
 import RTDB.Core.ChangePosting
 import RTDB.Query.TypedRange
 import RTDB.Read.EpochView
-import RTDB.Query.RangeObservation
+import RTDB.Writer.RangeObservation
 
 set_option autoImplicit false
 

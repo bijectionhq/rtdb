@@ -1,5 +1,5 @@
 import Logkeeper.PageCursor
-import RTDB.Query.LimitOpen
+import RTDB.Read.LimitOpen
 import RTDB.Read.ServedPage
 
 set_option autoImplicit false

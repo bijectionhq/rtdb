@@ -2,7 +2,7 @@ import RTDB.Core.Resolve
 import RTDB.Core.History.Time
 import RTDB.Log.Port
 import RTDB.Log.RecordedPrefix
-import RTDB.Recovery.Cursor
+import RTDB.Log.Cursor
 
 set_option autoImplicit false
 

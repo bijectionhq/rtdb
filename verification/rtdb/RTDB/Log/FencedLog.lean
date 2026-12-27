@@ -60,3 +60,21 @@ structure TerminalLog extends FencedLog where
   end_terminal {z : Nat} : ended z → ∀ owner epoch index, effective owner epoch index → index ≤ z
 
 end RTDB.Writer
+
+namespace RTDB.Writer.Safety
+
+theorem one_effective_tenure (log : FencedLog) {previous next oldEpoch newEpoch p q : Nat}
+    (older : oldEpoch < newEpoch) (acked : log.acknowledged previous oldEpoch p)
+    (effective : log.effective next newEpoch q) : p < q := by
+  obtain ⟨cover, opened⟩ := log.effective_has_opening effective
+  let claim : Claim := ⟨next, newEpoch, cover⟩
+  have sealed := log.opening_is_claim claim opened
+  exact Nat.lt_of_le_of_lt ((log.cover_bounds_earlier claim sealed previous oldEpoch p older).1 acked)
+    (log.after_cover claim opened q effective)
+
+theorem acks_survive_takeover (log : FencedLog) {claim : Claim} {owner epoch p : Nat}
+    (sealed : log.claimed claim) (older : epoch < claim.epoch)
+    (acked : log.acknowledged owner epoch p) : p ≤ claim.cover :=
+  (log.cover_bounds_earlier claim sealed owner epoch p older).1 acked
+
+end RTDB.Writer.Safety

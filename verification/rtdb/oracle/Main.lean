@@ -5,7 +5,7 @@ import RTDB.Repr.Exec
 import RTDB.Repr.Exec.MergeKeys
 import RTDB.Repr.Exec.MergeStream
 import RTDB.Trace.Temporal
-import RTDB.Writer.Replay
+import RTDB.System.TenureReplay
 
 set_option autoImplicit false
 set_option warningAsError true

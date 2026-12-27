@@ -1,4 +1,4 @@
-import RTDB.Query.Relational
+import RTDB.Core.Relational
 
 namespace RTDB.Query.OuterJoin
 

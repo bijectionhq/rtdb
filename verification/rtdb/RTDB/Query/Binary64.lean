@@ -1,4 +1,4 @@
-import RTDB.Query.Relational
+import RTDB.Core.Relational
 
 /-!
 # Binary64 on its bits

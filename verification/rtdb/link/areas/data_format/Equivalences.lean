@@ -1,5 +1,5 @@
 import RTDB.Link.Generated
-import RTDB.Recovery.CanonicalPages
+import RTDB.Repr.CanonicalPages
 
 /-! `format/src/magic.rs` `format_of`, the contract of `detect_format` in Verus area `data_format`, is Lean
 `RTDB.Recovery.CanonicalPages.formatOf`. -/

@@ -1,6 +1,6 @@
 import Std
 import Logkeeper.Fold
-import RTDB.Query.Relational
+import RTDB.Core.Relational
 import RTDB.Read.VisibleWindow
 
 namespace RTDB.Read.Visibility

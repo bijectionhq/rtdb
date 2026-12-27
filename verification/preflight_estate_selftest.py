@@ -68,6 +68,17 @@ class Rules(unittest.TestCase):
         self.assertEqual((read.file, read.message), ("verification/rtdb/RTDB/Read.lean", "forbidden import RTDB.System.Run"))
         self.assertIn(between.file, read.also)
 
+    def test_layers_name_the_import_that_leaves_the_order(self):
+        low, high = (f"verification/rtdb/RTDB/{name}.lean" for name in ("Core/Low", "Log/High"))
+        self.addCleanup(lambda: [(self.root / file).unlink() for file in (low, high)])
+        self.write(high, "import RTDB.Core.Low\n")
+        self.write(low, "import Std\n")
+        self.assertEqual(self.estate.layers([low, high]), [])
+        self.write(low, "import Std\nimport RTDB.Log.High\n")
+        found = {(item.file, item.line): item.message for item in self.estate.layers([low, high])}
+        self.assertEqual(found[low, 2], "Core lies below Log and imports RTDB.Log.High")
+        self.assertIn("import each other", found[low, 1])
+
     def test_shells_report_a_law_once_with_the_source_that_can_break_it(self):
         chooses, moved = self.find("shells")
         self.assertEqual((chooses.file, chooses.line, chooses.also), (f"{SHELLS}/alone.json", 12, (STEP,)))

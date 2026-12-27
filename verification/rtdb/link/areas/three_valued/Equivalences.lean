@@ -1,5 +1,5 @@
 import RTDB.Link.Generated
-import RTDB.Query.Relational
+import RTDB.Core.Relational
 import RTDB.Query.Operators
 
 namespace RTDB.Link.three_valued

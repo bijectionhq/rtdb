@@ -1,4 +1,4 @@
-import RTDB.Query.Relational
+import RTDB.Core.Relational
 import RTDB.Query.OuterJoin
 
 set_option autoImplicit false

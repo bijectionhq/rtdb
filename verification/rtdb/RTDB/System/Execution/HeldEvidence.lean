@@ -1,6 +1,6 @@
 import RTDB.Log.Port
 import RTDB.Log.RecordedPrefix
-import RTDB.Recovery.Cursor
+import RTDB.Log.Cursor
 import RTDB.System.Assumptions
 
 set_option autoImplicit false

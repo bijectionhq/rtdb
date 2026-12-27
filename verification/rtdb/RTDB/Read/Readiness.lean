@@ -1,4 +1,4 @@
-import RTDB.Recovery.Cursor
+import RTDB.Log.Cursor
 
 namespace RTDB.Recovery.Readiness
 

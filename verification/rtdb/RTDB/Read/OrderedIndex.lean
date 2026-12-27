@@ -1,5 +1,5 @@
 import RTDB.Read.Sections
-import RTDB.Recovery.OrderedTemporal
+import RTDB.Repr.OrderedTemporal
 import RTDB.Repr.Layout.Buckets
 import RTDB.Repr.Layout.DistinctPage
 import RTDB.Repr.Layout.OrderedRead

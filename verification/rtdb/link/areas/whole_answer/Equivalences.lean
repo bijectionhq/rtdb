@@ -1,7 +1,7 @@
 import RTDB.Link.Generated
 import RTDB.Query.Aggregates
 import RTDB.Query.Semantics
-import RTDB.Read.WholeAggregate
+import RTDB.Query.WholeAggregate
 
 namespace RTDB.Link.whole_answer
 

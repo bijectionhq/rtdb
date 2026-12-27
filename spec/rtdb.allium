@@ -479,7 +479,7 @@ invariant EncoderIdentity {
 ---- Provider contract (Logkeeper Ideal.Sys to RTDB.Env)
 
 -- The log premises above are discharged for Logkeeper by one export theorem over a reachable Logkeeper Ideal.Sys (verification/lean/Logkeeper/Ideal/System.lean, Step and Reachable).
--- The export yields Writer/Port.FencedLog and TerminalLog; RTDB/Log/Logkeeper already yields Log/Port.Port and Head from the same reachable state.
+-- The export yields Log/FencedLog.{FencedLog, TerminalLog}; RTDB/Log/Logkeeper already yields Log/Port.Port and Head from the same reachable state.
 -- Each premise is stated once, here; Logkeeper docs/endgame/CONTRACT.md section 9 and Bijection verification/kernel-boundaries-and-guarantees.md name its carrier and status under the same id and restate nothing.
 -- Every premise belongs to exactly one of four classes, and a premise of one class never enters another class's conclusion:
 --   Export: the export theorem's one hypothesis (LK-1) and the Ideal.Sys step guards Logkeeper's Rust must refine (LK-3 to LK-9). The theorem's only assumption is LK-1; LK-3 to LK-9 are correspondence obligations with named Rust checks, not assumptions RTDB makes.

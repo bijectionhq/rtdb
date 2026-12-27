@@ -1,6 +1,6 @@
 import Std
-import RTDB.Recovery.OrderedIndex
-import RTDB.Query.Relational
+import RTDB.Read.OrderedIndex
+import RTDB.Core.Relational
 
 namespace RTDB.Query.ScalarTrace
 

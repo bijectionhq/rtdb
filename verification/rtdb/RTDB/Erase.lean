@@ -1,6 +1,7 @@
 import RTDB.Erase.Answers
 import RTDB.Erase.PartRead
 import RTDB.Erase.Controls
+import RTDB.Erase.CoverLedger
 import RTDB.Erase.DatedWork
 import RTDB.Erase.Deadline
 import RTDB.Erase.DerivedCoverage
@@ -29,9 +30,11 @@ import RTDB.Erase.DroppedRows
 import RTDB.Erase.OrdinalAllocation
 import RTDB.Erase.Outstanding
 import RTDB.Erase.Meta
+import RTDB.Erase.MaterializedPage
 import RTDB.Erase.PageSuccessors
 import RTDB.Erase.DroppedRoot
 import RTDB.Erase.PendingRoot
+import RTDB.Erase.PostedRecords
 import RTDB.Erase.PunctureCover
 import RTDB.Erase.ReplicaSettlement
 import RTDB.Erase.RetirementMask
@@ -52,6 +55,7 @@ import RTDB.Erase.Physical
 import RTDB.Erase.Predicate
 import RTDB.Erase.Receipts
 import RTDB.Erase.Scope
+import RTDB.Erase.SummaryScope
 import RTDB.Erase.Views
 import RTDB.Erase.Reclamation
 import RTDB.Erase.SeriesInstant

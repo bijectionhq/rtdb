@@ -1,5 +1,5 @@
 import RTDB.Link.Generated
-import RTDB.Read.WholeAggregate
+import RTDB.Query.WholeAggregate
 
 namespace RTDB.Link.live_minimum
 

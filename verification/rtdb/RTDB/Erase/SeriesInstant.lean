@@ -1,6 +1,6 @@
-import RTDB.Transaction.SeriesInstant
+import RTDB.Core.SeriesInstant
 import RTDB.Read.SeriesInstant
-import RTDB.Read.WitnessCustody
+import RTDB.Query.WitnessCustody
 
 /-!
 For one series and one instant, a slot is a row of a transaction block together

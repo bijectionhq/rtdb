@@ -1,6 +1,6 @@
 import RTDB.Link.Generated
 import RTDB.Read.ReplicaPublication
-import RTDB.Read.ReadNode
+import RTDB.Cell.ReadNode
 
 /-! What a turn of a followed replica shows and asks. `database/src/replica/publication.rs` states `publication` over these
 two functions, as Lean `ReplicaPublication.Replica.turn` does.

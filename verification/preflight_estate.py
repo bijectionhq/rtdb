@@ -2,6 +2,7 @@
 
     inventory    a model, an area input or a shell without an active row in `inventory.tsv`, or the reverse
     fence        a Lean module imports or names what its layer must not reach
+    layer        a Lean module imports a layer that does not stand below its own, by the order in `rtdb/lean_layers.py`
     shell        the source holds no text that a required law of `rtdb/shells` matches
     area         a Verus area includes a missing file, or requires a function that its file does not define
     gate         a file with contracts lacks a line that Cargo Verus needs, in a crate that it checks whole
@@ -90,7 +91,7 @@ class Repository(Estate):
         "verification/rtdb/link/areas/*/controls.json", "verification/cases/*.json",
     )
     ghost_reviews = "verification/ghost_cfg.tsv"
-    rules = ("inventory", "fences", "shells", "areas", "gates", "sources", "census", "plan_rules", "fold", "ungiven")
+    rules = ("inventory", "fences", "layers", "shells", "areas", "gates", "sources", "census", "plan_rules", "fold", "ungiven")
 
     def census(self, files):
         return census_findings("verification/rtdb", reader(self.root))
@@ -171,6 +172,16 @@ class Repository(Estate):
             also = tuple(sorted(paths[item] for item in checker.reachable(module, graph) if item in paths))
             found.append(Finding(paths[module], self.line_of(paths[module], f"import {name}", name), "fence", message, also))
         return found
+
+    def layers(self, files):
+        checker = self.owner("lean_layers")
+        folder = "verification/rtdb/"
+        paths = {file.removeprefix(folder).removesuffix(".lean").replace("/", "."): file for file in files
+                 if file == f"{folder}RTDB.lean" or file.startswith(f"{folder}RTDB/") and file.endswith(".lean")}
+        texts = {module: (self.root / file).read_text(encoding="utf-8")
+                 for module, file in paths.items() if (self.root / file).is_file()}
+        return [Finding(paths[module], line_at(texts[module], at), "layer", message)
+                for module, at, message in checker.read(texts)[2]]
 
     def shells(self, files):
         checker = self.owner("shell_gate")

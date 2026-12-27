@@ -8,7 +8,7 @@ from translate import ty
 
 IMPORTS = ("Logkeeper.WitnessedTime", "RTDB.Log.Port", "RTDB.Log.ReplayOrder", "RTDB.Read.CutView",
            "RTDB.Read.SectionStatus", "RTDB.Recovery.Cover", "RTDB.Recovery.Tail",
-           "RTDB.Query.Relational", "RTDB.Query.Scoping", "RTDB.Query.Operators",
+           "RTDB.Core.Relational", "RTDB.Query.Scoping", "RTDB.Query.Operators",
            "RTDB.Query.OuterJoin", "RTDB.Query.Binary64",
            "RTDB.Query.Aggregates", "RTDB.Query.Precedence")
 

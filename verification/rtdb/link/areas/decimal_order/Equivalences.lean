@@ -1,5 +1,5 @@
 import RTDB.Link.Generated
-import RTDB.Query.Relational
+import RTDB.Core.Relational
 
 namespace RTDB.Link.decimal_order
 

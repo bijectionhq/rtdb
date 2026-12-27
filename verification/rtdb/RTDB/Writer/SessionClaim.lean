@@ -1,5 +1,5 @@
 import Std
-import RTDB.Multi.ClaimCut
+import RTDB.Writer.ClaimCut
 import RTDB.Query.TypedRange
 import RTDB.Writer.Window
 

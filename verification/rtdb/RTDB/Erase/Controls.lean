@@ -7,7 +7,7 @@ import RTDB.Erase.Receipts
 import RTDB.Erase.Scope
 import RTDB.Erase.Temporal
 import RTDB.Erase.Views
-import RTDB.Writer.Port
+import RTDB.Log.FencedLog
 
 namespace RTDB.Erase.Controls
 
