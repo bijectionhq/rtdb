@@ -87,5 +87,6 @@ The last release of a database closes it, and `close` ends it for every handle.
 
 == Building
 
-`build.rs` compiles the proto and gives the macOS library the install name `@rpath/librtdb.dylib`.
-The Rust library is `rtdb_ffi`, as the profile of the three C interfaces asks of a leaf, and a package installs the artifact as `librtdb`.
+`rtdb-ffi-core` compiles the shared protocol.
+Build the two artifacts in separate invocations so that enabling SQL does not unify the shared crate's features across both libraries.
+On macOS, install `rtdb_ffi` as `@rpath/librtdb_embedded.dylib` and `rtdb_ffi_sql` as `@rpath/librtdb.dylib`.

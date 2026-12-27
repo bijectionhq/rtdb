@@ -897,6 +897,8 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- fix(graph): retire fork staging and document independent ABI builds (unverified) — Check the resolved dependency graph after the Logkeeper repin, then run `cargo build --locked -p rtdb-ffi` and `cargo build --locked -p rtdb-ffi-sql` separately and inspect their exported tables and install names.
+
 - refactor(lang): own the statement wall-time conversion (unverified) — Run `cargo test --locked -p rtdb-lang query_labels_use_the_floor_second_across_the_epoch` and `cargo check --locked -p rtdb-session`, then requalify w24_c16_steps, the in-place controls, and the host-effects shell.
 
 - fix(graph): track database bearer signing and shared pool and writer contracts (unverified) — Run `python3 tools/crate-graph/error_codes.py --selftest` and `cargo test --locked -p rtdb-crypto signing_domain` in qualification.
