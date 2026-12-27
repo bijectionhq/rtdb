@@ -135,6 +135,14 @@ impl Frontier {
         self, prior: &SourceTip, ancestry: impl FnOnce(u64) -> Option<Digest>,
         closures: impl FnOnce() -> BTreeSet<Digest>,
     ) -> Result<BTreeSet<Digest>, ArchiveRefusal> {
+        self.admit_custody(prior, ancestry)?;
+        Ok(Self::affected(prior, closures()))
+    }
+
+    /// Admit the same predecessor for a paged or full closure observation.
+    pub fn admit_custody(
+        self, prior: &SourceTip, ancestry: impl FnOnce(u64) -> Option<Digest>,
+    ) -> Result<(), ArchiveRefusal> {
         if !self.owns(prior) || !replication_w33_step::is_span(self.floor, self.head) {
             return Err(ArchiveRefusal::InvalidHistory);
         }
@@ -142,7 +150,7 @@ impl Frontier {
         match replication_w33_step::custody(proved, self.incarnation.is_some(), prior.position, self.floor) {
             Custody::Forked => Err(ArchiveRefusal::InvalidHistory),
             Custody::Unproved => Err(ArchiveRefusal::OutsideArchive),
-            Custody::Kept => Ok(Self::affected(prior, closures())),
+            Custody::Kept => Ok(()),
         }
     }
 

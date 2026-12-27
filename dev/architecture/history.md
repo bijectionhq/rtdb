@@ -2,13 +2,16 @@
 
 The [base persisted-family carrier freeze](history-codec-baseline.md) records the inputs to the exact codec dispatch migration.
 
-Spec: [history.allium](../../spec/history.allium) · Lean namespace: `RTDB.Core.History` · Crates: `rtdb-history`, `rtdb-format`, `rtdb-cow-tree`, `rtdb-fold-core`, `rtdb-fold-persisted`.
+Spec: [history.allium](../../spec/history.allium) · Lean namespace: `RTDB.Core.History` · Crates: `rtdb-derivation`, `rtdb-history`, `rtdb-format`, `rtdb-cow-tree`, `rtdb-fold-core`, `rtdb-fold-persisted`.
 
 ## Portable row archives
 
 The passive [archive index](../../rust/crates/history/src/archive.rs) binds absolute sequence, time and cut digest, including when a checkpoint repeats its predecessor's cut.
-The [portable archive](../../rust/crates/typed-memory/src/durable/archive.rs) accepts complete sealed rows and ordered changes and reads or writes immutable SHA-256 objects through the caller's media port.
-It writes tagged binary bases and commits with fixed-width little-endian lengths and limits each object to 256 MiB.
+The [portable archive](../../rust/crates/derivation/src/archive.rs) accepts complete sealed rows and ordered changes and reads or writes immutable SHA-256 objects through the caller's media port.
+The passive planners `plan_create`, `plan_append` and `Redacted::plan_checkpoint` produce a candidate index and its exact bytes before any external write.
+An owner that tracks custody must record the candidate before dispatching those bytes.
+The index becomes authoritative only after selection by the provider.
+The archive writes tagged binary bases and commits with fixed-width little-endian lengths and limits each object to 256 MiB.
 Physical segments use the decision journal with the prior object as seed.
 The logical chain starts at the initial base digest and advances once per ordered commit, independently of physical segmentation.
 Resolve opens at most one segment, including the suffix after an interior cut.
@@ -549,14 +552,22 @@ The memory snapshot file format for an individual engine and the local WAL direc
 For atomic local persistence use the [family journal](storage.md#local-durable-families) under one directory lock.
 Its publication does not span machines.
 
-## Maintaining a projection across local restarts
+## Maintaining a projection across restarts
 
-[Population maintenance](../../rust/crates/typed-memory/src/durable/population.rs)
-accepts a guarded [publication source](read.md#private-transition-observations), a private attachment journal and a projection.
+[Population maintenance](../../rust/crates/derivation/src/population.rs)
+accepts a guarded [publication source](read.md#private-transition-observations), a [checkpoint journal](../../rust/crates/derivation/src/checkpoint.rs) and a projection.
+The journal exposes one complete image, its generation, a size preflight and an acknowledged or uncertain checkpoint.
+An attachment with an unconsumed suffix cannot act as a checkpoint.
 The source can observe the hosted writer while the journal remains local.
+The [closure protocol](../../rust/crates/derivation/src/closure.rs) supports both held synchronous loans and authenticated asynchronous observations.
+A standalone host can maintain and retire a projection without linking the in-process database.
 Every page must observe the exact selected head, including the time.
 A new catalog must pass projection admission even when it yields no rows.
 A refused release or stale selection never authorizes a fallback population.
+The hosted adapter preserves [typed publication refusals](../../rust/crates/history/src/archive.rs).
+Renew the grant after revocation, reacquire the source after a head or closure change and retry the original observation after a provider outage.
+Unknown authority blocks release until the host can establish current standing.
+None of these refusals proves collection.
 The caller supplies the authorized relations, exact current cut, key count limit and a scope
 that changes with the key codec, grant or program. Only the source tip and the scoped
 [contribution image](../../rust/crates/typed/src/replication/population.rs) survive a restart.

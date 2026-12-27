@@ -1,6 +1,6 @@
 //! What a maintained population opens with, which page of its source carries it on, and what each change does to a weight.
 //!
-//! `verification/verus/w34_c05_steps` mounts this file and `rust/crates/typed-memory` verifies it in place.
+//! `verification/verus/w34_c05_steps` mounts this file and `rust/crates/derivation` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

@@ -1,4 +1,9 @@
 -- allium: 3
+-- A portable checkpoint selects one image with its complete private tip and generation.
+-- A stopped writer or an unconsumed suffix cannot supply that image.
+-- Synchronous and asynchronous closure observations protect the entire consumer call.
+-- Archive planning determines the exact object bytes and digest without publishing to the provider.
+-- A rejected object write leaves the previously selected archive index unchanged.
 -- The native receipt census retains the clock and commitment of comparable applied decisions after collection and omits expired or redacted answers.
 -- A child cannot sign an inherited receipt.
 -- An observation covers every traversed position, even when the selected edits are empty. A changed writer cannot advance an old projection.
@@ -2003,3 +2008,6 @@ invariant AlignedBirth {
 -- A custody owner may sample later closures after collection only under the same durable birth.
 -- A lost predecessor refuses continuation. A step with no released edit still occupies its position.
 -- The local writer generation covers handoff. Signing, custody and publication remain with the host.
+-- A hosted disclosure requires an active writer and a grant held through copy-out, including stationary ledger changes.
+-- Revocation, a changed source, an unavailable provider and unknown authority have different recovery actions.
+-- None advances the selected checkpoint or establishes collection.

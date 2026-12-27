@@ -153,7 +153,7 @@ theorem recovery_stable (owner : Origin) (seen : Option Destination) (state : Ph
       · simp only [recover, if_neg admitted]
   | _ => cases seen <;> rfl
 
-/-- A durable prepare precedes any write. If publication loses its reply,
+/-- For a single atomic journal replacement, a durable prepare precedes the write. If publication loses its reply,
 the pending registration survives a restart and an authoritative successor
 readback recovers exactly the same unacknowledged head. -/
 theorem lost_reply (op : Attempt) :
@@ -252,5 +252,81 @@ theorem stale_refuses {α : Type} (basis now : Basis) (answer : Option α)
     publish basis (some now) answer = none := by
   have mismatch : now ≠ basis := fun eq => changed (congrArg Basis.coverage eq)
   simp [publish, mismatch]
+
+/-- A provider may persist bytes before its head can be selected. Refine
+the atomic protocol above by recording exactly the previously absent objects
+under an exclusive provider lock. The attempt identity includes the journal
+generation. Names include temporary files owned by the corresponding digest.
+The model assumes faithful, durable evidence of absence from that provider. -/
+structure Batch where
+  attempt : Attempt
+  serial : Nat
+  objects : List Nat
+
+inductive BatchPhase where
+  | reserved
+  | staging
+  | prepared
+  | abandoned
+  | selected
+  deriving DecidableEq
+
+/-- Each constructor adds one persistence boundary to a reachable trace.
+An interrupted write leaves a subset of the intended objects. A selected
+head continues to owe the ordinary published-copy obligation. -/
+inductive Reachable (b : Batch) : BatchPhase → List Nat → Prop where
+  | reserve : Reachable b .reserved []
+  | stage : Reachable b .reserved [] → Reachable b .staging []
+  | put {xs : List Nat} {id : Nat} : Reachable b .staging xs →
+      id ∈ b.objects → Reachable b .staging (id :: xs)
+  | prepareAll {xs : List Nat} : Reachable b .staging xs →
+      (∀ id ∈ b.objects, id ∈ xs) → Reachable b .prepared xs
+  | select {xs : List Nat} : Reachable b .prepared xs →
+      Reachable b .selected xs
+  | stop {xs : List Nat} {p : BatchPhase} : Reachable b p xs →
+      (p = .staging ∨ p = .prepared) → Reachable b .abandoned xs
+  | delete {xs ys : List Nat} : Reachable b .abandoned xs →
+      (∀ id ∈ ys, id ∈ xs) → Reachable b .abandoned ys
+  | cleaned : Reachable b .abandoned [] → Reachable b .reserved []
+  | crash {p : BatchPhase} {xs : List Nat} : Reachable b p xs → Reachable b p xs
+
+/-- Every retained byte belongs to the operation, and its custodian
+cannot return to an idle reservation until the last byte is accounted for. -/
+theorem copy_conservation (b : Batch) (p : BatchPhase) (xs : List Nat)
+    (trace : Reachable b p xs) :
+    ∀ id ∈ xs, id ∈ b.objects ∧ p ≠ .reserved := by
+  induction trace with
+  | reserve | stage | cleaned => simp
+  | put _ named ih =>
+    intro id present
+    rcases List.mem_cons.mp present with same | tail
+    · subst id
+      exact ⟨named, by decide⟩
+    · exact ⟨(ih id tail).1, by decide⟩
+  | prepareAll _ _ ih => exact fun id h => ⟨(ih id h).1, by decide⟩
+  | select _ ih => exact fun id h => ⟨(ih id h).1, by decide⟩
+  | stop _ _ ih => exact fun id h => ⟨(ih id h).1, by decide⟩
+  | delete _ subset ih => exact fun id h => ⟨(ih id (subset id h)).1, by decide⟩
+  | crash _ ih => exact ih
+
+theorem cancellation_empty (b : Batch) (xs : List Nat) (trace : Reachable b .reserved xs) :
+    xs = [] := by
+  cases xs with
+  | nil => rfl
+  | cons id rest => exact False.elim ((copy_conservation b _ _ trace id (by simp)).2 rfl)
+
+/-- Stop sends before moving into cleanup. Observing the prior head
+alone cannot authorize cleanup of a different operation. -/
+def mayClean (b : Batch) (p : BatchPhase) (serial : Nat) (seen : Option Destination) : Prop :=
+  p = .abandoned ∧ b.serial = serial ∧ seen = some b.attempt.prior
+
+theorem selected_never_cleaned (b : Batch) (p : BatchPhase) (serial : Nat) :
+    ¬ mayClean b p serial (some b.attempt.next) := by
+  intro allowed
+  exact distinct_heads b.attempt (congrArg Destination.head (Option.some.inj allowed.2.2))
+
+theorem stale_cleanup_refused (b : Batch) (p : BatchPhase) (serial : Nat)
+    (seen : Option Destination) (different : b.serial ≠ serial) :
+    ¬ mayClean b p serial seen := fun h => different h.2.1
 
 end RTDB.Recovery.Derivation

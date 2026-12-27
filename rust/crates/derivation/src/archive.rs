@@ -12,7 +12,8 @@ pub use rtdb_history::archive::{
     ArchiveIndex, ArchivePoint, Commit, Digest, IndexEntry, Mutation, Refusal, RestoreTarget, Row, RowKey, SubjectId,
 };
 
-use super::{Stamp, decisions};
+use logkeeper_durable::segment::Stamp;
+use super::decisions;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod archive_step;
@@ -40,13 +41,11 @@ pub(super) fn codec() -> impl Options {
         .reject_trailing_bytes()
 }
 
-fn write<O: Objects + ?Sized>(store: &O, bytes: &[u8]) -> Result<Digest, O::Error> {
+fn address(bytes: &[u8]) -> Result<Digest, Refusal> {
     if !archive_step::fits(bytes.len(), MAX_BYTES) {
         return Err(Refusal::TooLarge.into());
     }
-    let id = Sha256::digest(bytes).into();
-    store.put(id, bytes)?;
-    Ok(id)
+    Ok(Sha256::digest(bytes).into())
 }
 
 fn read<O: Objects + ?Sized>(store: &O, id: Digest) -> Result<Vec<u8>, O::Error> {
@@ -114,6 +113,16 @@ pub fn create<O: Objects + ?Sized>(
     commit_seq: u64,
     snapshot: Vec<Mutation<SealedRow>>,
 ) -> Result<ArchiveIndex, O::Error> {
+    let (index, bytes) = plan_create(timestamp_us, commit_seq, snapshot)?;
+    store.put(index.tip()?.object_digest, &bytes)?;
+    Ok(index)
+}
+
+/// Prepare the entire first object in memory. Persist its identity and
+/// custody obligation before sending the bytes to an external provider.
+pub fn plan_create(
+    timestamp_us: u64, commit_seq: u64, snapshot: Vec<Mutation<SealedRow>>,
+) -> Result<(ArchiveIndex, Vec<u8>), Refusal> {
     let mut rows = BTreeMap::new();
     for edit in snapshot {
         let (key, value) = parted(edit);
@@ -123,8 +132,8 @@ pub fn create<O: Objects + ?Sized>(
     }
     let state = rows.into_iter().filter_map(|(key, row)| Some((key, row?))).collect();
     let bytes = base_bytes(None, timestamp_us, commit_seq, state)?;
-    let cut_digest = write(store, &bytes)?;
-    Ok(ArchiveIndex::start(timestamp_us, commit_seq, cut_digest))
+    let cut_digest = address(&bytes)?;
+    Ok((ArchiveIndex::start(timestamp_us, commit_seq, cut_digest), bytes))
 }
 
 fn advance(prior: ArchivePoint, commit: &Commit<SealedRow>, body: &[u8]) -> Result<ArchivePoint, Refusal> {
@@ -153,6 +162,18 @@ pub fn append<O: Objects + ?Sized>(
     index: &mut ArchiveIndex,
     commits: Vec<Commit<SealedRow>>,
 ) -> Result<IndexEntry, O::Error> {
+    let mut proposed = index.clone();
+    let (entry, bytes) = plan_append(&mut proposed, commits)?;
+    store.put(entry.object_digest, &bytes)?;
+    *index = proposed;
+    Ok(entry)
+}
+
+/// Advance a candidate index and encode an immutable segment without I/O.
+/// Keep the candidate private until its object and manifest are selected.
+pub fn plan_append(
+    index: &mut ArchiveIndex, commits: Vec<Commit<SealedRow>>,
+) -> Result<(IndexEntry, Vec<u8>), Refusal> {
     let prior = index.tip()?;
     let first_timestamp_us = commits.first().ok_or(Refusal::InvalidHistory)?.timestamp_us;
     let mut point = prior.point;
@@ -172,10 +193,10 @@ pub fn append<O: Objects + ?Sized>(
     let entry = IndexEntry {
         point,
         first_timestamp_us,
-        object_digest: write(store, &bytes)?,
+        object_digest: address(&bytes)?,
     };
     index.append(entry)?;
-    Ok(entry)
+    Ok((entry, bytes))
 }
 
 fn load_segment<O: Objects + ?Sized>(store: &O, prior: IndexEntry, entry: IndexEntry) -> Result<Segment, O::Error> {
@@ -304,6 +325,15 @@ impl Redacted {
     /// A checkpoint must come from this exact physical tip, never an
     /// interior or substituted cut.
     pub fn checkpoint<O: Objects + ?Sized>(self, store: &O, index: &mut ArchiveIndex) -> Result<IndexEntry, O::Error> {
+        let mut proposed = index.clone();
+        let (entry, bytes) = self.plan_checkpoint(&mut proposed)?;
+        store.put(entry.object_digest, &bytes)?;
+        *index = proposed;
+        Ok(entry)
+    }
+
+    /// Build a checkpoint on an unpublished candidate index, with no I/O.
+    pub fn plan_checkpoint(self, index: &mut ArchiveIndex) -> Result<(IndexEntry, Vec<u8>), Refusal> {
         let prior = index.checkpoint_tip()?;
         let Self(recovered) = self;
         if !archive_step::is_tip(recovered.point == prior.point, recovered.last_object == prior.object_digest) {
@@ -315,8 +345,8 @@ impl Redacted {
             prior.point.commit_seq,
             recovered.state,
         )?;
-        let digest = write(store, &bytes)?;
-        Ok(index.checkpoint(prior, digest)?)
+        let digest = address(&bytes)?;
+        Ok((index.checkpoint(prior, digest)?, bytes))
     }
 }
 
@@ -356,6 +386,28 @@ mod tests {
             commit_seq: seq,
             changes: vec![edit],
         }
+    }
+
+    #[test]
+    fn candidate_digests_precede_any_external_write() -> Result<(), Refusal> {
+        let store = Blocks::default();
+        let (mut index, initial) = plan_create(3, 10, vec![put(1)])?;
+        let initial_id = index.tip()?.object_digest;
+        assert_eq!(address(&initial)?, initial_id);
+        let (next, segment) = plan_append(&mut index, vec![commit(11, 5, put(2))])?;
+        assert_eq!(address(&segment)?, next.object_digest);
+        assert!(store.0.borrow().is_empty());
+        store.put(initial_id, &initial)?;
+        store.put(next.object_digest, &segment)?;
+        let state = resolve(&store, &index, CommitSeq(11), Some(next.point))?.replay(&store)?;
+        let (base, bytes) = state.redact(|_| false).plan_checkpoint(&mut index)?;
+        assert_eq!(address(&bytes)?, base.object_digest);
+        assert_eq!(base.point, next.point);
+        assert!(!store.0.borrow().contains_key(&base.object_digest));
+        store.put(base.object_digest, &bytes)?;
+        let reopened = resolve(&store, &index, CommitSeq(11), Some(next.point))?.replay(&store)?;
+        assert_eq!(reopened.live_rows(|_| false).count(), 1);
+        Ok(())
     }
 
     #[test]
@@ -408,7 +460,7 @@ mod tests {
         let mut bytes = store.get(entry.object_digest)?;
         bytes.pop();
         let truncated = IndexEntry {
-            object_digest: write(&store, &bytes)?,
+            object_digest: { let id = address(&bytes)?; store.put(id, &bytes)?; id },
             ..entry
         };
         let mut broken = create(&store, 1, 0, vec![put(1)])?;

@@ -1447,7 +1447,7 @@ mod tests {
             let visit = registry.reconcile(source, 1, true, |id, _| {
                 assert_eq!(id, candidate(first, 0).id());
                 // A receipt for an unrelated copy cannot satisfy this obligation.
-                Some(candidate(second, 1).live())
+                Ok(candidate(second, 1).live())
             }).unwrap();
             assert_eq!(visit.pending, 2);
             assert_eq!(visit.failed, [candidate(first, 0).id()]);
@@ -1480,7 +1480,7 @@ mod tests {
             assert!(registry.publisher(source).unwrap().resolve(candidate(second, 2)).is_err());
             let partial = registry.reconcile(source, 1, true, |id, _| {
                 assert_eq!(id, b);
-                Some(candidate(second, 1).pending(vec![9]))
+                Ok(candidate(second, 1).pending(vec![9]))
             }).unwrap();
             assert_eq!(partial.deferred, 1);
             assert_eq!(partial.pending, 2);
@@ -1494,8 +1494,8 @@ mod tests {
             registry.publisher(source).unwrap().resolve(candidate(second, 2)).unwrap(); // successor won
             assert!(registry.publisher(source).unwrap().resolve(candidate(second, 1)).is_err());
             let both = registry.reconcile(source, 2, false, |id, _| {
-                if id == b { Some(candidate(second, 2).retired([9; 32])) }
-                else { Some(candidate(first, 1).live()) }
+                if id == b { Ok(candidate(second, 2).retired([9; 32])) }
+                else { Ok(candidate(first, 1).live()) }
             }).unwrap();
             assert_eq!(both.pending, 0);
             assert!(registry.release(source, b, [8; 32]).is_err());

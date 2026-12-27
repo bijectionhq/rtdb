@@ -13,11 +13,13 @@ use rtdb_typed::replication::{
 use rtdb_value::coord::TimedCut;
 use sha2::{Digest as _, Sha256};
 
-use super::{
-    CommitError, archive::{Refusal, codec}, decisions::AttachmentJournal,
-    derivation::{self, PublicationJournal, Registration, Retirement},
-    transitions::{Edit, Observation, PublicationSource, Record, Relation, Request, SourceTip, TableDef, Turn},
+use rtdb_effects::journal::CommitError;
+use rtdb_history::archive::{Refusal, Relation, SourceTip};
+use rtdb_typed::{
+    model::TableDef,
+    replication::observation::{continues, Edit, Observation, PublicationSource, Record, Request, Turn},
 };
+use crate::{archive::codec, checkpoint::{self as derivation, PublicationJournal, Registration, Retirement}};
 use population_step::{Opening, Sum};
 
 /// A publisher supplies the allowed selection and its canonical identity.
@@ -158,7 +160,7 @@ impl Goal {
 
     /// The population that the journal holds for `predecessor`, or none where a first one is due.
     fn registered<K: Contribution>(
-        &self, journal: &AttachmentJournal, predecessor: Option<&SourceTip>,
+        &self, journal: &dyn PublicationJournal, predecessor: Option<&SourceTip>,
     ) -> Result<Option<(SourceTip, Held<K>)>, Failure> {
         let active = match derivation::inspect(journal).map_err(Failure::Storage)? {
             Registration::Active { tip, image } => Some((tip, image)),
@@ -294,7 +296,7 @@ impl<P: Projection> Advance<'_, P> {
         &mut self, tip: SourceTip, turns: Vec<Turn>, journal: &mut dyn PublicationJournal,
         predecessor: Option<&SourceTip>, release: &mut Option<F>,
     ) -> Result<Step<T>, P::Error> {
-        let continues = super::transitions::continues(&self.prior, &tip, self.through);
+        let continues = continues(&self.prior, &tip, self.through);
         if !population_step::carries_on(tip.position, self.through, self.prior.position, continues) {
             return Err(Failure::Incomplete.into());
         }
@@ -350,7 +352,7 @@ pub async fn maintain<P: Projection, T>(
     release: impl FnOnce(&SourceTip, P::Output) -> Result<T, P::Error>,
 ) -> Result<T, P::Error> {
     let goal = Goal::of(selection)?;
-    let Some((prior, held)) = goal.registered(journal.journal(), predecessor)? else {
+    let Some((prior, held)) = goal.registered(journal, predecessor)? else {
         return goal.install(owner, projection, journal, release).await;
     };
     let through = goal.head();

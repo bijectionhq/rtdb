@@ -9,7 +9,8 @@ pub use rtdb_typed::replication::observation::{
 pub use rtdb_history::archive::{Relation, SourceTip};
 pub use rtdb_typed::model::{Row as TypedRow, TableDef, TableName};
 
-use super::{AnswerGuard, LocalDatabase, archive::{MAX_BYTES, Refusal}};
+use rtdb_derivation::archive::{MAX_BYTES, Refusal};
+use super::{AnswerGuard, LocalDatabase};
 use crate::memory::MemoryDatabase;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -32,6 +33,13 @@ pub trait Source: private::Sealed + Sync {
     fn snapshot(&self) -> io::Result<MemoryDatabase>;
     fn guard_cut(&self) -> io::Result<(TimedCut, Option<AnswerGuard>)>;
     fn incarnation(&self) -> Option<[u8; 16]>;
+    /// Read only the identity and the closure revision. A member can lend
+    /// these directly without forking an entire snapshot for each poll.
+    fn custody_stamp(&self) -> io::Result<(TimedCut, [u8; 32], [u8; 32])> {
+        let db = self.snapshot()?;
+        Ok((db.cut(), db.local_writer().public, db.closure_index().revision()))
+    }
+
     fn current_cut(&self) -> io::Result<TimedCut> { Ok(self.guard_cut()?.0) }
 }
 
@@ -50,6 +58,9 @@ impl Source for Member<'_> {
     fn snapshot(&self) -> io::Result<MemoryDatabase> { Ok(self.0.fork_snapshot()) }
     fn guard_cut(&self) -> io::Result<(TimedCut, Option<AnswerGuard>)> { Ok((self.0.cut(), None)) }
     fn incarnation(&self) -> Option<[u8; 16]> { self.1 }
+    fn custody_stamp(&self) -> io::Result<(TimedCut, [u8; 32], [u8; 32])> {
+        Ok((self.0.cut(), self.0.local_writer().public, self.0.closure_index().revision()))
+    }
 }
 
 /// Call inside the family's guarded observation. The source cannot escape
@@ -103,11 +114,46 @@ fn hold(owner: &dyn Source, db: &MemoryDatabase) -> Result<Option<AnswerGuard>, 
 pub fn with_closures<T>(
     owner: &dyn Source, prior: &SourceTip, publish: impl FnOnce(u64, BTreeSet<[u8; 32]>) -> T,
 ) -> Result<T, Refusal> {
+    with_index(owner, prior, |at, index| publish(at, index.affected(&prior.dependencies)))
+}
+
+fn with_index<T>(
+    owner: &dyn Source, prior: &SourceTip,
+    publish: impl FnOnce(u64, rtdb_derivation::closure::Index) -> T,
+) -> Result<T, Refusal> {
     let db = step::owned(owner.snapshot()).map_err(refusal)?;
     let observed = frontier(owner, &db);
     let _guard = hold(owner, &db)?;
-    let closed = observed.reconcile(prior, |position| db.transition_ancestry(position), || db.transition_closures())?;
-    Ok(publish(observed.head, closed))
+    observed.admit_custody(prior, |position| db.transition_ancestry(position))?;
+    Ok(publish(observed.head, db.closure_index()))
+}
+
+impl rtdb_derivation::closure::Source for dyn Source + '_ {
+    fn with_closure_index<T>(
+        &self, prior: &SourceTip, publish: impl FnOnce(u64, rtdb_derivation::closure::Index) -> T,
+    ) -> Result<T, Refusal> {
+        with_index(self, prior, publish)
+    }
+
+    fn with_closures<T>(
+        &self, prior: &SourceTip, publish: impl FnOnce(u64, BTreeSet<[u8; 32]>) -> T,
+    ) -> Result<T, Refusal> {
+        with_closures(self, prior, publish)
+    }
+}
+
+impl rtdb_derivation::closure::Source for LocalDatabase {
+    fn with_closure_index<T>(
+        &self, prior: &SourceTip, publish: impl FnOnce(u64, rtdb_derivation::closure::Index) -> T,
+    ) -> Result<T, Refusal> {
+        with_index(self, prior, publish)
+    }
+
+    fn with_closures<T>(
+        &self, prior: &SourceTip, publish: impl FnOnce(u64, BTreeSet<[u8; 32]>) -> T,
+    ) -> Result<T, Refusal> {
+        with_closures(self, prior, publish)
+    }
 }
 
 pub async fn baseline(owner: &dyn Source, relations: Vec<Relation>) -> Result<Export<'_, Baseline>, Refusal> {
@@ -122,7 +168,7 @@ struct LocalCapture<'a> {
 impl Capture for LocalCapture<'_> {
     fn frontier(&self) -> Frontier { self.frontier }
     fn closed(&self, dependencies: &BTreeSet<[u8; 32]>) -> Result<BTreeSet<[u8; 32]>, Refusal> {
-        Ok(self.db.transition_closures().intersection(dependencies).copied().collect())
+        Ok(self.db.closure_index().affected(dependencies))
     }
     async fn ancestry(&self, position: u64) -> Result<Option<[u8; 32]>, Refusal> {
         Ok(self.db.transition_ancestry(position))

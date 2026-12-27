@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for archived bases and segments, reaction edits, serial failures and waves, and what an erase pass leaves owed.",
   "caller_sources": [
-    "rust/crates/typed-memory/src/durable/archive.rs",
+    "rust/crates/derivation/src/archive.rs",
     "rust/crates/typed/src/submit/reaction/decision.rs",
     "rust/crates/writer/src/pipeline/writer/decisions.rs",
     "rust/crates/erasure/src/passes/erasure.rs"
@@ -14,15 +14,15 @@
     "silent"
   ],
   "required_functions": {
-    "proof::archive_step::fits": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
-    "proof::archive_step::is_named_base": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
-    "proof::archive_step::may_follow": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
-    "proof::archive_step::succeeds": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
-    "proof::archive_step::room_after": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
-    "proof::archive_step::is_named_segment": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
-    "proof::archive_step::keeps_pin": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
-    "proof::archive_step::is_tip": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
-    "proof::archive_step::is_live": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+    "proof::archive_step::fits": "rust/crates/derivation/src/archive/archive_step.rs",
+    "proof::archive_step::is_named_base": "rust/crates/derivation/src/archive/archive_step.rs",
+    "proof::archive_step::may_follow": "rust/crates/derivation/src/archive/archive_step.rs",
+    "proof::archive_step::succeeds": "rust/crates/derivation/src/archive/archive_step.rs",
+    "proof::archive_step::room_after": "rust/crates/derivation/src/archive/archive_step.rs",
+    "proof::archive_step::is_named_segment": "rust/crates/derivation/src/archive/archive_step.rs",
+    "proof::archive_step::keeps_pin": "rust/crates/derivation/src/archive/archive_step.rs",
+    "proof::archive_step::is_tip": "rust/crates/derivation/src/archive/archive_step.rs",
+    "proof::archive_step::is_live": "rust/crates/derivation/src/archive/archive_step.rs",
     "proof::decision_w31_step::is_inside_keyed": "rust/crates/typed/src/submit/reaction/decision/decision_w31_step.rs",
     "proof::decision_w31_step::layout_stands": "rust/crates/typed/src/submit/reaction/decision/decision_w31_step.rs",
     "proof::decision_w31_step::needs_lane": "rust/crates/typed/src/submit/reaction/decision/decision_w31_step.rs",
@@ -38,14 +38,14 @@
       "defect": "Refuses an object of the greatest size.",
       "mutate": [
         {
-          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "file": "rust/crates/derivation/src/archive/archive_step.rs",
           "find": "    length <= most\n",
           "replace": "    length < most\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "file": "rust/crates/derivation/src/archive/archive_step.rs",
           "function": "fits",
           "category": "postcondition not satisfied"
         }
@@ -55,14 +55,14 @@
       "defect": "Asks a later base, and not the first one, for its own cut.",
       "mutate": [
         {
-          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "file": "rust/crates/derivation/src/archive/archive_step.rs",
           "find": "(!first || own_cut)",
           "replace": "(first || own_cut)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "file": "rust/crates/derivation/src/archive/archive_step.rs",
           "function": "is_named_base",
           "category": "postcondition not satisfied"
         }
@@ -72,14 +72,14 @@
       "defect": "Refuses the first row of a base.",
       "mutate": [
         {
-          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "file": "rust/crates/derivation/src/archive/archive_step.rs",
           "find": "        Some(rises) => rises,\n        None => true,\n",
           "replace": "        Some(rises) => rises,\n        None => false,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "file": "rust/crates/derivation/src/archive/archive_step.rs",
           "function": "may_follow",
           "category": "postcondition not satisfied"
         }
@@ -89,14 +89,14 @@
       "defect": "Refuses two commits of one time.",
       "mutate": [
         {
-          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "file": "rust/crates/derivation/src/archive/archive_step.rs",
           "find": "pub(super) fn succeeds(next: u64, sequence: u64, prior: u64, time: u64) -> bool {\n    next == sequence && prior <= time",
           "replace": "pub(super) fn succeeds(next: u64, sequence: u64, prior: u64, time: u64) -> bool {\n    next == sequence && prior < time"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "file": "rust/crates/derivation/src/archive/archive_step.rs",
           "function": "succeeds",
           "category": "postcondition not satisfied"
         }
@@ -106,14 +106,14 @@
       "defect": "Counts no prefix for a body.",
       "mutate": [
         {
-          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "file": "rust/crates/derivation/src/archive/archive_step.rs",
           "find": "        Some(room - body - prefix)\n",
           "replace": "        Some(room - body)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "file": "rust/crates/derivation/src/archive/archive_step.rs",
           "function": "room_after",
           "category": "postcondition not satisfied"
         }
@@ -123,14 +123,14 @@
       "defect": "Takes a segment that ends at another point.",
       "mutate": [
         {
-          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "file": "rust/crates/derivation/src/archive/archive_step.rs",
           "find": "first == named && ends",
           "replace": "first == named"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "file": "rust/crates/derivation/src/archive/archive_step.rs",
           "function": "is_named_segment",
           "category": "postcondition not satisfied"
         }
@@ -140,14 +140,14 @@
       "defect": "Takes a point that is not the pinned one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "file": "rust/crates/derivation/src/archive/archive_step.rs",
           "find": "        Some(same) => same,\n        None => true,\n",
           "replace": "        Some(_) => true,\n        None => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "file": "rust/crates/derivation/src/archive/archive_step.rs",
           "function": "keeps_pin",
           "category": "postcondition not satisfied"
         }
@@ -157,14 +157,14 @@
       "defect": "Takes the point of the tip for the tip, whatever object told it.",
       "mutate": [
         {
-          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "file": "rust/crates/derivation/src/archive/archive_step.rs",
           "find": "    point && object\n",
           "replace": "    point\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "file": "rust/crates/derivation/src/archive/archive_step.rs",
           "function": "is_tip",
           "category": "postcondition not satisfied"
         }
@@ -174,14 +174,14 @@
       "defect": "Lets only erased rows leave the replay.",
       "mutate": [
         {
-          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "file": "rust/crates/derivation/src/archive/archive_step.rs",
           "find": "    !erased\n",
           "replace": "    erased\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "file": "rust/crates/derivation/src/archive/archive_step.rs",
           "function": "is_live",
           "category": "postcondition not satisfied"
         }

@@ -1175,12 +1175,13 @@ and birth. A checkpoint or takeover preserves that identity. A copied memory
 image cannot supply it. `LocalFamily::observe_source`
 holds a shared guard over the admitted member until publication returns.
 
-An [attached derivation](../../rust/crates/typed-memory/src/durable/derivation.rs)
+A [portable derivation](../../rust/crates/derivation/src/checkpoint.rs)
 checkpoints the predecessor with the opaque application image. Incremental
 replacement requires the exact predecessor and retains its dependencies.
 A host can reconcile an idle journal without decoding the image. Retirement
 publishes a tombstone with the predecessor digest and observation position.
-The [inventory](../../rust/crates/typed/src/replication/custody.rs) binds
+The [embedded registry](../../rust/crates/typed-memory/src/durable/derivation.rs) persists an
+[inventory](../../rust/crates/typed/src/replication/custody.rs) that binds
 the database, writer, source birth and each destination birth. A keeper
 identifies an attachment. The custodian authenticates an external birth and
 its authoritative head. A locator routes work and can move only with the
@@ -1201,7 +1202,21 @@ acknowledgement never releases custody. Release requires the exact receipt
 of a custodian-verified terminal outcome. RTDB persists a fair cursor and
 up to 1 KiB of opaque progress per route. Failed and partial visits advance
 the cursor without acknowledging coverage. The host sets the cadence and
-budget. The fresh `RTDBIDX3` image admits at most 4096 routes of up to
+budget. A typed rejection persists with the debt until the next accepted
+visit. Within a source birth, closure membership grows monotonically.
+A [closure index](../../rust/crates/derivation/src/closure.rs) binds a revision
+to that lineage. A page inspects at most 256 dependencies and resumes
+after the last examined ID even if none were closed.
+
+For multi-object publication, persist Staging under the writer lock
+before creating any object. Record only the absent object identities
+(at most two), then prepare when all are durable. A predecessor after
+a stopped attempt requires durable abandonment and cleanup under the
+same operation, including any temporary selection file. Only a cleaned
+receipt permits reuse. A selected successor keeps ordinary publication
+debt. A single atomic journal checkpoint can prepare directly.
+
+The fresh `RTDBIDX4` image admits at most 4096 routes of up to
 16 KiB within 8 MiB including reserved room for progress and settlement.
 
 ## Opaque committed images

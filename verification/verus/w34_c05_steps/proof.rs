@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed-memory/src/durable/population/population_step.rs"]
+#[path = "../../../rust/crates/derivation/src/population/population_step.rs"]
 mod population_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs"]
 mod genesis_w34_step;

@@ -30,6 +30,8 @@ A missing required opening or unresolved ledger lookup refuses the request.
 
 The [embedded adapter](../../rust/crates/typed-memory/src/durable/transitions.rs) keeps the owner guard through publication and may narrow comparison to changed addresses.
 The [hosted writer](../../rust/crates/database/src/serving/observations.rs) compares bounded pages from one admitted head and carries the ordinary read delivery guard.
+The writer and [adapter](../../rust/crates/adapter-server/src/data/adapter.rs) report resource exhaustion for an oversized capture or wire image.
+An invalid selection and missing evidence keep their own refusals.
 The hosted Data.ObserveTransitions call requires a writer epoch and an exact birth capability with unrestricted Read, ReadProtected and Export rights.
 The signed access must permit shape and export.
 The pool signs the complete request including a fresh 32-byte client challenge and the exact answer bytes.

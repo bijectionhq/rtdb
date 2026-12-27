@@ -84,6 +84,12 @@ pub enum Refusal {
     /// Fresh release authority could not be established. Retain the prior
     /// checkpoint. This carries no evidence of collection or invalidation.
     AuthorityUnavailable,
+    /// The installation revoked or does not admit the selected disclosure.
+    GrantRevoked,
+    /// Writer tenure, selected head or erasure coverage changed.
+    SourceChanged,
+    /// The observation provider could not answer. Retry without advancing.
+    ProviderUnavailable,
     InvalidHistory,
     OutsideArchive,
     Corrupt,

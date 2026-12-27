@@ -1,4 +1,4 @@
-//! Which image a derivation may publish, when it retires, and what one visit or one route changes in the registry.
+//! What one visit or one route changes in the registry.
 //!
 //! `verification/verus/w34_c01_steps` mounts this file and `rust/crates/typed-memory` verifies it in place.
 
@@ -7,24 +7,6 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-
-/// What a journal holds for a derivation, seen from the source tip that its caller expects.
-#[derive(Clone, Copy)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Held {
-    Vacant,
-    Active { expected: bool, position: u64 },
-    Retired { expected: bool },
-}
-
-#[derive(Clone, Copy)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Retire {
-    /// The same retirement is on record.
-    Standing,
-    Write,
-    Refuse,
-}
 
 /// The phase of an obligation, without its evidence.
 #[derive(Clone, Copy)]
@@ -79,20 +61,12 @@ pub(super) enum Resolve {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// A tip goes on from a held one: the same source, no dependency lost, and a later position.
-pub(super) open spec fn later(same_source: bool, covers: bool, held: u64, at: u64) -> bool {
-    same_source && covers && held < at
-}
-
-/// The bytes of a checkpoint: its tag, the length of the registration, the registration and the image.
-pub(super) open spec fn framed(registration: int, image: int) -> int { 16 + registration + image }
-
 /// A route of a registration has a size that every reader of the index takes.
 pub(super) open spec fn routable(length: int) -> bool { 0 < length <= 16_384 }
 
 /// What an obligation may still add to the index: its other phase and time, and the rest of a full cursor.
 pub(super) open spec fn reserve(progress: int) -> int {
-    if progress <= 1024 { 128 + 1024 - progress } else { 128 }
+    if progress <= 1024 { 192 + 1024 - progress } else { 192 }
 }
 
 /// The index with all its reserves, and the entry of the queue, stays within `most`.
@@ -103,51 +77,6 @@ pub(super) open spec fn preparable(admitted: bool, held: u64, generation: u64, r
     admitted && held == generation && generation < u64::MAX && !retired
 }
 
-}
-
-/// Whether `at` is the tip after the one `held`, of the same source, over at least the same dependencies.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> later(same_source, covers, held, at)))]
-pub(super) fn extends(same_source: bool, covers: bool, held: u64, at: u64) -> bool {
-    same_source && covers && at > held
-}
-
-/// Whether a journal takes the next image. `extended` says whether the tip goes on from the active one that its caller named,
-/// and is none where nothing is active. There a caller that names a predecessor is refused.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    extended is None ==> out == !named,
-    extended matches Some(extended) ==> out == (named && extended),
-))]
-pub(super) fn takes_image(extended: Option<bool>, named: bool) -> bool {
-    match extended {
-        Some(extended) => named && extended,
-        None => !named,
-    }
-}
-
-/// The bytes of a checkpoint, or `None` for one longer than `most`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some <==> framed(registration as int, image as int) <= most,
-    out matches Some(bytes) ==> bytes == framed(registration as int, image as int),
-))]
-pub(super) fn checkpoint_bytes(registration: usize, image: usize, most: usize) -> Option<usize> {
-    if most < 16 || most - 16 < registration || most - 16 - registration < image {
-        None
-    } else {
-        Some(16 + registration + image)
-    }
-}
-
-/// What a retirement at `at` does. Only the active tip that the caller expects retires, and no earlier than its position.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Standing <==> held == (Held::Retired { expected: true }),
-    out is Write <==> (held matches Held::Active { expected, position } && expected && position <= at),
-))]
-pub(super) fn retire_step(held: Held, at: u64) -> Retire {
-    match held {
-        Held::Retired { expected } => if expected { Retire::Standing } else { Retire::Refuse },
-        Held::Active { expected, position } => if expected && position <= at { Retire::Write } else { Retire::Refuse },
-        Held::Vacant => Retire::Refuse,
-    }
 }
 
 /// Whether the index takes a route of `length` bytes.
@@ -194,7 +123,7 @@ pub(super) fn may_enroll(count: usize, most: usize, moved: bool, populated: bool
 /// The bytes that the index keeps free for an obligation whose cursor has `progress` bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == reserve(progress as int)))]
 pub(super) fn entry_reserve(progress: usize) -> u64 {
-    if progress <= 1024 { 128 + (1024 - progress) as u64 } else { 128 }
+    if progress <= 1024 { 192 + (1024 - progress) as u64 } else { 192 }
 }
 
 /// Whether an index of `used` bytes stays within `most` when every obligation in it grows by its reserve.

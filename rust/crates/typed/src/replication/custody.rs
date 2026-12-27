@@ -12,13 +12,18 @@ pub type RegistrationId = [u8; 32];
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Phase {
     Bound,
-    Prepared { operation: [u8; 32], successor: [u8; 32], was_empty: bool },
+    Staging { operation: [u8; 32], successor: [u8; 32], was_empty: bool },
+    Abandoned { operation: [u8; 32], successor: [u8; 32], was_empty: bool },
+    Prepared { operation: [u8; 32], successor: [u8; 32], was_empty: bool, staged: bool },
     Published,
     Retired { receipt: [u8; 32] },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Obligation {
+    /// Exclusively owned, previously absent objects. Never include a shared object.
+    pub staged: Vec<[u8; 32]>,
+    pub rejection: Option<Rejection>,
     pub locator: [u8; 32],
     pub route: Vec<u8>,
     pub generation: u64,
@@ -29,7 +34,52 @@ pub struct Obligation {
     pub progress: Vec<u8>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Rejection {
+    Unavailable, WrongBirth, UnexpectedHead, InvalidProgress, RetirementFailed,
+    AuthorityUnavailable, ProviderUnavailable, CleanupRequired, PublicationUnknown,
+    HistoryCollected, BudgetExhausted, AcknowledgementRequired, ChangedSelection, GrantRevoked,
+}
+
+impl Rejection {
+    /// Stable host diagnostic, independent of provider messages.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Unavailable => "Unavailable",
+            Self::WrongBirth => "WrongBirth",
+            Self::UnexpectedHead => "UnexpectedHead",
+            Self::InvalidProgress => "InvalidProgress",
+            Self::RetirementFailed => "RetirementFailed",
+            Self::AuthorityUnavailable => "AuthorityUnavailable",
+            Self::ProviderUnavailable => "ProviderUnavailable",
+            Self::CleanupRequired => "CleanupRequired",
+            Self::PublicationUnknown => "PublicationUnknown",
+            Self::HistoryCollected => "HistoryCollected",
+            Self::BudgetExhausted => "BudgetExhausted",
+            Self::AcknowledgementRequired => "AcknowledgementRequired",
+            Self::ChangedSelection => "ChangedSelection",
+            Self::GrantRevoked => "GrantRevoked",
+        }
+    }
+}
+
+impl std::fmt::Display for Rejection {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(out, "derivation visit refused ({self:?})")
+    }
+}
+impl std::error::Error for Rejection {}
+
 impl Obligation {
+    /// An observed predecessor cannot discharge possible physical copies.
+    pub fn requires_cleanup(&self, generation: u64) -> bool {
+        match self.phase {
+            Phase::Staging { .. } | Phase::Abandoned { .. } => true,
+            Phase::Prepared { staged, .. } => staged && generation == self.generation,
+            Phase::Bound | Phase::Published | Phase::Retired { .. } => false,
+        }
+    }
+
     pub fn pending(&self) -> bool {
         step::is_pending(self.stage(), self.reconciled_at.is_some())
     }
@@ -37,6 +87,7 @@ impl Obligation {
     fn stage(&self) -> Stage {
         match self.phase {
             Phase::Bound => Stage::Bound,
+            Phase::Staging { was_empty, .. } | Phase::Abandoned { was_empty, .. } |
             Phase::Prepared { was_empty, .. } => Stage::Prepared { was_empty },
             Phase::Published => Stage::Published,
             Phase::Retired { .. } => Stage::Retired,
@@ -47,7 +98,7 @@ impl Obligation {
     fn names_successor(&self, head: [u8; 32]) -> Option<bool> {
         match self.phase {
             Phase::Prepared { successor, .. } => Some(successor == head),
-            Phase::Bound | Phase::Published | Phase::Retired { .. } => None,
+            Phase::Bound | Phase::Staging { .. } | Phase::Abandoned { .. } | Phase::Published | Phase::Retired { .. } => None,
         }
     }
 
@@ -63,7 +114,7 @@ impl Obligation {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Inventory {
     pub database: [u8; 16],
     pub writer: [u8; 32],

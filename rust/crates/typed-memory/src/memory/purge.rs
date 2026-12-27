@@ -537,6 +537,22 @@ impl Family {
         }).collect()
     }
 
+    /// Within one authenticated lineage each member's closure set is
+    /// append-only. Its cardinality is therefore a monotone revision. Include
+    /// the member identity as well, so a changed lineage cannot reuse it.
+    /// Snapshot the copy-on-write roots without walking any unit set.
+    pub(super) fn closure_index(&self, id: DatabaseId) -> rtdb_derivation::closure::Index {
+        use sha2::{Digest as _, Sha256};
+        let mut hash = Sha256::new_with_prefix(b"rtdb/closure/lineage/v1");
+        let roots: Vec<_> = self.lineage(id).map(|(issuer, member)| {
+            hash.update(issuer.0);
+            hash.update((member.closed_units.len() as u64).to_be_bytes());
+            Arc::clone(&member.closed_units.0)
+        }).collect();
+        rtdb_derivation::closure::Index::new(hash.finalize().into(), move |unit|
+            roots.iter().any(|root| root.contains(&UnitDigest(*unit))))
+    }
+
     pub(super) fn closed_units(&self, id: DatabaseId) -> BTreeSet<UnitDigest> {
         self.lineage(id).flat_map(|(_, member)| member.closed_units.iter().copied()).collect()
     }

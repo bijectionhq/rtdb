@@ -34106,23 +34106,23 @@ rust/crates/typed-memory/src/durable.rs	require_stamped	shell	wal::stamp_matches
 rust/crates/typed-memory/src/durable.rs	skim	shell	read_width bounds each read of a covered body
 rust/crates/typed-memory/src/durable.rs	take_frame	shell	read_width, behind_sequence and covered decide; checks the payload against its checksum
 rust/crates/typed-memory/src/durable.rs	write	shell	streams the derived checkpoint prefix, metadata and image in order and appends their incremental CRC
-rust/crates/typed-memory/src/durable/archive.rs	advance	shell	archive_step::succeeds decides
-rust/crates/typed-memory/src/durable/archive.rs	append	shell	archive_step::room_after decides for each commit
-rust/crates/typed-memory/src/durable/archive.rs	apply	shell	one insert or removal for each edit
-rust/crates/typed-memory/src/durable/archive.rs	base_bytes	shell	encodes a base behind its tag
-rust/crates/typed-memory/src/durable/archive.rs	checkpoint	shell	archive_step::is_tip decides
-rust/crates/typed-memory/src/durable/archive.rs	codec	shell	names the fixed encoding and its bound
-rust/crates/typed-memory/src/durable/archive.rs	create	shell	refuses a key that the snapshot names twice and ships the rows
-rust/crates/typed-memory/src/durable/archive.rs	live_rows	shell	archive_step::is_live decides for each row
-rust/crates/typed-memory/src/durable/archive.rs	load_base	shell	archive_step::is_named_base decides
-rust/crates/typed-memory/src/durable/archive.rs	load_segment	shell	archive_step::is_named_segment decides
-rust/crates/typed-memory/src/durable/archive.rs	ordered	shell	archive_step::may_follow decides for each row
-rust/crates/typed-memory/src/durable/archive.rs	parted	shell	one arm for each edit
-rust/crates/typed-memory/src/durable/archive.rs	read	shell	archive_step::fits decides the bound; compares the digest of the bytes
-rust/crates/typed-memory/src/durable/archive.rs	redact	shell	archive_step::is_live decides for each row
-rust/crates/typed-memory/src/durable/archive.rs	replay	shell	applies each complete segment, then the tail
-rust/crates/typed-memory/src/durable/archive.rs	resolve	shell	archive_step::keeps_pin decides; the selection names the segment
-rust/crates/typed-memory/src/durable/archive.rs	write	shell	archive_step::fits decides; stores the object under its digest
+rust/crates/derivation/src/archive.rs	advance	shell	archive_step::succeeds decides
+rust/crates/derivation/src/archive.rs	append	shell	archive_step::room_after decides for each commit
+rust/crates/derivation/src/archive.rs	apply	shell	one insert or removal for each edit
+rust/crates/derivation/src/archive.rs	base_bytes	shell	encodes a base behind its tag
+rust/crates/derivation/src/archive.rs	checkpoint	shell	archive_step::is_tip decides
+rust/crates/derivation/src/archive.rs	codec	shell	names the fixed encoding and its bound
+rust/crates/derivation/src/archive.rs	create	shell	refuses a key that the snapshot names twice and ships the rows
+rust/crates/derivation/src/archive.rs	live_rows	shell	archive_step::is_live decides for each row
+rust/crates/derivation/src/archive.rs	load_base	shell	archive_step::is_named_base decides
+rust/crates/derivation/src/archive.rs	load_segment	shell	archive_step::is_named_segment decides
+rust/crates/derivation/src/archive.rs	ordered	shell	archive_step::may_follow decides for each row
+rust/crates/derivation/src/archive.rs	parted	shell	one arm for each edit
+rust/crates/derivation/src/archive.rs	read	shell	archive_step::fits decides the bound; compares the digest of the bytes
+rust/crates/derivation/src/archive.rs	redact	shell	archive_step::is_live decides for each row
+rust/crates/derivation/src/archive.rs	replay	shell	applies each complete segment, then the tail
+rust/crates/derivation/src/archive.rs	resolve	shell	archive_step::keeps_pin decides; the selection names the segment
+rust/crates/derivation/src/archive.rs	address	shell	archive_step::fits decides; computes the object digest
 rust/crates/typed-memory/src/durable/checkpoint.rs	advance_retention	shell	probes the collection on a detached fork and logs it only where checkpoint_w29_step::retention_moves says so
 rust/crates/typed-memory/src/durable/checkpoint.rs	checkpoint	shell	Stops the idle writer before saving and opens the new WAL only after replacement, in the order checked by embedded-wal.
 rust/crates/typed-memory/src/durable/checkpoint.rs	checkpoint_due	shell	refuses a stopped writer and asks checkpoint_w29_step::rotation_due
@@ -34156,19 +34156,20 @@ rust/crates/typed-memory/src/durable/derivation.rs	arrived	shell	arrival decides
 rust/crates/typed-memory/src/durable/derivation.rs	attachment	shell	reads the birth, the generation and the head of a journal without records
 rust/crates/typed-memory/src/durable/derivation.rs	bind	shell	rebind and may_enroll decide; writes the index if a route changed
 rust/crates/typed-memory/src/durable/derivation.rs	cancel_unused	shell	removes one bound and empty obligation that its destination admits
-rust/crates/typed-memory/src/durable/derivation.rs	checkpoint	shell	takes_image decides; writes the image, and a tracked journal prepares and resolves it around the write
-rust/crates/typed-memory/src/durable/derivation.rs	checkpoint_image	shell	checkpoint_bytes decides the size; copies the parts
+rust/crates/derivation/src/checkpoint.rs	checkpoint	shell	takes_image decides and the journal publishes the checkpoint
+rust/crates/typed-memory/src/durable/derivation.rs	checkpoint	shell	the tracked journal prepares and resolves publication around a keeper write
+rust/crates/derivation/src/checkpoint.rs	checkpoint_image	shell	checkpoint_bytes decides the size; copies the parts
 rust/crates/typed-memory/src/durable/derivation.rs	coverage	shell	hashes the position and the closed units
 rust/crates/typed-memory/src/durable/derivation.rs	covered	shell	kept_visit decides for each entry; compares the installation
-rust/crates/typed-memory/src/durable/derivation.rs	custody	shell	projects a registration for retire_step
+rust/crates/derivation/src/checkpoint.rs	custody	shell	projects a registration for retire_step
 rust/crates/typed-memory/src/durable/derivation.rs	derivation	shell	opens the destination of one journal
 rust/crates/typed-memory/src/durable/derivation.rs	enrolled	shell	may_enroll decides; adds one obligation
-rust/crates/typed-memory/src/durable/derivation.rs	extension	shell	extends decides; compares the fields of two tips
+rust/crates/derivation/src/checkpoint.rs	extension	shell	extends decides; compares the fields of two tips
 rust/crates/typed-memory/src/durable/derivation.rs	external	shell	builds one destination from its authenticated parts
 rust/crates/typed-memory/src/durable/derivation.rs	from_journal	shell	refuses a journal with records and reads its index once
 rust/crates/typed-memory/src/durable/derivation.rs	incarnation	shell	reads one field of the journal
 rust/crates/typed-memory/src/durable/derivation.rs	index	shell	route_fits decides for each route; decodes the index and refuses a doubled locator
-rust/crates/typed-memory/src/durable/derivation.rs	inspect	shell	reads the tag of a checkpoint and decodes the registration behind it, or refuses the bytes
+rust/crates/derivation/src/checkpoint.rs	inspect	shell	reads the tag of a checkpoint and decodes the registration behind it, or refuses the bytes
 rust/crates/typed-memory/src/durable/derivation.rs	invalid	shell	one fixed refusal
 rust/crates/typed-memory/src/durable/derivation.rs	is_empty	shell	reads the index
 rust/crates/typed-memory/src/durable/derivation.rs	is_taken	shell	compares the locators of the other entries
@@ -34178,14 +34179,15 @@ rust/crates/typed-memory/src/durable/derivation.rs	prepare	shell	may_prepare dec
 rust/crates/typed-memory/src/durable/derivation.rs	publisher	shell	admits the source once
 rust/crates/typed-memory/src/durable/derivation.rs	queue	shell	orders the pending routes after the last visited one
 rust/crates/typed-memory/src/durable/derivation.rs	rebound	shell	rebind decides; writes the new place
-rust/crates/typed-memory/src/durable/derivation.rs	reconcile	shell	reads the closures of the source and retires; Registry::reconcile lends the installation and reconcile_held visits
+rust/crates/derivation/src/checkpoint.rs	reconcile	shell	reads the closures of the source and retires under the same hold
+rust/crates/typed-memory/src/durable/derivation.rs	reconcile	shell	Registry::reconcile lends the installation and reconcile_held visits
 rust/crates/typed-memory/src/durable/derivation.rs	reconcile_held	shell	arrival and counts decide each visit; sums the page and writes the index
 rust/crates/typed-memory/src/durable/derivation.rs	recorded	shell	counts decides; writes the answer in the obligation
 rust/crates/typed-memory/src/durable/derivation.rs	refused	shell	one fixed refusal
 rust/crates/typed-memory/src/durable/derivation.rs	release	shell	removes one obligation whose receipt the caller holds
 rust/crates/typed-memory/src/durable/derivation.rs	reserved	shell	entry_reserve and leaves_room decide; measures the index
 rust/crates/typed-memory/src/durable/derivation.rs	resolve	shell	resolve_step decides; settles the obligation
-rust/crates/typed-memory/src/durable/derivation.rs	retire	shell	retire_step decides; writes the terminal image
+rust/crates/derivation/src/checkpoint.rs	retire	shell	retire_step decides; writes the terminal image
 rust/crates/typed-memory/src/durable/derivation.rs	retire_nested	shell	reconcile decides; reads the inventory and the destination again
 rust/crates/typed-memory/src/durable/derivation.rs	save	shell	encodes the index within its limit and writes it
 rust/crates/typed-memory/src/durable/derivation.rs	settle	shell	copies the observed destination to its obligation
@@ -34334,28 +34336,28 @@ rust/crates/typed-memory/src/durable/local/family/manifest/tree.rs	record	shell	
 rust/crates/typed-memory/src/durable/local/family/manifest/tree.rs	visit	shell	leaves out a subtree that is_apart names and visits both sides in order
 rust/crates/typed-memory/src/durable/local/family/manifest/tree.rs	without	shell	follows upper to the record and puts the sibling in place of a branch that lost its side
 rust/crates/typed-memory/src/durable/maintenance.rs	expiry_page	shell	Reads expired keys and projects the two clocks into expiry_plan, drawing the maintenance key only for its commit case.
-rust/crates/typed-memory/src/durable/population.rs	add	shell	summed decides what the change leaves of the weight, and is_over whether the keys fit
-rust/crates/typed-memory/src/durable/population.rs	admit	shell	the default admits every schema; a projection that is stricter replaces it
-rust/crates/typed-memory/src/durable/population.rs	answer	shell	takes the state and asks the projection for its result
-rust/crates/typed-memory/src/durable/population.rs	checkpoint	shell	writes the image under its tip and wipes the copy
-rust/crates/typed-memory/src/durable/population.rs	correct	shell	Population::corrected and is_over decide on one turn; is_no_earlier orders its time
-rust/crates/typed-memory/src/durable/population.rs	counted	shell	counts each projected record once; add and Population::complete decide
-rust/crates/typed-memory/src/durable/population.rs	deliver	shell	hands the first complete answer to the caller
-rust/crates/typed-memory/src/durable/population.rs	delta	shell	counts the images of each edit; add decides, under turn_limit
-rust/crates/typed-memory/src/durable/population.rs	fmt	shell	prints the cause that a failure carries, or its text
-rust/crates/typed-memory/src/durable/population.rs	follow	shell	carries_on admits the page and is_partial says whether more follows; folds, checkpoints and releases in that order
-rust/crates/typed-memory/src/durable/population.rs	install	shell	stands_at decides whether the baseline is of the selected cut; folds, checkpoints and releases it in that order
-rust/crates/typed-memory/src/durable/population.rs	maintain	shell	opens the population and has one arm for each step until one is published or refused
-rust/crates/typed-memory/src/durable/population.rs	of	shell	refuses a selection without a scope, sorts its relations and hashes the scope
-rust/crates/typed-memory/src/durable/population.rs	registered	shell	opening decides between a first population, the held one and a refusal
-rust/crates/typed-memory/src/durable/population.rs	replay	shell	stands_at decides whether the held population is current; answers without a write
-rust/crates/typed-memory/src/durable/population.rs	restored	shell	decodes the image; is_over and Population::restore decide whether it stands
-rust/crates/typed-memory/src/durable/population.rs	retire	shell	stands_at decides whether the reconciliation is of the selected cut; derivation::retire writes it
-rust/crates/typed-memory/src/durable/population.rs	seed	shell	folds the held weights once
-rust/crates/typed-memory/src/durable/population.rs	shorten	shell	shortened decides the end of the smaller page
-rust/crates/typed-memory/src/durable/population.rs	source	shell	gives back the cause that a failure carries
-rust/crates/typed-memory/src/durable/population.rs	step	shell	reads one capture and has one arm for each continuation
-rust/crates/typed-memory/src/durable/population.rs	text	shell	names each failure
+rust/crates/derivation/src/population.rs	add	shell	summed decides what the change leaves of the weight, and is_over whether the keys fit
+rust/crates/derivation/src/population.rs	admit	shell	the default admits every schema; a projection that is stricter replaces it
+rust/crates/derivation/src/population.rs	answer	shell	takes the state and asks the projection for its result
+rust/crates/derivation/src/population.rs	checkpoint	shell	writes the image under its tip and wipes the copy
+rust/crates/derivation/src/population.rs	correct	shell	Population::corrected and is_over decide on one turn; is_no_earlier orders its time
+rust/crates/derivation/src/population.rs	counted	shell	counts each projected record once; add and Population::complete decide
+rust/crates/derivation/src/population.rs	deliver	shell	hands the first complete answer to the caller
+rust/crates/derivation/src/population.rs	delta	shell	counts the images of each edit; add decides, under turn_limit
+rust/crates/derivation/src/population.rs	fmt	shell	prints the cause that a failure carries, or its text
+rust/crates/derivation/src/population.rs	follow	shell	carries_on admits the page and is_partial says whether more follows; folds, checkpoints and releases in that order
+rust/crates/derivation/src/population.rs	install	shell	stands_at decides whether the baseline is of the selected cut; folds, checkpoints and releases it in that order
+rust/crates/derivation/src/population.rs	maintain	shell	opens the population and has one arm for each step until one is published or refused
+rust/crates/derivation/src/population.rs	of	shell	refuses a selection without a scope, sorts its relations and hashes the scope
+rust/crates/derivation/src/population.rs	registered	shell	opening decides between a first population, the held one and a refusal
+rust/crates/derivation/src/population.rs	replay	shell	stands_at decides whether the held population is current; answers without a write
+rust/crates/derivation/src/population.rs	restored	shell	decodes the image; is_over and Population::restore decide whether it stands
+rust/crates/derivation/src/population.rs	retire	shell	stands_at decides whether the reconciliation is of the selected cut; derivation::retire writes it
+rust/crates/derivation/src/population.rs	seed	shell	folds the held weights once
+rust/crates/derivation/src/population.rs	shorten	shell	shortened decides the end of the smaller page
+rust/crates/derivation/src/population.rs	source	shell	gives back the cause that a failure carries
+rust/crates/derivation/src/population.rs	step	shell	reads one capture and has one arm for each continuation
+rust/crates/derivation/src/population.rs	text	shell	names each failure
 rust/crates/typed-memory/src/durable/transitions.rs	ancestry	shell	reads the ancestry of a position
 rust/crates/typed-memory/src/durable/transitions.rs	baseline	shell	tracks no dependency
 rust/crates/typed-memory/src/durable/transitions.rs	baseline_tracking	shell	gathers the baseline under the guard of the owner

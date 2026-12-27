@@ -1,6 +1,7 @@
 {
   "summary": "Pure decisions for the checkpoints, retirement and publications of derivations, and for the routes, visits and room of their registry.",
   "caller_sources": [
+    "rust/crates/derivation/src/checkpoint.rs",
     "rust/crates/typed-memory/src/durable/derivation.rs"
   ],
   "flags": [
@@ -11,10 +12,10 @@
     "silent"
   ],
   "required_functions": {
-    "proof::derivation_w34_step::extends": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-    "proof::derivation_w34_step::takes_image": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-    "proof::derivation_w34_step::checkpoint_bytes": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-    "proof::derivation_w34_step::retire_step": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
+    "proof::checkpoint_step::extends": "rust/crates/derivation/src/checkpoint/checkpoint_step.rs",
+    "proof::checkpoint_step::takes_image": "rust/crates/derivation/src/checkpoint/checkpoint_step.rs",
+    "proof::checkpoint_step::checkpoint_bytes": "rust/crates/derivation/src/checkpoint/checkpoint_step.rs",
+    "proof::checkpoint_step::retire_step": "rust/crates/derivation/src/checkpoint/checkpoint_step.rs",
     "proof::derivation_w34_step::route_fits": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
     "proof::derivation_w34_step::kept_visit": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
     "proof::derivation_w34_step::rebind": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
@@ -37,14 +38,14 @@
       "defect": "Lets a tip go on from another one at the same position.",
       "mutate": [
         {
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
+          "file": "rust/crates/derivation/src/checkpoint/checkpoint_step.rs",
           "find": "at > held",
           "replace": "at >= held"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
+          "file": "rust/crates/derivation/src/checkpoint/checkpoint_step.rs",
           "function": "extends",
           "category": "postcondition not satisfied"
         }
@@ -54,14 +55,14 @@
       "defect": "Takes an image over an active one that it does not go on from.",
       "mutate": [
         {
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
+          "file": "rust/crates/derivation/src/checkpoint/checkpoint_step.rs",
           "find": "Some(extended) => named && extended,",
           "replace": "Some(_) => named,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
+          "file": "rust/crates/derivation/src/checkpoint/checkpoint_step.rs",
           "function": "takes_image",
           "category": "postcondition not satisfied"
         }
@@ -71,14 +72,14 @@
       "defect": "Counts a checkpoint without its tag and its length.",
       "mutate": [
         {
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
+          "file": "rust/crates/derivation/src/checkpoint/checkpoint_step.rs",
           "find": "Some(16 + registration + image)",
           "replace": "Some(registration + image)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
+          "file": "rust/crates/derivation/src/checkpoint/checkpoint_step.rs",
           "function": "checkpoint_bytes",
           "category": "postcondition not satisfied"
         }
@@ -88,14 +89,14 @@
       "defect": "Retires an active tip that the caller does not expect.",
       "mutate": [
         {
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
+          "file": "rust/crates/derivation/src/checkpoint/checkpoint_step.rs",
           "find": "if expected && position <= at { Retire::Write }",
           "replace": "if position <= at { Retire::Write }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
+          "file": "rust/crates/derivation/src/checkpoint/checkpoint_step.rs",
           "function": "retire_step",
           "category": "postcondition not satisfied"
         }

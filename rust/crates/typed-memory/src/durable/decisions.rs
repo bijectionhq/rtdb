@@ -1,39 +1,10 @@
-//! Passive journal for already-decided opaque images and immutable archives.
-//! AttachmentJournal owns publication on a local keeper. An immutable
-//! archive segment starts at its checkpoint digest and uses relative positions.
-//! A digest checks continuity. It supplies no authority or authentication.
-use std::io::{self, Read};
-
-use logkeeper_durable::segment::{self, prefix};
-use sha2::{Digest as _, Sha256};
+//! Local keeper attachments and the family image codec.
+use std::io;
 
 mod attachment;
 pub use attachment::AttachmentJournal;
 
-use super::{Stamp, invalid, local::family::delta};
-
-/// The commitment of the next decided body, independent of file segmentation.
-pub(super) fn successor(prior: Stamp, body: &[u8]) -> io::Result<Stamp> {
-    let position = prior
-        .position
-        .checked_add(1)
-        .ok_or_else(|| invalid("decision overflow"))?;
-    let digest = Sha256::new()
-        .chain_update(b"rtdb/decisions/v1\0")
-        .chain_update(prior.digest)
-        .chain_update(position.to_le_bytes())
-        .chain_update(body)
-        .finalize()
-        .into();
-    Ok(Stamp { position, digest })
-}
-
-fn initial(seed: [u8; 32]) -> Stamp {
-    Stamp {
-        position: 0,
-        digest: seed,
-    }
-}
+use super::{invalid, local::family::delta};
 
 /// The opaque host evidence and image from the same atomic decision.
 pub struct RestoredImage<'a> {
@@ -78,64 +49,9 @@ pub fn restore<'a>(
     Ok(RestoredImage { evidence, bytes })
 }
 
-/// Encode one immutable segment. No durability is implied until the caller
-/// publishes the entire object.
-pub fn segment(
-    seed: [u8; 32],
-    bodies: impl IntoIterator<Item = impl AsRef<[u8]>>,
-) -> io::Result<Vec<u8>> {
-    let mut stamp = initial(seed);
-    let mut bytes = Vec::new();
-    for body in bodies {
-        let body = body.as_ref();
-        stamp = successor(stamp, body)?;
-        bytes.extend_from_slice(&prefix(stamp.position, stamp, body));
-        bytes.extend_from_slice(body);
-    }
-    Ok(bytes)
-}
-
-/// Replay an immutable extent. Apply only to scratch state and discard it
-/// on failure. The callback receives the predecessor for custody binding.
-pub fn read<E: From<io::Error>>(
-    mut input: impl Read,
-    mut length: u64,
-    seed: [u8; 32],
-    mut apply: impl FnMut(Stamp, &[u8]) -> Result<(), E>,
-) -> Result<Stamp, E> {
-    let mut stamp = initial(seed);
-    let mut body = Vec::new();
-    while length != 0 {
-        let frame = segment::read(&mut input, length, None, &mut body)?
-            .ok_or_else(|| invalid("torn decision segment"))?;
-        let next = successor(stamp, &body)?;
-        require!(frame.sequence == next.position, "nonconsecutive decision segment");
-        super::require_stamped(next, frame.stamp)?;
-        apply(stamp, &body)?;
-        stamp = next;
-        length = length.checked_sub(frame.bytes).ok_or_else(|| invalid("invalid segment length"))?;
-    }
-    Ok(stamp)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn archive_rejects_reordering_wrong_root_and_short_tail() {
-        let first = segment([1; 32], [b"one"]).unwrap();
-        let both = segment([1; 32], [b"one", b"two"]).unwrap();
-        let check =
-            |seed, bytes: &[u8]| read::<io::Error>(bytes, bytes.len() as u64, seed, |_, _| Ok(()));
-        assert_eq!(check([1; 32], &both).unwrap().position, 2);
-        assert!(check([2; 32], &both).is_err());
-        assert!(check([1; 32], &both[first.len()..]).is_err());
-        assert!(check([1; 32], &both[..both.len() - 1]).is_err());
-        let mut damaged = both;
-        *damaged.last_mut().unwrap() ^= 1;
-        assert!(check([1; 32], &damaged).is_err());
-    }
 
     #[test]
     fn changed_images_restore_only_within_the_limit() {

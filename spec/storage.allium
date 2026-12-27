@@ -155,6 +155,10 @@
 -- An empty reservation is dormant and only the authenticated original empty destination permits cancellation.
 -- A locator is exclusive until a move, cancellation or release.
 -- A move requires the former locator and identical birth with no outstanding preparation.
+-- A staged publication registers absent objects before the first put under exclusive destination custody.
+-- A stopped predecessor owes cleanup under the exact abandoned operation until all private staging is gone.
+-- Selection transfers every staged object to live custody. A selected successor cannot authorize abandonment.
+-- Typed refusal survives restart. A closure page advances by inspected dependency even on an empty match.
 -- Preparation precedes conditional send and names the exact predecessor and one exact next generation and digest.
 -- Once the custodian excludes further sends, only an authoritative observation of either endpoint can resolve the attempt.
 -- A change to the cut or linked closure ledger invalidates live acknowledgements.

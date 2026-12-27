@@ -606,18 +606,24 @@ impl ReadCall {
         &self, body: proto::ObserveTransitionsRequest,
     ) -> Outcome<(Cleared<proto::ObserveTransitionsReply>, AnswerRelease)> {
         use rtdb_typed::replication::observation;
+        use rtdb_value::error::BusyKind;
+        let wire_error = |cause| match cause {
+            rtdb_history::archive::Refusal::TooLarge => rtdb_adapter_api::status::busy_refusal(
+                BusyKind::ResourceExhausted, Kind::Busy(BusyKind::ResourceExhausted).name(),
+            ),
+            _ => Reason::InvalidRequest(Default::default()),
+        };
         self.bound_scope().await?;
         let rights = RightSet::only(Right::Read).with(Right::ReadProtected).with(Right::Export);
         let permit = self.authorize(rights)?.ok_or_else(|| Reason::Forbidden(Default::default()))?;
         if *permit.reader_scope() != ReaderScope::Unrestricted {
             return Err(Reason::Forbidden(Default::default()));
         }
-        let request: observation::Request = observation::from_wire(&body.selection)
-            .map_err(|_| Reason::InvalidRequest(Default::default()))?;
+        let request: observation::Request = observation::from_wire(&body.selection).map_err(wire_error)?;
         let reading = self.attachment().observe_transitions(&request, permit.reader_scope(), &self.cancellation)
             .await.map_err(|error| refusal_of(&error))?;
         let answer = reading.render(|value| -> Outcome<_> {
-            let bytes = observation::encode(&value).map_err(|_| Reason::InvalidRequest(Default::default()))?;
+            let bytes = observation::encode(&value).map_err(wire_error)?;
             let mut reply = proto::ObserveTransitionsReply { observation: bytes.into(), seal: Default::default() };
             pool_statement(&self.principal, |origin, signer| {
                 rtdb_adapter_api::evidence::answer::seal_transitions(&mut reply, &body, origin, signer)

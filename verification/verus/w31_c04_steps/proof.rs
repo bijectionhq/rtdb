@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/erasure/src/passes/erasure/erasure_w31_step.rs"]
 mod erasure_w31_step;
-#[path = "../../../rust/crates/typed-memory/src/durable/archive/archive_step.rs"]
+#[path = "../../../rust/crates/derivation/src/archive/archive_step.rs"]
 mod archive_step;
 #[path = "../../../rust/crates/typed/src/submit/reaction/decision/decision_w31_step.rs"]
 mod decision_w31_step;

@@ -1083,10 +1083,8 @@ mod tests {
 
     #[test]
     fn population_refusal_retries_the_whole_suffix_after_restart() -> io::Result<()> {
-        use crate::durable::{
-            decisions::AttachmentJournal, population::{Failure, Input, Projection, Selection, maintain},
-            transitions as source,
-        };
+        use crate::durable::{decisions::AttachmentJournal, transitions as source};
+        use rtdb_derivation::population::{Failure, Input, Projection, Selection, maintain};
         use rtdb_typed::{model::PLACE, submit::PutRow};
         use rtdb_value::labels::Visibility;
 
@@ -1164,7 +1162,8 @@ mod tests {
     #[test]
     fn archive_requires_exact_predecessor_and_keeps_empty_steps_after_restart() -> io::Result<()> {
         use crate::durable::transitions::{self as source, Edit};
-        use crate::durable::{decisions::AttachmentJournal, derivation::{self, Registration}};
+        use crate::durable::decisions::AttachmentJournal;
+        use rtdb_derivation::checkpoint::{self as derivation, Registration};
         use rtdb_typed::{model::PLACE, submit::{EraseUnits, PutRow}};
         use rtdb_value::labels::Visibility;
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());

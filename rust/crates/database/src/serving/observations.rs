@@ -14,7 +14,7 @@ use rtdb_typed::{
 };
 use rtdb_value::{
     coord::TimedCut as Cut,
-    error::{Anomaly, ForbiddenKind, IncorrectKind, Kind, Result},
+    error::{Anomaly, BusyKind, ForbiddenKind, IncorrectKind, Kind, Result},
     labels::ReaderScope,
 };
 use sha2::{Digest as _, Sha256};
@@ -107,11 +107,19 @@ impl Capture for ObservationCapture<'_> {
 /// The refusal of an observation. Only evidence that this cut no longer has may be there at a later one.
 fn refused(reason: Refusal) -> Anomaly {
     match reason {
+        Refusal::TooLarge => Anomaly::from_code(Kind::Busy(BusyKind::ResourceExhausted).code(),
+            "Transition observation exceeds its budget"),
         Refusal::OutsideArchive => Anomaly::from_code(rtdb_writer::errors::SEAL_UNAVAILABLE,
             "Transition evidence unavailable at this cut"),
         _ => Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
-            "Invalid or oversized transition observation"),
+            "Invalid transition observation"),
     }
+}
+
+#[test]
+fn budget_refusal_is_distinct_from_invalid_history() {
+    assert!(matches!(refused(Refusal::TooLarge).kind, Kind::Busy(BusyKind::ResourceExhausted)));
+    assert!(matches!(refused(Refusal::InvalidHistory).kind, Kind::Incorrect(IncorrectKind::Invalid)));
 }
 
 impl HostedDatabase {

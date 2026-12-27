@@ -1,6 +1,7 @@
 -- allium: 3
 -- A projection retains the erasure units of all delivered images, including removed rows. Only an intersecting closure invalidates that population.
 -- Transition observation is private to the custody owner.
+-- Exceeding a transition capture or wire budget reports resource exhaustion. Malformed requests stay invalid.
 -- Baseline binds the sorted nonempty table and place selection, catalog, exact ancestry and carried unit dependencies.
 -- Resume opens that same selection against a single captured frontier and emits complete paired images at each retained position.
 -- A quiet position still advances the suffix and the catalog travels on change.

@@ -4215,6 +4215,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-derivation"
+version = "0.1.0"
+dependencies = [
+ "bincode",
+ "logkeeper-durable",
+ "rtdb-effects",
+ "rtdb-history",
+ "rtdb-typed",
+ "rtdb-value",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "rtdb-domain"
 version = "0.1.0"
 dependencies = [
@@ -5873,6 +5886,7 @@ dependencies = [
  "logkeeper-durable",
  "rtdb-budget",
  "rtdb-crypto",
+ "rtdb-derivation",
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-embedded",
