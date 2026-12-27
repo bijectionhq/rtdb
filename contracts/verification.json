@@ -64,6 +64,10 @@
       "status": "unproved"
     },
     {
+      "id": "lean/RTDB.Cell.PeerOrder",
+      "status": "unproved"
+    },
+    {
       "id": "lean/RTDB.Cell.PoolFeed",
       "status": "unproved"
     },
@@ -1692,6 +1696,10 @@
       "status": "unproved"
     },
     {
+      "id": "lean/RTDB.Repr.FoldPresence",
+      "status": "unproved"
+    },
+    {
       "id": "lean/RTDB.Repr.Heap",
       "status": "unproved"
     },
@@ -1869,6 +1877,10 @@
     },
     {
       "id": "lean/RTDB.Serve.SealEvidence",
+      "status": "unproved"
+    },
+    {
+      "id": "lean/RTDB.Serve.SimValues",
       "status": "unproved"
     },
     {
@@ -3056,10 +3068,6 @@
       "status": "unproved"
     },
     {
-      "id": "lean/RTDB.Transaction.ClaimPair",
-      "status": "unproved"
-    },
-    {
       "id": "lean/RTDB.Transaction.DecisionEncoding",
       "status": "unproved"
     },
@@ -3176,6 +3184,10 @@
       "status": "unproved"
     },
     {
+      "id": "lean/RTDB.Writer.Burst",
+      "status": "unproved"
+    },
+    {
       "id": "lean/RTDB.Writer.BurstStep",
       "status": "unproved"
     },
@@ -3253,6 +3265,10 @@
     },
     {
       "id": "lean/RTDB.Writer.LogRelief",
+      "status": "unproved"
+    },
+    {
+      "id": "lean/RTDB.Writer.MemoryEvidence",
       "status": "unproved"
     },
     {
@@ -3388,10 +3404,6 @@
       "status": "unproved"
     },
     {
-      "id": "link/answer_egress",
-      "status": "unproved"
-    },
-    {
       "id": "link/answer_retirement",
       "status": "unproved"
     },
@@ -3437,6 +3449,10 @@
     },
     {
       "id": "link/batch_order",
+      "status": "unproved"
+    },
+    {
+      "id": "link/batch_record",
       "status": "unproved"
     },
     {
@@ -3732,10 +3748,6 @@
       "status": "unproved"
     },
     {
-      "id": "link/family_walk",
-      "status": "unproved"
-    },
-    {
       "id": "link/feed_delivery",
       "status": "unproved"
     },
@@ -3757,6 +3769,10 @@
     },
     {
       "id": "link/fold",
+      "status": "unproved"
+    },
+    {
+      "id": "link/fold_presence",
       "status": "unproved"
     },
     {
@@ -3812,10 +3828,6 @@
       "status": "unproved"
     },
     {
-      "id": "link/hold_cover",
-      "status": "unproved"
-    },
-    {
       "id": "link/hosted_case",
       "status": "unproved"
     },
@@ -3833,10 +3845,6 @@
     },
     {
       "id": "link/import_erase",
-      "status": "unproved"
-    },
-    {
-      "id": "link/inherited_index",
       "status": "unproved"
     },
     {
@@ -4000,6 +4008,10 @@
       "status": "unproved"
     },
     {
+      "id": "link/memory_evidence",
+      "status": "unproved"
+    },
+    {
       "id": "link/morsel_failure",
       "status": "unproved"
     },
@@ -4056,6 +4068,10 @@
       "status": "unproved"
     },
     {
+      "id": "link/peer_order",
+      "status": "unproved"
+    },
+    {
       "id": "link/percentile",
       "status": "unproved"
     },
@@ -4065,10 +4081,6 @@
     },
     {
       "id": "link/pin_charge",
-      "status": "unproved"
-    },
-    {
-      "id": "link/place_census",
       "status": "unproved"
     },
     {
@@ -4360,6 +4372,10 @@
       "status": "unproved"
     },
     {
+      "id": "link/sim_values",
+      "status": "unproved"
+    },
+    {
       "id": "link/sketch_drop",
       "status": "unproved"
     },
@@ -4556,6 +4572,10 @@
       "status": "unproved"
     },
     {
+      "id": "link/writer_burst",
+      "status": "unproved"
+    },
+    {
       "id": "link/writer_floor",
       "status": "unproved"
     },
@@ -4625,6 +4645,10 @@
     },
     {
       "id": "verus/actor_passes",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/adapter_feed_policy",
       "status": "unproved"
     },
     {
@@ -4797,10 +4821,6 @@
     },
     {
       "id": "verus/asked_pass",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/attach_run",
       "status": "unproved"
     },
     {
@@ -5328,10 +5348,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/condition_kind",
-      "status": "unproved"
-    },
-    {
       "id": "verus/configured_grant",
       "status": "unproved"
     },
@@ -5564,10 +5580,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/delivery_window",
-      "status": "unproved"
-    },
-    {
       "id": "verus/demand",
       "status": "unproved"
     },
@@ -5613,10 +5625,6 @@
     },
     {
       "id": "verus/directory_told",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/discard_run",
       "status": "unproved"
     },
     {
@@ -5844,10 +5852,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/erase_evidence",
-      "status": "unproved"
-    },
-    {
       "id": "verus/erase_fences",
       "status": "unproved"
     },
@@ -5940,10 +5944,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/expire_run",
-      "status": "unproved"
-    },
-    {
       "id": "verus/expiry_invitation",
       "status": "unproved"
     },
@@ -5989,10 +5989,6 @@
     },
     {
       "id": "verus/family_member",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/family_walk",
       "status": "unproved"
     },
     {
@@ -6160,27 +6156,11 @@
       "status": "unproved"
     },
     {
-      "id": "verus/fork_filter_head",
-      "status": "unproved"
-    },
-    {
       "id": "verus/fork_genesis",
       "status": "unproved"
     },
     {
       "id": "verus/fork_keeps",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/fork_list_step",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/fork_staging",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/fork_step",
       "status": "unproved"
     },
     {
@@ -6340,14 +6320,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/held_copies",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/held_copies_order",
-      "status": "unproved"
-    },
-    {
       "id": "verus/held_seat",
       "status": "unproved"
     },
@@ -6377,10 +6349,6 @@
     },
     {
       "id": "verus/history_tiling",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/hold_cover",
       "status": "unproved"
     },
     {
@@ -6965,6 +6933,10 @@
     },
     {
       "id": "verus/memory_cut",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/memory_evidence",
       "status": "unproved"
     },
     {
@@ -7696,10 +7668,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/receipt_birth",
-      "status": "unproved"
-    },
-    {
       "id": "verus/receipt_dependency",
       "status": "unproved"
     },
@@ -7709,10 +7677,6 @@
     },
     {
       "id": "verus/receipt_expiry",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/receipt_f2",
       "status": "unproved"
     },
     {
@@ -8025,10 +7989,6 @@
     },
     {
       "id": "verus/retained_rows",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/retained_store_delivery",
       "status": "unproved"
     },
     {
@@ -8584,6 +8544,10 @@
       "status": "unproved"
     },
     {
+      "id": "verus/sim_values",
+      "status": "unproved"
+    },
+    {
       "id": "verus/sketch_bytes",
       "status": "unproved"
     },
@@ -8916,10 +8880,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/threshold_rule",
-      "status": "unproved"
-    },
-    {
       "id": "verus/tighter_limit",
       "status": "unproved"
     },
@@ -9113,10 +9073,6 @@
     },
     {
       "id": "verus/unit_set",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/unjudged_lasting",
       "status": "unproved"
     },
     {
@@ -10516,10 +10472,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/w34_c01_steps",
-      "status": "unproved"
-    },
-    {
       "id": "verus/w34_c02_steps",
       "status": "unproved"
     },
@@ -10864,10 +10816,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/w42_a17_steps",
-      "status": "unproved"
-    },
-    {
       "id": "verus/w42_a18_steps",
       "status": "unproved"
     },
@@ -10876,7 +10824,215 @@
       "status": "unproved"
     },
     {
-      "id": "verus/w42_a20_steps",
+      "id": "verus/w43_a01_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w43_a02_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w43_a03_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w43_a04_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w43_a05_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w43_a06_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w43_a08_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w43_a09_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w43_a10_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w43_a11_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w43_a13_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w43_a14_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w43_a15_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w43_a16_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w43_a17_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w43_a18_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w43_a19_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w43_a20_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w44_a01_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w44_a03_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w44_a08_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w44_a10_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w44_a11_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w44_a12_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w44_a13_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w44_a14_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w44_a15_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w44_a17_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w45_a04_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w45_a05_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w45_a06_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w45_a13_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w45_a15_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w45_a17_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w45_a19_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w45_a20_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w45_c02_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w45_c04_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w45_c07_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w45_c10_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w46_a01_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w46_a03_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w46_a04_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w46_a06_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w46_a07_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w46_a08_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w46_a09_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w46_a10_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w46_a11_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w46_a13_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w46_a15_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w46_a16_steps",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/w46_c04_steps",
       "status": "unproved"
     },
     {
@@ -11069,6 +11225,10 @@
     },
     {
       "id": "verus/writer_asked",
+      "status": "unproved"
+    },
+    {
+      "id": "verus/writer_burst",
       "status": "unproved"
     },
     {

@@ -897,6 +897,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- `fix(verification): align the contract with registered proof areas (unverified)`
+  By hand, qualify all newly listed Lean modules, Link areas and Verus areas in the final proof sweep. Their status remains `unproved` until the corresponding proof runs.
+
 - `fix(verification): follow unit-store lineage and current purge proof ownership (unverified)`
   Run `python3 verification/rtdb/link/run.py --area lineage_chain`, `python3 verification/rtdb/link/run.py --area lineage_membership`, `python3 verification/rtdb/run_area.py w46_a13_steps` and `python3 verification/rtdb/run_area.py w22_c18_steps` with the pinned Logkeeper sources.
 
