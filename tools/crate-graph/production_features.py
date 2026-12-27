@@ -83,7 +83,7 @@ def closure(packages, root):
         normal = {dep.get("rename") or dep["name"]: dep for dep in package["dependencies"] if dep["kind"] is None}
         if feature is None:
             for dep in normal.values():
-                if not dep["optional"]:
+                if not dep.get("optional", False):
                     link(dep)
             continue
         table = package.get("features", {})

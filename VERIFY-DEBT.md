@@ -11378,3 +11378,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - **R3 root entrypoints (2026-12-27, unverified).** Host configuration steps, reactor methods and internal fixture helpers are crate-visible.
   Separate binary targets consume the CLI and issuer decisions and the simulation harnesses consume the host fixtures.
   Owes builds of both binary and library targets, host configuration and simulation tests, cluster and external hosted simulation checks, and the mounted configuration proof.
+- **R3 graph boundaries (2026-12-27, unverified).** Recovery evidence belongs to Foundation, the rewrite executor to the write path and telemetry to Operations.
+  External bans follow production dependencies across workspace crates.
+  Manifest metadata stops at the registry boundary, so the complete resolved graph still needs checking.
+  The new checks expose TLS through cell records and Tokio through SQL indexes. Both need dependency cuts at their owners.

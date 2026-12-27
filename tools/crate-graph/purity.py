@@ -40,7 +40,7 @@ PURE = {
     name
     for name, band in ideal.MAP.items()
     if band in ideal.PASSIVE | {'Index', 'Query engine', 'Write resolution'}
-} - {'rtdb-effects', 'rtdb-wire-build'}
+} - {'rtdb-effects', 'rtdb-wire-build'} - {f'rtdb-{name}' for name in ideal.TEST_SUPPORT}
 
 # The crates whose results are folded, signed, answered or replayed: the pure ones, the write path, and the
 # deciding crates of the other bands.

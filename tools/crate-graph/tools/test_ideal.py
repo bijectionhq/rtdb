@@ -69,6 +69,11 @@ class Architecture(unittest.TestCase):
     def test_graph_iter_layers_match_the_architecture(self):
         self.assertEqual(ideal.check_doc(ideal.TARGET.read_text(), ideal.read_allow(ideal.ALLOW)), [])
         self.assertEqual(ideal.MAP['rtdb-database'], 'Database serving')
+        self.assertIn('rtdb-recovery-proof', third_party.purity.PURE)
+        self.assertNotIn('rtdb-file-rewrite', third_party.purity.PURE)
+        self.assertIn('rtdb-file-rewrite', third_party.purity.DECIDING)
+        self.assertEqual(ideal.MAP['rtdb-telemetry'], 'Operations')
+        self.assertFalse(ideal.permits('rtdb-query', 'rtdb-file-rewrite', 'normal'))
         for owner in ('rtdb-cell', 'rtdb-session'):
             self.assertTrue(ideal.points_upward('rtdb-database', owner))
             self.assertTrue(ideal.permits(owner, 'rtdb-database', 'normal'))
@@ -99,7 +104,7 @@ class Architecture(unittest.TestCase):
         self.assertEqual(ideal.BAND_RANK['Transport and security'], ideal.BAND_RANK['Storage and log'])
         for src, dst in (('identity', 'store'), ('identity-aws', 'blob')):
             self.assertTrue(ideal.permits(f'rtdb-{src}', f'rtdb-{dst}', 'normal'), f'{src} -> {dst}')
-        for src, dst in (('unit-store', 'trust'), ('log', 'trust'), ('principal', 'keys'), ('auth', 'store'), ('trust', 'principal'), ('trust', 'auth')):
+        for src, dst in (('unit-store', 'trust'), ('log', 'trust'), ('trust', 'keys'), ('auth', 'store'), ('trust', 'auth')):
             self.assertFalse(ideal.permits(f'rtdb-{src}', f'rtdb-{dst}', 'normal'), f'{src} -> {dst}')
 
     def test_no_artifact_depends_on_another(self):
@@ -145,15 +150,20 @@ class Architecture(unittest.TestCase):
         for name in ('rtdb-embedded', 'rtdb-ffi'):
             self.assertFalse(ideal.permits(name, 'rtdb-client', 'normal'), name)
 
+    def test_coverage_guidance_is_only_for_tests(self):
+        for name in ('host', 'typed-memory', 'sim', 'ffi'):
+            self.assertTrue(ideal.permits(f'rtdb-{name}', 'rtdb-guidance', 'dev'))
+            self.assertFalse(ideal.permits(f'rtdb-{name}', 'rtdb-guidance', 'normal'))
+
     def test_only_the_directory_adapter_opens_local_logkeeper(self):
         packages = {name: package() for name in ideal.MAP}
         packages['rtdb-embedded'] = package([
-            ('effects', None), ('frame-evidence', None), ('history', None), ('local-log', None), ('typed', None), ('typed-memory', None), ('value', None),
+            ('effects', 'dev'), ('frame-evidence', None), ('history', None), ('journal', None), ('local-log', None), ('typed', None), ('typed-memory', None), ('value', None),
             ('log', None),
             ('typed-memory', 'dev'),
         ])
         packages['rtdb-embedded']['dependencies'].append(dict(name='logkeeper-local', kind=None))
-        packages['rtdb-local-log'] = package([('effects', None), ('frame-evidence', None), ('value', None), ('typed-memory', None)])
+        packages['rtdb-local-log'] = package([('effects', None), ('frame-evidence', None), ('journal', None), ('value', None), ('typed-memory', None)])
         for name in ('logkeeper', 'logkeeper-contract', 'logkeeper-local', 'logkeeper-durable', 'logkeeper-keeper'):
             packages['rtdb-local-log']['dependencies'].append(dict(name=name, kind=None))
         for src in ('rtdb-embedded', 'rtdb-local-log'):
@@ -210,7 +220,7 @@ class Architecture(unittest.TestCase):
         for name in sorted(ideal.MAP.keys() - {'rtdb-ffi'}):
             for kind in ('normal', 'build', 'dev'):
                 self.assertFalse(ideal.permits(name, 'rtdb-ffi', kind), f'{kind} {name} -> rtdb-ffi')
-        for name in ('embedded', 'adapter-api', 'typed-memory', 'engine', 'engine-memory', 'principal', 'session', 'value'):
+        for name in ('embedded', 'adapter-api', 'typed-memory', 'engine', 'engine-memory', 'session', 'trust', 'value'):
             self.assertTrue(ideal.permits('rtdb-ffi', f'rtdb-{name}', 'normal'), name)
         self.assertTrue(ideal.permits('rtdb-engine-memory', 'rtdb-engine', 'normal'))
         self.assertFalse(ideal.permits('rtdb-engine', 'rtdb-engine-memory', 'dev'))
@@ -384,15 +394,19 @@ class Architecture(unittest.TestCase):
             ('rtdb-ffi', 'tonic'),
             ('rtdb-flight-sql', 'rtdb-catalog'),
             ('rtdb-flight-sql', 'rtdb-cow-tree'),
+            ('rtdb-flight-sql', 'rtdb-dues'),
             ('rtdb-flight-sql', 'rtdb-erase-ledger'),
+            ('rtdb-flight-sql', 'rtdb-file-rewrite'),
             ('rtdb-flight-sql', 'rtdb-fold-persisted'),
             ('rtdb-flight-sql', 'rtdb-row-deadlines'),
             ('rtdb-flight-sql', 'rtdb-store'),
             ('rtdb-native-api', 'rtdb-catalog'),
             ('rtdb-native-api', 'rtdb-blob'),
             ('rtdb-native-api', 'rtdb-cow-tree'),
+            ('rtdb-native-api', 'rtdb-dues'),
             ('rtdb-native-api', 'rtdb-erase-ledger'),
             ('rtdb-native-api', 'rtdb-fold-core'),
+            ('rtdb-native-api', 'rtdb-file-rewrite'),
             ('rtdb-native-api', 'rtdb-fold-persisted'),
             ('rtdb-native-api', 'rtdb-keys'),
             ('rtdb-native-api', 'rtdb-lineage'),
@@ -409,8 +423,10 @@ class Architecture(unittest.TestCase):
             ('rtdb-native-api', 'rtdb-writer'),
             ('rtdb-pgwire', 'rtdb-blob'),
             ('rtdb-pgwire', 'rtdb-catalog'),
+            ('rtdb-pgwire', 'rtdb-dues'),
             ('rtdb-pgwire', 'rtdb-erase-ledger'),
             ('rtdb-pgwire', 'rtdb-fold-core'),
+            ('rtdb-pgwire', 'rtdb-file-rewrite'),
             ('rtdb-pgwire', 'rtdb-fold-persisted'),
             ('rtdb-pgwire', 'rtdb-keys'),
             ('rtdb-pgwire', 'rtdb-lineage'),
@@ -428,10 +444,13 @@ class Architecture(unittest.TestCase):
             ('rtdb-session', 'rtdb-cell'),
             ('rtdb-session', 'rtdb-cell-due'),
             ('rtdb-session', 'rtdb-cell-membership'),
+            ('rtdb-session', 'rtdb-cell-bridge'),
             ('rtdb-session', 'rtdb-cell-records'),
             ('rtdb-session', 'rtdb-cow-tree'),
+            ('rtdb-session', 'rtdb-dues'),
             ('rtdb-session', 'rtdb-erase-ledger'),
             ('rtdb-session', 'rtdb-fold-core'),
+            ('rtdb-session', 'rtdb-file-rewrite'),
             ('rtdb-session', 'rtdb-fold-persisted'),
             ('rtdb-session', 'rtdb-row-deadlines'),
             ('rtdb-session', 'rtdb-store'),
@@ -479,7 +498,7 @@ class Architecture(unittest.TestCase):
 
     def test_crates_above_the_log_take_no_production_edge_to_logkeeper(self):
         for src in ('rtdb-row-deadlines', 'rtdb-tx', 'rtdb-query', 'rtdb-database', 'rtdb-session', 'rtdb-adapter-server', 'rtdb-cell-due'):
-            for dst in ('logkeeper', 'logkeeper-contract'):
+            for dst in ('logkeeper', 'logkeeper-contract', 'logkeeper-durable', 'logkeeper-net', 'logkeeper-keeper', 'logkeeper-proto', 'keyhome'):
                 for kind in (None, 'build', 'dev'):
                     with self.subTest(src=src, dst=dst, kind=kind):
                         packages = {name: package() for name in ideal.MAP}
@@ -506,6 +525,24 @@ class Architecture(unittest.TestCase):
         self.assertEqual(ideal.check_doc(text.replace('`rtdb-tx`, `rtdb-typed-memory`', '`rtdb-typed-memory`'), {}), [
             'the Logkeeper quarantine of rtdb-tx differs between README.md and ideal.py',
         ])
+
+    def test_external_bans_cross_workspace_crates_before_entering_registry_dependencies(self):
+        packages = {
+            'rtdb-cell-records': {'id': 'records', 'dependencies': [dict(name='rtdb-net', kind=None)]},
+            'rtdb-net': {'id': 'net', 'dependencies': [dict(name='transport', kind=None)]},
+        }
+        meta = {'workspace_members': ['records', 'net'], 'packages': [
+            *packages.values(), {'id': 'dep', 'name': 'transport'}, {'id': 'tls', 'name': 'rustls'},
+        ], 'resolve': {'nodes': [
+            {'id': 'net', 'deps': [{'pkg': 'dep', 'dep_kinds': [{'kind': None}]}]},
+            {'id': 'dep', 'deps': [{'pkg': 'tls'}]},
+        ]}}
+        edge = {('normal', 'rtdb-cell-records', 'rustls')}
+        self.assertEqual(ideal.forbidden_edges(packages, meta), edge)
+        packages['rtdb-net']['dependencies'] = [dict(name='rustls', kind=None)]
+        self.assertEqual(ideal.forbidden_edges(packages), edge)
+        packages['rtdb-net']['dependencies'][0]['kind'] = 'dev'
+        self.assertEqual(ideal.forbidden_edges(packages), set())
 
     def test_transitive_external_forbidden_edge_is_caught(self):
         packages = {name: {'id': f'ws:{name}', 'dependencies': []} for name in ideal.MAP}

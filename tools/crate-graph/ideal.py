@@ -17,16 +17,17 @@ CONSUMERS = HERE / 'external-consumers'
 TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
-    'Foundation': 'arrow-ipc budget buggify codec-derive columnar crypto derivation domain effects format frame-evidence geometry history index index-witness ipc observe read-token scalar schema-vocab seal sql-ident sql-syntax text text-epochs typed value wire-build',
+    'Foundation': 'arrow-ipc budget buggify codec-derive columnar crypto derivation domain effects format frame-evidence geometry guidance history index index-witness ipc journal observe read-token recovery-proof scalar schema-vocab seal sql-ident sql-syntax text text-epochs typed value wire-build',
     'Data models and wire contracts': 'attachment client-api pg-codec tx-contract wire',
-    'Transport and security': 'auth identity identity-aws net outbound principal recovery-proof telemetry trust',
+    'Transport and security': 'auth identity identity-aws net outbound trust',
     'Storage and log': 'blob blob-http cow-tree delivery dr-recovery keys lineage local-log log read-tiers reclaim reclaim-ledger record-payload scratch store token-issuer unit-store',
-    'Index': 'catalog dues erase-ledger file-rewrite fold-core fold-persisted row-deadlines',
-    'Write path': 'collection erasure maintenance restore-plan tx writer',
+    'Index': 'catalog dues erase-ledger fold-core fold-persisted row-deadlines',
+    'Write path': 'collection erasure file-rewrite maintenance restore-plan tx writer',
     'Query engine': 'eval lang plan query '
                     'query-operators query-scan sql sql-indexes xtql',
     'Database serving': 'database typed-memory embedded',
     'Write resolution': 'resolve',
+    'Operations': 'telemetry',
     'Control plane': 'cell-records cell-bridge cell-membership cell-due cell head-look',
     'Data plane': 'session',
     'Protocols': 'adapter-api adapter-server client flight-sql grpc native-api pgwire',
@@ -44,7 +45,7 @@ PASSIVE = {'Foundation', 'Data models and wire contracts'}
 BACKENDS = set(BANDS['Provider leaves'].split())
 # The bands that assemble and ship a process. Everything below them is a library that takes its effects as values and ports.
 ROOTS = {'Assembly', 'Artifacts'}
-TEST_SUPPORT = set()
+TEST_SUPPORT = {'guidance'}
 TEST_ROOTS = {'acceptance', 'sim'}
 UPWARD_TEST_USES = set()
 PLUGINS = {'sql-indexes'}
@@ -53,17 +54,17 @@ PROTOCOL_CONTRACTS = {'adapter-api'}
 PROTOCOL_CLIENTS = {'client'}
 
 EMBEDDED_USES = {
-    'rtdb-client-api', 'rtdb-domain', 'rtdb-effects', 'rtdb-frame-evidence', 'rtdb-history', 'rtdb-local-log', 'rtdb-typed',
+    'rtdb-client-api', 'rtdb-domain', 'rtdb-frame-evidence', 'rtdb-history', 'rtdb-journal', 'rtdb-local-log', 'rtdb-typed',
     'rtdb-typed-memory', 'rtdb-value',
 }
 # The store of an embedded database: Logkeeper's local log, and the values and ports that it keeps.
 LOCAL_LOG_USES = {
-    'rtdb-effects', 'rtdb-frame-evidence', 'rtdb-value',
+    'rtdb-effects', 'rtdb-frame-evidence', 'rtdb-journal', 'rtdb-value',
     'bijection-effects', 'logkeeper', 'logkeeper-contract', 'logkeeper-durable', 'logkeeper-local',
 }
 # What the C library takes above Foundation: the embedded composition with its wire contract and policies, and the engine,
 # its database in memory, the session and the owner principal of its ephemeral database.
-FFI_USES = {'adapter-api', 'embedded', 'engine', 'engine-memory', 'principal', 'session', 'typed-memory'}
+FFI_USES = {'adapter-api', 'embedded', 'engine', 'engine-memory', 'session', 'trust', 'typed-memory'}
 # Crates of the Logkeeper repository that do not carry its name.
 LOGKEEPER_REPOSITORY = {'bijection-effects', 'bijection-primitives', 'dst-engine', 'fault-sites', 'keyhome'}
 LOWER_LAYERS = {
@@ -76,6 +77,7 @@ LOWER_LAYERS = {
     'Query engine': PASSIVE | {'Index'},
     'Database serving': PASSIVE | {'Transport and security', 'Storage and log', 'Index', 'Write path'},
     'Write resolution': PASSIVE | {'Index'},
+    'Operations': {'Foundation'},
     'Control plane': PASSIVE | {'Transport and security', 'Storage and log', 'Index', 'Write path'},
     'Data plane': PASSIVE,
     'Protocols': PASSIVE,
@@ -89,7 +91,6 @@ USES = {
     'catalog': 'fold-core',
     'dues': 'erase-ledger row-deadlines',
     'erase-ledger': 'fold-core',
-    'file-rewrite': 'catalog fold-core',
     'fold-persisted': 'catalog fold-core erase-ledger row-deadlines',
     'row-deadlines': 'fold-core',
     'identity': 'net store',
@@ -100,14 +101,14 @@ USES = {
     'telemetry': 'net outbound',
     'store': 'blob',
     'keys': 'blob reclaim',
-    'dr-recovery': 'keys recovery-proof',
+    'dr-recovery': 'keys',
     'reclaim': 'blob',  # Decisions alone, below key custody, the fork family and the ledger that act on them.
     'read-tiers': 'blob identity net',  # The peer cache serves over the member channels of the cell.
     'delivery': 'blob',
-    'unit-store': 'blob dr-recovery keys read-tiers reclaim recovery-proof scratch store',
+    'unit-store': 'blob dr-recovery keys read-tiers reclaim scratch store',
     'record-payload': 'blob keys unit-store',
     'token-issuer': 'blob keys store unit-store',
-    'lineage': 'blob keys reclaim recovery-proof store unit-store',
+    'lineage': 'blob keys reclaim store unit-store',
     'reclaim-ledger': 'blob keys lineage log reclaim store unit-store',
     'blob-http': 'blob outbound',  # The meaning of an HTTP answer to the blob port, which the native providers share.
     'azure': 'blob blob-http outbound',
@@ -115,8 +116,9 @@ USES = {
     's3': 'blob outbound',
     'aws-dr': 'dr-recovery keys',  # The keystore over KMS and the recovery witness over DynamoDB.
     'store-fs': 'blob',
-    'maintenance': 'tx',  # It derives the sections of the typed tables with the derivation of the write path.
-    'writer': 'maintenance recovery-proof restore-plan tx',
+    'erasure': 'file-rewrite',
+    'maintenance': 'file-rewrite tx',  # It derives the sections of the typed tables with the derivation of the write path.
+    'writer': 'maintenance restore-plan tx',
     'collection': 'erasure maintenance writer',  # It answers the writer's reclaim port with the executor of erasure.
     'sql': 'lang plan',  # It plans a query of another language through the port of `plan`.
     'xtql': 'lang plan',
@@ -129,17 +131,16 @@ USES = {
     'cell-bridge': 'cell-records',  # It answers the ports of the write path from the registers.
     'cell-membership': 'cell-records',
     'cell-due': 'cell-records cell-membership',
-    'cell': 'cell-bridge cell-records cell-membership cell-due database head-look',
-    'auth': 'outbound principal trust',
-    'principal': 'trust',
-    'session': 'database principal trust',
-    'adapter-api': 'recovery-proof trust',  # A client verifies a recovery receipt without key custody or storage.
+    'cell': 'cell-bridge cell-records cell-membership cell-due database head-look telemetry',
+    'auth': 'outbound trust',
+    'session': 'database trust',
+    'adapter-api': 'trust',  # A client verifies a recovery receipt without key custody or storage.
     'adapter-server': 'cell-bridge cell-records grpc identity log net trust',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'client': 'adapter-api identity net outbound trust',  # Identity certifies the writers of a cell. Trust names the header that carries a capability chain. The channels of gRPC run over the network port.
     'flight-sql': 'grpc lang',
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.
     'grpc': 'net',  # The HTTP/2 listener serves NetStream connections.
-    'native-api': 'grpc',
+    'native-api': 'grpc trust',
     'deploy': 'host iam',  # A test holds the registers that a provider writes against the policy.
     'engine-memory': 'engine',
     'host': 'engine',
@@ -200,15 +201,19 @@ FORBIDDEN = {
     ('rtdb-ffi', 'tonic'): 'An application that embeds RTDB links no network client.',
     ('rtdb-flight-sql', 'rtdb-catalog'): "The session provides the protocol translator's read ports.",
     ('rtdb-flight-sql', 'rtdb-cow-tree'): "The session provides the protocol translator's read ports.",
+    ('rtdb-flight-sql', 'rtdb-dues'): "The session provides the protocol translator's read ports.",
     ('rtdb-flight-sql', 'rtdb-erase-ledger'): "The session provides the protocol translator's read ports.",
+    ('rtdb-flight-sql', 'rtdb-file-rewrite'): "The session provides the protocol translator's read ports.",
     ('rtdb-flight-sql', 'rtdb-fold-persisted'): "The session provides the protocol translator's read ports.",
     ('rtdb-flight-sql', 'rtdb-row-deadlines'): "The session provides the protocol translator's read ports.",
     ('rtdb-flight-sql', 'rtdb-store'): 'The database serving layer owns access to stored objects.',
     ('rtdb-native-api', 'rtdb-blob'): 'The database serving layer owns access to stored objects.',
     ('rtdb-native-api', 'rtdb-catalog'): "The session provides the protocol translator's read ports.",
     ('rtdb-native-api', 'rtdb-cow-tree'): "The session provides the protocol translator's read ports.",
+    ('rtdb-native-api', 'rtdb-dues'): "The session provides the protocol translator's read ports.",
     ('rtdb-native-api', 'rtdb-erase-ledger'): "The session provides the protocol translator's read ports.",
     ('rtdb-native-api', 'rtdb-fold-core'): "The session provides the protocol translator's read ports.",
+    ('rtdb-native-api', 'rtdb-file-rewrite'): "The session provides the protocol translator's read ports.",
     ('rtdb-native-api', 'rtdb-fold-persisted'): "The session provides the protocol translator's read ports.",
     ('rtdb-native-api', 'rtdb-keys'): 'The database serving layer owns access to stored objects.',
     ('rtdb-native-api', 'rtdb-lineage'): 'The database serving layer owns access to stored objects.',
@@ -225,8 +230,10 @@ FORBIDDEN = {
     ('rtdb-native-api', 'rtdb-writer'): "The session provides the protocol translator's write ports.",
     ('rtdb-pgwire', 'rtdb-blob'): 'The database serving layer owns access to stored objects.',
     ('rtdb-pgwire', 'rtdb-catalog'): "The session provides the protocol translator's read ports.",
+    ('rtdb-pgwire', 'rtdb-dues'): "The session provides the protocol translator's read ports.",
     ('rtdb-pgwire', 'rtdb-erase-ledger'): "The session provides the protocol translator's read ports.",
     ('rtdb-pgwire', 'rtdb-fold-core'): "The session provides the protocol translator's read ports.",
+    ('rtdb-pgwire', 'rtdb-file-rewrite'): "The session provides the protocol translator's read ports.",
     ('rtdb-pgwire', 'rtdb-fold-persisted'): "The session provides the protocol translator's read ports.",
     ('rtdb-pgwire', 'rtdb-keys'): 'The database serving layer owns access to stored objects.',
     ('rtdb-pgwire', 'rtdb-lineage'): 'The database serving layer owns access to stored objects.',
@@ -253,13 +260,16 @@ FORBIDDEN = {
     ('rtdb-sql-indexes', 'tokio'): 'Runtime and file access go through ports the host implements.',
     ('rtdb-session', 'rtdb-auth'): 'A session runs for a principal that somebody else proved.',
     ('rtdb-session', 'rtdb-cell'): 'Session uses the database attachment contract.',
+    ('rtdb-session', 'rtdb-cell-bridge'): 'Session uses the database attachment contract.',
     ('rtdb-session', 'rtdb-cell-records'): 'Session uses the database attachment contract.',
     ('rtdb-session', 'rtdb-cell-membership'): 'Session uses the database attachment contract.',
     ('rtdb-session', 'rtdb-cell-due'): 'Session uses the database attachment contract.',
     ('rtdb-session', 'rtdb-fold-core'): "The database serving layer provides session's read and write ports.",
     ('rtdb-session', 'rtdb-catalog'): "The database serving layer provides session's read and write ports.",
     ('rtdb-session', 'rtdb-cow-tree'): "The database serving layer provides session's read and write ports.",
+    ('rtdb-session', 'rtdb-dues'): "The database serving layer provides session's read and write ports.",
     ('rtdb-session', 'rtdb-erase-ledger'): "The database serving layer provides session's read and write ports.",
+    ('rtdb-session', 'rtdb-file-rewrite'): "The database serving layer provides session's read and write ports.",
     ('rtdb-session', 'rtdb-fold-persisted'): "The database serving layer provides session's read and write ports.",
     ('rtdb-session', 'rtdb-row-deadlines'): "The database serving layer provides session's read and write ports.",
     ('rtdb-session', 'rtdb-store'): 'The database serving layer owns access to stored objects.',
@@ -271,13 +281,15 @@ FORBIDDEN = {
 # workspace and any feature that such a crate enables, and not only the edges of their own manifests.
 EMBEDDED_ARTIFACTS = ('rtdb-embedded', 'rtdb-ffi')
 
-# Logkeeper's client and contract, which no production code of these crates may take by an edge of its own. `rtdb_log` is
+# Logkeeper's log, keeper, network and key interfaces, which no production code of these crates may take by an edge of its own. `rtdb_log` is
 # their one way to it: `rtdb_log::physical` lists the contract types that they still read. A test may build the evidence it
 # checks, so a dev edge stays.
-LOGKEEPER_INTERFACE = {'logkeeper', 'logkeeper-contract'}
+LOGKEEPER_INTERFACE = {
+    'logkeeper', 'logkeeper-contract', 'logkeeper-durable', 'logkeeper-proto', 'logkeeper-net', 'logkeeper-keeper', 'keyhome',
+}
 LOGKEEPER_QUARANTINE = {
     name for name, band in MAP.items() if band in {'Index', 'Write path', 'Query engine', 'Write resolution', 'Database serving', 'Data plane', 'Protocols'}
-} - {'rtdb-writer'} | {'rtdb-auth', 'rtdb-cell-due', 'rtdb-cell-membership', 'rtdb-history', 'rtdb-principal'}
+} - {'rtdb-writer'} | {'rtdb-auth', 'rtdb-cell-due', 'rtdb-cell-membership', 'rtdb-history', 'rtdb-trust'}
 QUARANTINE_REASON = 'Crates above the log reach Logkeeper through rtdb-log alone.'
 
 # The custody of derived copies belongs to the consumer that holds them, and moves to Bijection's `crates/custody`. Until then
@@ -300,7 +312,7 @@ def permits(src_crate, dst_crate, kind):
                 or kind == 'dev' and dst_crate == 'logkeeper-keeper')
     if src_crate == 'rtdb-embedded':
         return (kind == 'normal' and dst_crate in EMBEDDED_USES
-                or kind == 'dev' and dst_crate in {'bijection-effects', 'logkeeper-contract', 'logkeeper-keeper'})
+                or kind == 'dev' and dst_crate in {'rtdb-effects', 'logkeeper-contract', 'logkeeper-keeper'})
     if dst_crate == 'logkeeper-local':
         return False
     source, target = MAP[src_crate], MAP[dst_crate]
@@ -315,6 +327,8 @@ def permits(src_crate, dst_crate, kind):
         # The C ABI is the one artifact that ships the embedded composition. The other two are for tests.
         return (src in {'conformance', 'ffi', 'sim'} and kind == 'normal'
                 or src == 'host' and kind == 'dev')
+    if dst in TEST_SUPPORT:
+        return kind == 'dev'
     if src == 'ffi' and kind != 'dev':
         return target in PASSIVE or dst in FFI_USES
     if src == 'cli' and kind != 'dev':
@@ -323,8 +337,6 @@ def permits(src_crate, dst_crate, kind):
         return dst in SIM_USES
     if dst in EXCLUSIVE:
         return src in EXCLUSIVE[dst]
-    if dst in TEST_SUPPORT:
-        return kind == 'dev'
     if points_upward(src_crate, dst_crate):
         return kind == 'dev' and (src_crate, dst_crate) in UPWARD_TEST_USES
     if src == 'typed-memory':
@@ -350,7 +362,7 @@ def permits(src_crate, dst_crate, kind):
     if src == 'session':
         return target in PASSIVE or target == 'Query engine' and dst not in PLUGINS
     if src in PROTOCOL_SERVERS:
-        return dst in PROTOCOL_CONTRACTS | {'auth', 'cell', 'database', 'principal', 'session'} or target in PASSIVE
+        return dst in PROTOCOL_CONTRACTS | {'auth', 'cell', 'database', 'session'} or target in PASSIVE
     return target in LOWER_LAYERS[source]
 
 
@@ -385,11 +397,13 @@ def forbidden_edges(packages, meta=None):
     found = {(dep['kind'] or 'normal', src, dep['name'])
              for src, package in packages.items()
              for dep in package['dependencies'] if (src, dep['name']) in FORBIDDEN}
-    if not meta:
-        return found
-    linked = {src: production_features.closure(packages, src)[1] for src in EMBEDDED_ARTIFACTS if src in packages}
-    found |= {('normal', src, dst) for src, reached in linked.items() for dst in reached if (src, dst) in FORBIDDEN}
-    if not meta.get('resolve'):
+    # All external bans follow production links through the workspace. Only embedded artifacts
+    # also prohibit transitive workspace crates. Direct bans above still cover every dependency kind.
+    roots = set(EMBEDDED_ARTIFACTS) | {src for src, dst in FORBIDDEN if dst not in MAP}
+    linked = {src: production_features.closure(packages, src)[1] for src in roots & packages.keys()}
+    found |= {('normal', src, dst) for src, reached in linked.items() for dst in reached
+              if (src, dst) in FORBIDDEN and (src in EMBEDDED_ARTIFACTS or dst not in MAP)}
+    if not meta or not meta.get('resolve'):
         return found
     workspace_ids = set(meta.get('workspace_members', ()))
     by_id = {pkg['id']: pkg for pkg in meta.get('packages', ())}
@@ -403,10 +417,11 @@ def forbidden_edges(packages, meta=None):
             dep_kinds.setdefault(dep['name'], set()).add(dep['kind'] or 'normal')
         edges = [(edge['pkg'], {dk.get('kind') or 'normal' for dk in edge.get('dep_kinds', ())})
                  for edge in nodes.get(package.get('id'), {}).get('deps', ())]
-        # An embedded artifact also answers for the external crates that the workspace crates below it link.
+        # Follow external dependencies of reachable workspace crates even when the banned library is several hops away.
         for name in linked.get(src, set()) & packages.keys() - {src}:
             edges += [(edge['pkg'], {'normal'}) for edge in nodes.get(packages[name].get('id'), {}).get('deps', ())
-                      if by_id.get(edge['pkg'], {}).get('name') in linked[src]]
+                      if by_id.get(edge['pkg'], {}).get('name') in linked[src]
+                      and any(dk.get('kind') is None for dk in edge.get('dep_kinds', [{}]))]
         for dep_id, kinds in edges:
             if dep_id in workspace_ids or dep_id not in by_id:
                 continue
