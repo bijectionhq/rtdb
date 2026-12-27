@@ -10,7 +10,7 @@ use rtdb_typed::{
     model::{PLACE, Row, TableDef, TableName},
     query::{Answer, Query},
     read::{Read, ReadReport, TypedAnswer},
-    replication::{Frontier, observation::{Capture, Captured, HostedCapture, Request}},
+    replication::{Frontier, observation::{Capture, Captured, ClosureBasis, HostedCapture, Request}},
 };
 use rtdb_value::{
     coord::TimedCut as Cut,
@@ -60,6 +60,12 @@ impl Capture for ObservationCapture<'_> {
         let masks = self.head.fold().snapshot().lineage_erasures();
         Sha256::new_with_prefix(b"rtdb/transition/closure/v2\0")
             .chain_update(self.frontier.writer).chain_update(masks.closure_revision()).finalize().into()
+    }
+
+    fn closure_coverage(&self, basis: &ClosureBasis) -> Digest {
+        let masks = self.head.fold().snapshot().lineage_erasures();
+        Sha256::new_with_prefix(b"rtdb/transition/selection/v1\0")
+            .chain_update(self.frontier.writer).chain_update(masks.closure_coverage(basis.scope())).finalize().into()
     }
 
     fn closed(&self, dependencies: &BTreeSet<Digest>) -> Observed<BTreeSet<Digest>> {

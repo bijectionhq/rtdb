@@ -33,6 +33,9 @@ pub trait Capture: Sync {
     fn frontier(&self) -> Frontier;
     /// The complete lineage closure revision at this same admitted head.
     fn closure_revision(&self) -> Digest;
+
+    /// A source without a finer conservative projection uses the full stamp.
+    fn closure_coverage(&self, _basis: &ClosureBasis) -> Digest { self.closure_revision() }
     fn closed(&self, dependencies: &BTreeSet<Digest>) -> Result<BTreeSet<Digest>, Refusal>;
     fn ancestry(&self, position: u64) -> impl Future<Output = Result<Option<Digest>, Refusal>> + Send;
     fn stamp(&self, position: u64) -> impl Future<Output = Result<TimedCut, Refusal>> + Send;
@@ -204,8 +207,8 @@ pub fn continues(prior: &SourceTip, next: &SourceTip, minimum: u64) -> bool {
 /// The immutable projection of a predecessor used for denial lookup.
 /// Its digest still commits to the complete selection. Only a signed
 /// destination index may choose which dependency page to look up.
-#[derive(Clone, Serialize, Deserialize)]
-pub struct ClosureBasis(SourceTip);
+#[derive(Clone, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ClosureBasis(SourceTip, rtdb_history::archive::ClosureScope);
 
 impl ClosureBasis {
     pub fn new(tip: &SourceTip) -> Self {
@@ -213,9 +216,12 @@ impl ClosureBasis {
             writer: tip.writer, database: tip.database, incarnation: tip.incarnation,
             position: tip.position, timestamp_us: tip.timestamp_us, ancestry: tip.ancestry,
             relations: tip.relations.clone(), digest: tip.digest, dependencies: BTreeSet::new(),
-        })
+        }, rtdb_history::archive::ClosureScope::new(&tip.dependencies))
     }
 
+    /// Only for ancestry admission. This projection has no dependency authority.
+    pub fn predecessor(&self) -> &SourceTip { &self.0 }
+    pub fn scope(&self) -> &rtdb_history::archive::ClosureScope { &self.1 }
     pub fn database(&self) -> [u8; 16] { self.0.database }
     pub fn incarnation(&self) -> Option<[u8; 16]> { self.0.incarnation }
     pub fn writer(&self) -> Digest { self.0.writer }
@@ -227,7 +233,7 @@ pub const CLOSURE_PAGE_UNITS: usize = 256;
 
 /// Signed by the custodian together with the immutable manifest and ledger.
 /// A local closure count permits a bounded independent proof of a stable prefix.
-/// An observed page instead requires the same revision across the whole pass.
+/// An observed page requires stable selection coverage across the whole pass.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClosureCursor {
@@ -251,14 +257,22 @@ pub struct ClosurePage {
 }
 
 impl ClosurePage {
-    fn commitment(&self) -> Result<Digest, Refusal> {
+    /// Shape and membership checks shared by both source adapters.
+    /// The custodian independently authenticates the page.
+    pub fn validate(&self) -> Result<(), Refusal> {
         let n = self.dependencies.len();
         if !self.basis.0.dependencies.is_empty() || n > CLOSURE_PAGE_UNITS
+            || !self.dependencies.iter().all(|id| self.basis.scope().contains(id))
             || (!self.terminal && n != CLOSURE_PAGE_UNITS) || (n == 0 && self.ordinal != 0) {
             return Err(Refusal::InvalidHistory);
         }
+        Ok(())
+    }
+
+    fn commitment(&self) -> Result<Digest, Refusal> {
+        self.validate()?;
         let bytes = codec().serialize(self).map_err(|_| Refusal::TooLarge)?;
-        Ok(Sha256::new_with_prefix(b"rtdb/closure-page/v1\0").chain_update(bytes).finalize().into())
+        Ok(Sha256::new_with_prefix(b"rtdb/closure-page/v2\0").chain_update(bytes).finalize().into())
     }
 }
 
@@ -284,7 +298,7 @@ pub enum Observation {
     Baseline { tip: SourceTip, baseline: Baseline },
     Resumed(Advancement),
     Reconciled { position: u64, closed: BTreeSet<Digest> },
-    ReconciledPage { request: Digest, revision: Digest, closed: BTreeSet<Digest> },
+    ReconciledPage { request: Digest, revision: Digest, coverage: Digest, closed: BTreeSet<Digest> },
     Standing,
 }
 
@@ -487,7 +501,7 @@ impl Request {
                 admit_closures(db, frontier, &page.basis.0).await?;
                 let closed = db.closed(&page.dependencies)?;
                 if !closed.is_subset(&page.dependencies) { return Err(Refusal::Corrupt); }
-                Ok(Observation::ReconciledPage { request, revision: db.closure_revision(), closed })
+                Ok(Observation::ReconciledPage { request, revision: db.closure_revision(), coverage: db.closure_coverage(&page.basis), closed })
             }
         }
     }
@@ -727,7 +741,7 @@ mod tests {
         let database = [7; 16];
         let tip = SourceTip {
             writer: [1; 32], database, incarnation: Some([2; 16]), ancestry: [3; 32],
-            dependencies: BTreeSet::new(), relations: vec![Relation { table: "app.orders".into(), place: vec![5] }],
+            dependencies: BTreeSet::from([[5; 32]]), relations: vec![Relation { table: "app.orders".into(), place: vec![5] }],
             position: 10, timestamp_us: 90, digest: [4; 32],
         };
         let mut page = ClosurePage {
@@ -739,7 +753,7 @@ mod tests {
             capture: Captured {
                 head: TimedCut { basis: Cut::new(database, 16), system_time: Timestamp(100) },
                 observation: Observation::ReconciledPage {
-                    request: page.commitment().unwrap(), revision: [9; 32], closed: page.dependencies.clone(),
+                    request: page.commitment().unwrap(), revision: [9; 32], coverage: [3; 32], closed: page.dependencies.clone(),
                 },
             },
         };
@@ -753,6 +767,9 @@ mod tests {
         assert!(answer.check(&Request::ReconcilePage(page.clone())).is_err());
         answer.closure_revision = [6; 32];
         assert!(answer.check(&request).is_err());
+        page.dependencies = BTreeSet::from([[6; 32]]);
+        assert!(page.validate().is_err());
+        page.dependencies = BTreeSet::from([[5; 32]]);
         page.terminal = false;
         assert!(page.commitment().is_err());
         page.dependencies = (0..=CLOSURE_PAGE_UNITS).map(|i| unit_id(&i.to_be_bytes())).collect();

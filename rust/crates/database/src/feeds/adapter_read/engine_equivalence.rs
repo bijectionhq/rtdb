@@ -938,6 +938,19 @@ pub fn transition_observations<R: Reference>() {
         ] {
             assert!(matches!(answer, Observation::ReconciledPage { closed, .. } if closed == affected));
         }
+        let Observation::ReconciledPage { revision, coverage, .. } = hosted(&pair.hosted, page(&remote)).await
+            else { panic!("hosted closure page") };
+        let scope = observation::ClosureBasis::new(&remote);
+        let unrelated = (0..256).map(|id| format!("outside/{id}").into_bytes())
+            .find(|unit| !scope.scope().contains(&observation::unit_id(unit))).unwrap();
+        pair.apply(vec![Mutation::Erase(EraseUnits {
+            units: [unrelated].into(), permit: [9; 32], hold: None, requested_at: None,
+        })]).await;
+        let Observation::ReconciledPage { revision: changed, coverage: retained, closed, .. } =
+            hosted(&pair.hosted, page(&remote)).await else { panic!("lost inventory") };
+        assert_ne!(revision, changed);
+        assert_eq!(coverage, retained);
+        assert_eq!(closed, affected);
         for answer in [
             hosted(&pair.hosted, Request::Reconcile { prior: remote }).await,
             pair.embedded.observe(Request::Reconcile { prior: local }).await,

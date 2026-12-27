@@ -235,7 +235,14 @@ pub struct LineageErasures {
 /// borrowed snapshots and history projections. Warming a stamp cannot
 /// change the identity or equality of the masks.
 #[derive(Clone, Debug, Default)]
-struct ClosureStamp(std::sync::OnceLock<[u8; 32]>);
+struct ClosureStamp(std::sync::OnceLock<std::sync::Arc<ClosureEvidence>>);
+
+#[derive(Debug)]
+struct ClosureEvidence {
+    revision: [u8; 32],
+    retired: [u8; 32],
+    prefixes: Vec<(u16, [u8; 32])>,
+}
 
 impl PartialEq for ClosureStamp {
     fn eq(&self, _: &Self) -> bool { true }
@@ -798,15 +805,61 @@ impl LineageErasures {
     /// Compute once when installing a changed mask. A page at the same
     /// admission reads this commitment without hashing all closed units.
     pub fn closure_revision(&self) -> [u8; 32] {
-        *self.closure_stamp.0.get_or_init(|| {
+        self.closure_evidence().revision
+    }
+
+    /// Only known disjoint in-memory membership changes can be ignored.
+    /// Older runs are opaque, so every retirement invalidates the pass.
+    pub fn closure_coverage(&self, scope: &rtdb_history::archive::ClosureScope) -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        let evidence = self.closure_evidence();
+        let mut stamp = Sha256::new_with_prefix(b"rtdb/lineage/selection/v1\0");
+        stamp.update(evidence.retired);
+        for (prefix, digest) in &evidence.prefixes {
+            if scope.contains_prefix(*prefix) {
+                stamp.update(prefix.to_be_bytes());
+                stamp.update(digest);
+            }
+        }
+        stamp.finalize().into()
+    }
+
+    fn closure_evidence(&self) -> &ClosureEvidence {
+        self.closure_stamp.0.get_or_init(|| {
             use sha2::{Digest, Sha256};
+            use rtdb_history::archive::ClosureScope;
             let mut stamp = Sha256::new_with_prefix(b"rtdb/lineage/closure/v1\0");
             stamp.update(self.read_fingerprint());
+            let mut retired = Sha256::new_with_prefix(b"rtdb/lineage/retired/v1\0");
             for (issuer, through) in self.retired() {
                 stamp.update(issuer);
                 stamp.update(through.to_be_bytes());
+                retired.update(issuer);
+                retired.update(through.to_be_bytes());
+                // An opened run can cover more than the retirement floor.
+                // Its answers may advance without another floor change.
+                if let Some(run) = self.runs.get(&issuer) {
+                    retired.update([1]);
+                    retired.update(run.0.through().to_be_bytes());
+                } else {
+                    retired.update([0]);
+                }
             }
-            stamp.finalize().into()
+            // Sorted keys let us finalize one prefix at a time. At most
+            // 65536 commitments are shared across clones of this snapshot.
+            let mut prefixes = Vec::new();
+            let mut keys = self.closed.keys().peekable();
+            while let Some(first) = keys.next() {
+                let prefix = ClosureScope::prefix(first);
+                let mut digest = Sha256::new_with_prefix(first);
+                while let Some(unit) = keys.next_if(|unit| ClosureScope::prefix(unit) == prefix) {
+                    digest.update(unit);
+                }
+                prefixes.push((prefix, digest.finalize().into()));
+            }
+            std::sync::Arc::new(ClosureEvidence {
+                revision: stamp.finalize().into(), retired: retired.finalize().into(), prefixes,
+            })
         })
     }
 
@@ -903,8 +956,12 @@ impl LineageErasures {
 
     /// Gives the masks the open runs of `issuer`. The ones that reach further stay.
     pub fn open_runs(&mut self, issuer: [u8; 16], runs: Arc<dyn RunsOfUnits>) {
-        let held = self.runs.entry(issuer).or_insert_with(|| Asked(Arc::clone(&runs)));
-        if mask_step::open_runs_replaces(held.0.through(), runs.through()) { *held = Asked(runs); }
+        if self.runs.get(&issuer).is_some_and(|held|
+            !mask_step::open_runs_replaces(held.0.through(), runs.through())) {
+            return;
+        }
+        self.runs.insert(issuer, Asked(runs));
+        self.closure_stamp = ClosureStamp::default();
     }
 
     /// The newest retired entry of each ledger that retired one.
@@ -1606,7 +1663,10 @@ mod tests {
         assert!(fork.runs_to_ask(&gone).is_none());
         fork.open_runs([8; 16], Arc::new(Runs(2, gone)));
         assert_eq!((fork.closes(&other), fork.runs_to_ask(&gone).unwrap().len()), (Closes::Open, 2));
+        let scope = rtdb_history::archive::ClosureScope::new(&[other]);
+        let before = fork.closure_coverage(&scope);
         fork.open_runs([8; 16], Arc::new(Runs(3, other)));
+        assert_ne!(before, fork.closure_coverage(&scope));
         assert_eq!(fork.runs_to_ask(&gone).unwrap().iter().map(|runs| runs.through()).collect::<Vec<_>>(), [5]);
         assert_eq!(fork.runs_to_ask(&other).unwrap().iter().map(|runs| runs.through()).collect::<Vec<_>>(), [3]);
         assert!(!fork.closes_in_memory(&gone));
@@ -1912,6 +1972,25 @@ fn the_mask_commits_sorted_custody_scalar_coordinates_and_preserves_zero() {
 }
 
 #[cfg(test)]
+#[test]
+fn selection_coverage_ignores_only_disjoint_closures() {
+    let mut mask = LineageErasures::default();
+    let scope = rtdb_history::archive::ClosureScope::new(&[[255; 32]]);
+    let before = mask.closure_coverage(&scope);
+    mask.close_units([[0; 32]], Timestamp(3));
+    assert_eq!(before, mask.closure_coverage(&scope));
+    let mut collision = [255; 32];
+    collision[31] = 0;
+    mask.close_units([collision], Timestamp(4));
+    let after = mask.closure_coverage(&scope);
+    assert_ne!(before, after);
+    mask.close_units([[255; 32]], Timestamp(5));
+    let selected = mask.closure_coverage(&scope);
+    assert_ne!(after, selected);
+    mask.retire_through([2; 16], 1);
+    assert_ne!(selected, mask.closure_coverage(&scope));
+}
+
 #[test]
 fn a_warmed_closure_revision_follows_every_part_of_the_admission() {
     let mut mask = LineageErasures::default();

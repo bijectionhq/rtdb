@@ -2030,6 +2030,12 @@ invariant AlignedBirth {
 -- The custodian authenticates page order and completeness, including the empty terminal selection.
 -- A changing closure revision permits further denials but cannot justify a mixed-revision completion without independent proof of the affected population.
 -- A swept prefix survives unrelated closure changes only if the exact affected population still agrees.
+-- The authenticated inventory marks every 16-bit digest prefix used by the selection.
+-- Every page member must be marked.
+-- Hosted coverage commits to the writer, all retired and open-run watermarks and membership of every marked closure bucket.
+-- A disjoint in-memory change preserves this evidence.
+-- Collisions permit a conservative revisit.
+-- The full observed closure revision continues to bind the writer loan, the journal and the final admission.
 -- RTDB returns the same next-page, revisit or complete decision for both forms of traversal.
 -- An observed page requires a consecutive ordinal and strictly increasing dependency keys.
 -- An indexed writer may rewind at most 256 recent first insertions to reconstruct the exact previous lineage revision.

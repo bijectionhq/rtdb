@@ -16,6 +16,38 @@ pub type Digest = [u8; 32];
 pub type RowKey = [u8; 32];
 pub type SubjectId = [u8; 32];
 
+/// Fixed-size conservative index of an immutable dependency selection.
+/// A missing prefix proves disjointness. A hit can require an extra visit
+/// but never replaces an exact membership or closure lookup.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ClosureScope(Box<[[u64; 32]; 32]>);
+
+#[allow(clippy::indexing_slicing, reason = "A 16-bit prefix has two five-bit word coordinates and one six-bit offset.")]
+impl ClosureScope {
+    pub fn prefix(unit: &Digest) -> u16 {
+        let [a, b, ..] = *unit;
+        u16::from_be_bytes([a, b])
+    }
+
+    pub fn new<'a>(units: impl IntoIterator<Item = &'a Digest>) -> Self {
+        let mut words = Box::new([[0; 32]; 32]);
+        for unit in units {
+            let i = usize::from(Self::prefix(unit));
+            words[i >> 11][(i >> 6) & 31] |= 1_u64 << (i & 63);
+        }
+        Self(words)
+    }
+
+    pub fn contains_prefix(&self, prefix: u16) -> bool {
+        let i = usize::from(prefix);
+        self.0[i >> 11][(i >> 6) & 31] & (1_u64 << (i & 63)) != 0
+    }
+
+    pub fn contains(&self, unit: &Digest) -> bool {
+        self.contains_prefix(Self::prefix(unit))
+    }
+}
+
 /// A row depends on a single opaque erasure unit. The owner chooses its
 /// policy label and the protected representation of the value.
 #[derive(Eq, PartialEq, Serialize, Deserialize)]

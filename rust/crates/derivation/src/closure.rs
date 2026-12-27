@@ -4,7 +4,7 @@ use std::{collections::{BTreeSet, VecDeque}, sync::Arc};
 
 use rtdb_history::archive::{Digest, Refusal, SourceTip};
 use rtdb_typed::replication::observation::{
-    CLOSURE_PAGE_UNITS, ClosureCursor, ClosurePage, Observation, PublicationSource, Request,
+    CLOSURE_PAGE_UNITS, ClosureBasis, ClosureCursor, ClosurePage, Observation, PublicationSource, Request,
 };
 use sha2::{Digest as _, Sha256};
 
@@ -94,6 +94,7 @@ impl Window {
         prefix: Option<ClosureCursor>, page: &ClosurePage, revision: Digest, closed: BTreeSet<Digest>,
     ) -> Result<Self, Refusal> {
         if page.ordinal != prefix.map_or(0, |p| p.ordinal) { return Err(Refusal::InvalidHistory); }
+        page.validate()?;
         Self::new(prefix, revision, None, page.terminal, &page.dependencies, closed,
             prefix.is_none_or(|p| p.revision == revision))
     }
@@ -132,6 +133,21 @@ impl Index {
     /// Recheck a finished selection after the provider's final effects.
     pub fn covers(&self, previous: &Self, dependencies: &BTreeSet<Digest>) -> bool {
         self.unchanged(previous.revision, previous.count, |id| dependencies.contains(id))
+    }
+
+    /// Recheck a finished inventory without reopening its full manifest.
+    pub fn covers_inventory(&self, previous: &Self, basis: &ClosureBasis) -> bool {
+        self.unchanged(previous.revision, previous.count, |id| basis.scope().contains(id))
+    }
+
+    /// The caller authenticates the page including its inventory scope.
+    pub fn inventory_page(&self, page: &ClosurePage, prefix: Option<ClosureCursor>) -> Result<Window, Refusal> {
+        if page.ordinal != prefix.map_or(0, |p| p.ordinal) { return Err(Refusal::InvalidHistory); }
+        page.validate()?;
+        let unchanged = prefix.is_none_or(|p| p.lineage_count.is_some_and(|count|
+            self.unchanged(p.revision, count, |id| *id <= p.through && page.basis.scope().contains(id))));
+        Window::new(prefix, self.revision, Some(self.count), page.terminal,
+            &page.dependencies, self.affected(&page.dependencies), unchanged)
     }
 
     pub fn affected(&self, dependencies: &BTreeSet<Digest>) -> BTreeSet<Digest> {
@@ -178,11 +194,11 @@ pub async fn observed_page<T>(
     let request = Request::ReconcilePage(page);
     source.with_capture(request.clone(), |capture| {
         capture.check(&request)?;
-        let Observation::ReconciledPage { revision, closed, .. } = capture.observation else {
+        let Observation::ReconciledPage { revision, coverage, closed, .. } = capture.observation else {
             return Err(Refusal::Corrupt);
         };
         let Request::ReconcilePage(page) = request else { return Err(Refusal::Corrupt) };
-        let window = Window::observed(prefix, &page, revision, closed)?;
+        let window = Window::observed(prefix, &page, coverage, closed)?;
         Ok(publish(capture.head.basis.position(), revision, window))
     }).await?
 }
