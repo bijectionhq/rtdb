@@ -41470,6 +41470,7 @@ rust/crates/value/src/epoch_timestamp.rs	from_epoch_parts	shell	maps each typed 
 rust/crates/value/src/epoch_timestamp.rs	next	shell	delegates to following with the typed refusal at the final chronon
 rust/crates/value/src/epoch_timestamp.rs	no_following_chronon	shell	names the overflow refusal for the final chronon
 rust/crates/value/src/error.rs	capacity_exceeded	shell	raises the kind under its own code
+rust/crates/value/src/error.rs	class	shell	Passes the stored detail and kind to classify for the caller action.
 rust/crates/value/src/error.rs	code	shell	Names each route refusal and forwards overload dimensions to overload_code.
 rust/crates/value/src/error.rs	cut_undone	shell	names the code and words of an undone cut
 rust/crates/value/src/error.rs	deserialize	shell	reads the context in the form that context_as_text names
@@ -41498,12 +41499,6 @@ rust/crates/value/src/error/after_apply.rs	behind	shell	wraps the anomaly after 
 rust/crates/value/src/error/after_apply.rs	behind_what_stands	shell	marks only the failure isolated by after_apply_step and forwards the unchanged result
 rust/crates/value/src/error/after_apply.rs	from	shell	Delegates anomaly conversion to MayStand::behind and MayStand::into_anomaly.
 rust/crates/value/src/error/after_apply.rs	into_anomaly	shell	unwraps the marked anomaly under the MayStand invariant
-rust/crates/value/src/error/class.rs	availability_class	shell	Distinguishes missing, retired and uncertain reads from availability failures.
-rust/crates/value/src/error/class.rs	class	shell	Combines public detail and kind through the verified classify precedence.
-rust/crates/value/src/error/class.rs	conflict_class	shell	Maps conflict variants to the caller action for that refusal.
-rust/crates/value/src/error/class.rs	detail_class	shell	Projects request and placement details to their stable public classes.
-rust/crates/value/src/error/class.rs	history_class	shell	Projects retention, erasure and uncertainty details.
-rust/crates/value/src/error/class.rs	kind_class	shell	Dispatches typed anomalies to the corresponding caller action family.
 rust/crates/value/src/error/facts.rs	answer_floor	shell	reads one number
 rust/crates/value/src/error/facts.rs	current_lineage	shell	all_of_three of the verified facts_step decides
 rust/crates/value/src/error/facts.rs	current_root_version	shell	reads one number
@@ -41549,7 +41544,6 @@ rust/crates/value/src/exact_sum.rs	aligned	shell	Uses addend_sign for zero and p
 rust/crates/value/src/exact_sum.rs	at_scale	shell	Applies both exact divisions selected by scale_parts to the magnitude from signed_size and restores its sign.
 rust/crates/value/src/exact_sum.rs	average	shell	reads the double of the proved mean_bits
 rust/crates/value/src/exact_sum.rs	changed	shell	Applies changed_count and resets an empty sum. Otherwise composes scaled, weighted_negative, limb addition and sum_fits on a private copy.
-rust/crates/value/src/exact_sum.rs	decimal_mean	shell	divides the signed size by the scaled count through rounded_ratio
 rust/crates/value/src/exact_sum.rs	exact_text	shell	names the case that chosen gives; for a decimal, whole_digits splits the digits and shows_point judges the fraction
 rust/crates/value/src/exact_sum.rs	fits_scale	shell	Reports whether at_scale returned an exact coefficient.
 rust/crates/value/src/exact_sum.rs	is_special	shell	asks the proved chosen and special
@@ -41616,22 +41610,12 @@ rust/crates/value/src/instant_text.rs	parse_offset	shell	reads Z or the offset t
 rust/crates/value/src/instant_text.rs	to_iso_string	shell	formats the parts that iso_step::civil_parts, time_of_day and shown_fraction and calendar_step::form_of give
 rust/crates/value/src/instant_text.rs	try_from	shell	hands both parts to Instant::new
 rust/crates/value/src/key_id.rs	attached	shell	reads the listed units; key_id_step::carried decides what the cell says of its row
-rust/crates/value/src/key_id.rs	from_iter	shell	records each purged generation unit
-rust/crates/value/src/key_id.rs	get	shell	one lookup by digest; key_id_step::can_answer skips an empty ledger
-rust/crates/value/src/key_id.rs	held_source	shell	one digest; key_id_step::tagged lays the unit out
-rust/crates/value/src/key_id.rs	held_unit	shell	one digest; key_id_step::anchored lays the unit out
 rust/crates/value/src/key_id.rs	intersects	shell	one library comparison of two sets
-rust/crates/value/src/key_id.rs	is_held_source	shell	passes the tag to held_form::is_tagged; open callees: is_tagged (value/src/key_id/held_form.rs)
-rust/crates/value/src/key_id.rs	is_held_unit	shell	passes the tag to held_form::is_anchored; open callees: is_anchored (value/src/key_id/held_form.rs)
-rust/crates/value/src/key_id.rs	join	shell	records each entry of the other ledger
 rust/crates/value/src/key_id.rs	names_receipt_dependency	shell	one comparison with the reserved prefix
 rust/crates/value/src/key_id.rs	new	shell	refuses the empty set
 rust/crates/value/src/key_id.rs	of	shell	one digest of the unit under its domain, beside its prefix number
 rust/crates/value/src/key_id.rs	of_marker_id	shell	takes an id of 32 bytes as the digest that it is
-rust/crates/value/src/key_id.rs	record	shell	keeps the greater generation of one entry
 rust/crates/value/src/key_id.rs	require_application_column	shell	one comparison with the reserved name, then its refusal
-rust/crates/value/src/key_id.rs	unit_id_too_short	shell	one fixed refusal
-rust/crates/value/src/key_id.rs	unit_prefix_number	shell	reads the first eight bytes, or refuses a shorter unit
 rust/crates/value/src/key_id.rs	untyped_row_keeps_units	shell	one fixed refusal
 rust/crates/value/src/key_range.rs	bounded	shell	key-range keeps the upper bound present and forwards both endpoints to new
 rust/crates/value/src/key_range.rs	new	shell	key-range binds checked to the original endpoints and the invalid range refusal
