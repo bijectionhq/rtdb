@@ -10,12 +10,12 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, fold_area))]
 use super::relation::flat;
 use rtdb_value::keyed::Tables;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, fold_area))]
 use rtdb_value::keyed::owned;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, fold_area))]
 use vstd::prelude::*;
 
 /// The writes of one group by the table they write. A table is here only once some write names it.
@@ -24,7 +24,7 @@ pub(super) struct ByTable<K, W> {
     writes: Vec<Vec<W>>,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, fold_area))]
 verus! {
     /// What `given` holds for `table`, in the order it was given.
     pub open spec fn written<K, W>(given: Seq<(K, W)>, table: K) -> Seq<W>
@@ -125,8 +125,8 @@ verus! {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_verify)]
+#[cfg(all(verus_keep_ghost, fold_area))]
 verus! {
     pub type BuildModel<K, W, L> = spec_fn(K, Seq<W>, L) -> bool;
     pub type NamesModel<S, K, W> = spec_fn(S) -> Seq<(K, W)>;
@@ -135,21 +135,21 @@ verus! {
     pub type BatchModel<W, B> = spec_fn(W) -> Option<(usize, B)>;
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_verify)]
 impl<K, W> ByTable<K, W> {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.groups(Seq::empty())))]
+    #[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(out => ensures out.groups(Seq::empty())))]
     fn new() -> Self {
         Self { tables: Vec::new(), writes: Vec::new() }
     }
 
     /// Adds the next write of the group.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(
         with Ghost(given): Ghost<Seq<(K, W)>>
         requires old(self).groups(given), decides(same),
         ensures final(self).groups(given.push((table, write))),
     ))]
     fn put<Same: Fn(&K, &K) -> bool>(&mut self, table: K, write: W, same: Same) {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, fold_area))]
         proof_decl! {
             let ghost tables = self.tables@;
             let ghost held = self.writes@;
@@ -157,7 +157,7 @@ impl<K, W> ByTable<K, W> {
             let ghost next = given.push(one);
         }
         let mut i = 0usize;
-        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+        #[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(
             invariant
                 decides(same),
                 old(self).groups(given),
@@ -171,7 +171,7 @@ impl<K, W> ByTable<K, W> {
         while i < self.tables.len() {
             if same(&self.tables[i], &table) {
                 self.writes[i].push(write);
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, fold_area))]
                 proof! {
                     assert(tables[i as int] == one.0);
                     assert forall|k: int| 0 <= k < tables.len() implies
@@ -189,18 +189,18 @@ impl<K, W> ByTable<K, W> {
             }
             i += 1;
         }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, fold_area))]
         proof! {
             assert(!names(tables, one.0));
             absent(given, tables, one.0);
         }
         let mut first = Vec::new();
         first.push(write);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, fold_area))]
         proof! { assert(first@ =~= Seq::<W>::empty().push(one.1)); }
         self.tables.push(table);
         self.writes.push(first);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, fold_area))]
         proof! {
             let last = tables.len() as int;
             assert(self.tables@ =~= tables.push(one.0));
@@ -232,7 +232,7 @@ impl<K, W> ByTable<K, W> {
 
     /// Each table of the group as `append` builds it from all of that table's writes. A refused table refuses the group,
     /// so no caller sees some of the tables.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(out =>
         with Ghost(builds): Ghost<BuildModel<K, W, L>>
         requires
             self.keys().len() == self.lists(),
@@ -251,7 +251,7 @@ impl<K, W> ByTable<K, W> {
     where K: Copy {
         let mut built: Vec<(K, L)> = Vec::with_capacity(self.tables.len());
         let mut i = 0usize;
-        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+        #[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(
             invariant
                 i <= self.tables@.len(),
                 self.tables@.len() == self.writes@.len(),
@@ -274,7 +274,7 @@ impl<K, W> ByTable<K, W> {
     }
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, fold_area))]
 verus! {
     impl<K, W> ByTable<K, W> {
         pub closed spec fn lists(&self) -> nat { self.writes@.len() }
@@ -364,7 +364,7 @@ verus! {
 /// Adds the rows of `writes` to `tables`: every table then shows the rows it had, followed by every row that the writes
 /// hold for it, in order. So a table that no write names shows what it showed. A refused table refuses the group, and
 /// `tables` is left as it was. `named` lists the tables of one write with what it holds for each.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(out =>
     requires
         decides(same), total_named(named),
         forall|held: Option<&L>, table: &K, writes: &Vec<W>| #[trigger] append.requires((held, table, writes)),
@@ -378,15 +378,15 @@ pub(super) fn install<
     S, K: Copy, W: Copy, L, E, M: Tables<K, L>, Named: Fn(&S) -> Vec<(K, W)>,
     Same: Copy + Fn(&K, &K) -> bool, Append: Fn(Option<&L>, &K, &Vec<W>) -> Result<L, E>,
 >(tables: &mut M, writes: &[S], named: Named, same: Same, append: Append) -> Result<(), E> {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, fold_area))]
     proof_decl! { let ghost names_of = names_of_fn(named); }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, fold_area))]
     proof! { total_named_projects(named); }
     let mut group = ByTable::new();
     let mut i = 0usize;
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, fold_area))]
     proof! { assert(writes@.take(0) =~= Seq::<S>::empty()); }
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(
         invariant
             i <= writes@.len(), decides(same), group.groups(flat(writes@.take(i as int), names_of)),
             forall|write: &S| #[trigger] named.requires((write,)),
@@ -396,25 +396,25 @@ pub(super) fn install<
     while i < writes.len() {
         let list = named(&writes[i]);
         let mut j = 0usize;
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, fold_area))]
         proof_decl! { let ghost given = flat(writes@.take(i as int), names_of); }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, fold_area))]
         proof! { assert(given + list@.take(0) =~= given); }
-        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+        #[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(
             invariant j <= list@.len(), decides(same), group.groups(given + list@.take(j as int)),
             decreases list@.len() - j,
         ))]
         while j < list.len() {
             let (table, write) = list[j];
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, fold_area))]
             proof! {
                 assert((given + list@.take(j as int)).push((table, write)) =~= given + list@.take(j + 1));
             }
-            #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(with Ghost(given + list@.take(j as int))))]
+            #[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(with Ghost(given + list@.take(j as int))))]
             group.put(table, write, same);
             j += 1;
         }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, fold_area))]
         proof! {
             assert(list@.take(j as int) =~= list@);
             assert(writes@.take(i + 1).drop_last() =~= writes@.take(i as int));
@@ -422,7 +422,7 @@ pub(super) fn install<
         }
         i += 1;
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, fold_area))]
     proof_decl! {
         let ghost given = flat(writes@, names_of);
         let ghost before = |table: K| old(tables).held(table);
@@ -430,25 +430,25 @@ pub(super) fn install<
             forall|rows_of: RowsModel<W>, shows: ShowsModel<L>| #[trigger] appends(append, rows_of, shows) ==>
                 shows(made) == rows_shown(before(table), shows) + flat(list, rows_of);
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, fold_area))]
     proof! {
         assert(writes@.take(i as int) =~= writes@);
         group.exact(given);
         group.listed(given);
     }
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(with Ghost(builds)))]
+    #[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(with Ghost(builds)))]
     let built = group.installed(&*tables, append);
     let mut built = match built { Ok(built) => built, Err(error) => return Err(error) };
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, fold_area))]
     proof_decl! { let ghost all = built@; }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, fold_area))]
     proof! {
         assert(all.take(all.len() as int) =~= all);
         assert forall|a: int, b: int| 0 <= a < b < all.len() implies (#[trigger] all[a]).0 != (#[trigger] all[b]).0 by {
             assert(group.keys()[a] != group.keys()[b]);
         }
     }
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(
         invariant
             built@.len() <= all.len(), built@ == all.take(built@.len() as int),
             forall|a: int, b: int| 0 <= a < b < all.len() ==> (#[trigger] all[a]).0 != (#[trigger] all[b]).0,
@@ -459,11 +459,11 @@ pub(super) fn install<
         decreases built@.len(),
     ))]
     while built.len() > 0 {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, fold_area))]
         proof_decl! { let ghost last = built@.len() - 1; }
         if let Some((table, made)) = built.pop() {
             tables.set(table, made);
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, fold_area))]
             proof! {
                 assert(built@ =~= all.take(last));
                 assert(all[last] == (table, made));
@@ -478,7 +478,7 @@ pub(super) fn install<
             }
         }
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, fold_area))]
     proof! {
         assert forall|rows_of: RowsModel<W>, shows: ShowsModel<L>| #[trigger] appends(append, rows_of, shows) implies
             forall|table: K| rows_shown(#[trigger] tables.held(table), shows)
@@ -506,7 +506,7 @@ pub(super) fn install<
 
 /// The batches one table takes from `writes`, each at the row address right after the rows before it, and the address
 /// after the last. `None` when the addresses run out. A write with no batch, or with an empty one, adds no row.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(out =>
     with Ghost(model): Ghost<BatchModel<W, B>>
     requires
         forall|write: &W| #[trigger] batch.requires((write,)),
@@ -521,9 +521,9 @@ pub(super) fn laid<W, B, Batch: Fn(&W) -> Option<(usize, B)>>(
     let mut runs: Vec<(u32, B)> = Vec::with_capacity(writes.len());
     let mut end = first;
     let mut i = 0usize;
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, fold_area))]
     proof! { assert(writes@.take(0) =~= Seq::<W>::empty()); }
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(
         invariant
             i <= writes@.len(),
             forall|write: &W| #[trigger] batch.requires((write,)),
@@ -534,12 +534,12 @@ pub(super) fn laid<W, B, Batch: Fn(&W) -> Option<(usize, B)>>(
     ))]
     while i < writes.len() {
         let held = batch(&writes[i]);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, fold_area))]
         proof_decl! {
             let ghost before = holding(writes@.take(i as int), model);
             let ghost laid_before = runs@;
         }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, fold_area))]
         proof! {
             let next = writes@.take(i + 1);
             assert(next.drop_last() =~= writes@.take(i as int));
@@ -549,12 +549,12 @@ pub(super) fn laid<W, B, Batch: Fn(&W) -> Option<(usize, B)>>(
         }
         if let Some((count, rows_of)) = held {
             if count > 0 {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, fold_area))]
                 proof! { rows_push(before, (count, rows_of)); }
                 if count > (u32::MAX - end) as usize { return None; }
                 runs.push((end, rows_of));
                 end += count as u32;
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, fold_area))]
                 proof! {
                     let after = before.push((count, rows_of));
                     assert forall|k: int| 0 <= k < runs@.len() implies (#[trigger] runs@[k]).1 == after[k].1
@@ -571,7 +571,7 @@ pub(super) fn laid<W, B, Batch: Fn(&W) -> Option<(usize, B)>>(
         }
         i += 1;
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, fold_area))]
     proof! { assert(writes@.take(i as int) =~= writes@); }
     Some((runs, end))
 }

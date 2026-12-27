@@ -1,6 +1,8 @@
 {
   "summary": "The rows an applied group of staged writes adds to the live tables. Every table the writes name is built once, from the rows it had and all of its own writes in apply order; a table no write names is left as it was; a refused table gives no answer. Inside a table every batch that holds a row takes the next row addresses, with no hole and no overlap. A group installed at once and the same records installed in two groups leave the same rows. The relation of a table then holds the rows it had and after them the rows of every batch, whichever small neighbours were joined, and a lookup by address reads the row that stands there; a scan from a row starts at the first batch that holds it or a later row, every earlier batch ending at or before it. Premises: a joined Arrow batch holds the rows of its inputs in order, the persistent vector is a sequence, the persistent map of tables is a map, and TableRef equality is equality of names.",
   "flags": [
+    "--cfg",
+    "fold_area",
     "--no-external-by-default",
     "--triggers-mode",
     "silent",

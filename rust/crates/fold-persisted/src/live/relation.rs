@@ -11,23 +11,23 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_value::algebra::cut;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, fold_area))]
 use rtdb_value::algebra::fold;
 
 use super::install::laid;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, fold_area))]
 use super::install::{follows, holding, rows};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, fold_area))]
 use vstd::prelude::*;
 
 /// A tail is joined only within this many rows, so one join copies a bounded amount.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_verify)]
 pub const MAX_PACKED_ROWS: usize = 128;
 /// How many batches of one level one join takes.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_verify)]
 pub const FAN_IN: usize = 8;
 /// One join copies at most this many bytes.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_verify)]
 pub const MAX_PACKED_BYTES: usize = 256 * 1024;
 
 /// How a relation reads and edits its end of `(start, batch)` entries.
@@ -40,7 +40,7 @@ pub struct BatchStore<Len, WeighAt, GetAt, Push, Pop> {
     pub pop: Pop,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, fold_area))]
 verus! {
     pub open spec fn store_callable<
         B, T, Len: Fn(&T) -> usize, WeighAt: Fn(&T, usize) -> (usize, u8),
@@ -83,7 +83,7 @@ verus! {
     }
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, fold_area))]
 verus! {
     /// What a batch holds. A row is named by a number, so any reading of rows can stand here.
     pub type RowsOf<B> = spec_fn(B) -> Seq<int>;
@@ -329,7 +329,7 @@ pub struct Part {
     pub alike: bool,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, fold_area))]
 verus! {
     pub open spec fn rows_in_parts(parts: Seq<Part>) -> int
         decreases parts.len(),
@@ -371,7 +371,7 @@ verus! {
 /// The level of the batch that joins a run, or none where the run stays as it is. A batch with a column of its own beside the
 /// plain layout, with another schema or with another budget is never joined: its rows would lose what that column says, or be
 /// paid for by nobody.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(out =>
     ensures out == if may_join(parts@) && parts@[0].level < u8::MAX { Some((parts@[0].level + 1) as u8) } else { None },
 ))]
 pub fn joined_level(parts: &[Part]) -> Option<u8> {
@@ -380,7 +380,7 @@ pub fn joined_level(parts: &[Part]) -> Option<u8> {
     let mut rows = 0usize;
     let mut bytes = 0usize;
     let mut at = 0usize;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(
         invariant
             at <= parts@.len(), 2 <= parts@.len(), level == parts@[0].level,
             rows == rows_in_parts(parts@.take(at as int)), rows <= MAX_PACKED_ROWS,
@@ -390,7 +390,7 @@ pub fn joined_level(parts: &[Part]) -> Option<u8> {
     ))]
     while at < parts.len() {
         let part = &parts[at];
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, fold_area))]
         proof! {
             let next = parts@.take(at as int + 1);
             assert(next.drop_last() =~= parts@.take(at as int));
@@ -403,14 +403,14 @@ pub fn joined_level(parts: &[Part]) -> Option<u8> {
         bytes += part.bytes;
         at += 1;
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, fold_area))]
     proof! { assert(parts@.take(at as int) =~= parts@); }
     if level == u8::MAX { None } else { Some(level + 1) }
 }
 
 /// How many batches at the tail one join takes, or none. They have one level, stay within [`MAX_PACKED_ROWS`] together,
 /// and hold at least twice the rows of the largest, so a row is copied a bounded number of times over its life.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(out =>
     requires
         forall|t: &T| #[trigger] len.requires((t,)),
         forall|t: &T, n: usize, i: usize|
@@ -435,7 +435,7 @@ fn joinable<B, T, Len: Copy + Fn(&T) -> usize, WeighAt: Copy + Fn(&T, usize) -> 
     let mut rows = 0usize;
     let mut largest = 0usize;
     let mut taken = 0usize;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(
         invariant
             len.ensures((batches,), count), 0 < count,
             forall|t: &T, n: usize, i: usize|
@@ -468,7 +468,7 @@ fn joinable<B, T, Len: Copy + Fn(&T) -> usize, WeighAt: Copy + Fn(&T, usize) -> 
 
 /// Joins the last batches of one level into one, when enough small ones stand there. The rows and their addresses stay as
 /// they were. Returns the updated store and whether it joined, after which fewer batches are left.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(out =>
     requires
         store_callable(store),
         forall|run: &[(u32, B)]| run@.len() > 0 ==> #[trigger] join.requires((run,)),
@@ -492,14 +492,14 @@ fn pack_tail<
 >(
     mut batches: T, starts: &mut Vec<u32>, store: BatchStore<Len, WeighAt, GetAt, Push, Pop>, join: Join,
 ) -> (T, bool) {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, fold_area))]
     proof_decl! { let ghost witness = choose|c: spec_fn(T) -> Seq<(u32, B)>| store_ready(store, c); }
     let taken = joinable::<B, _, _, _>(&batches, store.len, store.weigh_at);
     let Some(taken) = taken else { return (batches, false); };
     let count = (store.len)(&batches);
     let first = count - taken;
     let mut tail: Vec<(u32, B)> = Vec::with_capacity(taken);
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(
         invariant
             store_ready(store, witness),
             first + taken == count, count == witness(batches).len(),
@@ -513,18 +513,18 @@ fn pack_tail<
     }
     let Some(joined) = join(tail.as_slice()) else { return (batches, false); };
     let start = tail[0].0;
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, fold_area))]
     proof_decl! {
         let ghost before_store = batches;
         let ghost addresses = starts@;
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, fold_area))]
     proof! {
         assert((first + 0int) as usize == first);
         assert(store.get_at.ensures((&before_store, (first + 0int) as usize), tail@[0]));
     }
     let mut left = count;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(
         invariant
             store_ready(store, witness),
             first <= left <= count, count == witness(before_store).len(),
@@ -536,7 +536,7 @@ fn pack_tail<
     while left > first {
         batches = (store.pop)(batches);
         let _ = starts.pop();
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, fold_area))]
         proof! {
             assert forall|contents: spec_fn(T) -> Seq<(u32, B)>| #[trigger] store_ready(store, contents)
                 implies contents(batches) == contents(before_store).take(left - 1) by {
@@ -548,11 +548,11 @@ fn pack_tail<
         }
         left -= 1;
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, fold_area))]
     proof_decl! { let ghost joined_val = joined; }
     batches = (store.push)(batches, (start, joined));
     starts.push(start);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, fold_area))]
     proof! {
         assert(store.get_at.ensures((&before_store, first), tail@[0]));
         assert forall|contents: spec_fn(T) -> Seq<(u32, B)>| #[trigger] store_ready(store, contents) implies {
@@ -608,7 +608,7 @@ pub struct Packing<Weigh, Bytes, Alike, Join, Share> {
     pub share: Share,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, fold_area))]
 verus! {
     /// What [`add_group`] asks of the functions it is given.
     pub open spec fn packs<
@@ -663,7 +663,7 @@ verus! {
 /// Where the run of new batches from `from` on ends that is worth joining before it is put, or none. Its batches were
 /// never joined, have one schema and stay within the limits of one join. This avoids repeated joins of eight rows while a
 /// burst of groups commits.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(out =>
     requires
         from < incoming@.len(),
         forall|batch: &B| #[trigger] weigh.requires((batch,)),
@@ -679,7 +679,7 @@ fn run_end<
     let mut held = bytes(first);
     if level != 0 || rows == 0 || rows > MAX_PACKED_ROWS / 2 || held > MAX_PACKED_BYTES { return None; }
     let mut end = from + 1;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(
         invariant
             from < end <= incoming@.len(), rows <= MAX_PACKED_ROWS, held <= MAX_PACKED_BYTES,
             forall|batch: &B| #[trigger] weigh.requires((batch,)),
@@ -705,7 +705,7 @@ fn run_end<
 
 /// Puts `incoming` after every row of the table, in order. With `pack` small neighbours are joined, new ones first among
 /// themselves. The table then holds the rows it had and after them the rows of every incoming batch.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(out =>
     requires
         packing_ready(packing),
         store_callable(store),
@@ -733,14 +733,14 @@ pub fn add_group<
     packing: Packing<Weigh, Bytes, Alike, Join, Share>,
     store: BatchStore<Len, WeighAt, GetAt, Push, Pop>,
 ) -> T {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, fold_area))]
     proof_decl! {
         let ghost witness = choose|c: spec_fn(T) -> Seq<(u32, B)>| store_ready(store, c);
         let ghost init_store = batches;
     }
     let Packing { weigh, bytes, alike, join, share } = packing;
     let mut cursor = 0usize;
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, fold_area))]
     proof! {
         assert(incoming@.take(0) =~= Seq::<(u32, B)>::empty());
         assert forall|contents: spec_fn(T) -> Seq<(u32, B)>, rows_of: RowsOf<B>|
@@ -755,7 +755,7 @@ pub fn add_group<
             assert(held + table_rows(incoming@.take(0), rows_of) =~= held);
         }
     }
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(
         invariant
             cursor <= incoming@.len(),
             packing_ready(packing),
@@ -783,19 +783,19 @@ pub fn add_group<
         let joined = match ending {
             Some(end) => {
                 let run = incoming.split_at(end).0.split_at(cursor).1;
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, fold_area))]
                 proof! { assert(run@ =~= incoming@.subrange(cursor as int, end as int)); }
                 match join(run) { Some(batch) => Some((end, batch)), None => None }
             }
             None => None,
         };
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, fold_area))]
         proof_decl! { let ghost single = joined is None; }
         let (end, batch) = match joined {
             Some(joined) => joined,
             None => (cursor + 1, share(&incoming[cursor].1)),
         };
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, fold_area))]
         proof_decl! {
             let ghost prev_store = batches;
             let ghost prev_starts = starts@;
@@ -803,7 +803,7 @@ pub fn add_group<
         }
         batches = (store.push)(batches, (start, batch));
         starts.push(start);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, fold_area))]
         proof! {
             assert forall|contents: spec_fn(T) -> Seq<(u32, B)>| #[trigger] store_ready(store, contents) implies {
                 &&& (contents(init_store).len() == old(starts)@.len() ==> contents(batches).len() == starts@.len())
@@ -849,7 +849,7 @@ pub fn add_group<
             }
         }
         let mut packing_loop = pack;
-        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+        #[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(
             invariant
                 packing_ready(packing),
                 store_callable(store),
@@ -876,7 +876,7 @@ pub fn add_group<
         }
         cursor = end;
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, fold_area))]
     proof! { assert(incoming@.take(cursor as int) =~= incoming@); }
     batches
 }
@@ -884,7 +884,7 @@ pub fn add_group<
 /// Puts the batches of `writes` after every row of the table, whose row count is `count`: the rows it had, at the
 /// addresses they had, and then every row of the writes in order. Gives the updated store, the batches with their addresses
 /// and the new row count, or nothing when the addresses run out, before any edit. A write with no row adds none.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(out =>
     requires
         total_batch(batch),
         packing_ready(packing),
@@ -925,14 +925,14 @@ pub fn append<
     packing: Packing<Weigh, Bytes, Alike, Join, Share>,
     store: BatchStore<Len, WeighAt, GetAt, Push, Pop>,
 ) -> (T, Option<(Vec<(u32, B)>, u32)>) {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, fold_area))]
     proof_decl! { let ghost model = model_of(batch); }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, fold_area))]
     proof! { total_batch_projects(batch); }
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(with Ghost(model)))]
+    #[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(with Ghost(model)))]
     let placing = super::install::laid(writes, count, batch);
     let Some((incoming, end)) = placing else { return (batches, None); };
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, fold_area))]
     proof! {
         assert forall|contents: spec_fn(T) -> Seq<(u32, B)>, rows_of: RowsOf<B>|
             #[trigger] store_ready(store, contents)
@@ -957,7 +957,7 @@ pub fn append<
 
 /// The last batch that starts at or before `row`, and how far `row` lies past its start. In a placed table that is the
 /// batch that holds the row (`live_install::a_row_is_found`).
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(out =>
     ensures match out {
         None => starts@.len() == 0 || row < starts@[0],
         Some((index, offset)) => index < starts@.len() && starts@[index as int] + offset == row
@@ -966,17 +966,17 @@ pub fn append<
 ))]
 pub fn locate(starts: &[u32], row: u32) -> Option<(usize, u32)> {
     let test = {
-        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(held => ensures held == (*start <= row)))]
+        #[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(held => ensures held == (*start <= row)))]
         |start: &u32| -> bool { *start <= row }
     };
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, fold_area))]
     proof_with! { Ghost(|start: u32| start <= row) }
     let started = cut::partition_point(starts, test);
     if started == 0 { return None; }
     Some((started - 1, row - starts[started - 1]))
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, fold_area))]
 verus! {
     /// Where batch `index` of a relation whose batches start at `starts` ends: the next batch's start, and `end`, the
     /// end of the relation's rows, for the last.
@@ -988,7 +988,7 @@ verus! {
 /// The first batch that holds `row` or a later row, in a relation whose batches start at `starts` and whose rows end
 /// at `end`: the batch [`locate`] finds while `row` is before `end`, and none (the batch count) from `end` on. Every
 /// earlier batch ends at or before `row`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(out =>
     requires
         forall|i: int, j: int| 0 <= i <= j < starts@.len() ==> starts@[i] <= starts@[j],
         forall|i: int| 0 <= i < starts@.len() ==> starts@[i] <= end,

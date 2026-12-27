@@ -1,6 +1,8 @@
 {
   "summary": "Which column sketches the fold of an erase rewrite reads. A table that records an output of the rewrite holds them, and nothing is read. Otherwise the sketches of every output are joined, each once and in order (step). The writer and every replay use this one plan, and two reads of one rewrite end alike (every_read_of_a_rewrite_ends_alike). The port's join of one output is read in the source.",
   "flags": [
+    "--cfg",
+    "fold_area",
     "--edition",
     "2024",
     "--no-external-by-default",
