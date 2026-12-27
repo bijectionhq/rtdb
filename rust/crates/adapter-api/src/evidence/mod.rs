@@ -8,6 +8,7 @@
 use rtdb_crypto::cbor::Writer;
 
 pub mod answer;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod audit;
 pub mod certificate;
 pub mod clock_bounds;
