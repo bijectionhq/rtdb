@@ -4007,7 +4007,6 @@ dependencies = [
  "rtdb-budget",
  "rtdb-buggify",
  "rtdb-cell-records",
- "rtdb-crypto",
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-history",
@@ -4385,7 +4384,6 @@ name = "rtdb-derivation"
 version = "0.1.0"
 dependencies = [
  "bincode",
- "logkeeper-durable",
  "rtdb-effects",
  "rtdb-history",
  "rtdb-typed",
@@ -6369,7 +6367,6 @@ dependencies = [
  "rtdb-catalog",
  "rtdb-columnar",
  "rtdb-cow-tree",
- "rtdb-crypto",
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-erase-ledger",
@@ -6460,7 +6457,6 @@ dependencies = [
  "bincode",
  "bytes",
  "imbl",
- "logkeeper-durable",
  "rtdb-budget",
  "rtdb-buggify",
  "rtdb-crypto",

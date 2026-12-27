@@ -14,7 +14,6 @@ verus = ["rtdb-effects/verus", "rtdb-history/verus", "rtdb-typed/verus", "rtdb-v
 
 [dependencies]
 bincode = "1"
-logkeeper-durable.workspace = true
 rtdb-effects.workspace = true
 rtdb-history.workspace = true
 rtdb-typed.workspace = true

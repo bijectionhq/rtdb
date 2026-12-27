@@ -11283,3 +11283,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - **refactor(buggify): call fault sites directly from their owners (unverified)**
   Owes `cargo test --locked -p rtdb-wire -p rtdb-reclaim -p rtdb-sql-indexes -p rtdb-query-scan -p rtdb-tx`, DST with `rtdb-buggify/buggify`, and the affected verification shells.
+
+- **build: trim unused runtime dependencies and schema features (unverified)**
+  Owes `cargo test --locked -p rtdb-query -p rtdb-resolve -p rtdb-engine -p rtdb-host -p rtdb-derivation -p rtdb-typed-memory -p rtdb-tx -p rtdb-cell-membership -p rtdb-schema-vocab` and sim and Verus feature checks.

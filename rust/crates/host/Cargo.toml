@@ -38,7 +38,7 @@ test-support = ["memory", "rtdb-auth/test-support", "rtdb-cell/test-support", "r
 # Memory media (`memory::MemoryMedia`): one ephemeral in-process cell. Only tests enable it.
 memory = ["rtdb-log/memory"]
 # `MemoryMedia::simulated`: virtual-clock keepers for deterministic simulation. No production build enables it.
-sim = ["memory", "rtdb-cell/sim", "rtdb-format/sim", "rtdb-identity/sim", "rtdb-index/sim", "rtdb-log/sim", "rtdb-read-tiers/sim"]
+sim = ["memory", "rtdb-cell/sim", "rtdb-format/sim", "rtdb-identity/sim", "rtdb-log/sim", "rtdb-read-tiers/sim"]
 # The host and cluster simulations share the same fault decorators and history oracle.
 test-fixtures = [
     "sim", "test-support", "rtdb-blob/test-support", "rtdb-effects/deterministic",
@@ -72,7 +72,6 @@ verus = [
     "rtdb-format/verus",
     "rtdb-history/verus",
     "rtdb-identity/verus",
-    "rtdb-index/verus",
     "rtdb-keys/verus",
     "rtdb-lang/verus",
     "rtdb-lineage/verus",
@@ -108,7 +107,6 @@ libc = "0.2"
 rtdb-frame-evidence.workspace = true
 rtdb-reclaim-ledger.workspace = true
 rtdb-lineage.workspace = true
-rtdb-index.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rtdb-recovery-proof.workspace = true
 rtdb-wire.workspace = true
@@ -185,6 +183,7 @@ tracing.workspace = true
 rtdb-crypto.workspace = true
 
 [dev-dependencies]
+rtdb-index.workspace = true
 rtdb-buggify.workspace = true
 prost.workspace = true
 rtdb-principal.workspace = true

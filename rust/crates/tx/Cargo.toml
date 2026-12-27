@@ -11,11 +11,10 @@ verify = true
 
 [features]
 test-support = ["rtdb-fold-persisted/test-support"]
-verus = ["rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-crypto/verus", "rtdb-domain/verus", "rtdb-erase-ledger/verus", "rtdb-fold-core/verus", "rtdb-fold-persisted/verus", "rtdb-format/verus", "rtdb-frame-evidence/verus", "rtdb-history/verus", "rtdb-log/verus", "rtdb-reclaim-ledger/verus", "rtdb-schema-vocab/verus", "rtdb-tx-contract/verus", "rtdb-typed/verus", "rtdb-value/verus", "rtdb-wire/verus"]
+verus = ["rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-erase-ledger/verus", "rtdb-fold-core/verus", "rtdb-fold-persisted/verus", "rtdb-format/verus", "rtdb-frame-evidence/verus", "rtdb-history/verus", "rtdb-log/verus", "rtdb-reclaim-ledger/verus", "rtdb-schema-vocab/verus", "rtdb-tx-contract/verus", "rtdb-typed/verus", "rtdb-value/verus", "rtdb-wire/verus"]
 
 [dependencies]
 rtdb-buggify.workspace = true
-rtdb-crypto.workspace = true
 rtdb-domain = { workspace = true, features = ["arrow"] }
 rtdb-frame-evidence.workspace = true
 rtdb-token-issuer.workspace = true

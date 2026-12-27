@@ -13,7 +13,7 @@ verify = true
 verus = ["rtdb-value/verus"]
 
 [dependencies]
-rtdb-value = { workspace = true, features = ["arrow"] }
+rtdb-value.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
