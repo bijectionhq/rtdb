@@ -93,6 +93,11 @@ class Architecture(unittest.TestCase):
         self.assertFalse(ideal.permits('rtdb-log', 'rtdb-identity', 'normal'))
         self.assertFalse(ideal.permits('rtdb-identity', 'rtdb-log', 'normal'))
 
+    def test_a_protocol_client_reaches_foundation_alone(self):
+        self.assertTrue(ideal.permits('rtdb-analytical-client', 'rtdb-wire', 'normal'))
+        for name in ('rtdb-session', 'rtdb-database', 'rtdb-adapter-api'):
+            self.assertFalse(ideal.permits('rtdb-analytical-client', name, 'normal'))
+
     def test_only_the_directory_adapter_opens_local_logkeeper(self):
         packages = {name: package() for name in ideal.MAP}
         packages['rtdb-embedded'] = package([
@@ -102,6 +107,10 @@ class Architecture(unittest.TestCase):
         for name in ('logkeeper', 'logkeeper-contract', 'logkeeper-local', 'logkeeper-durable', 'logkeeper-keeper'):
             packages['rtdb-embedded']['dependencies'].append(dict(name=name, kind=None))
         packages['rtdb-embedded']['dependencies'].append(dict(name='logkeeper-keeper', kind='dev'))
+        for name in ('bijection-effects', 'keyhome', 'bijection-primitives', 'tokio'):
+            packages['rtdb-embedded']['dependencies'].append(dict(name=name, kind=None))
+        packages['rtdb-embedded']['dependencies'].append(dict(
+            name='unlisted', kind=None, source='git+https://github.com/bijectionhq/logkeeper.git?rev=0'))
         packages['rtdb-conformance'] = package([('embedded', None)])
         packages['rtdb-ffi'] = package([('embedded', None), ('embedded', 'dev'), ('deploy', None)])
         packages['rtdb-cli'] = package([('embedded', None)])
@@ -112,6 +121,8 @@ class Architecture(unittest.TestCase):
             ('normal', 'rtdb-embedded', 'rtdb-log'),
             ('dev', 'rtdb-embedded', 'rtdb-typed-memory'),
             ('normal', 'rtdb-embedded', 'logkeeper-keeper'),
+            ('normal', 'rtdb-embedded', 'bijection-primitives'),
+            ('normal', 'rtdb-embedded', 'unlisted'),
             ('build', 'rtdb-host', 'rtdb-embedded'),
             ('dev', 'rtdb-ffi', 'rtdb-embedded'),
             ('normal', 'rtdb-ffi', 'rtdb-deploy'),

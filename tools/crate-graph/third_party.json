@@ -27,7 +27,7 @@
  "L-codec": {
   "arrow-ipc": ["columnar", "format", "query-operators"],
   "base64": ["auth", "format", "session", "value"],
-  "bincode": ["fold-persisted", "index-witness", "tx", "typed"],
+  "bincode": ["derivation", "fold-persisted", "index-witness", "tx", "typed"],
   "ciborium": ["erase-ledger", "erasure", "fold-persisted", "query-scan", "session", "value", "writer"],
   "flatbuffers": ["format"],
   "lz4_flex": ["format"],

@@ -15,7 +15,7 @@ ALLOW = HERE / 'inversions.allow'
 TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
-    'Foundation': 'budget codec-derive columnar crypto domain effects format geometry history index index-witness layout observe pg-codec seal sql-ident sql-syntax text text-epochs typed value wire',
+    'Foundation': 'budget codec-derive columnar crypto derivation domain effects format geometry history index index-witness layout observe pg-codec seal sql-ident sql-syntax text text-epochs typed value wire',
     'Storage and log': 'azure gcs blob cow-tree delivery identity identity-aws keys lineage log log-release net outbound read-tiers reclaim reclaim-ledger s3 scratch store store-fs trust unit-store',
     'Index': 'catalog erase-ledger fold-core fold-persisted row-deadlines',
     'Write path': 'erasure maintenance tx writer',
@@ -24,7 +24,7 @@ BANDS = {
     'Database serving': 'database typed-memory embedded',
     'Control plane': 'cell-records cell-membership cell-due cell pool-feed head-look',
     'Data plane': 'auth session',
-    'Protocols': 'adapter-api adapter-server flight-sql grpc native-api pgwire xtdb-wire',
+    'Protocols': 'adapter-api adapter-server analytical-client flight-sql grpc native-api pgwire xtdb-wire',
     'Roots': 'acceptance conformance deploy ffi host identity-issuer sim cli',
 }
 MAP = {f'rtdb-{crate}': band for band, crates in BANDS.items() for crate in crates.split()}
@@ -37,11 +37,14 @@ UPWARD_TEST_USES = set()
 PLUGINS = {'sql-indexes'}
 QUERY_CORE = set(BANDS['Query engine'].split()) - {'sql', 'xtql', 'resolve'} - PLUGINS
 PROTOCOL_CONTRACTS = {'adapter-api', 'xtdb-wire'}
+PROTOCOL_CLIENTS = {'analytical-client'}
 
 EMBEDDED_USES = {
     'rtdb-effects', 'rtdb-history', 'rtdb-typed', 'rtdb-typed-memory', 'rtdb-value',
-    'logkeeper', 'logkeeper-contract', 'logkeeper-durable', 'logkeeper-local',
+    'bijection-effects', 'keyhome', 'logkeeper', 'logkeeper-contract', 'logkeeper-durable', 'logkeeper-local',
 }
+# Crates of the Logkeeper repository that do not carry its name.
+LOGKEEPER_REPOSITORY = {'bijection-effects', 'bijection-primitives', 'dst-engine', 'fault-sites', 'keyhome'}
 LOWER_LAYERS = {
     'Foundation': {'Foundation'},
     'Storage and log': {'Foundation'},
@@ -110,7 +113,7 @@ USES = {crate: set(deps.split()) for crate, deps in USES.items()}
 EXCLUSIVE = {
     'log-release': {'log', 'reclaim-ledger'},
 }
-PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS
+PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS - PROTOCOL_CLIENTS
 
 # Edges forbidden under every dependency kind (normal, build and dev), to workspace and external crates alike.
 # The layer rules alone would admit some of them (a dev edge, a named port, an external crate), so each is a rule of its
@@ -232,13 +235,18 @@ def own_feature_toggle(src, dep):
     return dep['kind'] == 'dev' and dep['name'] == src
 
 
+def from_logkeeper(dep):
+    return (dep['name'] in LOGKEEPER_REPOSITORY or dep['name'] == 'logkeeper' or dep['name'].startswith('logkeeper-')
+            or '/bijectionhq/logkeeper' in (dep.get('source') or ''))
+
+
 def inversions(packages):
     return {(dep['kind'] or 'normal', src, dep['name'])
             for src, package in packages.items() if src in MAP
             for dep in package['dependencies']
             if (dep['name'] in packages and dep['name'] in MAP
                 or dep['name'] == 'logkeeper-local'
-                or src == 'rtdb-embedded' and (dep['name'] == 'logkeeper' or dep['name'].startswith('logkeeper-')))
+                or src == 'rtdb-embedded' and from_logkeeper(dep))
             if not own_feature_toggle(src, dep) and not permits(src, dep['name'], dep['kind'] or 'normal')}
 
 

@@ -23,6 +23,9 @@ def clean(**extra):
     return dict(
         {"rtdb-cli": ([dep("rtdb-host")], {"cloudwatch": ["rtdb-host/cloudwatch"]}),
          "rtdb-ffi": ([dep("rtdb-host", ["memory"])], {}),
+         "rtdb-embedded": ([dep("rtdb-typed-memory"), dep("logkeeper-local")],
+                           {"sim": ["logkeeper-local/sim"], "test-support": []}),
+         "rtdb-identity-issuer": ([dep("rtdb-identity")], {}),
          "rtdb-host": ([dep("rtdb-log"), dep("rtdb-log", ["test-fixtures", "sim"], kind="dev"),
                         dep("logkeeper-testkit", kind="dev")],
                        {"cloudwatch": [], "memory": ["rtdb-log/memory"], "sim": ["memory", "rtdb-log/sim"]}),
@@ -56,6 +59,26 @@ class ProductionFeatures(unittest.TestCase):
         packages["rtdb-cli"][1]["cloudwatch"] = ["rtdb-host/sim"]
         self.assertIn("rtdb-cli reaches simulation or test feature rtdb-host/sim",
                       production_features.problems(meta(**packages)))
+
+    def test_a_default_feature_of_the_embedded_library_that_reaches_simulation_is_refused(self):
+        packages = clean()
+        packages["rtdb-embedded"][1]["default"] = ["sim"]
+        found = production_features.problems(meta(**packages))
+        self.assertIn("rtdb-embedded reaches simulation or test feature logkeeper-local/sim", found)
+
+    def test_a_normal_edge_of_the_embedded_library_to_a_test_feature_is_refused(self):
+        packages = clean()
+        packages["rtdb-embedded"][0].append(dep("rtdb-effects", ["deterministic"]))
+        self.assertEqual(production_features.problems(meta(**packages)), [
+            "rtdb-embedded reaches simulation or test feature rtdb-effects/deterministic",
+        ])
+
+    def test_each_shipped_artifact_must_exist(self):
+        packages = clean()
+        del packages["rtdb-identity-issuer"]
+        self.assertEqual(production_features.problems(meta(**packages)), [
+            "production root rtdb-identity-issuer is not a workspace package",
+        ])
 
     def test_a_normal_edge_to_a_test_package_is_refused(self):
         packages = clean()

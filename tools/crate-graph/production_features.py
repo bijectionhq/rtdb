@@ -1,7 +1,8 @@
 """production_features.py: no production build reaches a simulation or test feature.
 
-A production build is a process root built with every feature it declares (the release matrix turns on
-`rtdb-cli/cloudwatch`). From each root this walks normal dependencies only (dev and build dependencies never link
+A production build is an artifact root built with every feature it declares (the release matrix turns on
+`rtdb-cli/cloudwatch`). A root in LIBRARY_ROOTS also declares simulation features for the tests of its consumers. Those are
+not started here, but a default or any other feature that reaches one is still refused. From each root this walks normal dependencies only (dev and build dependencies never link
 into the artifact), expanding the `[features]` tables of workspace packages and recording every feature requested
 of any package, workspace or external (Logkeeper's crates are external here: their `sim` is caught as a request).
 
@@ -27,8 +28,10 @@ from meta_from_manifests import metadata
 
 REPO = Path(__file__).resolve().parents[2]
 
-# Every artifact RTDB ships: the `rtdb` binary and the embedding library.
-PRODUCTION_ROOTS = ("rtdb-cli", "rtdb-ffi")
+# Every artifact RTDB ships: the `rtdb` and certificate issuer binaries, the embedding library, and the embedded database
+# that other repositories link.
+PRODUCTION_ROOTS = ("rtdb-cli", "rtdb-ffi", "rtdb-embedded", "rtdb-identity-issuer")
+LIBRARY_ROOTS = frozenset({"rtdb-embedded"})
 SIM_FEATURES = frozenset({
     "sim", "sim-wire", "buggify", "faults", "deterministic", "dst", "sancov",
     "test-support", "test-fixtures", "test-util", "testing", "test-key",
@@ -49,7 +52,10 @@ def workspace_packages(meta):
 def closure(packages, root):
     """Return (requests, reached): every (package, feature) requested and every package linked from `root`."""
     requests, reached, seen = set(), {root}, set()
-    pending = [(root, None), (root, "default")] + [(root, feature) for feature in packages[root].get("features", {})]
+    declared = set(packages[root].get("features", {}))
+    if root in LIBRARY_ROOTS:
+        declared -= SIM_FEATURES
+    pending = [(root, None), (root, "default")] + [(root, feature) for feature in sorted(declared)]
 
     def link(dep, features=()):
         reached.add(dep["name"])
