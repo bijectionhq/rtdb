@@ -6,6 +6,9 @@ use super::{BTreeMap, BTreeSet, Bytes, Digest, ObjectName, PageRef, PageStore, R
     SeriesPages, corrupt, decode, encode, sha256};
 use crate::{history::InstantSeriesManifest, persisted::timeseries_store::SeriesRecords};
 use imbl::OrdMap;
+use super::series::Buffered;
+use rtdb_budget::memory::MemoryBudget;
+use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
 
@@ -268,6 +271,17 @@ impl SeriesCatalog {
         Ok(next)
     }
 
+    pub(super) fn localized(&self, root: &mut RootImage, values: &SeriesPages, budget: &Arc<MemoryBudget>) -> Result<Self> {
+        // Rebuilding the radix keeps both the record patch and encoded pages
+        // alive. Once built, each output page owns just its stored length.
+        let _patch = budget.reserve(self.held_bytes().saturating_mul(2))?;
+        let mut next = Self::default().revised(root, self.index.clone(), values, values.ids().copied().collect())?;
+        for (page, raw) in next.pending.clone().iter() {
+            next.pending.insert(*page, Buffered::hold(raw.clone(), budget.reserve(raw.len())?));
+        }
+        Ok(next)
+    }
+
     pub(super) async fn read(store: &PageStore, root: Option<PageRef>, held: usize) -> Result<(Self, SeriesPages)> {
         let mut catalog = Self::default();
         let mut values = SeriesPages::default();
@@ -288,7 +302,9 @@ impl SeriesCatalog {
             if !expected.covers(path) { return Err(corrupt("Misplaced series radix page")); }
             catalog.remember(path, page)?;
         }
-        catalog.index = reader.records.finish()?;
+        let records = std::mem::take(&mut reader.records);
+        catalog.index = records.finish(&mut |resident, scratch| reader.admit(resident, scratch))?;
+        reader.admit(0, catalog.index.catalog_bytes())?;
         catalog.index.check_directory(&values)?;
         Ok((catalog, values))
     }
@@ -313,11 +329,14 @@ impl SeriesCatalog {
         Ok(())
     }
 
-    pub(super) async fn prepare(&mut self, store: &PageStore, range: Range<PageRef>) -> Result<()> {
+    pub(super) async fn prepare(&mut self, store: &PageStore, range: Range<PageRef>, budget: &Arc<MemoryBudget>) -> Result<()> {
         for (&page, _) in self.names.range(range) {
             if !self.pending.contains_key(&page) {
-                let (_scratch, raw) = fetch(store, page).await?;
-                self.pending.insert(page, raw);
+                let _scratch = budget.reserve(WIDTH)?;
+                let raw = store.fetch(page).await?;
+                if step::exceeds_width(raw.len(), WIDTH) { return Err(corrupt("Oversized series metadata page")); }
+                let retained = budget.reserve(raw.len())?;
+                self.pending.insert(page, Buffered::hold(raw, retained));
             }
         }
         Ok(())
@@ -325,7 +344,9 @@ impl SeriesCatalog {
 
     /// The allocation interval is child-first. Remove the entire old interval
     /// before inserting moved names since the two intervals may overlap.
-    pub(super) fn shifted(&self, range: Range<PageRef>, shift: impl Fn(PageRef) -> Result<PageRef>) -> Result<Self> {
+    pub(super) fn shifted(
+        &self, range: Range<PageRef>, shift: impl Fn(PageRef) -> Result<PageRef>, budget: &Arc<MemoryBudget>,
+    ) -> Result<Self> {
         let mut next = self.clone();
         let mut moved = BTreeMap::<PageRef, PageRef>::new();
         for (&page, _) in self.names.range(range.clone()) {
@@ -334,6 +355,9 @@ impl SeriesCatalog {
         }
         for (&page, &path) in self.names.range(range) {
             let raw = self.pending.get(&page).ok_or_else(|| corrupt("Unprepared series metadata shift"))?;
+            // A shift replaces fixed-width child names and digests.
+            let retained = budget.reserve(raw.len())?;
+            let _scratch = budget.reserve(raw.len().saturating_mul(2))?;
             let mut node = Node::open(page, raw)?;
             node.shift_children(&moved, &shift)?;
             let bytes = encode(&node)?;
@@ -341,7 +365,7 @@ impl SeriesCatalog {
             moved.insert(page, new);
             next.names.insert(new, path);
             next.paths.insert(path, new);
-            next.pending.insert(new, bytes);
+            next.pending.insert(new, Buffered::hold(bytes, retained));
         }
         Ok(next)
     }
@@ -389,20 +413,33 @@ struct Reader<'a> {
 }
 
 impl Reader<'_> {
+    // Only the current block needs its decode scratch. The index and wire
+    // records accumulated so far must still fit when the next block opens.
+    fn admit(&mut self, resident: usize, scratch: usize) -> Result<()> {
+        self.held = step::held_with(self.held, resident);
+        if let Some(memory) = &self.store.memory { memory.require(step::held_with(self.held, scratch), None)?; }
+        Ok(())
+    }
+
     async fn open(&mut self, page: PageRef, depth: u16) -> Result<Node> {
         if !step::may_open(self.seen.insert(page.name), depth as usize, BITS as usize + 1) {
             return Err(corrupt("Repeated or overdeep series page"));
         }
         let (_scratch, raw) = fetch(self.store, page).await?;
-        self.held = step::held_with(self.held, raw.len() + 6 * std::mem::size_of::<Link>());
-        if let Some(memory) = &self.store.memory { memory.require(self.held, None)?; }
+        self.admit(raw.len() + 6 * std::mem::size_of::<Link>(), 0)?;
         Node::open(page, &raw)
     }
 
     fn install(&mut self, node: Node, values: &mut SeriesPages) -> Result<Digest> {
         match node {
-            Node::Record(bytes) => self.records.take(&bytes),
+            Node::Record(bytes) => {
+                // One resident record, its owned protobuf fields and the
+                // canonical encoding compared against the input.
+                self.admit(2048usize.saturating_add(bytes.len()), bytes.len())?;
+                self.records.take(&bytes)
+            }
             Node::Value(id, length, count, pages) => {
+                self.admit(2048usize.saturating_add(pages.len().saturating_mul(5 * std::mem::size_of::<PageRef>())), 0)?;
                 if pages.iter().any(|page| !self.seen.insert(page.name)) { return Err(corrupt("Repeated series extent")); }
                 values.install(id, length, count, pages)?;
                 Ok(value_key(id))
@@ -414,27 +451,49 @@ impl Reader<'_> {
     async fn join(&mut self, parts: &[PageRef]) -> Result<Node> {
         let (&first, rest) = parts.split_first().ok_or_else(|| corrupt("Empty series overflow"))?;
         let mut node = self.open(first, BITS + 1).await?;
-        let mut full = true;
-        for &page in rest {
-            match (&mut node, self.open(page, BITS + 1).await?) {
-                (Node::Record(bytes), Node::Record(chunk)) if step::may_append_record(bytes.len(), CHUNK) => {
-                    full = step::after_chunk(full, 0, chunk.len(), CHUNK)
-                        .ok_or_else(|| corrupt("Short interior series chunk"))?;
-                    bytes.extend(chunk);
-                }
-                (Node::Value(id, length, count, pages), Node::Value(other, size, refs, chunk))
-                    if radix::extends_directory(
-                        (*id, *length, *count) == (other, size, refs), pages.len(), chunk.len(), FANOUT,
-                    ) =>
-                {
-                    full = step::after_chunk(full, 0, chunk.len(), FANOUT)
-                        .ok_or_else(|| corrupt("Short interior value directory"))?;
-                    pages.extend(chunk);
-                }
-                _ => return Err(corrupt("Inconsistent series overflow pages")),
+        // The last part determines the exact length. Reserve the assembled
+        // buffer before reading the interior, including for value directories.
+        let (&last, middle) = rest.split_last().ok_or_else(|| corrupt("Short series overflow"))?;
+        let tail = self.open(last, BITS + 1).await?;
+        match (&mut node, &tail) {
+            (Node::Record(bytes), Node::Record(end)) if bytes.len() == CHUNK => {
+                let more = middle.len().saturating_mul(CHUNK).saturating_add(end.len());
+                self.admit(more, 0)?;
+                bytes.reserve_exact(more);
             }
+            (Node::Value(id, length, count, pages), Node::Value(other, size, refs, end))
+                if (*id, *length, *count) == (*other, *size, *refs) && pages.len() == FANOUT =>
+            {
+                let more = middle.len().saturating_mul(FANOUT).saturating_add(end.len());
+                self.admit(more.saturating_mul(std::mem::size_of::<PageRef>()), 0)?;
+                pages.reserve_exact(more);
+            }
+            _ => return Err(corrupt("Inconsistent series overflow pages")),
         }
+        for &page in middle {
+            Self::append_part(&mut node, self.open(page, BITS + 1).await?, false)?;
+        }
+        Self::append_part(&mut node, tail, true)?;
         Ok(node)
+    }
+
+    fn append_part(node: &mut Node, part: Node, last: bool) -> Result<()> {
+        match (node, part) {
+            (Node::Record(bytes), Node::Record(chunk)) if step::may_append_record(bytes.len(), CHUNK) => {
+                if !last && step::after_chunk(true, 0, chunk.len(), CHUNK) != Some(true) { return Err(corrupt("Short interior series chunk")); }
+                bytes.extend(chunk);
+            }
+            (Node::Value(id, length, count, pages), Node::Value(other, size, refs, chunk))
+                if radix::extends_directory(
+                    (*id, *length, *count) == (other, size, refs), pages.len(), chunk.len(), FANOUT,
+                ) =>
+            {
+                if !last && step::after_chunk(true, 0, chunk.len(), FANOUT) != Some(true) { return Err(corrupt("Short interior value directory")); }
+                pages.extend(chunk);
+            }
+            _ => return Err(corrupt("Inconsistent series overflow pages")),
+        }
+        Ok(())
     }
 }
 

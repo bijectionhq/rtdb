@@ -581,9 +581,25 @@ async fn opening_and_reading_the_tail_do_not_fetch_the_first_sample() -> Result<
         assert!(moved.values().any(|children| children.contains(&page.edge())));
     }
     let root = written(&image, &empty, &store).await;
-    let mut rewritten = installed(root, &store).await;
+    let reopened = installed(root, &store).await;
+    let charged = |budget| reopened.charged_to(HeadMemory::new(uuid::Uuid::from_u128(1), budget));
+    let small = MemoryBudget::new(first_value.len());
+    let mut refused = charged(small.clone());
+    assert!(refused.prepare_series_delta(&empty).await.is_err());
+    assert!(refused.reincarnate(SpaceId([7; 32]), Version(1))?.localize_fork_pages().await.is_err());
+    assert_eq!(small.used_bytes(), 0);
+
+    let budget = MemoryBudget::new(4 << 20);
+    let mut rewritten = charged(budget.clone());
     rewritten.prepare_series_delta(&empty).await?;
-    assert_eq!(rewritten.write_delta(&empty, Lsn(1))?.objects()?, delta.objects()?);
+    let retained = budget.used_bytes();
+    assert!(retained > first_value.len() + 100);
+    let copy = rewritten.write_delta(&empty, Lsn(1))?;
+    assert_eq!(copy.objects()?, delta.objects()?);
+    drop(rewritten);
+    assert_eq!(budget.used_bytes(), retained);
+    drop(copy);
+    assert_eq!(budget.used_bytes(), 0);
     let loaded = installed(root, &store).await.head_image_with(&crate::BaseHead, &inventory)?.unwrap();
     let (unchanged, carried) = loaded.instant_series().checkpoint_values(Version(2), &Default::default())?;
     assert!(carried.values().all(|change| change.payload.is_none()));
@@ -2898,5 +2914,153 @@ fn log_and_transaction_series_folds_share_times_and_radix_root() -> Result<()> {
         Ok(series_catalog::SeriesCatalog::default().revised(&mut image, projected, &values, dirty)?.root().unwrap().digest)
     };
     assert_eq!(root(log.instant_series())?, root(tx.instant_series())?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn cold_open_enforces_head_memory_before_decompressing_series_blocks() -> Result<()> {
+    use crate::history::{InstantSeriesDelta, InstantSeriesManifest};
+    use rtdb_typed_model::{instant::{Edit, Op, Sample}, model::TableName};
+    use rtdb_value::coord::{Cut, TimedCut};
+
+    let media = rtdb_unit_store::memory::MemoryUnits::new();
+    let store = Arc::clone(media.writer());
+    let inventory = crate::catalog::roots::base_inventory();
+    let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(),
+        PageCache::new(MemoryBudget::new(4 << 20)));
+    let name = TableName::new("public", "docs").unwrap();
+    let label = vec![b'a'; 2048];
+    let put = |at_micros, label: Vec<u8>| Edit {
+        table: name.clone(), place: vec![1], series_id: vec![2], key_payload: vec![3], label: label.clone(),
+        op: Op::Put(Sample {
+            at_micros, value: vec![1; 8], label, units: [vec![1; 8]].into(),
+            accepted_micros: None, expires_micros: None, expires_after_micros: None,
+        }),
+    };
+    let genesis = DbHead::genesis([1; 16]);
+    let admission = genesis.admitted_schemas().lazy_admissions_for(&inventory, |name| {
+        name == InstantSeriesDelta::NAME || name == InstantSeriesManifest::NAME
+    })?.unwrap();
+    let mut head = genesis.admit_schemas(admission, &inventory)?
+        .advance(TimedCut { basis: Cut::new([1; 16], 1), system_time: Timestamp(1) })?
+        .apply_instant_series_delta(&InstantSeriesDelta {
+            version: Version(1), registrations: vec![table()],
+            edits: (0..256).map(|i| put(i, label.clone())).collect(),
+        })?
+        .advance(TimedCut { basis: Cut::new([1; 16], 2), system_time: Timestamp(2) })?
+        .apply_instant_series_delta(&InstantSeriesDelta {
+            version: Version(2), registrations: vec![], edits: vec![put(256, vec![1])],
+        })?;
+    let mut series = head.instant_series().clone();
+    series.compact_through(Version(2))?;
+    head = head.with_instant_series(series);
+    let image = empty.step(Version(2), &CatalogEvent::Advance).unwrap()
+        .with_head_image_with(&head, &crate::BaseHead, &inventory)?;
+    let root = written(&image, &empty, &store).await;
+
+    let roomy = MemoryBudget::new(8 << 20);
+    let opened = BoundedCatalog::install_charged(
+        root, store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(0)),
+        &crate::BaseHead, HeadMemory::new(uuid::Uuid::from_u128(2), Arc::clone(&roomy)),
+    ).await?;
+    let resident = opened.root.held_bytes();
+    assert_eq!(roomy.used_bytes(), resident);
+    // Above both page fetch scratch (3 * 256 KiB) and final resident bytes,
+    // yet below the decompressed block + scratch bound (~2.8 MiB).
+    let tight_limit = resident.max(1 << 20);
+    assert!(tight_limit < 2 << 20);
+    drop(opened);
+    assert_eq!(roomy.used_bytes(), 0);
+
+    let tight = MemoryBudget::new(tight_limit);
+    let err = BoundedCatalog::install_charged(
+        root, store, rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(0)),
+        &crate::BaseHead, HeadMemory::new(uuid::Uuid::from_u128(2), Arc::clone(&tight)),
+    ).await.unwrap_err();
+    assert_eq!(err.code, rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED);
+    assert_eq!(tight.used_bytes(), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn live_writer_checkpoints_retain_compacted_series_floor_and_stay_incremental() -> Result<()> {
+    use crate::history::{InstantSeriesDelta, InstantSeriesManifest};
+    use rtdb_typed_model::{instant::{Edit, Op, Sample}, model::TableName};
+    use rtdb_value::coord::{Cut, TimedCut};
+
+    let media = rtdb_unit_store::memory::MemoryUnits::new();
+    let store = Arc::clone(media.writer());
+    let inventory = crate::catalog::roots::base_inventory();
+    let name = TableName::new("public", "docs").unwrap();
+    let put = |id: u8, at_micros: i64| Edit {
+        table: name.clone(), place: vec![1], series_id: vec![id], key_payload: vec![3], label: vec![4],
+        op: Op::Put(Sample {
+            at_micros, value: vec![id; 8], label: vec![4], units: [vec![id; 8]].into(),
+            accepted_micros: None, expires_micros: None, expires_after_micros: None,
+        }),
+    };
+    let genesis = DbHead::genesis([1; 16]);
+    let admission = genesis.admitted_schemas().lazy_admissions_for(&inventory, |name| {
+        name == InstantSeriesDelta::NAME || name == InstantSeriesManifest::NAME
+    })?.unwrap();
+    let cut = |at, time| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(time) };
+    const N: u8 = 64;
+    let meta = genesis.admit_schemas(admission, &inventory)?
+        .advance(cut(1, 10))?
+        .apply_instant_series_delta(&InstantSeriesDelta {
+            version: Version(1), registrations: vec![table()],
+            edits: (1..=N).map(|id| put(id, 10)).collect(),
+        })?;
+    let mut head = crate::HeadState::empty(
+        database_id(), meta, &store, PageCache::new(MemoryBudget::new(4 << 20)),
+        rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys(),
+    );
+    // Raise the read floor ahead of upcoming commits, then verify repeated
+    // checkpoints persist compaction on the live head even when the floor does not move.
+    let raised = Arc::new(head.catalog().with_floor_raised(Timestamp(100)));
+    head = head.with_catalog(raised);
+    assert_eq!(head.meta.instant_series().retained_floor(), Version(1));
+    let image1 = head.catalog().step(Version(1), &CatalogEvent::Advance).unwrap()
+        .with_head_image_with(&head.meta, &crate::BaseHead, &inventory)?;
+    head = head.with_checkpoint_image(&image1.stored_series()?, Timestamp(10), std::time::Duration::ZERO, None);
+
+    for (version, time, series_id) in [(2u64, 20i64, 1u8), (3, 30, 2), (4, 40, 3)] {
+        let next_meta = head.meta.advance(cut(version, time))?
+            .apply_instant_series_delta(&InstantSeriesDelta {
+                version: Version(version), registrations: vec![], edits: vec![put(series_id, time)],
+            })?;
+        head = head.with_meta(Arc::new(next_meta));
+        let before = head.catalog().root.series_catalog.pages().collect::<BTreeSet<_>>();
+        let image = head.catalog().step(Version(version), &CatalogEvent::Advance).unwrap()
+            .with_head_image_with(&head.meta, &crate::BaseHead, &inventory)?;
+        let after = image.root.series_catalog.pages().collect::<BTreeSet<_>>();
+        let rewritten = after.difference(&before).count();
+        assert!(rewritten > 0 && rewritten <= 10 * N.ilog2() as usize, "rewrote {rewritten} of {} pages", before.len());
+        head = head.with_checkpoint_image(&image.stored_series()?, Timestamp(time), std::time::Duration::ZERO, None);
+        assert_eq!(head.meta.instant_series().retained_floor(), Version(version));
+        assert!(!head.meta.instant_series().needs_compact_below(head.catalog().fold().read_floor()));
+        assert!(head.meta.instant_series().compact_below(head.catalog().fold().read_floor())?.is_none());
+    }
+
+    // Advancing the read floor via normal publication also compacts the live head once.
+    let next_meta = head.meta.advance(cut(5, 150))?
+        .apply_instant_series_delta(&InstantSeriesDelta {
+            version: Version(5), registrations: vec![], edits: vec![put(4, 150)],
+        })?;
+    head = head.with_meta(Arc::new(next_meta));
+    let image5 = head.catalog().step(Version(5), &CatalogEvent::Advance).unwrap()
+        .with_head_image_with(&head.meta, &crate::BaseHead, &inventory)?;
+    head = head.with_checkpoint_image(&image5.stored_series()?, Timestamp(150), std::time::Duration::ZERO, None);
+    assert_eq!(head.meta.instant_series().retained_floor(), Version(4));
+    let next_meta = head.meta.advance(cut(6, 200))?
+        .apply_instant_series_delta(&InstantSeriesDelta {
+            version: Version(6), registrations: vec![], edits: vec![put(5, 200)],
+        })?;
+    head = head.with_meta(Arc::new(next_meta));
+    let image6 = head.catalog().step(Version(6), &CatalogEvent::Advance).unwrap()
+        .with_head_image_with(&head.meta, &crate::BaseHead, &inventory)?;
+    head = head.with_checkpoint_image(&image6.stored_series()?, Timestamp(200), std::time::Duration::ZERO, None);
+    assert_eq!(head.meta.instant_series().retained_floor(), Version(5));
+    assert!(head.meta.instant_series().compact_below(head.catalog().fold().read_floor())?.is_none());
     Ok(())
 }

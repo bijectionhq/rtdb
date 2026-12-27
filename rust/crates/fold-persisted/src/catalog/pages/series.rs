@@ -3,6 +3,7 @@
 //! only when it has to publish them under new names.
 use super::{Bytes, PageRef, PageStore, RootImage, ObjectName, Digest, Result, Arc, BTreeMap, corrupt, sha256};
 use imbl::OrdMap;
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use crate::persisted::timeseries_store::ValueDelta;
 use sha2::{Digest as _, Sha256};
 
@@ -12,6 +13,23 @@ mod series_w40_step;
 mod series_w43_step;
 
 use series_w43_step::Revision;
+
+/// The delta can outlive its prepared catalog. Its slices share this lease
+/// until the last byte owner goes away, including on a failed publication.
+pub(super) struct Buffered {
+    bytes: Bytes,
+    _reservation: Arc<MemoryReservation>,
+}
+
+impl AsRef<[u8]> for Buffered {
+    fn as_ref(&self) -> &[u8] { &self.bytes }
+}
+
+impl Buffered {
+    pub(super) fn hold(bytes: Bytes, reservation: Arc<MemoryReservation>) -> Bytes {
+        Bytes::from_owner(Self { bytes, _reservation: reservation })
+    }
+}
 
 #[derive(Clone, Debug)]
 struct Segment {
@@ -230,12 +248,19 @@ impl SeriesPages {
         Ok(())
     }
 
-    pub(super) async fn prepared(&self, range: std::ops::Range<PageRef>) -> Result<Self> {
+    async fn buffer(&self, id: Digest, length: u64, budget: &Arc<MemoryBudget>) -> Result<Bytes> {
+        let size = usize::try_from(length).map_err(|_| corrupt("Oversized series value"))?;
+        let retained = budget.reserve(size)?;
+        let _scratch = budget.reserve(Self::load_scratch(length) as usize)?;
+        Ok(Buffered::hold(self.load(id, length).await?, retained))
+    }
+
+    pub(super) async fn prepared(&self, range: std::ops::Range<PageRef>, budget: &Arc<MemoryBudget>) -> Result<Self> {
         let mut next = self.clone();
         for (_, &(id, _)) in self.parts.range(range) {
             if matches!(next.pending.get(&id).map(Arc::as_ref), Some(Source::Prepared(_))) { continue; }
             let segment = self.entries.get(&id).ok_or_else(|| corrupt("Unowned series page"))?;
-            let bytes = self.load(id, segment.length).await?;
+            let bytes = self.buffer(id, segment.length, budget).await?;
             next.pending.insert(id, Arc::new(Source::Prepared(bytes)));
         }
         Ok(next)
@@ -257,11 +282,11 @@ impl SeriesPages {
         Ok(next)
     }
 
-    pub(super) async fn localized(&self, root: &mut RootImage) -> Result<Self> {
+    pub(super) async fn localized(&self, root: &mut RootImage, budget: &Arc<MemoryBudget>) -> Result<Self> {
         let mut next = self.clone();
         for (&id, old) in self.entries.iter() {
             if old.pages.iter().all(|page| page.name.space == rtdb_value::object::ObjectSpace::from(root.database_id)) { continue; }
-            let bytes = self.load(id, old.length).await?;
+            let bytes = self.buffer(id, old.length, budget).await?;
             let mut segment = old.clone();
             for page in Arc::make_mut(&mut segment.pages) {
                 next.parts.remove(page);

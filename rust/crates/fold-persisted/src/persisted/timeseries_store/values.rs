@@ -108,7 +108,7 @@ impl InstantSeriesManifest {
     }
 
     fn project_block(&self, block: &PersistedTimeSeriesBlock, through: Version, values: &mut Directory) -> Result<ProjectedBlock> {
-        let (_, _, origins, mut samples) = PersistedTimeSeriesStore::decode_block_samples(block)?;
+        let (_, _, origins, mut samples) = PersistedTimeSeriesStore::decode_block_samples(block, &mut DecodeBudget::Resident)?;
         let mut slots = Vec::with_capacity(samples.len());
         for (&origin, row) in origins.iter().zip(&mut samples) {
             self.project(origin, row, values)?;

@@ -23,6 +23,8 @@ impl HeadMemory {
         Arc::new(Self { database, node, held: Mutex::default() })
     }
 
+    pub(super) fn series_budget(&self) -> &Arc<MemoryBudget> { &self.node }
+
     pub(super) fn series_scratch(&self, bytes: usize) -> Result<rtdb_catalog::Admission> {
         let mut read = rtdb_catalog::Admission::read(&self.node)?;
         read.charge(bytes as u64)?;

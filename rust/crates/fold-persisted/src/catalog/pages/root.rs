@@ -334,7 +334,6 @@ impl PageStore {
         let held = head.bytes.len().saturating_add(schema_page.bytes.len());
         let (series_catalog, series) = SeriesCatalog::read(self, top.series, held).await?;
         let series_bytes = series_catalog.held_bytes();
-        self.require_memory(held.saturating_add(series_bytes), None)?;
         weight = weight.saturating_add(series_bytes);
         let sections = head_sections(&head, &schema_page, &series_catalog)?;
         if let Some(sections) = &sections {
@@ -346,6 +345,8 @@ impl PageStore {
             IndexHead::checkpoint_admissions(sections, &self.codec.inventory()?)?;
             if top.series.is_some() { IndexHead::check_series_history(sections, series_catalog.index())?; }
         }
+        // Release decode and validation scratch only after history checking.
+        self.require_memory(held.saturating_add(series_bytes), None)?;
         finish_checked_top(top, page, schema_page, head, sections, weight, series_catalog, series)
     }
 
@@ -611,18 +612,20 @@ impl BoundedCatalog {
         Ok(next)
     }
 
+    fn series_budget(&self) -> &Arc<rtdb_budget::memory::MemoryBudget> {
+        self.store.memory.as_ref().map_or(&self.cache.reads, |memory| memory.series_budget())
+    }
+
     pub async fn localize_fork_pages(&self) -> Result<Self> {
         let mut next = self.clone();
         let own = ObjectSpace::from(next.root.database_id);
         self.localize_table_pages(&mut next, own).await?;
-        next.root.series = self.root.series.localized(&mut next.root).await?;
+        next.root.series = self.root.series.localized(&mut next.root, self.series_budget()).await?;
         if self.root.series_catalog.pages().any(|page| page.name.space != own)
             || self.root.series.pages().any(|page| page.name.space != own)
         {
             let values = next.root.series.clone();
-            next.root.series_catalog = SeriesCatalog::default().revised(
-                &mut next.root, self.root.series_catalog.index().clone(), &values, values.ids().copied().collect(),
-            )?;
+            next.root.series_catalog = self.root.series_catalog.localized(&mut next.root, &values, self.series_budget())?;
         }
         localize_root_pages(&mut next.root, &mut next.sketches, own)?;
         Ok(next)
@@ -683,8 +686,8 @@ impl BoundedCatalog {
         next.root.head.pages = head_pages.into();
         let range = self.series_range(since_next_page);
         next.root.series = self.root.series.shifted(range.clone(), shift_ref)?;
-        next.root.series_catalog.prepare(&self.store, range.clone()).await?;
-        next.root.series_catalog = next.root.series_catalog.shifted(range, shift_ref)?;
+        next.root.series_catalog.prepare(&self.store, range.clone(), self.series_budget()).await?;
+        next.root.series_catalog = next.root.series_catalog.shifted(range, shift_ref, self.series_budget())?;
         next.root.census = next.root.census.shift_fresh(&is_fresh, &shift_name)?;
         next.sketches = next.sketches.shift_fresh(&is_fresh, &shift_name)?;
         next.root.next_page = next_page;
@@ -868,8 +871,13 @@ impl BoundedCatalog {
     /// chosen base. Only those pages and imports need bytes for this delta.
     pub(in crate::catalog) async fn prepare_series_delta(&mut self, since: &BoundedCatalog) -> Result<()> {
         let range = self.series_range(since.next_page());
-        self.root.series = self.root.series.prepared(range.clone()).await?;
-        self.root.series_catalog.prepare(&self.store, range).await
+        let budget = Arc::clone(self.series_budget());
+        let values = self.root.series.prepared(range.clone(), &budget).await?;
+        let mut catalog = self.root.series_catalog.clone();
+        catalog.prepare(&self.store, range, &budget).await?;
+        self.root.series = values;
+        self.root.series_catalog = catalog;
+        Ok(())
     }
 
     fn series_range(&self, start: u64) -> std::ops::Range<PageRef> {

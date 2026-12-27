@@ -542,6 +542,8 @@
 -- The offsets of a variable-width column ascend from zero to the length of its bytes.
 -- A column payload is stored compressed only where its decompressed length is one that a reader opens, and as it is otherwise.
 -- Retraction bitmaps and delta lists that a reader would refuse for their size are refused when they are written.
+-- Cold opening admits the accumulating series directory, records, feed, slots and evidence together with the working space of each block before expanding it.
+-- Republication, page shifts and fork localization reserve buffered series bytes until their last pending page or delta slice is released.
 -- Loading a persisted block reserves its decompressed payloads and decoded columns from the reader's budget, by the lengths that the block declares, before the first column is decompressed.
 -- A block that does not fit the budget at that moment is refused as over budget, and the same block loads where there is room.
 -- Every decode of a block states what pays for it: a read charges its budget before the first column is decompressed.

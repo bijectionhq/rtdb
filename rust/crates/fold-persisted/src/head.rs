@@ -274,8 +274,14 @@ impl HeadState {
 
     /// This head over `catalog`, compacting eligible metadata when its retained floor advances.
     pub fn with_catalog(self, catalog: Arc<BoundedCatalog>) -> Self {
+        self.with_catalog_compacting(catalog, false)
+    }
+
+    fn with_catalog_compacting(self, catalog: Arc<BoundedCatalog>, compact_series: bool) -> Self {
         let floor = catalog.fold().read_floor();
-        let meta = if crate::history::floor_passes(self.catalog().fold().read_floor(), floor) {
+        let meta = if crate::history::floor_passes(self.catalog().fold().read_floor(), floor)
+            || (compact_series && self.meta.instant_series().needs_compact_below(floor))
+        {
             // The next root refuses a head that does not compact, so nothing is lost by keeping it whole until then.
             self.meta.compact_below(floor).map_or_else(|_| Arc::clone(&self.meta), Arc::new)
         } else {
@@ -451,7 +457,7 @@ impl HeadState {
         } else {
             self.with_statistics_of(image.clone())
         };
-        next.with_catalog(Arc::new(image.with_published(through, window, pin)))
+        next.with_catalog_compacting(Arc::new(image.with_published(through, window, pin)), true)
     }
 
     pub async fn localize_fork_pages(&self) -> Result<Self> {

@@ -198,7 +198,7 @@ impl SeriesRecords {
         Ok(id)
     }
 
-    pub(crate) fn finish(mut self) -> Result<InstantSeriesManifest> {
+    pub(crate) fn finish(mut self, charge: &mut dyn FnMut(usize, usize) -> Result<()>) -> Result<InstantSeriesManifest> {
         let mut image = self.header.ok_or_else(|| invalid("Missing series catalog header"))?;
         image.registered_tables = self.tables;
         image.erased = self.marks;
@@ -211,7 +211,7 @@ impl SeriesRecords {
         image.events = self.events;
         self.times.sort_unstable_by_key(|time| time.version);
         image.edit_times = self.times;
-        let manifest = decode_manifest_proto(image)?;
+        let manifest = decode_manifest_within(image, &mut DecodeBudget::Opening(charge))?;
         if manifest.is_empty() { return Err(invalid("Empty series subtree")); }
         Ok(manifest)
     }

@@ -272,6 +272,43 @@ const SAMPLE_COLUMNS: [(&str, TimeSeriesValueType); 4] = [
 /// refuse them. What they decode is bounded by the record that carried the samples and by [`SAMPLE_COLUMNS`].
 fn held_by_the_head(_bytes: usize) -> Result<()> { Ok(()) }
 
+/// Cold open reserves the growing index and the current block's working
+/// space together. Rewrites of already admitted decisions stay deterministic.
+enum DecodeBudget<'a> {
+    Resident,
+    Opening(&'a mut dyn FnMut(usize, usize) -> Result<()>),
+}
+
+impl DecodeBudget<'_> {
+    fn block(&mut self, rows: usize, decoded: usize) -> Result<()> {
+        if let Self::Opening(charge) = self {
+            // The slot chains, inline images and evidence nodes coexist with
+            // labels, owned samples, canonical columns and the decode buffers.
+            let index = rows.saturating_mul(1024).saturating_add(decoded);
+            charge(index, decoded.saturating_mul(4))?;
+        }
+        Ok(())
+    }
+
+    fn units(&mut self, block: &TimeSeriesBlock, decoded: usize) -> Result<()> {
+        let Self::Opening(charge) = self else { return Ok(()) };
+        // Count fields without allocating. Even an invalid repeated unit
+        // list must fit before prost and the ordered set expand it.
+        let mut units = 0usize;
+        for slot in 0..block.len() {
+            let Some(TimeSeriesValueRef::Bytes(mut bytes)) = block.column("metadata").and_then(|values| values.get(slot)) else {
+                return Err(invalid("Missing binary sample column"));
+            };
+            while !bytes.is_empty() {
+                let (tag, wire) = prost::encoding::decode_key(&mut bytes).map_err(malformed)?;
+                prost::encoding::skip_field(wire, tag, &mut bytes, Default::default()).map_err(malformed)?;
+                if tag == 4 { units = units.saturating_add(1); }
+            }
+        }
+        charge(units.saturating_mul(128), decoded.saturating_mul(4).saturating_add(units.saturating_mul(512)))
+    }
+}
+
 fn admit_cut(floor: u64, cut: Version) -> Result<AdmittedCut> {
     admitted_cut::admit(floor, cut).ok_or_else(|| {
         Anomaly::from_code(crate::errors::CUT_RETIRED, "The series cut is below the retained floor")
@@ -328,7 +365,7 @@ impl PersistedTimeSeriesStore {
     }
 
     fn decode_block_samples(
-        entry: &PersistedTimeSeriesBlock,
+        entry: &PersistedTimeSeriesBlock, budget: &mut DecodeBudget<'_>,
     ) -> Result<(u64, TimeSeriesBlock, Vec<Version>, Vec<Sample>)> {
         // The declared shape is judged first, so a block of any other shape is refused before a column is decompressed.
         let extents = TimeSeriesExtents::read(&entry.bytes)?;
@@ -336,7 +373,11 @@ impl PersistedTimeSeriesStore {
             return Err(invalid("Inconsistent transaction block descriptor"));
         }
         let payload_bytes = extents.payload_bytes();
-        let (block, ()) = extents.decode_within(held_by_the_head)?;
+        let (block, decoded) = extents.decode_within(|bytes| {
+            budget.block(entry.row_count, bytes)?;
+            Ok(bytes)
+        })?;
+        budget.units(&block, decoded)?;
         let mut origins = Vec::with_capacity(block.len());
         let mut samples = Vec::with_capacity(block.len());
         for slot in 0..block.len() {
@@ -395,11 +436,17 @@ impl PersistedTimeSeriesStore {
     }
 
     fn append_registered(&mut self, entry: PersistedTimeSeriesBlock, registered_at: Version, cut: BlockCut) -> Result<()> {
+        self.append_within(entry, registered_at, cut, &mut DecodeBudget::Resident)
+    }
+
+    fn append_within(
+        &mut self, entry: PersistedTimeSeriesBlock, registered_at: Version, cut: BlockCut, budget: &mut DecodeBudget<'_>,
+    ) -> Result<()> {
         entry.validate()?;
         if !store_step::block_strictly_newer(self.blocks.last().map(|prior| prior.created_at.0), entry.created_at.0) {
             return Err(invalid("A series block repeats the one before it, or is older"));
         }
-        let (payload_bytes, block, origins, samples) = Self::decode_block_samples(&entry)?;
+        let (payload_bytes, block, origins, samples) = Self::decode_block_samples(&entry, budget)?;
         self.verify_registered_block(&entry, &block, &origins, &samples, registered_at, cut.floor)?;
         let held = Self::estimate_inline_decode_bytes(payload_bytes, &block, &samples);
         let extent = Self::inline_extent(held, cut.through, &origins, &samples)?;
@@ -995,6 +1042,11 @@ impl InstantSeriesManifest {
         }
     }
 
+    /// Whether any retained series edit below `floor` has not yet been settled.
+    pub(crate) fn needs_compact_below(&self, floor: Timestamp) -> bool {
+        self.edit_times.range(..(floor, Version(0))).next_back().is_some_and(|((_, at), _)| at.0 > self.retained_floor)
+    }
+
     /// The history without what no cut at or above the read floor needs, or none where it holds nothing of that. The newest
     /// commit before the floor that edited a series becomes the floor of the series: a read as of the floor shows the series
     /// as that commit left them, and every cut below it is retired. So each older edit goes without an ordered raise, and so
@@ -1143,6 +1195,7 @@ fn decode_manifest_series(
     value_through: u64,
     retained_floor: u64,
     registered_tables: &OrdMap<TableRef, Version>,
+    budget: &mut DecodeBudget<'_>,
 ) -> Result<Revisions<InstantSeriesKey, PersistedTimeSeriesStore>> {
     let mut series = Revisions::default();
     for entry in entries {
@@ -1152,7 +1205,7 @@ fn decode_manifest_series(
             .ok_or_else(|| invalid("Unregistered series in checkpoint"))?;
         for entry in entry.blocks {
             let block = decode_block_entry(entry)?;
-            store.append_registered(block, *registered_at, BlockCut { floor: retained_floor, through: value_through })?;
+            store.append_within(block, *registered_at, BlockCut { floor: retained_floor, through: value_through }, budget)?;
         }
         if series.insert(key, store) {
             return Err(invalid("InstantSeriesManifest repeats a series key"));
@@ -1190,10 +1243,19 @@ fn decode_manifest_erased(
 fn decode_manifest_events(
     manifest: &mut InstantSeriesManifest,
     events: Vec<manifest_wire::FeedEdit>,
+    budget: &mut DecodeBudget<'_>,
 ) -> Result<()> {
     let mut previous: Option<(u64, u64)> = None;
     for event in events {
-        let edit = read_edit(event.edit.ok_or_else(|| invalid("Missing instant series feed edit"))?)?;
+        let wire = event.edit.ok_or_else(|| invalid("Missing instant series feed edit"))?;
+        if let DecodeBudget::Opening(charge) = budget {
+            let units = match &wire.op {
+                Some(rtdb_tx_contract::fold::instant_series_edit::Op::Put(row)) => row.units.len(),
+                _ => 0,
+            };
+            charge(wire.encoded_len().saturating_add(units.saturating_mul(128)), 0)?;
+        }
+        let edit = read_edit(wire)?;
         let sound = store_step::settled_edit_is_sound(
             edit.names_no_series(),
             edit == Edit::erased(edit.table.clone()),
@@ -1229,16 +1291,20 @@ fn decode_manifest_edit_times(
 }
 
 fn decode_manifest_proto(msg: proto::InstantSeriesManifest) -> Result<InstantSeriesManifest> {
+    decode_manifest_within(msg, &mut DecodeBudget::Resident)
+}
+
+fn decode_manifest_within(msg: proto::InstantSeriesManifest, budget: &mut DecodeBudget<'_>) -> Result<InstantSeriesManifest> {
     let retained_floor = SNAPSHOT.required(msg.retained_floor, "the retained floor of the series")?;
     let registered_tables = decode_registered_tables(msg.registered_tables)?;
     let value_through = SNAPSHOT.required(msg.value_through, "the series value cut")?;
-    let series = decode_manifest_series(msg.series, value_through, retained_floor, &registered_tables)?;
+    let series = decode_manifest_series(msg.series, value_through, retained_floor, &registered_tables, budget)?;
     let mut manifest = InstantSeriesManifest {
         value_through, pages: Default::default(), retained_floor, registered_tables, series, events: Revisions::default(), erased: ErasedTables::default(),
         edit_times: OrdMap::new(), feed_bytes: 0, catalog_bytes: 0,
     };
     decode_manifest_erased(&mut manifest, msg.erased_count, msg.erased)?;
-    decode_manifest_events(&mut manifest, msg.events)?;
+    decode_manifest_events(&mut manifest, msg.events, budget)?;
     manifest.recount_feed();
     decode_manifest_edit_times(&mut manifest, msg.edit_times)?;
     manifest.recount_catalog();
