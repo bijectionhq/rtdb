@@ -17,7 +17,7 @@ rust/crates/fold-core/src/erasure/missed_step.rs	*	write_touch::iids_are_ordered
 rust/crates/keys/src/keyrings/edit_step.rs	ordinal_among	keyring_edit::ordinals_are_ordered	u32
 rust/crates/log/src/deadline/step.rs	over	deadline_step::digest_pairs_are_exact	(Option<[u8; 32]>, Option<[u8; 32]>)
 rust/crates/log/src/seat/claims.rs	*	seat_custody::claim_fields_are_exact	SegmentId; u64; [u8; 32]; Option<i64>
-rust/crates/scalar/src/lookup.rs	at	rust/crates/value::names_are_ordered, named_keys::the_judge_asks_with_lawful_keys	DomainName; TableName
+rust/crates/scalar/src/lookup.rs	at	lawful_keys::tables_are_ordered, named_keys::the_judge_asks_with_lawful_keys	TableRef; TableName
 rust/crates/typed/src/judge/bounds/charges.rs	*	named_keys::bounds_are_ordered	BoundKey
 rust/crates/typed/src/judge/bounds/rows.rs	*	named_keys::bounds_are_ordered	BoundKey
 rust/crates/typed/src/judge/bounds/shifts.rs	*	named_keys::instants_are_ordered	At
