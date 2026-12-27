@@ -27762,15 +27762,21 @@ rust/crates/query-operators/src/batch_join.rs	value	shell	thin batch hash/disk/r
 rust/crates/query-operators/src/batch_join.rs	without_rows_or	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	write_spilled_build	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
 rust/crates/query-operators/src/batch_join.rs	write_spilled_probe	shell	thin batch hash/disk/residual join shell delegating decisions to verified batch_join_step
+rust/crates/query-operators/src/batches.rs	advance_limit	shell	Uses skip_pages and RowSlice::pass to consume complete input pages before reading
 rust/crates/query-operators/src/batches.rs	build	shell	Feeds the right cursor into BatchKeyIndex and opens the left-side seen index
+rust/crates/query-operators/src/batches.rs	captured_list	shell	Slices a captured Arrow child through child_span and field_charge or delegates scalar packing
+rust/crates/query-operators/src/batches.rs	direct_expansion	shell	Dispatches the unnest_input source to a direct column or a list constructor
 rust/crates/query-operators/src/batches.rs	expand_expression	shell	Adapts captured Arrow ranges through child_span and scalar list or set payloads through nonempty. Packs the values, writes the skip, pad or numbered append from unnest_run and reserves field_charge and child_growth before handing the runs to expand_evaluated_lists.
 rust/crates/query-operators/src/batches.rs	new	shell	Constructs the cursors from their supplied inputs, shapes and context. DISTINCT opens its empty index and hash layout. UNNEST projects the column position and list tag into unnest_input.
 rust/crates/query-operators/src/batches.rs	next	shell	Passes each nonempty left page to set_selection. The ALL callback walks rows through walks::each, the distinct callback through BatchKeyIndex::distinct. Both pass the supplied consumption flag to the index and the match to keeps_member.
 rust/crates/query-operators/src/batches.rs	next_batch	shell	LIMIT polls and slices by RowSlice. UNION drains left then right through nonempty. DISTINCT polls by estimate_distinct, spill_distinct and stream_distinct, opening partition seeds before unseen pages. Set runs resume by set_progress. UNNEST dispatches UnnestInput and expansion to column or row evaluation.
 rust/crates/query-operators/src/batches.rs	observing	shell	Reports the union-all columnar flag and returns the cursor unchanged
 rust/crates/query-operators/src/batches.rs	partition	shell	Writes existing pages as seeds and streams the pending batch and unread input into a separate partition source
+rust/crates/query-operators/src/batches.rs	partition_page	shell	Seeds the current partition and forwards each selection to distinct_page_step
 rust/crates/query-operators/src/batches.rs	prepare	shell	Buffers both inputs with side_budget and hands buffered inputs to the in-memory builder or partition writer
+rust/crates/query-operators/src/batches.rs	scalar_list	shell	Packs supported nonempty list and set values under the caller memory budget
 rust/crates/query-operators/src/batches.rs	select	shell	Forwards batch fields and predicate bits to BatchKeyIndex::distinct without an additional key filter
+rust/crates/query-operators/src/batches.rs	stream_page	shell	Follows estimate_distinct and stream_distinct before partitioning or asking distinct_page_step
 rust/crates/query-operators/src/batches.rs	validate_set_types	shell	Delegates each paired field type to rtdb_plan::validate_equality_types
 rust/crates/query-operators/src/column_table.rs	assemble_flat_pages	shell	reserves a checked bound and wraps the built Arrow array
 rust/crates/query-operators/src/column_table.rs	build_spans	shell	appends bounded spans and yields at the selected checkpoints

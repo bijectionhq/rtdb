@@ -2326,8 +2326,8 @@ class ReadShellTests(ShellCase):
     def test_query_cursor_and_runtime_schema_decisions_reach_their_callers(self):
         for law, original, mutant in (
             ("LIMIT debits actual skips and applies the slice to the same input page",
-             "self.slice.pass(skipped)",
-             "self.slice.pass(0)"),
+             "slice.pass(skipped)",
+             "slice.pass(0)"),
             ("LIMIT debits actual skips and applies the slice to the same input page",
              "batch.slice(start, count, self.context.memory())",
              "batch.slice(0, count, self.context.memory())"),

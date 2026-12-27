@@ -36,6 +36,14 @@ impl BatchLimit {
     }
 }
 
+fn advance_limit(input: &mut BoxBatchCursor, slice: &mut RowSlice) -> Result<bool> {
+    if batches_step::skip_pages(slice.offset()) {
+        let skipped = input.skip_complete_pages(slice.offset())?;
+        if !slice.pass(skipped) { return Err(crate::broken("An input skipped rows past the offset")); }
+    }
+    Ok(!slice.is_done())
+}
+
 #[async_trait]
 impl BatchCursor for BatchLimit {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
@@ -43,11 +51,7 @@ impl BatchCursor for BatchLimit {
             self.context.check_cancelled()?;
             if self.slice.is_done() { self.input = None; }
             let Some(input) = &mut self.input else { return Ok(None); };
-            if batches_step::skip_pages(self.slice.offset()) {
-                let skipped = input.skip_complete_pages(self.slice.offset())?;
-                if !self.slice.pass(skipped) { return Err(crate::broken("An input skipped rows past the offset")); }
-                if self.slice.is_done() { self.input = None; return Ok(None); }
-            }
+            if !advance_limit(input, &mut self.slice)? { self.input = None; return Ok(None); }
             let Some(batch) = poll_nested_batch(input.as_mut()).await? else { self.input = None; return Ok(None); };
             let (start, count) = self.slice.take(batch.len);
             if !batches_step::nonempty(count) { continue; }
@@ -122,58 +126,70 @@ impl BatchDistinct {
     }
 }
 
+use batches_step::DistinctPage;
+type DistinctRead = DistinctPage<DistinctState, ColumnBatch, PredicateSelection>;
+
+impl BatchDistinct {
+    async fn stream_page(&mut self, mut input: BoxBatchCursor, mut seen: BatchKeyIndex) -> Result<DistinctRead> {
+        let Some(batch) = poll_nested_batch(input.as_mut()).await? else { return Ok(DistinctPage::End); };
+        let Some(estimate) = crate::batch_shape::estimate_distinct(seen.len(), batch.len) else {
+            return Ok(DistinctPage::Advance(DistinctState::Streaming { input, seen }));
+        };
+        let forced = estimate
+            && crate::batch_shape::spill_distinct(
+                seen.len(), self.layout.cost(&batch, self.context.memory())?, self.memory_limit,
+            );
+        let selection = batches_step::stream_distinct(forced, || {
+            self.select(&mut seen, &batch).map_err(|error| (error.is_memory_exhausted(), error))
+        })?;
+        let Some(selection) = selection else {
+            return Ok(DistinctPage::Advance(self.partition(seen, batch, input).await?));
+        };
+        let next = DistinctState::Streaming { input, seen };
+        Ok(batches_step::distinct_page_step(next, batch, selection.is_empty(), selection))
+    }
+
+    async fn partition_page(
+        &mut self, mut partitions: HashPartitions<2>, current: Option<(BoxBatchCursor, BatchKeyIndex)>,
+    ) -> Result<DistinctRead> {
+        let (mut input, mut seen) = match current {
+            Some(current) => current,
+            None => {
+                let Some([mut seeds, unseen]) = partitions.next(self.context.as_ref()).await? else { return Ok(DistinctPage::End); };
+                let mut seen = BatchKeyIndex::new(self.context.as_ref())?;
+                while let Some(seed) = seeds.next_batch().await? {
+                    seen.build(seed, self.shape, self.context.as_ref())?;
+                }
+                (unseen, seen)
+            }
+        };
+        let Some(batch) = input.next_batch().await? else {
+            return Ok(DistinctPage::Advance(DistinctState::Partitioned { partitions, current: None }));
+        };
+        let selection = self.select(&mut seen, &batch)?;
+        let next = DistinctState::Partitioned { partitions, current: Some((input, seen)) };
+        Ok(batches_step::distinct_page_step(next, batch, selection.is_empty(), selection))
+    }
+}
+
 #[async_trait]
 impl BatchCursor for BatchDistinct {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         let mut state = std::mem::replace(&mut self.state, DistinctState::Done);
         loop {
             self.context.check_cancelled()?;
-            let (batch, selection) = match state {
-                DistinctState::Streaming { mut input, mut seen } => {
-                    let Some(batch) = poll_nested_batch(input.as_mut()).await? else { return Ok(None); };
-                    let Some(estimate) = crate::batch_shape::estimate_distinct(seen.len(), batch.len) else {
-                        state = DistinctState::Streaming { input, seen };
-                        continue;
-                    };
-                    let forced = estimate
-                        && crate::batch_shape::spill_distinct(
-                            seen.len(), self.layout.cost(&batch, self.context.memory())?, self.memory_limit,
-                        );
-                    let selection = batches_step::stream_distinct(forced, || {
-                        self.select(&mut seen, &batch).map_err(|error| (error.is_memory_exhausted(), error))
-                    })?;
-                    let Some(selection) = selection else {
-                        state = self.partition(seen, batch, input).await?;
-                        continue;
-                    };
-                    state = DistinctState::Streaming { input, seen };
-                    (batch, selection)
-                }
-                DistinctState::Partitioned { mut partitions, current } => {
-                    let (mut input, mut seen) = match current {
-                        Some(current) => current,
-                        None => {
-                            let Some([mut seeds, unseen]) = partitions.next(self.context.as_ref()).await? else { return Ok(None); };
-                            let mut seen = BatchKeyIndex::new(self.context.as_ref())?;
-                            while let Some(seed) = seeds.next_batch().await? {
-                                seen.build(seed, self.shape, self.context.as_ref())?;
-                            }
-                            (unseen, seen)
-                        }
-                    };
-                    let Some(batch) = input.next_batch().await? else {
-                        state = DistinctState::Partitioned { partitions, current: None };
-                        continue;
-                    };
-                    let selection = self.select(&mut seen, &batch)?;
-                    state = DistinctState::Partitioned { partitions, current: Some((input, seen)) };
-                    (batch, selection)
-                }
+            let read = match state {
+                DistinctState::Streaming { input, seen } => self.stream_page(input, seen).await?,
+                DistinctState::Partitioned { partitions, current } => self.partition_page(partitions, current).await?,
                 DistinctState::Done => return Ok(None),
             };
-            if !selection.is_empty() {
-                self.state = state;
-                return batch.select_predicate(&selection, self.context.memory()).map(Some);
+            match read {
+                DistinctPage::End => return Ok(None),
+                DistinctPage::Advance(next) => state = next,
+                DistinctPage::Emit(next, batch, selection) => {
+                    self.state = next;
+                    return batch.select_predicate(&selection, self.context.memory()).map(Some);
+                }
             }
         }
     }
@@ -344,21 +360,7 @@ impl BatchCursor for BatchUnnest {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         let context = Arc::clone(&self.execution.context);
         while let Some(batch) = poll_nested_batch(self.input.as_mut()).await? {
-            let ordinality = self.ordinality.as_deref();
-            let output = match self.source {
-                UnnestInput::Column(position) => {
-                    crate::unnest::expand_list(&batch, position, ordinality, self.outer, context.as_ref())?
-                }
-                UnnestInput::Constructor => {
-                    let (column, owner) = match crate::expressions::lists::numeric_constructor(&self.expr, &self.schema, &batch, &self.execution).await? {
-                        Some(column) => column,
-                        None => self.execution.eval_expr_column(&self.expr, &self.schema, &batch)?,
-                    };
-                    let expanded = crate::unnest::expand_list_column(&batch, (&column, &owner), ordinality, self.outer, context.as_ref())?;
-                    Some(expanded.ok_or_else(|| rtdb_value::error::Anomaly::from_code(crate::errors::LIST_RESULT, "An Arrow list constructor produced an unreadable list"))?)
-                }
-                UnnestInput::Evaluate => None,
-            };
+            let output = self.direct_expansion(&batch, context.as_ref()).await?;
             match batches_step::expansion(output.map(|page| (page.len, page))) {
                 Expansion::Emit(page) => return Ok(Some(page)),
                 Expansion::Skip => continue,
@@ -374,13 +376,29 @@ impl BatchCursor for BatchUnnest {
 
 
 impl BatchUnnest {
+    async fn direct_expansion(&mut self, batch: &ColumnBatch, context: &dyn BatchWork) -> Result<Option<ColumnBatch>> {
+        let ordinality = self.ordinality.as_deref();
+        Ok(match self.source {
+            UnnestInput::Column(position) => {
+                crate::unnest::expand_list(batch, position, ordinality, self.outer, context)?
+            }
+            UnnestInput::Constructor => {
+                let (column, owner) = match crate::expressions::lists::numeric_constructor(&self.expr, &self.schema, batch, &self.execution).await? {
+                    Some(column) => column,
+                    None => self.execution.eval_expr_column(&self.expr, &self.schema, batch)?,
+                };
+                let expanded = crate::unnest::expand_list_column(batch, (&column, &owner), ordinality, self.outer, context)?;
+                Some(expanded.ok_or_else(|| rtdb_value::error::Anomaly::from_code(crate::errors::LIST_RESULT, "An Arrow list constructor produced an unreadable list"))?)
+            }
+            UnnestInput::Evaluate => None,
+        })
+    }
+
     async fn expand_expression(&mut self, batch: &ColumnBatch) -> Result<Option<ColumnBatch>> {
         use {
             crate::batch_shape::{UnnestRun, child_growth, unnest_run},
-            crate::{expressions::BatchRow, list::batch_from_packed_list},
-            rtdb_columnar::{UnnestRows, pack_evaluated_column, size_error},
-            rtdb_eval::parameters::OverlayValue,
-            rtdb_value::{error::Anomaly, value::Value},
+            crate::expressions::BatchRow,
+            rtdb_columnar::UnnestRows,
         };
 
         let context = self.execution.context.as_ref();
@@ -395,40 +413,10 @@ impl BatchUnnest {
             context.check_cancelled_at(row)?;
             let evaluation = self.execution.scope()?;
             let input = BatchRow { batch, row, admit_dates: self.shape.admits_dates() };
-            let child = match self.execution.evaluate_list_capture(
+            let capture = self.execution.evaluate_list_capture(
                 &evaluation, &invocation, rtdb_eval::ExpressionRow::Borrowed(&input),
-            )? {
-                OverlayValue::Arrow(binding) => {
-                    let span = binding.list_cell().and_then(|(cell, backing)| {
-                        cell.sequence_range().and_then(|(field, array, rows)| {
-                            batches_step::child_span((field, array, backing), rows.start, rows.end)
-                        })
-                    });
-                    if let Some(((field, array, backing), start, len)) = span {
-                        let bytes = batches_step::field_charge(field.size()).ok_or_else(size_error)?;
-                        let reservation = memory.reserve(bytes)?;
-                        Some(batch_from_packed_list(array.slice(start, len), Arc::new(field.clone()), reservation, Some(Arc::clone(backing)))?)
-                    } else {
-                        None
-                    }
-                }
-                OverlayValue::Scalar(value) => {
-                    let elements = match value {
-                        Value::Null | Value::Undefined => Vec::new(),
-                        Value::List(items) | Value::FixedSizeList(items) => items.into_values(),
-                        Value::Set(items) => items,
-                        _ => return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "UNNEST requires a list or set value")),
-                    };
-                    if !batches_step::nonempty(elements.len()) {
-                        None
-                    } else {
-                        let (column, custody) = pack_evaluated_column(&elements, memory)?;
-                        let mut child = ColumnBatch::settled(Vec::new(), elements.len(), memory.reserve(256)?)?;
-                        child.append_column(column, custody, memory)?;
-                        Some(child)
-                    }
-                }
-            };
+            )?;
+            let child = captured_list(capture, memory)?;
             let (number, child) = match unnest_run(child, self.outer, children.len()).ok_or_else(too_large)? {
                 UnnestRun::Skip => continue,
                 UnnestRun::Pad => {
@@ -451,4 +439,47 @@ impl BatchUnnest {
         drop((children, inventory));
         output
     }
+}
+
+fn captured_list(
+    capture: rtdb_eval::parameters::OverlayValue, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+) -> Result<Option<ColumnBatch>> {
+    use crate::list::batch_from_packed_list;
+    use rtdb_columnar::size_error;
+    use rtdb_eval::parameters::OverlayValue;
+    Ok(match capture {
+        OverlayValue::Arrow(binding) => {
+            let span = binding.list_cell().and_then(|(cell, backing)| {
+                cell.sequence_range().and_then(|(field, array, rows)| {
+                    batches_step::child_span((field, array, backing), rows.start, rows.end)
+                })
+            });
+            if let Some(((field, array, backing), start, len)) = span {
+                let bytes = batches_step::field_charge(field.size()).ok_or_else(size_error)?;
+                let reservation = memory.reserve(bytes)?;
+                Some(batch_from_packed_list(array.slice(start, len), Arc::new(field.clone()), reservation, Some(Arc::clone(backing)))?)
+            } else {
+                None
+            }
+        }
+        OverlayValue::Scalar(value) => return scalar_list(value, memory),
+    })
+}
+
+fn scalar_list(
+    value: rtdb_value::value::Value, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+) -> Result<Option<ColumnBatch>> {
+    use rtdb_value::{error::Anomaly, value::Value};
+    use rtdb_columnar::pack_evaluated_column;
+    let elements = match value {
+        Value::Null | Value::Undefined => Vec::new(),
+        Value::List(items) | Value::FixedSizeList(items) => items.into_values(),
+        Value::Set(items) => items,
+        _ => return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "UNNEST requires a list or set value")),
+    };
+    if !batches_step::nonempty(elements.len()) { return Ok(None); }
+    let (column, custody) = pack_evaluated_column(&elements, memory)?;
+    let mut child = ColumnBatch::settled(Vec::new(), elements.len(), memory.reserve(256)?)?;
+    child.append_column(column, custody, memory)?;
+    Ok(Some(child))
 }

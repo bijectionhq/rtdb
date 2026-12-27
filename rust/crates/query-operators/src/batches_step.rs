@@ -254,3 +254,22 @@ pub(crate) fn next_capacity(capacity: usize) -> Option<usize> {
 pub(crate) fn inventory_charge(bytes: usize) -> Option<usize> {
     if bytes <= usize::MAX - 256 { Some(bytes + 256) } else { None }
 }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum DistinctPage<S, B, P> { End, Advance(S), Emit(S, B, P) }
+
+/// Empty selections advance the cursor without exposing an empty page or ending a partition.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if empty { DistinctPage::Advance(next) } else { DistinctPage::Emit(next, batch, selection) },
+))]
+pub(crate) fn distinct_page_step<S, B, P>(next: S, batch: B, empty: bool, selection: P) -> DistinctPage<S, B, P> {
+    if empty { return DistinctPage::Advance(next); }
+    DistinctPage::Emit(next, batch, selection)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn no_distinct_rows_continue_the_same_cursor() {
+    assert!(matches!(distinct_page_step(1, 2, true, 3), DistinctPage::Advance(1)));
+    assert!(matches!(distinct_page_step(1, 2, false, 3), DistinctPage::Emit(1, 2, 3)));
+}

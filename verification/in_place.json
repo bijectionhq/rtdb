@@ -84255,6 +84255,7 @@
         "rtdb_query_operators::batch_shape::unnest_width": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batches_step::child_number": "rust/crates/query-operators/src/batches_step.rs",
         "rtdb_query_operators::batches_step::child_span": "rust/crates/query-operators/src/batches_step.rs",
+        "rtdb_query_operators::batches_step::distinct_page_step": "rust/crates/query-operators/src/batches_step.rs",
         "rtdb_query_operators::batches_step::estimate_needed": "rust/crates/query-operators/src/batches_step.rs",
         "rtdb_query_operators::batches_step::expansion": "rust/crates/query-operators/src/batches_step.rs",
         "rtdb_query_operators::batches_step::field_charge": "rust/crates/query-operators/src/batches_step.rs",
@@ -85966,6 +85967,13 @@
           "find": "if is_full(kept, limit) { worst } else { None }",
           "replace": "if kept != 0 { worst } else { None }",
           "defect": "A partial heap prunes an incoming row despite a free slot."
+        },
+        "query_operators_distinct_page_step": {
+          "function": "rtdb_query_operators::batches_step::distinct_page_step",
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "find": "if empty { return DistinctPage::Advance(next); }",
+          "replace": "if empty { return DistinctPage::End; }",
+          "defect": "An all-duplicate batch terminates the cursor before later distinct rows."
         },
         "query_operators_read_cell_step": {
           "function": "rtdb_query_operators::flat_keys::flat_keys_step::read_cell_step",
