@@ -4247,6 +4247,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "different_standing": {
+      "defect": "The contract promises a different standing from the one shown.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.whole(), out.exact()))]",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out != self.whole(), out.exact()))]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "function": "standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -366,6 +366,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "first_run_preallocated": {
+      "defect": "Counts an initial run before any item is added.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "out.size() == 0, out.total() == 0",
+          "replace": "out.size() == 1, out.total() == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

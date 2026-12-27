@@ -212,6 +212,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "prefix_includes_gap": {
+      "defect": "Counts the remaining packs after finding a gap.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+          "find": "if !follows { return i; }",
+          "replace": "if !follows { return limit; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+          "function": "whole_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_pack_covers_any_end": {
+      "defect": "Treats any nonempty prefix as covering the requested end.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+          "find": "    out\n}",
+          "replace": "    out || count > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+          "function": "whole_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keep_missing_records": {
+      "defect": "Issues a retention witness for a range with missing records.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+          "find": "if first_missing(packs, retired, range).is_some()",
+          "replace": "if first_missing(packs, retired, range).is_none()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "coverage_crosses_segments": {
+      "defect": "Accepts a matching range in an unrelated segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+          "find": "self.range.segment == range.segment && self.range.first.0",
+          "replace": "self.range.first.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

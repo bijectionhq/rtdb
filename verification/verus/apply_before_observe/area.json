@@ -87,6 +87,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "other_published_record": {
+      "defect": "The contract excludes the record actually passed to the successful application.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/publication.rs",
+          "find": "published == record",
+          "replace": "published != record"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/publication.rs",
+          "function": "publish",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

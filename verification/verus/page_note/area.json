@@ -84,6 +84,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "page_note_promises_full_read": {
+      "defect": "Promises coverage past the first item left unread.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/page_note.rs",
+          "find": "ensures noted(read, first, out)",
+          "replace": "ensures noted(read, None, out)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/page_note.rs",
+          "function": "end_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

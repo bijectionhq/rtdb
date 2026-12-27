@@ -157,6 +157,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "different_shown_row": {
+      "defect": "The contract promises a different row from the one held.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "find": "*out == self.thing()",
+          "replace": "*out != self.thing()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "function": "held",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

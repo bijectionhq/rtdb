@@ -86,6 +86,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "another_capability_scope": {
+      "defect": "The contract excludes the scope authorized by the permit.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/admission/authority.rs",
+          "find": "*out == permit.scope()",
+          "replace": "*out != permit.scope()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/admission/authority.rs",
+          "function": "reader_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

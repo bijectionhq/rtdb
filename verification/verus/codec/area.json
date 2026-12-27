@@ -1661,6 +1661,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "other_opening_root": {
+      "defect": "The contract promises a different root on opening.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "find": "*out == self.stored()",
+          "replace": "*out != self.stored()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "function": "root",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

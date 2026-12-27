@@ -1680,6 +1680,23 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "one_row_before_dealing": {
+      "defect": "Promises a row for every output before any rows have been dealt.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/dealt.rs",
+          "find": "(#[trigger] out.of(output)) == Seq::<T>::empty()",
+          "replace": "(#[trigger] out.of(output)).len() == 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/dealt.rs",
+          "function": "none",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

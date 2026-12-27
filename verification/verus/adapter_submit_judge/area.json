@@ -2762,6 +2762,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "another_measure_name": {
+      "defect": "The contract requires a column name different from the selected measure.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "find": "out@ == measure(*self)",
+          "replace": "out@ != measure(*self)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "function": "name",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

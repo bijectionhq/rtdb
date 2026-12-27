@@ -1,35 +1,6 @@
 hazard	path	verdict	items	basis	reason
-control	rust/crates/blob/src/object/walked.rs	accepted	Walked::seen		It lends the only value of the type parameter `T` that it holds, so no body here has another one to lend.
-control	rust/crates/cell/src/control/balancer/attach_turns.rs	accepted	AttachTurns::new		The types are parameters, so an empty value is the only one that a body here can make, and no wrong body can break the promise.
-control	rust/crates/columnar/src/row_runs.rs	accepted	RowRuns::new		The body has no item of the type `T` to keep, so it can give no list but an empty one, and no wrong body can break the promise.
-control	rust/crates/erasure/src/passes/erasure/swap/hold.rs	accepted	Hold::until		It returns the only value of the type parameter `D` that it holds, so no body here has another one to return.
-control	rust/crates/fold-persisted/src/durable_roots/publication/stored.rs	accepted	Stored::named		It lends the only value of that type that it holds, so no body here has another one to lend.
-control	rust/crates/fold-persisted/src/durable_roots/root_choice.rs	accepted	RootSearch::new		The types are parameters, so an empty value is the only one that a body here can make, and no wrong body can break the promise.
-control	rust/crates/fold-persisted/src/history/value_line.rs	accepted	ValueLine::new		The types are parameters, so an empty value is the only one that a body here can make, and no wrong body can break the promise.
-control	rust/crates/fold-persisted/src/live/install.rs	accepted	ByTable::new		The types are parameters, so an empty value is the only one that a body here can make, and no wrong body can break the promise.
 control	rust/crates/frame-evidence/src/writer_evidence/path.rs	accepted	VerifiedSeal::seal		It lends the only value of that type that it holds, so no body here has another one to lend.
-control	rust/crates/index/src/kept_total/coverage.rs	accepted	SumColumn::name		It lends the only value of that type that it holds, so no body here has another one to lend.
 control	rust/crates/log/src/release_evidence/trim_cut.rs	accepted	TrimCut::checkpoint		It lends the only value of that type that it holds, so no body here has another one to lend.
-control	rust/crates/maintenance/src/merge/dealt.rs	accepted	Dealt::none		The types are parameters, so an empty value is the only one that a body here can make, and no wrong body can break the promise.
-control	rust/crates/query-operators/src/row_chains.rs	accepted	Runs::rows		It lends the only value of that type that it holds, so no body here has another one to lend.
-control	rust/crates/query-operators/src/row_chains.rs	accepted	Chains::new		Without an item of type T the constructor cannot populate its only field, a vector of rows containing T.
-control	rust/crates/session/src/admission/authority.rs	accepted	DatabaseAdmission::reader_scope		It lends the only value of that type that it holds, so no body here has another one to lend.
-control	rust/crates/session/src/txn/submission_key.rs	accepted	SubmissionKey::identity		It lends the only value of that type that it holds, so no body here has another one to lend.
-control	rust/crates/tx/src/replay/batch.rs	accepted	StagedBatch::binding StagedBatch::new StagedBatch::shared StagedBatch::write		They keep and lend the two values that the batch was made of. No body here has another one of these types.
-control	rust/crates/tx/src/replay/birth.rs	accepted	Opening::root		It lends the only value of that type that it holds, so no body here has another one to lend.
-control	rust/crates/tx/src/replay/decided.rs	accepted	Decided::of		It lends the only value of that type that it holds, so no body here has another one to lend.
-control	rust/crates/tx/src/replay/standing.rs	accepted	Shown::standing		It lends the only value of that type that it holds, so no body here has another one to lend.
-control	rust/crates/tx/src/transact/held.rs	accepted	Held::get Held::opened		The type of the head is a parameter, so the head that was given is the only one that a body here has.
-control	rust/crates/tx/src/transact/judged.rs	accepted	Judged::into_parts Judged::record Judged::rows		The types are parameters, so the record and the rows that it holds are the only ones that a body here has.
-control	rust/crates/tx/src/transact/publication.rs	accepted	publish		The types are parameters. The record that was given and the result of `apply` are the only values that a body here has.
-control	rust/crates/typed/src/judge/bounds/moved.rs	accepted	Moved::blocks		It lends the only map of blocks that the value holds, so no body here has another one to lend.
-control	rust/crates/typed/src/judge/told.rs	accepted	Told::new		The body has no table, row or deadline to put into its sets, so they can only be empty.
-control	rust/crates/typed/src/page_note.rs	accepted	end_page		The types are parameters. Calling `read.note(first)` or `read.note(None)` are the only values of `N` that a body here can form, and both satisfy `noted(read, first, out)`.
-control	rust/crates/typed/src/seen.rs	accepted	Seen::new		The body has no key to put into its set, so the set can only be empty.
-control	rust/crates/wire/src/error_codec/table.rs	accepted	limit_of move_cause_of overload_of refused_limit_of remedy_told row_of stock_of		The contract is the body itself, read as a specification, so no wrong body can break it. The function that writes the number promises that this one reads it back, and each of those has a control.
-control	rust/crates/writer/src/pipeline/writer/recovery/cursor.rs	accepted	Serving::replayed		It lends the only replay that the token holds. A replay is formed by a finished replay alone, so no body here has another one to lend.
-control	rust/crates/writer/src/pipeline/writer/stages/publish_order.rs	accepted	OwnedNow::installed		The stage holds one settled group, and only the log's acknowledgement forms another. So no body here has another group to pass on.
-control	rust/crates/writer/src/speculation/order.rs	accepted	Pending::contents Queue::entries Queue::new		They lend the fields themselves, and an empty queue has no entry and no key. The types are parameters, so no body here has another value of them.
 control	verification/rtdb/dependencies/packet_cover/natives.rs	accepted	Checkpoint::genesis		A copy of the function of Logkeeper, with its contract and its body. Logkeeper controls the original.
 control	verification/verus/answer_delivery/proof.rs	accepted	Authorized::reader_scope		It lends the only scope that the permit holds, so no body here has another one to lend.
 control	verification/verus/header_image/proof.rs	accepted	ClockBounds::is_valid		Stands for the function of Logkeeper's `law/src/clock_bounds.rs`, with its contract. Logkeeper's area `append_claim` proves that one and has three controls that break it.

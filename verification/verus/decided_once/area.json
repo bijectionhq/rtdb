@@ -915,6 +915,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "opening_changes_head": {
+      "defect": "The contract claims that opening changes the supplied head.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/held.rs",
+          "find": "out.image() == head",
+          "replace": "out.image() != head"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/held.rs",
+          "function": "opened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "other_held_head": {
+      "defect": "The contract promises a different head from the held image.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/held.rs",
+          "find": "*out == self.image()",
+          "replace": "*out != self.image()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/held.rs",
+          "function": "get",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

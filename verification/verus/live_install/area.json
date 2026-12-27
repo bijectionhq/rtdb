@@ -433,6 +433,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "new_groups_omit_empty_input": {
+      "defect": "Denies that the empty table grouping covers an empty write set.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/install.rs",
+          "find": "ensures out.groups(Seq::empty())",
+          "replace": "ensures !out.groups(Seq::empty())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/install.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

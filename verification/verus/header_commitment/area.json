@@ -449,6 +449,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "other_decision": {
+      "defect": "The contract requires a different decision from the recorded one.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/decided.rs",
+          "find": "*out == self.decision()",
+          "replace": "*out != self.decision()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/decided.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

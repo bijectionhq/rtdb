@@ -290,6 +290,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "old_retirement_advances": {
+      "defect": "Treats an already covered position as an advance.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+          "find": "!reached(observed, next.through)",
+          "replace": "reached(observed, next.through)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+          "function": "advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

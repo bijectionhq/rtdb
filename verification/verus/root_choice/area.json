@@ -280,6 +280,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "damage_before_search": {
+      "defect": "Promises damage before inspecting any root.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "find": "out.best() is None, out.damage() is None",
+          "replace": "out.best() is None, out.damage() is Some"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

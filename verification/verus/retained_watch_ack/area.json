@@ -5641,6 +5641,193 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "staging_changes_binding": {
+      "defect": "The contract claims staging changes the submission binding.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/batch.rs",
+          "find": "out.bound() == binding",
+          "replace": "out.bound() != binding"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/batch.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "staged_record_substituted": {
+      "defect": "The contract excludes the record shared by the batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/batch.rs",
+          "find": "*out == self.record()",
+          "replace": "*out != self.record()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/batch.rs",
+          "function": "shared",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "staged_binding_substituted": {
+      "defect": "The contract requires a different batch binding.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/batch.rs",
+          "find": "*out == self.bound()",
+          "replace": "*out != self.bound()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/batch.rs",
+          "function": "binding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "staged_write_substituted": {
+      "defect": "The contract excludes the staged write.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/batch.rs",
+          "find": "*out == self.staged()",
+          "replace": "*out != self.staged()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/batch.rs",
+          "function": "write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "other_judged_record": {
+      "defect": "The contract excludes the judged record.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/judged.rs",
+          "find": "*out == self.parts().0",
+          "replace": "*out != self.parts().0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/judged.rs",
+          "function": "record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "other_judged_rows": {
+      "defect": "The contract excludes the judged rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/judged.rs",
+          "find": "*out == self.parts().1",
+          "replace": "*out != self.parts().1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/judged.rs",
+          "function": "rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "judgment_changes_on_split": {
+      "defect": "The contract claims that splitting changes the judged pair.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/judged.rs",
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.parts()))]",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out != self.parts()))]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/judged.rs",
+          "function": "into_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "installed_other_group": {
+      "defect": "The contract claims installation changes the settled group.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "find": "        ensures out.group() == self.group(),",
+          "replace": "        ensures out.group() != self.group(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "function": "installed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "other_pending_batch": {
+      "defect": "The contract excludes the batch in the pending entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "find": "*out.0 == self.parts().1",
+          "replace": "*out.0 != self.parts().1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "function": "contents",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pending_before_enqueue": {
+      "defect": "Promises a pending entry before the first enqueue.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "find": "out@ == Seq::<Pending<B, M>>::empty()",
+          "replace": "out@.len() == 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "queue_lends_other_entries": {
+      "defect": "The contract excludes the actual sequence of pending entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "find": "out@ == self@",
+          "replace": "out@ != self@"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "function": "entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

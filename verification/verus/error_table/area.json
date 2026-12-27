@@ -1052,6 +1052,125 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "every_code_is_limit": {
+      "defect": "Promises the same limit for every number, including unrecognized codes.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "returns limit_of(number)",
+          "replace": "returns Some(LimitKind::Configuration)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "limit_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_code_is_refused_limit": {
+      "defect": "Promises the same refused limit for every number, including unrecognized codes.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "returns refused_limit_of(number)",
+          "replace": "returns Some(LimitKind::BatchSize)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "refused_limit_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_code_is_overload": {
+      "defect": "Promises the same overload for every number, including unrecognized codes.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "returns overload_of(number)",
+          "replace": "returns Some(Overload::AwakeState)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "overload_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_code_is_stock": {
+      "defect": "Promises the same stock for every number, including unrecognized codes.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "returns stock_of(number)",
+          "replace": "returns Some(ReservationStock::Count)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "stock_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_code_is_move_cause": {
+      "defect": "Promises the same move cause for every number, including unrecognized codes.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "returns move_cause_of(number)",
+          "replace": "returns Some(PublicationMoveCause::Root)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "move_cause_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_code_is_row": {
+      "defect": "Promises the same row for every number, including unrecognized codes.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "returns row_of(number)",
+          "replace": "returns Row::Limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "row_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_remedy_settles_pin": {
+      "defect": "Promises a settled pin even for other remedy causes.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "returns remedy_told(told)",
+          "replace": "returns Some(Remedy::PinSettled)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "remedy_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -714,6 +714,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "ancestors_stay_open": {
+      "defect": "Leaves adapter ancestry open after closure.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(AdapterSubmission { closed_ancestors: true, ..held })",
+          "replace": "Some(AdapterSubmission { closed_ancestors: false, ..held })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "function": "with_closed_ancestors",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "other_written_table": {
+      "defect": "The contract excludes the table written by a row effect.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/effects.rs",
+          "find": "*out == self.written()",
+          "replace": "*out != self.written()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/effects.rs",
+          "function": "table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "other_declared_table": {
+      "defect": "The contract excludes the table named by a declaration.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/effects.rs",
+          "find": "Self::Declare { table, .. } => *out == table",
+          "replace": "Self::Declare { table, .. } => *out != table"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/effects.rs",
+          "function": "table",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

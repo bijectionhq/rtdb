@@ -470,6 +470,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "new_deadlines_already_ended": {
+      "defect": "Marks every deadline as ended in the initial state.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/told.rs",
+          "find": "gone: Gone { table: false, row: false }, ended: false",
+          "replace": "gone: Gone { table: false, row: false }, ended: true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/told.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

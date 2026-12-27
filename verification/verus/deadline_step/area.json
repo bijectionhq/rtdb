@@ -156,6 +156,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "unchanged_step_moves": {
+      "defect": "The contract claims an unchanged step ends at different roots.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/deadline/step.rs",
+          "find": "out.end() == roots",
+          "replace": "out.end() != roots"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/deadline/step.rs",
+          "function": "same",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

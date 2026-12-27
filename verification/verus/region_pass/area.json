@@ -477,6 +477,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "overdue_excludes_limit": {
+      "defect": "Waits beyond the exact overdue threshold.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "find": "expires_at as i128 >= limit as i128",
+          "replace": "expires_at as i128 > limit as i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "function": "overdue",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

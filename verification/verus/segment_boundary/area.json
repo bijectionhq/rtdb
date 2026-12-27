@@ -2833,6 +2833,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "other_serving_replay": {
+      "defect": "The contract excludes the replay that established serving.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "*out == self.replay()",
+          "replace": "*out != self.replay()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "replayed",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

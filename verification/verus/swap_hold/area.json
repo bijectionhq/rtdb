@@ -231,6 +231,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "different_hold_deadline": {
+      "defect": "The contract requires a deadline different from the one held.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+          "find": "out == self.held().0",
+          "replace": "out != self.held().0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+          "function": "until",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -288,6 +288,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "walk_lends_other_names": {
+      "defect": "The contract claims the observed names differ from those recorded by the walk.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/walked.rs",
+          "find": "*out == self.names()",
+          "replace": "*out != self.names()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/walked.rs",
+          "function": "seen",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

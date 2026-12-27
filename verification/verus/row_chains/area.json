@@ -350,6 +350,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "empty_chain_has_one_row": {
+      "defect": "Counts a row in a fresh chain.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "out.sound(), out.count() == 0",
+          "replace": "out.sound(), out.count() == 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "other_run_chains": {
+      "defect": "The contract promises chains distinct from those of the runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "*out == self.chains()",
+          "replace": "*out != self.chains()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "function": "rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

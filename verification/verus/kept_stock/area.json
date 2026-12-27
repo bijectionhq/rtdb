@@ -161,6 +161,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "room_ignored": {
+      "defect": "Skips measurement after running out of room with current stock.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+          "find": "{ limit && (!stock.current || !room) }",
+          "replace": "{ limit && !stock.current }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
+          "function": "owes_measure",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -274,6 +274,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "proposal_replaces_next": {
+      "defect": "The contract excludes the proposed next value.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "find": "*out == self.proposed()",
+          "replace": "*out != self.proposed()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

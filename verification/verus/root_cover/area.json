@@ -1233,6 +1233,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "other_stored_object": {
+      "defect": "The contract promises an object distinct from the stored one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "find": "*out == self.object()",
+          "replace": "*out != self.object()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "function": "named",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

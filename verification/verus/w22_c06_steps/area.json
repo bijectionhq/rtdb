@@ -692,6 +692,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "other_moved_blocks": {
+      "defect": "The contract promises a different map from the blocks held.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "find": "out@ == self.held()",
+          "replace": "out@ != self.held()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "function": "blocks",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

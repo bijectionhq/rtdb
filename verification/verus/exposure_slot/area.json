@@ -109,6 +109,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "foreign_name_stands": {
+      "defect": "Recognizes a name that belongs to a different recovery.",
+      "mutate": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/exposure_slot.rs",
+          "find": "Some(false) => Naming::Refuse",
+          "replace": "Some(false) => Naming::Stands"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/exposure_slot.rs",
+          "function": "naming",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

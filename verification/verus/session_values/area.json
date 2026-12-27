@@ -796,6 +796,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "another_session_identity": {
+      "defect": "The contract substitutes another identity for session submissions.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/submission_key.rs",
+          "find": "SubmissionKey::Session(key) => *out == key",
+          "replace": "SubmissionKey::Session(key) => *out != key"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/submission_key.rs",
+          "function": "identity",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

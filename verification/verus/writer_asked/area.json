@@ -328,6 +328,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "reply_disagrees_with_request": {
+      "defect": "Claims the submission violates the result relation of its own closure.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "find": "ensures call_ensures(ask, (reply,), out)",
+          "replace": "ensures !call_ensures(ask, (reply,), out)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "function": "handed",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

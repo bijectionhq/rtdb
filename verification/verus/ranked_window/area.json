@@ -998,6 +998,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "empty_ranking_counts_entry": {
+      "defect": "Counts an entry in an empty ordered ranking.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_maps.rs",
+          "find": "ordered::<S, K>() ==> number(out) == 0",
+          "replace": "ordered::<S, K>() ==> number(out) == 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_maps.rs",
+          "function": "no_entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_key_placed_on_creation": {
+      "defect": "Claims an empty place map already holds every key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_maps.rs",
+          "find": "forall|key: K| !#[trigger] has(out, key)",
+          "replace": "forall|key: K| #[trigger] has(out, key)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window_maps.rs",
+          "function": "no_places",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

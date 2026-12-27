@@ -457,6 +457,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "history_starts_with_version": {
+      "defect": "Promises a version before the first write.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "out.wf(), out.view().len() == 0",
+          "replace": "out.wf(), out.view().len() == 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

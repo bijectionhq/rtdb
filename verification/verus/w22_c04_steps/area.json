@@ -654,6 +654,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "all_keys_seen_at_start": {
+      "defect": "Promises that every key has already been encountered.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seen.rs",
+          "find": "forall|key: K| !#[trigger] out.has(key)",
+          "replace": "forall|key: K| #[trigger] out.has(key)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seen.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
