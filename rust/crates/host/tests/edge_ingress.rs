@@ -309,7 +309,7 @@ async fn one_edge_port_splices_pgwire_and_relays_authorized_http2_rpcs() {
     use rustls::pki_types::PrivatePkcs8KeyDer;
 
     let effects = rtdb_effects::system::effects();
-    let media = MemoryMedia::new(effects.clone()).unwrap();
+    let media = MemoryMedia::new(&std::env::temp_dir(), effects.clone()).unwrap();
     let within = Duration::from_secs(30);
     let signer = PoolSigner::new(1, &[19; 32]);
     let mut control = media.embedded_control_spec();

@@ -471,7 +471,7 @@ impl Cell {
         let (opened, retirement) = leaf.open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |blob| reads.decorate(blob))
             .expect("a memory leaf opens at its root");
         let objects = ObjectRetirement::new(Arc::new(retirement));
-        let (units, spaces) = UnitStore::open_provider(opened, Arc::clone(&keyrings), PlaintextTier::Off)
+        let (units, spaces) = UnitStore::open_provider(&std::env::temp_dir(), opened, Arc::clone(&keyrings), PlaintextTier::Off)
             .expect("a unit store opens over the leaf");
         let store: Arc<UnitStore> = Arc::new(units.clone());
         let time = Arc::new(AtomicI64::new(10));
@@ -624,7 +624,7 @@ impl Cell {
 /// The units a provider `leaf` holds, opened under `keyrings` as another node would open them.
 pub fn open_leaf(leaf: &Arc<MemoryBlobStore>, keyrings: Arc<UnitKeyrings>) -> UnitStore {
     let (opened, _) = leaf.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).expect("a memory leaf opens at its root");
-    UnitStore::open_provider(opened, keyrings, PlaintextTier::Off).expect("a unit store opens over the leaf").0
+    UnitStore::open_provider(&std::env::temp_dir(), opened, keyrings, PlaintextTier::Off).expect("a unit store opens over the leaf").0
 }
 
 /// Collects each database the test fixture names.

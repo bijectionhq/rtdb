@@ -387,7 +387,7 @@ impl DifferentialCell {
         let (opened, retirement) = rtdb_blob::memory::MemoryBlobStore::new("test")
             .open_with_retirement(rtdb_effects::system::monotonic(), &rtdb_blob::StorageRoot::root())
             .expect("a memory leaf opens at its root");
-        let (units, _spaces) = rtdb_unit_store::unit_store::UnitStore::open_provider(
+        let (units, _spaces) = rtdb_unit_store::unit_store::UnitStore::open_provider(&std::env::temp_dir(),
             opened, keyrings, rtdb_unit_store::unit_store::PlaintextTier::Off,
         ).expect("a unit store opens over the leaf");
         let domain = StorageDomain::new("test").unwrap();

@@ -1083,7 +1083,7 @@ impl ProtocolSession {
                         let autocommit = self.session.state().status() == TransactionStatus::Idle;
                         let (table, format) = target.resolve(format, self.session.state().settings().search_path())?;
                         let copy = crate::copy::CopyInput::new(
-                            table, format, self.host.memory(), self.config.maximum_copy_bytes, autocommit,
+                            &self.config.scratch_parent, table, format, self.host.memory(), self.config.maximum_copy_bytes, autocommit,
                         )?;
                         let format = copy.wire_format().code() as u8;
                         self.copy = CopyMode::Streaming(copy);

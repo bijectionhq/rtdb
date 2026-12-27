@@ -356,6 +356,11 @@ impl CatalogSnapshot {
         self
     }
     #[allow(clippy::indexing_slicing, reason = "`new` refuses a default database that is not held, `overlaid` holds it alone, and none is ever removed.")]
+    pub(crate) fn scratch_parent(&self) -> &std::path::Path {
+        self.databases[&self.default_database].storage.object_store().scratch_parent()
+    }
+
+    #[allow(clippy::indexing_slicing, reason = "The catalog holds its default database by construction.")]
     pub(crate) fn monotonic(&self) -> &Arc<dyn logkeeper_effects::Monotonic> {
         self.databases[&self.default_database].storage.monotonic()
     }

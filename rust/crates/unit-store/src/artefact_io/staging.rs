@@ -9,7 +9,7 @@ use std::path::Path;
 use self::staging_step::Use;
 use super::{ArtefactStager, StagingDirectory, StagingFile};
 
-pub struct LocalArtefactStager;
+pub struct LocalArtefactStager<'a>(pub &'a Path);
 
 struct LocalStagingDirectory(rtdb_scratch::LocalDirectory);
 
@@ -47,9 +47,9 @@ fn opened(path: &Path, wanted: Use) -> io::Result<Box<dyn StagingFile>> {
     Ok(Box::new(LocalStagingFile(file)))
 }
 
-impl ArtefactStager for LocalArtefactStager {
+impl ArtefactStager for LocalArtefactStager<'_> {
     fn directory(&self) -> io::Result<Box<dyn StagingDirectory>> {
-        Ok(Box::new(LocalStagingDirectory(rtdb_scratch::LocalDirectory::create()?)))
+        Ok(Box::new(LocalStagingDirectory(rtdb_scratch::LocalDirectory::create_in(self.0)?)))
     }
 
     fn create(&self, path: &Path) -> io::Result<Box<dyn StagingFile>> {
@@ -71,7 +71,8 @@ mod tests {
 
     #[test]
     fn staging_keeps_its_file_until_the_work_directory_is_dropped() {
-        let stager = LocalArtefactStager;
+        let parent = std::env::temp_dir();
+        let stager = LocalArtefactStager(&parent);
         let dir = stager.directory().unwrap();
         let path = dir.path().join("result");
         let mut file = stager.create(&path).unwrap();
@@ -87,7 +88,8 @@ mod tests {
 
     #[test]
     fn a_new_file_refuses_one_that_is_there_and_a_replaced_one_empties_it() {
-        let stager = LocalArtefactStager;
+        let parent = std::env::temp_dir();
+        let stager = LocalArtefactStager(&parent);
         let dir = stager.directory().unwrap();
         let path = dir.path().join("result");
         assert!(stager.open(&path).is_err());

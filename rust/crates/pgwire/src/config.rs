@@ -3,6 +3,7 @@ use std::time::Duration;
 
 #[derive(Clone)]
 pub struct ServerConfig {
+    pub scratch_parent: std::path::PathBuf,
     /// Authenticated sessions served at once.
     pub maximum_connections: usize,
     /// Connections served beyond `maximum_connections`: those still starting up, waiting for a session, or bringing one
@@ -24,6 +25,7 @@ pub struct ServerConfig {
 impl Default for ServerConfig {
     fn default() -> Self {
         Self {
+            scratch_parent: "/tmp".into(),
             maximum_connections: 42,
             pending_connections: 42,
             authentication_timeout: Duration::from_secs(60),

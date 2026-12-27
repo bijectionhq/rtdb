@@ -75,19 +75,19 @@ impl Entropy for OsEntropy {
 }
 
 enum ScratchDirectory {
-    /// Created in the system temporary directory on first spill.
-    Lazy(OnceLock<LocalDirectory>),
+    /// Created under the supplied parent on first spill.
+    Lazy(PathBuf, OnceLock<LocalDirectory>),
     Owned(LocalDirectory),
 }
 
 impl ScratchDirectory {
     fn path(&self) -> io::Result<&Path> {
         match self {
-            Self::Lazy(cell) => {
+            Self::Lazy(parent, cell) => {
                 if let Some(directory) = cell.get() {
                     return Ok(directory.path());
                 }
-                let created = LocalDirectory::create()?;
+                let created = LocalDirectory::create_in(parent)?;
                 Ok(cell.get_or_init(|| created).path())
             }
             Self::Owned(directory) => Ok(directory.path()),
@@ -108,8 +108,8 @@ pub struct ScratchRegion {
 
 impl ScratchRegion {
     /// A lazy temporary scratch region with `limit` sealed bytes.
-    pub fn new(limit: u64) -> io::Result<Arc<Self>> {
-        Self::build(ScratchDirectory::Lazy(OnceLock::new()), limit)
+    pub fn new(parent: &Path, limit: u64) -> io::Result<Arc<Self>> {
+        Self::build(ScratchDirectory::Lazy(parent.to_owned(), OnceLock::new()), limit)
     }
 
     /// A scratch region holding its temporary directory inside `parent`.
@@ -560,8 +560,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn lazy_files_stay_below_the_supplied_parent() {
+        let root = tempfile::tempdir().unwrap();
+        let region = ScratchRegion::new(root.path(), 1 << 20).unwrap();
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
+        let file = region.seal_bytes(b"private").unwrap();
+        assert!(file.path().starts_with(root.path()));
+    }
+
+    #[test]
     fn scratch_always_seals_on_disk_and_supports_random_seek() {
-        let region = ScratchRegion::new(1 << 20).unwrap();
+        let region = ScratchRegion::new(&std::env::temp_dir(), 1 << 20).unwrap();
         let secret = b"sensitive erased row payload that must never appear in plaintext on disk";
         let mut body = Vec::new();
         for _ in 0..2000 {
@@ -604,7 +613,7 @@ mod tests {
 
     #[test]
     fn tampered_scratch_block_is_refused_and_quota_charges_tags() {
-        let region = ScratchRegion::new(ScratchRegion::sealed_size_for(10).unwrap()).unwrap();
+        let region = ScratchRegion::new(&std::env::temp_dir(), ScratchRegion::sealed_size_for(10).unwrap()).unwrap();
         let file = region.seal_bytes(b"0123456789").unwrap();
         assert!(region.seal_bytes(b"x").is_err(), "quota accounts for frame overhead");
 
@@ -618,7 +627,7 @@ mod tests {
 
     #[test]
     fn scratch_rejects_truncated_and_extended_physical_extents() {
-        let region = ScratchRegion::new(1 << 20).unwrap();
+        let region = ScratchRegion::new(&std::env::temp_dir(), 1 << 20).unwrap();
         let file = region.seal_bytes(b"complete extent").unwrap();
         let physical = File::options().write(true).open(file.path()).unwrap();
         for bytes in [file.sealed_bytes() - 1, file.sealed_bytes() + 1] {
@@ -629,7 +638,7 @@ mod tests {
 
     #[test]
     fn scratch_losing_writer_observes_typed_quota_at_acquisition() {
-        let region = ScratchRegion::new(ScratchRegion::sealed_size_for(1).unwrap()).unwrap();
+        let region = ScratchRegion::new(&std::env::temp_dir(), ScratchRegion::sealed_size_for(1).unwrap()).unwrap();
         let mut first = region.create().unwrap();
         let mut second = region.create().unwrap();
         region.check_capacity(1).unwrap();
@@ -647,7 +656,7 @@ mod tests {
 
     #[test]
     fn scratch_keeps_quota_when_retirement_fails() {
-        let region = ScratchRegion::new(1 << 20).unwrap();
+        let region = ScratchRegion::new(&std::env::temp_dir(), 1 << 20).unwrap();
         let file = region.seal_bytes(b"charged").unwrap();
         let charge = file.sealed_bytes();
         let path = file.path().to_path_buf();
@@ -681,7 +690,7 @@ mod tests {
 
     #[test]
     fn a_repeated_block_position_repeats_no_nonce_for_another_content() {
-        let region = ScratchRegion::new(1 << 20).unwrap();
+        let region = ScratchRegion::new(&std::env::temp_dir(), 1 << 20).unwrap();
         let stored = |content: &[u8]| {
             // A machine resumed twice from one snapshot continues with the same key and file identity.
             region.next_file_id.store(7, Ordering::Relaxed);

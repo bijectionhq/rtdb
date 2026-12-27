@@ -497,7 +497,7 @@ impl Cell {
     fn open_objects(&self, keyrings: Arc<UnitKeyrings>) -> (rtdb_unit_store::unit_store::UnitStore, rtdb_blob::ProviderSpaces, rtdb_blob::RetirementHandle) {
         let (opened, retirement) = self.objects.open_with_retirement(rtdb_effects::system::monotonic(), &rtdb_blob::StorageRoot::root())
             .expect("a memory leaf opens at its root");
-        let (units, spaces) = rtdb_unit_store::unit_store::UnitStore::open_provider(
+        let (units, spaces) = rtdb_unit_store::unit_store::UnitStore::open_provider(&std::env::temp_dir(),
             opened, keyrings, rtdb_unit_store::unit_store::PlaintextTier::Off,
         ).expect("a unit store opens over the leaf");
         (units, spaces, retirement)

@@ -16,7 +16,7 @@ async fn adapter_evidence_is_sealed_by_its_publication() {
     let raw = MemoryBlobStore::new("ns-adapter-evidence");
     let (opened, _) = raw.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
     let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
-    let (store, _) = UnitStore::open_provider(opened, keys.clone(), rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap();
+    let (store, _) = UnitStore::open_provider(&std::env::temp_dir(), opened, keys.clone(), rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap();
     let database = Uuid::from_u128(1);
     let retry = [7; 32];
     let key = ObjectKey::new(format!("{}/restores/{}", receipt_seals::prefix("d", database).unwrap(), "07".repeat(32))).unwrap();

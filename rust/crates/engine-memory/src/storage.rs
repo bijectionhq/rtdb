@@ -126,7 +126,7 @@ fn unopened(error: std::io::Error) -> Anomaly { Anomaly::from_code(rtdb_log::err
 fn keepers(cell: CellName, keepers: Keepers, effects: &Effects) -> Result<(KeeperSet, KeeperPorts)> {
     match keepers {
         Keepers::OnDisk => rtdb_log::memory::in_process_with_clock_bounds(
-            cell, KEEPERS, ZONES, LIMITS.quiet_ms(), ClockBounds::DEFAULT, effects,
+            std::path::Path::new(rtdb_engine::process_runtime::SCRATCH_PARENT), cell, KEEPERS, ZONES, LIMITS.quiet_ms(), ClockBounds::DEFAULT, effects,
         ),
         #[cfg(feature = "sim")]
         Keepers::Simulated => rtdb_log::memory::in_process_simulated(
@@ -202,7 +202,7 @@ impl Storage {
         let incidents: Arc<dyn IncidentSink> = Arc::new(LoggedIncidents);
         let (opened, objects) = MemoryBlobStore::new(DOMAIN).open_with_retirement(Arc::clone(effects.monotonic()), &StorageRoot::parse("data/memory")?)?;
         let keyrings = keys.units(effects);
-        let (units, spaces) = UnitStore::open_provider(opened, Arc::clone(&keyrings), PlaintextTier::Off)?;
+        let (units, spaces) = UnitStore::open_provider(std::path::Path::new(rtdb_engine::process_runtime::SCRATCH_PARENT), opened, Arc::clone(&keyrings), PlaintextTier::Off)?;
         let units = units.with_damage_told_to(Arc::clone(&incidents));
         let registers = rtdb_store::register::RegisterStore::new(spaces.registers);
         let families = rtdb_lineage::birth_records::family_secrets(Arc::new(units.clone()), Arc::clone(keyrings.lineages()));

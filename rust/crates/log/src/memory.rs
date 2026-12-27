@@ -653,6 +653,7 @@ impl KeeperCall {
 /// Opens an in-process Logkeeper keeper set with `keeper_count` keepers spread round-robin across
 /// `zone_count` zones, starting every keeper at [`Skew::NONE`] on `wall` (Pass O §3.2, X9-v).
 pub fn in_process(
+    scratch_parent: &std::path::Path,
     cell: CellName,
     keeper_count: usize,
     zone_count: usize,
@@ -660,7 +661,7 @@ pub fn in_process(
     effects: &Effects,
 ) -> Result<(KeeperSet, KeeperPorts)> {
     in_process_with_clock_bounds(
-        cell,
+        scratch_parent, cell,
         keeper_count,
         zone_count,
         quiet_ms,
@@ -671,6 +672,7 @@ pub fn in_process(
 
 /// [`in_process`] with explicit X-7 [`logkeeper_contract::ClockBounds`] on every in-process keeper.
 pub fn in_process_with_clock_bounds(
+    scratch_parent: &std::path::Path,
     cell: CellName,
     keeper_count: usize,
     zone_count: usize,
@@ -678,7 +680,7 @@ pub fn in_process_with_clock_bounds(
     clock_bounds: logkeeper_contract::ClockBounds,
     effects: &Effects,
 ) -> Result<(KeeperSet, KeeperPorts)> {
-    open_keepers(cell, keeper_count, zone_count, quiet_ms, clock_bounds, Arc::clone(effects.wall()), Arc::clone(effects.monotonic()), effects.entropy().clone(), |_| {
+    open_keepers(scratch_parent, cell, keeper_count, zone_count, quiet_ms, clock_bounds, Arc::clone(effects.wall()), Arc::clone(effects.monotonic()), effects.entropy().clone(), |_| {
         let mut seed = [0; 32];
         effects.entropy().fill_bytes(&mut seed).map_err(|_| rtdb_value::errors::entropy_failed())?;
         let signer = Signer::from_seed(&seed);
@@ -719,6 +721,7 @@ pub fn in_process_simulated(
 }
 
 fn open_keepers(
+    scratch_parent: &std::path::Path,
     cell: CellName,
     keeper_count: usize,
     zone_count: usize,
@@ -732,7 +735,7 @@ fn open_keepers(
     if keeper_count == 0 || zone_count == 0 {
         return Err(Anomaly::from_code(crate::errors::INVALID_KEEPERS, "In-process keeper set requires at least one keeper and one zone"));
     }
-    let root_guard = LocalDirectory::create().map_err(|err| {
+    let root_guard = LocalDirectory::create_in(scratch_parent).map_err(|err| {
         Anomaly::from_code(crate::errors::KEEPER_MEDIA, format!("Could not create keeper tempdir: {err}"))
     })?;
     let root = root_guard.path().to_path_buf();
@@ -809,7 +812,7 @@ mod held_read_tests {
     #[tokio::test]
     async fn a_keeper_waiting_on_durability_does_not_block_another_keeper_or_the_runtime() {
         let cell = named("cell", "pool").cell;
-        let (keepers, _) = in_process(cell, 3, 3, 1_000, &rtdb_effects::system::effects()).unwrap();
+        let (keepers, _) = in_process(&std::env::temp_dir(), cell, 3, 3, 1_000, &rtdb_effects::system::effects()).unwrap();
         let members = keepers.members();
         let shared = keepers.disk_shared().unwrap();
         let first = KeeperCall::admit(shared, members[0].keeper).unwrap();
@@ -834,7 +837,7 @@ mod held_read_tests {
     #[tokio::test]
     async fn an_admitted_call_cannot_cross_a_keeper_restart() {
         let cell = named("cell", "pool").cell;
-        let (keepers, _) = in_process(cell, 1, 1, 1_000, &rtdb_effects::system::effects()).unwrap();
+        let (keepers, _) = in_process(&std::env::temp_dir(), cell, 1, 1, 1_000, &rtdb_effects::system::effects()).unwrap();
         let keeper = keepers.members()[0].keeper;
         let shared = keepers.disk_shared().unwrap();
         for media in [KeeperMedia::Retained, KeeperMedia::Fresh] {
@@ -851,7 +854,7 @@ mod held_read_tests {
     #[test]
     fn a_keeper_over_fresh_media_is_a_new_store_and_over_retained_media_the_same_store() {
         let cell = named("cell", "pool").cell;
-        let (keepers, _) = in_process(cell, 1, 1, 1_000, &rtdb_effects::system::effects()).unwrap();
+        let (keepers, _) = in_process(&std::env::temp_dir(), cell, 1, 1, 1_000, &rtdb_effects::system::effects()).unwrap();
         let first = keepers.members().remove(0);
         assert_ne!(first.store, StoreIncarnation::volatile(first.keeper));
         assert!(keepers.stop(first.keeper));
@@ -893,7 +896,7 @@ mod held_read_tests {
     #[test]
     fn in_process_keepers_supply_availability_zone_ids_to_segment_placement() {
         let cell = named("cell", "pool").cell;
-        let (_, ports) = in_process(cell, 6, 3, 1_000, &rtdb_effects::system::effects()).unwrap();
+        let (_, ports) = in_process(&std::env::temp_dir(), cell, 6, 3, 1_000, &rtdb_effects::system::effects()).unwrap();
         let boundary = ports.boundary([1; 32], NodeId(1), named("cell", "pool").pool);
         let KeeperBoundary::Standard { placement: Placement::Static(members), .. } = boundary else {
             panic!("expected a static in-process roster");
@@ -905,8 +908,8 @@ mod held_read_tests {
     #[test]
     fn keeper_evidence_is_scoped_to_the_cell_that_provisioned_its_key() {
         let cell = named("cell", "pool").cell;
-        let (keepers, _) = in_process(cell.clone(), 1, 1, 1_000, &rtdb_effects::system::effects()).unwrap();
-        let (separate, _) = in_process(cell, 1, 1, 1_000, &rtdb_effects::system::effects()).unwrap();
+        let (keepers, _) = in_process(&std::env::temp_dir(), cell.clone(), 1, 1, 1_000, &rtdb_effects::system::effects()).unwrap();
+        let (separate, _) = in_process(&std::env::temp_dir(), cell, 1, 1, 1_000, &rtdb_effects::system::effects()).unwrap();
         let member = keepers.members().remove(0);
         let signature = keepers.disk_shared().unwrap().signers[&member.keeper].sign(SignKind::Witness, b"reading").unwrap();
         assert_eq!(keepers.verifier().now().verify_identity(member.keeper, 0, SignKind::Witness, b"reading", &signature), Some(member.zone));
@@ -916,7 +919,7 @@ mod held_read_tests {
     #[tokio::test]
     async fn a_member_call_refuses_a_legacy_zone_name() {
         let cell = named("cell", "pool").cell;
-        let (keepers, ports) = in_process(cell.clone(), 1, 1, 1_000, &rtdb_effects::system::effects()).unwrap();
+        let (keepers, ports) = in_process(&std::env::temp_dir(), cell.clone(), 1, 1, 1_000, &rtdb_effects::system::effects()).unwrap();
         let KeeperBoundary::Standard { port, .. } = ports.boundary([1; 32], NodeId(1), named("cell", "pool").pool) else {
             panic!("expected an in-process keeper port");
         };
@@ -941,7 +944,7 @@ mod held_read_tests {
     #[tokio::test(start_paused = true)]
     async fn a_held_read_the_keeper_cannot_hold_is_answered_at_once_not_at_its_bound() {
         let scope = named("cell", "pool");
-        let (keepers, ports) = in_process(scope.cell.clone(), 3, 3, 1_000, &rtdb_effects::system::effects()).unwrap();
+        let (keepers, ports) = in_process(&std::env::temp_dir(), scope.cell.clone(), 3, 3, 1_000, &rtdb_effects::system::effects()).unwrap();
         let keeper = keepers.members()[0].keeper;
         let KeeperBoundary::Standard { port, .. } = ports.boundary([1; 32], NodeId(1), scope.pool.clone()) else {
             panic!("expected an in-process keeper port");
@@ -979,7 +982,7 @@ mod held_read_tests {
     #[tokio::test]
     async fn a_held_read_on_a_stopped_keeper_is_unreachable() {
         let scope = named("cell", "pool");
-        let (keepers, ports) = in_process(scope.cell.clone(), 3, 3, 1_000, &rtdb_effects::system::effects()).unwrap();
+        let (keepers, ports) = in_process(&std::env::temp_dir(), scope.cell.clone(), 3, 3, 1_000, &rtdb_effects::system::effects()).unwrap();
         let keeper = keepers.members()[0].keeper;
         let KeeperBoundary::Standard { port, .. } = ports.boundary([1; 32], NodeId(1), scope.pool.clone()) else {
             panic!("expected an in-process keeper port");

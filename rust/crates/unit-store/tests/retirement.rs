@@ -17,7 +17,7 @@ async fn provider_retirement_erases_closed_units_and_immutable_objects_and_refus
     let root = StorageRoot::parse("data/test-domain").unwrap();
     let (opened, handle) = blob.open_with_retirement(rtdb_effects::system::monotonic(), &root).unwrap();
     let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
-    let (store, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
+    let (store, spaces) = UnitStore::open_provider(&std::env::temp_dir(), opened, keys, PlaintextTier::Off).unwrap();
     let retirement = ObjectRetirement::new(Arc::new(handle));
     let ctx = ReadContext::foreground();
 
@@ -50,7 +50,7 @@ async fn provider_retirement_refuses_held_objects_as_unavailable() {
     let root = StorageRoot::parse("data/test-domain").unwrap();
     let (opened, handle) = blob.open_with_retirement(rtdb_effects::system::monotonic(), &root).unwrap();
     let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
-    let (store, _) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
+    let (store, _) = UnitStore::open_provider(&std::env::temp_dir(), opened, keys, PlaintextTier::Off).unwrap();
     let retirement = ObjectRetirement::new(Arc::new(handle));
     let ctx = ReadContext::foreground();
 
@@ -72,7 +72,7 @@ async fn a_unit_store_cannot_delete_a_unit_that_only_the_retirement_erases() {
     let root = StorageRoot::parse("data/test-domain").unwrap();
     let (opened, handle) = blob.open_with_retirement(rtdb_effects::system::monotonic(), &root).unwrap();
     let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
-    let (store, _) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
+    let (store, _) = UnitStore::open_provider(&std::env::temp_dir(), opened, keys, PlaintextTier::Off).unwrap();
     let ctx = ReadContext::foreground();
 
     let unit_key = ObjectKey::new("~objects/00000000-0000-0000-0000-000000000001/only").unwrap();

@@ -391,7 +391,7 @@ impl ServerDriver {
         #[cfg(feature = "pgwire")]
         let pgwire = match &config.pgwire {
             Some(settings) => {
-                let mut configuration = rtdb_pgwire::ServerConfig { maximum_connections: settings.connections,
+                let mut configuration = rtdb_pgwire::ServerConfig { scratch_parent: config.scratch_parent.clone(), maximum_connections: settings.connections,
                     pending_connections: settings.connections, ..Default::default() };
                 configuration.parameters.insert("timezone".into(), config.pgwire_timezone().to_owned());
                 // A chain in a startup's `rtdb.capability_chain` is admitted under the same trust roots as Flight SQL's.

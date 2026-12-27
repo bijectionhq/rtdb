@@ -96,7 +96,7 @@ impl CellLogs {
 
     /// Keepers that write files, whose clock the caller moves along with the host's: a profile measures their work.
     pub fn on_disk(storage: DatabaseOpener, jobs: Arc<rtdb_maintenance::jobs::DomainJobs>, store: Arc<UnitStore>) -> Self {
-        Self::over(KeeperCell::on_disk(QUIET, Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).expect("in-process keepers start"), storage, jobs, store)
+        Self::over(KeeperCell::on_disk(&std::env::temp_dir(), QUIET, Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).expect("in-process keepers start"), storage, jobs, store)
     }
 
     fn over(keepers: KeeperCell, storage: DatabaseOpener, jobs: Arc<rtdb_maintenance::jobs::DomainJobs>, store: Arc<UnitStore>) -> Self {

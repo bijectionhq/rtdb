@@ -2039,7 +2039,7 @@ async fn equijoin_spill_replays_arrow_partitions_in_the_original_order() {
         let (left, mut execution, memory) = descriptor_scan(state.value().snapshot(), table.clone(), storage);
         let context = Arc::get_mut(&mut execution.context).unwrap();
         context.options.join_build_rows = 1;
-        context.spill = Arc::new(rtdb_query_operators::spill::SpillRegion::new(rtdb_effects::system::monotonic(), spill_limit).unwrap());
+        context.spill = Arc::new(rtdb_query_operators::spill::SpillRegion::new(&std::env::temp_dir(), rtdb_effects::system::monotonic(), spill_limit).unwrap());
         let mut right = left.clone();
         right.columns[0].id = ColumnId(10);
         let condition = Expr::binary(BinaryOp::Eq, left.columns[0].expression(), right.columns[0].expression());

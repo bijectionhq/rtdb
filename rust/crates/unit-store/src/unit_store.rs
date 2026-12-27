@@ -103,7 +103,7 @@ impl SealedFile {
     /// Seals a unit's plaintext from a scratch file. No other local file is a source, so a unit's plaintext is on the
     /// local disk only under a key that dies with the process.
     fn seal(
-        file: &rtdb_scratch::ScratchFile, name: &ObjectKey, pager: &'static dyn Paging,
+        parent: &Path, file: &rtdb_scratch::ScratchFile, name: &ObjectKey, pager: &'static dyn Paging,
         assigned: &rtdb_keys::keyrings::AssignedKeyring,
     ) -> Result<std::result::Result<Self, unit::LeaseEnded>> {
         let io = |error| Error::io(file.path(), error);
@@ -115,9 +115,10 @@ impl SealedFile {
             return Err(Error::MalformedUnit { key: name.to_string(), reason: "The page layout does not tile the source".into() });
         }
         if !assigned.has_live_lease() { return Ok(Err(unit::LeaseEnded)); }
-        let directory = LocalArtefactStager.directory().map_err(io)?;
+        let stager = LocalArtefactStager(parent);
+        let directory = stager.directory().map_err(io)?;
         let path = directory.path().join("ciphertext");
-        let mut output = LocalArtefactStager.create(&path).map_err(|error| Error::io(&path, error))?;
+        let mut output = stager.create(&path).map_err(|error| Error::io(&path, error))?;
         let seal = assigned.seal;
         let sealed = match unit::seal_stream(assigned, seal, name, &layout, reader, &mut output)? {
             Ok(sealed) => sealed,
@@ -163,7 +164,7 @@ impl<'a> Sealer<'a> {
     }
 
     async fn seal_source(
-        &self, pager: &'static dyn Paging, source: &rtdb_scratch::ScratchFile, io: &rtdb_blob::IoRegion,
+        &self, parent: &Path, pager: &'static dyn Paging, source: &rtdb_scratch::ScratchFile, io: &rtdb_blob::IoRegion,
         ctx: &ReadContext,
     ) -> Result<(SealedUnit<'a>, [u8; 32])> {
         let name = self.name;
@@ -172,8 +173,9 @@ impl<'a> Sealer<'a> {
             assigned = self.keys.renewed(name.key(), assigned).await?;
             let object = name.key().clone();
             let source = source.clone();
+            let parent = parent.to_owned();
             let (attempt, assignment) = io.run(ctx, move || {
-                let attempt = SealedFile::seal(&source, &object, pager, &assigned)?;
+                let attempt = SealedFile::seal(&parent, &source, &object, pager, &assigned)?;
                 Ok((attempt, assigned))
             }).await?;
             if let Ok(SealedFile { spool, stored, layout, plaintext_digest }) = attempt {
@@ -275,6 +277,7 @@ pub(super) struct RecoveryDigest {
 
 #[derive(Clone)]
 pub struct UnitStore {
+    scratch_parent: Arc<Path>,
     inner: Arc<ProviderBackend>,
     recovery_history: Option<Arc<dyn RecoveryCopies>>,
     statement_roots: Option<Arc<dyn ControlStatements>>,
@@ -302,6 +305,7 @@ impl UnitStore {
     /// into the private `UnitSpace`; non-unit families route strictly to `ImmutableSpace` or
     /// `RegisterSpace`, and generic `put_file` is refused.
     pub fn open_provider(
+        scratch_parent: &Path,
         opened: rtdb_blob::OpenedProvider,
         keys: Arc<UnitKeyrings>,
         plaintext: PlaintextTier,
@@ -317,6 +321,7 @@ impl UnitStore {
                 units, immutable, registers, leases, retry_sequence: std::sync::atomic::AtomicU64::new(0),
             });
             Ok(Self {
+                scratch_parent: Arc::from(scratch_parent),
                 inner: backend,
                 local_io: rtdb_blob::IoRegion::new(Arc::clone(keys.monotonic())),
                 recovery_history: None,
@@ -335,6 +340,8 @@ impl UnitStore {
             })
         })
     }
+
+    pub fn scratch_parent(&self) -> &Path { &self.scratch_parent }
 
     /// Counts each damaged object that a reader finds on `incidents`. Stores cloned from this one share what was told.
     pub fn with_damage_told_to(self, incidents: Arc<dyn rtdb_observe::IncidentSink>) -> Self {
@@ -1555,7 +1562,7 @@ impl UnitStore {
     pub async fn put_unit_scratch(&self, name: &UnitName, pager: &'static dyn Paging, source: &rtdb_scratch::ScratchFile) -> Result<StoredUnit> {
         let ctx = self.read_ctx.current();
         let sealer = self.sealer(name).await?;
-        let (unit, digest) = sealer.seal_source(pager, source, &self.local_io, &ctx).await?;
+        let (unit, digest) = sealer.seal_source(self.scratch_parent(), pager, source, &self.local_io, &ctx).await?;
         match self.store(unit).await? {
             UnitCreate::Created(stored) => Ok(stored),
             UnitCreate::Occupied(layout) => self.existing_stream(sealer, layout, digest).await,
@@ -2233,7 +2240,7 @@ mod tests {
     fn open_at_root(keys: Arc<UnitKeyrings>, tier: PlaintextTier) -> (Raw, UnitStore) {
         let blob = MemoryBlobStore::new("ns-unit-store");
         let (opened, _) = blob.open_with_retirement(rtdb_effects::system::monotonic(), &rtdb_blob::StorageRoot::root()).unwrap();
-        let (store, _) = UnitStore::open_provider(opened, keys, tier).unwrap();
+        let (store, _) = UnitStore::open_provider(&std::env::temp_dir(), opened, keys, tier).unwrap();
         (Raw(blob), store)
     }
 
@@ -2255,7 +2262,7 @@ mod tests {
         let blob = rtdb_blob::memory::MemoryBlobStore::new("ns-unit-store");
         let (opened, retirement) = blob.open_with_retirement(rtdb_effects::system::monotonic(), &rtdb_blob::StorageRoot::root()).unwrap();
         let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
-        let (store, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
+        let (store, spaces) = UnitStore::open_provider(&std::env::temp_dir(), opened, keys, PlaintextTier::Off).unwrap();
         (blob, store, spaces, retirement)
     }
 
@@ -2265,7 +2272,7 @@ mod tests {
         let (raw, store, _, _) = provider_store().await;
         let root = rtdb_blob::StorageRoot::prefixed(ObjectKey::new("other").unwrap());
         let (opened, _) = raw.open_with_retirement(rtdb_effects::system::monotonic(), &root).unwrap();
-        let (other, _) = UnitStore::open_provider(opened, Arc::clone(store.keys()), PlaintextTier::Off).unwrap();
+        let (other, _) = UnitStore::open_provider(&std::env::temp_dir(), opened, Arc::clone(store.keys()), PlaintextTier::Off).unwrap();
         let database = uuid::Uuid::from_u128(17);
         let page = ObjectKey::new(format!("catalog/{}/page", database.simple())).unwrap();
         let publication = store.clone().confined_to(LINEAGE);
@@ -2278,7 +2285,7 @@ mod tests {
         assert!(matches!(store.head_fresh(&page).await, Err(Error::MissingObject(_))));
 
         let (opened, _) = raw.open_with_retirement(rtdb_effects::system::monotonic(), &rtdb_blob::StorageRoot::root()).unwrap();
-        let (same, _) = UnitStore::open_provider(opened, Arc::clone(store.keys()), PlaintextTier::Off).unwrap();
+        let (same, _) = UnitStore::open_provider(&std::env::temp_dir(), opened, Arc::clone(store.keys()), PlaintextTier::Off).unwrap();
         let tag = UploadTag::writer(Arc::new(same), database, WriterEpoch(1)).fresh_tracked();
         let (_, writer) = publication.publication(tag.clone());
         let stored = writer.put_unit(&name(&page), &rtdb_value::page_layout::FIXED, bytes).await.unwrap();
@@ -2324,7 +2331,7 @@ mod tests {
         store.admit_object(&key).await.unwrap();
         let other_root = rtdb_blob::StorageRoot::prefixed(ObjectKey::new("other").unwrap());
         let (opened, _) = raw.open_with_retirement(rtdb_effects::system::monotonic(), &other_root).unwrap();
-        let (other, _) = UnitStore::open_provider(opened, Arc::clone(store.keys()), PlaintextTier::Off).unwrap();
+        let (other, _) = UnitStore::open_provider(&std::env::temp_dir(), opened, Arc::clone(store.keys()), PlaintextTier::Off).unwrap();
         let old = RetirementProbe::begin(&store, &key).await.unwrap();
         assert!(old.close(&other).await.is_err());
         let sampled = RetirementProbe::begin(&store, &key).await.unwrap();
@@ -2479,7 +2486,7 @@ mod tests {
         drop(writer);
 
         let (opened, _) = raw.open_with_retirement(rtdb_effects::system::monotonic(), &rtdb_blob::StorageRoot::root()).unwrap();
-        let (reopened, _) = UnitStore::open_provider(opened, Arc::clone(local.keys()), PlaintextTier::Off).unwrap();
+        let (reopened, _) = UnitStore::open_provider(&std::env::temp_dir(), opened, Arc::clone(local.keys()), PlaintextTier::Off).unwrap();
         let replacement = RecoveryBucket { name: Some("replacement"), ..Default::default() };
         let wrong = reopened.clone().with_recovery_history(replacement.clone());
         assert!(wrong.ship_recovery_object(&page).await.is_err());
@@ -2553,7 +2560,7 @@ mod tests {
         assert!(RetirementProbe::begin(&store, &key).await.unwrap().close(&store).await.unwrap());
         retirement.retire(&store, &key).await.unwrap();
         let (opened, _) = raw.open_with_retirement(rtdb_effects::system::monotonic(), &rtdb_blob::StorageRoot::root()).unwrap();
-        let (reopened, _) = UnitStore::open_provider(opened, Arc::clone(store.keys()), PlaintextTier::Off).unwrap();
+        let (reopened, _) = UnitStore::open_provider(&std::env::temp_dir(), opened, Arc::clone(store.keys()), PlaintextTier::Off).unwrap();
         assert!(reopened.put(&key, body.clone()).await.is_err());
         assert!(reopened.create(&key, body.clone()).await.is_err());
         assert!(matches!(reopened.head_fresh(&key).await, Err(Error::MissingObject(_))));
@@ -2769,7 +2776,7 @@ mod tests {
     }
 
     fn scratch(plaintext: &[u8]) -> rtdb_scratch::ScratchFile {
-        rtdb_scratch::ScratchRegion::new(u64::MAX).unwrap().seal_bytes(plaintext).unwrap()
+        rtdb_scratch::ScratchRegion::new(&std::env::temp_dir(), u64::MAX).unwrap().seal_bytes(plaintext).unwrap()
     }
 
     #[tokio::test]
@@ -3312,7 +3319,7 @@ mod tests {
         let (opened, _retirement) = raw.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::parse("data/test").unwrap()).unwrap();
         let clock = Arc::new(ManualLeaseClock::default());
         let keys = memory_keyrings(clock).unwrap();
-        let (store, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
+        let (store, spaces) = UnitStore::open_provider(&std::env::temp_dir(), opened, keys, PlaintextTier::Off).unwrap();
 
         // Sealed unit writes go strictly through Sealer into `units/` as ciphertext.
         let unit = ObjectKey::new("~objects/a/0").unwrap();

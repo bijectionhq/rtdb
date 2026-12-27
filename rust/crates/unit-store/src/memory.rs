@@ -36,7 +36,7 @@ pub fn units() -> UnitStore {
 pub fn units_and_retirement() -> (UnitStore, ObjectRetirement) {
     let (opened, retirement) = MemoryBlobStore::new(memory_step::leaf_namespace(false)).open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root())
         .expect("a memory leaf opens at its root");
-    let (units, _) = UnitStore::open_provider(opened, rtdb_keys::memory::boot_clock_keyrings(), PlaintextTier::Off)
+    let (units, _) = UnitStore::open_provider(std::path::Path::new("/tmp"), opened, rtdb_keys::memory::boot_clock_keyrings(), PlaintextTier::Off)
         .expect("a unit store opens over a memory leaf");
     (units, ObjectRetirement::new(Arc::new(retirement)))
 }
@@ -44,16 +44,19 @@ pub fn units_and_retirement() -> (UnitStore, ObjectRetirement) {
 /// The units `leaf` holds, opened under `keyrings` with no plaintext tier, as another node opens them.
 #[allow(clippy::expect_used, reason = "A memory leaf has fixed facts, and its provider probe accepts them at the root.")]
 pub fn units_of(leaf: &Arc<MemoryBlobStore>, keyrings: Arc<UnitKeyrings>) -> UnitStore {
-    let (opened, _) = leaf.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).expect("a memory leaf opens at its root");
-    UnitStore::open_provider(opened, keyrings, PlaintextTier::Off).expect("a unit store opens over a memory leaf").0
+    let (opened, _) = leaf.open_with_retirement(Arc::clone(keyrings.monotonic()), &StorageRoot::root()).expect("a memory leaf opens at its root");
+    UnitStore::open_provider(std::path::Path::new("/tmp"), opened, keyrings, PlaintextTier::Off).expect("a unit store opens over a memory leaf").0
 }
 
 /// Stages an authenticated source image on its own memory leaf using temporary keys.
 /// Source sealed references are translated only on this reader, against the digests the image certifies.
-pub async fn stage_recovery_image(image: &CertifiedImage, lineage: LineageId) -> rtdb_value::error::Result<Arc<UnitStore>> {
+pub async fn stage_recovery_image(scratch_parent: &std::path::Path, image: &CertifiedImage, lineage: LineageId) -> rtdb_value::error::Result<Arc<UnitStore>> {
     let source = image.database();
     let keyrings = rtdb_keys::memory::memory_keyrings(Arc::new(rtdb_keys::memory::ManualLeaseClock::default()))?;
-    let staged = units_of(&MemoryBlobStore::new(memory_step::leaf_namespace(true)), keyrings).confined_to(lineage);
+    let leaf = MemoryBlobStore::new(memory_step::leaf_namespace(true));
+    let (opened, _) = leaf.open_with_retirement(Arc::clone(keyrings.monotonic()), &StorageRoot::root())?;
+    let (units, _) = UnitStore::open_provider(scratch_parent, opened, keyrings, PlaintextTier::Off)?;
+    let staged = units.confined_to(lineage);
     let (keys, writer) = staged.publication(UploadTag::writer(staged.store(), source, WriterEpoch::GENESIS));
     let units = &image.base().units;
     let mut digests = BTreeMap::new();
@@ -106,7 +109,7 @@ impl MemoryUnits {
         let leaf = MemoryBlobStore::new(memory_step::leaf_namespace(false));
         let keyrings = rtdb_keys::memory::boot_clock_keyrings();
         let (opened, retirement) = leaf.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).expect("a memory leaf opens at its root");
-        let units = UnitStore::open_provider(opened, Arc::clone(&keyrings), PlaintextTier::Off)
+        let units = UnitStore::open_provider(std::path::Path::new("/tmp"), opened, Arc::clone(&keyrings), PlaintextTier::Off)
             .expect("a unit store opens over a memory leaf").0;
         let writer = publisher(&units, WRITER_LINEAGE);
         Self { leaf, keyrings, writer, retirement }
@@ -125,7 +128,7 @@ impl MemoryUnits {
     #[allow(clippy::expect_used, reason = "A memory leaf has fixed facts, and its provider probe accepts them at the root.")]
     pub fn reader(&self, decorate: impl FnOnce(Arc<dyn BlobStore>) -> Arc<dyn BlobStore>) -> UnitStore {
         let (opened, _) = self.leaf.open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), decorate).expect("a memory leaf opens at its root");
-        UnitStore::open_provider(opened, Arc::clone(&self.keyrings), PlaintextTier::Off)
+        UnitStore::open_provider(std::path::Path::new("/tmp"), opened, Arc::clone(&self.keyrings), PlaintextTier::Off)
             .expect("a unit store opens over a memory leaf").0
     }
 }

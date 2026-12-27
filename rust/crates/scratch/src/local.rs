@@ -22,11 +22,6 @@ pub struct LocalDirectory {
 }
 
 impl LocalDirectory {
-    /// A directory in the system's temporary directory.
-    pub fn create() -> io::Result<Self> {
-        Self::create_in(&std::env::temp_dir())
-    }
-
     pub fn create_in(parent: &Path) -> io::Result<Self> {
         let mut builder = tempfile::Builder::new();
         builder.prefix(UNOWNED_PREFIX);

@@ -126,7 +126,7 @@ mod tests {
         det.block_on(async move {
             let scope = named("cell", "pool");
             let (keepers, ports) =
-                in_process(scope.cell.clone(), 6, 3, 1_000, &effects).unwrap();
+                in_process(&std::env::temp_dir(), scope.cell.clone(), 6, 3, 1_000, &effects).unwrap();
             let crate::keeper::KeeperBoundary::Standard { port, placement } = ports.boundary([1; 32], NodeId(1), scope.pool.clone()) else {
                 panic!("expected an in-process keeper port");
             };

@@ -259,7 +259,7 @@ mod tests {
 
         let leaf = MemoryBlobStore::new("held-answer-test");
         let (opened, retirement) = leaf.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
-        let (store, _) = UnitStore::open_provider(opened, rtdb_keys::memory::boot_clock_keyrings(), PlaintextTier::Off).unwrap();
+        let (store, _) = UnitStore::open_provider(&std::env::temp_dir(), opened, rtdb_keys::memory::boot_clock_keyrings(), PlaintextTier::Off).unwrap();
         (Arc::new(store), ObjectRetirement::new(Arc::new(retirement)))
     }
 

@@ -41,7 +41,7 @@ fn units() -> Arc<UnitStore> {
 
     let (opened, _) = rtdb_blob::memory::MemoryBlobStore::new("ended-nodes")
         .open_with_retirement(rtdb_effects::system::monotonic(), &rtdb_blob::StorageRoot::root()).unwrap();
-    let (store, _) = UnitStore::open_provider(opened, rtdb_keys::memory::boot_clock_keyrings(), PlaintextTier::Off).unwrap();
+    let (store, _) = UnitStore::open_provider(&std::env::temp_dir(), opened, rtdb_keys::memory::boot_clock_keyrings(), PlaintextTier::Off).unwrap();
     Arc::new(store)
 }
 

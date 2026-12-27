@@ -154,7 +154,7 @@ impl Domain {
     async fn node(&self) -> Node {
         let directory = tempfile::tempdir().unwrap();
         let cache = DiskCache::open_with(directory.path(), 256 << 20, Arc::clone(&self.memory), Geometry::default(), rtdb_effects::system::monotonic()).unwrap();
-        let (units, _) = UnitStore::open_provider(self.provider.open(), Arc::clone(&self.keys), PlaintextTier::Off).unwrap();
+        let (units, _) = UnitStore::open_provider(&std::env::temp_dir(), self.provider.open(), Arc::clone(&self.keys), PlaintextTier::Off).unwrap();
         let units = units.with_disk_cache(Arc::clone(&cache), cache_namespace());
         Node { _directory: directory, cache, units }
     }
@@ -402,7 +402,7 @@ async fn a_unit_read_through_the_disk_cache_keeps_its_scan_ranges_and_one_read_f
     let node = domain.node().await;
     let (key, _, _) = domain.page(&node).await;
     assert!(node.units.keeps_scan_ranges(&key));
-    let (uncached, _) = UnitStore::open_provider(domain.provider.open(), Arc::clone(&domain.keys), PlaintextTier::Off).unwrap();
+    let (uncached, _) = UnitStore::open_provider(&std::env::temp_dir(), domain.provider.open(), Arc::clone(&domain.keys), PlaintextTier::Off).unwrap();
     assert!(!uncached.keeps_scan_ranges(&key));
     assert!(!node.units.keeps_scan_ranges(&ObjectKey::new("db/aa/roots/0").unwrap()), "a plain object is never cached");
 }

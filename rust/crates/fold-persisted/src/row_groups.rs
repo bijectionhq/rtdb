@@ -46,7 +46,7 @@ impl RowGroupRewrite {
     pub async fn of(
         store: &UnitStore, key: &ObjectKey, published: Option<&ExpectedObject>, length: u64, memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
-        let scratch = ScratchRegion::new(u64::MAX).map_err(invalid)?;
+        let scratch = ScratchRegion::new(store.scratch_parent(), u64::MAX).map_err(invalid)?;
         let mut copy = scratch.create().map_err(invalid)?;
         download_to(store, memory, key, published, &mut copy, length, &CancellationToken::new()).await?;
         let stored = copy.finish().map_err(invalid)?;
@@ -177,7 +177,7 @@ mod tests {
     fn rewrite_of(memory: &Arc<MemoryBudget>) -> RowGroupRewrite {
         let pages: Vec<_> = (0..ROW_GROUPS).map(row_group).collect();
         let bytes = write_parquet_pages(pages[0].schema_ref(), &pages, ParquetWriteOptions::indexed_cold(), &MemoryBudget::new(1 << 30)).unwrap();
-        let scratch = ScratchRegion::new(u64::MAX).unwrap();
+        let scratch = ScratchRegion::new(&std::env::temp_dir(), u64::MAX).unwrap();
         let stored = scratch.seal_bytes(&bytes).unwrap();
         RowGroupRewrite { scratch, stored, memory: Arc::clone(memory) }
     }

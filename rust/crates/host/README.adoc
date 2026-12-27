@@ -28,6 +28,8 @@ A `postgresql` ClientHello reaches a member of its SNI pool unchanged.
 An `h2` ClientHello terminates at the edge under the ingress wildcard, and each RPC names its certificate-authorized target.
 The gRPC services (`rtdb-grpc::server`) are `rtdb.v1`, `rtdb.data.v1`, `rtdb.cell.v1` and `rtdb.admin.v1`, and Flight SQL unless `flightSql` is null.
 `pgwire: {maxConnections}` bounds the pgwire service's connections and `paging: {pageTokenTtl}` bounds every gRPC service's continuation tokens.
+`scratchParent` selects an existing writable parent for private scratch directories used by query spill, COPY and storage staging.
+The Unix assembly uses `/tmp` when omitted.
 `typedReadTimeout` (default five minutes, never zero) ends one read of `rtdb.data.v1`.
 Inspection-only callers use `ServerDriver::close_without_run` to drain resources without starting database workers.
 The server owner shuts down the connection services before stopping and joining the node.

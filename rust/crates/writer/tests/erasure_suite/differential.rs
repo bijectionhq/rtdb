@@ -84,7 +84,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
     let (opened, object_retirement) = rtdb_blob::memory::MemoryBlobStore::new("test")
         .open_with_retirement(rtdb_effects::system::monotonic(), &rtdb_blob::StorageRoot::root())
         .expect("a memory leaf opens at its root");
-    let (units, spaces) = rtdb_unit_store::unit_store::UnitStore::open_provider(
+    let (units, spaces) = rtdb_unit_store::unit_store::UnitStore::open_provider(&std::env::temp_dir(),
         opened, rtdb_keys::memory::boot_clock_keyrings(), rtdb_unit_store::unit_store::PlaintextTier::Off,
     ).expect("a unit store opens over the leaf");
     let (keys, retirement) = LocalKeyService::new(rtdb_effects::system::entropy()).with_retirement();

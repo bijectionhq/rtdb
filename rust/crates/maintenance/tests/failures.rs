@@ -140,7 +140,7 @@ fn denying_units(deny: &Arc<DenyUpload>) -> Arc<UnitStore> {
     let leaf = MemoryBlobStore::new("deny-upload");
     let deny = Arc::clone(deny);
     let (opened, _) = leaf.open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| Arc::new(Denying { inner, deny }) as Arc<dyn BlobStore>).unwrap();
-    let (units, _) = UnitStore::open_provider(opened, rtdb_keys::memory::boot_clock_keyrings(), PlaintextTier::Off).unwrap();
+    let (units, _) = UnitStore::open_provider(&std::env::temp_dir(), opened, rtdb_keys::memory::boot_clock_keyrings(), PlaintextTier::Off).unwrap();
     rtdb_unit_store::memory::publisher(&units, rtdb_unit_store::memory::WRITER_LINEAGE)
 }
 

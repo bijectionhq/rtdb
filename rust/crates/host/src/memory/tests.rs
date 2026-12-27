@@ -23,7 +23,7 @@ fn operator_dialer(media: &MemoryMedia, name: &str) -> (rtdb_adapter_services::a
 }
 
 fn media() -> MemoryMedia {
-    MemoryMedia::new(rtdb_effects::system::effects()).unwrap()
+    MemoryMedia::new(&std::env::temp_dir(), rtdb_effects::system::effects()).unwrap()
 }
 
 #[tokio::test]

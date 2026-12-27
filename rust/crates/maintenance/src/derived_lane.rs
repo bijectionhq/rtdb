@@ -126,10 +126,11 @@ async fn stage_owner_history(
     ).await.map_err(of_data)?;
     let mem = Arc::clone(memory);
     let token = cancellation.clone();
+    let parent = scratch_dir.to_owned();
     let work = move || {
         input.read(&mem, &token, |mut input| {
             input.hold_to(&metadata, &mem)?;
-            write_history(&mut input.reader, owner_digest, &mem, &token)
+            write_history(&parent, &mut input.reader, owner_digest, &mem, &token)
         })
     };
     // All that the build reads is the data file.
@@ -137,6 +138,7 @@ async fn stage_owner_history(
 }
 
 fn write_history(
+    parent: &std::path::Path,
     reader: &mut rtdb_format::EventFile,
     owner: [u8; 32],
     memory: &Arc<MemoryBudget>,
@@ -147,7 +149,7 @@ fn write_history(
         let number = u32::try_from(page).map_err(crate::invalid)?;
         Ok((number, read_event_page(reader, page, memory)?))
     });
-    let output = ScratchRegion::new(u64::MAX).and_then(|region| region.create()).map_err(crate::invalid)?;
+    let output = ScratchRegion::new(parent, u64::MAX).and_then(|region| region.create()).map_err(crate::invalid)?;
     let (output, receipt) = EntityHistoryBuilder.build(output, owner, pages, memory)?;
     let file = output.finish().map_err(crate::invalid)?;
     if token.is_cancelled() { return Err(crate::closed()); }

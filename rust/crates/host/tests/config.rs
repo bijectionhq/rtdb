@@ -77,6 +77,7 @@ fn startup_defaults_match_the_pinned_factories() {
 #[test]
 fn a_typed_read_ends_after_five_minutes_by_default_and_always_has_a_limit() {
     assert_eq!(decode("{}").unwrap().grpc.unwrap().typed_read_time, Duration::from_secs(300));
+    assert_eq!(decode("scratchParent: /scratch").unwrap().scratch_parent, std::path::Path::new("/scratch"));
     assert_eq!(decode("typedReadTimeout: PT30M").unwrap().grpc.unwrap().typed_read_time, Duration::from_secs(1800));
     assert!(decode("typedReadTimeout: PT0S").is_err());
     assert!(decode("typedReadTimeout: -PT1M").is_err());

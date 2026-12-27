@@ -49,5 +49,6 @@
   "tracer": {
     "enabled": true, "endpoint": true, "caCertificate": true, "serviceName": true, "queryTracing": true, "transactionTracing": true
   },
+  "scratchParent": true,
   "typedReadTimeout": true
 }

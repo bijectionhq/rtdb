@@ -380,7 +380,7 @@ fn open_domain(
             memory.scope(),
         ),
     };
-    let (units, spaces) = UnitStore::open_provider(opened, Arc::clone(&keyrings), plaintext_tier)?;
+    let (units, spaces) = UnitStore::open_provider(&configuration.scratch_parent, opened, Arc::clone(&keyrings), plaintext_tier)?;
     let units = match cache {
         Some(cache) => {
             let namespace = rtdb_blob::key::ObjectKey::new(format!("domain/{}", domain.as_str()))?;
@@ -2039,7 +2039,7 @@ mod tests {
 
     #[tokio::test]
     async fn stateless_analytical_node_starts_without_writer_tenure_and_coordinator_syncs_directory() {
-        let media = MemoryMedia::new(rtdb_effects::system::effects()).unwrap();
+        let media = MemoryMedia::new(&std::env::temp_dir(), rtdb_effects::system::effects()).unwrap();
         let control_spec = ProcessSpec {
             probe: None,
             role: Role::Control(crate::spec::ControlSections {

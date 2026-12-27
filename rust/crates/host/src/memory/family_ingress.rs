@@ -99,7 +99,7 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
     use rtdb_domain::names::{CellName, PoolName};
     use rustls::pki_types::PrivatePkcs8KeyDer;
 
-    let media = MemoryMedia::new(rtdb_effects::system::effects()).unwrap();
+    let media = MemoryMedia::new(std::path::Path::new(rtdb_engine::process_runtime::SCRATCH_PARENT), rtdb_effects::system::effects()).unwrap();
     let signer = PoolSigner::new(1, &[19; 32]);
     let control = ProcessSpec { probe: None, role: Role::Control(ControlSections {
         peer: "127.0.0.1:0".parse().unwrap(), operator: "127.0.0.1:0".parse().unwrap(), advertise_host: None, home_account: None,

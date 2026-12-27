@@ -186,6 +186,7 @@ enum CopyStorage {
 }
 
 pub(crate) struct CopyInput {
+    scratch_parent: std::path::PathBuf,
     storage: CopyStorage,
     format: CopyFormat,
     table: TableRef,
@@ -195,7 +196,7 @@ pub(crate) struct CopyInput {
 }
 
 impl CopyInput {
-    pub fn new(table: TableRef, format: CopyFormat, memory: &Arc<MemoryBudget>, limit: u64, autocommit: bool) -> Result<Self> {
+    pub fn new(parent: &std::path::Path, table: TableRef, format: CopyFormat, memory: &Arc<MemoryBudget>, limit: u64, autocommit: bool) -> Result<Self> {
         let reservation = memory.reserve(table.schema.len() + table.table.len() + COPY_INPUT_SCRATCH_BYTES)?;
         let retention_limit = match format {
             CopyFormat::ArrowStream if autocommit => COPY_RETAINED_STREAM_BYTES,
@@ -211,6 +212,7 @@ impl CopyInput {
             })
         };
         Ok(Self {
+            scratch_parent: parent.to_owned(),
             storage,
             format,
             table,
@@ -248,11 +250,11 @@ impl CopyInput {
         match &mut self.storage {
             CopyStorage::Retained(input) if self.format == CopyFormat::ArrowStream => {
                 if !input.append(bytes) {
-                    self.storage = CopyStorage::Spool(spill(input.as_ref(), bytes)?);
+                    self.storage = CopyStorage::Spool(spill(&self.scratch_parent, input.as_ref(), bytes)?);
                 }
             }
-            CopyStorage::Retained(input) => self.storage = CopyStorage::Spool(spill(input.as_ref(), bytes)?),
-            CopyStorage::Empty => self.storage = CopyStorage::Spool(spill(&[], bytes)?),
+            CopyStorage::Retained(input) => self.storage = CopyStorage::Spool(spill(&self.scratch_parent, input.as_ref(), bytes)?),
+            CopyStorage::Empty => self.storage = CopyStorage::Spool(spill(&self.scratch_parent, &[], bytes)?),
             CopyStorage::Spool(file) => file.write_all(bytes).map_err(io_error)?,
         }
         self.length = length;
@@ -266,7 +268,7 @@ impl CopyInput {
                 let owns_transaction = session.state().status() == TransactionStatus::Idle;
                 let mut file = match self.storage {
                     CopyStorage::Spool(spool) => reader(spool)?,
-                    _ => reader(spill(&[], &[])?)?,
+                    _ => reader(spill(&self.scratch_parent, &[], &[])?)?,
                 };
                 let documents = transit::read(&mut file, self.format, size, owns_transaction, host.memory())?;
                 let count = documents.row_count() as u64;
@@ -318,7 +320,7 @@ impl CopyInput {
                     return Ok(ArrowCopy { table, batches: Box::new(batches), _decoder: decoder, _input: input });
                 }
                 CopyStorage::Spool(spool) => reader(spool)?,
-                CopyStorage::Empty => reader(spill(&[], &[])?)?,
+                CopyStorage::Empty => reader(spill(&self.scratch_parent, &[], &[])?)?,
             };
             // SAFETY: the callback supplies no view.
             let (batches, decoder) = unsafe {
@@ -347,10 +349,10 @@ impl CopyInput {
                         Err(_) => {}
                     }
                 }
-                reader(spill(retained.as_ref(), &[])?)?
+                reader(spill(&self.scratch_parent, retained.as_ref(), &[])?)?
             }
             CopyStorage::Spool(spool) => reader(spool)?,
-            CopyStorage::Empty => reader(spill(&[], &[])?)?,
+            CopyStorage::Empty => reader(spill(&self.scratch_parent, &[], &[])?)?,
         };
         let mut headers = StreamHeaders::default();
         let bound = stream_decoder_bound(&mut file, length, memory, |offset, prefix, metadata| {
@@ -383,8 +385,8 @@ impl CopyInput {
 
 /// Starts the spool of one COPY. `CopyInput::limit` bounds it, and its blocks reach the disk only sealed: the rows of
 /// a COPY may be erased later, and nothing would clear them from a file's freed blocks.
-fn spill(prefix: &[u8], bytes: &[u8]) -> Result<ScratchWriter> {
-    let mut spool = ScratchRegion::new(u64::MAX).and_then(|region| region.create()).map_err(io_error)?;
+fn spill(parent: &std::path::Path, prefix: &[u8], bytes: &[u8]) -> Result<ScratchWriter> {
+    let mut spool = ScratchRegion::new(parent, u64::MAX).and_then(|region| region.create()).map_err(io_error)?;
     spool.write_all(prefix).map_err(io_error)?;
     spool.write_all(bytes).map_err(io_error)?;
     Ok(spool)
@@ -423,7 +425,7 @@ mod tests {
         if !matches!(copy.storage, CopyStorage::Spool(_)) { return None; }
         let CopyStorage::Spool(spool) = std::mem::replace(&mut copy.storage, CopyStorage::Empty) else { unreachable!() };
         let bytes = spool.finish().unwrap().read_all().unwrap();
-        copy.storage = CopyStorage::Spool(spill(&bytes, &[]).unwrap());
+        copy.storage = CopyStorage::Spool(spill(&copy.scratch_parent, &bytes, &[]).unwrap());
         Some(bytes)
     }
 
@@ -431,7 +433,7 @@ mod tests {
     fn copy_checks_disk_limit_before_spooling_and_releases_memory_on_drop() {
         for format in [CopyFormat::TransitJson, CopyFormat::ArrowStream] {
             let memory = MemoryBudget::new(1 << 20);
-            let mut copy = CopyInput::new(rtdb_value::id::TableRef::new("public", "docs"), format, &memory, 3, true).unwrap();
+            let mut copy = CopyInput::new(&std::env::temp_dir(), rtdb_value::id::TableRef::new("public", "docs"), format, &memory, 3, true).unwrap();
             assert!(spool_bytes(&mut copy).is_none());
             assert_eq!(append(&mut copy, b"abcd").unwrap_err().code.name, "rtdb.pgwire/copy-limit");
             assert!(spool_bytes(&mut copy).is_none());
@@ -461,7 +463,7 @@ mod tests {
                 let bytes = if is_file { rtdb_ipc::write_file(&schema, std::slice::from_ref(&page), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap() } else { rtdb_ipc::write_stream(&schema, std::slice::from_ref(&page), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap() };
                 let format = if is_file { CopyFormat::ArrowFile } else { CopyFormat::ArrowStream };
                 let table = rtdb_value::id::TableRef::new("public", "docs");
-                let mut copy = CopyInput::new(table, format, &memory, bytes.len() as u64, false).unwrap();
+                let mut copy = CopyInput::new(&std::env::temp_dir(), table, format, &memory, bytes.len() as u64, false).unwrap();
                 append(&mut copy, &bytes).unwrap();
                 let mut opened = copy.arrow_reader(&memory, false).unwrap();
                 let page = opened.batches.next().unwrap().unwrap();
@@ -492,7 +494,7 @@ mod tests {
             for autocommit in [true, false] {
                 let memory = MemoryBudget::new(4 << 20);
                 let table = rtdb_value::id::TableRef::new("public", "docs");
-                let mut copy = CopyInput::new(table, format, &memory, bytes.len() as u64, autocommit).unwrap();
+                let mut copy = CopyInput::new(&std::env::temp_dir(), table, format, &memory, bytes.len() as u64, autocommit).unwrap();
                 append(&mut copy, &bytes).unwrap();
                 let mut input = copy.arrow_reader(&memory, autocommit).unwrap();
 
@@ -532,7 +534,7 @@ mod tests {
             input.extend_from_slice(marker);
             input.resize(length, 255);
             let table = rtdb_value::id::TableRef::new("public", "docs");
-            let mut copy = CopyInput::new(table, CopyFormat::ArrowStream, &memory, length as u64, autocommit).unwrap();
+            let mut copy = CopyInput::new(&std::env::temp_dir(), table, CopyFormat::ArrowStream, &memory, length as u64, autocommit).unwrap();
             let scratch = memory.used_bytes();
             for chunk in input.chunks(11) { append(&mut copy, chunk).unwrap(); }
             assert_eq!(matches!(&copy.storage, CopyStorage::Retained(stream) if stream.as_ref() == input.as_slice()), retains_bytes);
@@ -554,7 +556,7 @@ mod tests {
             let prefix = vec![7; cap];
             let limit = (prefix.len() + 2) as u64;
             let table = rtdb_value::id::TableRef::new("public", "docs");
-            let mut copy = CopyInput::new(table, CopyFormat::ArrowStream, &memory, limit, autocommit).unwrap();
+            let mut copy = CopyInput::new(&std::env::temp_dir(), table, CopyFormat::ArrowStream, &memory, limit, autocommit).unwrap();
             let baseline = memory.used_bytes();
             append(&mut copy, &prefix).unwrap();
             assert_eq!(append(&mut copy, b"abc").unwrap_err().code.name, "rtdb.pgwire/copy-limit");
@@ -581,7 +583,7 @@ mod tests {
 
         for pressure in [None, Some("append"), Some("preflight")] {
             let table = rtdb_value::id::TableRef::new("public", "docs");
-            let mut copy = CopyInput::new(table, CopyFormat::ArrowStream, &memory, u64::MAX, true).unwrap();
+            let mut copy = CopyInput::new(&std::env::temp_dir(), table, CopyFormat::ArrowStream, &memory, u64::MAX, true).unwrap();
             let baseline = memory.used_bytes();
             let append_charge = (pressure == Some("append"))
                 .then(|| memory.reserve(memory.available_bytes() - COPY_RETAINED_STREAM_BYTES + 1).unwrap());
@@ -638,7 +640,7 @@ mod tests {
                 let start = bytes.as_ptr() as usize;
                 let len = bytes.len();
                 let table = rtdb_value::id::TableRef::new("public", "docs");
-                let mut copy = CopyInput::new(table, format, &memory, len as u64, true).unwrap();
+                let mut copy = CopyInput::new(&std::env::temp_dir(), table, format, &memory, len as u64, true).unwrap();
                 let scratch = memory.used_bytes();
                 copy.append(copy_data(&memory, bytes)).unwrap();
                 assert!(matches!(&copy.storage, CopyStorage::Retained(input) if input.bytes.as_ptr() as usize == start));
@@ -663,7 +665,7 @@ mod tests {
             let memory = MemoryBudget::new(1 << 23);
             let (bytes, expected) = arrow_input(format, COPY_RETAINED_STREAM_BYTES / 2 + 64, 2);
             let table = rtdb_value::id::TableRef::new("public", "docs");
-            let mut copy = CopyInput::new(table, format, &memory, bytes.len() as u64, true).unwrap();
+            let mut copy = CopyInput::new(&std::env::temp_dir(), table, format, &memory, bytes.len() as u64, true).unwrap();
             append(&mut copy, &bytes).unwrap();
             let CopyStorage::Spool(spool) = std::mem::replace(&mut copy.storage, CopyStorage::Empty) else {
                 panic!("the input passes the memory limit")
@@ -672,7 +674,7 @@ mod tests {
             let stored = std::fs::read(file.path()).unwrap();
             assert!(stored.len() > bytes.len());
             assert!(!stored.windows(32).any(|window| window == [42; 32]), "a row's bytes reached the disk");
-            copy.storage = CopyStorage::Spool(spill(&file.read_all().unwrap(), &[]).unwrap());
+            copy.storage = CopyStorage::Spool(spill(&copy.scratch_parent, &file.read_all().unwrap(), &[]).unwrap());
             let mut reader = copy.arrow_reader(&memory, true).unwrap();
             assert_eq!(reader.batches.by_ref().collect::<rtdb_value::error::Result<Vec<_>>>().unwrap(), [expected.clone(), expected]);
             drop(reader);
@@ -686,7 +688,7 @@ mod tests {
         let (mut bytes, _) = arrow_input(CopyFormat::ArrowStream, COPY_RETAINED_STREAM_BYTES / 2 + 64, 2);
         bytes.truncate(bytes.len() - 9);
         let table = rtdb_value::id::TableRef::new("public", "docs");
-        let mut copy = CopyInput::new(table, CopyFormat::ArrowStream, &memory, bytes.len() as u64, true).unwrap();
+        let mut copy = CopyInput::new(&std::env::temp_dir(), table, CopyFormat::ArrowStream, &memory, bytes.len() as u64, true).unwrap();
         append(&mut copy, &bytes).unwrap();
         let error = copy.arrow_reader(&memory, true).err().unwrap();
         assert_eq!(error, super::protocol("IPC body exceeds file"));
@@ -716,7 +718,7 @@ mod tests {
         for limit in [4 << 20, 128 << 20] {
             let memory = MemoryBudget::new(limit);
             let table = rtdb_value::id::TableRef::new("public", "docs");
-            let mut copy = CopyInput::new(table, CopyFormat::ArrowStream, &memory, bytes.len() as u64, true).unwrap();
+            let mut copy = CopyInput::new(&std::env::temp_dir(), table, CopyFormat::ArrowStream, &memory, bytes.len() as u64, true).unwrap();
             append(&mut copy, &bytes).unwrap();
             assert!(matches!(&copy.storage, CopyStorage::Spool(_)));
             if limit == 4 << 20 {
@@ -756,7 +758,7 @@ mod tests {
         for autocommit in [true, false] {
             let memory = MemoryBudget::new(1 << 20);
             let table = rtdb_value::id::TableRef::new("public", "docs");
-            let mut copy = CopyInput::new(table, CopyFormat::ArrowStream, &memory, bytes.len() as u64, autocommit).unwrap();
+            let mut copy = CopyInput::new(&std::env::temp_dir(), table, CopyFormat::ArrowStream, &memory, bytes.len() as u64, autocommit).unwrap();
             append(&mut copy, &bytes).unwrap();
             let mut reader = copy.arrow_reader(&memory, autocommit).unwrap();
             assert_eq!(reader.batches.next().unwrap().unwrap(), first);
@@ -786,7 +788,7 @@ mod tests {
         drop(page);
 
         let table = rtdb_value::id::TableRef::new("public", "docs");
-        let mut copy = CopyInput::new(table, CopyFormat::ArrowStream, &memory, frames.len() as u64, true).unwrap();
+        let mut copy = CopyInput::new(&std::env::temp_dir(), table, CopyFormat::ArrowStream, &memory, frames.len() as u64, true).unwrap();
         let mut wire = crate::wire::Reader::new(frames.as_slice(), Arc::clone(&memory));
         while let Some(frame) = wire.read(1 << 20).await.unwrap() { copy.append(frame).unwrap(); }
         let mut input = copy.arrow_reader(&memory, true).unwrap();
@@ -826,7 +828,7 @@ mod tests {
             drop(page);
 
             let table = rtdb_value::id::TableRef::new("public", "docs");
-            let mut copy = CopyInput::new(table, CopyFormat::ArrowStream, &memory, frames.len() as u64, true).unwrap();
+            let mut copy = CopyInput::new(&std::env::temp_dir(), table, CopyFormat::ArrowStream, &memory, frames.len() as u64, true).unwrap();
             let mut wire = crate::wire::Reader::new(frames.as_slice(), Arc::clone(&memory));
             while let Some(frame) = wire.read(1 << 20).await.unwrap() { copy.append(frame).unwrap(); }
             let mut input = copy.arrow_reader(&memory, true).unwrap();

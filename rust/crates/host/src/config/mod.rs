@@ -145,6 +145,7 @@ pub(crate) struct CellTrust {
 
 #[derive(Clone)]
 pub struct NodeConfiguration {
+    pub scratch_parent: PathBuf,
     pub playground: bool,
     /// The pgwire service, absent when the process serves no pgwire.
     pub pgwire: Option<PgwireSettings>,
@@ -316,6 +317,7 @@ fn decode_serving_config(
     let tracing = tracing(fields.take("tracer"))?;
     let (modules, read_only_databases, census_client_roots) = decode_serving_modules(fields)?;
     let config = NodeConfiguration {
+        scratch_parent: fields.string("scratchParent")?.map(PathBuf::from).unwrap_or_else(|| rtdb_engine::process_runtime::SCRATCH_PARENT.into()),
         playground: false, pgwire, grpc,
         #[cfg(feature = "servers")]
         database_admin,

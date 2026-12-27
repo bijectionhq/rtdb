@@ -79,7 +79,7 @@ fn witnessing_sends_no_append_and_appends_are_sealed_ciphertext() {
             pool: PoolId::new(name("domain").try_into().unwrap(), name("pool").try_into().unwrap()),
         };
         let (keepers, ports) =
-            in_process(scope.cell.clone(), 3, 3, 1_000, &effects).unwrap();
+            in_process(&std::env::temp_dir(), scope.cell.clone(), 3, 3, 1_000, &effects).unwrap();
         let rtdb_log::keeper::KeeperBoundary::Standard { port, placement } = ports.boundary([1; 32], NodeId(1), scope.pool.clone()) else {
             panic!("expected an in-process keeper port");
         };

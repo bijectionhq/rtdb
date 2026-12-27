@@ -89,7 +89,7 @@ async fn check_first_payload(payload: Payload, scenario: Scenario) {
     }).unwrap();
     let provider = recording.unwrap();
     let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
-    let (units, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
+    let (units, spaces) = UnitStore::open_provider(&std::env::temp_dir(), opened, keys, PlaintextTier::Off).unwrap();
 
     let registers = RegisterStore::new(spaces.registers.clone());
     let child = Uuid::from_u128(0x1111);
@@ -107,7 +107,7 @@ async fn check_first_payload(payload: Payload, scenario: Scenario) {
         Payload::SealedBytes | Payload::SealedFile => ObjectKey::new(format!("~objects/{child}/u0")).unwrap(),
     };
     let plaintext = Bytes::from_static(b"fork-staged-sealed-unit");
-    let source = rtdb_scratch::ScratchRegion::new(u64::MAX).unwrap().seal_bytes(&plaintext).unwrap();
+    let source = rtdb_scratch::ScratchRegion::new(&std::env::temp_dir(), u64::MAX).unwrap().seal_bytes(&plaintext).unwrap();
 
     let fork_units = units.clone().confined_to(LINEAGE).with_fork_staging(writer.clone());
     let tag = UploadTag::writer(Arc::new(units.clone()), child, WriterEpoch::GENESIS);
@@ -371,7 +371,7 @@ async fn provider_fork_staging_drain_fences_abandoned_upload_and_refuses_post_cl
     let root = StorageRoot::parse("data/test-domain").unwrap();
     let (opened, _) = blob.open_with_retirement(rtdb_effects::system::monotonic(), &root).unwrap();
     let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
-    let (units, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
+    let (units, spaces) = UnitStore::open_provider(&std::env::temp_dir(), opened, keys, PlaintextTier::Off).unwrap();
 
     let registers = RegisterStore::new(spaces.registers.clone());
     let child = Uuid::from_u128(0x3333);
@@ -484,7 +484,7 @@ async fn unconfirmed_fork_cancel_settles_owned_lost_success_and_keeps_absent_or_
         }))
         .unwrap();
     let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
-    let (units, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
+    let (units, spaces) = UnitStore::open_provider(&std::env::temp_dir(), opened, keys, PlaintextTier::Off).unwrap();
 
     let staging = ForkStaging::new(&RegisterStore::new(spaces.registers), "test-domain",
         Db(Uuid::from_u128(0x6666))).unwrap();
@@ -591,7 +591,7 @@ async fn fenced_fork_settlement_distinguishes_committed_converged_other_conflict
     let root = StorageRoot::parse("data/test-domain").unwrap();
     let (opened, _) = blob.open_with_retirement(rtdb_effects::system::monotonic(), &root).unwrap();
     let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
-    let (units, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
+    let (units, spaces) = UnitStore::open_provider(&std::env::temp_dir(), opened, keys, PlaintextTier::Off).unwrap();
     let staging = ForkStaging::new(&RegisterStore::new(spaces.registers), "test-domain",
         Db(Uuid::from_u128(0x8888))).unwrap();
     let scope = |upload| staging.obligation(Uuid::from_u128(1), upload).unwrap();
@@ -770,7 +770,7 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
         }))
         .unwrap();
     let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
-    let (units, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
+    let (units, spaces) = UnitStore::open_provider(&std::env::temp_dir(), opened, keys, PlaintextTier::Off).unwrap();
     let registers = RegisterStore::new(spaces.registers.clone());
 
     let child = Uuid::from_u128(0x9999);
@@ -1011,7 +1011,7 @@ async fn fork_staged_pre_allocate_dedup_succeeds_without_handle_on_unconfirmed_p
         .unwrap();
     let counter = counter.unwrap();
     let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
-    let (units, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
+    let (units, spaces) = UnitStore::open_provider(&std::env::temp_dir(), opened, keys, PlaintextTier::Off).unwrap();
     let registers = RegisterStore::new(spaces.registers.clone());
     let child = Uuid::from_u128(0x7777);
     let staging = ForkStaging::new(&registers, "test-domain", Db(child)).unwrap();
@@ -1135,7 +1135,7 @@ async fn fork_staged_pre_allocate_dedup_race_retains_debt_on_unfenced_and_conver
         })
         .unwrap();
     let keys_u = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
-    let (units_u, spaces_u) = UnitStore::open_provider(opened_u, keys_u, PlaintextTier::Off).unwrap();
+    let (units_u, spaces_u) = UnitStore::open_provider(&std::env::temp_dir(), opened_u, keys_u, PlaintextTier::Off).unwrap();
     let registers_u = RegisterStore::new(spaces_u.registers.clone());
     let child_u = Uuid::from_u128(0x8801);
     let staging_u = ForkStaging::new(&registers_u, "test-domain", Db(child_u)).unwrap();
@@ -1171,7 +1171,7 @@ async fn fork_staged_pre_allocate_dedup_race_retains_debt_on_unfenced_and_conver
         .unwrap();
     let controller = controller.unwrap();
     let keys_f = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
-    let (units_f, spaces_f) = UnitStore::open_provider(opened_f, keys_f, PlaintextTier::Off).unwrap();
+    let (units_f, spaces_f) = UnitStore::open_provider(&std::env::temp_dir(), opened_f, keys_f, PlaintextTier::Off).unwrap();
     let registers_f = RegisterStore::new(spaces_f.registers.clone());
     let child_f = Uuid::from_u128(0x8802);
     let staging_f = ForkStaging::new(&registers_f, "test-domain", Db(child_f)).unwrap();
@@ -1319,7 +1319,7 @@ async fn an_upload_dropped_at_any_await_is_ended_by_the_collection_and_a_finishe
                 Arc::new(SlowUploads { inner, open: open.clone() })
             }).unwrap();
             let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
-            let (units, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
+            let (units, spaces) = UnitStore::open_provider(&std::env::temp_dir(), opened, keys, PlaintextTier::Off).unwrap();
             let staging = ForkStaging::new(&RegisterStore::new(spaces.registers), "test-domain", Db(child)).unwrap();
             let writer = staging.start(staging.prepare(attempt, 50).await.unwrap()).await.unwrap();
             World { blob, open, units, staging, writer }

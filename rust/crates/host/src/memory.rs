@@ -50,9 +50,9 @@ const CERTIFICATE_LIFETIME: Duration = Duration::from_secs(60 * 60);
 
 /// How memory media's keepers run, which also decides how its certificate authority draws its key.
 #[derive(Clone, Copy)]
-enum Keepers {
+enum Keepers<'a> {
     /// Logkeeper's production keeper store over temporary media; the authority draws from the OS.
-    OnDisk,
+    OnDisk(&'a std::path::Path),
     /// Virtual-clock keepers over `SimKeeperStore`; a fixed simulation CA signs each cluster slot.
     #[cfg(feature = "sim")]
     Simulated,
@@ -205,13 +205,13 @@ fn key_homes(
 
 impl MemoryMedia {
     /// Fresh media on `effects`, every keeper started at `Skew::NONE`.
-    pub fn new(effects: Effects) -> Result<Self> {
-        Self::with_clock_bounds(effects, logkeeper_contract::ClockBounds::DEFAULT)
+    pub fn new(scratch_parent: &std::path::Path, effects: Effects) -> Result<Self> {
+        Self::with_clock_bounds(scratch_parent, effects, logkeeper_contract::ClockBounds::DEFAULT)
     }
 
     /// Fresh media on `effects` with explicit X-7 [`logkeeper_contract::ClockBounds`] on the in-process keepers.
-    pub fn with_clock_bounds(effects: Effects, clock_bounds: logkeeper_contract::ClockBounds) -> Result<Self> {
-        Self::open_with_keepers(effects, clock_bounds, Keepers::OnDisk)
+    pub fn with_clock_bounds(scratch_parent: &std::path::Path, effects: Effects, clock_bounds: logkeeper_contract::ClockBounds) -> Result<Self> {
+        Self::open_with_keepers(effects, clock_bounds, Keepers::OnDisk(scratch_parent))
     }
 
     #[cfg(feature = "sim")]
@@ -221,11 +221,11 @@ impl MemoryMedia {
         Self::open_with_keepers(effects, clock_bounds, Keepers::Simulated)
     }
 
-    fn open_with_keepers(effects: Effects, clock_bounds: logkeeper_contract::ClockBounds, keepers: Keepers) -> Result<Self> {
+    fn open_with_keepers(effects: Effects, clock_bounds: logkeeper_contract::ClockBounds, keepers: Keepers<'_>) -> Result<Self> {
         let cell = CellName::try_from(MEMORY_CELL.to_owned())?;
         let (set, ports) = match keepers {
-            Keepers::OnDisk => {
-                rtdb_log::memory::in_process_with_clock_bounds(cell, KEEPERS, ZONES, LIMITS.quiet_ms(), clock_bounds, &effects)?
+            Keepers::OnDisk(parent) => {
+                rtdb_log::memory::in_process_with_clock_bounds(parent, cell, KEEPERS, ZONES, LIMITS.quiet_ms(), clock_bounds, &effects)?
             }
             #[cfg(feature = "sim")]
             Keepers::Simulated => {
@@ -237,7 +237,7 @@ impl MemoryMedia {
         let authority = match keepers {
             #[cfg(feature = "sim")]
             Keepers::Simulated => Authority::Simulated(simulation::Cluster::new(&effects)?),
-            Keepers::OnDisk => Authority::Local(LocalAuthority::serving(effects.entropy().as_ref(),
+            Keepers::OnDisk(_) => Authority::Local(LocalAuthority::serving(effects.entropy().as_ref(),
                 Arc::clone(effects.wall()), CERTIFICATE_LIFETIME, UrnSubjectCodec::logkeeper(), ClientDomain::new(format!("{MEMORY_CELL}.localhost"))?,
             )?),
         };

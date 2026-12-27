@@ -248,12 +248,12 @@ impl KeeperCell {
 
     /// Three keepers that write their files to a disk on threads of their own, for a measurement of that work. They count the
     /// time of the host, so the caller has to move their clock along with it ([`Self::set_time`]). No other test takes them.
-    pub fn on_disk(quiet: std::time::Duration, segment_keys: Arc<dyn SegmentKeys>) -> Result<Self> {
+    pub fn on_disk(scratch_parent: &std::path::Path, quiet: std::time::Duration, segment_keys: Arc<dyn SegmentKeys>) -> Result<Self> {
         let wall = Arc::new(std::sync::atomic::AtomicI64::new(0));
         let ports = logkeeper::NodePorts { wall: rtdb_effects::manual::SharedWall::over(wall.clone()), ..logkeeper::NodePorts::host() };
         let scope = named("cell", "pool");
         let (keepers, boundary) = open_keepers(
-            scope.cell.clone(), CELL_KEEPERS, CELL_KEEPERS, quiet_ms(quiet), logkeeper_contract::ClockBounds::DEFAULT,
+            scratch_parent, scope.cell.clone(), CELL_KEEPERS, CELL_KEEPERS, quiet_ms(quiet), logkeeper_contract::ClockBounds::DEFAULT,
             ports.wall.clone(), ports.monotonic.clone(), ports.entropy.clone(), seeded_signer,
         )?;
         Ok(Self::over(keepers, boundary, scope, quiet, segment_keys, ports, wall))
@@ -557,7 +557,7 @@ mod keeper_cell_tests {
 
     #[test]
     fn wal_samples_exclude_cross_incarnation_counts() {
-        let cell = KeeperCell::on_disk(Duration::from_millis(100), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).unwrap();
+        let cell = KeeperCell::on_disk(&std::env::temp_dir(), Duration::from_millis(100), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).unwrap();
         let start = cell.wal_sample().unwrap();
         assert_eq!(start.since(&start), Some(WalSyncTotals::default()));
         cell.replace_keepers(0);
