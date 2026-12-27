@@ -23695,7 +23695,8 @@ rust/crates/log/src/recovery_history.rs	read	shell	gets the object and maps a re
 rust/crates/log/src/recovery_history.rs	register_cause	shell	Maps register error variants to the corresponding storage, judge or recovery anomaly.
 rust/crates/log/src/recovery_history.rs	register_error	shell	Binds the recovery key and carries ship_step::prior_unknown into the anomaly diagnostics.
 rust/crates/log/src/recovery_history.rs	require_unversioned	shell	Caches only a successful Versioning::Unversioned response and forwards other postures to probe_refused.
-rust/crates/log/src/recovery_history.rs	retire	shell	Drives ship_step::retirement with the observed object length and tag, repeating the conditional write on lost or ambiguous results as bound by restorable-floor.
+rust/crates/log/src/recovery_history.rs	retire	shell	Retries under the fixed attempt bound and carries retirement_reply_step uncertainty into every read and terminal refusal.
+rust/crates/log/src/recovery_history.rs	retire_once	shell	Applies the create or exact tag selected by ship_step::retirement and reports the provider reply.
 rust/crates/log/src/recovery_history.rs	ship	shell	Checks ship_step::payload before create-only I/O and hands uncertain creates to already_shipped for the exact readback verdict.
 rust/crates/log/src/recovery_history.rs	stands	shell	projects presence, emptiness and equality for ship_step
 rust/crates/log/src/recovery_history/segments.rs	chunk	shell	Formats the first log position under the segment's chunk prefix and passes it to ObjectKey.
@@ -24604,7 +24605,8 @@ rust/crates/log/src/unread.rs	from	shell	maps each refusal of the verified plans
 rust/crates/log/src/unread.rs	gone_extent	shell	wraps Logkeeper's proof that a range is unreadable
 rust/crates/log/src/unread.rs	head_end	shell	projects a head onto its end and the base of the segment that a terminal end names
 rust/crates/log/src/unread.rs	proven_unread	shell	asks Logkeeper to certify a range
-rust/crates/log/src/unread.rs	uncovered_extent	shell	follows the recorded predecessors down to the segment that holds the position; descent::descend checks each step, and a segment that is off the record ends the way with one proof of unreadability
+rust/crates/log/src/unread.rs	uncovered_extent	shell	Follows named predecessors through local checkpoints and requires gone_extent evidence for missing segments.
+rust/crates/log/src/unread.rs	uncovered_start	shell	Uses the closed tail or describes the same-log checkpoint selected by checkpoint_step.
 rust/crates/log/src/unread.rs	unproven	shell	maps each refusal of a certificate to what the caller waits for
 rust/crates/log/src/unread.rs	walk_uncovered	shell	reads the head and drives the verified plan of walk::begin
 rust/crates/log/src/version_ceiling.rs	ended_version_ceiling	shell	Passes the End tag to permits for successor admission before projecting the annex ceiling.

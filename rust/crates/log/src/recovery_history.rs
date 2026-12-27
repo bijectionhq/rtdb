@@ -8,7 +8,7 @@ use rtdb_blob::{ObjectKey, error::{Error, Result}};
 use rtdb_value::error::Anomaly;
 use tokio::sync::OnceCell;
 
-use ship_step::{Retirement, Stands};
+use ship_step::{Retirement, RetirementReply, Stands};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod window_step;
@@ -98,20 +98,26 @@ impl RecoveryHistory {
         self.require_unversioned(key).await?;
         let mut uncertain = false;
         for _ in 0..CAS_ATTEMPTS {
-            let found = self.bucket.get(key.as_str()).await.map_err(|error| register_error(key, error, uncertain))?;
-            let condition = match ship_step::retirement(found.map(|(current, tag)| (current.len(), tag))) {
-                Retirement::Already => return Ok(()),
-                Retirement::Create => Condition::Absent,
-                Retirement::Replace(tag) => Condition::Matches(tag),
-            };
-            match self.bucket.put_if(key.as_str(), RETIRED, condition).await {
-                Ok(_) => return Ok(()),
-                Err(RegisterError::Lost) => continue,
-                Err(RegisterError::Ambiguous) => uncertain = true,
-                Err(error) => return Err(register_error(key, error, uncertain)),
-            }
+            let reply = self.retire_once(key, uncertain).await?;
+            let Some(next) = ship_step::retirement_reply_step(uncertain, reply) else { return Ok(()) };
+            uncertain = next;
         }
         Err(register_error(key, RegisterError::Busy, uncertain))
+    }
+
+    async fn retire_once(&self, key: &ObjectKey, uncertain: bool) -> Result<RetirementReply> {
+        let found = self.bucket.get(key.as_str()).await.map_err(|error| register_error(key, error, uncertain))?;
+        let condition = match ship_step::retirement(found.map(|(current, tag)| (current.len(), tag))) {
+            Retirement::Already => return Ok(RetirementReply::Retired),
+            Retirement::Create => Condition::Absent,
+            Retirement::Replace(tag) => Condition::Matches(tag),
+        };
+        match self.bucket.put_if(key.as_str(), RETIRED, condition).await {
+            Ok(_) => Ok(RetirementReply::Retired),
+            Err(RegisterError::Lost) => Ok(RetirementReply::Lost),
+            Err(RegisterError::Ambiguous) => Ok(RetirementReply::Ambiguous),
+            Err(error) => Err(register_error(key, error, uncertain)),
+        }
     }
 }
 

@@ -203,32 +203,37 @@ impl DatabaseLog {
             .map_err(|_: segment_read::Refusal| log_error(Cause::Corrupted).into())
     }
 
+    async fn uncovered_start(&self, head: &Head, at: u64) -> std::result::Result<(Option<SegmentRef>, Lsn), Stop> {
+        if let Head::Ended { cut, cause: EndCause::Closed { last: Some(last), .. } } = head {
+            return Ok((Some(SegmentRef::new((**last).clone())), cut.through));
+        }
+        let checkpoint = head.checkpoint().and_then(|checkpoint| {
+            unread_step::checkpoint_step(checkpoint, log_address::names(&checkpoint.log_ref, &self.db))
+        }).ok_or_else(|| log_error(Cause::InvalidBasis))?;
+        let named = Named::by(checkpoint);
+        Ok((self.described(&named, None, at).await?, named.end))
+    }
+
     /// Descends from the checked end to what holds `at`. Unlike [`DatabaseLog::segment_holding_from`], it passes through
     /// the log's own checkpoints, because a checkpoint does not say that the frames below it are gone.
     ///
     /// Logkeeper keeps a segment on record until it is destroyed. So where the chain names one that is off the record, the way
     /// down ends, and all from `at` through its end must be proven unreadable at once.
     async fn uncovered_extent(&self, head: &Head, at: u64) -> std::result::Result<Extent, Stop> {
-        let (mut segment, mut end) = match head {
-            Head::Ended { cut, cause: EndCause::Closed { last: Some(last), .. } } => (SegmentRef::new((**last).clone()), cut.through),
-            _ => {
-                let checkpoint = head.checkpoint().filter(|checkpoint| log_address::names(&checkpoint.log_ref, &self.db))
-                    .ok_or_else(|| log_error(Cause::InvalidBasis))?;
-                let named = Named::by(checkpoint);
-                match self.described(&named, None, at).await? {
-                    Some(segment) => (segment, named.end),
-                    None => return self.gone_extent(at, named.end).await,
-                }
-            }
-        };
+        let (start, mut end) = self.uncovered_start(head, at).await?;
+        let Some(mut segment) = start else { return self.gone_extent(at, end).await };
         loop {
             let base = segment.genesis.base;
             if unread_step::is_held(at, base.0, end.0) { return Ok(Extent::Segment { segment, base: base.0, end: end.0 }); }
-            let named = match &segment.genesis.predecessor {
-                Predecessor::Segment { id, base, end, .. } => Named { log: segment.log_ref(), id: *id, base: *base, end: *end },
-                Predecessor::Checkpoint(checkpoint) if log_address::names(&checkpoint.log_ref, &self.db) => Named::by(checkpoint),
-                Predecessor::Checkpoint(_) | Predecessor::Empty { .. } =>
-                    return Ok(Extent::BeforeOwn { through: segment.genesis.predecessor_end().0 }),
+            let prior = match &segment.genesis.predecessor {
+                Predecessor::Segment { id, base, end, .. } => Some(Named { log: segment.log_ref(), id: *id, base: *base, end: *end }),
+                Predecessor::Checkpoint(checkpoint) => unread_step::checkpoint_step(
+                    checkpoint, log_address::names(&checkpoint.log_ref, &self.db),
+                ).map(|held| Named::by(held)),
+                Predecessor::Empty { .. } => None,
+            };
+            let Some(named) = prior else {
+                return Ok(Extent::BeforeOwn { through: segment.genesis.predecessor_end().0 });
             };
             match self.described(&named, Some(base.0), at).await? {
                 Some(older) => (segment, end) = (older, named.end),

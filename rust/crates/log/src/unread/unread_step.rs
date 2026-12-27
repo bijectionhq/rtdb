@@ -51,3 +51,11 @@ pub(super) fn is_below(from: u64, base: u64) -> bool { from < base }
 /// Whether the segment from `base` through `end` holds the position `at`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (base <= at <= end)))]
 pub(super) fn is_held(at: u64, base: u64, end: u64) -> bool { base <= at && at <= end }
+
+/// A foreign checkpoint marks the boundary of this log, even when it names a recorded segment.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if same_log { Some(checkpoint) } else { None },
+))]
+pub(super) fn checkpoint_step<T>(checkpoint: T, same_log: bool) -> Option<T> {
+    if same_log { Some(checkpoint) } else { None }
+}

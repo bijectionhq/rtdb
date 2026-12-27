@@ -12,6 +12,7 @@
     "rust/crates/log/src/recovery_history/segments.rs"
   ],
   "required_functions": {
+    "proof::ship_step::retirement_reply_step": "rust/crates/log/src/recovery_history/ship_step.rs",
     "proof::ship_step::extent": "rust/crates/log/src/recovery_history/ship_step.rs",
     "proof::ship_step::take_chunk": "rust/crates/log/src/recovery_history/ship_step.rs",
     "proof::ship_step::predecessor": "rust/crates/log/src/recovery_history/ship_step.rs",
@@ -31,6 +32,40 @@
     "proof::ship_step::retired_through": "rust/crates/log/src/recovery_history/ship_step.rs"
   },
   "controls": {
+    "retirement_lost_clears_doubt": {
+      "defect": "A lost comparison clears earlier uncertainty.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "find": "RetirementReply::Lost => Some(uncertain),",
+          "replace": "RetirementReply::Lost => Some(false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "function": "retirement_reply_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retirement_accepts_ambiguity": {
+      "defect": "A lost reply certifies a tombstone without a readback.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "find": "RetirementReply::Ambiguous => Some(true),",
+          "replace": "RetirementReply::Ambiguous => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "function": "retirement_reply_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_full_segment_is_rejected": {
       "defect": "Reject a segment exactly at the record limit.",
       "mutate": [{"file": "rust/crates/log/src/recovery_history/ship_step.rs", "find": "if all.len() > limit", "replace": "if all.len() >= limit"}],

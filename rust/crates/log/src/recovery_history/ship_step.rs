@@ -124,6 +124,26 @@ pub(super) fn retirement<T>(object: Option<(usize, T)>) -> Retirement<T> {
     }
 }
 
+pub(super) enum RetirementReply {
+    Retired,
+    Lost,
+    Ambiguous,
+}
+
+/// Only a confirmed tombstone ends the loop.
+/// Losing a comparison cannot settle an earlier unanswered write.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> reply is Retired,
+    out matches Some(next) ==> next == (uncertain || reply is Ambiguous),
+))]
+pub(super) fn retirement_reply_step(uncertain: bool, reply: RetirementReply) -> Option<bool> {
+    match reply {
+        RetirementReply::Retired => None,
+        RetirementReply::Lost => Some(uncertain),
+        RetirementReply::Ambiguous => Some(true),
+    }
+}
+
 pub(super) enum Stands {
     Nothing,
     Retired,

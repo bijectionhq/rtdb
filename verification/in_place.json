@@ -66951,6 +66951,7 @@
         "rtdb_log::proven_root::proven_root_step::covers": "rust/crates/log/src/proven_root/proven_root_step.rs",
         "rtdb_log::proven_root::proven_root_step::handed_on": "rust/crates/log/src/proven_root/proven_root_step.rs",
         "rtdb_log::proven_root::proven_root_step::judged": "rust/crates/log/src/proven_root/proven_root_step.rs",
+        "rtdb_log::recovery_history::ship_step::retirement_reply_step": "rust/crates/log/src/recovery_history/ship_step.rs",
         "rtdb_log::recovery_history::ship_step::continues": "rust/crates/log/src/recovery_history/ship_step.rs",
         "rtdb_log::recovery_history::ship_step::export_slot": "rust/crates/log/src/recovery_history/ship_step.rs",
         "rtdb_log::recovery_history::ship_step::exported": "rust/crates/log/src/recovery_history/ship_step.rs",
@@ -67563,6 +67564,7 @@
         "rtdb_log::unread::segment_read::SegmentRead::step": "rust/crates/log/src/unread/segment_read.rs",
         "rtdb_log::unread::segment_read::begin": "rust/crates/log/src/unread/segment_read.rs",
         "rtdb_log::unread::segment_read::fits": "rust/crates/log/src/unread/segment_read.rs",
+        "rtdb_log::unread::unread_step::checkpoint_step": "rust/crates/log/src/unread/unread_step.rs",
         "rtdb_log::unread::unread_step::frame_position": "rust/crates/log/src/unread/unread_step.rs",
         "rtdb_log::unread::unread_step::frames_read": "rust/crates/log/src/unread/unread_step.rs",
         "rtdb_log::unread::unread_step::is_asked": "rust/crates/log/src/unread/unread_step.rs",
@@ -67588,6 +67590,27 @@
         "rtdb_log::writer_seal::codec::finish": "rust/crates/log/src/writer_seal/codec.rs"
       },
       "controls": {
+        "unread_foreign_checkpoint": {
+          "function": "rtdb_log::unread::unread_step::checkpoint_step",
+          "file": "rust/crates/log/src/unread/unread_step.rs",
+          "find": "if same_log { Some(checkpoint) } else { None }",
+          "replace": "Some(checkpoint)",
+          "defect": "Descends into a checkpoint of another log."
+        },
+        "retirement_lost_clears_doubt": {
+          "function": "rtdb_log::recovery_history::ship_step::retirement_reply_step",
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "find": "RetirementReply::Lost => Some(uncertain),",
+          "replace": "RetirementReply::Lost => Some(false),",
+          "defect": "A lost comparison clears earlier uncertainty."
+        },
+        "retirement_accepts_ambiguity": {
+          "function": "rtdb_log::recovery_history::ship_step::retirement_reply_step",
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "find": "RetirementReply::Ambiguous => Some(true),",
+          "replace": "RetirementReply::Ambiguous => None,",
+          "defect": "A lost reply certifies a tombstone without a readback."
+        },
         "pack_source_foreign_database": {
           "function": "rtdb_log::seal_pack::seal_pack_step::pack_source_step",
           "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
