@@ -35442,6 +35442,8 @@ rust/crates/tx/src/transact/entry.rs	encode_aux_sections	shell	thin transaction-
 rust/crates/tx/src/transact/entry.rs	encode_primary_sections	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
 rust/crates/tx/src/transact/entry.rs	encode_tx_entry	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
 rust/crates/tx/src/transact/entry.rs	entry	shell	passes the transaction and the sections to encode_tx_entry; open callees: encode_tx_entry (this file)
+rust/crates/tx/src/transact/entry.rs	fold	shell	Applies the table, hold, generation, fence and time-series edits in order before folding owner sections.
+rust/crates/tx/src/transact/entry.rs	fold_owner_sections	shell	Applies globals, the counter admitted by home_counter and the custody stamp in order.
 rust/crates/tx/src/transact/entry.rs	from_carried	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
 rust/crates/tx/src/transact/entry.rs	from_entry	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
 rust/crates/tx/src/transact/entry.rs	has_erasure_staging_release	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
@@ -35501,6 +35503,7 @@ rust/crates/tx/src/transact/outcome.rs	binding_premise_of	shell	decodes one mess
 rust/crates/tx/src/transact/outcome.rs	bound_effect_of	shell	decodes the binding, fold and census effects and refuses the extensions
 rust/crates/tx/src/transact/outcome.rs	bound_kind	shell	encodes the binding, fold and census effects and names each effect that another encoder writes
 rust/crates/tx/src/transact/outcome.rs	census_index_of	shell	decodes one message and refuses it by a typed anomaly
+rust/crates/tx/src/transact/outcome.rs	check_adapter_receipt	shell	Pairs durable evidence with the native outcome and checks the applied head or consistent_refusal before accepting the receipt.
 rust/crates/tx/src/transact/outcome.rs	check_carried	shell	compares a value with its own round trip through the codec
 rust/crates/tx/src/transact/outcome.rs	count_group_message	shell	encodes one message of the record family
 rust/crates/tx/src/transact/outcome.rs	count_group_of	shell	decodes one message and refuses it by a typed anomaly
@@ -35532,7 +35535,10 @@ rust/crates/tx/src/transact/outcome.rs	outcome_of	shell	decodes one message and 
 rust/crates/tx/src/transact/outcome.rs	receipt_of	shell	decodes one message and refuses it by a typed anomaly
 rust/crates/tx/src/transact/outcome.rs	receipt_units_of	shell	decodes one message and refuses it by a typed anomaly
 rust/crates/tx/src/transact/outcome.rs	receipt_writer	shell	encodes one message of the record family
+rust/crates/tx/src/transact/outcome.rs	record_fields	shell	Requires the recorded request, checks minted units and projects the optional owner metadata and counted lists into TransactionRecord.
+rust/crates/tx/src/transact/outcome.rs	record_for_entry	shell	Encodes the batch without the separate owner sections and installs the fingerprint and the length-checked receipt.
 rust/crates/tx/src/transact/outcome.rs	record_plain_refusal	shell	encodes one message of the record family
+rust/crates/tx/src/transact/outcome.rs	refusal_code	shell	Passes the payload and kind comparisons to fallback_code before refusal_label::select checks the declared and received codes.
 rust/crates/tx/src/transact/outcome.rs	refuse_extensions	shell	wire fields refused as outcome_step says
 rust/crates/tx/src/transact/outcome.rs	trust_message	shell	encodes one message of the record family
 rust/crates/tx/src/transact/outcome.rs	trust_of	shell	decodes one message and refuses it by a typed anomaly

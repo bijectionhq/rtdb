@@ -109490,6 +109490,7 @@
         "rtdb_tx::transact::ended_labels::unnamed_label_step::is_standing": "rust/crates/tx/src/transact/unnamed_label_step.rs",
         "rtdb_tx::transact::ended_labels::unnamed_label_step::is_unknown": "rust/crates/tx/src/transact/unnamed_label_step.rs",
         "rtdb_tx::transact::ended_labels::unnamed_label_step::put_facts": "rust/crates/tx/src/transact/unnamed_label_step.rs",
+        "rtdb_tx::transact::entry::entry_step::home_counter": "rust/crates/tx/src/transact/entry/entry_step.rs",
         "rtdb_tx::transact::entry::entry_step::custody_edep_applicable": "rust/crates/tx/src/transact/entry/entry_step.rs",
         "rtdb_tx::transact::entry::entry_step::custody_edep_valid": "rust/crates/tx/src/transact/entry/entry_step.rs",
         "rtdb_tx::transact::entry::entry_step::entry_section_gate": "rust/crates/tx/src/transact/entry/entry_step.rs",
@@ -109555,6 +109556,8 @@
         "rtdb_tx::transact::opened::opened_step::keep_counts": "rust/crates/tx/src/transact/opened_step.rs",
         "rtdb_tx::transact::opened::opened_step::request_body": "rust/crates/tx/src/transact/opened_step.rs",
         "rtdb_tx::transact::opened::opened_step::sweep_write": "rust/crates/tx/src/transact/opened_step.rs",
+        "rtdb_tx::transact::outcome::outcome_step::consistent_refusal": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+        "rtdb_tx::transact::outcome::outcome_step::fallback_code": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
         "rtdb_tx::transact::outcome::outcome_step::admission_route": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
         "rtdb_tx::transact::outcome::outcome_step::declared_count": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
         "rtdb_tx::transact::outcome::outcome_step::extends_record": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
@@ -109765,6 +109768,24 @@
         "rtdb_tx::unexplained::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs"
       },
       "controls": {
+        "tx_home_counter": {
+          "function": "rtdb_tx::transact::entry::entry_step::home_counter",
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "Some((owner, value)) if owner == home => Ok(Some(value)),",
+          "replace": "Some((owner, value)) if owner != home => Ok(Some(value)),"
+        },
+        "tx_consistent_refusal": {
+          "function": "rtdb_tx::transact::outcome::outcome_step::consistent_refusal",
+          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+          "find": "    !unknown && same_kind && same_code",
+          "replace": "    same_kind && same_code"
+        },
+        "tx_fallback_code": {
+          "function": "rtdb_tx::transact::outcome::outcome_step::fallback_code",
+          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+          "find": "if unit && erased_name { Some(erased) }",
+          "replace": "if unit || erased_name { Some(erased) }"
+        },
         "tx_applied": {
           "function": "rtdb_tx::family::request::kept_arm::applied",
           "file": "rust/crates/tx/src/family/request/kept_arm.rs",

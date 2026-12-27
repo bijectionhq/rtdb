@@ -301,12 +301,14 @@ pub(super) fn check_adapter_receipt(receipt: &Receipt) -> Result<()> {
         Evidence::Refused(cause) => Adapter::Refused(cause),
         Evidence::Validated { .. } | Evidence::Unrecorded(_) => return Err(invalid_record().with_prior_use_unknown()),
     };
-    match receipt.outcome.paired(evidence) {
-        Some(Adapter::Applied(applied)) if applied.matches_recorded_head(evidence_head(receipt.timed_cut())) => Ok(()),
-        Some(Adapter::Refused((error, cause))) if !error.prior_use_unknown()
-            && error.code.kind == error.kind && error.code == adapter_resolve::recorded_refusal(cause).code => Ok(()),
-        _ => Err(invalid_record().with_prior_use_unknown()),
-    }
+    let agrees = match receipt.outcome.paired(evidence) {
+        Some(Adapter::Applied(applied)) => applied.matches_recorded_head(evidence_head(receipt.timed_cut())),
+        Some(Adapter::Refused((error, cause))) => outcome_step::consistent_refusal(
+            error.prior_use_unknown(), error.code.kind == error.kind, error.code == adapter_resolve::recorded_refusal(cause).code,
+        ),
+        None => false,
+    };
+    agrees.then_some(()).ok_or_else(|| invalid_record().with_prior_use_unknown())
 }
 
 /// Open the exact origin once. A second key, basis or timestamp cannot replace it.
@@ -382,13 +384,11 @@ const REFUSAL_CODES: &[(i32, rtdb_value::error::Code)] = &[
 /// declarations supplied by the details. Named declarations take priority,
 /// even if their names coincide with the corresponding kind's own name.
 fn refusal_code(error: &Anomaly, received: Option<i32>) -> Option<i32> {
-    let fallback = if error.erased_unit().is_some() && error.code.name == rtdb_value::error::ERASED_UNIT {
-        Some(proto::RecordedRefusalCode::ErasedUnit as i32)
-    } else if error.is_caller_error() && error.code.name == error.kind.name() {
-        Some(proto::RecordedRefusalCode::Kind as i32)
-    } else {
-        None
-    };
+    let fallback = outcome_step::fallback_code(
+        error.erased_unit().is_some(), error.code.name == rtdb_value::error::ERASED_UNIT,
+        error.is_caller_error(), error.code.name == error.kind.name(),
+        proto::RecordedRefusalCode::ErasedUnit as i32, proto::RecordedRefusalCode::Kind as i32,
+    );
     refusal_label::select(
         REFUSAL_CODES, &error.code, fallback, error.code.kind == error.kind, error.prior_use_unknown(), received,
     )

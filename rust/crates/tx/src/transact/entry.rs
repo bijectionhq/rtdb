@@ -203,11 +203,15 @@ impl Metadata {
             delta.require_cut(head.head())?;
             head = head.apply_instant_series_delta(delta)?;
         }
+        self.fold_owner_sections(head)
+    }
+
+    fn fold_owner_sections(&self, mut head: DbHead) -> Result<DbHead> {
         if let Some(changes) = &self.set_globals {
             head = head.with_set_globals(changes)?;
         }
-        if let Some(edit) = &self.owner_counter_edit {
-            if edit.tenure.owner != HOME_OWNER { return Err(invalid_record()); }
+        let counter = self.owner_counter_edit().map(|edit| (edit.tenure.owner, edit));
+        if let Some(edit) = entry_step::home_counter(counter, HOME_OWNER).map_err(|()| invalid_record())? {
             head = head.with_owner_counter_edit(edit)?;
         }
         if let Some(stamp) = &self.custody_edep {

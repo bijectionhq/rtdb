@@ -196,6 +196,20 @@ pub fn orphan_qualifier_without_batch(
         || has_binding
 }
 
+/// Only the home owner may apply its counter edit through transaction metadata.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        edit is None ==> out == Ok::<Option<T>, ()>(None),
+        edit matches Some((owner, value)) ==> out == if owner == home { Ok(Some(value)) } else { Err(()) },
+))]
+pub(super) fn home_counter<T>(edit: Option<(u32, T)>, home: u32) -> Result<Option<T>, ()> {
+    match edit {
+        None => Ok(None),
+        Some((owner, value)) if owner == home => Ok(Some(value)),
+        Some(_) => Err(()),
+    }
+}
+
 /// An application fingerprint excludes a trust-only batch.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (authority && !fingerprint),

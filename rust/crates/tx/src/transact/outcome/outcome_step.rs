@@ -79,6 +79,28 @@ pub(crate) fn lineage_mark_ok(partition: Option<u32>, repeated: bool) -> bool {
     }
 }
 
+/// A recorded denial must agree with the cause and carry a definite kind.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (unknown || !same_kind || !same_code),
+))]
+pub(super) fn consistent_refusal(unknown: bool, same_kind: bool, same_code: bool) -> bool {
+    !unknown && same_kind && same_code
+}
+
+/// An erased unit has its own payload even when the kind could also name a caller error.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        unit && erased_name ==> out == Some(erased),
+        !(unit && erased_name) ==> out == if caller && kind_name { Some(kind) } else { None },
+))]
+pub(super) fn fallback_code(
+    unit: bool, erased_name: bool, caller: bool, kind_name: bool, erased: i32, kind: i32,
+) -> Option<i32> {
+    if unit && erased_name { Some(erased) }
+    else if caller && kind_name { Some(kind) }
+    else { None }
+}
+
 /// The count that a record declares beside a list, so that a lost entry is refused.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == Some(len as u64),

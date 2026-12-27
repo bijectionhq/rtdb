@@ -66,6 +66,7 @@
     "proof::view_step::series_sample_visible_and_blocked": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
     "proof::view_step::staged_unique_index_eligible": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
     "proof::view_step::definition_event_visible": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+    "proof::entry_step::home_counter": "rust/crates/tx/src/transact/entry/entry_step.rs",
     "proof::entry_step::metadata_is_empty": "rust/crates/tx/src/transact/entry/entry_step.rs",
     "proof::entry_step::metadata_has_stored_edits": "rust/crates/tx/src/transact/entry/entry_step.rs",
     "proof::entry_step::metadata_has_non_staging": "rust/crates/tx/src/transact/entry/entry_step.rs",
@@ -118,6 +119,23 @@
     "proof::laws::due_runner_retention_and_index_sound": "verification/verus/w10_wte_steps/laws.rs"
   },
   "controls": {
+    "tx_home_counter": {
+      "defect": "A foreign owner can change the home counter.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "Some((owner, value)) if owner == home => Ok(Some(value)),",
+          "replace": "Some((owner, value)) if owner != home => Ok(Some(value)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "function": "home_counter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w10_pipeline_step_pin_read_incomplete_allows_equal": {
       "defect": "pin_read_incomplete treats an equal head position as incomplete.",
       "mutate": [

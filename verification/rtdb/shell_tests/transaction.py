@@ -4298,7 +4298,7 @@ class TransactionShellTests(ShellCase):
             ("the ordered decision pairs evidence before checking the applied head or the refused cause",
              "applied.matches_recorded_head(evidence_head(receipt.timed_cut()))", "true"),
             ("the ordered decision pairs evidence before checking the applied head or the refused cause",
-             "error.code.kind == error.kind && error.code == adapter_resolve::recorded_refusal(cause).code", "true"),
+             "error.code.kind == error.kind, error.code == adapter_resolve::recorded_refusal(cause).code", "true, true"),
             ("a record opens at its first byte and states its fingerprint and receipt once",
              "message.fingerprint.is_some() || message.receipt.is_some()", "false"),
             ("stored rows use the same receipt writer and decoder as transaction records",

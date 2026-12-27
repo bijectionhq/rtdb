@@ -47,6 +47,8 @@
     "proof::decoded_cache_step::pressure_met": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
     "proof::decoded_cache_step::freed_after": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
     "proof::decoded_cache_step::purged_total": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
+    "proof::outcome_step::consistent_refusal": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+    "proof::outcome_step::fallback_code": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
     "proof::outcome_step::admission_route": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
     "proof::outcome_step::extends_record": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
     "proof::outcome_step::label_length": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
@@ -85,6 +87,40 @@
     "proof::laws::literal_tags_read_back": "verification/verus/w14_c08_steps/laws.rs"
   },
   "controls": {
+    "tx_consistent_refusal": {
+      "defect": "A refusal of uncertain prior use becomes a durable answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+          "find": "    !unknown && same_kind && same_code",
+          "replace": "    same_kind && same_code"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+          "function": "consistent_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_fallback_code": {
+      "defect": "A name without the payload can claim the erased-unit code.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+          "find": "if unit && erased_name { Some(erased) }",
+          "replace": "if unit || erased_name { Some(erased) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
+          "function": "fallback_code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w14_c08_geodesy_swap_points": {
       "defect": "Keeps an unknown second latitude in second place.",
       "mutate": [
