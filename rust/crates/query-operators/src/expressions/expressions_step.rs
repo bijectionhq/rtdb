@@ -205,3 +205,28 @@ pub(super) fn window_end(start: usize, candidates: usize, most: usize) -> usize 
 pub(super) fn answers_whole(kept: usize, candidates: usize, groups: usize, rows: usize) -> bool {
     kept == candidates && groups == rows
 }
+
+/// Empty and all-literal lists use the ordinary expression path without looking up source layouts.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        end != 0 ==> call_requires(literals, ()),
+        end != 0 && call_ensures(literals, (), false) ==> call_requires(numeric, ()),
+    ensures
+        end == 0 ==> !out,
+        end != 0 ==> (call_ensures(literals, (), true) && !out)
+            || (call_ensures(literals, (), false) && call_ensures(numeric, (), out)),
+        out ==> end != 0 && call_ensures(literals, (), false) && call_ensures(numeric, (), true),
+))]
+pub(super) fn constructor_step<L: FnOnce() -> bool, N: FnOnce() -> bool>(end: i32, literals: L, numeric: N) -> bool {
+    if end == 0 || literals() { return false; }
+    numeric()
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn empty_and_constant_lists_skip_numeric_column_binding() {
+    assert!(!constructor_step(0, || panic!(), || panic!()));
+    assert!(!constructor_step(1, || true, || panic!()));
+    assert!(constructor_step(1, || false, || true));
+    assert!(!constructor_step(1, || false, || false));
+}

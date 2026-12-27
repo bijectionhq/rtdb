@@ -41,22 +41,9 @@ fn select_key_span(batch: &ColumnBatch, positions: Option<&[usize]>, rows: Range
     let mut appended = Vec::with_capacity(width);
     let mut views = Vec::with_capacity(width);
     for index in 0..width {
-        let Some((position, column)) = selection_step::source_column(&batch.columns, positions, index) else {
+        let Some((array, field, logical, owner, span, whole)) = key_view(batch, positions, index, rows.clone()) else {
             return Ok(None);
         };
-        let owner = batch.column_reservation(position);
-        let (array, field, logical, owner, span) = match column {
-            Column::Arrow { array, field, logical } => (array, field, logical, owner, rows.clone()),
-            Column::Selected(selection) => {
-                let Some(((array, field, logical, custody), span)) = selection.contiguous_source(rows.clone()) else {
-                    return Ok(None);
-                };
-                (array, field, logical, custody.as_ref().unwrap_or(owner), span)
-            }
-        };
-        let Some(whole) = selection_step::share_span(
-            span.start, span.end, rows.len(), array.len(), array.data_type() == field.data_type(),
-        ) else { return Ok(None) };
         let descriptor = array.get_array_memory_size().saturating_sub(array.get_buffer_memory_size());
         let logical_bytes = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
         let scratch;
@@ -64,31 +51,62 @@ fn select_key_span(batch: &ColumnBatch, positions: Option<&[usize]>, rows: Range
             metadata, descriptors, logical_bytes, descriptor, whole,
         ).ok_or_else(size_error)?;
         lease.extend(scratch)?;
-        let view = if whole { Arc::clone(array) } else { array.slice(span.start, span.len()) };
+        let view = selection_step::view_step(whole, || Arc::clone(array), || array.slice(span.start, span.len()));
         views.push(Arc::clone(&view));
         appended.push(Arc::clone(owner));
         columns.push(Column::Arrow { array: view, field: Arc::clone(field), logical: logical.clone() });
     }
+    let compacted = needs_compaction(views, &appended, memory)?;
+    if compacted && !compact_keys(&mut columns, &mut appended, rows.len(), memory) { return Ok(None); }
+    lease.settle_to(selection_step::retained_bytes(metadata, descriptors, compacted).ok_or_else(size_error)?)?;
+    Ok(Some(ColumnBatch::from_funded_parts(columns, rows.len(), reservation, appended)))
+}
+
+type KeyView<'a> = (
+    &'a arrow_array::ArrayRef, &'a Arc<arrow_schema::Field>, &'a Option<LogicalType>,
+    &'a Arc<MemoryReservation>, Range<usize>, bool,
+);
+
+fn key_view<'a>(batch: &'a ColumnBatch, positions: Option<&[usize]>, index: usize, rows: Range<usize>) -> Option<KeyView<'a>> {
+    let (position, column) = selection_step::source_column(&batch.columns, positions, index)?;
+    let owner = batch.column_reservation(position);
+    let count = rows.len();
+    let (array, field, logical, owner, span) = match column {
+        Column::Arrow { array, field, logical } => (array, field, logical, owner, rows),
+        Column::Selected(selection) => {
+            let ((array, field, logical, custody), span) = selection.contiguous_source(rows)?;
+            (array, field, logical, selection_step::custody_step(custody.as_ref(), owner), span)
+        }
+    };
+    let whole = selection_step::share_span(span.start, span.end, count, array.len(), array.data_type() == field.data_type())?;
+    Some((array, field, logical, owner, span, whole))
+}
+
+fn needs_compaction(
+    views: Vec<arrow_array::ArrayRef>, appended: &[Arc<MemoryReservation>], memory: &Arc<MemoryBudget>,
+) -> Result<bool> {
     let visible = views
         .iter()
         .try_fold(0usize, |acc, array| acc.checked_add(array.to_data().get_slice_memory_size().ok()?));
-    let charged = distinct_charges(&appended, memory)?;
+    let charged = distinct_charges(appended, memory)?;
     let largest = views.iter().map(|array| array.get_buffer_memory_size()).max().unwrap_or(0);
     drop(views);
-    let compacted = selection_step::compact_views(charged, largest, visible);
-    if compacted {
-        for (column, owner) in columns.iter_mut().zip(&mut appended) {
-            let Column::Arrow { array, field, .. } = column else { return Ok(None) };
-            if !can_interleave_layout(array.as_ref(), true) { return Ok(None); }
-            let Ok((compact, custody)) = compact_arrow_rows(array.as_ref(), field, 0..rows.len(), memory) else {
-                return Ok(None);
-            };
-            *array = compact;
-            *owner = custody;
-        }
+    Ok(selection_step::compact_views(charged, largest, visible))
+}
+
+fn compact_keys(
+    columns: &mut [Column], appended: &mut [Arc<MemoryReservation>], count: usize, memory: &Arc<MemoryBudget>,
+) -> bool {
+    for (column, owner) in columns.iter_mut().zip(appended) {
+        let Column::Arrow { array, field, .. } = column else { return false };
+        if !can_interleave_layout(array.as_ref(), true) { return false; }
+        let Ok((compact, custody)) = compact_arrow_rows(array.as_ref(), field, 0..count, memory) else {
+            return false;
+        };
+        *array = compact;
+        *owner = custody;
     }
-    lease.settle_to(selection_step::retained_bytes(metadata, descriptors, compacted).ok_or_else(size_error)?)?;
-    Ok(Some(ColumnBatch::from_funded_parts(columns, rows.len(), reservation, appended)))
+    true
 }
 
 pub fn compact_group_key_columns(batch: &ColumnBatch, rows: &[(usize, usize)], positions: Option<&[usize]>, memory: &Arc<MemoryBudget>) -> Result<ColumnBatch> {

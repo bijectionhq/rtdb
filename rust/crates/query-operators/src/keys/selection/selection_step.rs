@@ -198,3 +198,41 @@ mod tests {
         assert_eq!(retry_after(false, 2), Err(2));
     }
 }
+
+/// A selected source retains its own charge when present, otherwise the enclosing batch owns it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match source { Some(lease) => lease, None => batch },
+))]
+pub(super) fn custody_step<T>(source: Option<T>, batch: T) -> T {
+    match source {
+        Some(lease) => lease,
+        None => batch,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn selected_keys_retain_the_source_charge_before_the_batch_charge() {
+    assert_eq!(custody_step(Some(1), 2), 1);
+    assert_eq!(custody_step(None, 2), 2);
+}
+
+/// Only a full view can reuse the original descriptor without a slice allocation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        whole ==> call_requires(share, ()),
+        !whole ==> call_requires(slice, ()),
+    ensures
+        whole ==> call_ensures(share, (), out),
+        !whole ==> call_ensures(slice, (), out),
+))]
+pub(super) fn view_step<T, A: FnOnce() -> T, B: FnOnce() -> T>(whole: bool, share: A, slice: B) -> T {
+    if whole { share() } else { slice() }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_whole_views_share_the_descriptor() {
+    assert_eq!(view_step(true, || 1, || panic!()), 1);
+    assert_eq!(view_step(false, || panic!(), || 2), 2);
+}

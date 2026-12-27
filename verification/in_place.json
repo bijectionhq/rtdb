@@ -84249,6 +84249,7 @@
         "rtdb_query_operators::expression_execution_step::vector_eval_outcome": "rust/crates/query-operators/src/expression_execution_step.rs",
         "rtdb_query_operators::expressions::expressions_step::answers_whole": "rust/crates/query-operators/src/expressions/expressions_step.rs",
         "rtdb_query_operators::expressions::expressions_step::child_stands": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+        "rtdb_query_operators::expressions::expressions_step::constructor_step": "rust/crates/query-operators/src/expressions/expressions_step.rs",
         "rtdb_query_operators::expressions::expressions_step::field_bytes": "rust/crates/query-operators/src/expressions/expressions_step.rs",
         "rtdb_query_operators::expressions::expressions_step::field_stands": "rust/crates/query-operators/src/expressions/expressions_step.rs",
         "rtdb_query_operators::expressions::expressions_step::list_arithmetic": "rust/crates/query-operators/src/expressions/expressions_step.rs",
@@ -84452,6 +84453,7 @@
         "rtdb_query_operators::keys::purpose::groups_absent": "rust/crates/query-operators/src/keys/purpose.rs",
         "rtdb_query_operators::keys::selection::selection_step::compact_first": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
         "rtdb_query_operators::keys::selection::selection_step::compact_views": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+        "rtdb_query_operators::keys::selection::selection_step::custody_step": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
         "rtdb_query_operators::keys::selection::selection_step::extend_charge": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
         "rtdb_query_operators::keys::selection::selection_step::gather_positions": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
         "rtdb_query_operators::keys::selection::selection_step::positions_bytes": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
@@ -84460,6 +84462,7 @@
         "rtdb_query_operators::keys::selection::selection_step::retry_after": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
         "rtdb_query_operators::keys::selection::selection_step::share_span": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
         "rtdb_query_operators::keys::selection::selection_step::source_column": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+        "rtdb_query_operators::keys::selection::selection_step::view_step": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
         "rtdb_query_operators::list::list_step::after_page": "rust/crates/query-operators/src/list_step.rs",
         "rtdb_query_operators::list::list_step::base_bytes": "rust/crates/query-operators/src/list_step.rs",
         "rtdb_query_operators::list::list_step::initial_rows": "rust/crates/query-operators/src/list_step.rs",
@@ -85871,12 +85874,33 @@
           "find": "if agrees { declared } else { infer() }",
           "replace": "declared"
         },
+        "query_operators_constructor_step": {
+          "function": "rtdb_query_operators::expressions::expressions_step::constructor_step",
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "find": "if end == 0 || literals() { return false; }",
+          "replace": "if end == 0 || literals() { return true; }",
+          "defect": "The numeric path takes a zero-length list or a literal-only constructor."
+        },
+        "query_operators_custody_step": {
+          "function": "rtdb_query_operators::keys::selection::selection_step::custody_step",
+          "file": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+          "find": "Some(lease) => lease,\n        None => batch,",
+          "replace": "Some(_) => batch,\n        None => batch,",
+          "defect": "A borrowed view releases the actual source charge."
+        },
         "query_operators_read_cell_step": {
           "function": "rtdb_query_operators::flat_keys::flat_keys_step::read_cell_step",
           "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
           "find": "if is_missing(valid) { null } else { read() }",
           "replace": "if is_missing(valid) || valid.is_none() { null } else { read() }",
           "defect": "Without a validity mask every key becomes null."
+        },
+        "query_operators_view_step": {
+          "function": "rtdb_query_operators::keys::selection::selection_step::view_step",
+          "file": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+          "find": "if whole { share() } else { slice() }",
+          "replace": "if whole { slice() } else { share() }",
+          "defect": "The key reader shares an unsliced array for a partial range."
         },
         "query_operators_window_arrow_step": {
           "function": "rtdb_query_operators::window::order::layout_step::arrow_step",
