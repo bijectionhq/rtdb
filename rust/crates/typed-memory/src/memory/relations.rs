@@ -64,6 +64,7 @@ impl Plan {
 /// coverage bit. Only a frozen head in the same erasure family may reuse it.
 pub struct Detail {
     table: TableName,
+    columns: BTreeSet<String>,
     family: Weak<Mutex<purge::Family>>,
     epoch: usize,
     cut: TimedCut,
@@ -115,10 +116,10 @@ impl Statement<'_> {
         Ok(())
     }
 
-    pub async fn detail(self, table: TableName, filter: Option<Filter>) -> Result<Detail> {
+    pub async fn detail(self, table: TableName, filter: Option<Filter>, columns: BTreeSet<String>) -> Result<Detail> {
         let mut rows = Vec::new();
         let mut hold = self.account.empty_hold();
-        self.read(table.clone(), filter, Projection::All, usize::MAX, |page, lease| {
+        self.read(table.clone(), filter, Projection::Columns(columns.clone()), usize::MAX, |page, lease| {
             hold.try_absorb(lease)?;
             rows.extend(page);
             Ok(())
@@ -127,6 +128,7 @@ impl Statement<'_> {
         self.current()?;
         Ok(Detail {
             table,
+            columns,
             family: Arc::downgrade(&self.database.erasures),
             epoch: self.epoch,
             cut: self.database.cut(),
@@ -237,8 +239,14 @@ impl Statement<'_> {
                     .ok_or_else(|| invalid("Missing detail view definition"))?;
                 if let Some(residual) = &filter {
                     residual.check(&definition.def).map_err(|_| invalid("Invalid detail view residual"))?;
+                    if !residual.references_only(&|column| match column {
+                        rtdb_typed::filter::Column::Field(name) => view.columns.contains(name),
+                        _ => true,
+                    }) {
+                        return Err(invalid("Residual requires an omitted detail field"));
+                    }
                 }
-                if columns.iter().any(|name| definition.def.readable_type(name).is_none()) {
+                if !columns.is_subset(&view.columns) {
                     return Err(invalid("Invalid detail view projection"));
                 }
                 let mut selected = Vec::new();

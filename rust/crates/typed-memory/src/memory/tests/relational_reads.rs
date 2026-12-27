@@ -42,7 +42,7 @@ fn view_reuse_requires_the_same_scope_family_and_live_cut() {
     let other = notes();
     let account = Account::default();
     let places = || [b"one".to_vec()].into();
-    let view = complete(db.statement(places(), account.clone()).detail(table(), None)).unwrap();
+    let view = complete(db.statement(places(), account.clone()).detail(table(), None, ["body".into()].into())).unwrap();
     let plan = Plan::new(Vec::new()).unwrap();
     let view_rows = |db: &MemoryDatabase, places| {
         let statement = db.statement(places, Account::default());
