@@ -1207,7 +1207,7 @@ The table says what is registered. A run record says what passed.
 | [`fork_genesis`](../verus/fork_genesis/area.json) | 10 | 11 | `rust/crates/history/src/lineage/fork_genesis.rs` |
 | [`fork_keeps`](../verus/fork_keeps/area.json) | 10 | 16 | `rust/crates/lineage/src/lineage/birth_edge.rs`, `rust/crates/reclaim/src/counted_roots.rs` |
 | [`fork_list_step`](../verus/fork_list_step/area.json) | 1 | 2 | `rust/crates/cell/src/lifecycle/fork_list_step.rs` |
-| [`fork_staging`](../verus/fork_staging/area.json) | 22 | 18 | `rust/crates/store/src/fork_upload/staging_step.rs` |
+| [`fork_staging`](../verus/fork_staging/area.json) | 22 | 18 | `rust/crates/fork-staging/src/staging_step.rs` |
 | [`fork_step`](../verus/fork_step/area.json) | 15 | 18 | `rust/crates/cell-records/src/records/fork_step.rs` |
 | [`fork_wire`](../verus/fork_wire/area.json) | 38 | 22 | `rust/crates/history/src/lineage/fork_wire.rs`, `rust/crates/value/src/proto_field.rs` |
 | [`format_col_engine_steps`](../verus/format_col_engine_steps/area.json) | 104 | 94 | `rust/crates/columnar/src/batch_step.rs`, `rust/crates/columnar/src/batch_work_step.rs`, `rust/crates/format/src/batch/batch_step.rs`, `rust/crates/format/src/ipc/read_step.rs`, `rust/crates/format/src/metadata/metadata_step.rs` |
@@ -2331,7 +2331,7 @@ The table says what is registered. A run record says what passed.
 | [`w38_c06_steps`](../verus/w38_c06_steps/area.json) | 22 | 15 | `rust/crates/client/src/pipeline/pipeline_w38_step.rs`, `rust/crates/history/src/archive/archive_w38_step.rs`, `rust/crates/outbound/src/egress/egress_w38_step.rs`, `rust/crates/trust/src/trust_roots/trust_roots_w38_step.rs`, `rust/crates/typed/src/read/minimum/minimum_w38_step.rs` |
 | [`w38_c07_steps`](../verus/w38_c07_steps/area.json) | 11 | 5 | `rust/crates/domain/src/pool/pool_w38_step.rs`, `rust/crates/log/src/served/ledger/tail_end/tail_end_step.rs`, `rust/crates/reclaim/src/due/due_step.rs` |
 | [`w38_c08_steps`](../verus/w38_c08_steps/area.json) | 21 | 15 | `rust/crates/client/src/hedge/hedge_w38_step.rs`, `rust/crates/client/src/hedge_step.rs`, `rust/crates/client/src/session/session_step.rs`, `rust/crates/row-deadlines/src/lost_page/lost_page_step.rs`, `rust/crates/text-epochs/src/corpus_step.rs` |
-| [`w38_c09_steps`](../verus/w38_c09_steps/area.json) | 14 | 7 | `rust/crates/adapter-api/src/typed/analytical/analytical_step.rs`, `rust/crates/store/src/fork_upload/cancellation.rs` |
+| [`w38_c09_steps`](../verus/w38_c09_steps/area.json) | 14 | 7 | `rust/crates/adapter-api/src/typed/analytical/analytical_step.rs`, `rust/crates/fork-staging/src/cancellation.rs` |
 | [`w38_c10_steps`](../verus/w38_c10_steps/area.json) | 17 | 17 | `rust/crates/scalar/src/murmur3/murmur3_step.rs`, `rust/crates/scalar/src/utf8/utf8_step.rs` |
 | [`w7_db_cell_sql_steps`](../verus/w7_db_cell_sql_steps/area.json) | 96 | 92 | `rust/crates/adapter-api/src/typed_step.rs`, `rust/crates/cell/src/agent/residency_step.rs`, `rust/crates/database/src/feeds/adapter_changes_step.rs`, `rust/crates/database/src/serving/serving_step.rs`, `rust/crates/sql-syntax/src/parser_step.rs` |
 | [`w7_geometry_steps`](../verus/w7_geometry_steps/area.json) | 70 | 62 | `rust/crates/geometry/src/admission_step.rs`, `rust/crates/geometry/src/arcs/arc_step.rs`, `rust/crates/geometry/src/encounters/time_step.rs`, `rust/crates/geometry/src/union/contributions.rs` |

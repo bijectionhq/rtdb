@@ -35,6 +35,7 @@
         "rtdb_flight_sql": [],
         "rtdb_fold_core": [],
         "rtdb_fold_persisted": [],
+        "rtdb_fork_staging": [],
         "rtdb_format": [],
         "rtdb_gcs": [],
         "rtdb_geometry": [],

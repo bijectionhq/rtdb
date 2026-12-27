@@ -16,13 +16,11 @@ use rtdb_blob::{
 use rtdb_keys::names::LineageId;
 use rtdb_layout::FIXED;
 use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
-use rtdb_store::{
-    ObjectRead, fork_upload::{
-        ForkObligation, ForkUpload, ForkUploadFence, ForkUploadSettler, UploadOutcome, UploadReceipt,
-        staging::{ForkStaging, ForkStagingPhase},
-    },
-    register::{Db, RegisterStore},
+use rtdb_fork_staging::{
+    ForkObligation, ForkUpload, ForkUploadFence, ForkUploadSettler, UploadOutcome, UploadReceipt,
+    staging::{ForkStaging, ForkStagingPhase},
 };
+use rtdb_store::{ObjectRead, register::{Db, RegisterStore}};
 use rtdb_unit_store::{
     publication::UploadTag,
     unit_name::UnitName,
@@ -412,7 +410,7 @@ async fn provider_fork_staging_drain_fences_abandoned_upload_and_refuses_post_cl
     let (_keys, late_pub) = late_units.publication(late_tag.clone());
     let refused = late_pub.put_unit(&UnitName::new(late_key.clone()).unwrap(), &FIXED, Bytes::from_static(b"too-late"))
         .await.unwrap_err();
-    assert!(matches!(refused, Error::Anomaly(error) if error.code == rtdb_store::fork_upload::staging::staging_pending().code));
+    assert!(matches!(refused, Error::Anomaly(error) if error.code == rtdb_fork_staging::staging::staging_pending().code));
     assert!(late_tag.claimed().unwrap().is_empty());
     let ctx = ReadContext::foreground();
     assert!(matches!(
@@ -1303,7 +1301,7 @@ async fn an_upload_dropped_at_any_await_is_ended_by_the_collection_and_a_finishe
         open: Arc<Mutex<std::collections::BTreeSet<ForkUploadId>>>,
         units: UnitStore,
         staging: ForkStaging,
-        writer: rtdb_store::fork_upload::staging::WritingForkStaging,
+        writer: rtdb_fork_staging::staging::WritingForkStaging,
     }
 
     let child = Uuid::from_u128(0x7777);

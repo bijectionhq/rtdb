@@ -55,7 +55,7 @@ namespace Upload
 
 open Logkeeper.MutationSettlement (ImmutableSettlement TaggedSettlement settleImmutable settleTaggedMutation)
 
-/-! Provider evidence in `rtdb_blob::upload` and the physical obligation in `rtdb_store::fork_upload::cancellation`. -/
+/-! Provider evidence in `rtdb_blob::upload` and the physical obligation in `rtdb_fork_staging::cancellation`. -/
 
 /-! ## Operation- and content-bound staged upload settlement (`settle_staged_upload`) -/
 

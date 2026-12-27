@@ -7,7 +7,7 @@ mod analytical_step;
 #[path = "../../../rust/crates/blob/src/upload/upload_step.rs"]
 mod upload_step;
 pub use upload_step::CancelSettlement;
-#[path = "../../../rust/crates/store/src/fork_upload/cancellation.rs"]
+#[path = "../../../rust/crates/fork-staging/src/cancellation.rs"]
 mod cancellation;
 
 mod laws;

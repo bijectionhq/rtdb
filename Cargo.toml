@@ -160,6 +160,7 @@ rtdb-layout = { path = "rust/crates/layout" }
 rtdb-seal = { path = "rust/crates/seal" }
 rtdb-blob = { path = "rust/crates/blob" }
 rtdb-blob-http = { path = "rust/crates/blob-http" }
+rtdb-fork-staging = { path = "rust/crates/fork-staging" }
 rtdb-record-payload = { path = "rust/crates/record-payload" }
 rtdb-token-issuer = { path = "rust/crates/token-issuer" }
 rtdb-read-tiers = { path = "rust/crates/read-tiers" }

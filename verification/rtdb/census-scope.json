@@ -1716,9 +1716,9 @@
       "model": "QueryAndMaintenanceConcurrency",
       "test": "rust/crates/sql-indexes/src/vector/read.rs::signed_sql_vector_ranking_keeps_float64_precision_and_certifies_only_strict_bounds"
     },
-    "rust/crates/store/src/fork_upload/staging.rs::drain": {
+    "rust/crates/fork-staging/src/staging.rs::drain": {
       "model": "StorageAndEffectsConcurrency",
-      "test": "rust/crates/store/src/fork_upload/staging.rs::drain_never_admits_unarmed_and_resolve_discharges_last_logically_closed_obligation"
+      "test": "rust/crates/fork-staging/src/staging.rs::drain_never_admits_unarmed_and_resolve_discharges_last_logically_closed_obligation"
     },
     "rust/crates/store/src/register.rs::collect_names": {
       "model": "StorageAndEffectsConcurrency",

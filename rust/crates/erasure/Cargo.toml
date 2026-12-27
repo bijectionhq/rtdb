@@ -20,6 +20,7 @@ verus = [
     "rtdb-erase-ledger/verus",
     "rtdb-fold-core/verus",
     "rtdb-fold-persisted/verus",
+    "rtdb-fork-staging/verus",
     "rtdb-format/verus",
     "rtdb-history/verus",
     "rtdb-log/verus",
@@ -51,6 +52,7 @@ async-trait.workspace = true
 bytes.workspace = true
 ciborium.workspace = true
 futures.workspace = true
+rtdb-fork-staging.workspace = true
 rtdb-format.workspace = true
 rtdb-history.workspace = true
 rtdb-fold-core.workspace = true

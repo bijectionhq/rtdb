@@ -25,7 +25,7 @@
     "rust/crates/row-deadlines/src/ended_copies.rs",
     "rust/crates/row-deadlines/src/page_sweep.rs",
     "rust/crates/s3/src/blob_store.rs",
-    "rust/crates/store/src/fork_upload/staging.rs",
+    "rust/crates/fork-staging/src/staging.rs",
     "rust/crates/store/src/register.rs",
     "rust/crates/unit-store/src/retirement.rs",
     "rust/crates/unit-store/src/unit_store.rs",

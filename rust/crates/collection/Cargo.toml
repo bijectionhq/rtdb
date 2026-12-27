@@ -19,6 +19,7 @@ verus = [
     "rtdb-erase-ledger/verus",
     "rtdb-erasure/verus",
     "rtdb-fold-persisted/verus",
+    "rtdb-fork-staging/verus",
     "rtdb-keys/verus",
     "rtdb-lineage/verus",
     "rtdb-log/verus",
@@ -39,6 +40,7 @@ rtdb-domain.workspace = true
 rtdb-erase-ledger.workspace = true
 rtdb-erasure.workspace = true
 rtdb-fold-persisted.workspace = true
+rtdb-fork-staging.workspace = true
 rtdb-keys.workspace = true
 rtdb-lineage.workspace = true
 rtdb-log.workspace = true

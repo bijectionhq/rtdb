@@ -906,7 +906,7 @@ fn write_error(error: Error) -> Anomaly {
     }
 }
 
-pub(crate) fn is_outcome_unknown(error: &Anomaly) -> bool {
+pub fn is_outcome_unknown(error: &Anomaly) -> bool {
     error.is(&rtdb_value::error::Kind::Unavailable(
         rtdb_value::error::UnavailableKind::OutcomeUnknown,
     ))
