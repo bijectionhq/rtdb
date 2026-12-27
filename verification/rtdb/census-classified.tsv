@@ -27955,7 +27955,7 @@ rust/crates/query-operators/src/sort/mod.rs	retained_bytes	shell	dispatches to m
 rust/crates/query-operators/src/sort/mod.rs	sort_ordinals	shell	reserves the checked ordinal budget and checks cancellation on comparisons
 rust/crates/query-operators/src/sort/mod.rs	sort_scratch_bytes	shell	passes the native ordinal width to the checked array calculation
 rust/crates/query-operators/src/sort/mod.rs	sort_size_error	shell	constructs the typed error for an unaddressable sort
-rust/crates/query-operators/src/sort/mod.rs	stands_after	shell	passes the successful comparison to order_step::stands_after
+rust/crates/query-operators/src/sort/mod.rs	stable_sort	shell	Lends the comparator to stable_order and passes each successful comparison to order_step::stands_after
 rust/crates/query-operators/src/sort/mod.rs	type_bytes	shell	folds retained sizes into the checked array charge
 rust/crates/query-operators/src/sort/mod.rs	validate	shell	passes each type to sort key validation
 rust/crates/query-operators/src/sort/top_k.rs	absent_source	shell	Constructs the typed missing source page anomaly

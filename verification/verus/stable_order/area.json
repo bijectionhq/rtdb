@@ -42,7 +42,7 @@
         {
           "file": "rust/crates/query-operators/src/sort/stable.rs",
           "find": "    let mut at = from;\n",
-          "replace": "    if from == 0 { return Ok(()); }\n    let mut at = from;\n"
+          "replace": "    if from == 0 { return Ok(state); }\n    let mut at = from;\n"
         }
       ],
       "expect": [
@@ -58,8 +58,8 @@
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/sort/stable.rs",
-          "find": "ranks.stands_after(scratch[left], rows[right]) { Ok(stands) => stands,",
-          "replace": "ranks.stands_after(rows[right], scratch[left]) { Ok(stands) => !stands,"
+          "find": "compare(state, scratch[left], rows[right]) {\n                Ok((next, stands)) => { state = next; stands }",
+          "replace": "compare(state, rows[right], scratch[left]) {\n                Ok((next, stands)) => { state = next; !stands }"
         }
       ],
       "expect": [
@@ -92,8 +92,8 @@
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/sort/stable.rs",
-          "find": "sort(rows, scratch, mid, to, ranks)",
-          "replace": "sort(rows, scratch, mid + 1, to, ranks)"
+          "find": "sort(rows, scratch, mid, to, state, compare)",
+          "replace": "sort(rows, scratch, mid + 1, to, state, compare)"
         }
       ],
       "expect": [

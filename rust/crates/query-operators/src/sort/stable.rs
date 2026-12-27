@@ -6,28 +6,42 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-pub trait Ranked {}
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-impl<T> Ranked for T {}
-
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 /// Whether the key of the left row stands after the key of the right one.
 pub type Later = spec_fn(usize, usize) -> bool;
 
-pub trait Ranked {
-    spec fn later(&self) -> Later;
+/// Which comparator states still read the same input keys.
+pub type Valid<S> = spec_fn(S) -> bool;
+
+/// The comparator can update its cache and cancellation counter without changing the order.
+/// Only comparisons between rows of this input need to be defined.
+pub open spec fn compares<S, E, F: Fn(S, usize, usize) -> Result<(S, bool), E>>(
+    compare: F, valid: Valid<S>, later: Later, len: int,
+) -> bool {
+    &&& forall|s: S, a: usize, b: usize| valid(s) && a < len && b < len
+        ==> #[trigger] call_requires(compare, (s, a, b))
+    &&& forall|s: S, a: usize, b: usize, result: Result<(S, bool), E>|
+        valid(s) && a < len && b < len && #[trigger] call_ensures(compare, (s, a, b), result)
+        ==> (result matches Ok((next, after)) ==> valid(next) && after == later(a, b))
 }
 
 /// The keys stand in one total order, in which equal keys tie.
 pub open spec fn lawful(later: Later) -> bool {
     &&& forall|a: usize, b: usize| #[trigger] later(a, b) ==> !later(b, a)
     &&& forall|a: usize, b: usize, c: usize| !(#[trigger] later(a, b)) && !(#[trigger] later(b, c)) ==> !later(a, c)
+}
+
+/// A lawful order witnessed by the comparator and its initial state.
+pub open spec fn ranking<S, E, F: Fn(S, usize, usize) -> Result<(S, bool), E>>(
+    compare: F, state: S, len: usize,
+) -> (Later, Valid<S>) {
+    choose|model: (Later, Valid<S>)| lawful(model.0) && (model.1)(state)
+        && #[trigger] compares(compare, model.1, model.0, len as int)
 }
 
 /// Row `a` stands before row `b`: by its key, or by its place when the keys tie.
@@ -139,26 +153,18 @@ proof fn merge_ends(later: Later, runs: Seq<usize>, now: Seq<usize>, from: int, 
 
 }
 
-/// Reads the keys of rows. The first failure ends the sort.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-pub trait Ranks<E>: Ranked {
-    /// Whether row `left` stands after row `right` by their keys alone.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-        final(self).later() == old(self).later(),
-        out matches Ok(stands) ==> stands == (old(self).later())(left, right),
-    ))]
-    fn stands_after(&mut self, left: usize, right: usize) -> Result<bool, E>;
-}
-
 /// Rows `0..len` in the order of their keys, where rows of equal keys keep their order.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-    requires lawful(old(ranks).later()),
-    ensures out matches Ok(rows) ==> rows@.len() == len && placed(old(ranks).later(), rows@, 0, len as int),
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires exists|model: (Later, Valid<S>)| lawful(model.0) && (model.1)(state)
+        && #[trigger] compares(compare, model.1, model.0, len as int),
+    ensures out matches Ok(rows) ==> rows@.len() == len && placed(ranking(compare, state, len).0, rows@, 0, len as int),
 ))]
-pub fn stable_order<E, R: Ranks<E>>(len: usize, ranks: &mut R) -> Result<Vec<usize>, E> {
+pub fn stable_order<S, E, F: Fn(S, usize, usize) -> Result<(S, bool), E> + Copy>(
+    len: usize, state: S, compare: F,
+) -> Result<Vec<usize>, E> {
     let mut rows: Vec<usize> = Vec::with_capacity(len);
     let mut row = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant row == rows@.len(), row <= len, forall|p: int| 0 <= p < row ==> #[trigger] rows@[p] == p,
         decreases len - row,
     ))]
@@ -168,50 +174,70 @@ pub fn stable_order<E, R: Ranks<E>>(len: usize, ranks: &mut R) -> Result<Vec<usi
     }
     if len < 2 { return Ok(rows); }
     let mut scratch: Vec<usize> = vec![0; len];
-    match sort(&mut rows, &mut scratch, 0, len, ranks) { Ok(()) => Ok(rows), Err(error) => Err(error) }
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost model = ranking(compare, state, len); }
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(model.0), Ghost(model.1) }
+    let ordered = sort(&mut rows, &mut scratch, 0, len, state, compare);
+    match ordered { Ok(_) => Ok(rows), Err(error) => Err(error) }
 }
 
 /// Orders the rows `from..to`, which stand at their own places.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(later): Ghost<Later>, Ghost(valid): Ghost<Valid<S>>
     requires
-        lawful(old(ranks).later()), from <= to <= old(rows)@.len(), old(scratch)@.len() == old(rows)@.len(),
+        valid(state), compares(compare, valid, later, old(rows)@.len() as int),
+        lawful(later), from <= to <= old(rows)@.len(), old(scratch)@.len() == old(rows)@.len(),
         forall|p: int| from <= p < to ==> #[trigger] old(rows)@[p] == p,
     ensures
-        final(ranks).later() == old(ranks).later(),
+        out matches Ok(next) ==> valid(next),
         final(rows)@.len() == old(rows)@.len(), final(scratch)@.len() == old(scratch)@.len(),
         forall|p: int| 0 <= p < from || to <= p < old(rows)@.len() ==> #[trigger] final(rows)@[p] == old(rows)@[p],
-        out is Ok ==> placed(old(ranks).later(), final(rows)@, from as int, to as int),
+        out is Ok ==> placed(later, final(rows)@, from as int, to as int),
     decreases to - from,
 ))]
-fn sort<E, R: Ranks<E>>(rows: &mut Vec<usize>, scratch: &mut Vec<usize>, from: usize, to: usize, ranks: &mut R) -> Result<(), E> {
-    if to - from < 2 { return Ok(()); }
+fn sort<S, E, F: Fn(S, usize, usize) -> Result<(S, bool), E> + Copy>(
+    rows: &mut Vec<usize>, scratch: &mut Vec<usize>, from: usize, to: usize, state: S, compare: F,
+) -> Result<S, E> {
+    if to - from < 2 { return Ok(state); }
     let mid = from + (to - from) / 2;
-    match sort(rows, scratch, from, mid, ranks) { Ok(()) => {}, Err(error) => return Err(error) }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(later), Ghost(valid) }
+    let first = sort(rows, scratch, from, mid, state, compare);
+    let state = match first { Ok(next) => next, Err(error) => return Err(error) };
+    #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost half = rows@; }
-    match sort(rows, scratch, mid, to, ranks) { Ok(()) => {}, Err(error) => return Err(error) }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-    proof! { kept(old(ranks).later(), half, rows@, from as int, mid as int); }
-    merge(rows, scratch, from, mid, to, ranks)
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(later), Ghost(valid) }
+    let second = sort(rows, scratch, mid, to, state, compare);
+    let state = match second { Ok(next) => next, Err(error) => return Err(error) };
+    #[cfg(verus_keep_ghost)]
+    proof! { kept(later, half, rows@, from as int, mid as int); }
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(later), Ghost(valid) }
+    let merged = merge(rows, scratch, from, mid, to, state, compare);
+    merged
 }
 
 /// Merges two runs that stand beside each other. A row of the left run goes first when the keys tie.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(later): Ghost<Later>, Ghost(valid): Ghost<Valid<S>>
     requires
-        lawful(old(ranks).later()), from <= mid <= to <= old(rows)@.len(), old(scratch)@.len() == old(rows)@.len(),
-        placed(old(ranks).later(), old(rows)@, from as int, mid as int),
-        placed(old(ranks).later(), old(rows)@, mid as int, to as int),
+        valid(state), compares(compare, valid, later, old(rows)@.len() as int),
+        lawful(later), from <= mid <= to <= old(rows)@.len(), old(scratch)@.len() == old(rows)@.len(),
+        placed(later, old(rows)@, from as int, mid as int),
+        placed(later, old(rows)@, mid as int, to as int),
     ensures
-        final(ranks).later() == old(ranks).later(),
+        out matches Ok(next) ==> valid(next),
         final(rows)@.len() == old(rows)@.len(), final(scratch)@.len() == old(scratch)@.len(),
         forall|p: int| 0 <= p < from || to <= p < old(rows)@.len() ==> #[trigger] final(rows)@[p] == old(rows)@[p],
-        out is Ok ==> placed(old(ranks).later(), final(rows)@, from as int, to as int),
+        out is Ok ==> placed(later, final(rows)@, from as int, to as int),
 ))]
-fn merge<E, R: Ranks<E>>(
-    rows: &mut Vec<usize>, scratch: &mut Vec<usize>, from: usize, mid: usize, to: usize, ranks: &mut R,
-) -> Result<(), E> {
+fn merge<S, E, F: Fn(S, usize, usize) -> Result<(S, bool), E> + Copy>(
+    rows: &mut Vec<usize>, scratch: &mut Vec<usize>, from: usize, mid: usize, to: usize, mut state: S, compare: F,
+) -> Result<S, E> {
     let mut at = from;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             from <= at <= mid <= rows@.len(), scratch@.len() == rows@.len(), old(scratch)@.len() == rows@.len(),
             forall|p: int| from <= p < at ==> #[trigger] scratch@[p] == rows@[p],
@@ -224,26 +250,29 @@ fn merge<E, R: Ranks<E>>(
     let mut left = from;
     let mut right = mid;
     // The right run is read from where it stands: a row is written below every row of it that is still to be read.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            ranks.later() == old(ranks).later(), lawful(old(ranks).later()),
+            lawful(later), valid(state), compares(compare, valid, later, old(rows)@.len() as int),
             scratch@.len() == old(rows)@.len(), old(scratch)@.len() == old(rows)@.len(),
-            placed(old(ranks).later(), old(rows)@, from as int, mid as int),
-            placed(old(ranks).later(), old(rows)@, mid as int, to as int),
+            placed(later, old(rows)@, from as int, mid as int),
+            placed(later, old(rows)@, mid as int, to as int),
             forall|p: int| from <= p < mid ==> #[trigger] scratch@[p] == old(rows)@[p],
-            merging(old(ranks).later(), old(rows)@, rows@, from as int, mid as int, to as int, left as int, right as int),
+            merging(later, old(rows)@, rows@, from as int, mid as int, to as int, left as int, right as int),
         decreases (mid - left) + (to - right),
     ))]
     while left < mid {
         let end = left + (right - mid);
         let takes_right = if right < to {
-            match ranks.stands_after(scratch[left], rows[right]) { Ok(stands) => stands, Err(error) => return Err(error) }
+            match compare(state, scratch[left], rows[right]) {
+                Ok((next, stands)) => { state = next; stands }
+                Err(error) => return Err(error),
+            }
         } else {
             false
         };
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
-            merge_takes(old(ranks).later(), old(rows)@, rows@, from as int, mid as int, to as int, left as int, right as int, takes_right);
+            merge_takes(later, old(rows)@, rows@, from as int, mid as int, to as int, left as int, right as int, takes_right);
         }
         if takes_right {
             rows[end] = rows[right];
@@ -253,18 +282,22 @@ fn merge<E, R: Ranks<E>>(
             left += 1;
         }
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-    proof! { merge_ends(old(ranks).later(), old(rows)@, rows@, from as int, mid as int, to as int, right as int); }
-    Ok(())
+    #[cfg(verus_keep_ghost)]
+    proof! { merge_ends(later, old(rows)@, rows@, from as int, mid as int, to as int, right as int); }
+    Ok(state)
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
 
-    struct Keys<'a>(&'a [u32]);
-    impl Ranks<()> for Keys<'_> {
-        fn stands_after(&mut self, left: usize, right: usize) -> Result<bool, ()> { Ok(self.0[left] > self.0[right]) }
+    #[test]
+    fn comparator_state_reaches_both_halves_and_the_first_merge_refusal() {
+        let result = stable_order(4, Vec::new(), |mut calls, left, right| {
+            calls.push((left, right));
+            if calls.len() == 3 { Err(calls) } else { Ok((calls, false)) }
+        });
+        assert_eq!(result, Err(vec![(0, 1), (2, 3), (0, 2)]));
     }
 
     #[test]
@@ -274,7 +307,8 @@ mod tests {
                 let keys: Vec<u32> = (0..len).map(|at| code / 3u32.pow(at) % 3).collect();
                 let mut expected: Vec<usize> = (0..keys.len()).collect();
                 expected.sort_by_key(|&row| keys[row]);
-                assert_eq!(stable_order(keys.len(), &mut Keys(&keys)), Ok::<_, ()>(expected), "{keys:?}");
+                let sorted = stable_order(keys.len(), (), |(), left, right| Ok(((), keys[left] > keys[right])));
+                assert_eq!(sorted, Ok::<_, ()>(expected), "{keys:?}");
             }
         }
     }

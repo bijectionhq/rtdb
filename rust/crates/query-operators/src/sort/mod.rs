@@ -22,6 +22,7 @@ mod flat_order;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod kind;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stable;
 mod top_k;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -44,11 +45,10 @@ pub(crate) fn sort_scratch_bytes(len: usize) -> Result<usize> {
 
 /// Rows `0..len` in a stable order. The first refused comparison ends the sort.
 pub(crate) fn stable_sort(len: usize, mut compare: impl FnMut(usize, usize) -> Result<Ordering>) -> Result<Vec<usize>> {
-    stable::stable_order(len, &mut compare)
-}
-
-impl<F: FnMut(usize, usize) -> Result<Ordering>> stable::Ranks<rtdb_value::error::Anomaly> for F {
-    fn stands_after(&mut self, left: usize, right: usize) -> Result<bool> { Ok(order_step::stands_after(self(left, right)?)) }
+    stable::stable_order(len, &mut compare, |compare, left, right| {
+        let after = order_step::stands_after(compare(left, right)?);
+        Ok((compare, after))
+    })
 }
 
 pub struct Indices { pub values: Vec<usize>, _reservation: Arc<MemoryReservation> }

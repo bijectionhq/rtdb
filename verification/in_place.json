@@ -78457,9 +78457,6 @@
       }
     },
     "rust/crates/query-operators": {
-      "areas_only": [
-        "rust/crates/query-operators/src/sort/stable.rs"
-      ],
       "required": {
         "rtdb_query_operators::aggregate::aggregate_step::borrow_winner": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
         "rtdb_query_operators::aggregate::aggregate_step::dense_groups": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
@@ -79133,6 +79130,13 @@
         "rtdb_query_operators::sort::sort_step::same_width": "rust/crates/query-operators/src/sort/sort_step.rs",
         "rtdb_query_operators::sort::sort_step::type_array_bytes": "rust/crates/query-operators/src/sort/sort_step.rs",
         "rtdb_query_operators::sort::sort_step::type_reservation": "rust/crates/query-operators/src/sort/sort_step.rs",
+        "rtdb_query_operators::sort::stable::chained": "rust/crates/query-operators/src/sort/stable.rs",
+        "rtdb_query_operators::sort::stable::kept": "rust/crates/query-operators/src/sort/stable.rs",
+        "rtdb_query_operators::sort::stable::merge": "rust/crates/query-operators/src/sort/stable.rs",
+        "rtdb_query_operators::sort::stable::merge_ends": "rust/crates/query-operators/src/sort/stable.rs",
+        "rtdb_query_operators::sort::stable::merge_takes": "rust/crates/query-operators/src/sort/stable.rs",
+        "rtdb_query_operators::sort::stable::sort": "rust/crates/query-operators/src/sort/stable.rs",
+        "rtdb_query_operators::sort::stable::stable_order": "rust/crates/query-operators/src/sort/stable.rs",
         "rtdb_query_operators::sort::top_k::top_k_step::batch_fate": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
         "rtdb_query_operators::sort::top_k::top_k_step::charge_array": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
         "rtdb_query_operators::sort::top_k::top_k_step::compare_row": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
@@ -80627,6 +80631,24 @@
           "file": "rust/crates/query-operators/src/sort/kind.rs",
           "find": "        ScalarType::F32 => Some(SortKind::F32),\n        ScalarType::FixedSizeBinary",
           "replace": "        ScalarType::F32 => Some(SortKind::F64),\n        ScalarType::FixedSizeBinary"
+        },
+        "stable_sort_skips_a_pair": {
+          "function": "rtdb_query_operators::sort::stable::sort",
+          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "find": "if to - from < 2 ",
+          "replace": "if to - from < 3 "
+        },
+        "stable_order_skips_a_pair": {
+          "function": "rtdb_query_operators::sort::stable::stable_order",
+          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "find": "if len < 2 { return Ok(rows); }",
+          "replace": "if len < 3 { return Ok(rows); }"
+        },
+        "stable_merge_skips_first_runs": {
+          "function": "rtdb_query_operators::sort::stable::merge",
+          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "find": "    let mut at = from;\n",
+          "replace": "    if from == 0 { return Ok(state); }\n    let mut at = from;\n"
         },
         "the_admission_opens_again": {
           "function": "rtdb_query_operators::group_admission::Admission::measured",
