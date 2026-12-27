@@ -36146,7 +36146,9 @@ rust/crates/typed/src/instant.rs	masks	shell	passes the interval to masks::maske
 rust/crates/typed/src/instant.rs	names_no_series	shell	compares the series with the erased one
 rust/crates/typed/src/instant.rs	next_gap	shell	follows masks::judge past the displaced intervals; masks::gap_end gives the end
 rust/crates/typed/src/instant.rs	overlay	shell	drops the masked samples and adds the staged ones
-rust/crates/typed/src/instant.rs	push	shell	replaces the staged samples in the extent and joins the intervals that masks::taken_in takes in
+rust/crates/typed/src/instant.rs	push	shell	delegates to push_with and retains an owned sample
+rust/crates/typed/src/instant.rs	push_borrowed	shell	delegates to push_with and borrows the query's sample
+rust/crates/typed/src/instant.rs	push_with	shell	replaces the staged samples in the extent and joins the intervals that masks::taken_in takes in
 rust/crates/typed/src/instant.rs	units	shell	reads the units of a put
 rust/crates/typed/src/instant.rs	unmasked	shell	iterates over the samples that masks::judge shows
 rust/crates/typed/src/instant.rs	valid	shell	asks has_key about the names and the step or admits_put about the operation

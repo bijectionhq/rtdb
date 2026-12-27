@@ -719,6 +719,7 @@ The same traversal enforces optional positive inclusive limits, with no count qu
 `max_records` counts visible resolved starts, including staged winners and the selected frame predecessor.
 `max_samples` counts one per fields record or all declared samples of each frame before clipping by support or the next frame.
 `max_bytes` counts the complete stored value, including its header and attachment, using the authenticated length for a referenced value before loading it.
+The read overlay borrows staged samples from the query and reserves memory for its map entries and address keys.
 Exceeding a count returns `LimitExceeded(RowCount)` and exceeding bytes returns `LimitExceeded(SeriesBytes)`, each with the requested limit.
 Replay compares the same input commitments without fetching values or running the fold again.
 

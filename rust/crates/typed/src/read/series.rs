@@ -44,12 +44,12 @@ pub trait Seek {
     /// Only a view of the exact resolved committed timeline may offer evidence.
     fn index(&self) -> Option<&range::Index> { None }
 
-    fn seek<'a>(&'a mut self, overlay: &'a Reduction, lo: i64, hi: i64, reverse: bool, scratch: &mut u64, budget: &mut impl Admission)
+    fn seek<'a>(&'a mut self, overlay: &'a Reduction<&Sample>, lo: i64, hi: i64, reverse: bool, scratch: &mut u64, budget: &mut impl Admission)
         -> Result<Option<(Version, &'a Sample)>>;
 }
 
 impl Seek for &Timeline {
-    fn seek<'a>(&'a mut self, overlay: &'a Reduction, lo: i64, hi: i64, reverse: bool, _: &mut u64, _: &mut impl Admission)
+    fn seek<'a>(&'a mut self, overlay: &'a Reduction<&Sample>, lo: i64, hi: i64, reverse: bool, _: &mut u64, _: &mut impl Admission)
         -> Result<Option<(Version, &'a Sample)>>
     {
         Ok(overlay.unmasked(*self, lo, hi, reverse).next().map(|(_, (v, s))| (*v, s)))
@@ -96,7 +96,7 @@ impl std::ops::Deref for IndexedTimeline {
 impl Seek for &IndexedTimeline {
     fn index(&self) -> Option<&range::Index> { Some(&self.index) }
 
-    fn seek<'a>(&'a mut self, overlay: &'a Reduction, lo: i64, hi: i64, reverse: bool, _: &mut u64, _: &mut impl Admission)
+    fn seek<'a>(&'a mut self, overlay: &'a Reduction<&Sample>, lo: i64, hi: i64, reverse: bool, _: &mut u64, _: &mut impl Admission)
         -> Result<Option<(Version, &'a Sample)>>
     {
         Ok(overlay.unmasked(&self.rows, lo, hi, reverse).next().map(|(_, (v, s))| (*v, s)))
@@ -134,11 +134,11 @@ fn cursor_error() -> rtdb_value::error::Anomaly {
 /// Merge two ordered sources, selecting the staged row on equality.
 /// A staged mask also suppresses the committed row when the replacement is invisible.
 fn candidate<'a, S: Seek>(
-    source: Option<&'a mut S>, overlay: &'a Reduction, lo: i64, hi: i64, reverse: bool,
+    source: Option<&'a mut S>, overlay: &'a Reduction<&Sample>, lo: i64, hi: i64, reverse: bool,
     scratch: &mut u64, budget: &mut impl Admission,
 ) -> Result<Option<(Version, &'a Sample)>> {
     let mut staged = overlay.append.range(lo..=hi);
-    let staged = if reverse { staged.next_back() } else { staged.next() }.map(|(_, s)| (Version(0), s));
+    let staged = if reverse { staged.next_back() } else { staged.next() }.map(|(_, &s)| (Version(0), s));
     // Probe only the strict gap before the next staged candidate.
     let gap = step::gap(staged.map(|(_, row)| row.at_micros), lo, hi, reverse);
     if let (Some(source), Some((start, end))) = (source, gap) {
@@ -262,19 +262,23 @@ async fn scan<S: Seek, A: Admission>(
             Some(((place.to_vec(), id.to_vec()), at))
         },
     };
-    let mut overlays = BTreeMap::<_, Reduction>::new();
+    let mut overlays = BTreeMap::<_, Reduction<&Sample>>::new();
     let mut erasure = AnswerErasure::default();
     for edit in &query.staged.instant_series {
         if edit.table != query.predicate.table || !query.predicate.admits_place(&edit.place) {
             return Err(invalid_predicate("Series edits must belong to the selected table and places"));
         }
-        budget.charge((crate::changes::series_event_bytes(edit) as u64).saturating_mul(2))?;
         if let crate::instant::Op::Put(sample) = &edit.op {
             if sample.is_erased(&closed) { return Err(invalid_predicate("A staged series unit is closed")); }
             erasure.add_unit_refs(&sample.units, budget)?;
         }
         if selects(query, &edit.place, &edit.series_id) {
-            overlays.entry((edit.place.clone(), edit.series_id.clone())).or_default().push(&edit.op);
+            use crate::workspace::entry_bytes;
+            // The query owns staged samples. Only the address, mask and survivor reference are copied.
+            let held = entry_bytes::<Address, Reduction<&Sample>>() + edit.place.len() + edit.series_id.len()
+                + entry_bytes::<i64, i64>() + entry_bytes::<i64, &Sample>();
+            budget.charge(held as u64)?;
+            overlays.entry((edit.place.clone(), edit.series_id.clone())).or_default().push_borrowed(&edit.op);
         }
     }
     if let Some(plan) = reduction {
@@ -698,6 +702,28 @@ mod tests {
     }
 
     #[test]
+    fn a_staged_winner_borrows_its_attachment_and_still_spends_the_full_byte_limit() {
+        let value = encode_fields_with_attachment(&BTreeMap::new(), &[7; 65536]).unwrap();
+        let length = value.len() as u64;
+        let mut plan = count_plan(Input::Fields);
+        plan.max_bytes = Some(length);
+        let mut q = reduction_query(plan);
+        q.staged.instant_series.push(Edit {
+            table: q.predicate.table.clone(), place: vec![1], series_id: vec![3],
+            op: Op::Put(Sample { value, ..sample(10) }), key_payload: vec![], label: vec![1],
+        });
+        let live = IndexedTimeline::from_timeline(Timeline::from([(10, (Version(1), sample(10)))]));
+        let read = |q: &Query, purpose| select(q, |key| Some((key.clone(), &live)), Timestamp(0),
+            RowAccess::All, None, |_| false, &mut Workspace::new(32 << 10), purpose);
+        let recorded = read(&q, Purpose::Record).unwrap();
+        assert_eq!(recorded.groups.unwrap()[0].measures, [Value::Int64(1)]);
+        assert_eq!(recorded.digest, read(&q, Purpose::Replay).unwrap().digest);
+        let Shape::InstantSeries { reduction: Some(plan), .. } = &mut q.shape else { panic!() };
+        plan.max_bytes = Some(length - 1);
+        assert_eq!(read(&q, Purpose::Page).unwrap_err().limit(), Some(LimitKind::SeriesBytes));
+    }
+
+    #[test]
     fn referenced_value_length_refuses_before_loading_or_reserving_scratch() {
         struct TooLarge;
         impl Values for TooLarge {
@@ -749,7 +775,7 @@ mod tests {
         struct EvidenceOnly<'a>(&'a range::Index);
         impl Seek for EvidenceOnly<'_> {
             fn index(&self) -> Option<&range::Index> { Some(self.0) }
-            fn seek<'a>(&'a mut self, _: &'a Reduction, _: i64, _: i64, _: bool, _: &mut u64,
+            fn seek<'a>(&'a mut self, _: &'a Reduction<&Sample>, _: i64, _: i64, _: bool, _: &mut u64,
                 _: &mut impl Admission) -> Result<Option<(Version, &'a Sample)>> { panic!("decoded during replay") }
         }
         let replay = select(&q, |key| Some((key.clone(), EvidenceOnly(&indexed.index))), Timestamp(0),
@@ -994,7 +1020,7 @@ mod tests {
         impl Seek for Counted<'_> {
             fn index(&self) -> Option<&range::Index> { self.live.index() }
 
-            fn seek<'a>(&'a mut self, overlay: &'a Reduction, lo: i64, hi: i64, reverse: bool,
+            fn seek<'a>(&'a mut self, overlay: &'a Reduction<&Sample>, lo: i64, hi: i64, reverse: bool,
                 scratch: &mut u64, budget: &mut impl Admission) -> Result<Option<(Version, &'a Sample)>>
             {
                 let found = self.live.seek(overlay, lo, hi, reverse, scratch, budget)?;

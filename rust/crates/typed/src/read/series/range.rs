@@ -210,7 +210,7 @@ impl Node {
         judged(Run { admitted, closed, earliest: self.earliest, latest: self.latest }, time.0)
     }
 
-    fn last(&self, overlay: &Reduction, lo: i64, hi: i64, policy: &impl Fn(&Node) -> Judged) -> Option<i64> {
+    fn last(&self, overlay: &Reduction<&Sample>, lo: i64, hi: i64, policy: &impl Fn(&Node) -> Judged) -> Option<i64> {
         let span = self.piece.span;
         let (lo, hi) = (lo.max(span.lo), hi.min(span.hi));
         if lo > hi { return None; }
@@ -278,7 +278,7 @@ impl Index {
 
     // Each surviving append lies inside exactly one displaced interval.
     // Walk the complement in order.
-    fn gaps(&self, window: Span, overlay: &Reduction, time: Timestamp,
+    fn gaps(&self, window: Span, overlay: &Reduction<&Sample>, time: Timestamp,
         mut visit: impl FnMut(&Node, &[KeyId]) -> Result<Visit>) -> Result<()> {
         let Some(root) = &self.0 else { return Ok(()) };
         let mut lo = window.lo;
@@ -293,7 +293,7 @@ impl Index {
 
     /// Locate the sole frame that can extend across the support boundary.
     /// Only the subsequent cover takes custody, including that frame exactly once.
-    pub(super) fn predecessor(&self, overlay: &Reduction, lo: i64, hi: i64, time: Timestamp, access: RowAccess<'_>,
+    pub(super) fn predecessor(&self, overlay: &Reduction<&Sample>, lo: i64, hi: i64, time: Timestamp, access: RowAccess<'_>,
         visibility: Option<&str>, place: &[u8], closed: impl Fn(&KeyId) -> bool) -> Option<i64> {
         let staged = overlay.append.range(lo..=hi).rev().find_map(|(&at, row)|
             super::visible(row, time, access, visibility, place, &closed).then_some(at));
@@ -306,12 +306,12 @@ impl Index {
     /// Admission failure discards the entire selection, including any partial union.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn cover(
-        &self, overlay: &Reduction, lo: i64, hi: i64, time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
+        &self, overlay: &Reduction<&Sample>, lo: i64, hi: i64, time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
         place: &[u8], closed: impl Fn(&KeyId) -> bool, erasure: &mut AnswerErasure, budget: &mut impl Admission,
     ) -> Result<Stream> {
         let mut stream = Stream::default();
         let Some(window) = Span::new(lo, hi) else { return Ok(stream) };
-        let mut staged = overlay.append.range(lo..=hi).map(|(_, row)| row)
+        let mut staged = overlay.append.range(lo..=hi).map(|(_, &row)| row)
             .filter(|row| super::visible(row, time, access, visibility, place, &closed)).peekable();
         self.gaps(window, overlay, time, |node, units| {
             match node.policy(time, access, visibility, place, &|unit| !erasure.contains_unit(unit) && closed(unit)) {

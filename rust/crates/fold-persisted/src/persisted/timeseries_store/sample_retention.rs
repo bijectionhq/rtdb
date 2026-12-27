@@ -39,7 +39,7 @@ impl rtdb_typed::read::series::Seek for Cursor<'_> {
         self.store.evidence.as_ref().filter(|view| sample_retention_step::index_available(self.cut.version().0, view.since.0)).map(|view| &view.index)
     }
 
-    fn seek<'a>(&'a mut self, overlay: &'a rtdb_typed::instant::Reduction, lo: i64, hi: i64, reverse: bool,
+    fn seek<'a>(&'a mut self, overlay: &'a rtdb_typed::instant::Reduction<&Sample>, lo: i64, hi: i64, reverse: bool,
         scratch: &mut u64, budget: &mut impl rtdb_typed::read::Admission)
         -> Result<Option<(Version, &'a Sample)>>
     {

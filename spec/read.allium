@@ -175,6 +175,7 @@
 -- Replay at an indexed cut covers the support and that single visible predecessor from the index without decoding sample blocks.
 -- Optional max_records, max_samples and max_bytes are positive inclusive u64 limits, each unbounded if omitted.
 -- Charge visible resolved inputs, including staged winners and the selected predecessor, once in the reduction scan.
+-- The selection overlay borrows staged values and charges its address, mask and survivor entries without duplicating value bytes.
 -- Count one record and the full stored value length including header and attachment before fetching a referenced value.
 -- Count one sample for fields and the entire declared sample count for frames before clipping to the support or next start.
 -- Refuse excess records or samples with LimitExceeded RowCount and excess bytes with LimitExceeded SeriesBytes, reporting the limit and no partial answer.

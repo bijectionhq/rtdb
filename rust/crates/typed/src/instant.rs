@@ -208,29 +208,46 @@ fn is_client_unit(unit: &[u8]) -> bool {
 }
 
 /// Disjoint inclusive ranges avoid needing a successor for i64::MAX.
-#[derive(Default, Debug)]
-pub struct Reduction {
+#[derive(Debug)]
+pub struct Reduction<R = Sample> {
     removed: BTreeMap<i64, i64>,
-    pub append: BTreeMap<i64, Sample>,
+    pub append: BTreeMap<i64, R>,
+}
+
+impl<R> Default for Reduction<R> {
+    fn default() -> Self { Self { removed: BTreeMap::new(), append: BTreeMap::new() } }
 }
 
 impl Reduction {
-    /// The last displaced interval that begins at `at` or before it.
-    fn begun_by(&self, at: i64) -> Option<masks::Range> { self.removed.range(..=at).next_back().map(|(&first, &last)| (first, last)) }
-
     pub(crate) fn displaces_other_label(&self, edit: &Edit) -> bool {
         edit.op.extent().is_some_and(|(first, last)| {
             self.append.range(first..=last).any(|(_, row)| row.label != edit.label)
         })
     }
 
-    pub fn push(&mut self, op: &Op) {
+    pub fn push(&mut self, op: &Op) { self.push_with(op, Sample::clone); }
+
+    pub fn overlay<T>(&self, live: &mut BTreeMap<i64, T>, mut staged: impl FnMut(&Sample) -> T) {
+        live.retain(|at, _| !self.masks(*at));
+        live.extend(self.append.iter().map(|(at, row)| (*at, staged(row))));
+    }
+}
+
+impl<'a> Reduction<&'a Sample> {
+    pub(crate) fn push_borrowed(&mut self, op: &'a Op) { self.push_with(op, |row| row); }
+}
+
+impl<R> Reduction<R> {
+    /// The last displaced interval that begins at `at` or before it.
+    fn begun_by(&self, at: i64) -> Option<masks::Range> { self.removed.range(..=at).next_back().map(|(&first, &last)| (first, last)) }
+
+    fn push_with<'a>(&mut self, op: &'a Op, keep: impl FnOnce(&'a Sample) -> R) {
         let Some(edit) = op.extent() else { return; };
         // Remove staged rows only in this operation's extent, before coalescing old masks.
         while let Some((&at, _)) = self.append.range(edit.0..=edit.1).next() {
             self.append.remove(&at);
         }
-        if let Op::Put(row) = op { self.append.insert(edit.0, row.clone()); }
+        if let Op::Put(row) = op { self.append.insert(edit.0, keep(row)); }
         let mut whole = edit;
         loop {
             let nearest = self.begun_by(whole.1);
@@ -270,11 +287,6 @@ impl Reduction {
             }
             range = starts.range(lo..=hi);
         })
-    }
-
-    pub fn overlay<T>(&self, live: &mut BTreeMap<i64, T>, mut staged: impl FnMut(&Sample) -> T) {
-        live.retain(|at, _| !self.masks(*at));
-        live.extend(self.append.iter().map(|(at, row)| (*at, staged(row))));
     }
 }
 
