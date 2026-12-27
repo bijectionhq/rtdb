@@ -29958,12 +29958,7 @@
         "rtdb_deploy::providers::registers::registers_step::refuse_move": "rust/crates/deploy/src/providers/registers_step.rs",
         "rtdb_deploy::providers::standing_step::hand_off_at": "rust/crates/deploy/src/providers/standing_step.rs",
         "rtdb_deploy::providers::standing_step::next_change": "rust/crates/deploy/src/providers/standing_step.rs",
-        "rtdb_deploy::providers::standing_step::phase": "rust/crates/deploy/src/providers/standing_step.rs",
-        "rtdb_deploy::secret::secret_step::is_single": "rust/crates/deploy/src/secret_step.rs",
-        "rtdb_deploy::secret::secret_step::keyed_source": "rust/crates/deploy/src/secret_step.rs",
-        "rtdb_deploy::secret::secret_step::names_something": "rust/crates/deploy/src/secret_step.rs",
-        "rtdb_deploy::secret::secret_step::secret_length": "rust/crates/deploy/src/secret_step.rs",
-        "rtdb_deploy::secret::secret_step::tagged_source": "rust/crates/deploy/src/secret_step.rs"
+        "rtdb_deploy::providers::standing_step::phase": "rust/crates/deploy/src/providers/standing_step.rs"
       },
       "controls": {
         "a_longer_name_counts": {
@@ -30266,36 +30261,6 @@
           "find": "    has_room(count, limit) && !known\n",
           "replace": "    has_room(count, limit)\n"
         },
-        "w22_c06_secret_is_single": {
-          "function": "rtdb_deploy::secret::secret_step::is_single",
-          "file": "rust/crates/deploy/src/secret_step.rs",
-          "find": "    entries == 1\n",
-          "replace": "    entries >= 1\n"
-        },
-        "w22_c06_secret_keyed_source": {
-          "function": "rtdb_deploy::secret::secret_step::keyed_source",
-          "file": "rust/crates/deploy/src/secret_step.rs",
-          "find": "key[3] == 101 {\n        Some(Source::File)",
-          "replace": "key[3] == 101 {\n        Some(Source::Env)"
-        },
-        "w22_c06_secret_names_something": {
-          "function": "rtdb_deploy::secret::secret_step::names_something",
-          "file": "rust/crates/deploy/src/secret_step.rs",
-          "find": "    length != 0\n",
-          "replace": "    true\n"
-        },
-        "w22_c06_secret_secret_length": {
-          "function": "rtdb_deploy::secret::secret_step::secret_length",
-          "file": "rust/crates/deploy/src/secret_step.rs",
-          "find": "        length - 2\n    } else {",
-          "replace": "        length - 1\n    } else {"
-        },
-        "w22_c06_secret_tagged_source": {
-          "function": "rtdb_deploy::secret::secret_step::tagged_source",
-          "file": "rust/crates/deploy/src/secret_step.rs",
-          "find": "tag[4] == 101 {\n        Some(Source::File)",
-          "replace": "tag[4] == 101 {\n        None"
-        },
         "w22_c18_registers_data_pool": {
           "function": "rtdb_deploy::providers::registers::registers_step::data_pool",
           "file": "rust/crates/deploy/src/providers/registers_step.rs",
@@ -30512,6 +30477,47 @@
           "find": "        Holder::Log => true,\n",
           "replace": "        Holder::Log => false,\n",
           "defect": "Puts the keys of the log into the home of RTDB."
+        }
+      }
+    },
+    "rust/crates/deploy-config": {
+      "required": {
+        "rtdb_deploy_config::secret::secret_step::is_single": "rust/crates/deploy-config/src/secret_step.rs",
+        "rtdb_deploy_config::secret::secret_step::keyed_source": "rust/crates/deploy-config/src/secret_step.rs",
+        "rtdb_deploy_config::secret::secret_step::names_something": "rust/crates/deploy-config/src/secret_step.rs",
+        "rtdb_deploy_config::secret::secret_step::secret_length": "rust/crates/deploy-config/src/secret_step.rs",
+        "rtdb_deploy_config::secret::secret_step::tagged_source": "rust/crates/deploy-config/src/secret_step.rs"
+      },
+      "controls": {
+        "w22_c06_secret_is_single": {
+          "function": "rtdb_deploy_config::secret::secret_step::is_single",
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "    entries == 1\n",
+          "replace": "    entries >= 1\n"
+        },
+        "w22_c06_secret_keyed_source": {
+          "function": "rtdb_deploy_config::secret::secret_step::keyed_source",
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "key[3] == 101 {\n        Some(Source::File)",
+          "replace": "key[3] == 101 {\n        Some(Source::Env)"
+        },
+        "w22_c06_secret_names_something": {
+          "function": "rtdb_deploy_config::secret::secret_step::names_something",
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "    length != 0\n",
+          "replace": "    true\n"
+        },
+        "w22_c06_secret_secret_length": {
+          "function": "rtdb_deploy_config::secret::secret_step::secret_length",
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "        length - 2\n    } else {",
+          "replace": "        length - 1\n    } else {"
+        },
+        "w22_c06_secret_tagged_source": {
+          "function": "rtdb_deploy_config::secret::secret_step::tagged_source",
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "tag[4] == 101 {\n        Some(Source::File)",
+          "replace": "tag[4] == 101 {\n        None"
         }
       }
     },

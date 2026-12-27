@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 
 use std::{fmt::Debug, net::SocketAddr, path::PathBuf};
 use serde::{Deserialize, de::DeserializeOwned};
