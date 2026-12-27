@@ -20743,6 +20743,7 @@ rust/crates/identity/src/trust.rs	stated_issuer	shell	last_place picks the certi
 rust/crates/identity/src/trust.rs	validate	shell	checks_client picks the verifier and is_valid_until ends the chain
 rust/crates/identity/src/trust.rs	verify	shell	validate and certified decide; open callees: validate (this file), leaf (identity/src/certificate.rs)
 rust/crates/index-witness/src/footprint.rs	commit	shell	footprint_step::left_band and rechecks decide; gathers what the commit wrote
+rust/crates/index-witness/src/footprint.rs	contains_candidate	shell	Passes the key to Spans::contains on the candidate ranges and returns its membership result unchanged.
 rust/crates/index-witness/src/footprint.rs	cover_places	shell	containing_place gives the cover of each range; tells whether one changed
 rust/crates/index-witness/src/footprint.rs	fold	shell	footprint_step::tallied and still_fits decide; visits each statistic once
 rust/crates/index-witness/src/footprint.rs	keys	shell	wraps the candidate ranges
