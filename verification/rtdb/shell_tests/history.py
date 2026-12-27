@@ -183,6 +183,28 @@ class HistoryShellTests(ShellCase):
             ("store.delete(name, None).await?; match store.delete(name, Some(tag)).await",),
         )
 
+    def test_family_retirement_deletes_only_the_reviewed_records(self):
+        for law, original, mutant in (
+            ("forgetting a birth releases its member lease before deleting its own record",
+             "delete_missing_ok(store, &record_key(database)?)", "delete_missing_ok(store, &record_key(founder)?)"),
+            ("only the condemned family supplies the destruction under its founder slot",
+             "retire_slot(store, founder, secrets.destroy(condemned))", "retire_slot(store, database, secrets.destroy(condemned))"),
+            ("a spent stream loses only its observed lease and the slot retires by tag after destruction",
+             "if !lineage(store, stream).await?.is_spent() { return Ok(false); }", ""),
+            ("a spent stream loses only its observed lease and the slot retires by tag after destruction",
+             "destroy.await?;", ""),
+        ):
+            self.check_rejected_replacements("deletion-sites", law, original, (mutant,))
+        for law, original, mutant in (
+            ("birth records issue another key destruction",
+             "secrets.destroy(condemned)", "{ secrets.destroy(condemned).await?; secrets.destroy(condemned) }"),
+            ("birth records issue another record deletion",
+             "pub async fn forget_birth(", "async fn extra() { store.delete(key).await; }\npub async fn forget_birth("),
+            ("the fence issues another record deletion",
+             "destroy.await?;", "store.delete(key).await?; destroy.await?;"),
+        ):
+            self.check_forbidden_replacements("deletion-sites", law, original, (mutant,))
+
     def test_no_deletion_takes_what_a_reader_still_asks_for(self):
         shell = "deletion-sites"
         for law, original, mutant in (

@@ -103,7 +103,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`decision-lookup`](shells/decision-lookup.json) | 18 | 8 | - | `fold-persisted`, `restore-plan`, `tx`, `writer`, every crate |
 | [`decisions-refuse`](shells/decisions-refuse.json) | 18 | 0 | - | `adapter-services`, `domain`, `query`, `resolve`, `session`, `tx`, `typed-engine`, `typed-model` |
 | [`default-writer`](shells/default-writer.json) | 0 | 1 | - | `log` |
-| [`deletion-sites`](shells/deletion-sites.json) | 8 | 5 | - | `cell`, `reclaim-ledger`, `store`, `unit-store`, every crate |
+| [`deletion-sites`](shells/deletion-sites.json) | 17 | 11 | - | `cell`, `reclaim-ledger`, `store`, `unit-store`, every crate |
 | [`derived-read-footprint`](shells/derived-read-footprint.json) | 65 | 0 | - | `adapter-feeds`, `adapter-services`, `database`, `index-witness`, `index`, `token-issuer`, `tx`, `typed-engine`, `typed-memory`, `typed-model` |
 | [`diagnostic-forms`](shells/diagnostic-forms.json) | 15 | 0 | - | `value` |
 | [`directory-sections`](shells/directory-sections.json) | 8 | 0 | - | `format` |

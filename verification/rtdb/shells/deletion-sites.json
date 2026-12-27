@@ -30,6 +30,30 @@
     },
     {
       "paths": [
+        "rust/crates/unit-store/src/birth_records.rs"
+      ],
+      "require": {
+        "forgetting a birth releases its member lease before deleting its own record": "pub async fn forget_birth\\([^{]*\\{\\s*if let Some\\(birth\\) = read_birth\\(store, database\\)\\.await\\? && step::release_lease\\(database\\.as_u128\\(\\), birth\\.founder\\(\\)\\.as_u128\\(\\)\\) \\{\\s*let founder = birth\\.founder\\(\\);\\s*super::lineage::fork_fence::delete_lease\\(store, founder, database\\)\\.await\\?;\\s*\\}\\s*crate::passthrough::delete_missing_ok\\(store, &record_key\\(database\\)\\?\\)\\.await",
+        "only the condemned family supplies the destruction under its founder slot": "pub async fn destroy_last_member\\([^{]*condemned: CondemnedFamily\\)[^{]*\\{\\s*let \\[database, founder\\] = \\[condemned\\.last\\(\\), condemned\\.founder\\(\\)\\]\\.map\\(\\|id\\| id\\.uuid\\(\\)\\);\\s*if step::release_lease\\(database\\.as_u128\\(\\), founder\\.as_u128\\(\\)\\) \\{\\s*super::lineage::fork_fence::delete_lease\\(store, founder, database\\)\\.await\\?;\\s*\\}\\s*super::lineage::fork_fence::retire_slot\\(store, founder, secrets\\.destroy\\(condemned\\)\\)\\.await"
+      },
+      "forbid": {
+        "birth records issue another key destruction": "\\A(?:(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?(?:\\.\\s*(?:destroy_generation|destroy_recovery_generation|destroy_key|destroy_series(?:_in)?|puncture_(?:object|page|frame|row|accepted|segment_records|staged_filter))\\(|\\bbirth_records::destroy_last_member\\(|\\.\\s*destroy\\(condemned\\))){2}",
+        "birth records issue another record deletion": "\\A(?:(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?(?:\\.\\s*delete_tagged\\(|\\b(?:store|objects|inner|\\w*keys|fences|space|\\w+\\(\\)|\\w+_index)\\s*\\.\\s*delete\\(|\\bdelete_missing_ok\\()){2}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/lineage/fork_fence.rs"
+      ],
+      "require": {
+        "a spent stream loses only its observed lease and the slot retires by tag after destruction": "(?s)pub async fn delete_lease\\([^{]*\\{\\s*crate::passthrough::delete_missing_ok\\(store, &lease_key\\(family, stream\\)\\?\\)\\.await\\s*\\}.*?async fn release_spent_lease\\([^{]*\\{\\s*let Some\\(\\(_, tag\\)\\) = FenceLease::read\\(store, family, stream\\)\\.await\\? else \\{ return Ok\\(true\\) \\};\\s*if !lineage\\(store, stream\\)\\.await\\?\\.is_spent\\(\\) \\{ return Ok\\(false\\); \\}\\s*Ok\\(store\\.delete_tagged\\(&lease_key\\(family, stream\\)\\?, &tag\\)\\.await\\?\\.is_absent\\(\\)\\).*?let slot = SlotRecord::read\\(store, family\\)\\.await\\?;.*?if blocked \\{\\s*return Err\\(occupied\\(\\)\\);\\s*\\}\\s*retire_slot_leases\\(store, family, &leases, &occupied\\)\\.await\\?;\\s*destroy\\.await\\?;\\s*if let Some\\(\\(_, tag\\)\\) = slot && !store\\.delete_tagged\\(&slot_key\\(family\\)\\?, &tag\\)\\.await\\?\\.is_absent\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_store::errors::CONTENDED,"
+      },
+      "forbid": {
+        "the fence issues another record deletion": "\\A(?:(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?(?:\\.\\s*delete_tagged\\(|\\b(?:store|objects|inner|\\w*keys|fences|space|\\w+\\(\\)|\\w+_index)\\s*\\.\\s*delete\\(|\\bdelete_missing_ok\\()){4}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/store/src/register.rs"
       ],
       "require": {
@@ -89,7 +113,7 @@
         "rust/crates/dr-recovery/src/family_head/recovery/destroyed.rs",
         "rust/crates/unit-store/src/unit_store.rs",
         "rust/crates/record-payload/src/lib.rs",
-        "rust/crates/lineage/src/birth_records.rs",
+        "rust/crates/unit-store/src/birth_records.rs",
         "rust/crates/log/src/segment_log.rs",
         "rust/crates/reclaim-ledger/src/collection/late_writes.rs",
         "rust/crates/reclaim-ledger/src/collection/staged_payload.rs",
@@ -166,8 +190,8 @@
         "rust/crates/erase-ledger/src/masking_mark.rs",
         "rust/crates/fold-persisted/src/persisted/page_reader.rs",
         "rust/crates/unit-store/src/lineage.rs",
-        "rust/crates/lineage/src/lineage/fork_fence.rs",
-        "rust/crates/lineage/src/birth_records.rs",
+        "rust/crates/unit-store/src/lineage/fork_fence.rs",
+        "rust/crates/unit-store/src/birth_records.rs",
         "rust/crates/log/src/scoped_head/kept_evidence.rs",
         "rust/crates/log/src/terminal_register.rs",
         "rust/crates/reclaim-ledger/src/collection.rs",
