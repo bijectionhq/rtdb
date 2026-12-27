@@ -5,7 +5,7 @@ mod expiry_carries_step;
 
 #[path = "../../../rust/crates/writer/src/pipeline/lineage_masks_step.rs"]
 mod lineage_masks_step;
-#[path = "../../../rust/crates/grpc/src/flight_step.rs"]
+#[path = "../../../rust/crates/grpc-flight/src/flight_step.rs"]
 mod flight_step;
 #[path = "../../../rust/crates/query-scan/src/point_settling_step.rs"]
 mod point_settling_step;

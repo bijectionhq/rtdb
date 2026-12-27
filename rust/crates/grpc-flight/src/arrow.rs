@@ -22,9 +22,9 @@ use rtdb_value::logical::LogicalType;
 use rtdb_value::value::Value;
 use tokio::sync::OnceCell;
 use tonic::Status;
-use crate::status::invalid;
+use rtdb_grpc::status::invalid;
 #[cfg(test)]
-use crate::status::arrow;
+use crate::arrow_error as arrow;
 use rtdb_wire::grpc::anomaly as status;
 
 use crate::flight::{FlightDecodeError, FlightDecoder};

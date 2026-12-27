@@ -1,6 +1,6 @@
 //! Session-backed `rtdb.v1` change-feed delivery.
 
-use rtdb_grpc::arrow as wire;
+use rtdb_grpc_flight::arrow as wire;
 use rtdb_grpc::status;
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 

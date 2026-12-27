@@ -6,9 +6,10 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::{IngestDocuments, PreparedSql, PutDocuments, UploadedSqlArguments, session::Session};
 use rtdb_value::{ending::WriteState, error::Anomaly, id::TableRef};
 use tonic::{Response, Status, Streaming};
-use rtdb_grpc::status::{after_committed_rows, cancelled, invalid, flight_unsupported as unsupported, with_write};
+use rtdb_grpc_flight::unsupported;
+use rtdb_grpc::status::{after_committed_rows, cancelled, invalid, with_write};
 use rtdb_wire::grpc::anomaly as status;
-use rtdb_grpc::arrow as wire;
+use rtdb_grpc_flight::arrow as wire;
 use crate::{service::{Call, Output, Service, command, result_stream}, ticket::FlightReadHints};
 
 #[path = "upload_step.rs"]

@@ -19,7 +19,8 @@ use tonic::Status;
 
 use crate::flight_step::{self, TicketKind};
 use rtdb_wire::grpc::anomaly as status;
-use rtdb_grpc::{arrow as wire, status::invalid};
+use rtdb_grpc_flight::arrow as wire;
+use rtdb_grpc::status::invalid;
 
 #[path = "ticket_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

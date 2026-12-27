@@ -7,7 +7,7 @@ use rtdb_session::{session::Session, settings::ToldSettings};
 use rtdb_session::{HeldWatch, PreparedSql};
 use tokio_util::sync::CancellationToken;
 use tonic::Status;
-use rtdb_grpc::arrow::BoundParameters;
+use rtdb_grpc_flight::arrow::BoundParameters;
 use crate::flight_step;
 use crate::service::LeasePlace;
 

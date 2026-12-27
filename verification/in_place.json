@@ -60787,16 +60787,16 @@
         "rtdb_grpc::admission::admission_step::seat": "rust/crates/grpc/src/admission_step.rs",
         "rtdb_grpc::admission::admission_step::stray_member": "rust/crates/grpc/src/admission_step.rs",
         "rtdb_grpc::admission::admission_step::watch_refused": "rust/crates/grpc/src/admission_step.rs",
-        "rtdb_grpc::arrow::arrow_step::array_space": "rust/crates/grpc/src/arrow_step.rs",
-        "rtdb_grpc::arrow::arrow_step::field_size": "rust/crates/grpc/src/arrow_step.rs",
-        "rtdb_grpc::arrow::arrow_step::field_space": "rust/crates/grpc/src/arrow_step.rs",
-        "rtdb_grpc::arrow::arrow_step::needs_schema_owner": "rust/crates/grpc/src/arrow_step.rs",
-        "rtdb_grpc::arrow::arrow_step::product": "rust/crates/grpc/src/arrow_step.rs",
-        "rtdb_grpc::arrow::arrow_step::schema_base": "rust/crates/grpc/src/arrow_step.rs",
-        "rtdb_grpc::arrow::arrow_step::schema_with_field": "rust/crates/grpc/src/arrow_step.rs",
-        "rtdb_grpc::arrow::arrow_step::stream_space": "rust/crates/grpc/src/arrow_step.rs",
-        "rtdb_grpc::arrow::arrow_step::sum": "rust/crates/grpc/src/arrow_step.rs",
-        "rtdb_grpc::arrow::arrow_step::writes_parameters": "rust/crates/grpc/src/arrow_step.rs",
+        "rtdb_grpc_flight::arrow::arrow_step::array_space": "rust/crates/grpc-flight/src/arrow_step.rs",
+        "rtdb_grpc_flight::arrow::arrow_step::field_size": "rust/crates/grpc-flight/src/arrow_step.rs",
+        "rtdb_grpc_flight::arrow::arrow_step::field_space": "rust/crates/grpc-flight/src/arrow_step.rs",
+        "rtdb_grpc_flight::arrow::arrow_step::needs_schema_owner": "rust/crates/grpc-flight/src/arrow_step.rs",
+        "rtdb_grpc_flight::arrow::arrow_step::product": "rust/crates/grpc-flight/src/arrow_step.rs",
+        "rtdb_grpc_flight::arrow::arrow_step::schema_base": "rust/crates/grpc-flight/src/arrow_step.rs",
+        "rtdb_grpc_flight::arrow::arrow_step::schema_with_field": "rust/crates/grpc-flight/src/arrow_step.rs",
+        "rtdb_grpc_flight::arrow::arrow_step::stream_space": "rust/crates/grpc-flight/src/arrow_step.rs",
+        "rtdb_grpc_flight::arrow::arrow_step::sum": "rust/crates/grpc-flight/src/arrow_step.rs",
+        "rtdb_grpc_flight::arrow::arrow_step::writes_parameters": "rust/crates/grpc-flight/src/arrow_step.rs",
         "rtdb_grpc::caller::caller_w42_step::told": "rust/crates/grpc/src/caller/caller_w42_step.rs",
         "rtdb_grpc::deadline::deadline_step::a_prefix_is_no_larger": "rust/crates/grpc/src/deadline_step.rs",
         "rtdb_grpc::deadline::deadline_step::amount": "rust/crates/grpc/src/deadline_step.rs",
@@ -60808,20 +60808,20 @@
         "rtdb_grpc::deadline::deadline_step::stated": "rust/crates/grpc/src/deadline_step.rs",
         "rtdb_grpc::deadline::deadline_step::stream_ended": "rust/crates/grpc/src/deadline_step.rs",
         "rtdb_grpc::egress::egress_step::ends_in_order": "rust/crates/grpc/src/egress_step.rs",
-        "rtdb_grpc::flight::flight_step::bitmap_bytes": "rust/crates/grpc/src/flight_step.rs",
-        "rtdb_grpc::flight::flight_step::body_charge": "rust/crates/grpc/src/flight_step.rs",
-        "rtdb_grpc::flight::flight_step::buffer_charge": "rust/crates/grpc/src/flight_step.rs",
-        "rtdb_grpc::flight::flight_step::column_charge": "rust/crates/grpc/src/flight_step.rs",
-        "rtdb_grpc::flight::flight_step::flat_columns": "rust/crates/grpc/src/flight_step.rs",
-        "rtdb_grpc::flight::flight_step::has_validity": "rust/crates/grpc/src/flight_step.rs",
-        "rtdb_grpc::flight::flight_step::header_charge": "rust/crates/grpc/src/flight_step.rs",
-        "rtdb_grpc::flight::flight_step::holds_layout": "rust/crates/grpc/src/flight_step.rs",
-        "rtdb_grpc::flight::flight_step::is_uncounted": "rust/crates/grpc/src/flight_step.rs",
-        "rtdb_grpc::flight::flight_step::least_offsets": "rust/crates/grpc/src/flight_step.rs",
-        "rtdb_grpc::flight::flight_step::names_dictionary": "rust/crates/grpc/src/flight_step.rs",
-        "rtdb_grpc::flight::flight_step::node_charge": "rust/crates/grpc/src/flight_step.rs",
-        "rtdb_grpc::flight::flight_step::whole_dictionary": "rust/crates/grpc/src/flight_step.rs",
-        "rtdb_grpc::flight::flight_step::whole_offsets": "rust/crates/grpc/src/flight_step.rs",
+        "rtdb_grpc_flight::flight::flight_step::bitmap_bytes": "rust/crates/grpc-flight/src/flight_step.rs",
+        "rtdb_grpc_flight::flight::flight_step::body_charge": "rust/crates/grpc-flight/src/flight_step.rs",
+        "rtdb_grpc_flight::flight::flight_step::buffer_charge": "rust/crates/grpc-flight/src/flight_step.rs",
+        "rtdb_grpc_flight::flight::flight_step::column_charge": "rust/crates/grpc-flight/src/flight_step.rs",
+        "rtdb_grpc_flight::flight::flight_step::flat_columns": "rust/crates/grpc-flight/src/flight_step.rs",
+        "rtdb_grpc_flight::flight::flight_step::has_validity": "rust/crates/grpc-flight/src/flight_step.rs",
+        "rtdb_grpc_flight::flight::flight_step::header_charge": "rust/crates/grpc-flight/src/flight_step.rs",
+        "rtdb_grpc_flight::flight::flight_step::holds_layout": "rust/crates/grpc-flight/src/flight_step.rs",
+        "rtdb_grpc_flight::flight::flight_step::is_uncounted": "rust/crates/grpc-flight/src/flight_step.rs",
+        "rtdb_grpc_flight::flight::flight_step::least_offsets": "rust/crates/grpc-flight/src/flight_step.rs",
+        "rtdb_grpc_flight::flight::flight_step::names_dictionary": "rust/crates/grpc-flight/src/flight_step.rs",
+        "rtdb_grpc_flight::flight::flight_step::node_charge": "rust/crates/grpc-flight/src/flight_step.rs",
+        "rtdb_grpc_flight::flight::flight_step::whole_dictionary": "rust/crates/grpc-flight/src/flight_step.rs",
+        "rtdb_grpc_flight::flight::flight_step::whole_offsets": "rust/crates/grpc-flight/src/flight_step.rs",
         "rtdb_grpc::login::login_step::accept_bearer": "rust/crates/grpc/src/login_step.rs",
         "rtdb_grpc::login::login_step::chain_fits": "rust/crates/grpc/src/login_step.rs",
         "rtdb_grpc::login::login_step::chain_only": "rust/crates/grpc/src/login_step.rs",
@@ -60877,62 +60877,62 @@
           "replace": ""
         },
         "w19_c17_arrow_array_space": {
-          "function": "rtdb_grpc::arrow::arrow_step::array_space",
-          "file": "rust/crates/grpc/src/arrow_step.rs",
+          "function": "rtdb_grpc_flight::arrow::arrow_step::array_space",
+          "file": "rust/crates/grpc-flight/src/arrow_step.rs",
           "find": "    product(arrays, 4)\n",
           "replace": "    product(arrays, 3)\n"
         },
         "w19_c17_arrow_field_size": {
-          "function": "rtdb_grpc::arrow::arrow_step::field_size",
-          "file": "rust/crates/grpc/src/arrow_step.rs",
+          "function": "rtdb_grpc_flight::arrow::arrow_step::field_size",
+          "file": "rust/crates/grpc-flight/src/arrow_step.rs",
           "find": "    sum(name, retained)\n",
           "replace": "    Some(retained)\n"
         },
         "w19_c17_arrow_field_space": {
-          "function": "rtdb_grpc::arrow::arrow_step::field_space",
-          "file": "rust/crates/grpc/src/arrow_step.rs",
+          "function": "rtdb_grpc_flight::arrow::arrow_step::field_space",
+          "file": "rust/crates/grpc-flight/src/arrow_step.rs",
           "find": "    match product(field, 64) {\n        Some(bytes) => sum(bytes, 4096),\n        None => None,\n    }\n",
           "replace": "    product(field, 64)\n"
         },
         "w19_c17_arrow_needs_schema_owner": {
-          "function": "rtdb_grpc::arrow::arrow_step::needs_schema_owner",
-          "file": "rust/crates/grpc/src/arrow_step.rs",
+          "function": "rtdb_grpc_flight::arrow::arrow_step::needs_schema_owner",
+          "file": "rust/crates/grpc-flight/src/arrow_step.rs",
           "find": "    !adapted && !owns\n",
           "replace": "    !adapted\n"
         },
         "w19_c17_arrow_product": {
-          "function": "rtdb_grpc::arrow::arrow_step::product",
-          "file": "rust/crates/grpc/src/arrow_step.rs",
+          "function": "rtdb_grpc_flight::arrow::arrow_step::product",
+          "file": "rust/crates/grpc-flight/src/arrow_step.rs",
           "find": "    value.checked_mul(factor)\n",
           "replace": "    Some(value)\n"
         },
         "w19_c17_arrow_schema_base": {
-          "function": "rtdb_grpc::arrow::arrow_step::schema_base",
-          "file": "rust/crates/grpc/src/arrow_step.rs",
+          "function": "rtdb_grpc_flight::arrow::arrow_step::schema_base",
+          "file": "rust/crates/grpc-flight/src/arrow_step.rs",
           "find": "    8192\n",
           "replace": "    4096\n"
         },
         "w19_c17_arrow_schema_with_field": {
-          "function": "rtdb_grpc::arrow::arrow_step::schema_with_field",
-          "file": "rust/crates/grpc/src/arrow_step.rs",
+          "function": "rtdb_grpc_flight::arrow::arrow_step::schema_with_field",
+          "file": "rust/crates/grpc-flight/src/arrow_step.rs",
           "find": "    match field_space(field) {\n        Some(space) => sum(prior, space),\n        None => None,\n    }\n",
           "replace": "    field_space(field)\n"
         },
         "w19_c17_arrow_stream_space": {
-          "function": "rtdb_grpc::arrow::arrow_step::stream_space",
-          "file": "rust/crates/grpc/src/arrow_step.rs",
+          "function": "rtdb_grpc_flight::arrow::arrow_step::stream_space",
+          "file": "rust/crates/grpc-flight/src/arrow_step.rs",
           "find": "    sum(expanded, schema)\n",
           "replace": "    Some(expanded)\n"
         },
         "w19_c17_arrow_sum": {
-          "function": "rtdb_grpc::arrow::arrow_step::sum",
-          "file": "rust/crates/grpc/src/arrow_step.rs",
+          "function": "rtdb_grpc_flight::arrow::arrow_step::sum",
+          "file": "rust/crates/grpc-flight/src/arrow_step.rs",
           "find": "    left.checked_add(right)\n",
           "replace": "    Some(left)\n"
         },
         "w19_c17_arrow_writes_parameters": {
-          "function": "rtdb_grpc::arrow::arrow_step::writes_parameters",
-          "file": "rust/crates/grpc/src/arrow_step.rs",
+          "function": "rtdb_grpc_flight::arrow::arrow_step::writes_parameters",
+          "file": "rust/crates/grpc-flight/src/arrow_step.rs",
           "find": "    columns != 0\n",
           "replace": "    columns == 0\n"
         },
@@ -60955,86 +60955,86 @@
           "replace": "    if not_applied { None } else { Some(native) }\n"
         },
         "w20_c07_flight_bitmap_bytes": {
-          "function": "rtdb_grpc::flight::flight_step::bitmap_bytes",
-          "file": "rust/crates/grpc/src/flight_step.rs",
+          "function": "rtdb_grpc_flight::flight::flight_step::bitmap_bytes",
+          "file": "rust/crates/grpc-flight/src/flight_step.rs",
           "find": "else { whole + 1 }",
           "replace": "else { whole }"
         },
         "w20_c07_flight_body_charge": {
-          "function": "rtdb_grpc::flight::flight_step::body_charge",
-          "file": "rust/crates/grpc/src/flight_step.rs",
+          "function": "rtdb_grpc_flight::flight::flight_step::body_charge",
+          "file": "rust/crates/grpc-flight/src/flight_step.rs",
           "find": "    body.checked_add(63)\n",
           "replace": "    Some(body)\n"
         },
         "w20_c07_flight_buffer_charge": {
-          "function": "rtdb_grpc::flight::flight_step::buffer_charge",
-          "file": "rust/crates/grpc/src/flight_step.rs",
+          "function": "rtdb_grpc_flight::flight::flight_step::buffer_charge",
+          "file": "rust/crates/grpc-flight/src/flight_step.rs",
           "find": "    scaled.checked_add(512)\n",
           "replace": "    Some(scaled)\n"
         },
         "w20_c07_flight_column_charge": {
-          "function": "rtdb_grpc::flight::flight_step::column_charge",
-          "file": "rust/crates/grpc/src/flight_step.rs",
+          "function": "rtdb_grpc_flight::flight::flight_step::column_charge",
+          "file": "rust/crates/grpc-flight/src/flight_step.rs",
           "find": "    scaled.checked_add(4096)\n",
           "replace": "    Some(scaled)\n"
         },
         "w20_c07_flight_delta_as_whole": {
-          "function": "rtdb_grpc::flight::flight_step::whole_dictionary",
-          "file": "rust/crates/grpc/src/flight_step.rs",
+          "function": "rtdb_grpc_flight::flight::flight_step::whole_dictionary",
+          "file": "rust/crates/grpc-flight/src/flight_step.rs",
           "find": "    v5 && !delta\n}",
           "replace": "    v5\n}"
         },
         "w20_c07_flight_dictionary_alias": {
-          "function": "rtdb_grpc::flight::flight_step::names_dictionary",
-          "file": "rust/crates/grpc/src/flight_step.rs",
+          "function": "rtdb_grpc_flight::flight::flight_step::names_dictionary",
+          "file": "rust/crates/grpc-flight/src/flight_step.rs",
           "find": "Some(id) => id == requested,\n        None => false,",
           "replace": "Some(id) => id == requested,\n        None => requested == 0,"
         },
         "w20_c07_flight_flat_columns": {
-          "function": "rtdb_grpc::flight::flight_step::flat_columns",
-          "file": "rust/crates/grpc/src/flight_step.rs",
+          "function": "rtdb_grpc_flight::flight::flight_step::flat_columns",
+          "file": "rust/crates/grpc-flight/src/flight_step.rs",
           "find": "None => if dictionary { Some(1) } else { None },",
           "replace": "None => if dictionary { None } else { None },"
         },
         "w20_c07_flight_has_validity": {
-          "function": "rtdb_grpc::flight::flight_step::has_validity",
-          "file": "rust/crates/grpc/src/flight_step.rs",
+          "function": "rtdb_grpc_flight::flight::flight_step::has_validity",
+          "file": "rust/crates/grpc-flight/src/flight_step.rs",
           "find": "        FlatLayout::Null => false,",
           "replace": "        FlatLayout::Null => true,"
         },
         "w20_c07_flight_header_charge": {
-          "function": "rtdb_grpc::flight::flight_step::header_charge",
-          "file": "rust/crates/grpc/src/flight_step.rs",
+          "function": "rtdb_grpc_flight::flight::flight_step::header_charge",
+          "file": "rust/crates/grpc-flight/src/flight_step.rs",
           "find": "    scaled.checked_add(8192)\n",
           "replace": "    Some(scaled)\n"
         },
         "w20_c07_flight_holds_layout": {
-          "function": "rtdb_grpc::flight::flight_step::holds_layout",
-          "file": "rust/crates/grpc/src/flight_step.rs",
+          "function": "rtdb_grpc_flight::flight::flight_step::holds_layout",
+          "file": "rust/crates/grpc-flight/src/flight_step.rs",
           "find": "    length >= least\n",
           "replace": "    length <= least\n"
         },
         "w20_c07_flight_is_uncounted": {
-          "function": "rtdb_grpc::flight::flight_step::is_uncounted",
-          "file": "rust/crates/grpc/src/flight_step.rs",
+          "function": "rtdb_grpc_flight::flight::flight_step::is_uncounted",
+          "file": "rust/crates/grpc-flight/src/flight_step.rs",
           "find": "    nulls < 0\n}",
           "replace": "    nulls > 0\n}"
         },
         "w20_c07_flight_least_offsets": {
-          "function": "rtdb_grpc::flight::flight_step::least_offsets",
-          "file": "rust/crates/grpc/src/flight_step.rs",
+          "function": "rtdb_grpc_flight::flight::flight_step::least_offsets",
+          "file": "rust/crates/grpc-flight/src/flight_step.rs",
           "find": "    entries.checked_mul(width)\n",
           "replace": "    { let _ = entries; Some(0) }\n"
         },
         "w20_c07_flight_node_charge": {
-          "function": "rtdb_grpc::flight::flight_step::node_charge",
-          "file": "rust/crates/grpc/src/flight_step.rs",
+          "function": "rtdb_grpc_flight::flight::flight_step::node_charge",
+          "file": "rust/crates/grpc-flight/src/flight_step.rs",
           "find": "    entries.checked_mul(4096)\n",
           "replace": "    Some(entries)\n"
         },
         "w20_c07_flight_whole_offsets": {
-          "function": "rtdb_grpc::flight::flight_step::whole_offsets",
-          "file": "rust/crates/grpc/src/flight_step.rs",
+          "function": "rtdb_grpc_flight::flight::flight_step::whole_offsets",
+          "file": "rust/crates/grpc-flight/src/flight_step.rs",
           "find": "    width != 0 && bytes % width == 0\n",
           "replace": "    width != 0\n"
         },
