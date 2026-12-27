@@ -10687,9 +10687,7 @@ rust/crates/domain/src/claim/footprint.rs	from_regions	shell	claim-reads binds e
 rust/crates/domain/src/claim/footprint.rs	include_region	shell	claim-reads binds the update of one table to claim_step::whole_table, coarsen_table and claim_step::keep_parts
 rust/crates/domain/src/claim/footprint.rs	oversized_or_invalid	shell	claim-reads checks that the adapter passes the two endpoints in order and measures the encoding only when the range allows it
 rust/crates/domain/src/claim/footprint.rs	table	shell	borrows the table that each kind of region names
-rust/crates/domain/src/claim/footprint.rs	write	shell	Passes the accumulated count and complete chunk length to limits::encoded_after and reports the full write.
 rust/crates/domain/src/claim/reads.rs	default	shell	Initializes the mutex with the empty bounded footprint built by ClaimFootprint::from_regions.
-rust/crates/domain/src/claim/reads.rs	footprint	shell	Clones the current claim footprint under the recorder mutex.
 rust/crates/domain/src/claim/reads.rs	record	shell	Holds the footprint lock and applies the keep, database, take or union result of reads_step::merge.
 rust/crates/domain/src/claim/reads.rs	record_database	shell	Replaces the locked footprint with the database-wide ClaimFootprint default.
 rust/crates/domain/src/claim/reads.rs	record_iids	shell	Passes the row count and table limit to reads_step::iid_read and records the selected table or standing rows.
@@ -10698,8 +10696,6 @@ rust/crates/domain/src/end_order.rs	on_statement	shell	digests the statement and
 rust/crates/domain/src/end_order.rs	recorded	shell	digests a tag and the bytes of the record
 rust/crates/domain/src/lapse.rs	answering	shell	the verified deadline module decides
 rust/crates/domain/src/lapse.rs	arm	shell	the verified deadline module decides
-rust/crates/domain/src/lapse.rs	before	shell	Passes the witnessed upper timestamp and deadline to deadline::before.
-rust/crates/domain/src/lapse.rs	before_reserve	shell	Passes the recorded interval, reserve and witnessed upper timestamp to deadline::before_reserve.
 rust/crates/domain/src/lapse.rs	deadline_with_rate_margin	shell	the verified law of logkeeper-law decides
 rust/crates/domain/src/lapse.rs	expired_deadline	shell	the verified law of logkeeper-law decides
 rust/crates/domain/src/lapse.rs	from_durable_fact	shell	wraps a bound that is widened already
@@ -10720,7 +10716,6 @@ rust/crates/domain/src/member_endpoint.rs	member_endpoint	shell	Parses the socke
 rust/crates/domain/src/member_endpoint.rs	memory_name	shell	Slices the address at the scheme boundary returned by endpoint_step::memory_offset.
 rust/crates/domain/src/member_endpoint.rs	named_member_endpoint	shell	Splits the host and port, parses the port and supplies Unicode character checks to endpoint_step::forbidden_char and endpoint_step::named_port.
 rust/crates/domain/src/member_endpoint.rs	require_member_address	shell	Discards the accepted socket or converts the member_address error to an anomaly.
-rust/crates/domain/src/names.rs	accepts	shell	Passes the borrowed pool name unchanged to syntax::valid_data_pool.
 rust/crates/domain/src/names.rs	admitted	shell	operator-names checks all four grammar calls, their typed refusals and the unmodified accepted names
 rust/crates/domain/src/names.rs	fmt	shell	operator-names checks that each formatter writes the stored text or UUID
 rust/crates/domain/src/names.rs	new	shell	operator-names checks that names_node decides and NodeId preserves the UUID or returns INVALID_NODE_ID
@@ -10733,7 +10728,6 @@ rust/crates/domain/src/pool.rs	corrected	shell	copies the answer into a hint and
 rust/crates/domain/src/pool.rs	free_nodes	shell	adds the free share to the nodes that pool_w38_step::room gives
 rust/crates/domain/src/pool.rs	fresh	shell	passes the clock, the deadline and the finiteness of the share to envelope_step::summary_usable
 rust/crates/domain/src/pool.rs	newer_than	shell	compares the pool names and passes the versions to envelope_step::replaces
-rust/crates/domain/src/pool.rs	placed	shell	copies the pool name and takes envelope_step::birth_generation
 rust/crates/domain/src/pool.rs	retain_fresh	shell	compares the pool names and stores what pool_w38_step::retention says; fresh judges the envelope that is held
 rust/crates/domain/src/pool.rs	valid	shell	passes the text rule of a pool name and the published figures to PoolName::accepts and envelope_step::envelope_usable
 rust/crates/domain/src/pool/need.rs	of	shell	reads and deserializes the optional refusal context
@@ -10741,7 +10735,6 @@ rust/crates/domain/src/pool/need.rs	on	shell	serializes the refusal and applies 
 rust/crates/domain/src/pool/need.rs	without_database	shell	rebuilds the refusal from the projected public fields
 rust/crates/domain/src/pool/roster.rs	births	shell	charter_serves admits and BirthPool::order sorts; collects the names
 rust/crates/domain/src/pool/roster.rs	chartered	shell	the live rows of the charter; for a BirthPool, pool_places and the row give the rank
-rust/crates/domain/src/pool/roster.rs	commissioned	shell	Copies the name and uses the open flag and sequence from roster_step::commissioned_rank.
 rust/crates/domain/src/pool/roster.rs	commissioned_of	shell	commissioned_stands decides for each name
 rust/crates/domain/src/pool/roster.rs	order	shell	birth_order decides; compares the names on a tie
 rust/crates/domain/src/pool/roster.rs	placing	shell	pool_places decides; collects the names
@@ -10877,10 +10870,7 @@ rust/crates/domain/src/tenant.rs	serialize	shell	writes the hexadecimal text of 
 rust/crates/domain/src/tenant.rs	try_from	shell	audience_stands, take_right and ceiling_stands decide; compares neighbours of the sorted ceilings
 rust/crates/domain/src/tenant.rs	valid	shell	subject_stands and issuer_stands decide over the fields of the selector
 rust/crates/domain/src/tenant.rs	within	shell	keeps the ceilings whose identity the audience holds
-rust/crates/domain/src/typed_tables.rs	declared_identifier	shell	passes the bytes of the name to is_declared
 rust/crates/domain/src/typed_tables.rs	engine_table	shell	is_engine_only decides; reads what the schema and the first part of the name say
-rust/crates/domain/src/typed_tables.rs	fmt	shell	prints both names
-rust/crates/domain/src/typed_tables.rs	from	shell	prints the name
 rust/crates/domain/src/typed_tables.rs	is_parent_table	shell	compares both names
 rust/crates/domain/src/typed_tables.rs	is_typed_schema	shell	is_typed decides
 rust/crates/domain/src/typed_tables.rs	is_units	shell	compares the suffix of the name
