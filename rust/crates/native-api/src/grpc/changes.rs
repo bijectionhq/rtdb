@@ -12,10 +12,14 @@ use arrow_buffer::{Buffer, OffsetBuffer};
 use arrow_schema::{ArrowError, DataType, Field, Schema, TimeUnit as ArrowTime};
 use rtdb_auth::Right;
 use rtdb_history::lineage::RestoreMark;
-use rtdb_database::feeds::{Reach, ChangeImages, ChangeKind, ChangeOrder, Changes};
-use rtdb_session::node_runtime::Database;
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_database::{
+    delivery::DeliveryCutoff,
+    feeds::{Reach, ChangeImages, ChangeKind, ChangeOrder, ChangePage, ChangeRow, Changes},
+};
+use rtdb_session::{MaterializedDelivery, node_runtime::Database};
 use rtdb_value::{
-    coord::Cut as Basis,
+    coord::{Cut as Basis, TimedCut},
     id::TableRef,
     logical::TimeUnit,
     ordered::StructFields,
@@ -39,6 +43,15 @@ use changes_step as step;
 
 pub const PROGRESS_ONLY: &str = "changes.progress-only";
 
+struct OpenedChanges {
+    page: ChangePage,
+    images: ChangeImages,
+    deliver_rows: bool,
+    delivery: MaterializedDelivery,
+    headers: tonic::metadata::MetadataMap,
+    cutoff: Option<DeliveryCutoff>,
+}
+
 impl NativeService {
     pub async fn v1_changes(
         &self,
@@ -49,79 +62,38 @@ impl NativeService {
         self.applied_changes(call, database, request).await
     }
 
+    async fn open_changes(
+        &self,
+        call: &NativeCall,
+        database: &Arc<Database>,
+        request: proto::ChangesRequest,
+    ) -> Result<OpenedChanges, Status> {
+        let admitted = self.admit_attached(call, database, Right::Read)?;
+        if *admitted.reader_scope() != rtdb_domain::scope::ScopeFilter::Unrestricted {
+            return Err(status::unsupported(rtdb_principal::ROW_VISIBILITY));
+        }
+        let (change, deliver_rows) = decode_changes(request, database.database_id())?;
+        let images = change.images;
+        let (page, delivery) = admitted.changes(change, call.memory()).await.map_err(rtdb_wire::grpc::anomaly)?;
+        self.check_attachment(call, database)?;
+        let initial = delivery.grant().await.map_err(rtdb_wire::grpc::anomaly)?;
+        let (headers, cutoff) = call
+            .delivery_headers(initial.transport_deadline(), true, Some(database.serving().placed().as_ref()))
+            .await
+            .map_err(status::map_status)?;
+        Ok(OpenedChanges { page, images, deliver_rows, delivery, headers, cutoff })
+    }
+
     async fn applied_changes(
         &self,
         call: NativeCall,
         database: Arc<Database>,
         request: proto::ChangesRequest,
     ) -> Result<Response<Output<proto::ChangesFrame>>, Status> {
-        let progress_only = request.progress_only;
         let observe_positions = request.observe_applied_positions;
-        let (page, images, delivery, headers, cutoff) = async {
-            let admitted = self.admit_attached(&call, &database, Right::Read)?;
-            if *admitted.reader_scope() != rtdb_domain::scope::ScopeFilter::Unrestricted {
-                return Err(status::unsupported(rtdb_principal::ROW_VISIBILITY));
-            }
-            let database_id = database.database_id();
-            let tables = tables(&request.tables)?;
-            let read_basis = |basis: proto::Basis| {
-                Basis::from_bytes(&basis.value)
-                    .ok()
-                    .filter(|basis| basis.database_id() == database_id)
-                    .ok_or_else(cursor_expired)
-            };
-            let after = request.after.map(read_basis).transpose()?;
-            let until = request.until.map(read_basis).transpose()?;
-            let wait = Duration::from_millis(request.wait_millis.unwrap_or_default());
-            if wait > MAX_WAIT
-                || !(1..=MAX_CHANGE_GROUPS).contains(&request.limit)
-                || after.zip(until).is_some_and(|(after, until)| until.order(after).is_none_or(|order| order.is_lt()))
-            {
-                return Err(status::incorrect("Invalid Changes interval, limit or wait"));
-            }
-            let order = match proto::Order::try_from(request.order)
-                .map_err(|_| status::incorrect("Unknown change order"))?
-            {
-                proto::Order::Ascending => ChangeOrder::Ascending,
-                proto::Order::Descending => ChangeOrder::Descending,
-            };
-            let images = match proto::Images::try_from(request.images)
-                .map_err(|_| status::incorrect("Unknown change images"))?
-            {
-                proto::Images::None => ChangeImages::None,
-                proto::Images::Keys => ChangeImages::Keys,
-                proto::Images::Before => ChangeImages::Before,
-                proto::Images::After => ChangeImages::After,
-                proto::Images::Both => ChangeImages::Both,
-            };
-            if progress_only && images != ChangeImages::None {
-                return Err(status::incorrect("Progress-only Changes requires IMAGES_NONE"));
-            }
-            let change = Changes {
-                tables,
-                after,
-                until,
-                order,
-                images,
-                limit: request.limit as usize,
-                wait,
-            };
-            let (page, delivery) = admitted.changes(change, call.memory()).await.map_err(rtdb_wire::grpc::anomaly)?;
-            self.check_attachment(&call, &database)?;
-            let initial = delivery.grant().await.map_err(rtdb_wire::grpc::anomaly)?;
-            let (headers, cutoff) = call
-                .delivery_headers(initial.transport_deadline(), true, Some(database.serving().placed().as_ref()))
-                .await
-                .map_err(status::map_status)?;
-            Ok((page, images, delivery, headers, cutoff))
-        }
-        .await?;
-        let mut fields = schema().fields().to_vec();
-        fields.push(Arc::new(Field::new("erased", DataType::Boolean, false)));
-        if observe_positions {
-            fields.push(Arc::new(Field::new("applied_position", DataType::UInt64, false)));
-        }
-        let schema = Arc::new(Schema::new(fields));
+        let OpenedChanges { page, images, deliver_rows, delivery, headers, cutoff } =
+            self.open_changes(&call, &database, request).await?;
+        let schema = change_schema(observe_positions);
         let service = self.clone();
         let memory = Arc::clone(call.memory());
         let stream: Output<proto::ChangesFrame> = Box::pin(async_stream::try_stream! {
@@ -141,41 +113,9 @@ impl NativeService {
                 yield restored_frame(through.database_id(), mark);
             }
             for group in page.groups {
-                for row in group.rows.into_iter().filter(|_| !progress_only) {
+                for row in group.rows.into_iter().filter(|_| deliver_rows) {
                     service.check_attachment(&call, &database)?;
-                    let erased = row.kind == ChangeKind::Erased;
-                    let id = row.id.as_value();
-                    let key = match (images, row.erased_written_basis, row.valid) {
-                        (ChangeImages::None, _, _) => None,
-                        (_, Some(basis), Some(valid)) => Some(write_values([
-                            ("_id", &id),
-                            ("_valid_from", &time_value(valid.lower())),
-                            ("_valid_to", &time_value(valid.upper())),
-                            (rtdb_schema_vocab::SystemColumn::WrittenBasis.name(), &Value::Binary(basis.to_bytes().to_vec())),
-                        ], &memory)?),
-                        _ => Some(write_values([("_id", &id)], &memory)?),
-                    };
-                    let before = if erased || !matches!(images, ChangeImages::Before | ChangeImages::Both) { None }
-                        else { row.before.as_ref().map(|image| write_change_image(image, &id, row.valid, &memory)).transpose()? };
-                    let after = if erased || !matches!(images, ChangeImages::After | ChangeImages::Both) { None }
-                        else { row.after.as_ref().map(|image| write_change_image(image, &id, row.valid, &memory)).transpose()? };
-                    let key = applied_image_array(key).map_err(batch_error)?;
-                    let before = applied_image_array(before).map_err(batch_error)?;
-                    let after = applied_image_array(after).map_err(batch_error)?;
-                    let mut columns: Vec<ArrayRef> = vec![
-                        Arc::new(StringArray::from(vec![format!("{}.{}", row.table.schema, row.table.table)])),
-                        Arc::new(TimestampMicrosecondArray::from(vec![group.cut.system_time.0]).with_timezone("UTC")),
-                        Arc::new(BooleanArray::from(vec![row.kind == ChangeKind::Opened])),
-                        Arc::new(key),
-                        Arc::new(before),
-                        Arc::new(after),
-                        Arc::new(BooleanArray::from(vec![erased])),
-                    ];
-                    if observe_positions {
-                        columns.push(Arc::new(UInt64Array::from(vec![group.cut.basis.position()])));
-                    }
-                    let batch = RecordBatch::try_new(Arc::clone(&schema), columns)
-                        .map_err(|error| status::map_status(Status::internal(error.to_string())))?;
+                    let batch = change_batch(&row, group.cut, images, observe_positions, &schema, &memory)?;
                     for frame in encoder.batch(&batch, &memory).map_err(status::map_status)? {
                         let frame = changes_ipc(frame, &memory)?;
                         handoff().await?;
@@ -184,17 +124,107 @@ impl NativeService {
                 }
             }
             handoff().await?;
-            yield proto::ChangesFrame {
-                frame: Some(proto::changes_frame::Frame::Trailer(proto::ChangesTrailer {
-                    through: Some(through.into()),
-                    complete: page.coverage.reach() == Reach::Whole,
-                })),
-            };
+            yield change_trailer(through, page.coverage.reach());
         });
         let mut response = Response::new(stream);
         *response.metadata_mut() = headers;
         Ok(response)
     }
+}
+
+fn change_trailer(through: Basis, reach: Reach) -> proto::ChangesFrame {
+    let trailer = proto::ChangesTrailer { through: Some(through.into()), complete: reach == Reach::Whole };
+    proto::ChangesFrame { frame: Some(proto::changes_frame::Frame::Trailer(trailer)) }
+}
+
+fn decode_changes(request: proto::ChangesRequest, database_id: [u8; 16]) -> Result<(Changes, bool), Status> {
+    let tables = tables(&request.tables)?;
+    let read_basis = |basis: proto::Basis| {
+        let cut = Basis::from_bytes(&basis.value).map_err(|_| cursor_expired())?;
+        if cut.database_id() != database_id { return Err(cursor_expired()); }
+        Ok(cut)
+    };
+    let after = request.after.map(read_basis).transpose()?;
+    let until = request.until.map(read_basis).transpose()?;
+    let wait = Duration::from_millis(request.wait_millis.unwrap_or_default());
+    let bounds = after.zip(until).map(|(after, until)| until.order(after));
+    if !step::admits_interval(wait.as_millis(), MAX_WAIT.as_millis(), request.limit, MAX_CHANGE_GROUPS, bounds) {
+        return Err(status::incorrect("Invalid Changes interval, limit or wait"));
+    }
+    let order = match proto::Order::try_from(request.order)
+        .map_err(|_| status::incorrect("Unknown change order"))?
+    {
+        proto::Order::Ascending => ChangeOrder::Ascending,
+        proto::Order::Descending => ChangeOrder::Descending,
+    };
+    let images = change_images(request.images)?;
+    let deliver_rows = step::deliver_rows(request.progress_only, images)
+        .ok_or_else(|| status::incorrect("Progress-only Changes requires IMAGES_NONE"))?;
+    Ok((Changes { tables, after, until, order, images, limit: request.limit as usize, wait }, deliver_rows))
+}
+
+fn change_images(value: i32) -> Result<ChangeImages, Status> {
+    Ok(match proto::Images::try_from(value)
+        .map_err(|_| status::incorrect("Unknown change images"))?
+    {
+        proto::Images::None => ChangeImages::None,
+        proto::Images::Keys => ChangeImages::Keys,
+        proto::Images::Before => ChangeImages::Before,
+        proto::Images::After => ChangeImages::After,
+        proto::Images::Both => ChangeImages::Both,
+    })
+}
+
+fn change_schema(observe_positions: bool) -> Arc<Schema> {
+    let mut fields = schema().fields().to_vec();
+    fields.push(Arc::new(Field::new("erased", DataType::Boolean, false)));
+    if observe_positions {
+        fields.push(Arc::new(Field::new("applied_position", DataType::UInt64, false)));
+    }
+    Arc::new(Schema::new(fields))
+}
+
+fn change_key(include: bool, row: &ChangeRow, id: &Value, memory: &Arc<MemoryBudget>) -> Result<Option<bytes::Bytes>, Status> {
+    Ok(match step::key_image(include, row.erased_written_basis, row.valid) {
+        step::KeyImage::Omitted => None,
+        step::KeyImage::Written(basis, valid) => Some(write_values([
+            ("_id", id),
+            ("_valid_from", &time_value(valid.lower())),
+            ("_valid_to", &time_value(valid.upper())),
+            (rtdb_schema_vocab::SystemColumn::WrittenBasis.name(), &Value::Binary(basis.to_bytes().to_vec())),
+        ], memory)?),
+        step::KeyImage::Id => Some(write_values([("_id", id)], memory)?),
+    })
+}
+
+fn change_batch(
+    row: &ChangeRow, cut: TimedCut, images: ChangeImages, observe_positions: bool,
+    schema: &Arc<Schema>, memory: &Arc<MemoryBudget>,
+) -> Result<RecordBatch, Status> {
+    let erased = row.kind == ChangeKind::Erased;
+    let include = step::row_images(images, erased);
+    let id = row.id.as_value();
+    let key = change_key(include.key, row, &id, memory)?;
+    let encode = |image: &Arc<StructFields<Value>>| write_change_image(image, &id, row.valid, memory);
+    let before = row.before.as_ref().filter(|_| include.before).map(encode).transpose()?;
+    let after = row.after.as_ref().filter(|_| include.after).map(encode).transpose()?;
+    let key = applied_image_array(key).map_err(batch_error)?;
+    let before = applied_image_array(before).map_err(batch_error)?;
+    let after = applied_image_array(after).map_err(batch_error)?;
+    let mut columns: Vec<ArrayRef> = vec![
+        Arc::new(StringArray::from(vec![format!("{}.{}", row.table.schema, row.table.table)])),
+        Arc::new(TimestampMicrosecondArray::from(vec![cut.system_time.0]).with_timezone("UTC")),
+        Arc::new(BooleanArray::from(vec![row.kind == ChangeKind::Opened])),
+        Arc::new(key),
+        Arc::new(before),
+        Arc::new(after),
+        Arc::new(BooleanArray::from(vec![erased])),
+    ];
+    if observe_positions {
+        columns.push(Arc::new(UInt64Array::from(vec![cut.basis.position()])));
+    }
+    RecordBatch::try_new(Arc::clone(schema), columns)
+        .map_err(|error| status::map_status(Status::internal(error.to_string())))
 }
 
 fn restored_frame(database_id: [u8; 16], mark: RestoreMark) -> proto::ChangesFrame {
@@ -327,6 +357,28 @@ fn singleton_binary_array(values: Buffer) -> Result<BinaryArray, ArrowError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn change_bounds_include_the_advertised_limits_and_reject_a_reversed_interval() {
+        let database = [7; 16];
+        let request = |position| proto::ChangesRequest {
+            tables: vec!["public.events".into()],
+            after: Some(Basis::new(database, 3).into()),
+            until: Some(Basis::new(database, position).into()),
+            wait_millis: Some(MAX_WAIT.as_millis() as u64),
+            limit: MAX_CHANGE_GROUPS,
+            order: proto::Order::Ascending as i32,
+            images: proto::Images::None as i32,
+            progress_only: true,
+            ..Default::default()
+        };
+        assert!(matches!(decode_changes(request(3), database), Ok((_, false))));
+        assert!(decode_changes(request(2), database).is_err());
+        let mut with_images = request(4);
+        with_images.images = proto::Images::Both as i32;
+        assert!(decode_changes(with_images, database).is_err());
+        assert_eq!(step::row_images(ChangeImages::Both, true), step::RowImages { key: true, before: false, after: false });
+    }
 
     #[test]
     fn applied_image_singletons_keep_the_wire_bytes_and_the_image_reservation() {

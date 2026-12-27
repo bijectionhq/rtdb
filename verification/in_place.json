@@ -81137,6 +81137,10 @@
         "rust/crates/native-api/src/native_fields.rs"
       ],
       "required": {
+        "rtdb_native_api::grpc::changes::changes_step::key_image": "rust/crates/native-api/src/grpc/changes_step.rs",
+        "rtdb_native_api::grpc::changes::changes_step::row_images": "rust/crates/native-api/src/grpc/changes_step.rs",
+        "rtdb_native_api::grpc::changes::changes_step::deliver_rows": "rust/crates/native-api/src/grpc/changes_step.rs",
+        "rtdb_native_api::grpc::changes::changes_step::admits_interval": "rust/crates/native-api/src/grpc/changes_step.rs",
         "rtdb_native_api::grpc::capabilities_step::change_features": "rust/crates/native-api/src/grpc/capabilities_step.rs",
         "rtdb_native_api::grpc::capabilities_step::features": "rust/crates/native-api/src/grpc/capabilities_step.rs",
         "rtdb_native_api::grpc::capabilities_step::key_bounds": "rust/crates/native-api/src/grpc/capabilities_step.rs",
@@ -81201,6 +81205,34 @@
         "rtdb_native_api::transact::transact_step::wire_index": "rust/crates/native-api/src/transact_step.rs"
       },
       "controls": {
+        "native_key_image": {
+          "function": "rtdb_native_api::grpc::changes::changes_step::key_image",
+          "file": "rust/crates/native-api/src/grpc/changes_step.rs",
+          "find": "=> KeyImage::Written(at, interval),",
+          "replace": "=> KeyImage::Id,",
+          "defect": "Drops the writing basis and interval from a fully identified key."
+        },
+        "native_row_images": {
+          "function": "rtdb_native_api::grpc::changes::changes_step::row_images",
+          "file": "rust/crates/native-api/src/grpc/changes_step.rs",
+          "find": "before: !erased && matches!(images,",
+          "replace": "before: matches!(images,",
+          "defect": "Releases the before image of an erased row."
+        },
+        "native_deliver_rows": {
+          "function": "rtdb_native_api::grpc::changes::changes_step::deliver_rows",
+          "file": "rust/crates/native-api/src/grpc/changes_step.rs",
+          "find": "if !progress_only { Some(true) }\n    else if matches!",
+          "replace": "if !progress_only { Some(false) }\n    else if matches!",
+          "defect": "Suppresses the rows of an ordinary change request."
+        },
+        "native_admits_interval": {
+          "function": "rtdb_native_api::grpc::changes::changes_step::admits_interval",
+          "file": "rust/crates/native-api/src/grpc/changes_step.rs",
+          "find": "wait <= max_wait && limit > 0",
+          "replace": "wait < max_wait && limit > 0",
+          "defect": "Refuses the advertised maximum wait."
+        },
         "a_batch_is_sent_past_the_limit": {
           "function": "rtdb_native_api::grpc::query::page_cut::page_cut",
           "file": "rust/crates/native-api/src/grpc/query/page_cut.rs",

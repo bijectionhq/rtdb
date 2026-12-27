@@ -13,7 +13,7 @@
         "rust/crates/native-api/src/grpc/changes.rs"
       ],
       "require": {
-        "native feed refuses before reading a cut": "(?s)let admitted = self\\.admit_attached\\(.*?if \\*admitted\\.reader_scope\\(\\) != rtdb_domain::scope::ScopeFilter::Unrestricted \\{\\s*return Err\\(status::unsupported\\(rtdb_auth::ROW_VISIBILITY\\)\\);.*?admitted\\.changes\\("
+        "native feed refuses before reading a cut": "(?s)let admitted = self\\.admit_attached\\(.*?if \\*admitted\\.reader_scope\\(\\) != rtdb_domain::scope::ScopeFilter::Unrestricted \\{\\s*return Err\\(status::unsupported\\(rtdb_principal::ROW_VISIBILITY\\)\\);.*?admitted\\.changes\\("
       }
     },
     {

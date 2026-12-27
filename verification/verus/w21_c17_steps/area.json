@@ -37,6 +37,10 @@
     "proof::text_erase_step::wire_cut": "rust/crates/fold-persisted/src/sections/text_erase_step.rs",
     "proof::text_erase_step::wire_revision": "rust/crates/fold-persisted/src/sections/text_erase_step.rs",
     "proof::text_erase_step::accept_revision": "rust/crates/fold-persisted/src/sections/text_erase_step.rs",
+    "proof::changes_step::key_image": "rust/crates/native-api/src/grpc/changes_step.rs",
+    "proof::changes_step::row_images": "rust/crates/native-api/src/grpc/changes_step.rs",
+    "proof::changes_step::deliver_rows": "rust/crates/native-api/src/grpc/changes_step.rs",
+    "proof::changes_step::admits_interval": "rust/crates/native-api/src/grpc/changes_step.rs",
     "proof::changes_step::allows_tables": "rust/crates/native-api/src/grpc/changes_step.rs",
     "proof::changes_step::allows_name": "rust/crates/native-api/src/grpc/changes_step.rs",
     "proof::changes_step::distinct": "rust/crates/native-api/src/grpc/changes_step.rs",
@@ -73,6 +77,74 @@
     "proof::laws::a_source_only_place_stays_covered_until_it_leaves": "verification/verus/w21_c17_steps/laws.rs"
   },
   "controls": {
+    "native_key_image": {
+      "defect": "Drops the writing basis and interval from a fully identified key.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/changes_step.rs",
+          "find": "=> KeyImage::Written(at, interval),",
+          "replace": "=> KeyImage::Id,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/changes_step.rs",
+          "function": "key_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "native_row_images": {
+      "defect": "Releases the before image of an erased row.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/changes_step.rs",
+          "find": "before: !erased && matches!(images,",
+          "replace": "before: matches!(images,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/changes_step.rs",
+          "function": "row_images",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "native_deliver_rows": {
+      "defect": "Suppresses the rows of an ordinary change request.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/changes_step.rs",
+          "find": "if !progress_only { Some(true) }\n    else if matches!",
+          "replace": "if !progress_only { Some(false) }\n    else if matches!"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/changes_step.rs",
+          "function": "deliver_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "native_admits_interval": {
+      "defect": "Refuses the advertised maximum wait.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/changes_step.rs",
+          "find": "wait <= max_wait && limit > 0",
+          "replace": "wait < max_wait && limit > 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/changes_step.rs",
+          "function": "admits_interval",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w21_c17_layout_list_nullability": {
       "defect": "Rejects nullable values under a nullable field.",
       "mutate": [

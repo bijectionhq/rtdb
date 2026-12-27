@@ -25581,9 +25581,17 @@ rust/crates/maintenance/src/unit_purge.rs	whole	shell	unless_failed answers the 
 rust/crates/maintenance/src/unit_purge.rs	without	shell	leaves out the files that are set aside
 rust/crates/maintenance/src/walk.rs	each	shell	drives the verified walk one awaited answer at a time
 rust/crates/maintenance/src/walk.rs	unless_failed	shell	passes the first failed item to the all-or-first-error decision
+rust/crates/native-api/src/grpc/changes.rs	applied_changes	shell	Streams schema, restore, permitted rows and trailer with a fresh handoff for each frame.
 rust/crates/native-api/src/grpc/changes.rs	applied_image_array	shell	wraps a retained image buffer or a null Arrow singleton
 rust/crates/native-api/src/grpc/changes.rs	batch_error	shell	converts an Arrow failure to the internal stream status
+rust/crates/native-api/src/grpc/changes.rs	change_batch	shell	Encodes the key and value images selected by row_images and appends the requested position.
+rust/crates/native-api/src/grpc/changes.rs	change_images	shell	Translates the five protobuf image modes into their database counterparts.
+rust/crates/native-api/src/grpc/changes.rs	change_key	shell	Serializes the key fields selected by key_image under the image memory reservation.
+rust/crates/native-api/src/grpc/changes.rs	change_schema	shell	Adds the erased flag and requested applied position to the Arrow schema.
+rust/crates/native-api/src/grpc/changes.rs	change_trailer	shell	Encodes the through cut and whole-page coverage flag in the final frame.
+rust/crates/native-api/src/grpc/changes.rs	decode_changes	shell	Parses table names and database cuts and applies admits_interval and deliver_rows before opening the feed.
 rust/crates/native-api/src/grpc/changes.rs	image_allocation	shell	maps a refused image charge to the wire allocation error
+rust/crates/native-api/src/grpc/changes.rs	open_changes	shell	Checks reader authority, opens the admitted page and obtains the initial delivery headers.
 rust/crates/native-api/src/grpc/changes.rs	restored_frame	shell	constructs the restore frame from the mark and the database
 rust/crates/native-api/src/grpc/changes.rs	schema	shell	declares the fixed Arrow fields of the change stream
 rust/crates/native-api/src/grpc/changes.rs	singleton_binary_array	shell	passes the offset checked by binary_end to the Arrow constructor
