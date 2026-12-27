@@ -925,6 +925,10 @@ A submit within the envelope can still decide a record that no keeper append car
 `StagedBatch::from_decision` measures a large record before it is staged and refuses `LimitExceeded` with `LIMIT_KIND_RECORD_SIZE`.
 The refusal ends that submit alone: no other write of the burst is withdrawn and the writer does not recover.
 Instant-series puts pay the same append and staging budgets as other writes.
+The author also checks the staged database against a 256 MiB default series metadata budget.
+Each retained occurrence reserves directory and extent references before deduplication, and each slot reserves space for its first displacement.
+A decision containing a put that exceeds the budget fails atomically with `LIMIT_KIND_SERIES_BYTES`.
+Erasure, removal-only writes and replay remain available.
 A checkpoint projects committed values into immutable pages and retains their content commitments in the visibility index.
 A submit reads its guards at the ordered predecessor, with at most 8192 predicates, each over at most 1024 filter terms.
 The client forms its submit using separate `Read` calls of at most 64 queries at one cut in a 4 MiB request, with at most 4096 rows per answer page.

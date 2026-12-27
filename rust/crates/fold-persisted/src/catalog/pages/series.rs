@@ -3,7 +3,6 @@
 //! only when it has to publish them under new names.
 use super::{Bytes, PageRef, PageStore, RootImage, ObjectName, Digest, Result, Arc, BTreeMap, corrupt, sha256};
 
-const WIDTH: usize = 256 << 10;
 pub(super) type Directory = Vec<(Digest, u64, Vec<PageRef>)>;
 
 #[derive(Clone, Debug)]
@@ -33,10 +32,11 @@ impl PartialEq for SeriesPages {
 impl Eq for SeriesPages {}
 
 impl SeriesPages {
+    pub(crate) const WIDTH: usize = 256 << 10;
     pub(super) fn installed(directory: Directory) -> Result<Self> {
         let mut entries = BTreeMap::new();
         for (id, length, pages) in directory {
-            if length.div_ceil(WIDTH as u64) != pages.len() as u64 { return Err(corrupt("Wrong series page count")); }
+            if length.div_ceil(Self::WIDTH as u64) != pages.len() as u64 { return Err(corrupt("Wrong series page count")); }
             match pages.as_slice() {
                 [] if id != sha256(&[]) => return Err(corrupt("Wrong empty series value digest")),
                 [only] if only.digest != id => return Err(corrupt("Wrong series page digest")),
@@ -74,7 +74,7 @@ impl SeriesPages {
     }
 
     pub(crate) fn load_scratch(length: u64) -> u64 {
-        if length > WIDTH as u64 { WIDTH as u64 } else { 0 }
+        if length > Self::WIDTH as u64 { Self::WIDTH as u64 } else { 0 }
     }
 
     pub(crate) fn len(&self) -> usize { self.entries.len() }
@@ -92,11 +92,11 @@ impl SeriesPages {
                         store.fetch(*page).await?
                     } else {
                         let len = usize::try_from(length).map_err(|_| corrupt("Oversized series value"))?;
-                        if len.div_ceil(WIDTH) != segment.pages.len() { return Err(corrupt("Wrong series page count")); }
+                        if len.div_ceil(Self::WIDTH) != segment.pages.len() { return Err(corrupt("Wrong series page count")); }
                         let mut out = Vec::with_capacity(len);
                         for &page in &segment.pages {
                             let part = store.fetch(page).await?;
-                            if part.len() != WIDTH.min(len - out.len()) { return Err(corrupt("Wrong series page length")); }
+                            if part.len() != Self::WIDTH.min(len - out.len()) { return Err(corrupt("Wrong series page length")); }
                             out.extend_from_slice(&part);
                         }
                         Bytes::from(out)
@@ -118,7 +118,7 @@ impl SeriesPages {
             let segment = if let Some(prior) = self.entries.get(&id) {
                 prior.clone()
             } else if let Some(data) = value {
-                let pages = data.chunks(WIDTH).map(|part| root.name_bytes(part)).collect::<std::result::Result<_, _>>()?;
+                let pages = data.chunks(Self::WIDTH).map(|part| root.name_bytes(part)).collect::<std::result::Result<_, _>>()?;
                 Segment { length, pages, source: Source::Prepared(data) }
             } else {
                 let held = inherited.entries.get(&id).ok_or_else(|| corrupt("A fork lost a series value"))?;
@@ -164,8 +164,8 @@ impl SeriesPages {
         for segment in self.entries.values() {
             for (slot, page) in segment.pages.iter().enumerate().filter(|(_, page)| fresh(page)) {
                 let Source::Prepared(bytes) = &segment.source else { return Err(corrupt("Unprepared series page")); };
-                let start = slot * WIDTH;
-                out.push((page.name, bytes.slice(start..bytes.len().min(start + WIDTH))));
+                let start = slot * Self::WIDTH;
+                out.push((page.name, bytes.slice(start..bytes.len().min(start + Self::WIDTH))));
             }
         }
         Ok(())

@@ -329,6 +329,8 @@ pub struct HeadLimits {
     pub scoped_holds: usize,
     /// The pin register's budget per class (R45).
     pub pins: rtdb_history::history_pin::PinLimits,
+    /// The most bytes of a root that the instant series may take when a decision puts samples. A fold never refuses by it.
+    pub instant_series_bytes: usize,
 }
 
 impl Default for HeadLimits {
@@ -336,6 +338,7 @@ impl Default for HeadLimits {
         Self {
             tables: 16_384, definitions_per_table: 256, scoped_holds: 256,
             pins: rtdb_history::history_pin::DEFAULT_PIN_LIMITS,
+            instant_series_bytes: rtdb_typed::instant::MAX_INSTANT_SERIES_BYTES,
         }
     }
 }

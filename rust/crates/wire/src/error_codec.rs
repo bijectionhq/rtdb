@@ -399,7 +399,7 @@ mod tests {
 
     #[test]
     fn error_limits_and_data_refusals_use_distinct_numbers() {
-        for limit in [NativeLimit::MemoryBudget, NativeLimit::BatchSize, NativeLimit::RowCount] {
+        for limit in [NativeLimit::MemoryBudget, NativeLimit::BatchSize, NativeLimit::RowCount, NativeLimit::SeriesBytes] {
             let diagnostic = table::limit_number(limit);
             let refusal = table::refused_limit_number(limit);
             assert_ne!(diagnostic, refusal);
@@ -643,6 +643,7 @@ mod tests {
             (Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable), ErrorKind::ForbiddenProtectedRowUnreadable),
             (Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter), ErrorKind::ForbiddenConstraintAboveWriter),
             (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::RowDeadlines)), ErrorKind::IncorrectLimitExceeded),
+            (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::SeriesBytes)), ErrorKind::IncorrectLimitExceeded),
             (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::PinRead)), ErrorKind::IncorrectLimitExceeded),
             (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::PinDurable)), ErrorKind::IncorrectLimitExceeded),
             (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::PinSystem)), ErrorKind::IncorrectLimitExceeded),

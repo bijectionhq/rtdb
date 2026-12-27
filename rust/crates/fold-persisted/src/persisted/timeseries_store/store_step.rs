@@ -13,8 +13,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg(verus_keep_ghost)]
-/// One contribution to the conservative schema-page estimate.
+/// One contribution to the resident catalog budget.
 pub(super) enum RootPart {
     Manifest { times: usize },
     NamedEntry,
@@ -25,7 +24,6 @@ pub(super) enum RootPart {
     EraseSpans { count: usize },
 }
 
-#[cfg(verus_keep_ghost)]
 /// Include the root header even when there are no edit times.
 /// A block and each of its masks carry separate headers.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -51,7 +49,6 @@ pub(super) fn root_charge(part: RootPart) -> usize {
     }
 }
 
-#[cfg(verus_keep_ghost)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if held + added > usize::MAX { usize::MAX as int } else { held + added },
     out >= held, out >= added,
@@ -60,7 +57,6 @@ pub(super) fn root_add(held: usize, added: usize) -> usize {
     held.saturating_add(added)
 }
 
-#[cfg(verus_keep_ghost)]
 /// No puts means no charge to check. A refusal reports the complete measured size.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     match measured {

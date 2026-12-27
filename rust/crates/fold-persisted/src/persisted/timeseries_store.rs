@@ -47,6 +47,7 @@ use block_dates::{MaskRefusal, all_fit, mask_refusal, succeeds};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod block_entry;
 mod values;
+mod budget;
 mod series_masks;
 pub use series_masks::{MasksAt, SeriesMasks};
 pub use sample_retention::{Displaced, DisplacedSamples, LostSamples};
@@ -196,6 +197,7 @@ struct InlineExtent {
     decode_bytes: u64,
     packing_bytes: u64,
     slots: Arc<[SlotImage]>,
+    catalog_bytes: usize,
 }
 
 /// Derived during the one authenticated decode. History validation and page binding
@@ -232,6 +234,7 @@ pub struct PersistedTimeSeriesStore {
     slots: BTreeMap<i64, Vec<(usize, u32)>>,
     /// Indexed by inline block number, derived in the same admission as slots.
     inline: Vec<InlineExtent>,
+    catalog_bytes: usize,
     evidence: Option<InlineEvidence>,
 }
 
@@ -370,10 +373,14 @@ impl PersistedTimeSeriesStore {
         let held = Self::estimate_inline_decode_bytes(payload_bytes, &block, &samples);
         // Packing boundaries must agree between log replay and an installed checkpoint.
         let mut packing_bytes = 1024u64;
+        let mut catalog_bytes = store_step::root_charge(store_step::RootPart::Block { payload: 256 });
         let mut slots = Vec::with_capacity(samples.len());
         for (&origin, sample) in origins.iter().zip(&samples) {
             let image = SlotImage::new(origin, sample, self.value_through)?;
             let length = image.value.map_or(sample.value.len() as u64, |(_, len)| len);
+            // Each slot can be displaced only once. Reserve its mask before the first removal.
+            let mask = store_step::root_charge(store_step::RootPart::Mask { serialized: 32 });
+            catalog_bytes = catalog_bytes.saturating_add(mask).saturating_add(budget::sample_bytes(sample, length));
             slots.push(image);
             let units = sample.units.iter().map(|unit| 512 + unit.len() as u64).sum::<u64>();
             packing_bytes = packing_bytes.saturating_add(512 + sample.label.len() as u64 + units)
@@ -383,7 +390,9 @@ impl PersistedTimeSeriesStore {
             self.evidence = Some(InlineEvidence { since: entry.created_at, index: Index::default() });
         }
         if let Some(evidence) = &mut self.evidence { evidence.append(self.value_through, &entry, origins.into_iter().zip(&samples))?; }
+        self.catalog_bytes = self.catalog_bytes.saturating_add(catalog_bytes);
         self.inline.push(InlineExtent {
+            catalog_bytes,
             decode_bytes: held, packing_bytes,
             slots: slots.into(),
         });
@@ -398,6 +407,7 @@ impl PersistedTimeSeriesStore {
     fn rewind(&mut self, cut: Version) {
         self.blocks.retain(|entry| entry.created_at <= cut);
         self.inline.truncate(self.blocks.len());
+        self.catalog_bytes = self.inline.iter().map(|extent| extent.catalog_bytes).fold(0, usize::saturating_add);
         // Inline blocks are strictly ordered, so rewind only removes a suffix.
         self.slots.retain(|_, chain| {
             chain.truncate(chain.partition_point(|(block, _)| *block < self.blocks.len()));
@@ -485,6 +495,7 @@ pub struct InstantSeriesManifest {
     pub registered_tables: BTreeMap<TableRef, Version>,
     /// Ordered transaction edits at or above the feed floor. Purging never renumbers a surviving event.
     pub events: BTreeMap<Version, Vec<(u64, rtdb_typed::instant::Edit)>>,
+    feed_bytes: usize,
     pub series: BTreeMap<InstantSeriesKey, PersistedTimeSeriesStore>,
     /// Every erase at or above the feed floor that removed a sample of the table. No event tells of it, so the feed of a reader
     /// who may hold the sample ends there. A mark names no place, because a place can name a person. So the feed of another
@@ -706,7 +717,8 @@ impl InstantSeriesManifest {
 
     pub fn record_edits(&mut self, version: Version, edits: &[rtdb_typed::instant::Edit]) {
         if edits.is_empty() { return; }
-        self.events.insert(version, edits.iter().cloned().enumerate().map(|(i, edit)| (i as u64, edit)).collect());
+        let previous = self.events.insert(version, edits.iter().cloned().enumerate().map(|(i, edit)| (i as u64, edit)).collect());
+        if previous.is_some() { self.recount_feed(); } else { self.charge_edits(version, edits); }
     }
 
     /// Ordering uses only commitments and the visibility index.
@@ -896,6 +908,7 @@ impl InstantSeriesManifest {
         let registered = &self.registered_tables;
         self.erased.retain(|table, _| registered.contains_key(table));
         self.events.retain(|at, _| *at <= cut);
+        self.recount_feed();
         self.edit_times.retain(|at, _| *at <= cut);
         self.series.retain(|_, store| {
             store.value_through = self.value_through;
@@ -928,6 +941,7 @@ impl InstantSeriesManifest {
         // A feed page may have stopped inside the floor commit. Its event
         // anchor still selects the rest of that commit after a restart.
         self.events.retain(|at, _| *at >= floor);
+        self.recount_feed();
         self.keep_marks(floor.0, u64::MAX);
         self.edit_times.retain(|at, _| *at >= floor);
         Ok(())
@@ -1130,10 +1144,11 @@ fn decode_manifest_proto(msg: proto::InstantSeriesManifest) -> Result<InstantSer
     let series = decode_manifest_series(msg.series, value_through, retained_floor, &registered_tables)?;
     let mut manifest = InstantSeriesManifest {
         value_through, pages: Default::default(), retained_floor, registered_tables, series, events: BTreeMap::new(), erased: BTreeMap::new(),
-        edit_times: BTreeMap::new(),
+        edit_times: BTreeMap::new(), feed_bytes: 0,
     };
     decode_manifest_erased(&mut manifest, msg.erased_count, msg.erased)?;
     decode_manifest_events(&mut manifest, msg.events)?;
+    manifest.recount_feed();
     decode_manifest_edit_times(&mut manifest, msg.edit_times)?;
     Ok(manifest)
 }

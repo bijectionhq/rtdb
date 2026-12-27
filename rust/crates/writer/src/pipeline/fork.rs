@@ -209,11 +209,7 @@ fn filtered_series(
     let closed = head.snapshot().lineage_erasures().closed_units()
         .map(rtdb_value::key_id::KeyId).collect();
     let mut series = meta.instant_series().rewrite_excluding(&closed)?;
-    series.series.retain(|key, _| filter.admits(&key.table, &key.place, &key.series_id));
-    series.events.retain(|_, edits| {
-        edits.retain(|(_, edit)| filter.admits(&edit.table.table_ref(), &edit.place, &edit.series_id));
-        !edits.is_empty()
-    });
+    series.retain_addresses(|table, place, id| filter.admits(table, place, id));
     // A mark ends the feeds of its table that began before the erase. No reader followed the child before its birth.
     series.erased.clear();
     Ok(series)

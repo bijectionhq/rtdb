@@ -304,6 +304,7 @@ impl InstantSeriesManifest {
             !erased
         })?;
         next.forget_edits(gone, &ended, is_closed, lost);
+        next.recount_feed();
         Ok(next)
     }
 
@@ -374,6 +375,7 @@ impl InstantSeriesManifest {
             });
             !edits.is_empty()
         });
+        next.recount_feed();
         Ok(next)
     }
 

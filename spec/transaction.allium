@@ -2627,6 +2627,10 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- A retained application batch covered by the opened root is checked without repeating its effects.
 -- Its receipt must be original and name the same database and the stream-mapped decision version, exactly as for an uncovered batch.
 
+-- Before append, refuse an authored decision containing a series put with LIMIT_KIND_SERIES_BYTES when the resulting metadata charge exceeds its limit.
+-- The default is 256 MiB per database for retained slots, feed, masks, names and value directory references.
+-- Reserve references per occurrence and per 256 KiB extent independently of deduplication and whether the value is still inline.
+-- Removal-only decisions, erasure and replay of previously decided records bypass this admission.
 -- Project one mixed decision onto an ordinary effect and one series instant.
 -- A put or point retraction covers its instant and a span covers from inclusive to exclusive, with an absent upper bound unbounded.
 -- A put replaces the whole sample including its label, units, expiry and acceptance time.
