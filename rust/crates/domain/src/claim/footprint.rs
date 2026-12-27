@@ -115,7 +115,7 @@ struct Length(usize);
 
 impl std::io::Write for Length {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0 = self.0.saturating_add(bytes.len());
+        self.0 = limits::encoded_after(self.0, bytes.len());
         Ok(bytes.len())
     }
 
@@ -162,6 +162,23 @@ mod tests {
         assert!(limits::footprint_fits(Some(16384)));
         assert!(!limits::footprint_fits(Some(16385)));
         assert!(!limits::footprint_fits(None));
+    }
+
+    #[test]
+    fn encoding_chunks_cross_the_limit_and_saturate_without_short_writes() {
+        use std::io::Write;
+
+        let mut length = Length(MAX_FOOTPRINT_BYTES - 1);
+        assert_eq!(length.write(b"x").unwrap(), 1);
+        assert!(limits::footprint_fits(Some(length.0)));
+        assert_eq!(length.write(b"y").unwrap(), 1);
+        assert!(!limits::footprint_fits(Some(length.0)));
+
+        let mut length = Length(usize::MAX - 1);
+        assert_eq!(length.write(b"xy").unwrap(), 2);
+        assert_eq!(length.0, usize::MAX);
+        assert_eq!(length.write(b"z").unwrap(), 1);
+        assert_eq!(length.0, usize::MAX);
     }
 
     #[test]

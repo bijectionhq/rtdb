@@ -25966,6 +25966,7 @@
         "rtdb_domain::claim::footprint::claim_step::table_allowed": "rust/crates/domain/src/claim/claim_step.rs",
         "rtdb_domain::claim::footprint::claim_step::whole_table": "rust/crates/domain/src/claim/claim_step.rs",
         "rtdb_domain::claim::footprint::limits::coarsen_table": "rust/crates/domain/src/claim/footprint/limits.rs",
+        "rtdb_domain::claim::footprint::limits::encoded_after": "rust/crates/domain/src/claim/footprint/limits.rs",
         "rtdb_domain::claim::footprint::limits::footprint_fits": "rust/crates/domain/src/claim/footprint/limits.rs",
         "rtdb_domain::claim::footprint::limits::may_open_table": "rust/crates/domain/src/claim/footprint/limits.rs",
         "rtdb_domain::claim::footprint::limits::region_fits": "rust/crates/domain/src/claim/footprint/limits.rs",
@@ -26500,6 +26501,12 @@
           "file": "rust/crates/domain/src/principal_revocation.rs",
           "find": "return Err(DeltaRefusal::Foreign);",
           "replace": "return Err(DeltaRefusal::Conflicting);"
+        },
+        "a_long_encoding_wraps_into_the_budget": {
+          "function": "rtdb_domain::claim::footprint::limits::encoded_after",
+          "file": "rust/crates/domain/src/claim/footprint/limits.rs",
+          "find": "total.saturating_add(chunk)",
+          "replace": "total.wrapping_add(chunk)"
         },
         "a_full_table_is_coarsened": {
           "function": "rtdb_domain::claim::footprint::limits::coarsen_table",

@@ -10687,7 +10687,7 @@ rust/crates/domain/src/claim/footprint.rs	from_regions	shell	claim-reads binds e
 rust/crates/domain/src/claim/footprint.rs	include_region	shell	claim-reads binds the update of one table to claim_step::whole_table, coarsen_table and claim_step::keep_parts
 rust/crates/domain/src/claim/footprint.rs	oversized_or_invalid	shell	claim-reads checks that the adapter passes the two endpoints in order and measures the encoding only when the range allows it
 rust/crates/domain/src/claim/footprint.rs	table	shell	borrows the table that each kind of region names
-rust/crates/domain/src/claim/footprint.rs	write	shell	adds the length of the bytes to a count that saturates
+rust/crates/domain/src/claim/footprint.rs	write	shell	Passes the accumulated count and complete chunk length to limits::encoded_after and reports the full write.
 rust/crates/domain/src/claim/reads.rs	default	shell	Initializes the mutex with the empty bounded footprint built by ClaimFootprint::from_regions.
 rust/crates/domain/src/claim/reads.rs	footprint	shell	Clones the current claim footprint under the recorder mutex.
 rust/crates/domain/src/claim/reads.rs	record	shell	Holds the footprint lock and applies the keep, database, take or union result of reads_step::merge.

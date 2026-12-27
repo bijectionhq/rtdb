@@ -7,6 +7,7 @@
   "flags": ["--edition", "2024", "--no-external-by-default"],
   "required_functions": {
     "proof::limits::may_open_table": "rust/crates/domain/src/claim/footprint/limits.rs",
+    "proof::limits::encoded_after": "rust/crates/domain/src/claim/footprint/limits.rs",
     "proof::limits::footprint_fits": "rust/crates/domain/src/claim/footprint/limits.rs",
     "proof::limits::region_fits": "rust/crates/domain/src/claim/footprint/limits.rs",
     "proof::limits::coarsen_table": "rust/crates/domain/src/claim/footprint/limits.rs"
@@ -24,6 +25,23 @@
         "function": "may_open_table",
         "category": "postcondition not satisfied"
       }]
+    },
+    "a_long_encoding_wraps_into_the_budget": {
+      "defect": "A large encoding wraps around and passes the footprint byte limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/claim/footprint/limits.rs",
+          "find": "total.saturating_add(chunk)",
+          "replace": "total.wrapping_add(chunk)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/claim/footprint/limits.rs",
+          "function": "encoded_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "an_unmeasured_footprint_fits": {
       "defect": "An encoding error keeps a footprint whose size is unknown.",

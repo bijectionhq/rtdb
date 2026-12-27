@@ -22,6 +22,8 @@ class ClaimReadShellTests(ShellCase):
              "let fits = fits_footprint(&coarse);", "let fits = true;"),
             ("the length measures the encoding after a successful write",
              "Ok(length.0)", "Ok(0)"),
+            ("the length measures the encoding after a successful write",
+             "limits::encoded_after(self.0, bytes.len())", "limits::encoded_after(0, bytes.len())"),
             ("the byte limit sees the actual serialized footprint including failed measurement",
              "encoded_len(regions).ok()", "Some(regions.len())"),
             ("new transactions begin with an empty bounded footprint",

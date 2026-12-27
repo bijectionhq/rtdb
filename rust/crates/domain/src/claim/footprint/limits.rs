@@ -32,6 +32,15 @@ pub(super) fn region_fits(name: usize, lower: usize, upper: usize) -> bool {
     name <= MAX_REGION_BYTES && lower <= MAX_REGION_BYTES - name && upper <= MAX_REGION_BYTES - name - lower
 }
 
+/// Count every chunk without letting an oversized encoding wrap back under the limit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out as int == if total + chunk <= usize::MAX { total + chunk } else { usize::MAX as int },
+    out <= 16384 <==> total + chunk <= 16384,
+))]
+pub(super) fn encoded_after(total: usize, chunk: usize) -> usize {
+    total.saturating_add(chunk)
+}
+
 /// A failed measurement cannot establish that the footprint fits.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (measured matches Some(bytes) && bytes <= 16384)))]
 pub(super) fn footprint_fits(measured: Option<usize>) -> bool {
