@@ -8,6 +8,8 @@ mod change_feed_step;
 mod native_step;
 #[path = "../../../rust/crates/adapter-api/src/typed/rows/rows_step.rs"]
 mod rows_step;
+#[path = "../../../rust/crates/typed/src/read/arrow_rows_step.rs"]
+mod arrow_rows_step;
 #[path = "../../../rust/crates/geometry/src/topology/topology_step.rs"]
 mod topology_step;
 #[path = "../../../rust/crates/keys/src/family_head/recovery/image/image_step.rs"]

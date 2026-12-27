@@ -112,7 +112,7 @@ rust/crates/adapter-api/src/typed/retention.rs	rust/crates/adapter-api	kernel+te
 rust/crates/adapter-api/src/typed/retention/pin_step.rs	rust/crates/adapter-api	kernel	13	11	0	0	0	0	0	0	0	2	11	0	adapter_pin_counts
 rust/crates/adapter-api/src/typed/round_trip.rs	rust/crates/adapter-api	test	36	0	0	0	0	0	0	0	36	0	0	0	-
 rust/crates/adapter-api/src/typed/rows.rs	rust/crates/adapter-api	kernel+test	63	0	0	1	0	0	0	58	2	2	0	0	-
-rust/crates/adapter-api/src/typed/rows/rows_step.rs	rust/crates/adapter-api	kernel	14	14	0	0	0	0	0	0	0	0	14	0	w13_c10_steps
+rust/crates/adapter-api/src/typed/rows/rows_step.rs	rust/crates/adapter-api	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w13_c10_steps
 rust/crates/adapter-api/src/typed/submit.rs	rust/crates/adapter-api	kernel+test	54	0	0	1	0	0	0	50	3	0	0	0	-
 rust/crates/adapter-api/src/typed/submit/submit_step.rs	rust/crates/adapter-api	kernel	12	10	2	0	0	0	0	0	0	0	12	0	w15_c10_steps
 rust/crates/adapter-api/src/typed/submit_refusal.rs	rust/crates/adapter-api	kernel+test	17	0	0	0	0	0	0	10	7	0	0	0	-
@@ -4866,6 +4866,7 @@ rust/crates/typed/src/read/answer_charge_step.rs	rust/crates/typed	kernel	8	8	0	
 rust/crates/typed/src/read/answer_step.rs	rust/crates/typed	kernel	13	13	0	0	0	0	0	0	0	0	13	0	w16_c06_steps
 rust/crates/typed/src/read/arrow_answer.rs	rust/crates/typed	kernel+test	10	0	0	0	0	0	0	7	2	1	0	0	-
 rust/crates/typed/src/read/arrow_answer_step.rs	rust/crates/typed	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w24_c20_steps
+rust/crates/typed/src/read/arrow_rows_step.rs	rust/crates/typed	kernel	4	4	0	0	0	0	0	0	0	0	4	0	w13_c10_steps
 rust/crates/typed/src/read/batch_cut.rs	rust/crates/typed	kernel	6	4	0	0	0	0	0	0	0	2	4	0	batch_cut
 rust/crates/typed/src/read/bound_step.rs	rust/crates/typed	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w19_c04_steps
 rust/crates/typed/src/read/empty_range.rs	rust/crates/typed	kernel	3	0	0	0	0	1	0	2	0	0	0	0	-

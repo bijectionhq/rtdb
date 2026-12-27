@@ -62,11 +62,11 @@ impl ColumnarRows {
     }
 }
 
-fn arrow_timestamp_type() -> DataType {
+pub(super) fn arrow_timestamp_type() -> DataType {
     DataType::Timestamp(TimeUnit::Microsecond, Some(Arc::from("UTC")))
 }
 
-fn arrow_point_fields() -> Fields {
+pub(super) fn arrow_point_fields() -> Fields {
     Fields::from(vec![
         Field::new("lon", DataType::Float64, false),
         Field::new("lat", DataType::Float64, false),
@@ -100,7 +100,7 @@ pub fn arrow_data_type(ty: &ColumnType) -> DataType {
     }
 }
 
-fn arrow_struct_fields(fields: &[FieldType]) -> Fields {
+pub(super) fn arrow_struct_fields(fields: &[FieldType]) -> Fields {
     Fields::from(
         fields
             .iter()

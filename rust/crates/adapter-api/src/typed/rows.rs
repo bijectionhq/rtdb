@@ -7,17 +7,14 @@ mod rows_step;
 use std::{collections::BTreeMap, io::Cursor, sync::Arc};
 
 use arrow_array::{
-    Array, ArrayRef, BinaryArray, BooleanArray, Decimal128Array, FixedSizeBinaryArray, FixedSizeListArray, Float32Array, Float64Array,
-    Int64Array, ListArray, RecordBatch, StringArray, StructArray, TimestampMicrosecondArray, UInt64Array,
-    builder::{BinaryBuilder, ListBuilder},
+    Array, ArrayRef, BinaryArray, FixedSizeBinaryArray, Float64Array, ListArray, RecordBatch, TimestampMicrosecondArray, UInt64Array,
 };
-use arrow_buffer::{NullBuffer, OffsetBuffer};
 use rtdb_arrow_ipc::{reader::StreamReader, writer::StreamWriter};
-use arrow_schema::{DataType, Field, Fields, Schema, TimeUnit};
+use arrow_schema::{DataType, Field, Schema};
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_typed::model::{self as typed, ColumnType, EXPIRES, F32, F64, FieldType, ID, PLACE, Row, TableDef, UNITS, VALID_FROM, VALID_TO, ValidTime, Value};
-use rtdb_typed::read::{AdapterOrigin, AdapterRow};
+use rtdb_typed::model::{self as typed, ColumnType, EXPIRES, F64, ID, PLACE, Row, TableDef, UNITS, VALID_FROM, VALID_TO, ValidTime, Value};
+use rtdb_typed::read::arrow_rows;
 use rtdb_typed::submit::{ColumnarSubmitBatch, Instant, PutRow, Term};
 use rtdb_wire::status::Status;
 
@@ -36,258 +33,12 @@ fn invalid(message: &'static str) -> Status {
     invalid_request_status(message)
 }
 
-fn utc() -> Option<Arc<str>> {
-    Some(Arc::from("UTC"))
-}
-
-fn timestamp_type() -> DataType {
-    DataType::Timestamp(TimeUnit::Microsecond, utc())
-}
-
-fn point_fields() -> Fields {
-    Fields::from(vec![Field::new("lon", DataType::Float64, false), Field::new("lat", DataType::Float64, false)])
-}
-
 pub(super) use rtdb_typed::read::arrow_field as field;
+pub use rtdb_typed::read::arrow_rows::{ReadExtra, ReadExtras};
+pub(super) use rtdb_typed::read::arrow_rows::timestamps;
 
-fn struct_fields(fields: &[FieldType]) -> Fields {
-    Fields::from(fields.iter().map(|field_type| field(&field_type.name, &field_type.ty, field_type.nullable)).collect::<Vec<_>>())
-}
-
-fn system_fields() -> Vec<Field> {
-    vec![
-        Field::new(ID, DataType::Binary, false),
-        Field::new(PLACE, DataType::Binary, false),
-        Field::new(UNITS, DataType::List(Arc::new(Field::new("item", DataType::Binary, false))), false),
-        Field::new(VALID_FROM, timestamp_type(), true),
-        Field::new(VALID_TO, timestamp_type(), true),
-        Field::new(EXPIRES, timestamp_type(), true),
-    ]
-}
-
-/// What a read attaches to each answered row.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct ReadExtra {
-    pub origin: u64,
-    /// The ancestor database that wrote the version; `None` for this database.
-    pub origin_database: Option<[u8; 16]>,
-    pub score: Option<f64>,
-    /// Commit system time in microseconds since the Unix epoch when `PrimaryRows.include_system_from` is true.
-    pub system_from: Option<i64>,
-}
-
-impl ReadExtra {
-    pub(super) fn of(origin: &AdapterOrigin, score: Option<f64>) -> Self {
-        let (origin, origin_database) = match origin {
-            AdapterOrigin::Committed { database, position } => (*position, *database),
-            AdapterOrigin::Staged => (0, None),
-        };
-        Self { origin, origin_database, score, system_from: None }
-    }
-}
-
-pub enum ReadExtras<'a> {
-    Rows(&'a [ReadExtra]),
-    RowsWithSystemFrom(&'a [ReadExtra]),
-    Ranked(&'a [ReadExtra]),
-}
-
-fn mismatch() -> Status { invalid("a typed value does not fit its column") }
-
-pub(super) fn build(ty: &ColumnType, values: &[&Value]) -> Result<ArrayRef, Status> {
-    match ty {
-        ColumnType::Vector { dims } => build_vector(*dims, values),
-        ColumnType::Point => build_points(values),
-        ColumnType::List(element) => build_list(ty, element, values),
-        ColumnType::Struct(fields) => build_struct(ty, fields, values),
-        ColumnType::Decimal { precision, scale } => build_decimal(ty, *precision, *scale, values),
-        scalar => build_scalar(scalar, values),
-    }
-}
-
-fn build_decimal(ty: &ColumnType, precision: u8, scale: u8, values: &[&Value]) -> Result<ArrayRef, Status> {
-    let coefficients = values.iter().map(|value| match value {
-        Value::Null => Ok(None),
-        Value::Decimal { unscaled, .. } if ty.admits(value) => Ok(Some(*unscaled)),
-        _ => Err(mismatch()),
-    }).collect::<Result<Decimal128Array, _>>()?;
-    Ok(Arc::new(coefficients.with_precision_and_scale(precision, scale as i8).map_err(|_| mismatch())?))
-}
-
-fn build_scalar(ty: &ColumnType, values: &[&Value]) -> Result<ArrayRef, Status> {
-    match ty {
-        ColumnType::Bool => booleans(values),
-        ColumnType::Int64 => integers(values),
-        ColumnType::Float64 => floats(values),
-        ColumnType::Utf8 => strings(values),
-        ColumnType::Geometry => geometries(values),
-        ColumnType::Binary | ColumnType::Id => binaries(values),
-        ColumnType::Timestamp => timestamp_values(values),
-        ColumnType::Vector { .. } | ColumnType::Point | ColumnType::List(_) | ColumnType::Struct(_)
-        | ColumnType::Decimal { .. } => Err(mismatch()),
-    }
-}
-
-fn booleans(values: &[&Value]) -> Result<ArrayRef, Status> {
-    Ok(Arc::new(values.iter().map(|value| match value {
-        Value::Bool(value) => Ok(Some(*value)),
-        Value::Null => Ok(None),
-        _ => Err(mismatch()),
-    }).collect::<Result<BooleanArray, _>>()?))
-}
-
-fn integers(values: &[&Value]) -> Result<ArrayRef, Status> {
-    Ok(Arc::new(values.iter().map(|value| match value {
-        Value::Int64(value) => Ok(Some(*value)),
-        Value::Null => Ok(None),
-        _ => Err(mismatch()),
-    }).collect::<Result<Int64Array, _>>()?))
-}
-
-fn floats(values: &[&Value]) -> Result<ArrayRef, Status> {
-    Ok(Arc::new(values.iter().map(|value| match value {
-        Value::Float64(F64(value)) => Ok(Some(*value)),
-        Value::Null => Ok(None),
-        _ => Err(mismatch()),
-    }).collect::<Result<Float64Array, _>>()?))
-}
-
-fn strings(values: &[&Value]) -> Result<ArrayRef, Status> {
-    Ok(Arc::new(values.iter().map(|value| match value {
-        Value::Utf8(value) => Ok(Some(value.as_str())),
-        Value::Null => Ok(None),
-        _ => Err(mismatch()),
-    }).collect::<Result<StringArray, _>>()?))
-}
-
-fn geometries(values: &[&Value]) -> Result<ArrayRef, Status> {
-    Ok(Arc::new(values.iter().map(|value| match value {
-        Value::Geometry(wkb) => Ok(Some(wkb.as_slice())),
-        Value::Null => Ok(None),
-        _ => Err(mismatch()),
-    }).collect::<Result<BinaryArray, _>>()?))
-}
-
-fn binaries(values: &[&Value]) -> Result<ArrayRef, Status> {
-    Ok(Arc::new(values.iter().map(|value| match value {
-        Value::Binary(value) | Value::Id(value) => Ok(Some(value.as_slice())),
-        Value::Null => Ok(None),
-        _ => Err(mismatch()),
-    }).collect::<Result<BinaryArray, _>>()?))
-}
-
-fn timestamp_values(values: &[&Value]) -> Result<ArrayRef, Status> {
-    Ok(Arc::new(values.iter().map(|value| match value {
-        Value::Timestamp(value) => Ok(Some(*value)),
-        Value::Null => Ok(None),
-        _ => Err(mismatch()),
-    }).collect::<Result<TimestampMicrosecondArray, _>>()?.with_timezone("UTC")))
-}
-
-fn build_vector(dims: u16, values: &[&Value]) -> Result<ArrayRef, Status> {
-    let width = usize::from(dims);
-    let mut items = Vec::with_capacity(values.len() * width);
-    let mut valid = Vec::with_capacity(values.len());
-    for value in values {
-        match value {
-            Value::Vector(vector) if rows_step::vector_width(vector.len(), width) => {
-                items.extend(vector.iter().map(|F32(item)| *item));
-                valid.push(true);
-            }
-            Value::Null => {
-                items.extend(std::iter::repeat_n(0.0, width));
-                valid.push(false);
-            }
-            _ => return Err(mismatch()),
-        }
-    }
-    let valid = NullBuffer::from(valid);
-    let items = Float32Array::new(items.into(), marks_below(&valid).map(|marks| marks.expand(width)));
-    let item = Arc::new(Field::new("item", DataType::Float32, false));
-    Ok(Arc::new(FixedSizeListArray::try_new(item, i32::from(dims), Arc::new(items), Some(valid))
-        .map_err(|_| mismatch())?))
-}
-
-fn build_points(values: &[&Value]) -> Result<ArrayRef, Status> {
-    let (mut lons, mut lats, mut valid) = (Vec::new(), Vec::new(), Vec::new());
-    for value in values {
-        match value {
-            Value::Point { lon: F64(lon), lat: F64(lat) } => {
-                lons.push(*lon);
-                lats.push(*lat);
-                valid.push(true);
-            }
-            Value::Null => {
-                lons.push(0.0);
-                lats.push(0.0);
-                valid.push(false);
-            }
-            _ => return Err(mismatch()),
-        }
-    }
-    let valid = NullBuffer::from(valid);
-    let axis = |degrees: Vec<f64>| Arc::new(Float64Array::new(degrees.into(), marks_below(&valid).cloned())) as ArrayRef;
-    let columns = vec![axis(lons), axis(lats)];
-    Ok(Arc::new(StructArray::try_new(point_fields(), columns, Some(valid)).map_err(|_| mismatch())?))
-}
-
-fn build_list(ty: &ColumnType, element: &ColumnType, values: &[&Value]) -> Result<ArrayRef, Status> {
-    let mut lengths = Vec::with_capacity(values.len());
-    let mut items = Vec::new();
-    let mut valid = Vec::with_capacity(values.len());
-    for value in values {
-        let start = items.len();
-        match value {
-            Value::List(list) if ty.holds(value) => {
-                items.extend(list.iter());
-                valid.push(true);
-            }
-            Value::Null => valid.push(false),
-            _ => return Err(mismatch()),
-        }
-        lengths.push(rows_step::list_length(start, items.len()));
-    }
-    let child = build(element, &items)?;
-    Ok(Arc::new(ListArray::try_new(
-        Arc::new(field("item", element, true)), OffsetBuffer::from_lengths(lengths),
-        child, Some(NullBuffer::from(valid)),
-    ).map_err(|_| mismatch())?))
-}
-
-fn struct_validity(ty: &ColumnType, values: &[&Value]) -> Result<Vec<bool>, Status> {
-    let mut valid = Vec::with_capacity(values.len());
-    for value in values {
-        match value {
-            Value::Struct(_) if ty.holds(value) => valid.push(true),
-            Value::Null => valid.push(false),
-            _ => return Err(mismatch()),
-        }
-    }
-    Ok(valid)
-}
-
-fn build_struct(ty: &ColumnType, fields: &[FieldType], values: &[&Value]) -> Result<ArrayRef, Status> {
-    let valid = struct_validity(ty, values)?;
-    let null = Value::Null;
-    if fields.is_empty() {
-        return Ok(Arc::new(StructArray::new_empty_fields(values.len(), Some(NullBuffer::from(valid)))));
-    }
-    let columns = fields.iter().map(|field_type| {
-        let children: Vec<&Value> = values.iter().map(|value| match value {
-            Value::Struct(members) => members.get(&field_type.name).unwrap_or(&null),
-            _ => &null,
-        }).collect();
-        build(&field_type.ty, &children)
-    }).collect::<Result<Vec<_>, _>>()?;
-    Ok(Arc::new(StructArray::try_new(struct_fields(fields), columns, Some(NullBuffer::from(valid))).map_err(|_| mismatch())?))
-}
-
-/// What the children of a column say of its rows. They are null where the column is, as in a page that is cleared.
-fn marks_below(valid: &NullBuffer) -> Option<&NullBuffer> { rows_step::propagate_nulls(valid.null_count()).then_some(valid) }
-
-pub(super) fn timestamps(values: impl Iterator<Item = Option<i64>>) -> ArrayRef {
-    Arc::new(TimestampMicrosecondArray::from_iter(values).with_timezone("UTC"))
-}
+/// One column of a declared type, for the streams that this crate lays out itself.
+pub(super) fn build(ty: &ColumnType, values: &[&Value]) -> Result<ArrayRef, Status> { arrow_rows::build(ty, values).map_err(invalid) }
 
 /// Encode `rows` of the table `def` as one Arrow IPC stream, with `extras` when they answer a read.
 pub fn encode(def: &TableDef, rows: &[Row], extras: Option<ReadExtras<'_>>) -> Result<Bytes, Status> {
@@ -299,66 +50,8 @@ pub(super) fn encode_columns<'d, 'r>(
     declared: impl Iterator<Item = &'d typed::ColumnDef>, rows: impl Iterator<Item = &'r Row> + Clone,
     extras: Option<ReadExtras<'_>>, memory: Option<&Arc<MemoryBudget>>,
 ) -> Result<Bytes, Status> {
-    let valid_from = rows.clone().map(|row| rows_step::encoded_from(row.valid == ValidTime::ALWAYS, row.valid.from));
-    encode_built(&built(declared, rows, valid_from, extras)?, memory)
-}
-
-/// The batch that a cell would answer with these rows of `def`, for a caller in the process of the database.
-pub fn answered_batch(def: &TableDef, rows: &[AdapterRow]) -> Result<RecordBatch, Status> {
-    let extras: Vec<_> = rows.iter().map(|(_, origin)| ReadExtra::of(origin, None)).collect();
-    let rows = rows.iter().map(|(row, _)| row);
-    let valid_from = rows.clone().map(|row| rows_step::encoded_from(row.valid == ValidTime::ALWAYS, row.valid.from));
-    built(def.columns.iter(), rows, valid_from, Some(ReadExtras::Rows(&extras)))
-}
-
-fn built<'d, 'r>(
-    declared: impl Iterator<Item = &'d typed::ColumnDef>, rows: impl Iterator<Item = &'r Row> + Clone,
-    valid_from: impl Iterator<Item = Option<i64>>, extras: Option<ReadExtras<'_>>,
-) -> Result<RecordBatch, Status> {
-    let mut fields = system_fields();
-    let mut columns: Vec<ArrayRef> = Vec::with_capacity(fields.len() + declared.size_hint().0 + 3);
-    columns.push(Arc::new(rows.clone().map(|row| Some(row.id.as_slice())).collect::<BinaryArray>()));
-    columns.push(Arc::new(rows.clone().map(|row| Some(row.place.as_slice())).collect::<BinaryArray>()));
-    let mut units = ListBuilder::new(BinaryBuilder::new()).with_field(Arc::new(Field::new("item", DataType::Binary, false)));
-    for row in rows.clone() {
-        for unit in &row.units { units.values().append_value(unit); }
-        units.append(true);
-    }
-    columns.push(Arc::new(units.finish()));
-    columns.push(timestamps(valid_from));
-    columns.push(timestamps(rows.clone().map(|row| row.valid.to)));
-    columns.push(timestamps(rows.clone().map(|row| row.expires)));
-    let null = Value::Null;
-    for column in declared {
-        let values: Vec<&Value> = rows.clone().map(|row| row.columns.get(&column.name).unwrap_or(&null)).collect();
-        fields.push(field(&column.name, &column.ty, true));
-        columns.push(build(&column.ty, &values)?);
-    }
-    if let Some(extras) = extras {
-        append_extras(extras, &mut fields, &mut columns)?;
-    }
-    RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).map_err(|_| invalid("typed rows do not form a batch"))
-}
-
-fn append_extras(extras: ReadExtras<'_>, fields: &mut Vec<Field>, columns: &mut Vec<ArrayRef>) -> Result<(), Status> {
-    let ranked = matches!(extras, ReadExtras::Ranked(_));
-    let with_system_from = matches!(extras, ReadExtras::RowsWithSystemFrom(_));
-    let (ReadExtras::Rows(extras) | ReadExtras::RowsWithSystemFrom(extras) | ReadExtras::Ranked(extras)) = extras;
-    fields.push(Field::new(ORIGIN, DataType::UInt64, false));
-    columns.push(Arc::new(extras.iter().map(|extra| extra.origin).collect::<UInt64Array>()));
-    fields.push(Field::new(ORIGIN_DATABASE, DataType::FixedSizeBinary(16), true));
-    columns.push(Arc::new(FixedSizeBinaryArray::try_from_sparse_iter_with_size(
-        extras.iter().map(|extra| extra.origin_database), 16,
-    ).map_err(|_| invalid("an origin database is not sixteen bytes"))?));
-    if with_system_from {
-        fields.push(Field::new(SYSTEM_FROM, timestamp_type(), true));
-        columns.push(timestamps(extras.iter().map(|extra| extra.system_from)));
-    }
-    if ranked {
-        fields.push(Field::new(SCORE, DataType::Float64, true));
-        columns.push(Arc::new(extras.iter().map(|extra| extra.score).collect::<Float64Array>()));
-    }
-    Ok(())
+    let valid_from = rows.clone().map(arrow_rows::valid_from);
+    encode_built(&arrow_rows::built(declared, rows, valid_from, extras).map_err(invalid)?, memory)
 }
 
 /// Stream an already-projected wire-schema `RecordBatch` directly into an Arrow IPC stream,
@@ -664,14 +357,14 @@ pub fn decode_submit_columnar(bytes: &[u8], memory: &Arc<MemoryBudget>) -> Resul
 
 pub(super) fn encode_submit(layout: &TableDef, rows: Vec<SubmitRow>) -> Result<Bytes, Status> {
     let (rows, valid_from): (Vec<_>, Vec<_>) = rows.into_iter().map(|row| (row.row, row.valid_from)).unzip();
-    encode_built(&built(layout.columns.iter(), rows.iter(), valid_from.into_iter(), None)?, None)
+    encode_built(&arrow_rows::built(layout.columns.iter(), rows.iter(), valid_from.into_iter(), None).map_err(invalid)?, None)
 }
 
 /// Change streams have one canonical envelope and a distinct set of declared fields.
 pub(super) fn change_layout(bytes: &[u8]) -> Result<TableDef, Status> {
     let reader = open(Cursor::new(bytes), "invalid change stream")?;
     let schema = reader.schema();
-    let system = system_fields();
+    let system = arrow_rows::system_fields();
     let mut names = std::collections::BTreeSet::new();
     if !rows_step::system_prefix(schema.fields().len(), system.len())
         || schema.fields().iter().zip(&system).any(|(actual, expected)| actual.as_ref() != expected)
@@ -695,6 +388,7 @@ pub(super) fn column_type(field: &Field) -> Result<ColumnType, Status> {
 
 #[cfg(test)]
 mod tests {
+    use arrow_array::StringArray;
     use rtdb_budget::errors::{MEMORY_BUDGET_EXCEEDED, READ_OVER_MEMORY};
 
     use super::*;

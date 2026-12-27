@@ -409,11 +409,8 @@
         "rtdb_adapter_api::typed::retention::pin_step::write_class": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
         "rtdb_adapter_api::typed::retention::pin_step::write_holding": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
         "rtdb_adapter_api::typed::rows::rows_step::database_allowed": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
-        "rtdb_adapter_api::typed::rows::rows_step::encoded_from": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
-        "rtdb_adapter_api::typed::rows::rows_step::list_length": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
         "rtdb_adapter_api::typed::rows::rows_step::lower_bound": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
         "rtdb_adapter_api::typed::rows::rows_step::missing_time": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
-        "rtdb_adapter_api::typed::rows::rows_step::propagate_nulls": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
         "rtdb_adapter_api::typed::rows::rows_step::read_has_time": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
         "rtdb_adapter_api::typed::rows::rows_step::row_address": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
         "rtdb_adapter_api::typed::rows::rows_step::score_valid": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
@@ -421,7 +418,6 @@
         "rtdb_adapter_api::typed::rows::rows_step::stream_ended": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
         "rtdb_adapter_api::typed::rows::rows_step::system_column": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
         "rtdb_adapter_api::typed::rows::rows_step::system_prefix": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
-        "rtdb_adapter_api::typed::rows::rows_step::vector_width": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
         "rtdb_adapter_api::typed::submit::submit_step::all_distinct": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
         "rtdb_adapter_api::typed::submit::submit_step::cell_fits": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
         "rtdb_adapter_api::typed::submit::submit_step::held_through": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
@@ -1772,18 +1768,6 @@
           "find": "    origin != 0 || !named\n}",
           "replace": "    !named\n}"
         },
-        "w13_c10_rows_encoded_from": {
-          "function": "rtdb_adapter_api::typed::rows::rows_step::encoded_from",
-          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
-          "find": "    if always { None } else { Some(from) }\n}",
-          "replace": "    Some(from)\n}"
-        },
-        "w13_c10_rows_list_length": {
-          "function": "rtdb_adapter_api::typed::rows::rows_step::list_length",
-          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
-          "find": "    after - before\n}",
-          "replace": "    after\n}"
-        },
         "w13_c10_rows_lower_bound": {
           "function": "rtdb_adapter_api::typed::rows::rows_step::lower_bound",
           "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
@@ -1795,12 +1779,6 @@
           "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
           "find": "    origin > 0 && !present\n}",
           "replace": "    origin > 1 && !present\n}"
-        },
-        "w13_c10_rows_propagate_nulls": {
-          "function": "rtdb_adapter_api::typed::rows::rows_step::propagate_nulls",
-          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
-          "find": "    nulls != 0\n}",
-          "replace": "    nulls > 1\n}"
         },
         "w13_c10_rows_read_has_time": {
           "function": "rtdb_adapter_api::typed::rows::rows_step::read_has_time",
@@ -1843,12 +1821,6 @@
           "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
           "find": "    actual >= required\n}",
           "replace": "    actual > required\n}"
-        },
-        "w13_c10_rows_vector_width": {
-          "function": "rtdb_adapter_api::typed::rows::rows_step::vector_width",
-          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
-          "find": "    actual == width\n}",
-          "replace": "    actual <= width\n}"
         },
         "w14_c01_answer_components_sound": {
           "function": "rtdb_adapter_api::typed::answer::answer_step::components_sound",
@@ -111681,6 +111653,10 @@
         "rtdb_typed::read::arrow_answer::arrow_answer_step::reserved": "rust/crates/typed/src/read/arrow_answer_step.rs",
         "rtdb_typed::read::arrow_answer::arrow_answer_step::valid_from": "rust/crates/typed/src/read/arrow_answer_step.rs",
         "rtdb_typed::read::arrow_answer::arrow_answer_step::valid_score": "rust/crates/typed/src/read/arrow_answer_step.rs",
+        "rtdb_typed::read::arrow_rows::arrow_rows_step::encoded_from": "rust/crates/typed/src/read/arrow_rows_step.rs",
+        "rtdb_typed::read::arrow_rows::arrow_rows_step::list_length": "rust/crates/typed/src/read/arrow_rows_step.rs",
+        "rtdb_typed::read::arrow_rows::arrow_rows_step::propagate_nulls": "rust/crates/typed/src/read/arrow_rows_step.rs",
+        "rtdb_typed::read::arrow_rows::arrow_rows_step::vector_width": "rust/crates/typed/src/read/arrow_rows_step.rs",
         "rtdb_typed::read::batch_cut::CursorCut::cut": "rust/crates/typed/src/read/batch_cut.rs",
         "rtdb_typed::read::batch_cut::joined": "rust/crates/typed/src/read/batch_cut.rs",
         "rtdb_typed::read::batch_cut::names_database": "rust/crates/typed/src/read/batch_cut.rs",
@@ -112606,12 +112582,6 @@
           "find": "Some(alike) => if live || alike {",
           "replace": "Some(alike) => if alike {"
         },
-        "a_new_copy_counts_as_one_that_went_ahead": {
-          "function": "rtdb_typed::judge::held_account::account",
-          "file": "rust/crates/typed/src/judge/held_account.rs",
-          "find": "        each_version_counts_once(versions@);\n    }\n    out\n",
-          "replace": "        each_version_counts_once(versions@);\n    }\n    Account { ahead: out.puts.len() as u64, puts: out.puts }\n"
-        },
         "a_match_is_told_as_none": {
           "function": "rtdb_typed::judge::judge_step::any_matches",
           "file": "rust/crates/typed/src/judge/judge_step.rs",
@@ -112641,6 +112611,12 @@
           "file": "rust/crates/typed/src/query/group_limits.rs",
           "find": "if value < 0 { Term::Negative }",
           "replace": "if value < -1 { Term::Negative }"
+        },
+        "a_new_copy_counts_as_one_that_went_ahead": {
+          "function": "rtdb_typed::judge::held_account::account",
+          "file": "rust/crates/typed/src/judge/held_account.rs",
+          "find": "        each_version_counts_once(versions@);\n    }\n    out\n",
+          "replace": "        each_version_counts_once(versions@);\n    }\n    Account { ahead: out.puts.len() as u64, puts: out.puts }\n"
         },
         "a_new_page_has_no_room": {
           "function": "rtdb_typed::read::row_page::RowPage::new",
@@ -115761,6 +115737,30 @@
           "file": "rust/crates/typed/src/maintained/maintained_step.rs",
           "find": "pub(crate) fn visit_peers(pairs: bool, was_present: bool) -> bool {\n    pairs || !was_present\n}",
           "replace": "pub(crate) fn visit_peers(pairs: bool, was_present: bool) -> bool {\n    pairs && !was_present\n}"
+        },
+        "w13_c10_rows_encoded_from": {
+          "function": "rtdb_typed::read::arrow_rows::arrow_rows_step::encoded_from",
+          "file": "rust/crates/typed/src/read/arrow_rows_step.rs",
+          "find": "    if always { None } else { Some(from) }\n}",
+          "replace": "    Some(from)\n}"
+        },
+        "w13_c10_rows_list_length": {
+          "function": "rtdb_typed::read::arrow_rows::arrow_rows_step::list_length",
+          "file": "rust/crates/typed/src/read/arrow_rows_step.rs",
+          "find": "    after - before\n}",
+          "replace": "    after\n}"
+        },
+        "w13_c10_rows_propagate_nulls": {
+          "function": "rtdb_typed::read::arrow_rows::arrow_rows_step::propagate_nulls",
+          "file": "rust/crates/typed/src/read/arrow_rows_step.rs",
+          "find": "    nulls != 0\n}",
+          "replace": "    nulls > 1\n}"
+        },
+        "w13_c10_rows_vector_width": {
+          "function": "rtdb_typed::read::arrow_rows::arrow_rows_step::vector_width",
+          "file": "rust/crates/typed/src/read/arrow_rows_step.rs",
+          "find": "    actual == width\n}",
+          "replace": "    actual <= width\n}"
         },
         "w14_c05_family_subjects_page_budget": {
           "function": "rtdb_typed::erase::member_reply::page_budget",

@@ -766,17 +766,8 @@ rust/crates/adapter-api/src/typed/retention.rs	feed_pin_terms	shell	transposes o
 rust/crates/adapter-api/src/typed/retention.rs	from	shell	packs holding and register fields from pin_step::write_holding, count and write_class
 rust/crates/adapter-api/src/typed/retention.rs	pin_register_accounts	shell	maps feed_pin_account over the accounts in request order
 rust/crates/adapter-api/src/typed/retention.rs	try_from	shell	uses DatabaseId::from_slice, PinClass::from_number and present on carried::pin for feed identifiers, read_holding for holding fields and class_rows with read_classes for register width, order and counts
-rust/crates/adapter-api/src/typed/rows.rs	append_extras	shell	converts typed cells and Arrow arrays under the wire schema
-rust/crates/adapter-api/src/typed/rows.rs	binaries	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	binary	shell	converts typed cells and Arrow arrays under the wire schema
-rust/crates/adapter-api/src/typed/rows.rs	booleans	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	build	shell	converts typed cells and Arrow arrays under the wire schema
-rust/crates/adapter-api/src/typed/rows.rs	build_decimal	shell	converts typed cells and Arrow arrays under the wire schema
-rust/crates/adapter-api/src/typed/rows.rs	build_list	shell	converts typed cells and Arrow arrays under the wire schema
-rust/crates/adapter-api/src/typed/rows.rs	build_points	shell	converts typed cells and Arrow arrays under the wire schema
-rust/crates/adapter-api/src/typed/rows.rs	build_scalar	shell	converts typed cells and Arrow arrays under the wire schema
-rust/crates/adapter-api/src/typed/rows.rs	build_struct	shell	builds nullable Arrow children under the declared field types
-rust/crates/adapter-api/src/typed/rows.rs	build_vector	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	change_layout	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	check_columns	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	check_read_fields	shell	converts typed cells and Arrow arrays under the wire schema
@@ -795,16 +786,9 @@ rust/crates/adapter-api/src/typed/rows.rs	encode_batch	shell	converts typed cell
 rust/crates/adapter-api/src/typed/rows.rs	encode_built	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	encode_columns	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	encode_submit	shell	converts typed cells and Arrow arrays under the wire schema
-rust/crates/adapter-api/src/typed/rows.rs	built	shell	converts typed cells and Arrow arrays under the wire schema
-rust/crates/adapter-api/src/typed/rows.rs	floats	shell	converts typed cells and Arrow arrays under the wire schema
-rust/crates/adapter-api/src/typed/rows.rs	geometries	shell	converts typed cells and Arrow arrays under the wire schema
-rust/crates/adapter-api/src/typed/rows.rs	integers	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	invalid	shell	converts typed cells and Arrow arrays under the wire schema
-rust/crates/adapter-api/src/typed/rows.rs	marks_below	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	micros	shell	converts typed cells and Arrow arrays under the wire schema
-rust/crates/adapter-api/src/typed/rows.rs	mismatch	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	open	shell	converts typed cells and Arrow arrays under the wire schema
-rust/crates/adapter-api/src/typed/rows.rs	point_fields	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	put	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	read_column	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	read_extra	shell	converts typed cells and Arrow arrays under the wire schema
@@ -812,16 +796,8 @@ rust/crates/adapter-api/src/typed/rows.rs	read_origin	shell	converts typed cells
 rust/crates/adapter-api/src/typed/rows.rs	read_score	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	read_system_from	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	require_end	shell	converts typed cells and Arrow arrays under the wire schema
-rust/crates/adapter-api/src/typed/rows.rs	strings	shell	converts typed cells and Arrow arrays under the wire schema
-rust/crates/adapter-api/src/typed/rows.rs	struct_fields	shell	converts typed cells and Arrow arrays under the wire schema
-rust/crates/adapter-api/src/typed/rows.rs	struct_validity	shell	converts typed cells and Arrow arrays under the wire schema
-rust/crates/adapter-api/src/typed/rows.rs	system_fields	shell	converts typed cells and Arrow arrays under the wire schema
-rust/crates/adapter-api/src/typed/rows.rs	timestamp_type	shell	converts typed cells and Arrow arrays under the wire schema
-rust/crates/adapter-api/src/typed/rows.rs	timestamp_values	shell	converts typed cells and Arrow arrays under the wire schema
-rust/crates/adapter-api/src/typed/rows.rs	timestamps	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	unread	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	untyped_layout	shell	converts typed cells and Arrow arrays under the wire schema
-rust/crates/adapter-api/src/typed/rows.rs	utc	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	value_at	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	write_batch	shell	writes one IPC batch under the caller’s reply byte budget
 rust/crates/adapter-api/src/typed/submit.rs	add_to_wire	shell	copies a bounded add to the wire
@@ -38104,6 +38080,29 @@ rust/crates/typed/src/read/arrow_answer.rs	validate_address	shell	Projects the o
 rust/crates/typed/src/read/arrow_answer.rs	validate_column	shell	Checks the expected Arrow type and delegates the array to the writer validator.
 rust/crates/typed/src/read/arrow_answer.rs	validate_rows	shell	Projects nullable arrays into address and start decisions before validating row times.
 rust/crates/typed/src/read/arrow_answer.rs	value_at	shell	Checks physical type agreement before passing the field and cell to the shared decoder.
+rust/crates/typed/src/read/arrow_rows.rs	answered_batch	shell	converts typed cells and Arrow arrays under the wire schema
+rust/crates/typed/src/read/arrow_rows.rs	append_extras	shell	converts typed cells and Arrow arrays under the wire schema
+rust/crates/typed/src/read/arrow_rows.rs	binaries	shell	converts typed cells and Arrow arrays under the wire schema
+rust/crates/typed/src/read/arrow_rows.rs	booleans	shell	converts typed cells and Arrow arrays under the wire schema
+rust/crates/typed/src/read/arrow_rows.rs	build	shell	converts typed cells and Arrow arrays under the wire schema
+rust/crates/typed/src/read/arrow_rows.rs	build_decimal	shell	converts typed cells and Arrow arrays under the wire schema
+rust/crates/typed/src/read/arrow_rows.rs	build_list	shell	converts typed cells and Arrow arrays under the wire schema
+rust/crates/typed/src/read/arrow_rows.rs	build_points	shell	converts typed cells and Arrow arrays under the wire schema
+rust/crates/typed/src/read/arrow_rows.rs	build_scalar	shell	converts typed cells and Arrow arrays under the wire schema
+rust/crates/typed/src/read/arrow_rows.rs	build_struct	shell	builds nullable Arrow children under the declared field types
+rust/crates/typed/src/read/arrow_rows.rs	build_vector	shell	converts typed cells and Arrow arrays under the wire schema
+rust/crates/typed/src/read/arrow_rows.rs	built	shell	converts typed cells and Arrow arrays under the wire schema
+rust/crates/typed/src/read/arrow_rows.rs	floats	shell	converts typed cells and Arrow arrays under the wire schema
+rust/crates/typed/src/read/arrow_rows.rs	geometries	shell	converts typed cells and Arrow arrays under the wire schema
+rust/crates/typed/src/read/arrow_rows.rs	integers	shell	converts typed cells and Arrow arrays under the wire schema
+rust/crates/typed/src/read/arrow_rows.rs	marks_below	shell	converts typed cells and Arrow arrays under the wire schema
+rust/crates/typed/src/read/arrow_rows.rs	of	shell	converts typed cells and Arrow arrays under the wire schema
+rust/crates/typed/src/read/arrow_rows.rs	strings	shell	converts typed cells and Arrow arrays under the wire schema
+rust/crates/typed/src/read/arrow_rows.rs	struct_validity	shell	converts typed cells and Arrow arrays under the wire schema
+rust/crates/typed/src/read/arrow_rows.rs	system_fields	shell	converts typed cells and Arrow arrays under the wire schema
+rust/crates/typed/src/read/arrow_rows.rs	timestamp_values	shell	converts typed cells and Arrow arrays under the wire schema
+rust/crates/typed/src/read/arrow_rows.rs	timestamps	shell	converts typed cells and Arrow arrays under the wire schema
+rust/crates/typed/src/read/arrow_rows.rs	valid_from	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/typed/src/read/empty_range.rs	answer	shell	opens the admitted history and maps the signed read through first_version and witness_after to its exact held range
 rust/crates/typed/src/read/empty_range.rs	check_scope	shell	projects query shape and reader scope into scope_permits and maps denial to PermissionDenied
 rust/crates/typed/src/read/empty_range.rs	first_occupied	shell	reads the count at the first version and the net change of each later commit; occupied::first_occupied decides on both

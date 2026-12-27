@@ -6,6 +6,7 @@
     "rust/crates/adapter-server/src/data/adapter/change_feed.rs",
     "rust/crates/adapter-server/src/protocol/native.rs",
     "rust/crates/adapter-api/src/typed/rows.rs",
+    "rust/crates/typed/src/read/arrow_rows.rs",
     "rust/crates/geometry/src/topology.rs",
     "rust/crates/keys/src/family_head/recovery/image.rs"
   ],
@@ -17,9 +18,9 @@
     "silent"
   ],
   "required_functions": {
-    "proof::rows_step::vector_width": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
-    "proof::rows_step::propagate_nulls": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
-    "proof::rows_step::encoded_from": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+    "proof::arrow_rows_step::vector_width": "rust/crates/typed/src/read/arrow_rows_step.rs",
+    "proof::arrow_rows_step::propagate_nulls": "rust/crates/typed/src/read/arrow_rows_step.rs",
+    "proof::arrow_rows_step::encoded_from": "rust/crates/typed/src/read/arrow_rows_step.rs",
     "proof::rows_step::database_allowed": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
     "proof::rows_step::staged_time": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
     "proof::rows_step::missing_time": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
@@ -30,7 +31,7 @@
     "proof::rows_step::stream_ended": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
     "proof::rows_step::system_prefix": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
     "proof::rows_step::read_has_time": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
-    "proof::rows_step::list_length": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+    "proof::arrow_rows_step::list_length": "rust/crates/typed/src/read/arrow_rows_step.rs",
     "proof::pool_watch_step::terminal_form": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::open_terminal": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::checkpoint_at": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
@@ -168,14 +169,14 @@
       "defect": "vector_width returns `actual <= width` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "file": "rust/crates/typed/src/read/arrow_rows_step.rs",
           "find": "    actual == width\n}",
           "replace": "    actual <= width\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "file": "rust/crates/typed/src/read/arrow_rows_step.rs",
           "function": "vector_width",
           "category": "postcondition not satisfied"
         }
@@ -185,14 +186,14 @@
       "defect": "propagate_nulls returns `nulls > 1` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "file": "rust/crates/typed/src/read/arrow_rows_step.rs",
           "find": "    nulls != 0\n}",
           "replace": "    nulls > 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "file": "rust/crates/typed/src/read/arrow_rows_step.rs",
           "function": "propagate_nulls",
           "category": "postcondition not satisfied"
         }
@@ -202,14 +203,14 @@
       "defect": "encoded_from returns `Some(from)` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "file": "rust/crates/typed/src/read/arrow_rows_step.rs",
           "find": "    if always { None } else { Some(from) }\n}",
           "replace": "    Some(from)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "file": "rust/crates/typed/src/read/arrow_rows_step.rs",
           "function": "encoded_from",
           "category": "postcondition not satisfied"
         }
@@ -389,14 +390,14 @@
       "defect": "list_length returns `after` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "file": "rust/crates/typed/src/read/arrow_rows_step.rs",
           "find": "    after - before\n}",
           "replace": "    after\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+          "file": "rust/crates/typed/src/read/arrow_rows_step.rs",
           "function": "list_length",
           "category": "postcondition not satisfied"
         }
