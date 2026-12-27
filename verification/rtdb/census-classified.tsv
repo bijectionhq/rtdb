@@ -3345,6 +3345,7 @@ rust/crates/blob/src/error.rs	is_denied	shell	compares the kind of a system erro
 rust/crates/blob/src/error.rs	is_unknown_write	shell	error_step::is_unknown judges what write_end answers
 rust/crates/blob/src/error.rs	local_code	shell	one code for each fault that error_step::local_fault names
 rust/crates/blob/src/error.rs	object_detail	shell	renders object identity, range, size and register evidence
+rust/crates/blob/src/error.rs	probe_refused	shell	Copies the two Wording inputs into the provider and reason fields of ProbeRefused.
 rust/crates/blob/src/error.rs	provider_detail	shell	renders provider diagnostics and uses local_code for operating system errors
 rust/crates/blob/src/error.rs	read_detail	shell	renders read cutoffs, lost pages and closed swap generations
 rust/crates/blob/src/error.rs	report	shell	projects each error into its namesake diagnostic fields and preserves original anomalies and abort pairs
@@ -3391,6 +3392,7 @@ rust/crates/blob/src/io_region.rs	read_sized	shell	retains the selection and run
 rust/crates/blob/src/io_region.rs	region	shell	constructs the task tracker and region state
 rust/crates/blob/src/io_region.rs	replay	shell	selects the replay context
 rust/crates/blob/src/io_region.rs	root_admission	shell	acquires root authorities and retains the view
+rust/crates/blob/src/io_region.rs	rooted	shell	Wraps the supplied owner and read authority in separate singleton slices of the shared HeldView.
 rust/crates/blob/src/io_region.rs	run	shell	delegates unsized work
 rust/crates/blob/src/io_region.rs	run_admitted	shell	runs the work and has the lease, if there is one, classify its result
 rust/crates/blob/src/io_region.rs	run_admitted_unclassified	shell	offloads work and retains admission through result delivery
@@ -3410,6 +3412,7 @@ rust/crates/blob/src/key.rs	fmt	shell	formats the key text or the slash denoting
 rust/crates/blob/src/key.rs	from_provider_listing	shell	turns the refusal of ObjectKey::listed into an error
 rust/crates/blob/src/key.rs	join	shell	delegates concatenation and reports the computed extent on refusal
 rust/crates/blob/src/key.rs	materialize	shell	clones a single key or joins the planned pair
+rust/crates/blob/src/key.rs	new	shell	Converts Wording to a string, passes it to ObjectKey::validated and wraps the rejected string in InvalidKey.
 rust/crates/blob/src/key.rs	object_prefix	shell	Validates the configured prefix and executes the join, base, root or bare plan from prefix_step.
 rust/crates/blob/src/key.rs	parse	shell	trims separators and validates the remaining root name
 rust/crates/blob/src/key.rs	provider_directory_prefix	shell	materializes the directory plan and translates an oversized listing
@@ -3457,6 +3460,7 @@ rust/crates/blob/src/namespace.rs	fmt	shell	writes the identity as its text is w
 rust/crates/blob/src/namespace.rs	from_probe	shell	names_something decides whether the identity is refused
 rust/crates/blob/src/object.rs	advance	shell	translates a listing walk refusal into a provider error
 rust/crates/blob/src/object.rs	as_hex	shell	renders the simple UUID representation
+rust/crates/blob/src/object.rs	body	shell	The fork token delegates to its native token. The native token lends its opaque bytes to format_tag::body with the requested format.
 rust/crates/blob/src/object.rs	check	shell	passes the digest and size to holds and reports corruption
 rust/crates/blob/src/object.rs	completed	shell	borrows completion metadata when present
 rust/crates/blob/src/object.rs	digest_mismatch	shell	constructs the payload corruption error
@@ -3472,6 +3476,7 @@ rust/crates/blob/src/object.rs	new	shell	initializes a continuation token or che
 rust/crates/blob/src/object.rs	open	shell	checks both reply bindings before handing out the outcome
 rust/crates/blob/src/object.rs	parse_hex	shell	delegates strict operation identity parsing
 rust/crates/blob/src/object.rs	provider_page	shell	extracts a provider continuation and limits page size
+rust/crates/blob/src/object.rs	reply	shell	Attaches the cloned fork token and the supplied request to the provider outcome for ForkReply::open.
 rust/crates/blob/src/object.rs	sha256	shell	one digest call
 rust/crates/blob/src/object.rs	verify_namespace	shell	checks the stored namespace and reports a foreign token
 rust/crates/blob/src/object.rs	wrong_size	shell	constructs the immutable length error
@@ -3486,6 +3491,8 @@ rust/crates/blob/src/object/walked.rs	default	shell	gives the empty value of the
 rust/crates/blob/src/object/walked.rs	seen_mut	shell	lends the collected names of either variant; changes no variant
 rust/crates/blob/src/probe.rs	abort	shell	passes the call to the inner store
 rust/crates/blob/src/probe.rs	allocate_fork	shell	asks the probe and passes the call to the inner store
+rust/crates/blob/src/probe.rs	awaits_create	shell	Reports whether the before slot still contains an interposed future while holding its mutex.
+rust/crates/blob/src/probe.rs	before_next_create	shell	Pins the supplied future and stores it with its key fragment under the before mutex. The matching create takes it before polling it.
 rust/crates/blob/src/probe.rs	cancel_fork	shell	passes the call to the inner store
 rust/crates/blob/src/probe.rs	certifies_tagged_absence	shell	passes the call to the inner store; open callees: certifies_tagged_absence (blob/src/store.rs)
 rust/crates/blob/src/probe.rs	complete	shell	asks the probe and passes the call to the inner store
@@ -3494,9 +3501,13 @@ rust/crates/blob/src/probe.rs	completed_fork	shell	passes the call to the inner 
 rust/crates/blob/src/probe.rs	count_listing	shell	adds one to the count of a prefix, where probe_step::begins_listing says so
 rust/crates/blob/src/probe.rs	count_read	shell	adds one to the count of a key by probe_step::add_count
 rust/crates/blob/src/probe.rs	create	shell	runs the act that waits for this create, asks the probe, stores, and loses the reply where one was armed
+rust/crates/blob/src/probe.rs	decorate	shell	Pairs the supplied BlobStore with a shared handle to this probe.
+rust/crates/blob/src/probe.rs	decorate_retirement	shell	Pairs the supplied BlobRetirement with the same shared probe used by the store.
 rust/crates/blob/src/probe.rs	delete_tagged	shell	asks the probe and passes the call to the inner store
 rust/crates/blob/src/probe.rs	disarm	shell	clears one fault
 rust/crates/blob/src/probe.rs	erase	shell	asks the probe and passes the call to the inner store
+rust/crates/blob/src/probe.rs	fail_next_read	shell	Stores the supplied key fragment and error under the unread mutex. Probe::read uses mentions to consume the fault.
+rust/crates/blob/src/probe.rs	fail_next_write	shell	Installs the supplied key fragment under the armed mutex. Probe::write delegates triggering and admission to goes_off and write_step.
 rust/crates/blob/src/probe.rs	failed	shell	counts one failure and names the error
 rust/crates/blob/src/probe.rs	failures	shell	one atomic load
 rust/crates/blob/src/probe.rs	get_if_changed	shell	asks the probe and passes the call to the inner store
@@ -3505,6 +3516,8 @@ rust/crates/blob/src/probe.rs	head	shell	passes the call to the inner store
 rust/crates/blob/src/probe.rs	list_children	shell	counts the listing and passes the call to the inner store
 rust/crates/blob/src/probe.rs	list_page	shell	counts the listing and passes the call to the inner store
 rust/crates/blob/src/probe.rs	lists_of	shell	one lookup of a prefix, by probe_step::seen_so_far
+rust/crates/blob/src/probe.rs	lose_next_reply	shell	Stores the supplied fragment under the unanswered mutex for the next matching create.
+rust/crates/blob/src/probe.rs	mentions	shell	Passes the stored key and the supplied needle as byte slices to probe_step::mentions.
 rust/crates/blob/src/probe.rs	namespace	shell	passes the call to the inner store
 rust/crates/blob/src/probe.rs	new	shell	builds an empty probe
 rust/crates/blob/src/probe.rs	ranges_of	shell	one lookup of a key; one without reads has none
@@ -3513,6 +3526,7 @@ rust/crates/blob/src/probe.rs	reads_under	shell	folds probe_step::add_under over
 rust/crates/blob/src/probe.rs	replace	shell	asks the probe and passes the call to the inner store
 rust/crates/blob/src/probe.rs	resume_writes	shell	clears one bound
 rust/crates/blob/src/probe.rs	stage	shell	asks the probe and passes the call to the inner store
+rust/crates/blob/src/probe.rs	stop_writes_after	shell	Installs the supplied count under the left mutex. write_step decides whether each write passes.
 rust/crates/blob/src/probe.rs	transfer_fork	shell	asks the probe and passes the call to the inner store
 rust/crates/blob/src/probe.rs	write	shell	probe_step::write_step decides
 rust/crates/blob/src/profile.rs	fmt	shell	writes the name of the arm and what was observed
@@ -3580,6 +3594,7 @@ rust/crates/blob/src/read_lease.rs	check	shell	reads clocks and holds the cutoff
 rust/crates/blob/src/read_lease.rs	classify	shell	reads clocks and holds the cutoffs; proved lease_step, join and verdict decide what is left and which cutoff stays
 rust/crates/blob/src/read_lease.rs	earlier	shell	reads clocks and holds the cutoffs; proved lease_step, join and verdict decide what is left and which cutoff stays
 rust/crates/blob/src/read_lease.rs	kind	shell	reads clocks and holds the cutoffs; proved lease_step, join and verdict decide what is left and which cutoff stays
+rust/crates/blob/src/read_lease.rs	new	shell	Binds the supplied deadline to its clock as the sole initial cutoff. next_cutoff reads it.
 rust/crates/blob/src/read_lease.rs	next_cutoff	shell	reads clocks and holds the cutoffs; proved lease_step, join and verdict decide what is left and which cutoff stays
 rust/crates/blob/src/read_lease.rs	provider_ends	shell	reads clocks and holds the cutoffs; proved lease_step, join and verdict decide what is left and which cutoff stays
 rust/crates/blob/src/read_lease.rs	provider_time_left	shell	reads clocks and holds the cutoffs; proved lease_step, join and verdict decide what is left and which cutoff stays
@@ -3635,6 +3650,7 @@ rust/crates/blob/src/spaces.rs	settle_attached	shell	Races cancellation with the
 rust/crates/blob/src/spaces.rs	stage	shell	qualifies the key and passes the payload to the store
 rust/crates/blob/src/spaces.rs	transfer_fork	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
 rust/crates/blob/src/spaces.rs	unqualify_listed	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
+rust/crates/blob/src/spaces.rs	unqualify_meta	shell	Uses ObjectKey::strip_prefix to replace just the metadata key, forwarding None when the key cannot be projected.
 rust/crates/blob/src/spaces.rs	within	shell	Polls work before the deadline in the biased select and returns the winning answer.
 rust/crates/blob/src/store.rs	abort	shell	the shared store passes the call on to the store it holds
 rust/crates/blob/src/store.rs	allocate_fork	shell	the default refuses as unsupported; the shared store passes the call on to the store it holds
