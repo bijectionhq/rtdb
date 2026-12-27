@@ -78,8 +78,7 @@ impl<'a> flatbuffers::Follow<'a> for CompressionType {
     type Inner = Self;
     #[inline]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        let b = unsafe { flatbuffers::read_scalar_at::<i8>(buf, loc) };
-        Self(b)
+        Self(i8::from_le_bytes(buf[loc..loc + 1].try_into().unwrap()))
     }
 }
 
@@ -87,9 +86,8 @@ impl flatbuffers::Push for CompressionType {
     type Output = CompressionType;
     #[inline]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        unsafe {
-            flatbuffers::emplace_scalar::<i8>(dst, self.0);
-        }
+        let bytes = self.0.to_le_bytes();
+        dst[..bytes.len()].copy_from_slice(&bytes);
     }
 }
 
@@ -178,8 +176,7 @@ impl<'a> flatbuffers::Follow<'a> for BodyCompressionMethod {
     type Inner = Self;
     #[inline]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        let b = unsafe { flatbuffers::read_scalar_at::<i8>(buf, loc) };
-        Self(b)
+        Self(i8::from_le_bytes(buf[loc..loc + 1].try_into().unwrap()))
     }
 }
 
@@ -187,9 +184,8 @@ impl flatbuffers::Push for BodyCompressionMethod {
     type Output = BodyCompressionMethod;
     #[inline]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        unsafe {
-            flatbuffers::emplace_scalar::<i8>(dst, self.0);
-        }
+        let bytes = self.0.to_le_bytes();
+        dst[..bytes.len()].copy_from_slice(&bytes);
     }
 }
 
@@ -299,8 +295,7 @@ impl<'a> flatbuffers::Follow<'a> for MessageHeader {
     type Inner = Self;
     #[inline]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        let b = unsafe { flatbuffers::read_scalar_at::<u8>(buf, loc) };
-        Self(b)
+        Self(u8::from_le_bytes(buf[loc..loc + 1].try_into().unwrap()))
     }
 }
 
@@ -308,9 +303,8 @@ impl flatbuffers::Push for MessageHeader {
     type Output = MessageHeader;
     #[inline]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        unsafe {
-            flatbuffers::emplace_scalar::<u8>(dst, self.0);
-        }
+        let bytes = self.0.to_le_bytes();
+        dst[..bytes.len()].copy_from_slice(&bytes);
     }
 }
 
@@ -388,13 +382,7 @@ impl<'b> flatbuffers::Push for FieldNode {
     type Output = FieldNode;
     #[inline]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        let src = unsafe {
-            ::core::slice::from_raw_parts(
-                self as *const FieldNode as *const u8,
-                <Self as flatbuffers::Push>::size(),
-            )
-        };
-        dst.copy_from_slice(src);
+        dst[..self.0.len()].copy_from_slice(&self.0);
     }
     #[inline]
     fn alignment() -> flatbuffers::PushAlignment {
@@ -425,64 +413,22 @@ impl<'a> FieldNode {
     /// The number of value slots in the Arrow array at this level of a nested
     /// tree
     pub fn length(&self) -> i64 {
-        let mut mem = core::mem::MaybeUninit::<<i64 as EndianScalar>::Scalar>::uninit();
-        // Safety:
-        // Created from a valid Table for this object
-        // Which contains a valid value in this slot
-        EndianScalar::from_little_endian(unsafe {
-            core::ptr::copy_nonoverlapping(
-                self.0[0..].as_ptr(),
-                mem.as_mut_ptr() as *mut u8,
-                core::mem::size_of::<<i64 as EndianScalar>::Scalar>(),
-            );
-            mem.assume_init()
-        })
+        i64::from_le_bytes(self.0[0..8].try_into().unwrap())
     }
 
     pub fn set_length(&mut self, x: i64) {
-        let x_le = x.to_little_endian();
-        // Safety:
-        // Created from a valid Table for this object
-        // Which contains a valid value in this slot
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                &x_le as *const _ as *const u8,
-                self.0[0..].as_mut_ptr(),
-                core::mem::size_of::<<i64 as EndianScalar>::Scalar>(),
-            );
-        }
+        self.0[0..8].copy_from_slice(&x.to_le_bytes());
     }
 
     /// The number of observed nulls. Fields with null_count == 0 may choose not
     /// to write their physical validity bitmap out as a materialized buffer,
     /// instead setting the length of the bitmap buffer to 0.
     pub fn null_count(&self) -> i64 {
-        let mut mem = core::mem::MaybeUninit::<<i64 as EndianScalar>::Scalar>::uninit();
-        // Safety:
-        // Created from a valid Table for this object
-        // Which contains a valid value in this slot
-        EndianScalar::from_little_endian(unsafe {
-            core::ptr::copy_nonoverlapping(
-                self.0[8..].as_ptr(),
-                mem.as_mut_ptr() as *mut u8,
-                core::mem::size_of::<<i64 as EndianScalar>::Scalar>(),
-            );
-            mem.assume_init()
-        })
+        i64::from_le_bytes(self.0[8..16].try_into().unwrap())
     }
 
     pub fn set_null_count(&mut self, x: i64) {
-        let x_le = x.to_little_endian();
-        // Safety:
-        // Created from a valid Table for this object
-        // Which contains a valid value in this slot
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                &x_le as *const _ as *const u8,
-                self.0[8..].as_mut_ptr(),
-                core::mem::size_of::<<i64 as EndianScalar>::Scalar>(),
-            );
-        }
+        self.0[8..16].copy_from_slice(&x.to_le_bytes());
     }
 }
 

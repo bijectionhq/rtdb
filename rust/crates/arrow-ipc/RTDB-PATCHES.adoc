@@ -27,3 +27,4 @@ Replace this crate with `arrow-ipc` when the pinned Arrow release offers the rea
 Generated FlatBuffers wrappers keep their tables private so safe code cannot substitute a table verified for a different type.
 Message, Schema and Decimal expose shared table references for locating fields.
 An unrecognized union tag still requires a structurally valid table because raw union accessors can follow its offset.
+Fixed structs and enum scalars use safe little-endian byte conversions and bounded slice copies.

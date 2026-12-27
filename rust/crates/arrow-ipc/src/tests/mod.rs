@@ -21,3 +21,23 @@ tests rely on functionality that is not public and so they're placed here rather
 than in integration tests or unit tests for a specific module.
 */
 mod delta_dictionary;
+
+#[test]
+fn ipc_fixed_structs_preserve_little_endian_layout_and_padding() {
+    let first = 0x0102_0304_0506_0708_i64;
+    let last = -2_i64;
+    let block = crate::Block::new(first, -3, last);
+    assert_eq!(&block.0[..8], &first.to_le_bytes());
+    assert_eq!(&block.0[8..12], &(-3_i32).to_le_bytes());
+    assert_eq!(&block.0[12..16], &[0; 4]);
+    assert_eq!(&block.0[16..], &last.to_le_bytes());
+    assert_eq!((block.offset(), block.metaDataLength(), block.bodyLength()), (first, -3, last));
+
+    let node = crate::FieldNode::new(first, last);
+    let buffer = crate::Buffer::new(first, last);
+    assert_eq!(&node.0[..8], &first.to_le_bytes());
+    assert_eq!(&node.0[8..], &last.to_le_bytes());
+    assert_eq!(buffer.0, node.0);
+    assert_eq!((node.length(), node.null_count()), (first, last));
+    assert_eq!((buffer.offset(), buffer.length()), (first, last));
+}

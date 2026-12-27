@@ -79,8 +79,7 @@ impl<'a> flatbuffers::Follow<'a> for SparseMatrixCompressedAxis {
     type Inner = Self;
     #[inline]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        let b = unsafe { flatbuffers::read_scalar_at::<i16>(buf, loc) };
-        Self(b)
+        Self(i16::from_le_bytes(buf[loc..loc + 2].try_into().unwrap()))
     }
 }
 
@@ -88,9 +87,8 @@ impl flatbuffers::Push for SparseMatrixCompressedAxis {
     type Output = SparseMatrixCompressedAxis;
     #[inline]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        unsafe {
-            flatbuffers::emplace_scalar::<i16>(dst, self.0);
-        }
+        let bytes = self.0.to_le_bytes();
+        dst[..bytes.len()].copy_from_slice(&bytes);
     }
 }
 
@@ -184,8 +182,7 @@ impl<'a> flatbuffers::Follow<'a> for SparseTensorIndex {
     type Inner = Self;
     #[inline]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        let b = unsafe { flatbuffers::read_scalar_at::<u8>(buf, loc) };
-        Self(b)
+        Self(u8::from_le_bytes(buf[loc..loc + 1].try_into().unwrap()))
     }
 }
 
@@ -193,9 +190,8 @@ impl flatbuffers::Push for SparseTensorIndex {
     type Output = SparseTensorIndex;
     #[inline]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        unsafe {
-            flatbuffers::emplace_scalar::<u8>(dst, self.0);
-        }
+        let bytes = self.0.to_le_bytes();
+        dst[..bytes.len()].copy_from_slice(&bytes);
     }
 }
 

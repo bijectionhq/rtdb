@@ -63,13 +63,7 @@ impl<'b> flatbuffers::Push for Block {
     type Output = Block;
     #[inline]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        let src = unsafe {
-            ::core::slice::from_raw_parts(
-                self as *const Block as *const u8,
-                <Self as flatbuffers::Push>::size(),
-            )
-        };
-        dst.copy_from_slice(src);
+        dst[..self.0.len()].copy_from_slice(&self.0);
     }
     #[inline]
     fn alignment() -> flatbuffers::PushAlignment {
@@ -100,93 +94,30 @@ impl<'a> Block {
 
     /// Index to the start of the RecordBlock (note this is past the Message header)
     pub fn offset(&self) -> i64 {
-        let mut mem = core::mem::MaybeUninit::<<i64 as EndianScalar>::Scalar>::uninit();
-        // Safety:
-        // Created from a valid Table for this object
-        // Which contains a valid value in this slot
-        EndianScalar::from_little_endian(unsafe {
-            core::ptr::copy_nonoverlapping(
-                self.0[0..].as_ptr(),
-                mem.as_mut_ptr() as *mut u8,
-                core::mem::size_of::<<i64 as EndianScalar>::Scalar>(),
-            );
-            mem.assume_init()
-        })
+        i64::from_le_bytes(self.0[0..8].try_into().unwrap())
     }
 
     pub fn set_offset(&mut self, x: i64) {
-        let x_le = x.to_little_endian();
-        // Safety:
-        // Created from a valid Table for this object
-        // Which contains a valid value in this slot
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                &x_le as *const _ as *const u8,
-                self.0[0..].as_mut_ptr(),
-                core::mem::size_of::<<i64 as EndianScalar>::Scalar>(),
-            );
-        }
+        self.0[0..8].copy_from_slice(&x.to_le_bytes());
     }
 
     /// Length of the metadata
     pub fn metaDataLength(&self) -> i32 {
-        let mut mem = core::mem::MaybeUninit::<<i32 as EndianScalar>::Scalar>::uninit();
-        // Safety:
-        // Created from a valid Table for this object
-        // Which contains a valid value in this slot
-        EndianScalar::from_little_endian(unsafe {
-            core::ptr::copy_nonoverlapping(
-                self.0[8..].as_ptr(),
-                mem.as_mut_ptr() as *mut u8,
-                core::mem::size_of::<<i32 as EndianScalar>::Scalar>(),
-            );
-            mem.assume_init()
-        })
+        i32::from_le_bytes(self.0[8..12].try_into().unwrap())
     }
 
     pub fn set_metaDataLength(&mut self, x: i32) {
-        let x_le = x.to_little_endian();
-        // Safety:
-        // Created from a valid Table for this object
-        // Which contains a valid value in this slot
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                &x_le as *const _ as *const u8,
-                self.0[8..].as_mut_ptr(),
-                core::mem::size_of::<<i32 as EndianScalar>::Scalar>(),
-            );
-        }
+        self.0[8..12].copy_from_slice(&x.to_le_bytes());
     }
 
     /// Length of the data (this is aligned so there can be a gap between this and
     /// the metadata).
     pub fn bodyLength(&self) -> i64 {
-        let mut mem = core::mem::MaybeUninit::<<i64 as EndianScalar>::Scalar>::uninit();
-        // Safety:
-        // Created from a valid Table for this object
-        // Which contains a valid value in this slot
-        EndianScalar::from_little_endian(unsafe {
-            core::ptr::copy_nonoverlapping(
-                self.0[16..].as_ptr(),
-                mem.as_mut_ptr() as *mut u8,
-                core::mem::size_of::<<i64 as EndianScalar>::Scalar>(),
-            );
-            mem.assume_init()
-        })
+        i64::from_le_bytes(self.0[16..24].try_into().unwrap())
     }
 
     pub fn set_bodyLength(&mut self, x: i64) {
-        let x_le = x.to_little_endian();
-        // Safety:
-        // Created from a valid Table for this object
-        // Which contains a valid value in this slot
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                &x_le as *const _ as *const u8,
-                self.0[16..].as_mut_ptr(),
-                core::mem::size_of::<<i64 as EndianScalar>::Scalar>(),
-            );
-        }
+        self.0[16..24].copy_from_slice(&x.to_le_bytes());
     }
 }
 

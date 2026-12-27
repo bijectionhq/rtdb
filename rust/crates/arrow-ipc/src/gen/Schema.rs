@@ -97,8 +97,7 @@ impl<'a> flatbuffers::Follow<'a> for MetadataVersion {
     type Inner = Self;
     #[inline]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        let b = unsafe { flatbuffers::read_scalar_at::<i16>(buf, loc) };
-        Self(b)
+        Self(i16::from_le_bytes(buf[loc..loc + 2].try_into().unwrap()))
     }
 }
 
@@ -106,9 +105,8 @@ impl flatbuffers::Push for MetadataVersion {
     type Output = MetadataVersion;
     #[inline]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        unsafe {
-            flatbuffers::emplace_scalar::<i16>(dst, self.0);
-        }
+        let bytes = self.0.to_le_bytes();
+        dst[..bytes.len()].copy_from_slice(&bytes);
     }
 }
 
@@ -221,8 +219,7 @@ impl<'a> flatbuffers::Follow<'a> for Feature {
     type Inner = Self;
     #[inline]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        let b = unsafe { flatbuffers::read_scalar_at::<i64>(buf, loc) };
-        Self(b)
+        Self(i64::from_le_bytes(buf[loc..loc + 8].try_into().unwrap()))
     }
 }
 
@@ -230,9 +227,8 @@ impl flatbuffers::Push for Feature {
     type Output = Feature;
     #[inline]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        unsafe {
-            flatbuffers::emplace_scalar::<i64>(dst, self.0);
-        }
+        let bytes = self.0.to_le_bytes();
+        dst[..bytes.len()].copy_from_slice(&bytes);
     }
 }
 
@@ -312,8 +308,7 @@ impl<'a> flatbuffers::Follow<'a> for UnionMode {
     type Inner = Self;
     #[inline]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        let b = unsafe { flatbuffers::read_scalar_at::<i16>(buf, loc) };
-        Self(b)
+        Self(i16::from_le_bytes(buf[loc..loc + 2].try_into().unwrap()))
     }
 }
 
@@ -321,9 +316,8 @@ impl flatbuffers::Push for UnionMode {
     type Output = UnionMode;
     #[inline]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        unsafe {
-            flatbuffers::emplace_scalar::<i16>(dst, self.0);
-        }
+        let bytes = self.0.to_le_bytes();
+        dst[..bytes.len()].copy_from_slice(&bytes);
     }
 }
 
@@ -406,8 +400,7 @@ impl<'a> flatbuffers::Follow<'a> for Precision {
     type Inner = Self;
     #[inline]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        let b = unsafe { flatbuffers::read_scalar_at::<i16>(buf, loc) };
-        Self(b)
+        Self(i16::from_le_bytes(buf[loc..loc + 2].try_into().unwrap()))
     }
 }
 
@@ -415,9 +408,8 @@ impl flatbuffers::Push for Precision {
     type Output = Precision;
     #[inline]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        unsafe {
-            flatbuffers::emplace_scalar::<i16>(dst, self.0);
-        }
+        let bytes = self.0.to_le_bytes();
+        dst[..bytes.len()].copy_from_slice(&bytes);
     }
 }
 
@@ -497,8 +489,7 @@ impl<'a> flatbuffers::Follow<'a> for DateUnit {
     type Inner = Self;
     #[inline]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        let b = unsafe { flatbuffers::read_scalar_at::<i16>(buf, loc) };
-        Self(b)
+        Self(i16::from_le_bytes(buf[loc..loc + 2].try_into().unwrap()))
     }
 }
 
@@ -506,9 +497,8 @@ impl flatbuffers::Push for DateUnit {
     type Output = DateUnit;
     #[inline]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        unsafe {
-            flatbuffers::emplace_scalar::<i16>(dst, self.0);
-        }
+        let bytes = self.0.to_le_bytes();
+        dst[..bytes.len()].copy_from_slice(&bytes);
     }
 }
 
@@ -602,8 +592,7 @@ impl<'a> flatbuffers::Follow<'a> for TimeUnit {
     type Inner = Self;
     #[inline]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        let b = unsafe { flatbuffers::read_scalar_at::<i16>(buf, loc) };
-        Self(b)
+        Self(i16::from_le_bytes(buf[loc..loc + 2].try_into().unwrap()))
     }
 }
 
@@ -611,9 +600,8 @@ impl flatbuffers::Push for TimeUnit {
     type Output = TimeUnit;
     #[inline]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        unsafe {
-            flatbuffers::emplace_scalar::<i16>(dst, self.0);
-        }
+        let bytes = self.0.to_le_bytes();
+        dst[..bytes.len()].copy_from_slice(&bytes);
     }
 }
 
@@ -700,8 +688,7 @@ impl<'a> flatbuffers::Follow<'a> for IntervalUnit {
     type Inner = Self;
     #[inline]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        let b = unsafe { flatbuffers::read_scalar_at::<i16>(buf, loc) };
-        Self(b)
+        Self(i16::from_le_bytes(buf[loc..loc + 2].try_into().unwrap()))
     }
 }
 
@@ -709,9 +696,8 @@ impl flatbuffers::Push for IntervalUnit {
     type Output = IntervalUnit;
     #[inline]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        unsafe {
-            flatbuffers::emplace_scalar::<i16>(dst, self.0);
-        }
+        let bytes = self.0.to_le_bytes();
+        dst[..bytes.len()].copy_from_slice(&bytes);
     }
 }
 
@@ -900,8 +886,7 @@ impl<'a> flatbuffers::Follow<'a> for Type {
     type Inner = Self;
     #[inline]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        let b = unsafe { flatbuffers::read_scalar_at::<u8>(buf, loc) };
-        Self(b)
+        Self(u8::from_le_bytes(buf[loc..loc + 1].try_into().unwrap()))
     }
 }
 
@@ -909,9 +894,8 @@ impl flatbuffers::Push for Type {
     type Output = Type;
     #[inline]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        unsafe {
-            flatbuffers::emplace_scalar::<u8>(dst, self.0);
-        }
+        let bytes = self.0.to_le_bytes();
+        dst[..bytes.len()].copy_from_slice(&bytes);
     }
 }
 
@@ -996,8 +980,7 @@ impl<'a> flatbuffers::Follow<'a> for DictionaryKind {
     type Inner = Self;
     #[inline]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        let b = unsafe { flatbuffers::read_scalar_at::<i16>(buf, loc) };
-        Self(b)
+        Self(i16::from_le_bytes(buf[loc..loc + 2].try_into().unwrap()))
     }
 }
 
@@ -1005,9 +988,8 @@ impl flatbuffers::Push for DictionaryKind {
     type Output = DictionaryKind;
     #[inline]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        unsafe {
-            flatbuffers::emplace_scalar::<i16>(dst, self.0);
-        }
+        let bytes = self.0.to_le_bytes();
+        dst[..bytes.len()].copy_from_slice(&bytes);
     }
 }
 
@@ -1089,8 +1071,7 @@ impl<'a> flatbuffers::Follow<'a> for Endianness {
     type Inner = Self;
     #[inline]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        let b = unsafe { flatbuffers::read_scalar_at::<i16>(buf, loc) };
-        Self(b)
+        Self(i16::from_le_bytes(buf[loc..loc + 2].try_into().unwrap()))
     }
 }
 
@@ -1098,9 +1079,8 @@ impl flatbuffers::Push for Endianness {
     type Output = Endianness;
     #[inline]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        unsafe {
-            flatbuffers::emplace_scalar::<i16>(dst, self.0);
-        }
+        let bytes = self.0.to_le_bytes();
+        dst[..bytes.len()].copy_from_slice(&bytes);
     }
 }
 
@@ -1169,13 +1149,7 @@ impl<'b> flatbuffers::Push for Buffer {
     type Output = Buffer;
     #[inline]
     unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        let src = unsafe {
-            ::core::slice::from_raw_parts(
-                self as *const Buffer as *const u8,
-                <Self as flatbuffers::Push>::size(),
-            )
-        };
-        dst.copy_from_slice(src);
+        dst[..self.0.len()].copy_from_slice(&self.0);
     }
     #[inline]
     fn alignment() -> flatbuffers::PushAlignment {
@@ -1206,32 +1180,11 @@ impl<'a> Buffer {
     /// The relative offset into the shared memory page where the bytes for this
     /// buffer starts
     pub fn offset(&self) -> i64 {
-        let mut mem = core::mem::MaybeUninit::<<i64 as EndianScalar>::Scalar>::uninit();
-        // Safety:
-        // Created from a valid Table for this object
-        // Which contains a valid value in this slot
-        EndianScalar::from_little_endian(unsafe {
-            core::ptr::copy_nonoverlapping(
-                self.0[0..].as_ptr(),
-                mem.as_mut_ptr() as *mut u8,
-                core::mem::size_of::<<i64 as EndianScalar>::Scalar>(),
-            );
-            mem.assume_init()
-        })
+        i64::from_le_bytes(self.0[0..8].try_into().unwrap())
     }
 
     pub fn set_offset(&mut self, x: i64) {
-        let x_le = x.to_little_endian();
-        // Safety:
-        // Created from a valid Table for this object
-        // Which contains a valid value in this slot
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                &x_le as *const _ as *const u8,
-                self.0[0..].as_mut_ptr(),
-                core::mem::size_of::<<i64 as EndianScalar>::Scalar>(),
-            );
-        }
+        self.0[0..8].copy_from_slice(&x.to_le_bytes());
     }
 
     /// The absolute length (in bytes) of the memory buffer. The memory is found
@@ -1240,32 +1193,11 @@ impl<'a> Buffer {
     /// after a buffer, but such padding bytes do not need to be accounted for in
     /// the size here.
     pub fn length(&self) -> i64 {
-        let mut mem = core::mem::MaybeUninit::<<i64 as EndianScalar>::Scalar>::uninit();
-        // Safety:
-        // Created from a valid Table for this object
-        // Which contains a valid value in this slot
-        EndianScalar::from_little_endian(unsafe {
-            core::ptr::copy_nonoverlapping(
-                self.0[8..].as_ptr(),
-                mem.as_mut_ptr() as *mut u8,
-                core::mem::size_of::<<i64 as EndianScalar>::Scalar>(),
-            );
-            mem.assume_init()
-        })
+        i64::from_le_bytes(self.0[8..16].try_into().unwrap())
     }
 
     pub fn set_length(&mut self, x: i64) {
-        let x_le = x.to_little_endian();
-        // Safety:
-        // Created from a valid Table for this object
-        // Which contains a valid value in this slot
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                &x_le as *const _ as *const u8,
-                self.0[8..].as_mut_ptr(),
-                core::mem::size_of::<<i64 as EndianScalar>::Scalar>(),
-            );
-        }
+        self.0[8..16].copy_from_slice(&x.to_le_bytes());
     }
 }
 
