@@ -326,7 +326,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         }
     }
 
-    fn read_stage_expiry_definition(&mut self, expiry: &rtdb_typed::model::IndexStageExpiry) -> Result<()> {
+    fn read_stage_expiry_definition(&mut self, expiry: &rtdb_domain::typed_tables::IndexStageExpiry) -> Result<()> {
         let view = self.view;
         let registry = cells::definitions();
         let id = entity_id(&cells::definition_id(&expiry.table));

@@ -2045,6 +2045,15 @@ async fn the_first_expiring_row_arms_one_due_and_a_failed_arm_refuses_nothing() 
 
     #[derive(Default)]
     struct Expiries { armed: std::sync::Mutex<Vec<i64>>, silent: bool }
+    impl rtdb_row_deadlines::review::DeadlineReviews for Expiries {
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
+        }
+    }
+
     impl DueReporter for Expiries {
         fn report<'a>(&'a self, _: Uuid, _: ReportPosition, set: &'a DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
             if let Some(DuePurpose::RowExpiry { at_micros }) = set.by_key().get(&DueKey::RowExpiry) {
@@ -2058,12 +2067,6 @@ async fn the_first_expiring_row_arms_one_due_and_a_failed_arm_refuses_nothing() 
         fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a rtdb_dues::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
         fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: rtdb_dues::HeadRead<'a, rtdb_dues::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
         fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [rtdb_dues::RowDeadlineDue], _: rtdb_dues::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-        fn clear_ended_row_deadlines<'a>(
-            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
-            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
-            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
-        }
     }
 
     for silent in [false, true] {
@@ -4523,6 +4526,15 @@ async fn a_deadline_append_every_keeper_refused_is_not_applied_and_its_retry_lan
     use rtdb_history::row_deadline::Edit;
 
     struct Armed;
+    impl rtdb_row_deadlines::review::DeadlineReviews for Armed {
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
+        }
+    }
+
     impl rtdb_dues::DueReporter for Armed {
         fn report<'a>(&'a self, _: Uuid, _: rtdb_attachment::due::ReportPosition, _: &'a rtdb_attachment::due::DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async { Ok(()) })
@@ -4534,12 +4546,6 @@ async fn a_deadline_append_every_keeper_refused_is_not_applied_and_its_retry_lan
         fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a rtdb_dues::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
         fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: rtdb_dues::HeadRead<'a, rtdb_dues::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
         fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [rtdb_dues::RowDeadlineDue], _: rtdb_dues::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-        fn clear_ended_row_deadlines<'a>(
-            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
-            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
-            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
-        }
     }
 
     let cell = Cell::new();
@@ -6043,6 +6049,15 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
     #[derive(Default)]
     struct Invitations(Mutex<Vec<RowDeadlineDue>>, Mutex<Vec<RowDeadlineDue>>);
 
+    impl rtdb_row_deadlines::review::DeadlineReviews for Invitations {
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
+        }
+    }
+
     impl DueReporter for Invitations {
         fn report<'a>(&'a self, _: Uuid, _: ReportPosition, _: &'a DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async { Ok(()) })
@@ -6063,12 +6078,6 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
         }
         fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a rtdb_dues::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
         fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: rtdb_dues::HeadRead<'a, rtdb_dues::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-        fn clear_ended_row_deadlines<'a>(
-            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
-            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
-            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
-        }
     }
 
     let cell = Cell::new();
@@ -6144,6 +6153,15 @@ async fn a_mixed_deadline_minimum_settles_one_slot_and_replays_its_receipt() {
     #[derive(Default)]
     struct Invitations(Mutex<Vec<RowDeadlineDue>>);
 
+    impl rtdb_row_deadlines::review::DeadlineReviews for Invitations {
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
+        }
+    }
+
     impl DueReporter for Invitations {
         fn report<'a>(&'a self, _: Uuid, _: ReportPosition, _: &'a DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async { Ok(()) })
@@ -6156,12 +6174,6 @@ async fn a_mixed_deadline_minimum_settles_one_slot_and_replays_its_receipt() {
         fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a rtdb_dues::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
         fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: rtdb_dues::HeadRead<'a, rtdb_dues::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
         fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [rtdb_dues::RowDeadlineDue], _: rtdb_dues::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-        fn clear_ended_row_deadlines<'a>(
-            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
-            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
-            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
-        }
     }
 
     let cell = Cell::new();
@@ -6217,6 +6229,15 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
     #[derive(Default)]
     struct Invitations(Mutex<Vec<RowDeadlineDue>>);
 
+    impl rtdb_row_deadlines::review::DeadlineReviews for Invitations {
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
+        }
+    }
+
     impl DueReporter for Invitations {
         fn report<'a>(&'a self, _: Uuid, _: ReportPosition, _: &'a DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async { Ok(()) })
@@ -6231,12 +6252,6 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
         fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a rtdb_dues::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
         fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: rtdb_dues::HeadRead<'a, rtdb_dues::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
         fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [rtdb_dues::RowDeadlineDue], _: rtdb_dues::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-        fn clear_ended_row_deadlines<'a>(
-            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
-            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
-            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
-        }
     }
 
     let cell = Cell::new();
@@ -6302,6 +6317,15 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
     #[derive(Default)]
     struct Ended(Mutex<Vec<RowDeadlineDue>>);
 
+    impl rtdb_row_deadlines::review::DeadlineReviews for Ended {
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
+        }
+    }
+
     impl DueReporter for Ended {
         fn report<'a>(&'a self, _: Uuid, _: ReportPosition, _: &'a DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async { Ok(()) })
@@ -6319,12 +6343,6 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
         }
         fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a rtdb_dues::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
         fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: rtdb_dues::HeadRead<'a, rtdb_dues::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-        fn clear_ended_row_deadlines<'a>(
-            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
-            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
-            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
-        }
     }
 
     let cell = Cell::new();
@@ -6380,6 +6398,15 @@ use rtdb_row_deadlines::RowDeadlineIndex;
     use rtdb_store::register::Db;
 
     struct Timer;
+    impl rtdb_row_deadlines::review::DeadlineReviews for Timer {
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
+        }
+    }
+
     impl rtdb_dues::DueReporter for Timer {
         fn report<'a>(&'a self, _: Uuid, _: rtdb_attachment::due::ReportPosition, _: &'a rtdb_attachment::due::DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async { Ok(()) })
@@ -6391,12 +6418,6 @@ use rtdb_row_deadlines::RowDeadlineIndex;
         fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a rtdb_dues::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
         fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: rtdb_dues::HeadRead<'a, rtdb_dues::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
         fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [rtdb_dues::RowDeadlineDue], _: rtdb_dues::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-        fn clear_ended_row_deadlines<'a>(
-            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
-            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
-            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
-        }
     }
 
     let cell = Cell::new();
@@ -6458,6 +6479,15 @@ use rtdb_row_deadlines::RowDeadlineIndex;
 
     #[derive(Default)]
     struct Timer(std::sync::Mutex<Vec<rtdb_dues::RowDeadlineDue>>);
+    impl rtdb_row_deadlines::review::DeadlineReviews for Timer {
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
+        }
+    }
+
     impl rtdb_dues::DueReporter for Timer {
         fn report<'a>(&'a self, _: Uuid, _: rtdb_attachment::due::ReportPosition, _: &'a rtdb_attachment::due::DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async { Ok(()) })
@@ -6472,12 +6502,6 @@ use rtdb_row_deadlines::RowDeadlineIndex;
         }
         fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a rtdb_dues::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
         fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: rtdb_dues::HeadRead<'a, rtdb_dues::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-        fn clear_ended_row_deadlines<'a>(
-            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
-            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
-            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
-        }
     }
 
     let cell = Cell::new();
@@ -6535,6 +6559,15 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
     use rtdb_store::register::Db;
 
     struct Timer;
+    impl rtdb_row_deadlines::review::DeadlineReviews for Timer {
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
+        }
+    }
+
     impl rtdb_dues::DueReporter for Timer {
         fn report<'a>(&'a self, _: Uuid, _: rtdb_attachment::due::ReportPosition, _: &'a rtdb_attachment::due::DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async { Ok(()) })
@@ -6546,12 +6579,6 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
         fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a rtdb_dues::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
         fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: rtdb_dues::HeadRead<'a, rtdb_dues::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
         fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [rtdb_dues::RowDeadlineDue], _: rtdb_dues::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-        fn clear_ended_row_deadlines<'a>(
-            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
-            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
-            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
-        }
     }
 
     let cell = Cell::new();
@@ -6614,6 +6641,15 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
     use rtdb_store::register::Db;
 
     struct Timer;
+    impl rtdb_row_deadlines::review::DeadlineReviews for Timer {
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
+        }
+    }
+
     impl rtdb_dues::DueReporter for Timer {
         fn report<'a>(&'a self, _: Uuid, _: rtdb_attachment::due::ReportPosition, _: &'a rtdb_attachment::due::DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async { Ok(()) })
@@ -6625,12 +6661,6 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
         fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a rtdb_dues::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
         fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: rtdb_dues::HeadRead<'a, rtdb_dues::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
         fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [rtdb_dues::RowDeadlineDue], _: rtdb_dues::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-        fn clear_ended_row_deadlines<'a>(
-            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
-            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
-            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
-        }
     }
 
     let cell = Cell::new();
@@ -6718,6 +6748,15 @@ async fn a_parked_restore_arms_its_first_row_expiry_before_its_head_is_public() 
 
     #[derive(Default)]
     struct Expiries(std::sync::Mutex<Vec<i64>>, std::sync::atomic::AtomicUsize);
+    impl rtdb_row_deadlines::review::DeadlineReviews for Expiries {
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
+        }
+    }
+
     impl DueReporter for Expiries {
         fn arm_restore(&self, _: Uuid, _: i64) -> futures::future::BoxFuture<'_, Result<()>> {
             self.1.fetch_add(1, Ordering::SeqCst);
@@ -6733,12 +6772,6 @@ async fn a_parked_restore_arms_its_first_row_expiry_before_its_head_is_public() 
         fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a rtdb_dues::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
         fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: rtdb_dues::HeadRead<'a, rtdb_dues::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
         fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [rtdb_dues::RowDeadlineDue], _: rtdb_dues::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-        fn clear_ended_row_deadlines<'a>(
-            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
-            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
-            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
-        }
     }
 
     let cell = Cell::new();
@@ -6787,6 +6820,15 @@ async fn a_parked_restore_arms_its_first_row_expiry_before_its_head_is_public() 
 
 /// Takes every timer and keeps none.
 struct SilentTimers;
+impl rtdb_row_deadlines::review::DeadlineReviews for SilentTimers {
+    fn clear_ended_row_deadlines<'a>(
+        &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+        _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+    ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+        Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
+    }
+}
+
 impl rtdb_dues::DueReporter for SilentTimers {
     fn report<'a>(&'a self, _: Uuid, _: rtdb_attachment::due::ReportPosition, _: &'a rtdb_attachment::due::DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
@@ -6798,12 +6840,6 @@ impl rtdb_dues::DueReporter for SilentTimers {
     fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a rtdb_dues::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
     fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: rtdb_dues::HeadRead<'a, rtdb_dues::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
     fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [rtdb_dues::RowDeadlineDue], _: rtdb_dues::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-    fn clear_ended_row_deadlines<'a>(
-        &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
-        _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
-        Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
-    }
 }
 
 /// An erase ends the deadlines of the version that a row shows. A restore to a cut between that version and the erase brings
@@ -7200,6 +7236,15 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
         reconciled_fired: Mutex<Vec<Vec<RowDeadlineDue>>>,
     }
 
+    impl rtdb_row_deadlines::review::DeadlineReviews for RecordingReporter {
+        fn clear_ended_row_deadlines<'a>(
+            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
+        }
+    }
+
     impl DueReporter for RecordingReporter {
         fn report<'a>(&'a self, _: Uuid, _: ReportPosition, _: &'a DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async { Ok(()) })
@@ -7224,12 +7269,6 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
         }
         fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a rtdb_dues::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
         fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [rtdb_dues::RowDeadlineDue], _: rtdb_dues::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-        fn clear_ended_row_deadlines<'a>(
-            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
-            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
-            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
-        }
     }
 
     let cell = Cell::new();

@@ -517,7 +517,7 @@ pub enum Mutation {
     DefineGoverned { def: TableDef, visibility: rtdb_domain::scope::ScopeTagColumn },
     /// Prepare new projections or withdraw only this owner's stages by supplying the active definition.
     PrepareIndex { def: TableDef, lease: StageLease },
-    ExpireIndexStage(crate::model::IndexStageExpiry),
+    ExpireIndexStage(rtdb_domain::typed_tables::IndexStageExpiry),
     DropTable { table: TableName, permit: [u8; 32] },
     Put { table: TableName, row: PutRow },
     PutBound { table: TableName, row: PutRow, bindings: Vec<crate::erase::binding::BindingRef> },
@@ -1406,7 +1406,7 @@ impl Submit {
         self.names(Ask::Seed)
     }
 
-    pub fn expire_index_stage(database_id: [u8; 32], expiry: crate::model::IndexStageExpiry, attempt: [u8; 32]) -> Self {
+    pub fn expire_index_stage(database_id: [u8; 32], expiry: rtdb_domain::typed_tables::IndexStageExpiry, attempt: [u8; 32]) -> Self {
         // The exact stage check makes retries idempotent even after the first receipt has retired.
         let mut front = [0; 30];
         front.copy_from_slice(&attempt[..30]);
@@ -1420,7 +1420,7 @@ impl Submit {
         }
     }
 
-    pub fn index_stage_expiry(&self) -> Option<&crate::model::IndexStageExpiry> {
+    pub fn index_stage_expiry(&self) -> Option<&rtdb_domain::typed_tables::IndexStageExpiry> {
         let [Mutation::ExpireIndexStage(expiry)] = self.ops.as_slice() else { return None; };
         let RetryIdentity::Perpetual(perpetual) = &self.retry_key else { return None; };
         let named = rtdb_value::codec::read_image(perpetual.payload()).is_ok_and(|key: stored::StageExpiry| key.stamp == expiry.stamp);

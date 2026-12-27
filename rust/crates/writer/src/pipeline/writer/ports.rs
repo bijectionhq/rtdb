@@ -990,7 +990,7 @@ impl WriterHandle {
     /// The leases of every staged index that the applied head defines ([`crate::index_stages::standing_index_stages`]).
     pub async fn applied_index_stages(
         &self, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Result<Vec<rtdb_typed::model::IndexStageExpiry>> {
+    ) -> Result<Vec<rtdb_domain::typed_tables::IndexStageExpiry>> {
         let head = self.call_control(WriterControl::AppliedHead).await?;
         crate::index_stages::standing_index_stages(&head, buffers, memory, head.cut()).await
     }

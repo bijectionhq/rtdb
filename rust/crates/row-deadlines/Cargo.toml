@@ -27,6 +27,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-erase-ledger.workspace = true
 rtdb-attachment.workspace = true
 logkeeper-effects.workspace = true
 async-trait.workspace = true

@@ -811,7 +811,7 @@ impl NodeServing {
         db: Db,
         hold: &InUse,
         seat: &Arc<Seat>,
-        expiry: &rtdb_typed::model::IndexStageExpiry,
+        expiry: &rtdb_domain::typed_tables::IndexStageExpiry,
     ) -> Result<crate::peer::MaintenanceProgress> {
         use crate::peer::MaintenanceProgress;
         use rtdb_typed::submit::{Evidence, Refusal, WindowSide};
@@ -833,7 +833,7 @@ impl NodeServing {
         db: Db,
         hold: &InUse,
         seat: &Arc<Seat>,
-        expiry: &rtdb_typed::model::IndexStageExpiry,
+        expiry: &rtdb_domain::typed_tables::IndexStageExpiry,
     ) -> Result<crate::peer::MaintenanceProgress> {
         use crate::peer::MaintenanceProgress;
         let cancellation = seat.bind_maintenance()?;

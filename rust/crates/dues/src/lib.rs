@@ -18,7 +18,6 @@ use std::collections::BTreeSet;
 use std::future::Future;
 use std::pin::Pin;
 
-pub use rtdb_erase_ledger::settled::NamedDeadlines;
 
 use rtdb_attachment::{
     due::{AfterErase, AppDue, DuePurpose, DueSet, HoldFenceClose, ReportPosition, ScopeJobDue},
@@ -174,7 +173,7 @@ pub struct HeldDeadlines {
 /// The writer's sole upward call to the control plane: reports its whole [`DueSet`] as of a
 /// [`ReportPosition`], and arms/reconciles Amendment 7 row deadlines; never takes a database turn
 /// (Pass C §1.4, §3.4, T16, Amendment 7).
-pub trait DueReporter: Send + Sync {
+pub trait DueReporter: rtdb_row_deadlines::review::DeadlineReviews {
     fn report<'a>(
         &'a self,
         database: Uuid,
@@ -254,7 +253,7 @@ pub trait DueReporter: Send + Sync {
     }
 
     fn arm_index_stage_expiry(
-        &self, database: Uuid, expiry: rtdb_typed::model::IndexStageExpiry,
+        &self, database: Uuid, expiry: rtdb_domain::typed_tables::IndexStageExpiry,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         let _ = (database, expiry);
         Box::pin(async {
@@ -315,24 +314,6 @@ pub trait DueReporter: Send + Sync {
         ended: &'a [RowDeadlineDue],
         named: HeadRead<'a, std::collections::BTreeSet<Uuid>>,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>>;
-
-    /// Clears the pool's stored copies of `database`'s ended row deadlines, which hold row keys, and answers what
-    /// is left. `basis` is the history the database still answers from with the places of the rows its erase ended, or
-    /// the record that nothing reads it again.
-    /// A reporter that arms no row deadline stores no copy.
-    fn clear_ended_row_deadlines<'a>(
-        &'a self, cell: &'a str, database: Uuid, log: Option<&'a rtdb_log::DatabaseLog>, basis: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>,
-        memory: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Pin<Box<dyn Future<Output = Result<rtdb_log::deadline::ReviewedCopies>> + Send + 'a>>;
-
-    /// Whether the database of `log` has a deadline of a row that `erased` names. One without a head is not known. A reporter
-    /// that reads no deadline index can't tell, so it refuses.
-    fn holds_deadline_of<'a>(
-        &'a self, _cell: &'a str, _log: &'a rtdb_log::DatabaseLog, _erased: &'a rtdb_row_deadlines::ErasedRows,
-        _memory: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Pin<Box<dyn Future<Output = Result<NamedDeadlines>> + Send + 'a>> {
-        Box::pin(async { Err(rtdb_log::log_error(rtdb_log::physical::Refusal::Busy)) })
-    }
 }
 
 #[cfg(test)]

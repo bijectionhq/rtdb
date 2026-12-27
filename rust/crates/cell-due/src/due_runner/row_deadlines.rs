@@ -9,7 +9,7 @@ use rtdb_history::{row_deadline::RowRange, succession::{Succession, Timers, time
 use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{CopyBasis, EndedCopies, HeadRoots, ReviewedCopies, RowDeadlineHead, RowDeadlineRoots, UnreadHead}};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_dues::NamedDeadlines;
+use rtdb_erase_ledger::settled::NamedDeadlines;
 
 use rtdb_cell_records::pool_name::holder;
 use crate::database_dues::DatabaseDue;
@@ -133,7 +133,7 @@ pub struct OwedAtBirth {
     pub roots: RowDeadlineRoots,
     /// It is still parked and can hold a row that expires, and no writer has named the first one.
     pub expiring_rows: bool,
-    pub index_stages: Vec<rtdb_typed::model::IndexStageExpiry>,
+    pub index_stages: Vec<rtdb_domain::typed_tables::IndexStageExpiry>,
 }
 
 /// Arms every timer that a database born by `succession` takes over ([`rtdb_history::succession`]).
@@ -246,7 +246,7 @@ pub struct OwedAtMove {
     pub roots: RowDeadlineRoots,
     /// The set of the newest root, as a report of the parked database has it.
     pub set: rtdb_attachment::due::DueSet,
-    pub index_stages: Vec<rtdb_typed::model::IndexStageExpiry>,
+    pub index_stages: Vec<rtdb_domain::typed_tables::IndexStageExpiry>,
 }
 
 async fn stage_copies(

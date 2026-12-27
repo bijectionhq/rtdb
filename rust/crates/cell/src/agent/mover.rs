@@ -781,7 +781,7 @@ async fn a_node_that_hangs_holds_up_only_its_own_moves() {
 #[test]
 fn quiet_maintenance_progress_rearms_for_early_fast_clock_and_multi_horizon_receipts() {
     use rtdb_cell_due::due_runner::{FireOutcome, MaintenanceWork};
-    use rtdb_typed::model::{IndexStageExpiry, TableName};
+    use rtdb_domain::typed_tables::{IndexStageExpiry, TableName};
 
     let pass = MaintenanceWork::Pass;
     let expiry = MaintenanceWork::ExpireIndex(IndexStageExpiry {

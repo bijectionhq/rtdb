@@ -166,7 +166,7 @@ impl DueMarker {
     /// A marker about database `db`.
     pub fn of_db(pool: Pool, at: Millis, kind: DueKind, db: Db) -> Self { Self { pool, at, kind, id: db.to_string() } }
 
-    pub fn index_expiry(pool: Pool, db: Db, expiry: &rtdb_typed::model::IndexStageExpiry) -> Self {
+    pub fn index_expiry(pool: Pool, db: Db, expiry: &rtdb_domain::typed_tables::IndexStageExpiry) -> Self {
         let token = expiry.stamp.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
         Self { pool, at: pacing_millis(expiry.expires_at_micros), kind: DueKind::IndexExpiry, id: format!("{db}.{token}") }
     }

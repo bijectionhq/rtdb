@@ -331,7 +331,7 @@ pub enum FireOutcome {
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum MaintenanceWork {
     Pass,
-    ExpireIndex(rtdb_typed::model::IndexStageExpiry),
+    ExpireIndex(rtdb_domain::typed_tables::IndexStageExpiry),
     /// Finish an erase that landed, remove the held copies whose erase never closed, and name the rows that an erase still owes.
     /// A writer that finds none of these, and has no undecided append, has nothing to do.
     HeldCopies,
@@ -933,7 +933,7 @@ impl std::fmt::Debug for CellDueReporter {
     }
 }
 
-impl DueReporter for CellDueReporter {
+impl rtdb_row_deadlines::review::DeadlineReviews for CellDueReporter {
     fn clear_ended_row_deadlines<'a>(
         &'a self, cell: &'a str, database: Uuid, log: Option<&'a rtdb_log::DatabaseLog>, basis: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>,
         memory: &'a Arc<rtdb_budget::memory::MemoryBudget>,
@@ -944,12 +944,14 @@ impl DueReporter for CellDueReporter {
     fn holds_deadline_of<'a>(
         &'a self, cell: &'a str, log: &'a rtdb_log::DatabaseLog, erased: &'a rtdb_row_deadlines::ErasedRows,
         memory: &'a Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Pin<Box<dyn Future<Output = Result<rtdb_dues::NamedDeadlines>> + Send + 'a>> {
+    ) -> Pin<Box<dyn Future<Output = Result<rtdb_erase_ledger::settled::NamedDeadlines>> + Send + 'a>> {
         Box::pin(row_deadlines::holds_deadline_of(&self.registers, cell, Db(log.database()), log, erased, memory))
     }
+}
 
+impl DueReporter for CellDueReporter {
     fn arm_index_stage_expiry(
-        &self, database: Uuid, expiry: rtdb_typed::model::IndexStageExpiry,
+        &self, database: Uuid, expiry: rtdb_domain::typed_tables::IndexStageExpiry,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {
             let marker = DueMarker::index_expiry(self.pool.clone(), Db(database), &expiry);

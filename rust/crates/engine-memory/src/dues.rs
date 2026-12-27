@@ -10,9 +10,10 @@ use parking_lot::Mutex;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_log::{DatabaseLog, deadline::{CopyBasis, EndedCopies, ReviewedCopies}};
 use rtdb_row_deadlines::{ErasedPlaces, ErasedRows};
-use rtdb_typed::model::IndexStageExpiry;
+use rtdb_domain::typed_tables::IndexStageExpiry;
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_dues::{DueReporter, HeadRead, HeldDeadlines, NamedDeadlines, RowDeadlineDue};
+use rtdb_dues::{DueReporter, HeadRead, HeldDeadlines, RowDeadlineDue};
+use rtdb_erase_ledger::settled::NamedDeadlines;
 use rtdb_attachment::due::{AfterErase, DuePurpose, DueSet, ReportPosition, ScopeJobDue};
 use tokio::sync::Notify;
 use uuid::Uuid;
@@ -164,6 +165,21 @@ fn duty_of(purpose: &DuePurpose) -> Result<(Duty, i64)> {
     })
 }
 
+impl rtdb_row_deadlines::review::DeadlineReviews for Dues {
+    fn clear_ended_row_deadlines<'a>(
+        &'a self, _cell: &'a str, _database: Uuid, _log: Option<&'a DatabaseLog>, _basis: CopyBasis<&'a ErasedPlaces>,
+        _memory: &'a Arc<MemoryBudget>,
+    ) -> Reported<'a, ReviewedCopies> {
+        Box::pin(std::future::ready(Ok(ReviewedCopies { left: EndedCopies::Cleared, damaged: Default::default() })))
+    }
+
+    fn holds_deadline_of<'a>(
+        &'a self, _cell: &'a str, _log: &'a DatabaseLog, _erased: &'a ErasedRows, _memory: &'a Arc<MemoryBudget>,
+    ) -> Reported<'a, NamedDeadlines> {
+        Box::pin(std::future::ready(Ok(NamedDeadlines::Free)))
+    }
+}
+
 impl DueReporter for Dues {
     fn report<'a>(&'a self, _database: Uuid, _position: ReportPosition, set: &'a DueSet) -> Reported<'a, ()> {
         Box::pin(async move {
@@ -195,19 +211,6 @@ impl DueReporter for Dues {
         &'a self, _database: Uuid, _ended: &'a [RowDeadlineDue], _named: HeadRead<'a, std::collections::BTreeSet<Uuid>>,
     ) -> Reported<'a, ()> {
         Box::pin(std::future::ready(Ok(())))
-    }
-
-    fn clear_ended_row_deadlines<'a>(
-        &'a self, _cell: &'a str, _database: Uuid, _log: Option<&'a DatabaseLog>, _basis: CopyBasis<&'a ErasedPlaces>,
-        _memory: &'a Arc<MemoryBudget>,
-    ) -> Reported<'a, ReviewedCopies> {
-        Box::pin(std::future::ready(Ok(ReviewedCopies { left: EndedCopies::Cleared, damaged: Default::default() })))
-    }
-
-    fn holds_deadline_of<'a>(
-        &'a self, _cell: &'a str, _log: &'a DatabaseLog, _erased: &'a ErasedRows, _memory: &'a Arc<MemoryBudget>,
-    ) -> Reported<'a, NamedDeadlines> {
-        Box::pin(std::future::ready(Ok(NamedDeadlines::Free)))
     }
 }
 

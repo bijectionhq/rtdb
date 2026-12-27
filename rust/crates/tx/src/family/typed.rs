@@ -1022,7 +1022,7 @@ pub(crate) fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
     Ok(match kind {
         Kind::Define(def) => decode_define_mutation(def)?,
         Kind::PrepareIndex(stage) => decode_prepare_index_mutation(stage)?,
-        Kind::ExpireIndexStage(expiry) => Mutation::ExpireIndexStage(rtdb_typed::model::IndexStageExpiry {
+        Kind::ExpireIndexStage(expiry) => Mutation::ExpireIndexStage(rtdb_domain::typed_tables::IndexStageExpiry {
             table: table_name_of(expiry.table)?, name: required(expiry.name, "an expiring stage's name")?,
             expires_at_micros: required(expiry.expires_at_micros, "a stage expiry's time")?,
             stamp: required(expiry.stamp, "an expiring stage's stamp")?.try_into().map_err(|_| invalid("A stage stamp has 32 bytes"))?,

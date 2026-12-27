@@ -110,3 +110,12 @@ pub fn hold_unit(hold: &[u8]) -> Vec<u8> {
     let digest = sha2::Sha256::new_with_prefix(b"rtdb.retention-hold.unit/v1\0").chain_update(hold).finalize();
     [b"hold:".as_slice(), digest.as_slice()].concat()
 }
+
+/// A one-shot expiry nomination. Its stamp binds the full staged projection and its lease.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct IndexStageExpiry {
+    pub table: TableName,
+    pub name: String,
+    pub expires_at_micros: i64,
+    pub stamp: [u8; 32],
+}

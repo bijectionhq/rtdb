@@ -12,7 +12,7 @@ use uuid::Uuid;
 pub(crate) async fn standing_index_stages(
     head: &rtdb_fold_persisted::HeadState, buffers: &std::sync::Arc<rtdb_unit_store::cache::BufferPool>,
     memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>, cut: rtdb_value::coord::TimedCut,
-) -> Result<Vec<rtdb_typed::model::IndexStageExpiry>> {
+) -> Result<Vec<rtdb_domain::typed_tables::IndexStageExpiry>> {
     let registry = rtdb_tx::typed::cells::definitions();
     let catalog = head.catalog().tables().any(|table| *table == registry);
     let live = !catalog && head.live().table_names().any(|table| *table == registry);

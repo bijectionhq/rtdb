@@ -637,14 +637,7 @@ pub struct StagedIndex {
     pub seed: Option<u64>,
 }
 
-/// A one-shot expiry nomination. Its stamp binds the full staged projection and its lease.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct IndexStageExpiry {
-    pub table: TableName,
-    pub name: String,
-    pub expires_at_micros: i64,
-    pub stamp: [u8; 32],
-}
+use rtdb_domain::typed_tables::IndexStageExpiry;
 
 impl StagedIndex {
     pub fn bound(&self) -> Option<&TotalBound> { self.index.bound() }
