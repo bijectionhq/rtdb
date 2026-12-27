@@ -729,6 +729,7 @@ The host registers those measurements with the telemetry provider.
 
 Each edge below is forbidden under every dependency kind (normal, build and dev), whether its target is a workspace or an external crate.
 A ban on an external library follows production dependencies through workspace crates and, with resolved metadata, through external packages.
+An optional external dependency counts when the checked crate enables it, including through defaults or forwarded features.
 The layer permissions alone would admit some of them, so each is its own rule in `tools/crate-graph/ideal.py`, and no entry under [Known violations](#known-violations) can exempt one.
 
 | Source | Target | Reason |

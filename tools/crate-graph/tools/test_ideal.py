@@ -602,6 +602,35 @@ class Architecture(unittest.TestCase):
         packages['rtdb-net']['dependencies'][0]['kind'] = 'dev'
         self.assertEqual(ideal.forbidden_edges(packages), set())
 
+    def test_a_runtime_feature_of_another_consumer_does_not_link_the_plugin(self):
+        src = 'rtdb-sql-indexes'
+        port = dict(name='effects', rename='clock', kind=None, features=[])
+        packages = {
+            src: dict(id='plugin', dependencies=[dict(name='rtdb-lang', kind=None)]),
+            'rtdb-lang': dict(id='lang', dependencies=[port]),
+            'rtdb-host': dict(id='host', dependencies=[dict(port, features=['host'])]),
+        }
+        runtime = dict(name='tokio', kind=None, optional=True)
+        effects = dict(id='port', name='effects', features={'host': ['dep:tokio']}, dependencies=[runtime])
+        meta = {'workspace_members': ['plugin', 'lang', 'host'], 'packages': [
+            *packages.values(), effects, dict(id='runtime', name='tokio'),
+        ], 'resolve': {'nodes': [
+            dict(id='lang', deps=[dict(pkg='port')]),
+            dict(id='host', deps=[dict(pkg='port')]),
+            dict(id='port', deps=[dict(pkg='runtime')]),
+        ]}}
+        self.assertEqual(ideal.forbidden_edges(packages, meta), set())
+        edge = {('normal', src, 'tokio')}
+        packages['rtdb-lang']['features'] = {'default': ['clock/host']}
+        self.assertEqual(ideal.forbidden_edges(packages, meta), edge)
+        packages['rtdb-lang']['features'] = {}
+        effects['features']['default'] = ['host']
+        self.assertEqual(ideal.forbidden_edges(packages, meta), edge)
+        port['uses_default_features'] = False
+        self.assertEqual(ideal.forbidden_edges(packages, meta), set())
+        runtime['optional'] = False
+        self.assertEqual(ideal.forbidden_edges(packages, meta), edge)
+
     def test_transitive_external_forbidden_edge_is_caught(self):
         packages = {name: {'id': f'ws:{name}', 'dependencies': []} for name in ideal.MAP}
         packages['rtdb-sql-indexes'] = {

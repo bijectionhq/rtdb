@@ -414,6 +414,39 @@ def inversions(packages):
             if not own_feature_toggle(src, dep) and not permits(src, dep['name'], dep['kind'] or 'normal')}
 
 
+def external_features(packages, by_id, nodes, workspace_ids):
+    """Cargo resolves the union of workspace features. Exclude only optional edges inactive for this root."""
+    graph = dict(packages)
+    versions = {}
+    for pid, package in by_id.items():
+        if pid not in workspace_ids:
+            versions.setdefault(package['name'], []).append(pid)
+    optional = set()
+    for name, ids in versions.items():
+        if name in packages:
+            continue
+        deps = []
+        for pid in ids:
+            package = by_id[pid]
+            for edge in nodes.get(pid, {}).get('deps', ()):
+                child = edge['pkg']
+                if child not in by_id:
+                    continue
+                target = by_id[child]['name']
+                matches = [d for d in package.get('dependencies', ()) if d['name'] == target]
+                if len(ids) == len(matches) == 1 and matches[0].get('kind') is None and 'features' in package:
+                    dep = matches[0]
+                    deps.append(dep)
+                    if dep.get('optional'):
+                        optional.add((pid, child))
+                else:
+                    # Multiple versions, target-specific declarations or incomplete metadata. Keep
+                    # the resolved edge and conservatively request every feature on its destination.
+                    deps.append(dict(name=target, kind=None, features=tuple(by_id[child].get('features', ()))))
+        graph[name] = dict(features=by_id[ids[0]].get('features', {}), dependencies=deps)
+    return graph, optional
+
+
 def forbidden_edges(packages, meta=None):
     found = {(dep['kind'] or 'normal', src, dep['name'])
              for src, package in packages.items()
@@ -429,10 +462,12 @@ def forbidden_edges(packages, meta=None):
     workspace_ids = set(meta.get('workspace_members', ()))
     by_id = {pkg['id']: pkg for pkg in meta.get('packages', ())}
     nodes = {node['id']: node for node in meta['resolve'].get('nodes', ())}
+    graph, optional = external_features(packages, by_id, nodes, workspace_ids)
     for src, package in packages.items():
         forbidden_external = {dst for s, dst in FORBIDDEN if s == src and dst not in MAP}
         if not forbidden_external:
             continue
+        enabled = production_features.closure(graph, src)[1]
         dep_kinds = {}
         for dep in package['dependencies']:
             dep_kinds.setdefault(dep['name'], set()).add(dep['kind'] or 'normal')
@@ -457,6 +492,8 @@ def forbidden_edges(packages, meta=None):
                         found.add((kind, src, cur_name))
                 for child in nodes.get(cur, {}).get('deps', ()):
                     cid = child['pkg']
+                    if kinds == {'normal'} and (cur, cid) in optional and cur_name in enabled and by_id[cid]['name'] not in enabled:
+                        continue
                     if cid not in seen and cid not in workspace_ids and cid in by_id:
                         seen.add(cid)
                         queue.append(cid)
