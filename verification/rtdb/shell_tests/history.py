@@ -2773,15 +2773,23 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements("frame-commitment", law, original, (replacement,))
 
-    def test_fork_genesis_rejects_an_opening_from_another_filter_or_salt(self):
-        self.check_rejected_replacements(
-            "frame-commitment", "genesis requires the signed filter opening",
-            "let same = signed.0 == shown.0;", ("let same = true;",),
-        )
-        self.check_rejected_replacements(
-            "frame-commitment", "genesis requires the signed filter opening",
-            "if !agrees { return Err(super::unsigned_cap()); }", ("",),
-        )
+    def test_genesis_binds_the_only_catalog_to_its_signed_cut(self):
+        admission = "genesis refuses imported origins unsigned cuts and mismatched cap times"
+        for law, original, replacement in (
+            (admission, "if origin.imported_root().is_some()", "if false"),
+            (admission, "let Some(point) = from.point() else { return Err(super::unsigned_cut()); };",
+             "let point = from.point().unwrap();"),
+            (admission, "if !agrees { return Err(super::unsigned_cap()); }", ""),
+            ("genesis encodes only the checked parent catalog",
+             "Entry::new(vec![Framed::encode(&catalog)?])?", "Entry::new(vec![])?"),
+            ("genesis decodes exactly one catalog and checks it against the origin",
+             "if body.sections().len() != 1 {", "if body.sections().is_empty() {"),
+            ("the signed fork point encodes its database version and time",
+             "time: point.cut.system_time.0,", "time: 0,"),
+        ):
+            self.check_rejected_replacements("frame-commitment", law, original, (replacement,))
+
+    def test_fork_header_rejects_an_opening_from_another_salt(self):
         self.check_rejected_replacements(
             "frame-commitment", "the decrypted fork filter must open the header commitment",
             "*opening.salt() == fork_salt()",
@@ -2882,7 +2890,6 @@ class HistoryShellTests(ShellCase):
         restore = "restore openings hash a domain-separated sub-salt, never the record salt"
         payload = "keyless payload openings carry the derived sub-salt, never the record salt"
         staged = "a staged fork filter opens under its derived sub-salt"
-        filter_domain = "the filter commitment uses the record salt and canonical filter bytes"
         for law, original, replacement in (
             (payload, "restore_open_salt(self.salt())\n", "*self.salt()\n"),
             (payload, "let salt = self.restore_open_salt();", "let salt = *self.salt();"),
@@ -2891,10 +2898,6 @@ class HistoryShellTests(ShellCase):
             (restore, 'hash(b"rtdb/restore-open-salt/v1\\0", &[record_salt])',
              'hash(b"rtdb/fork-filter-salt/v1\\0", &[record_salt])'),
             (restore, 'Ok(hash(b"rtdb/restore-open/v1\\0", &[salt_r,', 'Ok(hash(b"rtdb/fork-filter/v3\\0", &[salt_r,'),
-            (filter_domain, 'hash(b"rtdb/fork-filter-salt/v1\\0", &[record_salt])',
-             'hash(b"rtdb/restore-open-salt/v1\\0", &[record_salt])'),
-            (filter_domain, 'Ok(hash(b"rtdb/fork-filter/v3\\0", &[salt_f,', 'Ok(hash(b"rtdb/restore-open/v1\\0", &[salt_f,'),
-            (filter_domain, 'Ok(hash(b"rtdb/fork-filter/v3\\0", &[salt_f,', 'Ok(hash(b"rtdb/fork-filter/v1\\0", &[salt_f,'),
         ):
             self.check_rejected_replacements("frame-commitment", law, original, (replacement,))
 
@@ -2927,15 +2930,15 @@ class HistoryShellTests(ShellCase):
             ("a signed import binds a nonempty unfiltered cut from the lost database",
              "point.cut.basis.database_id(), point.cut.basis.version.0,", "point.cut.basis.database_id(), 1,"),
             ("a signed import binds a nonempty unfiltered cut from the lost database",
-             "point.cut.system_time.0, point.filter.is_some(),", "0, point.filter.is_some(),"),
+             "point.cut.system_time.0, false,", "0, false,"),
             ("a signed import binds a nonempty unfiltered cut from the lost database",
-             "point.cut.system_time.0, point.filter.is_some(),", "point.cut.system_time.0, false,"),
+             "point.cut.system_time.0, false,", "point.cut.system_time.0, true,"),
             ("only the imported predecessor fixes its physical start and stream alignment",
              "self.import_cut()?.placed(", "self.import_cut().unwrap().placed("),
             ("only the imported predecessor fixes its physical start and stream alignment",
-             "position, matches!(coordinates.stream, FrameStream::Home),", "1, true,"),
+             "position, place.home,", "1, true,"),
             ("only the imported predecessor fixes its physical start and stream alignment",
-             "coordinates.offset, coordinates.ordinal,", "coordinates.offset, 0,"),
+             "place.offset, place.ordinal)", "place.offset, 0)"),
             ("the decoded import uses the checked constructor",
              "return ForkedBirth::imported(child, lost, point, root, terms);",
              "return ForkedBirth::imported(child, lost, point, [1; 32], terms);"),

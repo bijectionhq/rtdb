@@ -1453,8 +1453,8 @@ class SystemShellTests(ShellCase):
             ("Direct row fire refuses the target before publishing a fire",
              "    require_home_target(due.target)?;\n    if due.at_micros", "    if due.at_micros"),
             ("Only Home follow-ups with matching purpose evidence decode as executable erase invitations",
-             "purpose::invitation(owner.is_unsharded(), placed, owed, rewrite, frames)",
-             "purpose::invitation(true, placed, owed, rewrite, frames)"),
+             "purpose::invitation(placed, owed, rewrite, frames)",
+             "purpose::invitation(0, owed, rewrite, frames)"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 

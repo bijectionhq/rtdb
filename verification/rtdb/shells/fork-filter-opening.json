@@ -146,18 +146,18 @@
     },
     {
       "paths": [
-        "rust/crates/history/src/fork_filter.rs"
+        "rust/crates/history/src/lineage/birth.rs"
       ],
       "require": {
-        "fork filter enforces sorted disjoint non-adjacent entries and canonical bytes": "if\\s+self\\.entries\\.is_empty\\(\\)\\s+\\{[\\s\\S]*?while\\s+at\\s+<\\s+self\\.entries\\.len\\(\\)\\s+\\{\\s+self\\.entries\\[at\\]\\.check\\(\\)\\?;\\s+at\\s+\\+=\\s+1;\\s+\\}[\\s\\S]*?if\\s+self\\.entries\\[next\\s+-\\s+1\\]\\s+>=\\s+self\\.entries\\[next\\]\\s+\\{[\\s\\S]*?if\\s+!are_disjoint\\(self\\.entries\\.as_slice\\(\\)\\)\\s+\\{[\\s\\S]*?if\\s+filter\\.split_bytes\\(\\)\\?\\.as_slice\\(\\)\\s+!=\\s+bytes\\s+\\{"
+        "a fork point selects only a timed cut": "pub\\s+struct\\s+ForkPoint\\s+\\{\\s+pub\\s+cut:\\s+TimedCut,\\s+\\}"
       }
     },
     {
       "paths": [
-        "rust/crates/history/src/fork_filter.rs"
+        "rust/crates/history/src/lineage/fork_genesis.rs"
       ],
       "require": {
-        "cell admission bounds the entry count": "pub\\s+const\\s+MAX_FORK_FILTER_ENTRIES:\\s+usize\\s+=\\s+64;\\s+pub\\s+fn\\s+admit_fork_filter\\(filter:\\s+&ForkScopeFilter\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+filter\\.entries\\(\\)\\.len\\(\\)\\s+>\\s+MAX_FORK_FILTER_ENTRIES\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::FORK_RANGE,"
+        "a fork catalog carries only its log position root and optional cap": "pub\\s+struct\\s+ForkCatalog\\s+\\{\\s+pub\\s+through:\\s+Lsn,\\s+pub\\s+root:\\s+\\[u8;\\s+32\\],\\s+pub\\s+cap_time:\\s+Option<i64>,\\s+\\}"
       }
     },
     {
@@ -208,10 +208,10 @@
     },
     {
       "paths": [
-        "rust/crates/history/src/lineage.rs"
+        "rust/crates/history/src/lineage/birth_image.rs"
       ],
       "require": {
-        "an opening must recompute the signed filter digest": "pub\\s+fn\\s+verifies\\(\\&self,\\s+digest:\\s+FilterDigest\\)\\s+\\->\\s+Result<bool>\\s+\\{\\s+Ok\\(digest\\s+==\\s+self\\.digest\\(\\)\\?\\)\\s+\\}\\s+fn\\s+digest\\(\\&self\\)\\s+\\->\\s+Result<FilterDigest>\\s+\\{\\s+Ok\\(FilterDigest\\(fork_filter_digest\\(\\&self\\.salt,\\s+\\&self\\.filter\\)\\?\\)\\)\\s+\\}"
+        "the signed point has no optional selection field": "pub\\s+struct\\s+PointRecord\\s+\\{\\s+pub\\s+database:\\s+\\[u8;\\s+16\\],\\s+pub\\s+version:\\s+u64,\\s+pub\\s+time:\\s+i64,\\s+\\}"
       }
     },
     {
@@ -251,7 +251,7 @@
         "rust/crates/history/src/errors.rs"
       ],
       "require": {
-        "FORK_RANGE is declared rtdb/fork-range with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+FORK_RANGE:\\s*Code\\s*=\\s*Code\\s*\\{\\s*name:\\s*\"rtdb/fork\\-range\",\\s*kind:\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\};"
+        "FORK_RANGE is declared rtdb/fork-range with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+FORK_RANGE:\\s*Code\\s*=\\s*Code\\s*\\{\\s*detail:\\s*None,\\s*name:\\s*\"rtdb/fork\\-range\",\\s*kind:\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\};"
       }
     },
     {

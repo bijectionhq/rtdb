@@ -14,7 +14,7 @@
         "rust/crates/history/src/lineage/birth.rs"
       ],
       "require": {
-        "a signed import binds a nonempty unfiltered cut from the lost database": "let\\s+checked\\s+=\\s+imported::checked\\(\\s+root,\\s+child\\.0,\\s+lost\\.0,\\s+point\\.cut\\.basis\\.database_id\\(\\),\\s+point\\.cut\\.basis\\.version\\.0,\\s+point\\.cut\\.system_time\\.0,\\s+point\\.filter\\.is_some\\(\\),\\s+\\);\\s+match\\s+checked\\s+\\{\\s+Ok\\(cut\\)\\s+=>\\s+\\{[\\s\\S]*?Ok\\(Self\\s+\\{\\s+start:\\s+ForkStart::Imported\\(cut\\),\\s+terms\\s+\\}\\)\\s+\\}\\s+Err\\(imported::Invalid::Cut\\)\\s+=>\\s+Err\\(super::unfit_import\\(\\)\\),\\s+Err\\(imported::Invalid::SelfFork\\)\\s+=>\\s+Err\\(super::own_history\\(\\)\\),",
+        "a signed import binds a nonempty unfiltered cut from the lost database": "let\\s+checked\\s+=\\s+imported::checked\\(\\s+root,\\s+child\\.0,\\s+lost\\.0,\\s+point\\.cut\\.basis\\.database_id\\(\\),\\s+point\\.cut\\.basis\\.version\\.0,\\s+point\\.cut\\.system_time\\.0,\\s+false,\\s+\\);\\s+match\\s+checked\\s+\\{\\s+Ok\\(cut\\)\\s+=>\\s+\\{[\\s\\S]*?Ok\\(Self\\s+\\{\\s+start:\\s+ForkStart::Imported\\(cut\\),\\s+terms\\s+\\}\\)\\s+\\}\\s+Err\\(imported::Invalid::Cut\\)\\s+=>\\s+Err\\(super::unfit_import\\(\\)\\),\\s+Err\\(imported::Invalid::SelfFork\\)\\s+=>\\s+Err\\(super::own_history\\(\\)\\),",
         "only the imported predecessor fixes its physical start and stream alignment": "pub\\s+fn\\s+import_cut\\(self\\)\\s+\\->\\s+Option<Imported>\\s+\\{\\s+match\\s+self\\.start\\s+\\{\\s+ForkStart::Imported\\(cut\\)\\s+=>\\s+Some\\(cut\\),\\s+ForkStart::Ordinary\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+None,[\\s\\S]*?pub\\s+fn\\s+open_import\\(self,\\s+position:\\s+u64,\\s+place:\\s+LinePlace\\)\\s+\\->\\s+Option<Imported>\\s+\\{\\s+self\\.import_cut\\(\\)\\?\\.placed\\(\\s*position,\\s+place\\.home,\\s+place\\.offset,\\s+place\\.ordinal\\s*\\)"
       }
     },
@@ -54,7 +54,7 @@
         "rust/crates/history/src/lineage.rs"
       ],
       "require": {
-        "the filter commitment uses the record salt and canonical filter bytes": "pub fn fork_filter_salt\\(record_salt: &\\[u8; 32\\]\\) -> \\[u8; 32\\] \\{\\s+hash\\(b\"rtdb/fork-filter-salt/v1\\\\0\", &\\[record_salt\\]\\)\\s+\\}\\s+pub fn fork_filter_digest\\(salt_f: &\\[u8; 32\\], filter: &ForkScopeFilter\\) -> Result<\\[u8; 32\\]> \\{\\s+Ok\\(hash\\(b\"rtdb/fork-filter/v3\\\\0\", &\\[salt_f, &filter\\.split_bytes\\(\\)\\?\\]\\)\\)\\s+\\}"
+        "genesis encodes only the checked parent catalog": "pub\\s+fn\\s+encode\\(origin:\\s+ForkedBirth,\\s+catalog:\\s+ForkCatalog\\)\\s+\\->\\s+Result<\\(Self,\\s+Entry\\)>\\s+\\{\\s+let\\s+genesis\\s+=\\s+Self::check\\(origin,\\s+catalog\\)\\?;\\s+Ok\\(\\(genesis,\\s+Entry::new\\(vec!\\[Framed::encode\\(\\&catalog\\)\\?\\]\\)\\?\\)\\)\\s+\\}"
       }
     },
     {
@@ -63,7 +63,7 @@
       ],
       "require": {
         "the decoded import uses the checked constructor": "if\\s+let\\s+Some\\(root\\)\\s+=\\s+loss\\.imported_root\\s+\\{\\s+let\\s+LossStart::At\\(point\\)\\s+=\\s+start\\s+else\\s+\\{\\s+return\\s+Err\\(super::unfit_import\\(\\)\\);\\s+\\};\\s+return\\s+ForkedBirth::imported\\(child,\\s+lost,\\s+point,\\s+root,\\s+terms\\);\\s+\\}",
-        "the signed fork point encodes its coordinates and filter digest": "database:\\s+point\\.cut\\.basis\\.database\\.0,\\s+version:\\s+point\\.cut\\.basis\\.version\\.0,\\s+time:\\s+point\\.cut\\.system_time\\.0,\\s+filter:\\s+match\\s+point\\.filter\\s+\\{\\s+Some\\(digest\\)\\s+=>\\s+Some\\(digest\\.0\\),\\s+None\\s+=>\\s+None\\s+\\},"
+        "the signed fork point encodes its database version and time": "fn\\s+of\\(point:\\s+ForkPoint\\)\\s+\\->\\s+Self\\s+\\{\\s+Self\\s+\\{\\s+database:\\s+point\\.cut\\.basis\\.database\\.0,\\s+version:\\s+point\\.cut\\.basis\\.version\\.0,\\s+time:\\s+point\\.cut\\.system_time\\.0,\\s+\\}\\s+\\}"
       }
     },
     {
@@ -280,7 +280,7 @@
         "rust/crates/history/src/lineage/fork_genesis.rs"
       ],
       "require": {
-        "genesis requires the signed filter opening": "if\\s+!agrees\\s+\\{\\s+return\\s+Err\\(super::unsigned_cap\\(\\)\\);\\s+\\}[\\s\\S]*?\\(Some\\(signed\\),\\s+Some\\(shown\\)\\)\\s+=>\\s+\\{\\s+let\\s+same\\s+=\\s+signed\\.0\\s+==\\s+shown\\.0;[\\s\\S]*?if\\s+!opened\\s+\\{\\s+return\\s+Err\\(super::unopened_filter\\(\\)\\);\\s+\\}"
+        "genesis refuses imported origins unsigned cuts and mismatched cap times": "if\\s+origin\\.imported_root\\(\\)\\.is_some\\(\\)\\s+\\{\\s+return\\s+Err\\(super::imported_catalog\\(\\)\\);\\s+\\}\\s+let\\s+from\\s+=\\s+origin\\.origin\\(\\);[\\s\\S]*?let\\s+Some\\(point\\)\\s+=\\s+from\\.point\\(\\)\\s+else\\s+\\{\\s+return\\s+Err\\(super::unsigned_cut\\(\\)\\);\\s+\\};\\s*(?://[^\\n]*\\n\\s*)?if\\s+let\\s+Some\\(cap\\)\\s+=\\s+catalog\\.cap_time\\s+\\{\\s+let\\s+agrees\\s+=\\s+match\\s+point\\.time_micros\\(\\)\\s+\\{\\s+Some\\(time\\)\\s+=>\\s+time\\s+==\\s+cap,\\s+None\\s+=>\\s+false\\s+\\};\\s+if\\s+!agrees\\s+\\{\\s+return\\s+Err\\(super::unsigned_cap\\(\\)\\);\\s+\\}\\s+\\}"
       }
     },
     {
@@ -288,7 +288,7 @@
         "rust/crates/history/src/lineage.rs"
       ],
       "require": {
-        "a decoded genesis shows the digest of the filter that its entry carries": "let\\s+genesis\\s+=\\s+Self::check\\(origin,\\s+catalog,\\s+shown\\(opening\\.as_ref\\(\\)\\)\\?\\)\\?;"
+        "genesis decodes exactly one catalog and checks it against the origin": "pub\\s+fn\\s+decode\\(origin:\\s+ForkedBirth,\\s+body:\\s+\\&Entry\\)\\s+\\->\\s+Result<Self>\\s+\\{\\s+if\\s+body\\.sections\\(\\)\\.len\\(\\)\\s+!=\\s+1\\s+\\{\\s+return\\s+Err\\(invalid\\(\"A\\s+fork\\s+genesis\\s+requires\\s+only\\s+its\\s+parent\\s+catalog\"\\)\\);\\s+\\}\\s+let\\s+catalog\\s+=\\s+body\\.section\\(ForkCatalog::NAME\\)\\.ok_or_else\\(\\|\\|\\s+invalid\\(\"A\\s+fork\\s+genesis\\s+requires\\s+its\\s+catalog\"\\)\\)\\?\\.decode\\(\\)\\?;\\s+Self::check\\(origin,\\s+catalog\\)\\s+\\}"
       }
     },
     {
