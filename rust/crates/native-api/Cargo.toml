@@ -53,7 +53,7 @@ arrow-schema.workspace = true
 arrow-array.workspace = true
 tokio-util.workspace = true
 futures.workspace = true
-arrow-flight = "=58.4.1"
+arrow-flight.workspace = true
 async-stream.workspace = true
 bytes.workspace = true
 async-trait.workspace = true

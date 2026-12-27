@@ -7,6 +7,12 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_trust::{Right, RightSet};
 use super::*;
 
+/// # Safety
+/// Keep the producer's buffers and child pointers valid for the selected range.
+unsafe fn array_header_mut(array: &mut FFI_ArrowArray) -> &mut arrow::ArrayHeader {
+    unsafe { &mut *std::ptr::from_mut(array).cast::<arrow::ArrayHeader>() }
+}
+
 fn abi() -> &'static RtdbAbi {
     unsafe { &*rtdb_abi_v8() }
 }
@@ -25,7 +31,7 @@ unsafe extern "C" fn borrowing_bind(statement: u64, array: *mut FFI_ArrowArray, 
 }
 #[track_caller]
 fn assert_taken(array: &FFI_ArrowArray, schema: &FFI_ArrowSchema, taken: bool) {
-    assert_eq!((array.release.is_none(), schema.release.is_none()), (taken, taken));
+    assert_eq!((array.release().is_none(), schema.release().is_none()), (taken, taken));
 }
 
 fn imported_row(arguments: &rtdb_session::UploadedSqlArguments, row: usize) -> Vec<rtdb_value::value::Value> {
@@ -211,20 +217,20 @@ fn typed_statement_schema_borrows_fields_by_position_and_exports_independent_met
     let mut error = 0;
     ok(unsafe { (abi().statement_prepare)(statement, operation, &mut error) }, error);
     let uri = Field::new("same", DataType::Utf8, true).with_metadata([
-        (rtdb_columnar::EXTENSION_NAME_KEY.into(), rtdb_columnar::ExtensionType::Uri.name().into()),
-        (rtdb_columnar::EXTENSION_METADATA_KEY.into(), String::new()),
-    ].into());
+        (rtdb_columnar::EXTENSION_NAME_KEY, rtdb_columnar::ExtensionType::Uri.name()),
+        (rtdb_columnar::EXTENSION_METADATA_KEY, ""),
+    ]);
     let fields = Schema::new(vec![Field::new("same", DataType::Int64, false), uri.clone()]);
     let parameters = FFI_ArrowSchema::try_from(&fields).unwrap();
     let missing = FFI_ArrowSchema::try_from(&Schema::empty()).unwrap();
     let mut out = FFI_ArrowSchema::empty();
     let status = unsafe { (abi().statement_schema_with_parameters)(statement, operation, &missing, &mut out, &mut error) };
     incorrect(status, error, "rtdb.session/parameter-count-mismatch");
-    assert!(missing.release.is_some());
-    assert!(out.release.is_none());
+    assert!(missing.release().is_some());
+    assert!(out.release().is_none());
 
     ok(unsafe { (abi().statement_schema_with_parameters)(statement, operation, &parameters, &mut out, &mut error) }, error);
-    assert!(parameters.release.is_some());
+    assert!(parameters.release().is_some());
     assert_eq!(Schema::try_from(&parameters).unwrap(), fields);
     drop(parameters);
     drop(native);
@@ -512,7 +518,7 @@ fn c_cursor_rechecks_the_producing_attachment_before_arrow_release() {
         let status = unsafe { (abi().cursor_schema)(handle, &mut schema, &mut error) };
         if detached {
             diagnostic(status, error);
-            assert!(schema.release.is_none());
+            assert!(schema.release().is_none());
         } else {
             ok(status, error);
             assert_eq!(Schema::try_from(&schema).unwrap().field(0).name(), "visible_value");
@@ -634,7 +640,7 @@ fn retained_c_data_binding_owns_the_original_child_until_the_last_batch_clone_dr
     let original = batch.column(0).to_data().buffers()[0].as_ptr();
     let (mut array, mut schema) = arrow::export_batch(FundedBatch::admit_raw(batch, &producer).unwrap(), &producer).unwrap();
     let bound = unsafe { arrow::import_retained_arguments(&mut array, &mut schema, &memory) }.unwrap();
-    assert!(array.release.is_none() && schema.release.is_none());
+    assert!(array.release().is_none() && schema.release().is_none());
     let batch = bound.arguments.single_page().unwrap().clone();
     drop(bound);
     assert_eq!(batch.as_record_batch().column(0).to_data().buffers()[0].as_ptr(), original);
@@ -653,10 +659,10 @@ fn c_data_bind_preserves_empty_shapes_and_schema_metadata() {
     let memory = MemoryBudget::new(1 << 20);
     let empty_rows = RecordBatch::new_empty(Arc::new(Schema::new_with_metadata(vec![
         Field::new("second", DataType::Int64, false),
-        Field::new("first", DataType::Utf8, true).with_metadata([("units".into(), "text".into())].into()),
-    ], [("source".into(), "empty rows".into())].into())));
+        Field::new("first", DataType::Utf8, true).with_metadata([("units", "text")]),
+    ], [("source", "empty rows")])));
     let empty_columns = RecordBatch::try_new_with_options(
-        Arc::new(Schema::empty().with_metadata([("source".into(), "empty columns".into())].into())),
+        Arc::new(Schema::empty().with_metadata([("source", "empty columns")])),
         vec![], &RecordBatchOptions::new().with_row_count(Some(3)),
     ).unwrap();
     let types = [LogicalType::Scalar(ScalarType::I64), LogicalType::Scalar(ScalarType::Utf8).maybe()];
@@ -698,9 +704,10 @@ fn c_data_bind_applies_record_slice_before_validating_child_nullability() {
             (2, 0, Some("Arrow record selection exceeds a child array"))] {
             let mut input = FFI_ArrowArray::new(&records);
             let mut declaration = FFI_ArrowSchema::try_from(&schema).unwrap();
-            input.offset = offset;
-            input.length = 1;
-            input.null_count = null_count;
+            let header = unsafe { array_header_mut(&mut input) };
+            header.offset = offset;
+            header.length = 1;
+            header.null_count = null_count;
             let status = unsafe { bind(statement, &mut input, &mut declaration, &mut error) };
             assert_taken(&input, &declaration, taken);
 
@@ -751,9 +758,10 @@ fn c_data_bind_applies_independent_nested_struct_slices() {
         for (bind, taken) in binds() {
             let mut input = FFI_ArrowArray::new(&records);
             let mut declaration = FFI_ArrowSchema::try_from(&schema).unwrap();
-            let child = unsafe { &mut **input.children };
-            let child = if inside_container { unsafe { &mut **child.children } } else { child };
+            let child = unsafe { &mut **arrow::array_header(&input).children };
+            let child = if inside_container { unsafe { &mut **arrow::array_header(child).children } } else { child };
             *child = FFI_ArrowArray::new(&nested.to_data());
+            let child = unsafe { array_header_mut(child) };
             child.length = 1;
             child.offset = 1;
             child.null_count = 0;
@@ -782,14 +790,15 @@ fn c_data_bind_applies_record_slice_to_fixed_size_list_components() {
         for independent_slice in [false, true] {
             let mut input = FFI_ArrowArray::new(&records);
             let mut declaration = FFI_ArrowSchema::try_from(&schema).unwrap();
-            input.length = 1;
+            unsafe { array_header_mut(&mut input).length = 1; }
             if independent_slice {
-                let child = unsafe { &mut **input.children };
+                let child = unsafe { &mut **arrow::array_header(&input).children };
+                let child = unsafe { array_header_mut(child) };
                 child.length = 1;
                 child.offset = 1;
                 child.null_count = 0;
             } else {
-                input.offset = 1;
+                unsafe { array_header_mut(&mut input).offset = 1; }
             }
             let bound = unsafe { bind(&mut input, &mut declaration, &memory) }.unwrap();
             let lists = bound.arguments.single_page().unwrap().as_record_batch().column(0)
@@ -945,7 +954,7 @@ fn arrow_release_is_idempotent_and_retains_charge_through_imported_children() {
     let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("v", DataType::Int64, false)])), vec![Arc::new(Int64Array::from(vec![9]))]).unwrap();
     let batch = FundedBatch::admit_raw(batch, &memory).unwrap();
     let (mut array, mut schema) = arrow::export_batch(batch, &memory).unwrap();
-    let release_array = array.release.unwrap(); let release_schema = schema.release.unwrap();
+    let release_array = array.release().unwrap(); let release_schema = schema.release().unwrap();
     unsafe { release_array(&mut array); release_array(&mut array); release_schema(&mut schema); release_schema(&mut schema); }
     assert_eq!(memory.used_bytes(), 0);
 }
@@ -1013,8 +1022,8 @@ fn detached_c_data_dictionary_retains_view_lengths_and_rebased_validity() {
     let funded = memory.used_bytes();
     let root = arrow::export_declared_array(page, &memory).unwrap();
     assert!(memory.used_bytes() - funded >= len.div_ceil(8));
-    let child = unsafe { FFI_ArrowArray::from_raw(*root.children) };
-    let values = unsafe { FFI_ArrowArray::from_raw(child.dictionary) };
+    let child = unsafe { FFI_ArrowArray::from_raw(*arrow::array_header(&root).children) };
+    let values = unsafe { FFI_ArrowArray::from_raw(arrow::array_header(&child).dictionary) };
     drop(root);
     drop(child);
     drop(declared);
@@ -1052,9 +1061,9 @@ fn decimal_c_data_uses_signed_parameters_and_retains_detached_schema_children() 
             assert_eq!(imported_row(&imported.arguments, 0), [value]);
             drop(imported); assert_eq!(memory.used_bytes(), 0);
             let schema = arrow::export_schema(&Schema::new(vec![rtdb_columnar::to_field("value", &ty).unwrap()]), &memory).unwrap();
-            let mut child = unsafe { std::mem::replace(&mut **schema.children, FFI_ArrowSchema::empty()) };
+            let mut child = unsafe { std::mem::replace(&mut **arrow::schema_header(&schema).children, FFI_ArrowSchema::empty()) };
             drop(schema); assert!(memory.used_bytes() > 0); assert_eq!(child.format(), expected);
-            let release = child.release.unwrap(); unsafe { release(&mut child); release(&mut child); }
+            let release = child.release().unwrap(); unsafe { release(&mut child); release(&mut child); }
             assert_eq!(memory.used_bytes(), 0);
         }
     }
@@ -1070,10 +1079,11 @@ fn foreign_decimal_annotations_on_nested_dictionary_values_are_rejected_by_both_
     for retain in [false, true] {
         let mut foreign = FFI_ArrowSchema::try_from(schema.as_ref()).unwrap();
         let mut array = FFI_ArrowArray::new(&StructArray::from(record.clone()).into_data());
-        let annotated = FFI_ArrowSchema::try_from(&DataType::Int64).unwrap().with_metadata([
+        let value = FFI_ArrowSchema::try_from(&DataType::Int64).unwrap();
+        let annotated = unsafe { value.with_metadata([
             (rtdb_value::decimal_arrow::INTERNAL_DECIMAL_PRECISION_KEY.to_owned(), "256".to_owned())
-        ]).unwrap();
-        unsafe { *foreign.child(0).child(0).dictionary = annotated; }
+        ]) }.unwrap();
+        unsafe { *arrow::schema_header(foreign.child(0).child(0)).dictionary = annotated; }
         let result = if retain {
             unsafe { arrow::import_retained_arguments(&mut array, &mut foreign, &memory) }
         } else {
@@ -1439,7 +1449,7 @@ fn adbc_prepared_schemas_admit_positional_fields_and_unknown_binding_types() {
     let mut parameters = FFI_ArrowSchema::empty();
     let status = unsafe { (abi().statement_schema)(statement, operation, 1, &mut parameters, &mut error) };
     memory_exhausted(status, error);
-    assert!(parameters.release.is_none());
+    assert!(parameters.release().is_none());
     assert_eq!(memory.limit_bytes() - native.memory_used(), parameter_bytes - 1);
     drop(pressure);
 
@@ -1475,7 +1485,7 @@ fn adbc_prepared_schemas_admit_positional_fields_and_unknown_binding_types() {
     let diagnostic = memory_exhausted(status, error);
     let request = format!("Cannot reserve {type_bytes} bytes from budget");
     assert!(diagnostic.message.as_deref().is_some_and(|message| message.starts_with(&request)));
-    assert!(result.release.is_none());
+    assert!(result.release().is_none());
     assert_eq!(memory.limit_bytes() - native.memory_used(), context_bytes + type_bytes - 1);
     drop(pressure);
 

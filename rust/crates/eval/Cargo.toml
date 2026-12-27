@@ -19,9 +19,9 @@ verus = [
 ]
 
 [dependencies]
-arrow-arith = "=58.4.1"
-arrow-cast = "=58.4.1"
-arrow-ord = "=58.4.1"
+arrow-arith.workspace = true
+arrow-cast.workspace = true
+arrow-ord.workspace = true
 arrow-array.workspace = true
 arrow-buffer.workspace = true
 arrow-schema.workspace = true

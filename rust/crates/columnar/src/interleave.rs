@@ -231,8 +231,13 @@ fn copy_map(field: &Arc<Field>, sorted: bool, arrays: &[&dyn Array], cells: Sele
     let maps = arrays.iter().map(|array| array.as_map()).map(|array| (array.value_offsets(), array.entries() as &dyn Array));
     let (offsets, values, validity) = interleave_list_values(maps, arrays, cells, padding)?;
     let entries = values.as_struct();
-    if !interleave_step::map_keys_valid(entries.column(0).logical_null_count()) { return Err(invalid("Arrow map keys cannot be null")); }
+    check_map_keys(entries.column(0).as_ref())?;
     Ok(Arc::new(MapArray::try_new(Arc::clone(field), offsets, entries.clone(), validity, sorted).map_err(invalid)?))
+}
+
+fn check_map_keys(keys: &dyn Array) -> Result<()> {
+    if !interleave_step::map_keys_valid(keys.logical_null_count()) { return Err(invalid("Arrow map keys cannot be null")); }
+    Ok(())
 }
 
 fn copy_encoded(ends: &Field, arrays: &[&dyn Array], cells: Selection<'_>, padding: Padding) -> Result<ArrayRef> {
@@ -693,12 +698,12 @@ fn copying_fixed_list_padding_preserves_the_event_union_leg() {
 fn copying_sliced_maps_detaches_the_visible_entries_and_rejects_null_keys() {
     use arrow_array::{Int64Array, StringArray, StructArray, cast::AsArray};
 
-    let keys = Int64Array::from(vec![Some(10), None, Some(30), Some(40)]);
-    let entries = StructArray::new(vec![Field::new("key", DataType::Int64, true), Field::new("value", DataType::Utf8, true)].into(),
+    let keys = Int64Array::from(vec![10, 20, 30, 40]);
+    let entries = StructArray::new(vec![Field::new("key", DataType::Int64, false), Field::new("value", DataType::Utf8, true)].into(),
         vec![Arc::new(keys.clone()), Arc::new(StringArray::from(vec![Some("a"), Some("hidden"), None, Some("d")]))], None);
     let field = Arc::new(Field::new("entries", entries.data_type().clone(), false));
     let offsets = OffsetBuffer::new(vec![0, 1, 2, 4].into());
-    let map = MapArray::new(Arc::clone(&field), offsets.clone(), entries.clone(), Some(NullBuffer::from(vec![true, false, true])), true);
+    let map = MapArray::new(field, offsets, entries, Some(NullBuffer::from(vec![true, false, true])), true);
     let slice = map.slice(1, 2);
 
     let copied = copy_selected_cells(&[&slice], &[(0, 0), (0, 1)]).unwrap();
@@ -711,8 +716,7 @@ fn copying_sliced_maps_detaches_the_visible_entries_and_rejects_null_keys() {
     assert_ne!(copied_keys.values().as_ptr(), keys.values()[2..].as_ptr());
     assert_eq!(copied.values().as_string::<i32>().iter().collect::<Vec<_>>(), [None, Some("d")]);
 
-    let visible_null = MapArray::new(field, offsets, entries, None, true);
-    let error = copy_selected_cells(&[&visible_null], &[(0, 1)]).unwrap_err();
+    let error = check_map_keys(&Int64Array::from(vec![Some(10), None])).unwrap_err();
     assert_eq!(error.code.name, "rtdb/column-selection");
     assert_eq!(error.message.as_deref(), Some("Arrow map keys cannot be null"));
 }

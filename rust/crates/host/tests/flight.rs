@@ -97,7 +97,7 @@ impl Client {
         self.try_upload(command, batches).await.unwrap();
     }
     async fn try_upload<M: ProstMessageExt>(&mut self, command: M, batches: Vec<RecordBatch>) -> std::result::Result<(), Status> {
-        let schema = batches[0].schema(); let mut data = arrow_flight::utils::batches_to_flight_data(schema.as_ref(), batches).unwrap();
+        let schema = batches[0].schema(); let mut data = arrow_flight::utils::batches_to_flight_data(schema.as_ref(), &batches).unwrap();
         data[0].flight_descriptor = Some(FlightDescriptor::new_cmd(command.as_any().encode_to_vec()));
         let request = self.request(futures::stream::iter(data));
         self.client.do_put(request).await?.into_inner().try_collect::<Vec<_>>().await.map(drop)
@@ -219,7 +219,7 @@ async fn unsigned_parameters_and_documents_are_signed_and_refused_above_the_sign
             ("_id", Arc::new(Int64Array::from(vec![8])) as arrow_array::ArrayRef), ("v", Arc::new(arrow_array::UInt64Array::from(vec![1 << 63])) as arrow_array::ArrayRef),
         ]).unwrap()),
     ] {
-        let mut data = arrow_flight::utils::batches_to_flight_data(lost.schema().as_ref(), vec![lost]).unwrap();
+        let mut data = arrow_flight::utils::batches_to_flight_data(lost.schema().as_ref(), [&lost]).unwrap();
         data[0].flight_descriptor = Some(FlightDescriptor::new_cmd(command.encode_to_vec()));
         let request = client.request(futures::stream::iter(data));
         let error = match client.client.do_put(request).await {
@@ -1355,7 +1355,7 @@ async fn a_bulk_load_tells_its_rows_and_after_a_failure_those_that_stayed() {
     let schema = Arc::new(Schema::new(vec![Field::new("_id", DataType::Int64, false)]));
     let load = |ids: [Vec<i64>; 2]| {
         let batches = ids.map(|ids| RecordBatch::try_new(Arc::clone(&schema), vec![Arc::new(Int64Array::from(ids))]).unwrap());
-        let mut data = arrow_flight::utils::batches_to_flight_data(&schema, batches.to_vec()).unwrap();
+        let mut data = arrow_flight::utils::batches_to_flight_data(&schema, &batches).unwrap();
         let command = CommandStatementIngest { table: "docs".into(), ..Default::default() };
         data[0].flight_descriptor = Some(FlightDescriptor::new_cmd(command.as_any().encode_to_vec()));
         data
@@ -1383,7 +1383,7 @@ async fn a_bulk_load_tells_its_rows_and_after_a_failure_those_that_stayed() {
 async fn bulk_ingest_refuses_dictionary_and_view_columns_before_submission() {
     use arrow_array::{ArrayRef, StringViewArray, builder::StringDictionaryBuilder, types::Int8Type};
     use arrow_flight::FlightData;
-    use arrow_ipc::writer::{CompressionContext, DictionaryTracker, IpcDataGenerator, IpcWriteOptions};
+    use arrow_ipc::writer::{IpcWriteContext, DictionaryTracker, IpcDataGenerator, IpcWriteOptions};
 
     let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
@@ -1399,7 +1399,7 @@ async fn bulk_ingest_refuses_dictionary_and_view_columns_before_submission() {
         let options = IpcWriteOptions::default();
         let mut dictionaries = DictionaryTracker::new(false);
         let mut schema: FlightData = encoder.schema_to_bytes_with_dictionary_tracker(batch.schema_ref(), &mut dictionaries, &options).into();
-        let (dictionaries, record) = encoder.encode(&batch, &mut dictionaries, &options, &mut CompressionContext::default()).unwrap();
+        let (dictionaries, record) = encoder.encode(&batch, &mut dictionaries, &options, &mut IpcWriteContext::default()).unwrap();
         let command = CommandStatementIngest { table: "docs".into(), ..Default::default() };
         schema.flight_descriptor = Some(FlightDescriptor::new_cmd(command.as_any().encode_to_vec()));
         let records = dictionaries.into_iter().chain(std::iter::once(record)).map(FlightData::from);
@@ -1810,7 +1810,7 @@ async fn a_prepared_patch_reads_its_nulls_as_the_uploaded_schema_states() {
         let records = StructArray::new(fields.clone(),
             vec![Arc::new(Int64Array::from(vec![1, 2])), Arc::new(Int64Array::from(values.to_vec()))], None);
         let marker = nulls.map(|nulls| ("rtdb.record_nulls".to_owned(), nulls.to_owned()));
-        let schema = Schema::new(vec![Field::new("record", DataType::Struct(fields), false)]).with_metadata(marker.into_iter().collect());
+        let schema = Schema::new(vec![Field::new("record", DataType::Struct(fields), false)]).with_metadata(marker.into_iter().collect::<arrow_schema::Metadata>());
         RecordBatch::try_new(Arc::new(schema), vec![Arc::new(records)]).unwrap()
     };
     async fn stored(client: &mut Client) -> Vec<Option<i64>> {
@@ -1825,7 +1825,7 @@ async fn a_prepared_patch_reads_its_nulls_as_the_uploaded_schema_states() {
     assert_eq!(stored(&mut client).await, [Some(10), None]);
 
     let unmarked = page(None, [None, Some(30)]);
-    let mut data = arrow_flight::utils::batches_to_flight_data(unmarked.schema().as_ref(), vec![unmarked]).unwrap();
+    let mut data = arrow_flight::utils::batches_to_flight_data(unmarked.schema().as_ref(), [&unmarked]).unwrap();
     data[0].flight_descriptor = Some(FlightDescriptor::new_cmd(command().as_any().encode_to_vec()));
     let request = client.request(futures::stream::iter(data));
     let refused = match client.client.do_put(request).await {
@@ -2210,7 +2210,7 @@ fn an_upload_that_its_client_cancels_writes_nothing() {
         let prepared = client.prepare("INSERT INTO notes (_id, title) VALUES (?, 'uploaded')", None).await;
         let command = CommandPreparedStatementUpdate { prepared_statement_handle: prepared.prepared_statement_handle.clone() };
         let batches = vec![arguments(vec![3, 4])];
-        let mut data = arrow_flight::utils::batches_to_flight_data(batches[0].schema().as_ref(), batches).unwrap();
+        let mut data = arrow_flight::utils::batches_to_flight_data(batches[0].schema().as_ref(), &batches).unwrap();
         data[0].flight_descriptor = Some(FlightDescriptor::new_cmd(command.as_any().encode_to_vec()));
         let request = client.request(futures::stream::iter(data).chain(futures::stream::pending()));
         let upload = tokio::time::timeout(Duration::from_secs(5), client.client.do_put(request)).await;

@@ -1364,7 +1364,7 @@ async fn query_parameter_binding_tracks_the_same_row_as_scalar_binding() {
         rtdb_ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap()
     };
     let field = Field::new("id", DataType::UInt64, false);
-    bound.params_ipc = Some(parameters(field.clone().with_metadata([("client".into(), "scalar".into())].into())));
+    bound.params_ipc = Some(parameters(field.clone().with_metadata([("client", "scalar")])));
     let (rows, expected) = query(&mut client, bound.clone()).await;
     assert_eq!(ints(&rows), [20]);
 
@@ -1408,7 +1408,7 @@ async fn tracked_query_retains_mixed_integer_list_parameters_without_changing_cl
         let child = Arc::new(Field::new("$data$", DataType::Int64, false));
         let list = ListArray::new(child, OffsetBuffer::new(vec![0, 2].into()), Arc::new(Int64Array::from(vec![7, 9])), None);
         let mut list_field = Field::new("items", list.data_type().clone(), false);
-        if annotate { list_field = list_field.with_metadata([("client".into(), "scalar".into())].into()); }
+        if annotate { list_field = list_field.with_metadata([("client", "scalar")]); }
         let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("id", DataType::UInt64, false), list_field])),
             vec![Arc::new(UInt64Array::from(vec![1])), Arc::new(list)]).unwrap();
         rtdb_ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap()
@@ -1438,7 +1438,7 @@ async fn tracked_query_keeps_plain_byte_arguments_with_client_annotations() {
     let parameters = |annotate| {
         let fields = [("id", DataType::Utf8), ("payload", DataType::Binary)].map(|(name, data_type)| {
             let field = Field::new(name, data_type, false);
-            if annotate { field.with_metadata([("client".into(), "annotation".into())].into()) }
+            if annotate { field.with_metadata([("client", "annotation")]) }
             else { field }
         });
         let batch = RecordBatch::try_new(Arc::new(Schema::new(fields.to_vec())),
@@ -1475,7 +1475,7 @@ async fn scalar_run_query_conversion_preserves_rows_and_tracked_claims() {
         let run = RunArray::<Int32Type>::try_new(&Int32Array::from(vec![1]), &Int64Array::from(vec![7])).unwrap();
         let mut field = Field::new("bound", run.data_type().clone(), false);
         if annotate {
-            field = field.with_metadata([("client".into(), "scalar".into())].into());
+            field = field.with_metadata([("client", "scalar")]);
         }
         let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, false), field])),
             vec![Arc::new(Int64Array::from(vec![-1])), Arc::new(run)]).unwrap();
@@ -1521,7 +1521,7 @@ async fn all_byte_run_query_bindings_preserve_the_scalar_result_and_claim() {
         let id = RunArray::<Int32Type>::try_new(&run_end, &StringArray::from(vec![id])).unwrap();
         let mut id_field = Field::new("id", id.data_type().clone(), false);
         if annotate {
-            id_field = id_field.with_metadata([("client".into(), "scalar".into())].into());
+            id_field = id_field.with_metadata([("client", "scalar")]);
         }
         let mut fields = vec![id_field];
         let mut arrays = vec![Arc::new(id) as arrow_array::ArrayRef];

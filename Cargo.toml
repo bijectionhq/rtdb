@@ -128,11 +128,6 @@ default-members = [
     "rust/crates/writer",
     "rust/crates/xtql",
 ]
-exclude = ["rust/vendor/arrow-data"]
-
-[patch.crates-io]
-# Until Arrow 60: RTDB-PATCHES.adoc in the directory says what needs it. A workspace that links RTDB must repeat it.
-arrow-data = { path = "rust/vendor/arrow-data" }
 
 [workspace.package]
 version = "0.1.0"
@@ -290,14 +285,20 @@ rtdb-deploy = { path = "rust/crates/deploy" }
 rtdb-deploy-config = { path = "rust/crates/deploy-config" }
 rtdb-telemetry = { path = "rust/crates/telemetry" }
 rtdb-text = { path = "rust/crates/text" }
-arrow-array = "=58.4.1"
-arrow-buffer = "=58.4.1"
-arrow-data = "=58.4.1"
-arrow-schema = { version = "=58.4.1", features = ["serde"] }
-arrow-select = "=58.4.1"
+# Native interval copies, empty unions and checked fixed-size list lengths require arrow-data 60.3.
+arrow-arith = "=60.3.0"
+arrow-array = "=60.3.0"
+arrow-buffer = "=60.3.0"
+arrow-cast = "=60.3.0"
+arrow-data = "=60.3.0"
+# Flight 60.1 accepts the workspace's Tonic 0.14.5 and uses the same Arrow 60.3 arrays and IPC.
+arrow-flight = "=60.1.0"
+arrow-ord = "=60.3.0"
+arrow-schema = { version = "=60.3.0", features = ["serde"] }
+arrow-select = "=60.3.0"
 # Upstream's crate, for `parquet`, `arrow-flight` and tests that stand for a stock client. RTDB reads with `rtdb-arrow-ipc`.
-arrow-ipc = { version = "=58.4.1", features = ["lz4", "zstd"] }
-parquet = { version = "=58.4.1", default-features = false, features = ["arrow", "zstd"] }
+arrow-ipc = { version = "=60.3.0", features = ["lz4", "zstd"] }
+parquet = { version = "=60.3.0", default-features = false, features = ["arrow", "zstd"] }
 async-trait = "0.1"
 memmap2 = "=0.9.12"
 async-stream = "=0.3.6"

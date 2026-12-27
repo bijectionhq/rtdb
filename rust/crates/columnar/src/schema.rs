@@ -145,9 +145,9 @@ fn with_extension(field: Field, extension: Option<ExtensionType>) -> Field {
     match extension {
         None => field,
         Some(extension) => field.with_metadata([
-            (EXTENSION_NAME_KEY.to_owned(), extension.name().to_owned()),
-            (EXTENSION_METADATA_KEY.to_owned(), String::new()),
-        ].into()),
+            (EXTENSION_NAME_KEY, extension.name()),
+            (EXTENSION_METADATA_KEY, ""),
+        ]),
     }
 }
 

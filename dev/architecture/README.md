@@ -133,7 +133,9 @@ Its `admission` module owns the port through which the operators of a read charg
 It allocates what it decodes through its caller's `BufferAllocator`, and a corrupt message is an error in it and not a panic.
 It has a name of its own, so a workspace that links RTDB keeps the `arrow-ipc` of crates.io, and production code of RTDB may not use that one (`third_party.json`).
 `parquet` and `arrow-flight` link the crate of crates.io. Through them RTDB decodes no batch, and only the Arrow schema that a Parquet file carries in its metadata.
-`rust/vendor/arrow-data` is still a `[patch.crates-io]` override, which each such workspace must repeat until the pinned Arrow has the interval copy fix that its [RTDB-PATCHES.adoc](../../rust/vendor/arrow-data/RTDB-PATCHES.adoc) names.
+Arrow and Parquet use the registry's 60.3.0 kernels, including native interval copies inside nested arrays.
+`arrow-flight` 60.1.0 uses these same arrays and IPC with the workspace's Tonic 0.14.5.
+A workspace linking RTDB needs no crates.io overrides.
 `rtdb-columnar` owns funded batch layouts, cursors, cells and selections, the Arrow schema translation bound (`ipc::schema_translation_bound`), and document normalization (`documents::{Documents, ArrowDocuments}`).
 `rtdb-crypto` owns canonical public keys, deterministic signed envelopes, AES-GCM, AES-SIV and HKDF-SHA256.
 The shared crate `logkeeper_effects` owns the one runtime port every core crate takes: timers and waits (`Monotonic`, `Tick`), CPU offload, owned tasks and joins that poll in argument order, randomness draws (`Entropy`), the boot-clock reading that keeps counting through suspend, and host wall readings (`WallClock`, `WallTime`), which decide nothing.

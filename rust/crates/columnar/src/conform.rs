@@ -113,7 +113,7 @@ pub fn conform_batch(batch: FundedBatch, declared: &Schema, memory: &Arc<MemoryB
 }
 
 fn conformance_bound(batch: &FundedBatch, declared: &Schema) -> Result<usize> {
-    let pairs = multiply(declared.metadata().capacity(), std::mem::size_of::<(String, String)>())?;
+    let pairs = multiply(declared.metadata().len(), std::mem::size_of::<(String, String)>())?;
     let metadata = declared.metadata().iter().try_fold(pairs, |bytes, (key, value)| {
         conform_step::with_pair(bytes, key.capacity(), value.capacity()).ok_or_else(oversized)
     })?;

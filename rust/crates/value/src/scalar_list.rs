@@ -304,7 +304,7 @@ mod tests {
     #[test]
     fn a_list_reader_depends_on_the_extension_even_when_the_storage_is_identical() {
         let reader = |kind, name: &str| {
-            let metadata = [(EXTENSION_NAME_KEY.to_owned(), name.to_owned())].into_iter().collect();
+            let metadata = [(EXTENSION_NAME_KEY, name)];
             ScalarList::supported_type(&Field::new("element", kind, false).with_metadata(metadata))
         };
         assert_eq!(reader(DataType::Int32, "rtdb.oid"), Some(ScalarType::Oid));

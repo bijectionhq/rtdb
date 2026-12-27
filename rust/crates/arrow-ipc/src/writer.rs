@@ -1083,7 +1083,7 @@ pub struct FileWriter<W> {
     /// Keeps track of dictionaries that have been written
     dictionary_tracker: DictionaryTracker,
     /// User level customized metadata
-    custom_metadata: HashMap<String, String>,
+    custom_metadata: arrow_schema::Metadata,
 
     data_gen: IpcDataGenerator,
 
@@ -1147,7 +1147,7 @@ impl<W: Write> FileWriter<W> {
             record_blocks: vec![],
             finished: false,
             dictionary_tracker,
-            custom_metadata: HashMap::new(),
+            custom_metadata: arrow_schema::Metadata::new(),
             data_gen,
             compression_context: CompressionContext::default(),
         })
@@ -1155,7 +1155,7 @@ impl<W: Write> FileWriter<W> {
 
     /// Adds a key-value pair to the [FileWriter]'s custom metadata
     pub fn write_metadata(&mut self, key: impl Into<String>, value: impl Into<String>) {
-        self.custom_metadata.insert(key.into(), value.into());
+        self.custom_metadata.insert(key, value);
     }
 
     /// Write a record batch to the file
@@ -3962,7 +3962,7 @@ mod tests {
         let schema = fb_to_schema(footer.schema().unwrap());
 
         // Importantly we set `require_alignment`, otherwise the error later is suppressed due to copying
-        // to an aligned buffer in `ArrayDataBuilder.build_aligned`.
+        // to an aligned buffer in `ArrayDataBuilder::align_buffers`.
         let decoder =
             FileDecoder::new(Arc::new(schema), footer.version()).with_require_alignment(true);
 

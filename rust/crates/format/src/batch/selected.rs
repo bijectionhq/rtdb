@@ -1169,7 +1169,7 @@ mod tests {
         let endpoints = Arc::new(TimestampMicrosecondArray::from(vec![Some(1), None]).with_timezone("UTC"));
         let ranges = arrow_array::FixedSizeListArray::try_new(item, 2, endpoints, None).unwrap();
         let mut field = Field::new("v", ranges.data_type().clone(), false);
-        field.set_metadata([(EXTENSION_NAME_KEY.into(), rtdb_columnar::ExtensionType::TimestampTzRange.name().into())].into());
+        field.set_metadata([(EXTENSION_NAME_KEY, rtdb_columnar::ExtensionType::TimestampTzRange.name())]);
         let logical = LogicalType::List { kind: ListKind::TimestampTzRange, element: Box::new(range_endpoint_type()) };
         let target = to_field("v", &logical).unwrap();
         let event = ArrowOnly(PutColumn::Stored(&field, &ranges, 0));
@@ -1205,7 +1205,7 @@ mod tests {
         let item = Arc::new(Field::new("item", endpoints.data_type().clone(), false));
         let ranges = FixedSizeListArray::try_new(item, 2, endpoints, None).unwrap();
         let mut field = Field::new("v", ranges.data_type().clone(), false);
-        field.set_metadata([(EXTENSION_NAME_KEY.into(), rtdb_columnar::ExtensionType::TimestampTzRange.name().into())].into());
+        field.set_metadata([(EXTENSION_NAME_KEY, rtdb_columnar::ExtensionType::TimestampTzRange.name())]);
         let logical = LogicalType::List { kind: ListKind::TimestampTzRange, element: Box::new(range_endpoint_type()) };
         let event = ArrowOnly(PutColumn::Stored(&field, &ranges, 1));
         let refused = rtdb_columnar::read_value(&field, &ranges, 1).unwrap_err();

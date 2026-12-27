@@ -360,7 +360,8 @@ fn stream_metadata_bound<'a>(entries: impl Iterator<Item = rtdb_arrow_ipc::KeyVa
 
 pub fn retained_stream_schema_bound(schema: &Schema) -> Result<usize> {
     let metadata = schema.metadata();
-    let slots = allocation_mul(metadata.capacity(), 64)?;
+    // Reserve the same per-entry tree storage as stream admission, plus the retained string capacities.
+    let slots = allocation_mul(metadata.len(), addressable(admission_step::stream_metadata_entry_bytes(0, 0))?)?;
     let bytes = metadata.iter().try_fold(allocation_add(256, slots)?, |bytes, (key, value)| {
         allocation_add(bytes, allocation_add(key.capacity(), value.capacity())?)
     })?;

@@ -347,7 +347,7 @@ async fn date_bin_reads_per_row_stride_and_origin() {
         Some((Arc::new(TimestampMillisecondArray::from(vec![-1001, 2001]).with_timezone(source_label)),
             Arc::new(source_field.clone()), Some(source.data_type.clone()), None)),
         Some((Arc::new(TimestampMillisecondArray::from(vec![i64::MAX]).with_timezone(source_label)),
-            Arc::new(source_field.with_metadata([("source".into(), "external".into())].into())), Some(source.data_type.clone()), None)),
+            Arc::new(source_field.with_metadata([("source", "external")])), Some(source.data_type.clone()), None)),
     ], Arc::new(vec![(0, 0), (0, 1), (1, 0), (1, 0)]));
     let batch = dataset(vec![
         Column::Selected(mixed),

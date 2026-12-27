@@ -495,7 +495,7 @@ mod tests {
                 Arc::new(Int64Array::from_iter(rows.iter().map(|row| Some(row.0)))), Arc::new(Int64Array::from_iter(rows.iter().map(|row| row.1))),
             ];
             let schema = Schema::new(vec![Field::new("record", DataType::Struct(fields.clone()), false)])
-                .with_metadata([("rtdb.record_nulls".to_owned(), nulls.to_owned())].into());
+                .with_metadata([("rtdb.record_nulls", nulls)]);
             let batch = RecordBatch::try_new(Arc::new(schema), vec![Arc::new(StructArray::new(fields, columns, None))]).unwrap();
             rtdb_tx_contract::values::SqlArguments::from_arrow(rtdb_columnar::FundedBatch::admit_raw(batch, &memory).unwrap(), &memory)
         };

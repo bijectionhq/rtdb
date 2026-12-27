@@ -15,7 +15,7 @@ verus = ["rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-grpc/verus", "rtdb-ip
 [dependencies]
 arrow-array.workspace = true
 arrow-buffer.workspace = true
-arrow-flight = "=58.4.1"
+arrow-flight.workspace = true
 arrow-schema.workspace = true
 bytes.workspace = true
 rtdb-arrow-ipc.workspace = true

@@ -207,7 +207,7 @@ pub fn next(cursor: u64) -> Option<(StructArray, Schema)> {
     let (mut present, mut error) = (9, 0);
     done(unsafe { (abi().cursor_next)(cursor, &mut array, &mut schema, &mut present, &mut error) }, error);
     if present == 0 {
-        assert!(array.release.is_none() && schema.release.is_none());
+        assert!(array.release().is_none() && schema.release().is_none());
         return None;
     }
     let declared = Schema::try_from(&schema).unwrap();
@@ -252,7 +252,7 @@ pub fn put(write: u64, table: &str, rows: &StructArray) -> (i32, u64) {
     let schema = FFI_ArrowSchema::try_from(&Schema::new(rows.fields().clone())).unwrap();
     let mut error = 0;
     let status = unsafe { (abi().write_rows)(write, given(table), &array, &schema, &mut error) };
-    assert!(array.release.is_some() && schema.release.is_some(), "the library only borrows");
+    assert!(array.release().is_some() && schema.release().is_some(), "the library only borrows");
     (status, error)
 }
 pub type Decide = unsafe extern "C" fn(u64, *mut u64, *mut u64) -> i32;

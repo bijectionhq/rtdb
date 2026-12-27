@@ -747,8 +747,8 @@ fn borrowed_events_validate_the_put_layout_when_a_put_is_read() {
     let legs = legs.iter().map(|(id, field)| {
         let field = if field.name() == "put" {
             Arc::new(field.as_ref().clone().with_metadata([
-                (rtdb_columnar::EXTENSION_NAME_KEY.to_owned(), "unrecognized".into()),
-            ].into_iter().collect()))
+                (rtdb_columnar::EXTENSION_NAME_KEY, "unrecognized"),
+            ]))
         } else {
             Arc::clone(field)
         };

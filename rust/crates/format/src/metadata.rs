@@ -842,7 +842,7 @@ impl MetadataFile {
             .and_then(|bytes| bytes.checked_add(sketches.map_or(0, String::capacity))).ok_or_else(metadata_size)?;
         let mut schema = metadata_schema(field.as_ref().clone(), recency);
         if let Some(sketches) = sketches {
-            schema = Arc::new(schema.as_ref().clone().with_metadata([(COLUMN_SKETCHES.to_owned(), sketches.clone())].into()));
+            schema = Arc::new(schema.as_ref().clone().with_metadata([(COLUMN_SKETCHES, sketches.clone())]));
         }
         Self::rooted(nodes, schema, stored_bytes).ok_or_else(unrooted)
     }
@@ -884,7 +884,7 @@ impl MetadataFile {
 
     pub fn with_page_directory(mut self, directory: &PageDirectory) -> Result<Self> {
         let mut metadata = self.schema.metadata().clone();
-        metadata.insert(PAGE_DIRECTORY.into(), directory.encode()?);
+        metadata.insert(PAGE_DIRECTORY, directory.encode()?);
         self.schema = Arc::new(self.schema.as_ref().clone().with_metadata(metadata));
         Ok(self)
     }
@@ -894,7 +894,7 @@ impl MetadataFile {
         use base64::{Engine, engine::general_purpose::STANDARD};
         let encoded: BTreeMap<&str, String> = sketches.iter().map(|(name, sketch)| (name.as_str(), STANDARD.encode(sketch))).collect();
         let mut metadata = self.schema.metadata().clone();
-        metadata.insert(COLUMN_SKETCHES.into(), serde_json::to_string(&encoded).map_err(invalid)?);
+        metadata.insert(COLUMN_SKETCHES, serde_json::to_string(&encoded).map_err(invalid)?);
         self.schema = Arc::new(self.schema.as_ref().clone().with_metadata(metadata));
         Ok(self)
     }
@@ -955,7 +955,7 @@ impl MetadataFile {
         let columns = self.nodes.iter().filter_map(leaf_columns_ref).collect::<Vec<_>>();
         let values = build_leaf_columns(&field, &columns)?;
         let sketches = self.schema.metadata().get(COLUMN_SKETCHES).map(|sketches| (COLUMN_SKETCHES.to_owned(), sketches.clone()));
-        let schema = Arc::new(Schema::new(vec![field]).with_metadata(sketches.into_iter().collect()));
+        let schema = Arc::new(Schema::new(vec![field]).with_metadata(sketches.into_iter().collect::<arrow_schema::Metadata>()));
         let batch = RecordBatch::try_new(Arc::clone(&schema), vec![values]).map_err(invalid)?;
         let sink = rtdb_ipc::write_file_pages_to(&schema, [&batch], sink, memory)?;
         Ok((sink, RunIndexRef { prefix_length }))

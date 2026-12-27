@@ -363,10 +363,9 @@ fn children(data_type: &DataType) -> Vec<&Field> {
     }
 }
 
-#[allow(clippy::disallowed_types, reason = "Arrow's metadata type; the pairs are sorted before they are written")]
 fn key_values<'b>(
     builder: &mut FlatBufferBuilder<'b>,
-    metadata: &std::collections::HashMap<String, String>,
+    metadata: &arrow_schema::Metadata,
     field: bool,
 ) -> WIPOffset<Vector<'b, ForwardsUOffset<rtdb_arrow_ipc::KeyValue<'b>>>> {
     let mut values: Vec<(&String, &String)> = metadata.iter()

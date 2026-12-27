@@ -23,7 +23,7 @@ fn status_refused(name: &str, status: Status) {
 async fn put<M: ProstMessageExt>(client: &mut Client, command: M, batches: Vec<RecordBatch>) -> std::result::Result<(), Status> {
     let descriptor = Some(FlightDescriptor::new_cmd(command.as_any().encode_to_vec()));
     let mut data = match batches.first() {
-        Some(batch) => arrow_flight::utils::batches_to_flight_data(batch.schema().as_ref(), batches.clone()).unwrap(),
+        Some(batch) => arrow_flight::utils::batches_to_flight_data(batch.schema().as_ref(), &batches).unwrap(),
         None => vec![arrow_flight::FlightData::default()],
     };
     data[0].flight_descriptor = descriptor;

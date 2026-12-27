@@ -290,10 +290,10 @@ fn compact_ipc_write_options() -> Result<IpcWriteOptions> {
 
 fn wire_field(position: usize, field: &ArrowField, logical: Option<&LogicalType>) -> Result<Arc<ArrowField>> {
     let mut metadata = field.metadata().clone();
-    metadata.insert(COLUMN_KEY.into(), "arrow".into());
-    metadata.insert(NAME_KEY.into(), field.name().clone());
+    metadata.insert(COLUMN_KEY, "arrow");
+    metadata.insert(NAME_KEY, field.name().clone());
     if let Some(logical) = logical {
-        metadata.insert(LOGICAL_KEY.into(), serde_json::to_string(logical).map_err(|error| invalid(crate::errors::FRAGMENT_ENCODE, error))?);
+        metadata.insert(LOGICAL_KEY, serde_json::to_string(logical).map_err(|error| invalid(crate::errors::FRAGMENT_ENCODE, error))?);
     }
     Ok(Arc::new(field.clone().with_name(format!("c{position}")).with_metadata(metadata)))
 }
@@ -979,7 +979,7 @@ mod tests {
         let value = "x".repeat(128 << 10);
         let array: ArrayRef = Arc::new(StringArray::from(vec![Some("before"), Some(value.as_str()), None, Some("after")]));
         let field = Arc::new(ArrowField::new("value", DataType::Utf8, true)
-            .with_metadata([("unit".into(), "text".into())].into()));
+            .with_metadata([("unit", "text")]));
         let logical = LogicalType::Scalar(ScalarType::Utf8);
         let batch = ColumnBatch::settled(vec![Column::Arrow {
             array: Arc::clone(&array), field: Arc::clone(&field), logical: Some(logical.clone()),
@@ -1185,7 +1185,7 @@ mod tests {
         use rtdb_arrow_ipc::writer::StreamWriter;
 
         let memory = MemoryBudget::new(1 << 20);
-        let stream = |metadata| {
+        let stream = |metadata: arrow_schema::Metadata| {
             let field = ArrowField::new("c0", arrow_schema::DataType::Int64, false).with_metadata(metadata);
             let schema = Arc::new(ArrowSchema::new(vec![field]));
             let batch = RecordBatch::try_new(Arc::clone(&schema), vec![Arc::new(Int64Array::from(vec![42]))]).unwrap();
@@ -1198,13 +1198,13 @@ mod tests {
             bytes.extend_from_slice(frame);
             decode_batches(received(&bytes, &memory), &memory)
         };
-        let current = stream([(COLUMN_KEY.into(), "arrow".into()), (NAME_KEY.into(), "n".into())].into());
+        let current = stream([(COLUMN_KEY, "arrow"), (NAME_KEY, "n")].into());
         let decoded = decode(&current, current.len()).unwrap();
         assert_eq!(decoded[0].columns[0].value(0).unwrap(), Value::I64(42));
         drop(decoded);
         let missing_encoding = stream(Default::default());
-        let missing_name = stream([(COLUMN_KEY.into(), "arrow".into())].into());
-        let old = stream([(COLUMN_KEY.into(), "values".into())].into());
+        let missing_name = stream([(COLUMN_KEY, "arrow")].into());
+        let old = stream([(COLUMN_KEY, "values")].into());
         let mut trailing = current.clone();
         trailing.push(0);
         for (frame, length) in [
@@ -1297,7 +1297,7 @@ mod tests {
         let memory = MemoryBudget::new(256 << 10);
         let logical = LogicalType::List { kind: ListKind::List, element: Box::new(LogicalType::Scalar(ScalarType::Utf8)) }.maybe();
         let field = rtdb_columnar::to_field("items", &logical).unwrap()
-            .with_metadata([("unit".into(), "item".into())].into());
+            .with_metadata([("unit", "item")]);
         let DataType::List(item) = field.data_type() else { unreachable!() };
         let unpublished = "x".repeat(1 << 20);
         let child = StringArray::from_iter_values(std::iter::once(unpublished.as_str())

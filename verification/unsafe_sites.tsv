@@ -15,7 +15,7 @@ rust/crates/columnar/src/ipc.rs	block=2	unsafe-memory	Reads aligned blocks as by
 rust/crates/effects/src/core_dumps.rs	block=2	unsafe-os	Turns core dumps off.
 rust/crates/guidance/src/lib.rs	block=3 fn=2 export=2	unsafe-caller	The two callbacks that LLVM calls for coverage in a `sancov` build. No release build has the feature.
 rust/crates/effects/src/system.rs	block=1	unsafe-os	Reads the CPU time of a thread.
-rust/crates/ffi/src/arrow.rs	block=33 fn=13	unsafe-caller	Borrowed Arrow buffers stay readable through the call and retained buffers until release under the C Data Interface.
+rust/crates/ffi/src/arrow.rs	block=39 fn=13	unsafe-caller	Borrowed Arrow buffers stay readable through the call and retained buffers until release under the C Data Interface.
 rust/crates/ffi/src/keystore.rs	block=5 fn=1	unsafe-caller	Takes the keystore struct of the host and calls its callbacks.
 rust/crates/ffi/src/lib.rs	block=25 fn=25 export=1	unsafe-caller	The C table itself, with the contract of `include/rtdb.h`.
 rust/crates/ffi/src/sql.rs	block=15 fn=15	unsafe-caller	The SQL entries of the C table.

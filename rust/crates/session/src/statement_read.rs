@@ -1091,12 +1091,12 @@ mod tests {
         for (column, metadata, admit) in [
             (
                 Arc::new(BinaryArray::from(vec![&b"payload"[..]])) as ArrayRef,
-                [("client".into(), "annotation".into())].into(),
+                [("client", "annotation")],
                 true,
             ),
             (
                 Arc::new(BinaryArray::from(vec![None::<&[u8]>])) as ArrayRef,
-                [("client".into(), "annotation".into())].into(),
+                [("client", "annotation")],
                 false,
             ),
         ] {
@@ -1125,7 +1125,7 @@ mod tests {
             let run_binary = RunArray::<Int16Type>::try_new(&run_end, &binary).unwrap();
             let mut field = Field::new("p", run_text.data_type().clone(), false);
             if annotate {
-                field = field.with_metadata([("client".into(), "annotation".into())].into());
+                field = field.with_metadata([("client", "annotation")]);
             }
             let schema = Arc::new(ArrowSchema::new(vec![
                 field,
@@ -1178,7 +1178,7 @@ mod tests {
         ] {
             let mut field = Field::new("b", other.data_type().clone(), true);
             if annotated {
-                field = field.with_metadata([("tag".into(), "parameter".into())].into());
+                field = field.with_metadata([("tag", "parameter")]);
             }
             let schema = Arc::new(ArrowSchema::new(vec![
                 Field::new("a", DataType::Int64, false),

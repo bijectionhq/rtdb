@@ -802,10 +802,9 @@ mod tests {
 
         let field = arrow_schema::Field::new("?_0", DataType::Utf8, false).with_metadata(
             [(
-                rtdb_columnar::EXTENSION_NAME_KEY.into(),
-                rtdb_columnar::ExtensionType::Keyword.name().into(),
-            )]
-            .into(),
+                rtdb_columnar::EXTENSION_NAME_KEY,
+                rtdb_columnar::ExtensionType::Keyword.name(),
+            )],
         );
         let array = arrow_array::StringArray::from(vec!["solo"]);
         let cell = ArrowCell {

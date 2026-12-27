@@ -456,7 +456,7 @@ fn nullable_scalar_wrapping_reuses_the_declared_nullable_value_leg() {
     let source = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("v", DataType::Int64, true)])), vec![Arc::new(values)]).unwrap();
     let fields = UnionFields::try_new([3, 31, 7], [
         Field::new("other_integer", DataType::Int64, false),
-        Field::new("i64", DataType::Int64, true).with_metadata([("source".into(), "declared".into())].into()),
+        Field::new("i64", DataType::Int64, true).with_metadata([("source", "declared")]),
         Field::new("utf8", DataType::Utf8, false),
     ]).unwrap();
     let target = Schema::new(vec![Field::new("v", DataType::Union(fields, UnionMode::Dense), false)]);
@@ -755,7 +755,7 @@ fn monomorphic_conformance_reuses_the_owner_and_keeps_source_nullability() {
     let input = FundedBatch::admit_raw(input, &source_memory).unwrap();
     let original = input.columns()[0].clone();
     let target = Field::new("v", DataType::Int64, false)
-        .with_metadata([("label".into(), "amount".into())].into());
+        .with_metadata([("label", "amount")]);
     let declared = Schema::new(vec![target.clone()]);
     let conformed = conform_batch(input, &declared, &output_memory).unwrap();
     let column = &conformed.funded().columns()[0];

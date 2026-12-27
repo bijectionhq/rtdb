@@ -981,7 +981,7 @@ fn column_spill_lends_funded_nested_payloads_to_the_writer() {
     let ty = LogicalType::list(LogicalType::Scalar(ScalarType::Binary));
     let value = Value::list(vec![Value::Binary(vec![47; 1 << 20])]);
     let field = rtdb_columnar::to_field("input", &ty).unwrap()
-        .with_metadata([("label".into(), "payload".into())].into());
+        .with_metadata([("label", "payload")]);
     let array = rtdb_columnar::build_array(&ty, std::slice::from_ref(&value)).unwrap();
     let source = RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(vec![field.clone()])), vec![array]).unwrap();
     let batch = ColumnBatch::from_funded(FundedBatch::admit_raw(source.clone(), &memory).unwrap(), &memory).unwrap();
@@ -1042,10 +1042,10 @@ fn homogeneous_spill_streams_exact_ipc_with_only_span_scratch() {
         (0..len).map(|row| (row % 2 == 0).then_some([Some(2), None])),
     )) as ArrayRef;
     let schema = Arc::new(Schema::new_with_metadata(vec![
-        Field::new("number", numeric.data_type().clone(), false).with_metadata([("unit".into(), "rows".into())].into()),
+        Field::new("number", numeric.data_type().clone(), false).with_metadata([("unit", "rows")]),
         Field::new("flag", flags.data_type().clone(), true),
         Field::new("list", list.data_type().clone(), true),
-    ], [("page".into(), "spill".into())].into()));
+    ], [("page", "spill")]));
     let batch = FundedBatch::admit_raw(RecordBatch::try_new(schema, vec![numeric, flags, list]).unwrap(), &memory).unwrap();
     let mut reference = StreamWriter::try_new(Vec::new(), batch.as_record_batch().schema_ref()).unwrap();
     reference.write(batch.as_record_batch()).unwrap();

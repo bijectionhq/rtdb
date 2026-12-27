@@ -17,8 +17,6 @@
 
 //! Utilities for converting between IPC types and native Arrow types
 
-#![allow(clippy::disallowed_types, reason = "Arrow's metadata type; its keys are sorted before they are written")]
-
 use arrow_buffer::Buffer;
 use arrow_schema::*;
 use core::panic;
@@ -26,7 +24,6 @@ use flatbuffers::{
     FlatBufferBuilder, ForwardsUOffset, UnionWIPOffset, Vector, Verifiable, Verifier,
     VerifierOptions, WIPOffset,
 };
-use std::collections::HashMap;
 use std::fmt::{Debug, Formatter};
 use std::sync::Arc;
 
@@ -134,14 +131,11 @@ impl<'a> IpcSchemaEncoder<'a> {
 /// Push a key-value metadata into a FlatBufferBuilder and return [WIPOffset]
 pub fn metadata_to_fb<'a>(
     fbb: &mut FlatBufferBuilder<'a>,
-    metadata: &HashMap<String, String>,
+    metadata: &Metadata,
 ) -> WIPOffset<Vector<'a, ForwardsUOffset<KeyValue<'a>>>> {
-    let mut ordered_keys = metadata.keys().collect::<Vec<_>>();
-    ordered_keys.sort();
-    let custom_metadata = ordered_keys
-        .into_iter()
-        .map(|k| {
-            let v = metadata.get(k).unwrap();
+    let custom_metadata = metadata
+        .iter()
+        .map(|(k, v)| {
             let fb_key_name = fbb.create_string(k);
             let fb_val_name = fbb.create_string(v);
 
@@ -182,7 +176,7 @@ impl From<crate::Field<'_>> for Field {
             )
         };
 
-        let mut metadata_map = HashMap::default();
+        let mut metadata_map = Metadata::new();
         if let Some(list) = field.custom_metadata() {
             for kv in list {
                 if let (Some(k), Some(v)) = (kv.key(), kv.value()) {
@@ -211,7 +205,7 @@ pub fn fb_to_schema(fb: crate::Schema) -> Schema {
         fields.push(c_field.into());
     }
 
-    let mut metadata: HashMap<String, String> = HashMap::default();
+    let mut metadata = Metadata::new();
     if let Some(md_fields) = fb.custom_metadata() {
         let len = md_fields.len();
         for i in 0..len {
@@ -303,13 +297,13 @@ fn check_field(field: crate::Field) -> Result<(), ArrowError> {
         crate::Type::Map => {
             count(1)?;
             field.type_as_map().ok_or_else(absent)?;
-            let entries = field.children().filter(|children| !children.is_empty()).map(|children| children.get(0));
-            let pair = entries.is_some_and(|entries| {
-                entries.dictionary().is_none()
-                    && entries.type_type() == crate::Type::Struct_
-                    && entries.children().is_some_and(|children| children.len() == 2)
-            });
+            let entries = field.children().ok_or_else(absent)?.get(0);
+            let pair = entries.dictionary().is_none()
+                && entries.type_type() == crate::Type::Struct_
+                && entries.children().is_some_and(|children| children.len() == 2);
             holds(pair, "map entries that are no pair")?;
+            holds(!entries.nullable(), "nullable map entries")?;
+            holds(!entries.children().ok_or_else(absent)?.get(0).nullable(), "nullable map keys")?;
         }
         crate::Type::Decimal => {
             let decimal = field.type_as_decimal().ok_or_else(absent)?;
@@ -1182,12 +1176,24 @@ mod tests {
     }
 
     #[test]
+    fn map_entries_and_keys_must_be_non_nullable_even_without_rows() {
+        for (entries_nullable, key_nullable) in [(false, false), (true, false), (false, true)] {
+            let fields = vec![Field::new("key", DataType::Int32, key_nullable), Field::new("value", DataType::Utf8, true)];
+            let entries = Field::new_struct("entries", fields, entries_nullable);
+            let schema = Schema::new(vec![Field::new("map", DataType::Map(Arc::new(entries), false), true)]);
+            let encoded = IpcSchemaEncoder::new().schema_to_fb(&schema);
+            let decoded = checked_schema(crate::root_as_schema(encoded.finished_data()).unwrap());
+            assert_eq!(decoded.is_ok(), !entries_nullable && !key_nullable);
+        }
+    }
+
+    #[test]
     fn convert_schema_round_trip() {
-        let md: HashMap<String, String> = [("Key".to_string(), "value".to_string())]
+        let md: Metadata = [("Key".to_string(), "value".to_string())]
             .iter()
             .cloned()
             .collect();
-        let field_md: HashMap<String, String> = [("k".to_string(), "v".to_string())]
+        let field_md: Metadata = [("k".to_string(), "v".to_string())]
             .iter()
             .cloned()
             .collect();

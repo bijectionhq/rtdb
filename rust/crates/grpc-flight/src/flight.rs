@@ -10,7 +10,7 @@ use rtdb_columnar::{FundedBatch, FundedColumn};
 use rtdb_value::error::Anomaly;
 
 use rtdb_ipc::{
-    admission::{BufferLayoutError, Lz4FrameError, NOT_A_COUNT, check_lz4_frame, checked_buffer_layout, codec_workspace_bytes},
+    admission::{BufferLayoutError, Lz4FrameError, NOT_A_COUNT, check_lz4_frame, checked_buffer_layout, codec_workspace_bytes, retained_stream_schema_bound},
     admission_step::{checked_allocation_add, checked_allocation_mul},
     buffer_layout::LayoutFault,
     funded::sole_grant,
@@ -54,11 +54,7 @@ struct UploadSchema {
 impl UploadSchema {
     fn decode(header: &[u8], grant: &mut MemoryReservation) -> Result<Self, FlightDecodeError> {
         let schema = super::read_schema_header(header).map_err(FlightDecodeError::Admission)?;
-        let bytes = add(128, mul(schema.metadata().capacity(), 64)?)?;
-        let bytes = schema.metadata().iter().try_fold(bytes, |bytes, (key, value)| {
-            add(bytes, add(key.capacity(), value.capacity())?)
-        })?;
-        let bytes = schema.fields().iter().try_fold(bytes, |bytes, field| add(bytes, add(field.size(), 32)?))?;
+        let bytes = retained_stream_schema_bound(&schema).map_err(FlightDecodeError::Admission)?;
         let reservation = grant.split_off(bytes).map_err(FlightDecodeError::Admission)?;
         Ok(Self { schema: Arc::new(schema), reservation })
     }

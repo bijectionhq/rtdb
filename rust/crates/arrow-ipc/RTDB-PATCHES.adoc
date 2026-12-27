@@ -1,6 +1,6 @@
 = RTDB patches to arrow-ipc
 
-The package is `rtdb-arrow-ipc`, a crate of the workspace and no `[patch.crates-io]` override of `arrow-ipc`.
+RTDB builds its IPC reader and writer under the package name `rtdb-arrow-ipc`.
 A workspace that links RTDB therefore keeps the `arrow-ipc` of crates.io, as `parquet` and `arrow-flight` do in this one.
 The types of the two crates are different types, so only a test that stands for a stock client gives messages of `arrow-ipc` to `arrow-flight`.
 Production code of RTDB uses this crate alone, and `tools/crate-graph/third_party.json` names no user of the other.
@@ -11,7 +11,11 @@ The base is the crates.io release of arrow-ipc 58.4.1, with archive SHA-256 `165
 `reader::read_record_batch_unchecked` is `read_record_batch` with validation skipped, which arrow-ipc otherwise offers only for a whole block through `FileDecoder`.
 RTDB decodes a Java-layout page's body in place against a separately normalized header, and its undefined union cells fail validation until `undefined::reinstate` restores them.
 Decoding without validation still checks what arrow-array's constructors would otherwise assert on or silently recompute: every array's buffer sizes (`ArrayData::validate`) and null counts (`ArrayData::validate_nulls`), union type-id and offset buffers, and struct validity, so a corrupt page is an error rather than a panic.
-A validity bitmap too short for its column is refused before the array is built (`validity`). Arrow 60.3.0 makes that check in `ArrayDataBuilder::build`, but only when it validates, so an unchecked read would still assert there.
+The reader checks the length of every required validity bitmap before constructing an array, including structs (`validity`).
+`arrow-data` 60.3.0 checks this length only when validation is enabled.
+It also rejects overflow in fixed-size list child counts and builds zero-length unions without legs for omitted dictionaries.
+Its `MutableArrayData` extends both values and nulls at the native alignment of DayTime (4 bytes) and MonthDayNano (8 bytes), including inside `arrow-select` and Parquet list readers (Arrow #10171 and #11906).
+The IPC writer uses Arrow 60's ordered schema metadata for deterministic key order.
 Every buffer the message declares must lie inside its body, and a misaligned dense-union offsets buffer is copied into alignment.
 Struct and sparse-union children must match their parent's length exactly, as the checked constructors require, rather than being truncated.
 `convert::checked_schema` refuses a schema that states no known type (`type_rules.rs`) or the byte order of another machine, where `fb_to_schema` asserts or reads the numbers reversed. The stream, file and buffer readers call it. A dictionary that leaves out the type of its indices has signed 32-bit ones, as the format says.

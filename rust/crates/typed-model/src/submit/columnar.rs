@@ -747,7 +747,7 @@ mod tests {
         assert_eq!(arrow_value_at(&ty, &child, 0), Ok(absent));
         assert!(!ty.admits(&Value::Struct([("x".into(), Value::Null)].into())));
         let wrong = Field::new("x", DataType::Float64, true)
-            .with_metadata([(TYPED_KEY.to_owned(), "id".to_owned())].into());
+            .with_metadata([(TYPED_KEY, "id")]);
         assert!(column_type_from_field(&wrong).is_err());
     }
 }

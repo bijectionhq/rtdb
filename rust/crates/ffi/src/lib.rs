@@ -242,7 +242,7 @@ fn message(value: &impl Message, memory: &Arc<MemoryBudget>, standing: &Arc<Stan
 }
 
 fn vacant(schema: &FFI_ArrowSchema) -> Result<()> {
-    if schema.release.is_some() { return Err(invalid("Output Arrow schema is still owned")); }
+    if schema.release().is_some() { return Err(invalid("Output Arrow schema is still owned")); }
     Ok(())
 }
 
@@ -485,7 +485,7 @@ unsafe extern "C" fn cursor_next(
             *has_batch = 0;
             let out_array = output(array)?;
             let out_schema = output(schema)?;
-            if out_array.release.is_some() || out_schema.release.is_some() {
+            if out_array.release().is_some() || out_schema.release().is_some() {
                 return Err(invalid("Output Arrow structs are still owned").into());
             }
             let mut accept = |(array, schema)| {
@@ -513,7 +513,7 @@ unsafe extern "C" fn cursor_next_array(cursor: u64, array: *mut FFI_ArrowArray, 
             let has_batch = output(has_batch)?;
             *has_batch = 0;
             let out_array = output(array)?;
-            if out_array.release.is_some() {
+            if out_array.release().is_some() {
                 return Err(invalid("Output Arrow structs are still owned").into());
             }
             let mut accept = |array| {

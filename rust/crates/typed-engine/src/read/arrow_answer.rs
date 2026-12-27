@@ -115,7 +115,7 @@ mod tests {
         let field = rtdb_typed_model::read::arrow_field("id", &ColumnType::Id, true);
         assert_eq!(value_at(&field, &array, 1), Ok(Value::Id(b"abc".to_vec())));
         assert!(value_at(&field, &array, 2).is_err());
-        let bad = field.with_metadata([(rtdb_typed_model::read::ARROW_TYPED_KEY.to_owned(), "unknown".to_owned())].into());
+        let bad = field.with_metadata([(rtdb_typed_model::read::ARROW_TYPED_KEY, "unknown")]);
         assert!(value_at(&bad, &array, 0).is_err());
         assert!(validate_column(&ColumnType::Int64, &BinaryArray::from(vec![None::<&[u8]>])).is_err());
     }

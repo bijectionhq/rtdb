@@ -67,8 +67,8 @@ pub fn with_decimal_parameters(mut field: Field, parameters: DecimalParameters) 
     let mut metadata = field.metadata().clone();
     metadata.remove(INTERNAL_DECIMAL_SCALE_KEY);
     metadata.remove(INTERNAL_DECIMAL_PRECISION_KEY);
-    if !step::fits_scale(parameters.scale) { metadata.insert(INTERNAL_DECIMAL_SCALE_KEY.into(), parameters.scale.to_string()); }
-    if !step::fits_precision(parameters.precision) { metadata.insert(INTERNAL_DECIMAL_PRECISION_KEY.into(), parameters.precision.to_string()); }
+    if !step::fits_scale(parameters.scale) { metadata.insert(INTERNAL_DECIMAL_SCALE_KEY, parameters.scale.to_string()); }
+    if !step::fits_precision(parameters.precision) { metadata.insert(INTERNAL_DECIMAL_PRECISION_KEY, parameters.precision.to_string()); }
     field.set_metadata(metadata);
     Ok(field)
 }
@@ -119,7 +119,7 @@ mod tests {
         for (text, expected) in [("-200", Some(-200)), ("200", Some(200)), ("+200", None), ("0200", None),
             ("-0200", None), ("-2147483648", Some(i32::MIN)), ("2147483647", Some(i32::MAX))] {
             let field = Field::new("value", DataType::Decimal128(10, 1), false)
-                .with_metadata([(INTERNAL_DECIMAL_SCALE_KEY.into(), text.into())].into());
+                .with_metadata([(INTERNAL_DECIMAL_SCALE_KEY, text)]);
             match expected {
                 Some(scale) => assert_eq!(decimal_scale(&field).unwrap(), Some(scale)),
                 None => assert_eq!(decimal_scale(&field).unwrap_err().code.name, "rtdb/decimal-metadata"),

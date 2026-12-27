@@ -66,7 +66,7 @@ out="$(cd "$ROOT" && "$WRAPPER" "$FAKE_RUSTC" --crate-name=rtdb_codec_derive rus
 assert_no_sancov "proc-macro equals" "$out"
 
 # 4. Third-party registry and vendored crates never get instrumented.
-out="$(cd "$ROOT" && "$WRAPPER" "$FAKE_RUSTC" --crate-name arrow_array /Users/dev/.cargo/registry/src/index/arrow-array-58.4.1/src/lib.rs --crate-type lib)"
+out="$(cd "$ROOT" && "$WRAPPER" "$FAKE_RUSTC" --crate-name arrow_array /Users/dev/.cargo/registry/src/index/arrow-array-60.3.0/src/lib.rs --crate-type lib)"
 assert_no_sancov "third-party registry" "$out"
 
 out="$(cd "$ROOT" && "$WRAPPER" "$FAKE_RUSTC" --crate-name example rust/vendor/example/src/lib.rs --crate-type lib)"

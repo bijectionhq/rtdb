@@ -170,14 +170,7 @@ impl ResultLayout {
 
     fn new(schema: &SchemaRef, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let overflow = || protocol("Query result layout is too large");
-        let metadata = schema.metadata();
-        let base = metadata.capacity().checked_mul(64).and_then(|slots| slots.checked_add(256)).ok_or_else(overflow)?;
-        let schema_bytes = metadata.iter().try_fold(base, |bytes, (key, value)| {
-            bytes.checked_add(key.capacity()).and_then(|bytes| bytes.checked_add(value.capacity())).ok_or_else(overflow)
-        })?;
-        let schema_bytes = schema.fields().iter().try_fold(schema_bytes, |bytes, field| {
-            bytes.checked_add(field.size()).and_then(|bytes| bytes.checked_add(64)).ok_or_else(overflow)
-        })?;
+        let schema_bytes = rtdb_ipc::admission::retained_stream_schema_bound(schema)?;
         let mut reservation = memory.reserve(schema_bytes.checked_mul(16).ok_or_else(overflow)?)?;
         let mut types = Vec::with_capacity(schema.fields().len());
         for field in schema.fields() {
@@ -1602,15 +1595,15 @@ mod tests {
         ResultLayout::refresh(&mut cache, &second, &memory).unwrap();
         assert_eq!(cache.as_ref().unwrap().types, [decimal(-130)]);
 
-        let marked = Arc::new(Schema::new_with_metadata(second.fields().clone(), [("revision".into(), "2".into())].into()));
+        let marked = Arc::new(Schema::new_with_metadata(second.fields().clone(), [("revision", "2")]));
         ResultLayout::refresh(&mut cache, &marked, &memory).unwrap();
         let layout = cache.as_ref().unwrap();
         assert!(Arc::ptr_eq(&layout.schema, &marked));
         assert_eq!(memory.used_bytes(), layout._reservation.bytes());
 
         let invalid = Arc::new(Schema::new(vec![field(-130).with_metadata([
-            (rtdb_columnar::EXTENSION_NAME_KEY.into(), "unknown-layout".into()),
-        ].into())]));
+            (rtdb_columnar::EXTENSION_NAME_KEY, "unknown-layout"),
+        ])]));
         let error = ResultLayout::refresh(&mut cache, &invalid, &memory).unwrap_err();
         assert_eq!(error.code.name, "rtdb/unknown-arrow-extension");
         assert!(cache.is_none());

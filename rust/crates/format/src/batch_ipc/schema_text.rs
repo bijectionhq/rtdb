@@ -452,7 +452,7 @@ mod tests {
     fn the_text_of_a_schema_keeps_its_bytes() {
         let zone = DataType::Timestamp(arrow_schema::TimeUnit::Microsecond, Some("UTC".into()));
         let dictionary = DataType::Dictionary(Box::new(DataType::UInt16), Box::new(DataType::Utf8));
-        let field = Field::new("a", zone, true).with_metadata([("k".to_owned(), "v".to_owned())].into());
+        let field = Field::new("a", zone, true).with_metadata([("k", "v")]);
         let word = |n: u64| n.to_be_bytes().to_vec();
         let expected = [
             word(0), word(2),

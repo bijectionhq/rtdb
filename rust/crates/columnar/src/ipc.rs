@@ -311,8 +311,7 @@ pub const DEEPEST_TYPE: usize = 60;
 /// Refuses a schema that no reader would open. Reserve before encoding, and retain the guard until the derived schema objects are released.
 pub fn schema_translation_bound(schema: &Schema) -> Result<usize> { Ok(schema_metrics(schema, DEEPEST_TYPE)?.0) }
 
-#[allow(clippy::disallowed_types, reason = "Arrow's metadata type; a sum does not depend on the walk")]
-pub fn schema_metadata_bound(entries: &std::collections::HashMap<String, String>) -> Result<usize> {
+pub fn schema_metadata_bound(entries: &arrow_schema::Metadata) -> Result<usize> {
     entries.iter().try_fold(0, |bytes, (key, value)| bound_add(bytes, ipc_step::entry_bound(key.len(), value.len()).ok_or_else(oversized)?))
 }
 
@@ -358,7 +357,7 @@ mod schema_bound_tests {
         let dictionary = Schema::new(vec![Field::new("a", DataType::Dictionary(Box::new(DataType::Int32), Box::new(DataType::Utf8)), true)]);
         let nested = Schema::new(vec![Field::new_list("a", Field::new_list_field(DataType::Int64, true), true)]);
         let described = Schema::new(vec![Field::new("a", DataType::Int64, true)])
-            .with_metadata([("key".to_string(), "value".to_string())].into());
+            .with_metadata([("key", "value")]);
         let (plain_bytes, plain_dictionaries) = schema_metrics(&plain, 64).unwrap();
         assert_eq!(plain_dictionaries, 0);
         assert_eq!(schema_metrics(&dictionary, 64).unwrap().1, 1);

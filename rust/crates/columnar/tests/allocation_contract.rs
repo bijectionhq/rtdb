@@ -219,7 +219,7 @@ fn interleave_distinct_rows_preserves_zero_column_row_counts() {
     use arrow_array::RecordBatchOptions;
 
     let budget = MemoryBudget::new(32 << 10);
-    let schema = Arc::new(Schema::empty().with_metadata([("source".into(), "test".into())].into()));
+    let schema = Arc::new(Schema::empty().with_metadata([("source", "test")]));
     let batch = |rows| {
         let options = RecordBatchOptions::new().with_row_count(Some(rows));
         let batch = RecordBatch::try_new_with_options(Arc::clone(&schema), Vec::new(), &options).unwrap();

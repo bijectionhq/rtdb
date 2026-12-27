@@ -6,7 +6,7 @@ IPC inspection exposes allocation bounds for messages, streams and files, includ
 Owned transaction streams admit Arrow buffers, field descriptors and validity work before reading complete frames.
 Materializing values from those batches has its own allocation scope.
 Immutable-file inspection reads compressed length prefixes without loading each encoded body, and records separate dictionary and page decoding bounds.
-File and stream readers validate LZ4 output length with a fixed scratch buffer before Arrow 58.4.1's decoder materializes it.
+File and stream readers validate LZ4 output length with a fixed scratch buffer before `rtdb-arrow-ipc`'s decoder materializes it.
 Bounds include the complete framed metadata length and conservative decoder scratch allowances: 64 MiB for LZ4 frame buffers and their reallocation, and 1 MiB for Zstandard's bulk decoder context.
 Zstandard output uses Arrow's declared-size bulk decoder.
 File and stream readers derive unknown field null counts from physical validity before checked decoding, including compressed and dictionary buffers.
@@ -29,7 +29,7 @@ Parsing follows the reference formatter's lenient year width and SMART date reso
 The Arrow readers accept files and streams through Arrow IPC, including multiple pages and run-end encoded IIDs.
 Trie metadata writers release the scan scratch after each page and admit the final schema and encoded file separately.
 Decimal metadata is checked recursively before Arrow's native schema conversion in file, stream, standalone schema, COPY, and Flight input paths.
-Unsupported bit widths return an Unsupported anomaly before Arrow 58.4.1's schema conversion.
+Unsupported bit widths return an Unsupported anomaly before `rtdb-arrow-ipc`'s schema conversion.
 Decimal precision and scale retain the complete signed 32-bit JVM and Arrow IPC range.
 Native Arrow arrays use byte-sized parameters and reserved field annotations for wider values; coefficient buffers retain their original width and bytes.
 Ingress derives those annotations from the real IPC decimal metadata and rejects external uses of either reserved key.

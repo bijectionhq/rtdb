@@ -264,27 +264,80 @@ fn c_array_bound(data: &ArrayData) -> Result<usize> {
 
 struct ArrayExport { _batch: DeclaredBatch, _reservation: Arc<MemoryReservation> }
 struct ArrayLease { private: *mut c_void, release: Option<unsafe extern "C" fn(*mut FFI_ArrowArray)>, _owner: Arc<ArrayExport> }
-struct SchemaLease { private: *mut c_void, release: Option<unsafe extern "C" fn(*mut FFI_ArrowSchema)>, format: *const c_char, _full_format: Option<CString>, _reservation: Arc<MemoryReservation> }
+struct SchemaLease { private: *mut c_void, release: Option<unsafe extern "C" fn(*mut FFI_ArrowSchema)>, format: *const c_char, full_format: Option<CString>, _reservation: Arc<MemoryReservation> }
+
+// The C Data Interface in include/rtdb.h. Arrow exposes shared children but no mutable
+// traversal, raw metadata span or replacement format. Keep those borrows local to the ABI.
+#[repr(C)]
+pub(super) struct ArrayHeader {
+    pub(super) length: i64,
+    pub(super) null_count: i64,
+    pub(super) offset: i64,
+    n_buffers: i64,
+    n_children: i64,
+    buffers: *mut *const c_void,
+    pub(super) children: *mut *mut FFI_ArrowArray,
+    pub(super) dictionary: *mut FFI_ArrowArray,
+    release: Option<unsafe extern "C" fn(*mut FFI_ArrowArray)>,
+    private_data: *mut c_void,
+}
+
+#[repr(C)]
+pub(super) struct SchemaHeader {
+    format: *const c_char,
+    name: *const c_char,
+    metadata: *const c_char,
+    flags: i64,
+    n_children: i64,
+    pub(super) children: *mut *mut FFI_ArrowSchema,
+    pub(super) dictionary: *mut FFI_ArrowSchema,
+    release: Option<unsafe extern "C" fn(*mut FFI_ArrowSchema)>,
+    private_data: *mut c_void,
+}
+
+const _: () = {
+    assert!(size_of::<ArrayHeader>() == size_of::<FFI_ArrowArray>());
+    assert!(align_of::<ArrayHeader>() == align_of::<FFI_ArrowArray>());
+    assert!(size_of::<SchemaHeader>() == size_of::<FFI_ArrowSchema>());
+    assert!(align_of::<SchemaHeader>() == align_of::<FFI_ArrowSchema>());
+};
+
+pub(super) fn array_header(array: &FFI_ArrowArray) -> &ArrayHeader {
+    // SAFETY: both repr(C) types implement ArrowArray, including its nullable release pointer.
+    unsafe { &*std::ptr::from_ref(array).cast::<ArrayHeader>() }
+}
+
+pub(super) fn schema_header(schema: &FFI_ArrowSchema) -> &SchemaHeader {
+    // SAFETY: both repr(C) types implement ArrowSchema. No ownership passes to this view.
+    unsafe { &*std::ptr::from_ref(schema).cast::<SchemaHeader>() }
+}
 
 fn attach_export_owner(array: &mut FFI_ArrowArray, owner: Arc<ArrayExport>) {
+    let header = array_header(array);
     // SAFETY: arrow-rs built this array, so it has `n_children` live children that nothing else refers to.
-    for index in 0..array.n_children as usize { unsafe { attach_export_owner(&mut **array.children.add(index), Arc::clone(&owner)); } }
+    for index in 0..array.num_children() { unsafe { attach_export_owner(&mut **header.children.add(index), Arc::clone(&owner)); } }
     // SAFETY: as above, for the one dictionary.
-    if !array.dictionary.is_null() { unsafe { attach_export_owner(&mut *array.dictionary, Arc::clone(&owner)); } }
-    let lease = Box::new(ArrayLease { private: array.private_data, release: array.release, _owner: owner });
-    array.private_data = Box::into_raw(lease).cast(); array.release = Some(release_array);
+    if !header.dictionary.is_null() { unsafe { attach_export_owner(&mut *header.dictionary, Arc::clone(&owner)); } }
+    let lease = Box::new(ArrayLease { private: array.private_data(), release: array.release(), _owner: owner });
+    // SAFETY: release_array restores the saved pair before invoking Arrow's release.
+    unsafe {
+        array.set_private_data(Box::into_raw(lease).cast());
+        array.set_release(Some(release_array));
+    }
 }
 fn retain_schema(schema: &mut FFI_ArrowSchema, reservation: Arc<MemoryReservation>, annotations: &mut impl Iterator<Item = ExportAnnotation>) -> Result<()> {
+    let header = schema_header(schema);
     // SAFETY: arrow-rs built this schema, so it has `n_children` live children that nothing else refers to.
-    for index in 0..schema.n_children as usize { unsafe { retain_schema(&mut **schema.children.add(index), Arc::clone(&reservation), annotations)?; } }
+    for index in 0..header.n_children as usize { unsafe { retain_schema(&mut **header.children.add(index), Arc::clone(&reservation), annotations)?; } }
     // SAFETY: as above, for the one dictionary.
-    if !schema.dictionary.is_null() { unsafe { retain_schema(&mut *schema.dictionary, Arc::clone(&reservation), annotations)?; } }
-    let format = schema.format;
+    if !header.dictionary.is_null() { unsafe { retain_schema(&mut *header.dictionary, Arc::clone(&reservation), annotations)?; } }
+    let format = header.format;
+    let mut flags = header.flags;
     let full_format = if schema.format() == "+m" {
         let Some(ExportAnnotation::MapKeysSorted(sorted)) = annotations.next() else {
             return Err(super::invalid("Map C schema traversal disagrees with native schema"));
         };
-        if sorted { schema.flags |= Flags::MAP_KEYS_SORTED.bits(); }
+        if sorted { flags |= Flags::MAP_KEYS_SORTED.bits(); }
         None
     } else if decimal_format(schema.format())?.is_some() {
         let Some(ExportAnnotation::Decimal(parameters)) = annotations.next() else {
@@ -296,9 +349,16 @@ fn retain_schema(schema: &mut FFI_ArrowSchema, reservation: Arc<MemoryReservatio
             Some(CString::new(text).map_err(|_| super::invalid("Invalid decimal C format"))?)
         } else { None }
     } else { None };
-    if let Some(full_format) = &full_format { schema.format = full_format.as_ptr(); }
-    let lease = Box::new(SchemaLease { private: schema.private_data, release: schema.release, format, _full_format: full_format, _reservation: reservation });
-    schema.private_data = Box::into_raw(lease).cast(); schema.release = Some(release_schema);
+    let lease = Box::new(SchemaLease { private: schema.private_data(), release: schema.release(), format, full_format, _reservation: reservation });
+    // SAFETY: exclusive ArrowSchema access. The lease owns any replacement string
+    // and restores the original pointer and callback pair on release.
+    unsafe {
+        let header = &mut *std::ptr::from_mut(schema).cast::<SchemaHeader>();
+        header.flags = flags;
+        if let Some(full_format) = &lease.full_format { header.format = full_format.as_ptr(); }
+        schema.set_private_data(Box::into_raw(lease).cast());
+        schema.set_release(Some(release_schema));
+    }
     Ok(())
 }
 /// # Safety
@@ -308,11 +368,12 @@ unsafe extern "C" fn release_array(pointer: *mut FFI_ArrowArray) {
     // which its release expects, and cleared `release` makes a second call do nothing.
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
         let Some(array) = pointer.as_mut() else { return; };
-        if array.release.is_none() { return; }
-        let lease = Box::from_raw(array.private_data.cast::<ArrayLease>());
-        array.private_data = lease.private; array.release = lease.release;
-        if let Some(release) = array.release { release(array); }
-        array.release = None;
+        if array.release().is_none() { return; }
+        let lease = Box::from_raw(array.private_data().cast::<ArrayLease>());
+        array.set_private_data(lease.private);
+        array.set_release(lease.release);
+        if let Some(release) = array.release() { release(array); }
+        array.set_release(None);
     }));
 }
 /// # Safety
@@ -321,21 +382,23 @@ unsafe extern "C" fn release_schema(pointer: *mut FFI_ArrowSchema) {
     // SAFETY: as for `release_array`.
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
         let Some(schema) = pointer.as_mut() else { return; };
-        if schema.release.is_none() { return; }
-        let lease = Box::from_raw(schema.private_data.cast::<SchemaLease>());
-        schema.format = lease.format;
-        schema.private_data = lease.private; schema.release = lease.release;
-        if let Some(release) = schema.release { release(schema); }
-        schema.release = None;
+        if schema.release().is_none() { return; }
+        let lease = Box::from_raw(schema.private_data().cast::<SchemaLease>());
+        (*std::ptr::from_mut(schema).cast::<SchemaHeader>()).format = lease.format;
+        schema.set_private_data(lease.private);
+        schema.set_release(lease.release);
+        if let Some(release) = schema.release() { release(schema); }
+        schema.set_release(None);
     }));
 }
 
 /// # Safety
 /// The producer keeps the C strings, metadata and child pointers of a valid C Data schema readable.
 unsafe fn foreign_schema_bound(schema: &FFI_ArrowSchema, depth: usize) -> Result<usize> {
-    if depth > 64 || schema.n_children < 0 { return Err(super::invalid("Arrow schema nesting or child count is invalid")); }
+    let header = schema_header(schema);
+    if depth > 64 || header.n_children < 0 { return Err(super::invalid("Arrow schema nesting or child count is invalid")); }
     let mut bytes = 4096;
-    for pointer in [schema.format, schema.name] {
+    for pointer in [header.format, header.name] {
         // SAFETY: the producer's strings end in NUL.
         if !pointer.is_null() { bytes = super::add(bytes, super::mul(unsafe { CStr::from_ptr(pointer) }.to_bytes().len(), 8)?)?; }
     }
@@ -346,25 +409,25 @@ unsafe fn foreign_schema_bound(schema: &FFI_ArrowSchema, depth: usize) -> Result
             Ok(())
         })?;
     }
-    if schema.n_children > 0 && schema.children.is_null() { return Err(super::invalid("Arrow schema children pointer is null")); }
-    for index in 0..schema.n_children as usize {
+    if header.n_children > 0 && header.children.is_null() { return Err(super::invalid("Arrow schema children pointer is null")); }
+    for index in 0..header.n_children as usize {
         // SAFETY: the producer has `n_children` readable child pointers.
-        let child = unsafe { *schema.children.add(index) };
-        // SAFETY: each is null or a valid schema.
+        let child = unsafe { *header.children.add(index) };
+        // SAFETY: each is null or a valid header.
         let child = unsafe { child.as_ref() }.ok_or_else(|| super::invalid("Arrow schema child is null"))?;
         // SAFETY: a child has the contract of its parent.
         bytes = super::add(bytes, unsafe { foreign_schema_bound(child, depth + 1) }?)?;
     }
-    // SAFETY: a dictionary has the contract of its schema.
-    if !schema.dictionary.is_null() { bytes = super::add(bytes, unsafe { foreign_schema_bound(&*schema.dictionary, depth + 1) }?)?; }
+    // SAFETY: a dictionary has the contract of its header.
+    if !header.dictionary.is_null() { bytes = super::add(bytes, unsafe { foreign_schema_bound(&*header.dictionary, depth + 1) }?)?; }
     Ok(bytes)
 }
 
 /// # Safety
 /// The schema's metadata is null or encoded as the C Data Interface says. The counts and lengths in it are trusted.
 unsafe fn visit_foreign_metadata(schema: &FFI_ArrowSchema, mut visit: impl FnMut(&[u8], bool) -> Result<()>) -> Result<()> {
-    if schema.metadata.is_null() { return Ok(()); }
-    let mut pointer = schema.metadata.cast::<u8>();
+    let mut pointer = schema_header(schema).metadata.cast::<u8>();
+    if pointer.is_null() { return Ok(()); }
     // SAFETY: the encoding starts with its number of entries.
     let count = unsafe { pointer.cast::<i32>().read_unaligned() };
     if count < 0 { return Err(super::invalid("Arrow metadata has a negative entry count")); }
@@ -434,7 +497,7 @@ pub(crate) struct ParameterTypes {
 /// # Safety
 /// As for [`foreign_schema_bound`].
 pub(crate) unsafe fn read_parameter_types(schema: &FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<ParameterTypes> {
-    if schema.release.is_none() { return Err(super::invalid("Arrow parameter schema has already been released")); }
+    if schema.release().is_none() { return Err(super::invalid("Arrow parameter schema has already been released")); }
     // SAFETY: the caller's contract, and the schema is not released.
     let _import = memory.reserve(unsafe { foreign_schema_bound(schema, 0) }?)?;
     // SAFETY: as above.
@@ -502,7 +565,8 @@ pub(crate) unsafe fn import_rows(array: &FFI_ArrowArray, schema: &FFI_ArrowSchem
     let charge = unsafe { charge_schema(array, schema, memory) }?;
     // SAFETY: the reference is valid for a read, and without its `release` the copy never frees what the caller owns.
     let mut borrowed = unsafe { std::ptr::from_ref(array).read() };
-    borrowed.release = None;
+    // SAFETY: only the producer releases the original. The copy must never invoke that callback.
+    unsafe { borrowed.set_release(None); }
     // SAFETY: the caller's contract, and the schema is not released.
     unsafe { checked_rows(borrowed, schema, charge) }
 }
@@ -523,7 +587,7 @@ unsafe fn take_rows(array: &mut FFI_ArrowArray, schema: &mut FFI_ArrowSchema, me
 /// # Safety
 /// As for [`import_arguments`].
 unsafe fn charge_schema(array: &FFI_ArrowArray, schema: &FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
-    if array.release.is_none() || schema.release.is_none() { return Err(super::invalid("Arrow bind inputs have already been released")); }
+    if array.release().is_none() || schema.release().is_none() { return Err(super::invalid("Arrow bind inputs have already been released")); }
     // SAFETY: the caller's contract, and the schema is not released.
     memory.reserve(unsafe { foreign_schema_bound(schema, 0) }?)
 }
@@ -710,7 +774,9 @@ fn foreign_carrier(schema: &FFI_ArrowSchema, decimals: &mut Vec<DecimalParameter
         }
         None => schema.format().to_owned(),
     };
-    let mut carrier = FFI_ArrowSchema::try_new(&format, children, dictionary).map_err(arrow_error)?.with_metadata(metadata).map_err(arrow_error)?;
+    let carrier = FFI_ArrowSchema::try_new(&format, children, dictionary).map_err(arrow_error)?;
+    // SAFETY: the carrier was just constructed by arrow-rs and still has its original private data.
+    let mut carrier = unsafe { carrier.with_metadata(metadata) }.map_err(arrow_error)?;
     if let Some(name) = schema.name() { carrier = carrier.with_name(name).map_err(arrow_error)?; }
     if let Some(flags) = schema.flags() { carrier = carrier.with_flags(flags).map_err(arrow_error)?; }
     Ok(carrier)
@@ -724,7 +790,7 @@ fn c_schema_projection_borrows_ordinary_schemas_and_shares_unedited_fields() {
     use arrow_schema::Field;
 
     let standard = Arc::new(Field::new("standard", DataType::Decimal64(5, -2), false)
-        .with_metadata([("units".into(), "USD".into())].into()));
+        .with_metadata([("units", "USD")]));
     let ordinary = Schema::new(vec![Arc::clone(&standard)]);
     let mut annotations = Vec::new();
     let projected = prepare_export_schema(&ordinary, &mut annotations).unwrap();
@@ -733,11 +799,11 @@ fn c_schema_projection_borrows_ordinary_schemas_and_shares_unedited_fields() {
     let dict_type = DataType::Dictionary(Box::new(DataType::Int8), Box::new(DataType::Decimal256(1, 1)));
     let dictionary = rtdb_value::decimal_arrow::with_decimal_parameters(
         Field::new("dictionary", dict_type, true).with_dict_is_ordered(true)
-            .with_metadata([("units".into(), "EUR".into())].into()),
+            .with_metadata([("units", "EUR")]),
         DecimalParameters { precision: 256, scale: -129, bit_width: 256 },
     ).unwrap();
     let nested = Field::new_struct("nested", vec![Arc::clone(&standard), Arc::new(dictionary)], false);
-    let schema = Schema::new_with_metadata(vec![nested], [("source".into(), "test".into())].into());
+    let schema = Schema::new_with_metadata(vec![nested], [("source", "test")]);
     annotations.clear();
     let projected = prepare_export_schema(&schema, &mut annotations).unwrap();
     let DataType::Struct(children) = projected.field(0).data_type() else { panic!("Expected a struct"); };
@@ -745,15 +811,15 @@ fn c_schema_projection_borrows_ordinary_schemas_and_shares_unedited_fields() {
 
     let memory = MemoryBudget::new(1 << 20);
     let exported = export_schema(&schema, &memory).unwrap();
-    assert_eq!(exported.metadata().unwrap(), *schema.metadata());
+    assert_eq!(exported.metadata().unwrap(), std::collections::HashMap::from(schema.metadata()));
     let nested = exported.child(0);
     assert_eq!(nested.child(0).format(), "d:5,-2,64");
-    assert_eq!(nested.child(0).metadata().unwrap(), *standard.metadata());
+    assert_eq!(nested.child(0).metadata().unwrap(), std::collections::HashMap::from(standard.metadata()));
     let dictionary = nested.child(1);
     assert_eq!(dictionary.name(), Some("dictionary"));
     assert!(dictionary.dictionary_ordered() && dictionary.nullable());
     assert_eq!(dictionary.metadata().unwrap(), std::collections::HashMap::from([("units".to_owned(), "EUR".to_owned())]));
-    let values = unsafe { FFI_ArrowSchema::from_raw(dictionary.dictionary) };
+    let values = unsafe { FFI_ArrowSchema::from_raw(schema_header(dictionary).dictionary) };
     drop(exported);
     assert!(memory.used_bytes() > 0);
     assert_eq!(values.format(), "d:256,-129,256");
@@ -825,8 +891,8 @@ fn c_schema_export_rejects_reserved_decimal_annotations_on_non_decimal_fields() 
 
     let memory = MemoryBudget::new(1 << 20);
     let child = Field::new("item", DataType::Int64, false).with_metadata([
-        (rtdb_value::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY.to_owned(), "-129".to_owned()),
-    ].into());
+        (rtdb_value::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY, "-129"),
+    ]);
     let schema = Schema::new(vec![Field::new_list("values", child, false)]);
     assert_eq!(export_schema(&schema, &memory).unwrap_err().code.name, "rtdb/decimal-metadata");
     assert_eq!(memory.used_bytes(), 0);
@@ -862,7 +928,7 @@ fn c_data_import_funds_copied_and_retained_buffers_and_releases_on_drop() {
         } else {
             unsafe { import_arguments(&c_array, &c_schema, &import_memory) }.unwrap()
         };
-        assert_eq!((c_array.release.is_none(), c_schema.release.is_none()), (retain, retain));
+        assert_eq!((c_array.release().is_none(), c_schema.release().is_none()), (retain, retain));
         drop((c_array, c_schema));
         assert_eq!(bound.arguments.single_page().unwrap().as_record_batch().schema_ref(), &schema);
         assert!(import_memory.used_bytes() > 0);

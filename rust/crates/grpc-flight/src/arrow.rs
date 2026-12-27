@@ -9,7 +9,7 @@ use arrow_array::RecordBatch;
 use arrow_buffer::Buffer;
 use arrow_flight::FlightData;
 #[cfg(test)]
-use arrow_ipc::writer::{CompressionContext, DictionaryTracker, IpcDataGenerator, IpcWriteOptions};
+use arrow_ipc::writer::{IpcWriteContext, DictionaryTracker, IpcDataGenerator, IpcWriteOptions};
 use arrow_schema::Schema;
 #[cfg(test)]
 use arrow_schema::{DataType, SchemaRef};
@@ -308,7 +308,7 @@ mod tests {
         let schema = encoder.schema_to_bytes_with_dictionary_tracker(batch.schema_ref(), &mut tracker, &options);
         let mut decoder = Decoder::new(Arc::clone(&response));
         assert!(decoder.decode(schema.into()).unwrap().is_none());
-        let (dictionaries, record) = encoder.encode(&batch, &mut tracker, &options, &mut CompressionContext::default()).unwrap();
+        let (dictionaries, record) = encoder.encode(&batch, &mut tracker, &options, &mut IpcWriteContext::default()).unwrap();
         let mut frames = dictionaries.into_iter().chain(std::iter::once(record)).map(|encoded| {
             let mut data: FlightData = encoded.into();
             let charge = upload.reserve(data.data_body.len()).unwrap();
@@ -368,7 +368,7 @@ mod tests {
             let generator = IpcDataGenerator::default();
             let mut tracker = DictionaryTracker::new(false);
             let schema = generator.schema_to_bytes_with_dictionary_tracker(batch.schema_ref(), &mut tracker, &options);
-            let (dictionaries, record) = generator.encode(&batch, &mut tracker, &options, &mut CompressionContext::default()).unwrap();
+            let (dictionaries, record) = generator.encode(&batch, &mut tracker, &options, &mut IpcWriteContext::default()).unwrap();
             let mut decoder = Decoder::new(Arc::clone(&memory));
             assert!(decoder.decode(schema.into()).unwrap().is_none());
             let mut dictionary_body = None;
@@ -826,7 +826,7 @@ mod tests {
         let options = IpcWriteOptions::default().try_with_compression(Some(CompressionType::LZ4_FRAME)).unwrap();
         let mut tracker = DictionaryTracker::new(false);
         let (dictionaries, record) = IpcDataGenerator::default().encode(
-            &batch, &mut tracker, &options, &mut CompressionContext::default(),
+            &batch, &mut tracker, &options, &mut IpcWriteContext::default(),
         ).unwrap();
         assert!(dictionaries.is_empty());
         let data: FlightData = record.into();
@@ -980,10 +980,10 @@ mod tests {
             &options,
         );
         let (dicts1, rec1) = generator
-            .encode(&first, &mut tracker, &options, &mut CompressionContext::default())
+            .encode(&first, &mut tracker, &options, &mut IpcWriteContext::default())
             .unwrap();
         let (mut deltas, rec2) = generator
-            .encode(&second, &mut tracker, &options, &mut CompressionContext::default())
+            .encode(&second, &mut tracker, &options, &mut IpcWriteContext::default())
             .unwrap();
 
         let memory = MemoryBudget::new(2 << 20);

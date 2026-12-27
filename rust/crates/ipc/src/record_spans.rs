@@ -475,7 +475,7 @@ mod tests {
         use arrow_schema::Field;
 
         let item = Arc::new(Field::new("item", DataType::Utf8, true)
-            .with_metadata([("unit".into(), "name".into())].into()));
+            .with_metadata([("unit", "name")]));
         let list = Arc::new(ListArray::new(item, OffsetBuffer::new(vec![0, 1, 2, 3].into()),
             Arc::new(StringArray::from(vec![Some("first"), Some("last"), None])), None));
         let data = list.to_data();

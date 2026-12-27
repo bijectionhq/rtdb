@@ -78,7 +78,7 @@ mod tests {
         let field = Field::new("x", DataType::Binary, true);
         assert_eq!(binary_cell(&field, &bytes, 0).unwrap(), Some(&b"x"[..]));
         assert!(binary_cell(&field, &bytes, 2).is_err());
-        let extended = field.with_metadata([(crate::EXTENSION_NAME_KEY.to_owned(), "opaque".to_owned())].into());
+        let extended = field.with_metadata([(crate::EXTENSION_NAME_KEY, "opaque")]);
         assert!(binary_cell(&extended, &bytes, 0).is_err());
         assert_eq!(binary_cell(&extended, &bytes, 1).unwrap(), None);
     }

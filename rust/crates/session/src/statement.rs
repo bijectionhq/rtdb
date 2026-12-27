@@ -2224,7 +2224,7 @@ mod argument_cast_tests {
             Arc::new(Float64Array::from(vec![Some(-0.0), None, Some(8.5)])), None).unwrap();
         let text = "x".repeat(2 << 20);
         let kept_field = ArrowField::new("client-text", DataType::Utf8, false)
-            .with_metadata([("label".into(), "original".into())].into());
+            .with_metadata([("label", "original")]);
         let schema = Arc::new(ArrowSchema::new(vec![
             ArrowField::new("client-vector", vectors.data_type().clone(), false),
             kept_field.clone(),

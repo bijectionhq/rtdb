@@ -471,8 +471,8 @@ impl RecordBatchDecoder<'_> {
         let len = struct_node.length() as usize;
         let skip_validation = self.skip_validation.get();
 
-        let nulls = if null_count > 0 {
-            let validity_buffer = BooleanBuffer::new(sized_buffer(null_buffer, len.div_ceil(8), "struct validity")?, 0, len);
+        let nulls = if let Some(bitmap) = validity(struct_node, &null_buffer)? {
+            let validity_buffer = BooleanBuffer::new(bitmap, 0, len);
             let null_buffer = if skip_validation {
                 // SAFETY: the trusted batch guarantees the stated null count matches the sized bitmap.
                 unsafe { NullBuffer::new_unchecked(validity_buffer, null_count) }
@@ -901,7 +901,7 @@ fn exact_child_lengths(children: &[ArrayRef], len: usize, what: &str) -> Result<
 /// If `require_alignment` is false, this function will automatically allocate a new aligned buffer
 /// and copy over the data if any array data in the input `buf` is not properly aligned.
 /// (Properly aligned array data will remain zero-copy.)
-/// Under the hood it will use [`arrow_data::ArrayDataBuilder::build_aligned`] to construct [`arrow_data::ArrayData`].
+/// Under the hood it will use [`arrow_data::ArrayDataBuilder::align_buffers`] to construct [`arrow_data::ArrayData`].
 pub fn read_record_batch(
     buf: &Buffer,
     batch: crate::RecordBatch,
@@ -1344,7 +1344,7 @@ impl FileDecoder {
     /// If `require_alignment` is false (the default), this decoder will automatically allocate a
     /// new aligned buffer and copy over the data if any array data in the input `buf` is not
     /// properly aligned. (Properly aligned array data will remain zero-copy.)
-    /// Under the hood it will use [`arrow_data::ArrayDataBuilder::build_aligned`] to construct
+    /// Under the hood it will use [`arrow_data::ArrayDataBuilder::align_buffers`] to construct
     /// [`arrow_data::ArrayData`].
     pub fn with_require_alignment(mut self, require_alignment: bool) -> Self {
         self.require_alignment = require_alignment;
@@ -2492,49 +2492,81 @@ mod tests {
         }
     }
 
-    /// RTDB: a message that states other counts than its schema has is an error, not a panic and not another batch.
-    #[test]
-    fn a_batch_with_other_counts_than_its_schema_is_refused() {
-        use crate::r#gen::Message::*;
+    fn read_zeroed_batch(
+        schema: Schema, rows: i64, nodes: &[FieldNode], buffers: &[crate::Buffer], views: Option<&[i64]>, projection: Option<&[usize]>,
+    ) -> Result<RecordBatch, ArrowError> {
+        use crate::r#gen::Message::RecordBatchArgs;
         use flatbuffers::FlatBufferBuilder;
 
-        fn read(
-            schema: Schema, rows: i64, nodes: &[FieldNode], buffers: &[crate::Buffer], views: Option<&[i64]>, projection: Option<&[usize]>,
-        ) -> Result<arrow_array::RecordBatch, ArrowError> {
-            let mut fbb = FlatBufferBuilder::new();
-            let nodes = fbb.create_vector(nodes);
-            let buffers = fbb.create_vector(buffers);
-            let views = views.map(|views| fbb.create_vector(views));
-            let batch = RecordBatch::create(&mut fbb, &RecordBatchArgs {
-                length: rows, nodes: Some(nodes), buffers: Some(buffers), compression: None, variadicBufferCounts: views,
-            });
-            fbb.finish_minimal(batch);
-            let batch = flatbuffers::root::<RecordBatch>(fbb.finished_data()).unwrap();
-            let body = Buffer::from(vec![0u8; 32]);
-            super::read_record_batch(&body, batch, Arc::new(schema), &HashMap::new(), projection, &MetadataVersion::V5)
+        let mut fbb = FlatBufferBuilder::new();
+        let nodes = fbb.create_vector(nodes);
+        let buffers = fbb.create_vector(buffers);
+        let views = views.map(|views| fbb.create_vector(views));
+        let batch = crate::RecordBatch::create(&mut fbb, &RecordBatchArgs {
+            length: rows, nodes: Some(nodes), buffers: Some(buffers), compression: None, variadicBufferCounts: views,
+        });
+        fbb.finish_minimal(batch);
+        let batch = flatbuffers::root::<crate::RecordBatch>(fbb.finished_data()).unwrap();
+        let body = Buffer::from(vec![0u8; 32]);
+        super::read_record_batch(&body, batch, Arc::new(schema), &HashMap::new(), projection, &MetadataVersion::V5)
+    }
+
+    #[test]
+    fn struct_validity_must_cover_the_last_row() {
+        let field = Field::new("s", DataType::Struct(Fields::empty()), true);
+        let nodes = [FieldNode::new(9, 9)];
+        let error = read_zeroed_batch(Schema::new(vec![field]), 9, &nodes, &[crate::Buffer::new(0, 1)], None, None).unwrap_err();
+        assert!(matches!(&error, ArrowError::IpcError(text) if text.contains("validity")), "{error}");
+    }
+
+    #[test]
+    fn omitted_dictionary_can_have_an_empty_union_without_legs() {
+        for mode in [UnionMode::Sparse, UnionMode::Dense] {
+            let values = DataType::Union(UnionFields::empty(), mode);
+            let field = Field::new_dictionary("d", DataType::Int8, values.clone(), true);
+            let buffers = [crate::Buffer::new(0, 1), crate::Buffer::new(1, 2)];
+            let batch = read_zeroed_batch(Schema::new(vec![field]), 2, &[FieldNode::new(2, 2)], &buffers, None, None).unwrap();
+            let dictionary = batch.column(0).as_any().downcast_ref::<DictionaryArray<Int8Type>>().unwrap();
+            assert_eq!(dictionary.null_count(), 2);
+            assert!(dictionary.values().is_empty());
+            assert_eq!(dictionary.values().data_type(), &values);
         }
+    }
+
+    #[test]
+    fn fixed_size_list_child_count_overflow_is_refused() {
+        let rows = (usize::MAX / 3 + 1) as i64;
+        let list = DataType::new_fixed_size_list(DataType::Null, 3, true);
+        let schema = Schema::new(vec![Field::new("list", list, true)]);
+        let nodes = [FieldNode::new(rows, 0), FieldNode::new(0, 0)];
+        let error = read_zeroed_batch(schema, rows, &nodes, &[crate::Buffer::new(0, 0)], None, None).unwrap_err();
+        assert!(matches!(error, ArrowError::InvalidArgumentError(_)), "{error}");
+    }
+
+    #[test]
+    fn a_batch_with_other_counts_than_its_schema_is_refused() {
         let integers = |count: usize| Schema::new((0..count).map(|at| Field::new(format!("c{at}"), DataType::Int32, true)).collect::<Vec<_>>());
         let view = || Schema::new(vec![Field::new("v", DataType::Utf8View, true)]);
         let (node, bits, cells) = (FieldNode::new(2, 0), crate::Buffer::new(0, 0), crate::Buffer::new(0, 8));
 
-        assert_eq!(read(integers(2), 2, &[node, node], &[bits, cells, bits, cells], None, Some(&[0])).unwrap().num_rows(), 2);
+        assert_eq!(read_zeroed_batch(integers(2), 2, &[node, node], &[bits, cells, bits, cells], None, Some(&[0])).unwrap().num_rows(), 2);
         // The column that is not selected has one buffer too few.
-        assert!(read(integers(2), 2, &[node, node], &[bits, cells, bits], None, Some(&[0])).is_err());
+        assert!(read_zeroed_batch(integers(2), 2, &[node, node], &[bits, cells, bits], None, Some(&[0])).is_err());
         // A view count, a node and a buffer that no column takes.
-        assert!(read(integers(1), 2, &[node], &[bits, cells], Some(&[1]), None).is_err());
-        assert!(read(integers(1), 2, &[node, node], &[bits, cells], None, None).is_err());
-        assert!(read(integers(1), 2, &[node], &[bits, cells, cells], None, None).is_err());
+        assert!(read_zeroed_batch(integers(1), 2, &[node], &[bits, cells], Some(&[1]), None).is_err());
+        assert!(read_zeroed_batch(integers(1), 2, &[node, node], &[bits, cells], None, None).is_err());
+        assert!(read_zeroed_batch(integers(1), 2, &[node], &[bits, cells, cells], None, None).is_err());
         // Rows, nulls and further buffers that nothing can have.
-        assert_eq!(read(integers(0), 2, &[], &[], None, None).unwrap().num_rows(), 2);
-        assert!(read(integers(0), -1, &[], &[], None, None).is_err());
-        assert!(read(integers(1), 2, &[FieldNode::new(2, -1)], &[bits, cells], None, None).is_err());
-        assert!(read(integers(1), 2, &[FieldNode::new(2, 3)], &[bits, cells], None, None).is_err());
+        assert_eq!(read_zeroed_batch(integers(0), 2, &[], &[], None, None).unwrap().num_rows(), 2);
+        assert!(read_zeroed_batch(integers(0), -1, &[], &[], None, None).is_err());
+        assert!(read_zeroed_batch(integers(1), 2, &[FieldNode::new(2, -1)], &[bits, cells], None, None).is_err());
+        assert!(read_zeroed_batch(integers(1), 2, &[FieldNode::new(2, 3)], &[bits, cells], None, None).is_err());
         // A bitmap too short for the rows is refused here, and not by the validation that an unchecked read leaves out.
-        let error = read(integers(1), 2, &[FieldNode::new(2, 1)], &[bits, cells], None, None).unwrap_err();
+        let error = read_zeroed_batch(integers(1), 2, &[FieldNode::new(2, 1)], &[bits, cells], None, None).unwrap_err();
         assert!(matches!(&error, ArrowError::IpcError(text) if text.contains("validity")), "{error}");
         for further in [-1, -2, i64::MIN, i64::MAX] {
-            assert!(read(view(), 2, &[node], &[bits, cells], Some(&[further]), None).is_err());
-            assert!(read(view(), 2, &[node], &[bits, cells], Some(&[further]), Some(&[])).is_err());
+            assert!(read_zeroed_batch(view(), 2, &[node], &[bits, cells], Some(&[further]), None).is_err());
+            assert!(read_zeroed_batch(view(), 2, &[node], &[bits, cells], Some(&[further]), Some(&[])).is_err());
         }
     }
 
@@ -3083,14 +3115,14 @@ mod tests {
         let value_dict_keys = Int8Array::from_iter_values([0, 1, 1, 2, 3, 1]);
         let value_dict_array = DictionaryArray::new(value_dict_keys, values.clone());
 
-        let key_dict_keys = Int8Array::from_iter_values([0, 0, 2, 1, 1, 3]);
+        let key_dict_keys = Int8Array::from_iter_values([0, 0, 2, 2, 2, 3]);
         let key_dict_array = DictionaryArray::new(key_dict_keys, values);
 
         #[allow(deprecated)]
         let keys_field = Arc::new(Field::new_dict(
             "keys",
             DataType::Dictionary(Box::new(DataType::Int8), Box::new(DataType::Utf8)),
-            true, // It is technically not legal for this field to be null.
+            false,
             1,
             false,
         ));
@@ -3295,13 +3327,13 @@ mod tests {
         let bin_view_array = Arc::new(BinaryViewArray::from_iter(bin_values));
         let utf8_view_array = Arc::new(StringViewArray::from_iter(utf8_values));
 
-        let key_dict_keys = Int8Array::from_iter_values([0, 0, 1, 2, 0, 1, 3]);
+        let key_dict_keys = Int8Array::from_iter_values([0, 0, 2, 2, 0, 2, 3]);
         let key_dict_array = DictionaryArray::new(key_dict_keys, utf8_view_array.clone());
         #[allow(deprecated)]
         let keys_field = Arc::new(Field::new_dict(
             "keys",
             DataType::Dictionary(Box::new(DataType::Int8), Box::new(DataType::Utf8View)),
-            true,
+            false,
             1,
             false,
         ));
@@ -3700,7 +3732,7 @@ mod tests {
         let array = unsafe {
             StringViewArray::new_unchecked(
                 binary_view_array.views().clone(),
-                binary_view_array.data_buffers().to_vec(),
+                Arc::clone(binary_view_array.data_buffers()),
                 binary_view_array.nulls().cloned(),
             )
         };

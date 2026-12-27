@@ -202,7 +202,7 @@ The reserved metadata API has a source regression in `rtdb-query` for clone life
 
 These cases map to `core/src/test/kotlin/xtdb/flight_sql/LeaseTest.kt`, `src/test/kotlin/xtdb/FlightSqlAuthnTest.kt`, `src/test/kotlin/xtdb/FlightSqlAdbcTest.kt`, and the Flight SQL/ADBC Clojure tests under `src/test/clojure/xtdb`.
 The protocol references are https://arrow.apache.org/docs/format/FlightSql.html[Flight SQL] and https://github.com/apache/arrow/blob/main/format/Flight.proto[Flight session actions].
-The implementation uses https://docs.rs/arrow-flight/58.4.1/arrow_flight/[Arrow Flight 58.4.1] and https://docs.rs/tonic/0.14.5/tonic/[tonic 0.14.5].
+The implementation uses https://docs.rs/arrow-flight/60.1.0/arrow_flight/[Arrow Flight 60.1.0] and https://docs.rs/tonic/0.14.5/tonic/[tonic 0.14.5].
 Interop with Java, Go, Python, R, and ADBC drivers, external authentication, flow-control cancellation races, concurrent expiry/claim races, and every test listed here remain unexecuted qualification work.
 
 Ticket `currentTime` retains the query clock's nanoseconds through serialization and later execution.

@@ -188,7 +188,7 @@ fn encode_dynamic_column(name: &str, values: &[&Value]) -> Result<(Field, ArrayR
 /// A column of encoded messages. It is null where there is no value.
 fn encode_wire_column<'a>(name: &str, values: impl ExactSizeIterator<Item = Option<&'a Value>>) -> (Field, ArrayRef) {
     let field = Field::new(name, DataType::Binary, true)
-        .with_metadata([(rows::TYPED_KEY.to_owned(), WIRE_VALUE_TAG.to_owned())].into());
+        .with_metadata([(rows::TYPED_KEY, WIRE_VALUE_TAG)]);
     let mut builder = BinaryBuilder::with_capacity(values.len(), values.len() * 16);
     for value in values {
         match value {

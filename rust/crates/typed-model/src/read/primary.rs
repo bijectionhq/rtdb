@@ -85,9 +85,9 @@ pub(super) fn arrow_struct_fields(fields: &[FieldType]) -> Fields {
 pub fn arrow_field(name: &str, ty: &ColumnType, nullable: bool) -> Field {
     let field = Field::new(name, arrow_data_type(ty), nullable);
     match ty {
-        ColumnType::Id => field.with_metadata([(ARROW_TYPED_KEY.to_owned(), "id".to_owned())].into()),
-        ColumnType::Point => field.with_metadata([(ARROW_TYPED_KEY.to_owned(), "point".to_owned())].into()),
-        ColumnType::Geometry => field.with_metadata([(ARROW_TYPED_KEY.to_owned(), "geometry".to_owned())].into()),
+        ColumnType::Id => field.with_metadata([(ARROW_TYPED_KEY, "id")]),
+        ColumnType::Point => field.with_metadata([(ARROW_TYPED_KEY, "point")]),
+        ColumnType::Geometry => field.with_metadata([(ARROW_TYPED_KEY, "geometry")]),
         _ => field,
     }
 }
