@@ -66,13 +66,23 @@ pub proof fn two_values_have_two_messages(
 }
 
 /// Rows of two tables share a digest only where the keyed digest itself collides.
-pub fn a_shared_row_digest_is_a_collision<R: Running, K: Keyed<R>>(
-    key: &K, domain: &[u8], schema: &[u8], table: &[u8], other: &[u8], tag: u8, payload: &[u8],
-)
-    requires table@ != other@,
+/// The provider premise applies to every partition of a message into the eight row slices.
+pub fn a_shared_row_digest_is_a_collision<F: Fn([&[u8]; 8]) -> [u8; 32] + Copy>(
+    sign: F, domain: &[u8], schema: &[u8], table: &[u8], other: &[u8], tag: u8, payload: &[u8],
+    Ghost(digest): Ghost<spec_fn(Seq<u8>) -> Seq<u8>>,
+) -> (out: ([u8; 32], [u8; 32]))
+    requires
+        table@ != other@,
+        forall|parts: [&[u8]; 8]| #[trigger] call_requires(sign, (parts,)),
+        forall|parts: [&[u8]; 8], mac: [u8; 32]| #[trigger] call_ensures(sign, (parts,), mac)
+            ==> mac@ == digest(row_input(parts)),
+    ensures
+        row_message(domain@, schema@, table@, tag, payload@) != row_message(domain@, schema@, other@, tag, payload@),
+        out.0@ == out.1@ ==> digest(row_message(domain@, schema@, table@, tag, payload@))
+            == digest(row_message(domain@, schema@, other@, tag, payload@)),
 {
-    let one = row(key, domain, schema, table, tag, payload);
-    let two = row(key, domain, schema, other, tag, payload);
+    let one = row_with(sign, domain, schema, table, tag, payload);
+    let two = row_with(sign, domain, schema, other, tag, payload);
     proof {
         let left = row_message(domain@, schema@, table@, tag, payload@);
         let right = row_message(domain@, schema@, other@, tag, payload@);
@@ -81,8 +91,10 @@ pub fn a_shared_row_digest_is_a_collision<R: Running, K: Keyed<R>>(
             two_rows_have_two_messages(domain@, schema@, table@, tag, payload@, schema@, other@, tag, payload@);
         }
         assert(left != right);
-        assert(one@ == two@ ==> key.digest(left) == key.digest(right));
+        assert(one@ == digest(left));
+        assert(two@ == digest(right));
     }
+    (one, two)
 }
 
 }

@@ -24214,6 +24214,7 @@
         "rtdb_crypto::keyed_message::behind_domain": "rust/crates/crypto/src/keyed_message.rs",
         "rtdb_crypto::keyed_message::first_four": "rust/crates/crypto/src/keyed_message.rs",
         "rtdb_crypto::keyed_message::first_sixteen": "rust/crates/crypto/src/keyed_message.rs",
+        "rtdb_crypto::keyed_message::frame_header": "rust/crates/crypto/src/keyed_message.rs",
         "rtdb_crypto::keyed_message::framed_apart": "rust/crates/crypto/src/keyed_message.rs",
         "rtdb_crypto::keyed_message::keyed_message_step::finish_range": "rust/crates/crypto/src/keyed_message_step.rs",
         "rtdb_crypto::keyed_message::keyed_message_step::leading_pair": "rust/crates/crypto/src/keyed_message_step.rs",
@@ -24223,13 +24224,12 @@
         "rtdb_crypto::keyed_message::keyed_message_step::tag_byte": "rust/crates/crypto/src/keyed_message_step.rs",
         "rtdb_crypto::keyed_message::keyed_message_step::tag_fits": "rust/crates/crypto/src/keyed_message_step.rs",
         "rtdb_crypto::keyed_message::keyed_message_step::third_word": "rust/crates/crypto/src/keyed_message_step.rs",
-        "rtdb_crypto::keyed_message::place": "rust/crates/crypto/src/keyed_message.rs",
+        "rtdb_crypto::keyed_message::place_with": "rust/crates/crypto/src/keyed_message.rs",
         "rtdb_crypto::keyed_message::range": "rust/crates/crypto/src/keyed_message.rs",
-        "rtdb_crypto::keyed_message::row": "rust/crates/crypto/src/keyed_message.rs",
+        "rtdb_crypto::keyed_message::row_with": "rust/crates/crypto/src/keyed_message.rs",
         "rtdb_crypto::keyed_message::tagged_apart": "rust/crates/crypto/src/keyed_message.rs",
-        "rtdb_crypto::keyed_message::take_framed": "rust/crates/crypto/src/keyed_message.rs",
-        "rtdb_crypto::keyed_message::take_tagged": "rust/crates/crypto/src/keyed_message.rs",
-        "rtdb_crypto::keyed_message::value": "rust/crates/crypto/src/keyed_message.rs",
+        "rtdb_crypto::keyed_message::tagged_header": "rust/crates/crypto/src/keyed_message.rs",
+        "rtdb_crypto::keyed_message::value_with": "rust/crates/crypto/src/keyed_message.rs",
         "rtdb_crypto::local::local_step::writer_domain": "rust/crates/crypto/src/local/local_step.rs",
         "rtdb_crypto::row_iid::row_iid_step::is_whole_key": "rust/crates/crypto/src/row_iid_step.rs",
         "rtdb_crypto::sign_step::cose_algorithm_code": "rust/crates/crypto/src/sign_step.rs",
@@ -24355,10 +24355,42 @@
           "find": "if rejected >= 4 { None } else { Some(rejected + 1) }",
           "replace": "if rejected >= 3 { None } else { Some(rejected + 1) }",
           "defect": "Stops after three rejected draws and never offers the last attempt."
+        },
+        "keyed_message_a_length_leaves_out_the_kind": {
+          "function": "rtdb_crypto::keyed_message::tagged_header",
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "find": "{ length + 1 }",
+          "replace": "{ length }",
+          "defect": "The stored identities of all rows change."
+        },
+        "keyed_message_row_drops_mac": {
+          "function": "rtdb_crypto::keyed_message::row_with",
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "find": "proof! { assert(row_input(parts) == row_message(domain@, schema@, table@, tag, payload@)); }\n    sign(parts)",
+          "replace": "proof! { assert(row_input(parts) == row_message(domain@, schema@, table@, tag, payload@)); }\n    let _ = sign(parts);\n    [0; 32]",
+          "defect": "Discards the provider response and returns an all-zero tag for every row."
+        },
+        "keyed_message_place_drops_mac": {
+          "function": "rtdb_crypto::keyed_message::place_with",
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "find": "proof! { assert(place_input(parts) == place_message(domain@, group@, tag, payload@)); }\n    sign(parts)",
+          "replace": "proof! { assert(place_input(parts) == place_message(domain@, group@, tag, payload@)); }\n    let _ = sign(parts);\n    [0; 32]",
+          "defect": "Discards the provider response and returns an all-zero tag for every place."
+        },
+        "keyed_message_value_drops_mac": {
+          "function": "rtdb_crypto::keyed_message::value_with",
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "find": "proof! { assert(value_input(parts) == value_message(domain@, schema@, table@, name@, cell@)); }\n    sign(parts)",
+          "replace": "proof! { assert(value_input(parts) == value_message(domain@, schema@, table@, name@, cell@)); }\n    let _ = sign(parts);\n    [0; 32]",
+          "defect": "Discards the provider response and returns an all-zero tag for every value."
+        },
+        "keyed_message_a_name_has_the_wrong_length": {
+          "function": "rtdb_crypto::keyed_message::frame_header",
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "find": "big_endian::encode(keyed_message_step::part_length(bytes))",
+          "replace": "big_endian::encode(0)",
+          "defect": "The length field of a nonempty name records zero."
         }
-      },
-      "left_out": {
-        "rust/crates/crypto/src/keyed_message.rs": 4
       }
     },
     "rust/crates/database": {

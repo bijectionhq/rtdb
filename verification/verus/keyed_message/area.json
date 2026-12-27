@@ -1,6 +1,7 @@
 {
   "summary": "What the keyed digests of rows, places, ranges and column values are taken over. Every name follows its length, so two rows, two places, two ranges or two values never give one message. That the digest is HMAC-SHA256 is the premise.",
   "caller_sources": [
+    "rust/crates/crypto/src/keyed_hmac.rs",
     "rust/crates/crypto/src/row_iid.rs",
     "rust/crates/keys/src/lineage.rs"
   ],
@@ -8,11 +9,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::keyed_message::take_framed": "rust/crates/crypto/src/keyed_message.rs",
-    "proof::keyed_message::take_tagged": "rust/crates/crypto/src/keyed_message.rs",
-    "proof::keyed_message::row": "rust/crates/crypto/src/keyed_message.rs",
-    "proof::keyed_message::place": "rust/crates/crypto/src/keyed_message.rs",
-    "proof::keyed_message::value": "rust/crates/crypto/src/keyed_message.rs",
+    "proof::keyed_message::frame_header": "rust/crates/crypto/src/keyed_message.rs",
+    "proof::keyed_message::tagged_header": "rust/crates/crypto/src/keyed_message.rs",
+    "proof::keyed_message::row_with": "rust/crates/crypto/src/keyed_message.rs",
+    "proof::keyed_message::place_with": "rust/crates/crypto/src/keyed_message.rs",
+    "proof::keyed_message::value_with": "rust/crates/crypto/src/keyed_message.rs",
     "proof::keyed_message::range": "rust/crates/crypto/src/keyed_message.rs",
     "proof::keyed_message::first_sixteen": "rust/crates/crypto/src/keyed_message.rs",
     "proof::keyed_message::first_four": "rust/crates/crypto/src/keyed_message.rs",
@@ -26,40 +27,6 @@
     "proof::laws::a_shared_row_digest_is_a_collision": "verification/verus/keyed_message/laws.rs"
   },
   "controls": {
-    "a_name_has_no_length": {
-      "defect": "The rows of the tables ab.c and a.bc share their identities.",
-      "mutate": [
-        {
-          "file": "rust/crates/crypto/src/keyed_message.rs",
-          "find": "run.take(&length);\n    run.take(bytes);",
-          "replace": "run.take(bytes);"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/crypto/src/keyed_message.rs",
-          "function": "take_framed",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "a_payload_has_no_kind": {
-      "defect": "A number and a text with the same bytes name one row.",
-      "mutate": [
-        {
-          "file": "rust/crates/crypto/src/keyed_message.rs",
-          "find": "run.take(&kind);",
-          "replace": "run.take(payload);"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/crypto/src/keyed_message.rs",
-          "function": "take_tagged",
-          "category": "assertion failed"
-        }
-      ]
-    },
     "a_length_leaves_out_the_kind": {
       "defect": "The stored identities of all rows change.",
       "mutate": [
@@ -72,8 +39,8 @@
       "expect": [
         {
           "file": "rust/crates/crypto/src/keyed_message.rs",
-          "function": "take_tagged",
-          "category": "assertion failed"
+          "function": "tagged_header",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -82,14 +49,14 @@
       "mutate": [
         {
           "file": "rust/crates/crypto/src/keyed_message.rs",
-          "find": "take_framed(&mut run, schema);\n    take_framed(&mut run, table);\n    take_tagged",
-          "replace": "take_framed(&mut run, table);\n    take_framed(&mut run, table);\n    take_tagged"
+          "find": "schema, &table_len, table, &length",
+          "replace": "table, &table_len, table, &length"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/crypto/src/keyed_message.rs",
-          "function": "row",
+          "function": "row_with",
           "category": "assertion failed"
         }
       ]
@@ -99,14 +66,14 @@
       "mutate": [
         {
           "file": "rust/crates/crypto/src/keyed_message.rs",
-          "find": "run.take(domain);\n    take_framed(&mut run, group);",
-          "replace": "take_framed(&mut run, group);"
+          "find": "[domain, &group_len, group",
+          "replace": "[&[], &group_len, group"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/crypto/src/keyed_message.rs",
-          "function": "place",
+          "function": "place_with",
           "category": "assertion failed"
         }
       ]
@@ -116,14 +83,14 @@
       "mutate": [
         {
           "file": "rust/crates/crypto/src/keyed_message.rs",
-          "find": "take_framed(&mut run, name);",
-          "replace": "take_framed(&mut run, table);"
+          "find": "&name_len, name, &cell_len",
+          "replace": "&name_len, table, &cell_len"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/crypto/src/keyed_message.rs",
-          "function": "value",
+          "function": "value_with",
           "category": "assertion failed"
         }
       ]
@@ -184,14 +151,48 @@
       "mutate": [
         {
           "file": "rust/crates/crypto/src/keyed_message.rs",
-          "find": "ensures out@ == key.digest(row_message(domain@, schema@, table@, tag, payload@)),",
-          "replace": "ensures out@.len() == 32,"
+          "find": "&& row_input(parts) == row_message(domain@, schema@, table@, tag, payload@),",
+          "replace": "&& parts[0]@ == domain@,"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/keyed_message/laws.rs",
           "function": "a_shared_row_digest_is_a_collision",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_name_has_the_wrong_length": {
+      "defect": "The length field of a nonempty name records zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "find": "big_endian::encode(keyed_message_step::part_length(bytes))",
+          "replace": "big_endian::encode(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "function": "frame_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_payload_has_the_wrong_kind": {
+      "defect": "A payload is signed under a different kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "find": "keyed_message_step::tag_byte(tag);",
+          "replace": "keyed_message_step::tag_byte(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "function": "tagged_header",
           "category": "assertion failed"
         }
       ]

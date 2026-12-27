@@ -10167,15 +10167,26 @@ rust/crates/cow-tree/src/lib.rs	visit_page	shell	IO, buffer-pool, and tree trave
 rust/crates/cow-tree/src/lib.rs	visit_prefix	shell	IO, buffer-pool, and tree traversal wrapper delegating page budgets, bounds, diff, and walk decisions to cow_tree_step
 rust/crates/cow-tree/src/lib.rs	write	shell	IO, buffer-pool, and tree traversal wrapper delegating page budgets, bounds, diff, and walk decisions to cow_tree_step
 rust/crates/crypto/src/cbor.rs	str	shell	std::str::from_utf8 boundary over verified Reader::part(Kind::Text)
-rust/crates/crypto/src/keyed_message.rs	begin	shell	Opens a fresh HMAC context for the key.
-rust/crates/crypto/src/keyed_message.rs	end	shell	Returns the signature from the HMAC context.
-rust/crates/crypto/src/keyed_message.rs	take	shell	Passes a message fragment to the HMAC context.
+rust/crates/crypto/src/keyed_hmac.rs	begin	shell	Opens a fresh HMAC context for the key.
+rust/crates/crypto/src/keyed_hmac.rs	end	shell	Returns the signature from the HMAC context.
+rust/crates/crypto/src/keyed_hmac.rs	place	shell	Binds the key to sign_parts and delegates all framing to place_with.
+rust/crates/crypto/src/keyed_hmac.rs	row	shell	Binds the key to sign_parts and delegates all framing to row_with.
+rust/crates/crypto/src/keyed_hmac.rs	sign_parts	shell	Streams each supplied slice to a fresh provider context in array order and finishes it once.
+rust/crates/crypto/src/keyed_hmac.rs	take	shell	Passes a message fragment to the HMAC context.
+rust/crates/crypto/src/keyed_hmac.rs	value	shell	Binds the key to sign_parts and delegates all framing to value_with.
 rust/crates/crypto/src/local.rs	derive	shell	signs the message of the step with the secret and takes the result as an Ed25519 seed
 rust/crates/crypto/src/local.rs	public	shell	reads the public half of the key pair
 rust/crates/crypto/src/local.rs	sign	shell	signs the message with the key pair
 rust/crates/crypto/src/local.rs	verify	shell	checks the signature under the parsed public key
+rust/crates/crypto/src/row_iid.rs	change_place	shell	Forwards the place domain and the supplied place to derive_iid.
+rust/crates/crypto/src/row_iid.rs	change_range	shell	Sends the framed range from keyed_message::range to derive_digest under the change-range domain.
 rust/crates/crypto/src/row_iid.rs	derive	shell	HKDF-SHA256 derivation of RowIidKey subkey
+rust/crates/crypto/src/row_iid.rs	derive_digest	shell	Binds the lineage HMAC key and table names to keyed_message::row.
+rust/crates/crypto/src/row_iid.rs	derive_iid	shell	Wraps the first_sixteen prefix of derive_digest as an IID.
+rust/crates/crypto/src/row_iid.rs	iid	shell	Forwards the IID domain and typed handle to derive_iid.
 rust/crates/crypto/src/row_iid.rs	open_snapshot	shell	opens the sealed bytes and copies them into a key only when row_iid_step::is_whole_key takes their length
+rust/crates/crypto/src/row_iid.rs	row_coordinate	shell	Forwards the row digest to coordinate for its big-endian prefix.
+rust/crates/crypto/src/row_iid.rs	row_digest	shell	Passes the binary handle parts from EntityId to derive_digest under the IID domain.
 rust/crates/crypto/src/row_iid.rs	same_key	shell	constant-time key equality check via subtle::ConstantTimeEq
 rust/crates/crypto/src/row_iid.rs	seal_snapshot	shell	seals the subkey under the root with the snapshot key
 rust/crates/crypto/src/row_iid.rs	snapshot_key	shell	derives the snapshot cipher from the token under its own HKDF label

@@ -1,7 +1,9 @@
 //! What the keyed digests of rows, places and groups are taken over.
 //!
 //! Every name in a message follows its length, so two different rows never give one message, and neither do two different
-//! places. That the digest is HMAC-SHA256 is the premise ([`Keyed`]). `verification/verus/keyed_message` mounts this file.
+//! places.
+//! The contract identifies every byte passed to the digest provider, in order.
+//! `verification/verus/keyed_message` mounts this file.
 
 #![allow(unexpected_cfgs)]
 
@@ -14,32 +16,10 @@ use rtdb_value::big_endian;
 use vstd::prelude::*;
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-use crate::symmetric::{HmacSha256, HmacSha256Context};
-
-#[cfg(not(verus_keep_ghost))]
-pub trait Digest {}
-#[cfg(not(verus_keep_ghost))]
-impl<K> Digest for K {}
-#[cfg(not(verus_keep_ghost))]
-pub trait Taken {}
-#[cfg(not(verus_keep_ghost))]
-impl<R> Taken for R {}
+pub use crate::keyed_hmac::{Keyed, Running, place, row, value};
 
 #[cfg(verus_keep_ghost)]
 verus! {
-
-pub trait Digest {
-    /// The digest of a whole message under this key.
-    spec fn digest(&self, message: Seq<u8>) -> Seq<u8>;
-}
-
-pub trait Taken {
-    /// The bytes that it was given so far.
-    spec fn taken(&self) -> Seq<u8>;
-
-    /// The digest that it ends with, had it been given `message`.
-    spec fn answer(&self, message: Seq<u8>) -> Seq<u8>;
-}
 
 /// `bytes` after their length.
 pub open spec fn framed(bytes: Seq<u8>) -> Seq<u8> { big_endian::bytes(bytes.len() as u64) + bytes }
@@ -63,6 +43,19 @@ pub open spec fn value_message(domain: Seq<u8>, schema: Seq<u8>, table: Seq<u8>,
 }
 
 pub open spec fn range_payload(start: Seq<u8>, end: Seq<u8>) -> Seq<u8> { framed(start) + end }
+
+/// The bytes supplied to the provider in each fixed-size array of slices.
+pub open spec fn row_input(p: [&[u8]; 8]) -> Seq<u8> {
+    p[0]@ + ((p[1]@ + p[2]@) + ((p[3]@ + p[4]@) + (p[5]@ + (p[6]@ + p[7]@))))
+}
+
+pub open spec fn place_input(p: [&[u8]; 6]) -> Seq<u8> {
+    p[0]@ + ((p[1]@ + p[2]@) + (p[3]@ + (p[4]@ + p[5]@)))
+}
+
+pub open spec fn value_input(p: [&[u8]; 9]) -> Seq<u8> {
+    p[0]@ + ((p[1]@ + p[2]@) + ((p[3]@ + p[4]@) + ((p[5]@ + p[6]@) + (p[7]@ + p[8]@))))
+}
 
 /// Where a framed part ends is known, so what follows it is known too.
 pub proof fn framed_apart(one: Seq<u8>, after: Seq<u8>, other: Seq<u8>, behind: Seq<u8>)
@@ -102,135 +95,74 @@ pub proof fn behind_domain(domain: Seq<u8>, one: Seq<u8>, other: Seq<u8>)
 
 } // verus!
 
-/// A digest that is still taking its message.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub trait Running: Taken + Sized {
-    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
-        final(self).taken() == old(self).taken() + bytes@,
-        forall|message: Seq<u8>| #[trigger] final(self).answer(message) == old(self).answer(message),
-    ))]
-    fn take(&mut self, bytes: &[u8]);
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.answer(self.taken())))]
-    fn end(self) -> [u8; 32];
-}
-
-/// A key that digests messages.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub trait Keyed<R: Running>: Digest {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.taken() == Seq::<u8>::empty(),
-        forall|message: Seq<u8>| #[trigger] out.answer(message) == self.digest(message),
-    ))]
-    fn begin(&self) -> R;
-}
-
-/// Believed of the HMAC of `aws-lc-rs`, which has no proof here: a context signs all the bytes that it was given, in order and
-/// however they were cut, under the key that it was made with, a new context was given nothing, and two contexts of one key do
-/// not see each other. `the_pieces_of_a_message_do_not_change_its_digest` tests it.
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
-mod believed {
-    use super::{HmacSha256, HmacSha256Context, Keyed, Running};
-
-    #[cfg(all(verus_keep_ghost, feature = "verus"))]
-    vstd::prelude::verus! {
-        #[verifier::external]
-        impl super::Taken for HmacSha256Context {
-            open spec fn taken(&self) -> vstd::seq::Seq<u8> { vstd::seq::Seq::empty() }
-            open spec fn answer(&self, _message: vstd::seq::Seq<u8>) -> vstd::seq::Seq<u8> { vstd::seq::Seq::empty() }
-        }
-
-        #[verifier::external]
-        impl super::Digest for HmacSha256 {
-            open spec fn digest(&self, _message: vstd::seq::Seq<u8>) -> vstd::seq::Seq<u8> { vstd::seq::Seq::empty() }
-        }
-    }
-
-    impl Running for HmacSha256Context {
-        fn take(&mut self, bytes: &[u8]) { self.update(bytes); }
-        fn end(self) -> [u8; 32] { self.sign() }
-    }
-
-    impl Keyed<HmacSha256Context> for HmacSha256 {
-        fn begin(&self) -> HmacSha256Context { self.context() }
-    }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(ensures
-    final(run).taken() == old(run).taken() + framed(bytes@),
-    forall|message: Seq<u8>| #[trigger] final(run).answer(message) == old(run).answer(message),
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@ + bytes@ == framed(bytes@),
 ))]
-fn take_framed<R: Running>(run: &mut R, bytes: &[u8]) {
-    let length = big_endian::encode(keyed_message_step::part_length(bytes));
-    run.take(&length);
-    run.take(bytes);
-    #[cfg(verus_keep_ghost)]
-    proof! { assert(run.taken() =~= old(run).taken() + framed(bytes@)); }
+fn frame_header(bytes: &[u8]) -> [u8; 8] {
+    big_endian::encode(keyed_message_step::part_length(bytes))
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ensures
-    final(run).taken() == old(run).taken() + tagged(tag, payload@),
-    forall|message: Seq<u8>| #[trigger] final(run).answer(message) == old(run).answer(message),
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0@ + (out.1@ + payload@) == tagged(tag, payload@),
 ))]
-fn take_tagged<R: Running>(run: &mut R, tag: u8, payload: &[u8]) {
+fn tagged_header(tag: u8, payload: &[u8]) -> ([u8; 8], [u8; 1]) {
     let length = keyed_message_step::part_length(payload);
-    // No slice is that long.
     let length = big_endian::encode(if !keyed_message_step::tag_fits(length) { 0 } else { length + 1 });
     let kind = keyed_message_step::tag_byte(tag);
-    run.take(&length);
-    run.take(&kind);
-    run.take(payload);
     #[cfg(verus_keep_ghost)]
-    proof! {
-        assert(kind@ =~= seq![tag]);
-        assert(run.taken() =~= old(run).taken() + tagged(tag, payload@));
-    }
+    proof! { assert(kind@ =~= seq![tag]); }
+    (length, kind)
 }
 
-/// The digest of the row of `schema.table` whose key is `payload` of the kind `tag`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out@ == key.digest(row_message(domain@, schema@, table@, tag, payload@)),
+    requires forall|parts: [&[u8]; 8]| #[trigger] call_requires(sign, (parts,)),
+    ensures exists|parts: [&[u8]; 8]| #[trigger] call_ensures(sign, (parts,), out)
+        && row_input(parts) == row_message(domain@, schema@, table@, tag, payload@),
 ))]
-pub fn row<R: Running, K: Keyed<R>>(key: &K, domain: &[u8], schema: &[u8], table: &[u8], tag: u8, payload: &[u8]) -> [u8; 32] {
-    let mut run = key.begin();
-    run.take(domain);
-    take_framed(&mut run, schema);
-    take_framed(&mut run, table);
-    take_tagged(&mut run, tag, payload);
+pub(crate) fn row_with<F: FnOnce([&[u8]; 8]) -> [u8; 32]>(
+    sign: F, domain: &[u8], schema: &[u8], table: &[u8], tag: u8, payload: &[u8],
+) -> [u8; 32] {
+    let schema_len = frame_header(schema);
+    let table_len = frame_header(table);
+    let (length, kind) = tagged_header(tag, payload);
+    let parts: [&[u8]; 8] = [domain, &schema_len, schema, &table_len, table, &length, &kind, payload];
     #[cfg(verus_keep_ghost)]
-    proof! { assert(run.taken() =~= row_message(domain@, schema@, table@, tag, payload@)); }
-    run.end()
+    proof! { assert(row_input(parts) == row_message(domain@, schema@, table@, tag, payload@)); }
+    sign(parts)
 }
 
-/// The digest of the place of `group` whose locality is `payload` of the kind `tag`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out@ == key.digest(place_message(domain@, group@, tag, payload@)),
+    requires forall|parts: [&[u8]; 6]| #[trigger] call_requires(sign, (parts,)),
+    ensures exists|parts: [&[u8]; 6]| #[trigger] call_ensures(sign, (parts,), out)
+        && place_input(parts) == place_message(domain@, group@, tag, payload@),
 ))]
-pub fn place<R: Running, K: Keyed<R>>(key: &K, domain: &[u8], group: &[u8], tag: u8, payload: &[u8]) -> [u8; 32] {
-    let mut run = key.begin();
-    run.take(domain);
-    take_framed(&mut run, group);
-    take_tagged(&mut run, tag, payload);
+pub(crate) fn place_with<F: FnOnce([&[u8]; 6]) -> [u8; 32]>(
+    sign: F, domain: &[u8], group: &[u8], tag: u8, payload: &[u8],
+) -> [u8; 32] {
+    let group_len = frame_header(group);
+    let (length, kind) = tagged_header(tag, payload);
+    let parts: [&[u8]; 6] = [domain, &group_len, group, &length, &kind, payload];
     #[cfg(verus_keep_ghost)]
-    proof! { assert(run.taken() =~= place_message(domain@, group@, tag, payload@)); }
-    run.end()
+    proof! { assert(place_input(parts) == place_message(domain@, group@, tag, payload@)); }
+    sign(parts)
 }
 
-/// The digest of `cell` under `name`, a column or a constraint of `schema.table`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out@ == key.digest(value_message(domain@, schema@, table@, name@, cell@)),
+    requires forall|parts: [&[u8]; 9]| #[trigger] call_requires(sign, (parts,)),
+    ensures exists|parts: [&[u8]; 9]| #[trigger] call_ensures(sign, (parts,), out)
+        && value_input(parts) == value_message(domain@, schema@, table@, name@, cell@),
 ))]
-pub fn value<R: Running, K: Keyed<R>>(key: &K, domain: &[u8], schema: &[u8], table: &[u8], name: &[u8], cell: &[u8]) -> [u8; 32] {
-    let mut run = key.begin();
-    run.take(domain);
-    take_framed(&mut run, schema);
-    take_framed(&mut run, table);
-    take_framed(&mut run, name);
-    take_framed(&mut run, cell);
+pub(crate) fn value_with<F: FnOnce([&[u8]; 9]) -> [u8; 32]>(
+    sign: F, domain: &[u8], schema: &[u8], table: &[u8], name: &[u8], cell: &[u8],
+) -> [u8; 32] {
+    let schema_len = frame_header(schema);
+    let table_len = frame_header(table);
+    let name_len = frame_header(name);
+    let cell_len = frame_header(cell);
+    let parts: [&[u8]; 9] = [domain, &schema_len, schema, &table_len, table, &name_len, name, &cell_len, cell];
     #[cfg(verus_keep_ghost)]
-    proof! { assert(run.taken() =~= value_message(domain@, schema@, table@, name@, cell@)); }
-    run.end()
+    proof! { assert(value_input(parts) == value_message(domain@, schema@, table@, name@, cell@)); }
+    sign(parts)
 }
 
 /// The payload that names the key range from `start` to `end`.
@@ -273,6 +205,7 @@ pub fn first_four(digest: [u8; 32]) -> [u8; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::symmetric::HmacSha256;
 
     #[test]
     fn the_pieces_of_a_message_do_not_change_its_digest() {
@@ -295,6 +228,31 @@ mod tests {
             for piece in long.chunks(size) { run.take(piece); }
             assert_eq!(run.end(), key.sign(&long), "{size}");
         }
+    }
+
+    #[test]
+    fn a_provider_gets_every_slice_even_when_a_name_is_empty() {
+        let domain = b"domain";
+        let empty = 0u64.to_be_bytes();
+        let one = 1u64.to_be_bytes();
+        let two = 2u64.to_be_bytes();
+        let tag = [17u8];
+        let row_tag = row_with(|parts| {
+            let expected: [&[u8]; 8] = [domain, &empty, b"", &one, b"t", &two, &tag, b"k"];
+            assert_eq!(parts, expected);
+            [1; 32]
+        }, domain, b"", b"t", 17, b"k");
+        let place_tag = place_with(|parts| {
+            let expected: [&[u8]; 6] = [domain, &empty, b"", &one, &tag, b""];
+            assert_eq!(parts, expected);
+            [2; 32]
+        }, domain, b"", 17, b"");
+        let value_tag = value_with(|parts| {
+            let expected: [&[u8]; 9] = [domain, &one, b"s", &empty, b"", &one, b"n", &empty, b""];
+            assert_eq!(parts, expected);
+            [3; 32]
+        }, domain, b"s", b"", b"n", b"");
+        assert_eq!((row_tag, place_tag, value_tag), ([1; 32], [2; 32], [3; 32]));
     }
 
     #[test]

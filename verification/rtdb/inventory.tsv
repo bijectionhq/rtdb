@@ -2144,6 +2144,7 @@ rust/crates/crypto/src/cbor.rs	cbor_items	verus	keep	r-w1-core	CBOR items of sig
 rust/crates/crypto/src/cbor.rs	signed_envelope	verus	keep	r-w10-system	a signature speaks for one statement of one domain [crypto]	design	active
 rust/crates/crypto/src/der_step.rs	der_form	verus	keep	r-w10-system	what is decided of a key, a certificate and a signature is told by their one DER form [crypto]	design	active
 rust/crates/crypto/src/envelope_step.rs	signed_envelope	verus	keep	r-w10-system	a signature speaks for one statement of one domain [crypto]	design	active
+rust/crates/crypto/src/keyed_hmac.rs	keyed_message	verus	keep	r-w1-core	Stream the ordered slices of each keyed message to the HMAC provider (keyed_message)	design	active
 rust/crates/crypto/src/keyed_message.rs	keyed_message	verus	keep	r-w1-core	Keyed identities of rows and places (no Lean rule): every name follows its length, so two rows, places, ranges or values never give one message (keyed_message)	design	active
 rust/crates/crypto/src/keyed_message.rs	w26_c18_steps	verus	keep	r-w1-core	W26-C18: Mark frame admission, keyed message parts, listener probes, row due gauges, decimal cells and held version accounting. (w26_c18_steps)	inferred	active
 rust/crates/crypto/src/keyed_message_step.rs	keyed_message	verus	keep	r-w1-core	Keyed identities of rows and places (no Lean rule): every name follows its length, so two rows, places, ranges or values never give one message [rtdb-crypto]	inferred	active
