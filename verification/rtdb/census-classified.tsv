@@ -34448,6 +34448,9 @@ rust/crates/tx/src/log_entry.rs	decode_continuing	shell	thin log-entry framing a
 rust/crates/tx/src/log_entry.rs	decode_continuing_body	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	decode_fork_body	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	decode_record_batches	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
+rust/crates/tx/src/log_entry.rs	derived_tables	shell	Obtain the erase-only submission tables or look up the first writer resolution or copy step and its posted tables.
+rust/crates/tx/src/log_entry.rs	derived_write	shell	Project put and deletion targets onto the bound-table and derived-table inputs of erasure_write.
+rust/crates/tx/src/log_entry.rs	effects_commit_beyond_erasure	shell	Collect erased model ids, filter paired taints and feed each effect's commit and derivation facts to independent_commit.
 rust/crates/tx/src/log_entry.rs	emitted_write_guard	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	empty_loss_birth	shell	Takes the authenticated birth of the log and refuses one that is no empty loss.
 rust/crates/tx/src/log_entry.rs	encode	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
@@ -34490,6 +34493,7 @@ rust/crates/tx/src/log_entry.rs	require_reservation_sections	shell	thin log-entr
 rust/crates/tx/src/log_entry.rs	reset_segment	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	resolve_table_schema	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	restored_control_fields	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
+rust/crates/tx/src/log_entry.rs	router_taint	shell	Decode router generation puts and pass their state and erased-model membership to removed_model_taint.
 rust/crates/tx/src/log_entry.rs	sections_facts	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	sections_masking	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	transaction_holds	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step

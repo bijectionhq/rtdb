@@ -104798,6 +104798,9 @@
         "rtdb_tx::ledger::ledger_step::visible_position": "rust/crates/tx/src/ledger_step.rs",
         "rtdb_tx::ledger::ledger_step::window_fits": "rust/crates/tx/src/ledger_step.rs",
         "rtdb_tx::ledger::ledger_step::window_micros": "rust/crates/tx/src/ledger_step.rs",
+        "rtdb_tx::log_entry_step::erasure_write": "rust/crates/tx/src/log_entry_step.rs",
+        "rtdb_tx::log_entry_step::removed_model_taint": "rust/crates/tx/src/log_entry_step.rs",
+        "rtdb_tx::log_entry_step::independent_commit": "rust/crates/tx/src/log_entry_step.rs",
         "rtdb_tx::log_entry_step::checked_masking": "rust/crates/tx/src/log_entry_step.rs",
         "rtdb_tx::log_entry_step::beyond_erasure": "rust/crates/tx/src/log_entry_step.rs",
         "rtdb_tx::log_entry_step::beacon_sections_allowed": "rust/crates/tx/src/log_entry_step.rs",
@@ -105753,6 +105756,24 @@
         "rtdb_tx::unexplained::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs"
       },
       "controls": {
+        "tx_erasure_write": {
+          "function": "rtdb_tx::log_entry_step::erasure_write",
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "bound || (put && derived_table)",
+          "replace": "bound || derived_table"
+        },
+        "tx_removed_model_taint": {
+          "function": "rtdb_tx::log_entry_step::removed_model_taint",
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "    tainted && erased_model\n",
+          "replace": "    tainted\n"
+        },
+        "tx_independent_commit": {
+          "function": "rtdb_tx::log_entry_step::independent_commit",
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "    commits && !derived\n",
+          "replace": "    commits\n"
+        },
         "tx_checked_masking": {
           "function": "rtdb_tx::log_entry_step::checked_masking",
           "file": "rust/crates/tx/src/log_entry_step.rs",

@@ -720,39 +720,52 @@ fn posted_changes(effects: &[Effect]) -> std::collections::BTreeSet<rtdb_value::
 /// blocks the right to erasure, a hold's copies included; a put is classified by its origin, so a client's put is never
 /// erasure-derived.
 pub(crate) fn effects_commit_beyond_erasure(submission: Option<&crate::transact::RecordedSubmission>, effects: &[Effect]) -> bool {
-    use rtdb_fold_persisted::router_rows::decode_generation;
-    use rtdb_index::generation::{router_generations_table, router_models_table};
-    use rtdb_index::generation::RouterGenerationState;
-    let derived = match submission {
+    use rtdb_index::generation::router_models_table;
+    let derived = derived_tables(submission, effects);
+    let models = effects.iter().filter_map(|effect| match effect {
+        Effect::EraseVersions { table, id, .. } if *table == router_models_table() => Some(id),
+        _ => None,
+    }).collect::<std::collections::BTreeSet<_>>();
+    effects.iter().filter(|effect| !router_taint(effect, &models)).any(|effect| {
+        let commits = effect.commits_beyond_erasure();
+        let derived = commits && derived.as_ref().is_some_and(|tables| derived_write(effect, tables));
+        log_entry_step::independent_commit(commits, derived)
+    })
+}
+
+fn derived_tables(
+    submission: Option<&crate::transact::RecordedSubmission>, effects: &[Effect],
+) -> Option<std::collections::BTreeSet<rtdb_value::id::TableRef>> {
+    match submission {
         Some(submission) => erasure_derived_tables(submission, effects),
-        // The writer's own order: a resolution, or a step of the copies that an erase under a hold needs.
         None => effects.iter().find_map(|effect| match effect {
             Effect::FamilyErase { .. } | Effect::HeldCopies { step: HeldCopiesStep::Removed { .. }, .. } => Some(posted_changes(effects)),
             Effect::HeldCopies { step: HeldCopiesStep::Written { .. }, .. } => Some(crate::record_effect::held_tables()),
             _ => None,
         }),
+    }
+}
+
+fn derived_write(effect: &Effect, derived: &std::collections::BTreeSet<rtdb_value::id::TableRef>) -> bool {
+    let (table, put) = match effect {
+        Effect::Put { table, .. } => (table, true),
+        Effect::Delete { table, .. } | Effect::DeletePlaced { table, .. } => (table, false),
+        _ => return false,
     };
-    let derives = |effect: &Effect| derived.as_ref().is_some_and(|derived| match effect {
-        Effect::Put { table, .. } | Effect::Delete { table, .. } | Effect::DeletePlaced { table, .. }
-            if rtdb_typed::model::TableName::new(&table.schema, &table.table).is_some_and(|name| rtdb_typed::bound::is_bound_table(&name)) => true,
-        Effect::Put { table, .. } => derived.contains(table),
-        _ => false,
-    });
-    let models = effects.iter().filter_map(|effect| match effect {
-        Effect::EraseVersions { table, id, .. } if *table == router_models_table() => Some(id),
-        _ => None,
-    }).collect::<std::collections::BTreeSet<_>>();
-    let router_taint = |effect: &Effect| match effect {
-        Effect::Put { table, cells, .. } if !models.is_empty() && *table == router_generations_table() => {
-            let taint = decode_generation(cells).is_ok_and(|generation| matches!(generation.state(), RouterGenerationState::Tainted { .. }));
-            let matched = cells.get("_id").and_then(|id| id.entity_id().ok()).is_some_and(|id| models.contains(&id));
-            taint && matched
-        }
-        _ => false,
-    };
-    effects.iter().filter(|effect| !router_taint(effect)).any(|effect| {
-        effect.commits_beyond_erasure() && !derives(effect)
-    })
+    let bound = rtdb_typed::model::TableName::new(&table.schema, &table.table)
+        .is_some_and(|name| rtdb_typed::bound::is_bound_table(&name));
+    log_entry_step::erasure_write(bound, put, derived.contains(table))
+}
+
+fn router_taint(effect: &Effect, models: &std::collections::BTreeSet<&rtdb_value::id::EntityId>) -> bool {
+    use rtdb_fold_persisted::router_rows::decode_generation;
+    use rtdb_index::generation::{RouterGenerationState, router_generations_table};
+
+    let Effect::Put { table, cells, .. } = effect else { return false; };
+    if models.is_empty() || *table != router_generations_table() { return false; }
+    let taint = decode_generation(cells).is_ok_and(|generation| matches!(generation.state(), RouterGenerationState::Tainted { .. }));
+    let matched = cells.get("_id").and_then(|id| id.entity_id().ok()).is_some_and(|id| models.contains(&id));
+    log_entry_step::removed_model_taint(taint, matched)
 }
 
 /// Whether the resolved transaction `tx` commits anything beyond erasure: any metadata (a definition, hold or source

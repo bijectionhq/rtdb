@@ -29,6 +29,28 @@ pub(crate) fn beyond_erasure(batch: bool, record: bool, structural: bool) -> boo
     batch || record || structural
 }
 
+/// A bound-table change can be a deletion. Every other derived write must be a put.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (!bound && (!put || !derived_table)),
+))]
+pub(crate) fn erasure_write(bound: bool, put: bool, derived_table: bool) -> bool {
+    bound || (put && derived_table)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (!tainted || !erased_model),
+))]
+pub(crate) fn removed_model_taint(tainted: bool, erased_model: bool) -> bool {
+    tainted && erased_model
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (!commits || derived),
+))]
+pub(crate) fn independent_commit(commits: bool, derived: bool) -> bool {
+    commits && !derived
+}
+
 /// Encoding route for `WalBatchCodec::encode_table_batch_default`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

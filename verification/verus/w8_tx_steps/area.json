@@ -30,6 +30,9 @@
     "proof::family_typed_step::folded_expiry_key_valid": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::retract_interval_nonempty": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::end_expiries_nonempty": "rust/crates/tx/src/family/typed_step.rs",
+    "proof::log_entry_step::erasure_write": "rust/crates/tx/src/log_entry_step.rs",
+    "proof::log_entry_step::removed_model_taint": "rust/crates/tx/src/log_entry_step.rs",
+    "proof::log_entry_step::independent_commit": "rust/crates/tx/src/log_entry_step.rs",
     "proof::log_entry_step::checked_masking": "rust/crates/tx/src/log_entry_step.rs",
     "proof::log_entry_step::beyond_erasure": "rust/crates/tx/src/log_entry_step.rs",
     "proof::log_entry_step::genesis_birth_fields_valid": "rust/crates/tx/src/log_entry_step.rs",
@@ -118,6 +121,57 @@
     "proof::laws::state_rebind_order_advances_cut_and_matches_batch": "verification/verus/w8_tx_steps/laws.rs"
   },
   "controls": {
+    "tx_erasure_write": {
+      "defect": "Treat deletion of a derived table row as an erasure put.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "bound || (put && derived_table)",
+          "replace": "bound || derived_table"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "function": "erasure_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_removed_model_taint": {
+      "defect": "Exempt the taint of a model that was not erased.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "    tainted && erased_model\n",
+          "replace": "    tainted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "function": "removed_model_taint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_independent_commit": {
+      "defect": "Count a derived put as independent work.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "    commits && !derived\n",
+          "replace": "    commits\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "function": "independent_commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "tx_checked_masking": {
       "defect": "Refuse matching flags and admit a contradictory masking byte.",
       "mutate": [

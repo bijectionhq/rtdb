@@ -4659,19 +4659,19 @@ class WriterShellTests(ShellCase):
             ("if submission.kept_ops().iter().any(|op| matches!(op, Mutation::Erase(erase) if erase.hold.is_some())) {", "if true {"),
             ("tables.extend(crate::record_effect::held_tables());", ""),
             # Every put in an erase-only record is derived, whatever its table.
-            ("Effect::Put { table, .. } => derived.contains(table),", "Effect::Put { .. } => true,"),
+            ("log_entry_step::erasure_write(bound, put, derived.contains(table))", "log_entry_step::erasure_write(bound, put, true)"),
             # A member's resolution and a removal of unfinished copies post the changes of the rows that they erase. A record of
             # copies ahead of their erase derives those. Any other order of the database derives nothing.
             ("HeldCopiesStep::Removed { .. }, .. } => Some(posted_changes(effects)),", "HeldCopiesStep::Removed { .. }, .. } => None,"),
             ("Effect::HeldCopies { step: HeldCopiesStep::Written { .. }, .. } => Some(crate::record_effect::held_tables()),", ""),
-            ("            _ => None,\n        }),\n    };", "            _ => Some(posted_changes(effects)),\n        }),\n    };"),
+            ("            _ => None,\n        }),\n    }\n}\n\nfn derived_write", "            _ => Some(posted_changes(effects)),\n        }),\n    }\n}\n\nfn derived_write"),
             # The defect: no put is ever derived, so the backstop refuses the erase's change entries and held copies.
-            ("effect.commits_beyond_erasure() && !derives(effect)",
-             "effect.commits_beyond_erasure()"),
+            ("log_entry_step::independent_commit(commits, derived)",
+             "log_entry_step::independent_commit(commits, false)"),
             # A router state write is erase work only when it taints the very model this record erases.
-            ("taint && matched", "taint"),
-            ("taint && matched", "matched"),
-            (".filter(|effect| !router_taint(effect))", ".filter(|_| true)"),
+            ("log_entry_step::removed_model_taint(taint, matched)", "taint"),
+            ("log_entry_step::removed_model_taint(taint, matched)", "matched"),
+            (".filter(|effect| !router_taint(effect, &models))", ".filter(|_| true)"),
             # An undecodable request would not fail closed.
             ("let submission = tx.decoded_request().ok().and_then(|request| request.submission());",
              "let submission = tx.decoded_request().ok().map_or(Some(&ERASE), |request| request.submission());"),
