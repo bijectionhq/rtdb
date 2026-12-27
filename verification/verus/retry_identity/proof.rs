@@ -35,7 +35,7 @@ mod key_id;
 #[path = "../../../rust/crates/fold-persisted/src/history/staging/custody.rs"]
 mod custody;
 
-#[path = "../../../rust/crates/writer/src/flush_cut/receipt.rs"]
+#[path = "../../../rust/crates/flush-cut/src/receipt.rs"]
 mod flush;
 
 #[path = "../../../rust/crates/maintenance/src/jobs/receipt.rs"]

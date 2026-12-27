@@ -1,0 +1,58 @@
+[package]
+name = "rtdb-flush-cut"
+description = "RTDB frozen table flushes and publication records"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.verus]
+verify = true
+
+[features]
+verus = [
+    "rtdb-budget/verus",
+    "rtdb-catalog/verus",
+    "rtdb-domain/verus",
+    "rtdb-fold-core/verus",
+    "rtdb-fold-persisted/verus",
+    "rtdb-format/verus",
+    "rtdb-index/verus",
+    "rtdb-ipc/verus",
+    "rtdb-scratch/verus",
+    "rtdb-unit-store/verus",
+    "rtdb-value/verus",
+]
+
+[dependencies]
+arrow-array.workspace = true
+bytes.workspace = true
+futures.workspace = true
+rtdb-budget.workspace = true
+rtdb-buggify.workspace = true
+rtdb-catalog.workspace = true
+rtdb-domain.workspace = true
+rtdb-fold-core.workspace = true
+rtdb-fold-persisted.workspace = true
+rtdb-format.workspace = true
+rtdb-index.workspace = true
+rtdb-ipc.workspace = true
+rtdb-scratch.workspace = true
+rtdb-unit-store.workspace = true
+rtdb-value = { workspace = true, features = ["arrow"] }
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+rtdb-blob.workspace = true
+rtdb-catalog = { workspace = true, features = ["test-support"] }
+rtdb-fold-persisted = { workspace = true, features = ["test-support"] }
+rtdb-keys = { workspace = true, features = ["test-support"] }
+rtdb-store.workspace = true
+rtdb-unit-store = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

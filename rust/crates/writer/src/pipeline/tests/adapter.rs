@@ -1348,7 +1348,7 @@ async fn row_expiry_sweep_preserves_the_text_epoch_inside_the_drift_box() {
 
 #[tokio::test]
 async fn a_v1_occupancy_file_requires_backfill_before_serving_a_census() {
-    use crate::flush_cut::write_sections;
+    use rtdb_flush_cut::write_sections;
     use rtdb_fold_persisted::index::occupancy_sections_at;
     use rtdb_index::{occupancy, section::{Section, SectionKey}};
     use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
@@ -8232,7 +8232,7 @@ async fn flush_with_units(writer: &mut WriterCore, target: &TableRef, column: &s
     let publication = writer.flush_read().publications().unwrap().publication();
     let reserved = publication.store.object_allocator().unwrap().reserve_file().unwrap();
     let mut stored = rtdb_fold_persisted::durable_roots::publication::InStore::default();
-    let (file, _) = crate::flush_cut::write_l0(
+    let (file, _) = rtdb_flush_cut::write_l0(
         &rows, Vec::new(), through, &publication.store, &memory, head.snapshot().stats_seed(), reserved, &mut stored,
     ).await.unwrap();
     assert_eq!(file.trie_key, wire.outputs[0].trie_key);
@@ -8420,7 +8420,7 @@ async fn a_purge_takes_the_retraction_of_an_undone_version_out_of_another_file_s
 /// fails. Negative control: without `named_without_image` the audit passes over the planted key.
 #[tokio::test]
 async fn the_audit_of_the_stored_rows_alone_finds_a_key_whose_row_holds_no_image() {
-    use crate::flush_cut::write_sections;
+    use rtdb_flush_cut::write_sections;
     use rtdb_erasure::{EraseAudit, ErasureAudit};
     use rtdb_index::section::{Section, SectionKey};
     use rtdb_typed_model::model::{IndexDef, IndexKind};

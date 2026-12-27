@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/flush_cut.rs"
+        "rust/crates/flush-cut/src/lib.rs"
       ],
       "require": {
         "every flushed data page supplies its attached units": "units\\.observe_page\\(page, memory\\)\\?;\\s*if\\s*is_receipts\\s*\\{\\s*observe_receipt_horizons\\(",

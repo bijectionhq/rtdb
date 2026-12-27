@@ -185,6 +185,7 @@ tracing.workspace = true
 rtdb-crypto.workspace = true
 
 [dev-dependencies]
+rtdb-flush-cut.workspace = true
 rtdb-cell-bridge.workspace = true
 rtdb-cell-records.workspace = true
 rtdb-index-witness.workspace = true

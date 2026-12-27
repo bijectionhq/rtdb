@@ -124,6 +124,7 @@ default-members = [
     "rust/crates/wire",
     "rust/crates/wire-build",
     "rust/crates/writer",
+    "rust/crates/flush-cut",
     "rust/crates/dr-export",
     "rust/crates/writer-retention",
     "rust/crates/writer-index",
@@ -220,6 +221,7 @@ rtdb-tx-contract = { path = "rust/crates/tx-contract" }
 rtdb-resolve = { path = "rust/crates/resolve" }
 rtdb-maintenance = { path = "rust/crates/maintenance" }
 rtdb-writer = { path = "rust/crates/writer" }
+rtdb-flush-cut = { path = "rust/crates/flush-cut" }
 rtdb-dr-export = { path = "rust/crates/dr-export" }
 rtdb-writer-retention = { path = "rust/crates/writer-retention" }
 rtdb-writer-index = { path = "rust/crates/writer-index" }

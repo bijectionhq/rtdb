@@ -22,7 +22,7 @@
     "rust/crates/session/src/txn.rs",
     "rust/crates/cell/src/lifecycle/seats/physical.rs",
     "rust/crates/tx/src/replay.rs",
-    "rust/crates/writer/src/flush_cut.rs",
+    "rust/crates/flush-cut/src/lib.rs",
     "rust/crates/log/src/seat.rs",
     "rust/crates/log/src/segment_log/scan.rs",
     "rust/crates/log/src/segment_log.rs",

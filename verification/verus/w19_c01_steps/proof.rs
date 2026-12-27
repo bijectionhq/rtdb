@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/writer/src/flush_cut/cut_step.rs"]
+#[path = "../../../rust/crates/flush-cut/src/cut_step.rs"]
 mod cut_step;
 #[path = "../../../rust/crates/dr-export/src/image_export/export_step.rs"]
 mod export_step;

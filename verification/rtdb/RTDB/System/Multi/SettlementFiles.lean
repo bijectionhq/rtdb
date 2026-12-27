@@ -45,7 +45,7 @@ and a reader decides on the durable media alone.
 Model divergence (b).
 Production writes one L0 file and one `Publish` per table written since its last flush, in catalog
 order, preceded by the stream-local `rtdb$batches` table when the cut freezes batches
-(`flush_cut` in `rust/crates/writer/src/flush_cut.rs`, which asks `live::coverage::decide` for the group).
+(`flush_cut` in `rust/crates/flush-cut/src/lib.rs`, which asks `live::coverage::decide` for the group).
 The fixed trace and this group abstract that set to two tables, material then receipts.
 Sessions travel inside the receipts payload; no third file is published, and an object no row names
 is never read (`onlyNamed`).
@@ -85,7 +85,7 @@ structure Group (M R : Type) where
   names : material.name ≠ receipts.name
 
 /-- The single-output publication a flush appends for one table of the group, in the production shape
-(`flush_cut` in `rust/crates/writer/src/flush_cut.rs`): based at the cut, no inputs, the tail from the table's
+(`flush_cut` in `rust/crates/flush-cut/src/lib.rs`): based at the cut, no inputs, the tail from the table's
 flushed position to the cut, one output. -/
 def publication (w : Window) (f : File) : Publication :=
   { base := w.upper

@@ -12,7 +12,6 @@ pub mod erasure_time;
 pub mod errors;
 pub mod exact_mirror;
 pub mod incidents;
-pub mod flush_cut;
 #[cfg(test)]
 mod image_export_tests;
 pub mod opener;

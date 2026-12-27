@@ -41693,32 +41693,32 @@ rust/crates/writer/src/exact_mirror.rs	capture	shell	captures the mask evidence 
 rust/crates/writer/src/exact_mirror.rs	ledgers_unchanged	shell	delegates the freshness check to the captured masking evidence
 rust/crates/writer/src/exact_mirror.rs	probe	shell	checks the captured database and cut under the guard and projects the retained head after releasing it
 rust/crates/writer/src/exact_mirror.rs	projected	shell	initializes the reader projection once with the captured masks
-rust/crates/writer/src/flush_cut.rs	batch_time_rows	shell	copies the batch times that `coverage::unfiled` names and reserves what `cut_step::with_label` counts
-rust/crates/writer/src/flush_cut.rs	cancelled	shell	puts one fixed error code and its text together
-rust/crates/writer/src/flush_cut.rs	check_cancelled	shell	refuses where the token is cancelled
-rust/crates/writer/src/flush_cut.rs	due	shell	leaves the answer to `cut_step::is_due`; the other operand is a planted fault
-rust/crates/writer/src/flush_cut.rs	file	shell	writes one file with its sections and plans its record from `Written`
-rust/crates/writer/src/flush_cut.rs	flush_cut	shell	prepares the files that `coverage::decide` names, as many at a time as `cut_step::is_full` admits, and takes their records in order
-rust/crates/writer/src/flush_cut.rs	frozen_tables	shell	inserts the exact Keyed pairs from cut_step::source in name order and maps Reserved to INVALID_FLUSH
-rust/crates/writer/src/flush_cut.rs	invalid	shell	puts one fixed error code and its text together
-rust/crates/writer/src/flush_cut.rs	io_error	shell	puts one fixed error code and its text together
-rust/crates/writer/src/flush_cut.rs	metadata_serialization_bound	shell	one call of `cut_step::both_bytes`
-rust/crates/writer/src/flush_cut.rs	note_unread	shell	notes the id of each row that it is given
-rust/crates/writer/src/flush_cut.rs	observe_receipt_horizons	shell	one call of `receipt::observe`
-rust/crates/writer/src/flush_cut.rs	of	shell	reserves the names of one file and refuses a producer that is taken
-rust/crates/writer/src/flush_cut.rs	owed_group	shell	reads the extents, refuses what `cut_step::precedes` finds, and leaves the group to `coverage::decide`
-rust/crates/writer/src/flush_cut.rs	positions	shell	puts both ends of the range in their fields
-rust/crates/writer/src/flush_cut.rs	publication	shell	passes the call on with its own arguments
-rust/crates/writer/src/flush_cut.rs	require_position	shell	feeds the optional frozen version to at_cut before any table is selected
-rust/crates/writer/src/flush_cut.rs	row_times	shell	puts each range in the field that names it
-rust/crates/writer/src/flush_cut.rs	settle_first	shell	waits for one file and takes its record
-rust/crates/writer/src/flush_cut.rs	tell_unread	shell	tells an operator of the rows that it is given
-rust/crates/writer/src/flush_cut.rs	write_branch	shell	looks up the children of a branch and joins their summaries
-rust/crates/writer/src/flush_cut.rs	write_file_page	shell	opens the writer at the first page and writes one page
-rust/crates/writer/src/flush_cut.rs	write_l0	shell	Streams trie pages through the file writer and receipt observer, stores data, metadata and unit evidence, and assembles the publication.
-rust/crates/writer/src/flush_cut.rs	write_leaf	shell	reserves leaf_budget before weighing and passes the selected rows of each cut to the page and metadata writers
-rust/crates/writer/src/flush_cut.rs	write_nodes	shell	writes each stored node in order
-rust/crates/writer/src/flush_cut.rs	write_sections	shell	puts one object for each section and names it
+rust/crates/flush-cut/src/lib.rs	batch_time_rows	shell	copies the batch times that `coverage::unfiled` names and reserves what `cut_step::with_label` counts
+rust/crates/flush-cut/src/lib.rs	cancelled	shell	puts one fixed error code and its text together
+rust/crates/flush-cut/src/lib.rs	check_cancelled	shell	refuses where the token is cancelled
+rust/crates/flush-cut/src/lib.rs	due	shell	leaves the answer to `cut_step::is_due`; the other operand is a planted fault
+rust/crates/flush-cut/src/lib.rs	file	shell	writes one file with its sections and plans its record from `Written`
+rust/crates/flush-cut/src/lib.rs	flush_cut	shell	prepares the files that `coverage::decide` names, as many at a time as `cut_step::is_full` admits, and takes their records in order
+rust/crates/flush-cut/src/lib.rs	frozen_tables	shell	inserts the exact Keyed pairs from cut_step::source in name order and maps Reserved to INVALID_FLUSH
+rust/crates/flush-cut/src/lib.rs	invalid	shell	puts one fixed error code and its text together
+rust/crates/flush-cut/src/lib.rs	io_error	shell	puts one fixed error code and its text together
+rust/crates/flush-cut/src/lib.rs	metadata_serialization_bound	shell	one call of `cut_step::both_bytes`
+rust/crates/flush-cut/src/lib.rs	note_unread	shell	notes the id of each row that it is given
+rust/crates/flush-cut/src/lib.rs	observe_receipt_horizons	shell	one call of `receipt::observe`
+rust/crates/flush-cut/src/lib.rs	of	shell	reserves the names of one file and refuses a producer that is taken
+rust/crates/flush-cut/src/lib.rs	owed_group	shell	reads the extents, refuses what `cut_step::precedes` finds, and leaves the group to `coverage::decide`
+rust/crates/flush-cut/src/lib.rs	positions	shell	puts both ends of the range in their fields
+rust/crates/flush-cut/src/lib.rs	publication	shell	passes the call on with its own arguments
+rust/crates/flush-cut/src/lib.rs	require_position	shell	feeds the optional frozen version to at_cut before any table is selected
+rust/crates/flush-cut/src/lib.rs	row_times	shell	puts each range in the field that names it
+rust/crates/flush-cut/src/lib.rs	settle_first	shell	waits for one file and takes its record
+rust/crates/flush-cut/src/lib.rs	tell_unread	shell	tells an operator of the rows that it is given
+rust/crates/flush-cut/src/lib.rs	write_branch	shell	looks up the children of a branch and joins their summaries
+rust/crates/flush-cut/src/lib.rs	write_file_page	shell	opens the writer at the first page and writes one page
+rust/crates/flush-cut/src/lib.rs	write_l0	shell	Streams trie pages through the file writer and receipt observer, stores data, metadata and unit evidence, and assembles the publication.
+rust/crates/flush-cut/src/lib.rs	write_leaf	shell	reserves leaf_budget before weighing and passes the selected rows of each cut to the page and metadata writers
+rust/crates/flush-cut/src/lib.rs	write_nodes	shell	writes each stored node in order
+rust/crates/flush-cut/src/lib.rs	write_sections	shell	puts one object for each section and names it
 rust/crates/dr-export/src/image_export.rs	answered_erases	shell	decodes the image ledger, delegates closure coverage to ImageErases::answered and translates Unmasked to the recovery anomaly
 rust/crates/dr-export/src/image_export.rs	closure	shell	Streams catalog pages, descriptors and manifest references into a key set and reads each sealed unit under recovery-certificate, propagating every failure.
 rust/crates/dr-export/src/image_export.rs	collect_publications	shell	Decodes root and catalog sections by schema and copies each referenced object and installed manifest into the export under recovery-certificate.

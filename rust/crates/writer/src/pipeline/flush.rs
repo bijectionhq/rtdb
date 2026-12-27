@@ -38,7 +38,7 @@ use rtdb_fold_persisted::live::{FrozenLive, coverage::{Cover, Covered}};
 use rtdb_catalog::{Decision, PublicationRequest};
 use rtdb_fold_persisted::history::{DbHead, settlement::Settlement};
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot, RetirementOwner};
-use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut};
+use rtdb_flush_cut::{FlushPolicy, PublicationStores, flush_cut};
 use rtdb_fold_persisted::catalog::roots::{rewrite_root, write_root};
 use rtdb_blob::key::ObjectKey;
 use rtdb_reclaim_ledger::collection::{CollectionRecords, ParkAdmission, ParkedObject, RegisteredRoot, Retirement, RetirementWrite, StagedRoot, TrimEvidence, TrimRefusal, WriterRoots, immediate_local_predecessor};

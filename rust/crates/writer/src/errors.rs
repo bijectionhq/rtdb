@@ -73,7 +73,6 @@ pub const TEXT_COUNTS_OUTGROWN: Code =
     Code::new("rtdb.writer/text-counts-outgrown", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RecordSize)));
 pub const FLOOR_UNREAD: Code = Code::new("rtdb/floor-unread", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const FLUSH_CHAIN: Code = Code::new("rtdb/flush-chain", Kind::Fault(FaultKind::Internal));
-pub const FLUSH_IO: Code = Code::new("rtdb.replication/flush-io", Kind::Fault(FaultKind::Internal));
 pub const FLUSH_UNSETTLED: Code = Code::new("rtdb/flush-unsettled", Kind::Busy(BusyKind::Busy));
 pub const FORK_BASIS: Code = Code::new("rtdb/fork-basis", Kind::Fault(FaultKind::Internal));
 pub const FORK_CATALOG: Code = Code::new("rtdb/fork-catalog", Kind::Fault(FaultKind::Internal));
@@ -86,8 +85,6 @@ pub const FRESH_UNCOMMITTED: Code = Code::new("rtdb/fresh-uncommitted", Kind::Bu
 pub const FRESH_UNPROBED: Code = Code::new("rtdb/fresh-unprobed", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const GENESIS_MISSING: Code = Code::new("rtdb/genesis-missing", Kind::Fault(FaultKind::Internal));
 pub const INCOMPLETE: Code = Code::new("rtdb.shard/incomplete", Kind::Busy(BusyKind::Busy));
-pub const INGESTION_INTERRUPTED: Code =
-    Code::new("rtdb.writer/ingestion-interrupted", Kind::Interrupted(InterruptedKind::Cancelled));
 pub const LOG_FLUSH_PRESSURE: Code = public::FLUSH_PRESSURE.named("rtdb/log-flush-pressure");
 pub const MISSING_RECEIPT: Code = Code::new("rtdb/missing-receipt", Kind::Fault(FaultKind::Internal));
 pub const NO_ROOT: Code = Code::new("rtdb/no-root", Kind::NotFound(NotFoundKind::NotFound));

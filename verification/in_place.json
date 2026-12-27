@@ -118503,17 +118503,6 @@
         "rtdb_writer::exact_mirror::exact_mirror_step::installed_head": "rust/crates/writer/src/exact_mirror_step.rs",
         "rtdb_writer::exact_mirror::exact_mirror_step::reached": "rust/crates/writer/src/exact_mirror_step.rs",
         "rtdb_writer::exact_mirror::exact_mirror_step::same_database": "rust/crates/writer/src/exact_mirror_step.rs",
-        "rtdb_writer::flush_cut::cut_step::at_cut": "rust/crates/writer/src/flush_cut/cut_step.rs",
-        "rtdb_writer::flush_cut::cut_step::both_bytes": "rust/crates/writer/src/flush_cut/cut_step.rs",
-        "rtdb_writer::flush_cut::cut_step::cut_bytes": "rust/crates/writer/src/flush_cut/cut_step.rs",
-        "rtdb_writer::flush_cut::cut_step::is_due": "rust/crates/writer/src/flush_cut/cut_step.rs",
-        "rtdb_writer::flush_cut::cut_step::is_full": "rust/crates/writer/src/flush_cut/cut_step.rs",
-        "rtdb_writer::flush_cut::cut_step::leaf_budget": "rust/crates/writer/src/flush_cut/cut_step.rs",
-        "rtdb_writer::flush_cut::cut_step::precedes": "rust/crates/writer/src/flush_cut/cut_step.rs",
-        "rtdb_writer::flush_cut::cut_step::source": "rust/crates/writer/src/flush_cut/cut_step.rs",
-        "rtdb_writer::flush_cut::cut_step::weighing_bytes": "rust/crates/writer/src/flush_cut/cut_step.rs",
-        "rtdb_writer::flush_cut::cut_step::with_label": "rust/crates/writer/src/flush_cut/cut_step.rs",
-        "rtdb_writer::flush_cut::receipt::observe": "rust/crates/writer/src/flush_cut/receipt.rs",
         "rtdb_writer::opener::opener_step::answers_receipts": "rust/crates/writer/src/opener/opener_step.rs",
         "rtdb_writer::opener::opener_step::arms_erase": "rust/crates/writer/src/opener/opener_step.rs",
         "rtdb_writer::opener::opener_step::ended_receipts": "rust/crates/writer/src/opener/opener_step.rs",
@@ -119667,23 +119656,11 @@
           "find": "ordinary && !(publication || fence || raw_start || raw_end || effective_start)",
           "replace": "ordinary && !(publication || raw_start || raw_end || effective_start)"
         },
-        "a_frozen_cut_accepts_an_earlier_position": {
-          "function": "rtdb_writer::flush_cut::cut_step::at_cut",
-          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
-          "find": "Some(at) => at == through, None => false",
-          "replace": "Some(at) => at <= through, None => false"
-        },
         "a_later_reader_raises_the_time": {
           "function": "rtdb_writer::pipeline::read_pins::pin_step::join",
           "file": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs",
           "find": "time: earlier(held.time, time),",
           "replace": "time,"
-        },
-        "a_leaf_bypasses_the_weighing_charge": {
-          "function": "rtdb_writer::flush_cut::cut_step::leaf_budget",
-          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
-          "find": "Some(weighing_bytes(rows))",
-          "replace": "Some(0)"
         },
         "a_pending_erase_can_be_overtaken": {
           "function": "rtdb_writer::pipeline::writer::decisions::member_step::append_may_witness",
@@ -119715,12 +119692,6 @@
           "file": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
           "find": "{ !(refused && empty) }",
           "replace": "{ !refused || empty }"
-        },
-        "a_reserved_table_becomes_a_file": {
-          "function": "rtdb_writer::flush_cut::cut_step::source",
-          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
-          "find": "else if local { Source::Reserved }",
-          "replace": "else if !local { Source::Reserved }"
         },
         "a_version_hides_an_earlier_pin": {
           "function": "rtdb_writer::pipeline::read_pins::pin_step::earlier",
@@ -119925,12 +119896,6 @@
           "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
           "find": "let guess = room / 65536;",
           "replace": "let guess = room / 32768;"
-        },
-        "flush_cut_receipt_observe_ignores_rows": {
-          "function": "rtdb_writer::flush_cut::receipt::observe",
-          "file": "rust/crates/writer/src/flush_cut/receipt.rs",
-          "find": "summary = earlier_horizon(summary, next);",
-          "replace": "let _ = next;"
         },
         "flush_plan_step_has_live_work_ignores_batch_times": {
           "function": "rtdb_writer::pipeline::flush::plan_step::has_live_work",
@@ -121089,48 +121054,6 @@
           "file": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
           "find": "        Some(same) => !enrolled || !same,\n",
           "replace": "        Some(same) => !enrolled && !same,\n"
-        },
-        "w19_c01_cut_both_bytes": {
-          "function": "rtdb_writer::flush_cut::cut_step::both_bytes",
-          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
-          "find": "Some(metadata + directory)",
-          "replace": "Some(metadata)"
-        },
-        "w19_c01_cut_cut_bytes": {
-          "function": "rtdb_writer::flush_cut::cut_step::cut_bytes",
-          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
-          "find": "if unpublished < 2 { 1 } else { unpublished / 2 }",
-          "replace": "unpublished / 2"
-        },
-        "w19_c01_cut_is_due": {
-          "function": "rtdb_writer::flush_cut::cut_step::is_due",
-          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
-          "find": "    live >= bytes || aged\n",
-          "replace": "    live >= bytes\n"
-        },
-        "w19_c01_cut_is_full": {
-          "function": "rtdb_writer::flush_cut::cut_step::is_full",
-          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
-          "find": "    pending >= most\n",
-          "replace": "    pending > most\n"
-        },
-        "w19_c01_cut_precedes": {
-          "function": "rtdb_writer::flush_cut::cut_step::precedes",
-          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
-          "find": "Some(at) => holds_rows && at > through,",
-          "replace": "Some(at) => holds_rows && at >= through,"
-        },
-        "w19_c01_cut_weighing_bytes": {
-          "function": "rtdb_writer::flush_cut::cut_step::weighing_bytes",
-          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
-          "find": "else { rows * 64 + 1024 }",
-          "replace": "else { rows * 64 }"
-        },
-        "w19_c01_cut_with_label": {
-          "function": "rtdb_writer::flush_cut::cut_step::with_label",
-          "file": "rust/crates/writer/src/flush_cut/cut_step.rs",
-          "find": "Some(total + label + value)",
-          "replace": "Some(total + label)"
         },
         "w19_c08_owner_arm": {
           "function": "rtdb_writer::pipeline::expiry::owner::owner_step::arm",
@@ -141981,6 +141904,90 @@
           "file": "rust/crates/dr-export/src/image_export/cut_step.rs",
           "find": "epoch: record == cut",
           "replace": "epoch: record <= cut"
+        }
+      }
+    },
+    "rust/crates/flush-cut": {
+      "areas_only": [],
+      "required": {
+        "rtdb_flush_cut::cut_step::at_cut": "rust/crates/flush-cut/src/cut_step.rs",
+        "rtdb_flush_cut::cut_step::both_bytes": "rust/crates/flush-cut/src/cut_step.rs",
+        "rtdb_flush_cut::cut_step::cut_bytes": "rust/crates/flush-cut/src/cut_step.rs",
+        "rtdb_flush_cut::cut_step::is_due": "rust/crates/flush-cut/src/cut_step.rs",
+        "rtdb_flush_cut::cut_step::is_full": "rust/crates/flush-cut/src/cut_step.rs",
+        "rtdb_flush_cut::cut_step::leaf_budget": "rust/crates/flush-cut/src/cut_step.rs",
+        "rtdb_flush_cut::cut_step::precedes": "rust/crates/flush-cut/src/cut_step.rs",
+        "rtdb_flush_cut::cut_step::source": "rust/crates/flush-cut/src/cut_step.rs",
+        "rtdb_flush_cut::cut_step::weighing_bytes": "rust/crates/flush-cut/src/cut_step.rs",
+        "rtdb_flush_cut::cut_step::with_label": "rust/crates/flush-cut/src/cut_step.rs",
+        "rtdb_flush_cut::receipt::observe": "rust/crates/flush-cut/src/receipt.rs"
+      },
+      "controls": {
+        "a_frozen_cut_accepts_an_earlier_position": {
+          "function": "rtdb_flush_cut::cut_step::at_cut",
+          "file": "rust/crates/flush-cut/src/cut_step.rs",
+          "find": "Some(at) => at == through, None => false",
+          "replace": "Some(at) => at <= through, None => false"
+        },
+        "a_leaf_bypasses_the_weighing_charge": {
+          "function": "rtdb_flush_cut::cut_step::leaf_budget",
+          "file": "rust/crates/flush-cut/src/cut_step.rs",
+          "find": "Some(weighing_bytes(rows))",
+          "replace": "Some(0)"
+        },
+        "a_reserved_table_becomes_a_file": {
+          "function": "rtdb_flush_cut::cut_step::source",
+          "file": "rust/crates/flush-cut/src/cut_step.rs",
+          "find": "else if local { Source::Reserved }",
+          "replace": "else if !local { Source::Reserved }"
+        },
+        "flush_cut_receipt_observe_ignores_rows": {
+          "function": "rtdb_flush_cut::receipt::observe",
+          "file": "rust/crates/flush-cut/src/receipt.rs",
+          "find": "summary = earlier_horizon(summary, next);",
+          "replace": "let _ = next;"
+        },
+        "w19_c01_cut_both_bytes": {
+          "function": "rtdb_flush_cut::cut_step::both_bytes",
+          "file": "rust/crates/flush-cut/src/cut_step.rs",
+          "find": "Some(metadata + directory)",
+          "replace": "Some(metadata)"
+        },
+        "w19_c01_cut_cut_bytes": {
+          "function": "rtdb_flush_cut::cut_step::cut_bytes",
+          "file": "rust/crates/flush-cut/src/cut_step.rs",
+          "find": "if unpublished < 2 { 1 } else { unpublished / 2 }",
+          "replace": "unpublished / 2"
+        },
+        "w19_c01_cut_is_due": {
+          "function": "rtdb_flush_cut::cut_step::is_due",
+          "file": "rust/crates/flush-cut/src/cut_step.rs",
+          "find": "    live >= bytes || aged\n",
+          "replace": "    live >= bytes\n"
+        },
+        "w19_c01_cut_is_full": {
+          "function": "rtdb_flush_cut::cut_step::is_full",
+          "file": "rust/crates/flush-cut/src/cut_step.rs",
+          "find": "    pending >= most\n",
+          "replace": "    pending > most\n"
+        },
+        "w19_c01_cut_precedes": {
+          "function": "rtdb_flush_cut::cut_step::precedes",
+          "file": "rust/crates/flush-cut/src/cut_step.rs",
+          "find": "Some(at) => holds_rows && at > through,",
+          "replace": "Some(at) => holds_rows && at >= through,"
+        },
+        "w19_c01_cut_weighing_bytes": {
+          "function": "rtdb_flush_cut::cut_step::weighing_bytes",
+          "file": "rust/crates/flush-cut/src/cut_step.rs",
+          "find": "else { rows * 64 + 1024 }",
+          "replace": "else { rows * 64 }"
+        },
+        "w19_c01_cut_with_label": {
+          "function": "rtdb_flush_cut::cut_step::with_label",
+          "file": "rust/crates/flush-cut/src/cut_step.rs",
+          "find": "Some(total + label + value)",
+          "replace": "Some(total + label)"
         }
       }
     }

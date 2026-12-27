@@ -11992,3 +11992,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - fix(graph): close the keeper quarantine after deadline retirement (unverified)
   Recheck the graph gate against locked metadata, including the writer exception and the remaining quarantined crates.
+
+- refactor(writer): isolate frozen table file preparation (unverified)
+  Run `cargo test --locked -p rtdb-flush-cut`, `cargo test --locked -p rtdb-writer flush`, the writer fork projection and host fold fixture tests, and recheck the page cut, segment boundary and retry identity proofs.

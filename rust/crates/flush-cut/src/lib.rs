@@ -1,3 +1,13 @@
+//! Prepare immutable level-zero files and publication records from a frozen prefix.
+
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
+#![forbid(unsafe_code)]
+#![recursion_limit = "256"]
+#![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
+pub mod errors;
 
 use rtdb_unit_store::{allocation::{FileNames, ObjectAllocator}, unit_store::UnitStore};
 use std::collections::{BTreeMap, BTreeSet};
@@ -259,7 +269,7 @@ fn batch_time_rows(frozen: &FrozenLive, flushed: Option<u64>, memory: &Arc<Memor
 /// `part` is the trie partition every row of `live` falls in: empty but for a shard flushing placed rows. `objects` gains
 /// the name of each object put. Answers the file and the rows its pages were written with.
 #[expect(clippy::too_many_arguments, reason = "the file's inputs and the evidence of its puts")]
-pub(crate) async fn write_l0(
+pub async fn write_l0(
     live: &LiveTable,
     part: Vec<u8>,
     through: Version,
@@ -394,7 +404,7 @@ fn observe_receipt_horizons(
 /// Writes each index section beside the file it is published with (wave 46 I1, `dev/architecture/index.md`): one opaque
 /// object each, named under the cut's fresh names and recorded in the file's descriptor under its projection identity
 /// and table generation. A section with no entry is written too: the file then provably holds none of the index's.
-pub(crate) async fn write_sections(
+pub async fn write_sections(
     sections: Vec<(SectionKey, Section)>, store: &Arc<UnitStore>, names: &ObjectAllocator,
     objects: &mut InStore,
 ) -> Result<Vec<publication::IndexSection>> {
@@ -503,7 +513,7 @@ fn write_file_page(
     writer.write(page)
 }
 
-pub(crate) fn metadata_serialization_bound(
+fn metadata_serialization_bound(
     metadata: &MetadataBuilder,
     directory: &PageDirectory,
 ) -> Result<usize> {

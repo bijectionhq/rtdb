@@ -7,7 +7,7 @@
         "rust/crates/catalog/src/io/derived.rs",
         "rust/crates/catalog/src/derived/staged.rs",
         "rust/crates/fold-persisted/src/durable_roots/publication/files.rs",
-        "rust/crates/writer/src/flush_cut.rs",
+        "rust/crates/flush-cut/src/lib.rs",
         "rust/crates/maintenance/src/derived_lane.rs",
         "rust/crates/maintenance/src/merge.rs",
         "rust/crates/query-operators/src/spill.rs",
@@ -74,7 +74,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/flush_cut.rs"
+        "rust/crates/flush-cut/src/lib.rs"
       ],
       "require": {
         "a flushed file writes its exact unit set beside it (K11)": "objects\\.put_unit_set\\(store,\\ reserved\\.unit_set,\\ \\&evidence\\.set\\)\\.await\\?;",

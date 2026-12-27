@@ -4820,6 +4820,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-flush-cut"
+version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "bytes",
+ "futures",
+ "rtdb-blob",
+ "rtdb-budget",
+ "rtdb-buggify",
+ "rtdb-catalog",
+ "rtdb-domain",
+ "rtdb-fold-core",
+ "rtdb-fold-persisted",
+ "rtdb-format",
+ "rtdb-index",
+ "rtdb-ipc",
+ "rtdb-keys",
+ "rtdb-scratch",
+ "rtdb-store",
+ "rtdb-unit-store",
+ "rtdb-value",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "rtdb-fold-core"
 version = "0.1.0"
 dependencies = [
@@ -5179,6 +5207,7 @@ dependencies = [
  "rtdb-erasure",
  "rtdb-eval",
  "rtdb-flight-sql",
+ "rtdb-flush-cut",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
@@ -6777,6 +6806,7 @@ dependencies = [
  "rtdb-effects",
  "rtdb-erase-ledger",
  "rtdb-erasure",
+ "rtdb-flush-cut",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-fork-staging",
@@ -6785,7 +6815,6 @@ dependencies = [
  "rtdb-gc",
  "rtdb-history",
  "rtdb-index",
- "rtdb-ipc",
  "rtdb-keys",
  "rtdb-lineage",
  "rtdb-log",
@@ -6797,7 +6826,6 @@ dependencies = [
  "rtdb-recovery-proof",
  "rtdb-restore-plan",
  "rtdb-schema-vocab",
- "rtdb-scratch",
  "rtdb-served",
  "rtdb-store",
  "rtdb-text-epochs",
