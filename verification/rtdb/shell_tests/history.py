@@ -1,3 +1,15 @@
+"""Mutation controls for the history shells (spec/history.allium): folds, persisted state and formats."""
+
+import json
+from pathlib import Path
+import tempfile
+
+from gate import ROOT
+from shell_gate import REPOSITORY, RULES, SourceTree, check_shell
+from shell_tests.base import ShellCase
+
+
+class HistoryShellTests(ShellCase):
     def test_refused_pins_keep_the_original_register_and_exact_post_image(self):
         record = "stationary pin settlement captures the proposal against the original register"
         reuse = "register reuse compares all three shared maps and the closed names"
