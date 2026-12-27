@@ -1155,6 +1155,19 @@ struct DropScan {
 }
 
 impl DropScan {
+    fn restore(bytes: Option<&Bytes>) -> Result<Option<Self>> {
+        let Some(bytes) = bytes else { return Ok(None) };
+        let (_, saved) = serde_json::from_slice::<(Uuid, Option<Self>)>(bytes).map_err(|_| malformed_retirement())?;
+        let Some(scan) = saved else { return Ok(None) };
+        if !drop_step::resumable_scan(
+            !scan.after.as_str().is_empty(), !scan.checkpoint.as_str().is_empty(), scan.interval.is_power_of_two(),
+            scan.age, scan.interval, scan.pending, MAX_SEGMENT_DROP_RETRIES_PER_PASS,
+        ) {
+            return Err(malformed_retirement());
+        }
+        Ok(Some(scan))
+    }
+
     fn advance(previous: Option<Self>, after: rtdb_blob::ListContinuation, pending: usize) -> Result<Self> {
         if after.as_str().is_empty() { return Err(malformed_retirement()); }
         let lap = previous.as_ref().map(|old| collection_w40_step::Lap { age: old.age, interval: old.interval });
@@ -1880,27 +1893,42 @@ impl<'a> CollectionRecords<'a> {
         let prefix = CollectionKind::SegmentRetirement.of(database)?.into_key();
         let observed = recover_key_step(log, async { Ok(self.store.get_tagged(&cursor).await?) }).await?;
         let tag = observed.as_ref().map(|(_, tag)| tag);
-        let resumed: Option<DropScan> = match &observed {
-            None => None,
-            Some((bytes, _)) => serde_json::from_slice::<(Uuid, Option<DropScan>)>(bytes)
-                .map_err(|_| malformed_retirement())?.1,
-        };
-        if resumed.as_ref().is_some_and(|scan| scan.after.as_str().is_empty() || scan.checkpoint.as_str().is_empty()
-            || !scan.interval.is_power_of_two() || scan.age >= scan.interval
-            || scan.pending.checked_add(MAX_SEGMENT_DROP_RETRIES_PER_PASS + 2).is_none())
-        {
-            return Err(malformed_retirement());
+        let resumed = DropScan::restore(observed.as_ref().map(|(bytes, _)| bytes))?;
+        let page = self.drop_window(log, &prefix, &cursor, tag, resumed.as_ref()).await?;
+        let mut failure = None;
+        let selected = self.select_drop_rows(log, &page.entries, dropped.as_deref_mut(), &mut failure).await;
+        let pending = self.follow_drop_rows(log, selected, dropped, &mut failure).await;
+        let prior = resumed.as_ref().map_or(0, |scan| scan.pending);
+        let (saved, reported) = drop_step::page_backlog(prior, pending, failure.is_some(), page.next.is_some())
+            .ok_or_else(malformed_retirement)?;
+        if drop_step::should_advance_drop_cursor(resumed.is_some(), page.next.is_some()) {
+            let next = match page.next.map(|after| DropScan::advance(resumed, after, saved)).transpose() {
+                Ok(next) => next,
+                Err(error) => {
+                    record_recovery_error(&mut failure, error);
+                    None
+                }
+            };
+            if let Err(error) = recover_key_step(log, self.save_segment_drop_cursor(&cursor, tag, next)).await {
+                record_recovery_error(&mut failure, error);
+            }
         }
-        let after = resumed.as_ref().map(|scan| &scan.after);
+        failure.map_or(Ok(reported), Err)
+    }
+
+    async fn drop_window(
+        &self, log: &DatabaseLog, prefix: &ObjectKey, cursor: &ObjectKey, tag: Option<&Tag>, resumed: Option<&DropScan>,
+    ) -> Result<rtdb_blob::ListPage> {
+        let after = resumed.map(|scan| &scan.after);
         let listed = recover_key_step(log, async {
-            Ok(self.store.list_page(&prefix, after, MAX_SEGMENT_DROP_RETRIES_PER_PASS).await?)
+            Ok(self.store.list_page(prefix, after, MAX_SEGMENT_DROP_RETRIES_PER_PASS).await?)
         }).await;
         let page = match listed {
             Ok(page) => page,
             Err(error) => {
                 // A provider can invalidate a saved continuation. Restart on the next turn.
                 if resumed.is_some() {
-                    let reset = self.save_segment_drop_cursor(&cursor, tag, None);
+                    let reset = self.save_segment_drop_cursor(cursor, tag, None);
                     if let Err(save) = recover_key_step(log, reset).await { return Err(recovery_error(Some(error), save)); }
                 }
                 return Err(error);
@@ -1909,10 +1937,16 @@ impl<'a> CollectionRecords<'a> {
         if let drop_step::WindowDecision::Oversized = drop_step::window_overflow(page.entries.len(), MAX_SEGMENT_DROP_RETRIES_PER_PASS) {
             return Err(malformed_retirement());
         }
-        let mut pending = resumed.as_ref().map_or(0, |scan| scan.pending);
-        let mut failure = None;
+        Ok(page)
+    }
+
+    async fn select_drop_rows(
+        &self, log: &DatabaseLog, entries: &[rtdb_blob::BlobMeta], mut dropped: Option<&mut Vec<SegmentId>>,
+        failure: &mut Option<Anomaly>,
+    ) -> Vec<(Uuid, SegmentExtent)> {
+        let database = log.database();
         let mut selected = Vec::new();
-        let reads = page.entries.iter().map(|entry| recover_key_step(log, self.segment_row(database, entry)));
+        let reads = entries.iter().map(|entry| recover_key_step(log, self.segment_row(database, entry)));
         for row in futures::future::join_all(reads).await {
             match row {
                 Ok((segment, retirement)) => match retirement.state {
@@ -1920,12 +1954,21 @@ impl<'a> CollectionRecords<'a> {
                         if let Some(out) = &mut dropped { out.push(SegmentId(segment.as_u128())); }
                     }
                     SegmentRetirementState::Withdrawn(_) => {}
-                    _ => selected.push((segment, retirement.extent)),
+                    SegmentRetirementState::Pending | SegmentRetirementState::First(_)
+                    | SegmentRetirementState::Shared | SegmentRetirementState::Terminal => selected.push((segment, retirement.extent)),
                 },
-                Err(error) => record_recovery_error(&mut failure, error),
+                Err(error) => record_recovery_error(failure, error),
             }
         }
         selected.sort_unstable_by_key(|(id, extent)| (extent.base, extent.end, *id));
+        selected
+    }
+
+    async fn follow_drop_rows(
+        &self, log: &DatabaseLog, selected: Vec<(Uuid, SegmentExtent)>, mut dropped: Option<&mut Vec<SegmentId>>,
+        failure: &mut Option<Anomaly>,
+    ) -> usize {
+        let mut pending = 0;
         let follows = selected.into_iter().map(|(segment, extent)| async move {
             let id = SegmentId(segment.as_u128());
             (id, self.reconcile_segment_drop(log, id, extent).await)
@@ -1937,28 +1980,10 @@ impl<'a> CollectionRecords<'a> {
                 }
                 Ok(DropDisposition::Pending) => pending += 1,
                 Ok(DropDisposition::StillNeeded) => {}
-                Err(error) => record_recovery_error(&mut failure, error),
+                Err(error) => record_recovery_error(failure, error),
             }
         }
-        // A later successful page must not hide an unreadable or failed row in this round.
-        pending += usize::from(failure.is_some());
-        if drop_step::should_advance_drop_cursor(resumed.is_some(), page.next.is_some()) {
-            let next = match page.next {
-                Some(after) => match DropScan::advance(resumed, after, pending) {
-                    Ok(scan) => Some(scan),
-                    Err(error) => {
-                        record_recovery_error(&mut failure, error);
-                        None
-                    }
-                },
-                None => None,
-            };
-            pending += usize::from(next.is_some());
-            if let Err(error) = recover_key_step(log, self.save_segment_drop_cursor(&cursor, tag, next)).await {
-                record_recovery_error(&mut failure, error);
-            }
-        }
-        failure.map_or(Ok(pending), Err)
+        pending
     }
 
     /// Follows an already-present key tombstone to both key-home regions and settles the journal row.
@@ -3397,6 +3422,35 @@ mod tests {
             &[row(1, 1, 5, false, SegmentRetirementState::Settled(until(10)))],
             Uuid::from_u128(1), 1, 5,
         ));
+    }
+
+    #[test]
+    fn restored_scan_reserves_a_full_page_and_both_extra_obligations() {
+        let limit = usize::MAX - MAX_SEGMENT_DROP_RETRIES_PER_PASS - 2;
+        let mut scan = DropScan::advance(None, rtdb_blob::ListContinuation::new("a"), limit).unwrap();
+        let restore = |scan: &DropScan| {
+            let bytes = Bytes::from(serde_json::to_vec(&(Uuid::nil(), Some(scan))).unwrap());
+            DropScan::restore(Some(&bytes))
+        };
+        assert_eq!(restore(&scan).unwrap().unwrap().pending, limit);
+        scan.pending += 1;
+        assert!(restore(&scan).is_err());
+        scan.pending = 0;
+        scan.age = scan.interval;
+        assert!(restore(&scan).is_err());
+        scan.interval = 3;
+        assert!(restore(&scan).is_err());
+    }
+
+    #[test]
+    fn drop_backlog_carries_failures_but_only_reports_continuations() {
+        use drop_step::page_backlog;
+        assert_eq!(page_backlog(2, 3, true, true), Some((6, 7)));
+        assert_eq!(page_backlog(6, 0, false, false), Some((6, 6)));
+        assert_eq!(page_backlog(0, 0, false, true), Some((0, 1)));
+        assert_eq!(page_backlog(usize::MAX - 2, 0, true, true), Some((usize::MAX - 1, usize::MAX)));
+        assert_eq!(page_backlog(usize::MAX - 1, 0, true, true), None);
+        assert_eq!(page_backlog(usize::MAX, 1, false, false), None);
     }
 
     #[test]

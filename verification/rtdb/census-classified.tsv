@@ -29175,6 +29175,7 @@ rust/crates/reclaim-ledger/src/collection.rs	disposal_completed	shell	thin async
 rust/crates/reclaim-ledger/src/collection.rs	disposal_kind	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	disposal_settled	shell	one read of the completion; open callees: read_disposal_completion (this file)
 rust/crates/reclaim-ledger/src/collection.rs	drop_journalled_segment	shell	Routes the persisted phase through opening and gate, supplies the observed predecessor and trim coverage, and checks preparation against KeptRecords::covers before a fresh send. The shard-disposal shell pins that ordering.
+rust/crates/reclaim-ledger/src/collection.rs	drop_window	shell	Lists one bounded page under window_overflow and resets an invalidated continuation under its observed tag.
 rust/crates/reclaim-ledger/src/collection.rs	edit_roots	shell	Reads the tagged register, settles the exact pending bytes through readback::resume and CreateDoubt, then sends the epoch-checked edit with that predecessor. The registered-retained-roots shell pins both unknown outcomes and saved answers.
 rust/crates/reclaim-ledger/src/collection.rs	edit_segment_drop	shell	Decodes the tagged row, applies retirement::decide on every attempt and retries the read after a lost conditional write. The restorable-floor shell binds the tag and encoded row to that same attempt.
 rust/crates/reclaim-ledger/src/collection.rs	encode	shell	thin collection projection or adapter over verified steps
@@ -29186,7 +29187,8 @@ rust/crates/reclaim-ledger/src/collection.rs	fenced	shell	thin collection projec
 rust/crates/reclaim-ledger/src/collection.rs	final_retirement	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	finish	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	finish_disposal	shell	Reads the existing receipt or waits for tombstones, retirements, births, roots and drops. The floor-evidence shell pins closure and journal sweep before publishable checks the fresh Ready record.
-rust/crates/reclaim-ledger/src/collection.rs	finish_segment_drops	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	finish_segment_drops	shell	Carries the page_backlog totals across a tagged cursor update and preserves the first permanent error.
+rust/crates/reclaim-ledger/src/collection.rs	follow_drop_rows	shell	Reconciles selected extents and forwards only dropped identities while counting pending replies.
 rust/crates/reclaim-ledger/src/collection.rs	forget_left_child	shell	thin collection shell; lineage::has_child decides
 rust/crates/reclaim-ledger/src/collection.rs	forget_tombstones	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	fork_staging_closed	shell	thin async I/O shell over verified collection steps
@@ -29267,6 +29269,7 @@ rust/crates/reclaim-ledger/src/collection.rs	release_claims	shell	thin async I/O
 rust/crates/reclaim-ledger/src/collection.rs	release_disposed_child	shell	thin collection shell; lineage::release_disposing_child decides
 rust/crates/reclaim-ledger/src/collection.rs	require_unit_objects	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	reserve_objects	shell	thin collection shell; object_names::reserve decides
+rust/crates/reclaim-ledger/src/collection.rs	restore	shell	Decodes the tagged checkpoint and admits it only through resumable_scan.
 rust/crates/reclaim-ledger/src/collection.rs	retire_disposed_payloads	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	retire_local_segments	shell	Transfers keeper debt before journalling each checked extent and drives journal_settles_log and key_sweep with fresh lease readings. The restorable-floor and shard-disposal shells pin oldest-first I/O, cursor scope and the post-listing deadline.
 rust/crates/reclaim-ledger/src/collection.rs	retire_lost_segments	shell	Passes the checked loss to retire_local_segments.
@@ -29292,6 +29295,7 @@ rust/crates/reclaim-ledger/src/collection.rs	segment_row	shell	thin collection s
 rust/crates/reclaim-ledger/src/collection.rs	segment_rows	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	segment_sends_open	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	segments_owed_a_drop	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	select_drop_rows	shell	Reads a page in listed order, reports settled identities and sorts live extents oldest first.
 rust/crates/reclaim-ledger/src/collection.rs	send	shell	thin collection shell; key_step::classify_root_send decides
 rust/crates/reclaim-ledger/src/collection.rs	send_drop_act	shell	Projects the installed journal state through admission and the extent through keep_genesis, delivers the requested I/O and distinguishes definite refusals from failed writes for send_drop_run.
 rust/crates/reclaim-ledger/src/collection.rs	send_raw	shell	thin async I/O shell over verified collection steps

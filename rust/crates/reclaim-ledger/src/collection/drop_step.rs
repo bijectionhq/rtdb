@@ -63,6 +63,35 @@ pub(crate) enum LostSettlement {
     Held,
 }
 
+/// A restored checkpoint must have room for a full page, a failed row and a continuation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (has_after && has_checkpoint && power_of_two && age < interval
+        && pending as int + cap as int + 2 <= usize::MAX as int),
+))]
+pub(crate) fn resumable_scan(
+    has_after: bool, has_checkpoint: bool, power_of_two: bool, age: u64, interval: u64, pending: usize, cap: usize,
+) -> bool {
+    let room = usize::MAX - pending;
+    has_after && has_checkpoint && power_of_two && age < interval && room >= 2 && cap <= room - 2
+}
+
+/// A failed page leaves a durable obligation. The continuation itself counts only in the reply.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
+    Some((saved, reported)) => saved as int == prior as int + pending as int + (if failed { 1int } else { 0int })
+        && reported as int == saved as int + (if more { 1int } else { 0int }),
+    None => prior as int + pending as int + (if failed { 1int } else { 0int })
+        + (if more { 1int } else { 0int }) > usize::MAX as int,
+}))]
+pub(crate) fn page_backlog(prior: usize, pending: usize, failed: bool, more: bool) -> Option<(usize, usize)> {
+    if pending > usize::MAX - prior { return None; }
+    let rows = prior + pending;
+    if failed && rows == usize::MAX { return None; }
+    let saved = if failed { rows + 1 } else { rows };
+    if more && saved == usize::MAX { return None; }
+    let reported = if more { saved + 1 } else { saved };
+    Some((saved, reported))
+}
+
 /// Refuse an oversized page before reading or following any row.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
     WindowDecision::Oversized => window_len > cap,

@@ -20,6 +20,8 @@
     "proof::key_step::has_retired_leases_to_write": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::write_id_collides": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::classify_root_send": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+    "proof::drop_step::page_backlog": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+    "proof::drop_step::resumable_scan": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::drop_step::window_overflow": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::drop_step::should_advance_drop_cursor": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::drop_step::admit_predecessor_extent": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
