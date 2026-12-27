@@ -90,16 +90,17 @@ class ProtocolsShellTests(ShellCase):
 
     def test_submit_refusal_binding_and_gap(self):
         pair = "Every ordered binding refusal reports both coordinates and what stands at the place"
-        gap = "An unresolved binding reports the checked gap and preserves the cause through site attribution"
+        gap = "An unresolved binding reports the checked gap and forwards the original refusal"
         self.check_rejected_replacements(
             "binding-cross-owner", pair, "binding_coordinates(mutation, reference)",
             ("binding_coordinates(reference, mutation)",))
         self.check_rejected_replacements(
-            "binding-cross-owner", pair, "Standing::Unit(current.bytes().into())", ("Standing::Nothing(Empty {})",))
+            "binding-cross-owner", pair, "binding_conflict(mutation, binding_ref_index, Standing::Unit(current.bytes().into()))",
+            ("binding_conflict(mutation, binding_ref_index, Standing::Nothing(Empty {}))",))
         for original, mutant in (
             ("unresolved(Gap::UnreadDescendant)", "unresolved(Gap::Binding)"),
             ("unresolved(Gap::RetiredProbe)", "unresolved(Gap::ParkedBinding)"),
-            ("(submit_refusal(database, cause), site.map(wire_site))", "(submit_refusal(database, cause), None)"),
+            ("submit_refusal(database, refusal)", "submit_refusal(database, &tx::Refusal::BindingParked)"),
         ):
             self.check_rejected_replacements("binding-cross-owner", gap, original, (mutant,))
 
@@ -150,7 +151,8 @@ class ProtocolsShellTests(ShellCase):
             (query, "child_database_id: order.child_database_id.clone()", "child_database_id: order.feed_key.clone()"),
             (query, "parent_cut: order.parent_cut.clone()", "parent_cut: None"),
             (query, "feed_key: order.feed_key.clone()", "feed_key: order.child_database_id.clone()"),
-            (query, "child_database_id: child.clone()", "child_database_id: feed.clone()"),
+            (query, "child_database_id: child.clone(),\n                parent_cut: Some(parent.clone())",
+             "child_database_id: feed.clone(),\n                parent_cut: Some(parent.clone())"),
             (query, "parent_cut: Some(parent.clone())", "parent_cut: None"),
             (reply, "exact: route.query == asked.fork_reservation", "exact: true"),
             (reply, "generation: route.route_generation", "generation: 1"),
@@ -162,7 +164,8 @@ class ProtocolsShellTests(ShellCase):
     def test_fork_replay_child_identity_and_successor(self):
         law = "Only a replay of the exact child can admit a spent or lost result with its original prefix"
         for original, mutant in (
-            ("matches!(self.mode(), ForkMode::ReplayOnly | ForkMode::ResolveForkExpiry)", "true"),
+            ("route::replay_child(\n            matches!(self.mode(), ForkMode::ReplayOnly | ForkMode::ResolveForkExpiry)",
+             "route::replay_child(\n            true"),
             ("GoneCause::Lost => route::Cause::Lost", "GoneCause::Lost => route::Cause::Ended"),
             ("cut.database_id.as_ref() == echoed, cut.position", "true, cut.position"),
             ("successor == echoed, target.certificate.is_some(), prefix", "false, false, None"),
@@ -175,7 +178,8 @@ class ProtocolsShellTests(ShellCase):
         shape = "Strict scan successors come only from the single continuing section without another cursor"
         for law, original, mutant in (
             (handoff, "step::scan_item(queries.len(), strict)", "step::scan_item(1, strict)"),
-            (handoff, "self.admit_writer(&frame)?;", ""),
+            (handoff, "let frame = decode_single_log_frame(opening)?;\n        self.admit_writer(&frame)?;",
+             "let frame = decode_single_log_frame(opening)?;"),
             (handoff, "next.map(|cursor| (cursor.cut.as_ref() == Some(cut), cursor.token.as_ref()))",
              "next.map(|cursor| (true, cursor.token.as_ref()))"),
             (handoff, "window, previous, before, after", "window, previous, after, before"),
@@ -213,6 +217,16 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
 
+    def test_signed_batch_identity_and_standing(self):
+        segment = "The signed batch supplies the segment name and genesis to the certified decoder"
+        standing = "The cut standing comes from the signed tip of the scoped segment"
+        for law, original, mutant in (
+            (segment, "CertifiedSegment::decode(id, genesis, self.writers)", "CertifiedSegment::decode(genesis, id, self.writers)"),
+            (standing, "signed_tip(signed, &segment, seal)?", "signed_tip(signed, &segment, &[])?"),
+            (standing, "reaches(tip, segment.opened_after(), cut.position)", "reaches(tip, segment.opened_after(), 0)"),
+        ):
+            self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
+
     def test_commit_hold_and_clock_wire_projections(self):
         write = "Only an empty commit proof is omitted and all other proofs carry their four fields"
         read = "Absence supplies the default and present evidence goes through the full decoder"
@@ -220,9 +234,11 @@ class ProtocolsShellTests(ShellCase):
         ruling = "All three coverages keep their own evidence"
         for law, original, mutant in (
             (write, "if *proof == CommitProof::default()", "if proof.links.is_empty()"),
-            (write, "held: held.into(),", "held: Default::default(),"),
-            (read, "&wire.successor, &wire.successor_seal", "&wire.successor_seal, &wire.successor"),
-            (read, "&wire.held)", "&[])"),
+            (write, "held.as_slice()", "&[]"),
+            (write, "links.iter().map(Vec::as_slice)", "links.iter().rev().map(Vec::as_slice)"),
+            (read, "path.successor, path.seal", "path.seal, path.successor"),
+            (read, "path.votes)", "&[])"),
+            (read, "proof::path(wire.kind,", "proof::path(proof::COMMIT_PATH_V1,"),
             (identity, "statement.dropped.as_bytes()", "statement.listed.as_bytes()"),
             (identity, "statement.restore.map(|id| id.to_vec())", "None"),
             (ruling, "fence_version: fence_version.map(|at| at.0),", "fence_version: None,"),
@@ -2676,7 +2692,7 @@ class ProtocolsShellTests(ShellCase):
             ("shared streaming dispatch forwards the bound method and request through the selected gRPC shape",
              "Ok(grpc.$shape(method, request).await)", ("Ok(grpc.unary(method, request).await)",)),
             ("shared streaming dispatch forwards the bound method and request through the selected gRPC shape",
-             "$crate::dispatch::Charging::charging($codec, $crate::dispatch::memory::$shape(request.extensions()))", ("$codec",)),
+             "($codec).charging($crate::dispatch::memory::$shape(request.extensions()))", ("$codec",)),
             ("shared unary dispatch supplies both standard limits and uses the selected codec",
              "unary, $request, move |request: tonic::Request<$req>|", ("server_streaming, $request, move |request: tonic::Request<$req>|",)),
             ("a sealed range is served from its archive before the feed asks for a writer",
@@ -3476,7 +3492,7 @@ class ProtocolsShellTests(ShellCase):
     def test_whole_stream_mutants(self):
         for law, original, mutant in (
             ("every client of the services reads whole answers",
-             "                Self { inner: Grpc::new(WholeAnswers::of(inner)) }", "                Self { inner: Grpc::new(inner) }"),
+             "Grpc::new(WholeAnswers::of(inner))", "Grpc::new(inner)"),
             ("the native client reads whole answers",
              "Self { inner: Grpc::new(WholeAnswers::of(inner)) }", "Self { inner: Grpc::new(inner) }"),
             ("every answer of a listener ends in order only after its status",
