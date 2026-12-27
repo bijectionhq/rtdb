@@ -3801,7 +3801,6 @@ dependencies = [
  "allocator-api2",
  "rtdb-domain",
  "rtdb-value",
- "tokio",
 ]
 
 [[package]]

@@ -16,7 +16,6 @@ verus = ["rtdb-domain/verus", "rtdb-value/verus"]
 allocator-api2.workspace = true
 rtdb-domain.workspace = true
 rtdb-value.workspace = true
-tokio.workspace = true
 
 [lints]
 workspace = true

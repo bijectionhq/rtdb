@@ -1,8 +1,8 @@
 //! What a budget has beside its limit, by its kind.
 
-use std::{panic::AssertUnwindSafe, sync::{Arc, Mutex, MutexGuard, OnceLock, Weak, atomic::{AtomicU64, AtomicUsize}}};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak, atomic::{AtomicU64, AtomicUsize}};
 
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use super::turns::{Turn, Turns};
 
 use super::{MemoryBudget, MemoryReservation, levels::{Funding, Opened, opened_funding}};
 
@@ -15,18 +15,16 @@ pub struct Counts {
     /// Every byte held here is held by one read ([`MemoryBudget::scope_of_read`]).
     pub(super) one_read: bool,
     /// The one turn to go beyond this root budget. The overdraft below it that holds the turn may do so.
-    /// None of our code runs under the lock of the semaphore, so a panic leaves its permits whole. tokio states this
-    /// (`RefUnwindSafe`) only without its `parking_lot` feature, which the workspace enables through `full`.
-    pub(super) reserve: OnceLock<AssertUnwindSafe<Arc<Semaphore>>>,
+    pub(super) reserve: OnceLock<Arc<Turns>>,
 }
 
 /// The bytes of an overdraft beyond its parent, and its turn to hold them.
 #[derive(Debug, Default)]
 pub struct Beyond {
     pub(super) bytes: usize,
-    pub(super) turn: Option<Arc<OwnedSemaphorePermit>>,
+    pub(super) turn: Option<Arc<Turn>>,
     /// The turn that the large pages of this overdraft hold, which is also its own.
-    pub(super) lent: Weak<OwnedSemaphorePermit>,
+    pub(super) lent: Weak<Turn>,
     /// Where the large pages of this overdraft are held, while one is.
     pub(super) pages: Weak<MemoryBudget>,
     /// This is where the large pages of an overdraft are held.

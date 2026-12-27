@@ -1,6 +1,7 @@
-use std::{panic::AssertUnwindSafe, sync::{Arc, Mutex, atomic::Ordering}};
+use std::sync::{Arc, Mutex, atomic::Ordering};
 
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+mod turns;
+use turns::{Turn, Turns};
 
 /// Default limit for the execution memory available to a serving process.
 pub const DEFAULT_EXECUTION_MEMORY_BYTES: usize = 512 * 1024 * 1024;
@@ -145,8 +146,8 @@ impl MemoryBudget {
     /// the turn ends with it. The replays take turns in the order they asked. One that holds the turn never waits for another
     /// reservation, and one that waits must hold none, so each turn ends.
     pub async fn replay_overdraft_in_turn(self: &Arc<Self>) -> Arc<Self> {
-        let turn = self.root().turns().acquire_owned().await.ok().map(Arc::new);
-        self.overdraft_within(usize::MAX, Beyond { keeps_turn: turn.is_some(), turn, ..Beyond::default() })
+        let turn = self.root().turns().wait().await;
+        self.overdraft_within(usize::MAX, Beyond { keeps_turn: true, turn: Some(turn), ..Beyond::default() })
     }
 
     /// Where an erase holds a page that does not fit within the limit of its reads beside what it holds already, or `None` where
@@ -180,7 +181,7 @@ impl MemoryBudget {
         memory_step::up_is_beyond(self.up_kind()) || self.parent().is_some_and(|parent| parent.may_go_beyond())
     }
 
-    fn reserve_turn(&self) -> Option<Arc<OwnedSemaphorePermit>> { self.root().turns().try_acquire_owned().ok().map(Arc::new) }
+    fn reserve_turn(&self) -> Option<Arc<Turn>> { self.root().turns().take() }
 
     fn overdraft_within(self: &Arc<Self>, limit_bytes: usize, beyond: Beyond) -> Arc<Self> {
         Self::open(Up::Beyond(Arc::clone(self), Mutex::new(beyond)), limit_bytes)
@@ -256,7 +257,7 @@ impl MemoryBudget {
         root
     }
 
-    fn turns(&self) -> Arc<Semaphore> { Arc::clone(self.state.reserve.get_or_init(|| AssertUnwindSafe(Arc::new(Semaphore::new(1))))) }
+    fn turns(&self) -> Arc<Turns> { Arc::clone(self.state.reserve.get_or_init(Arc::default)) }
 
     /// The account of a reservation on this budget that holds `held` bytes.
     fn account(&self, held: usize) -> Chain<'_, Counts, TenantShare, Mutex<Beyond>, Lease, Counters> {
