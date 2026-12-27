@@ -41,6 +41,13 @@
     "proof::wide::bits": "verification/verus/exact_sum/wide.rs",
     "proof::wide::digit": "verification/verus/exact_sum/wide.rs",
     "proof::wide::at_least": "verification/verus/exact_sum/wide.rs",
+    "proof::wide::append": "verification/verus/exact_sum/wide.rs",
+    "proof::wide::doubled": "verification/verus/exact_sum/wide.rs",
+    "proof::wide::shifted": "verification/verus/exact_sum/wide.rs",
+    "proof::wide::difference": "verification/verus/exact_sum/wide.rs",
+    "proof::wide::split": "verification/verus/exact_sum/wide.rs",
+    "proof::wide::quotient": "verification/verus/exact_sum/wide.rs",
+    "proof::wide::remainder": "verification/verus/exact_sum/wide.rs",
     "proof::wide::of_halves": "verification/verus/exact_sum/wide.rs",
     "proof::wide::of": "verification/verus/exact_sum/wide.rs",
     "proof::ratio::divided": "rust/crates/value/src/exact_sum/ratio.rs",
@@ -144,6 +151,41 @@
       "defect": "Reverses the comparison of the two numbers.",
       "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "    ge\n}", "replace": "    !ge\n}"}],
       "expect": [{"file": "verification/verus/exact_sum/wide.rs", "function": "at_least", "category": "postcondition not satisfied"}]
+    },
+    "wrong_append": {
+      "defect": "Writes a zero in place of the appended digit.",
+      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "held.push(next);", "replace": "held.push(0u32);"}],
+      "expect": [{"file": "verification/verus/exact_sum/wide.rs", "function": "append", "category": "postcondition not satisfied"}]
+    },
+    "wrong_doubled": {
+      "defect": "Drops the high carry on doubling.",
+      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "append(&mut digits, carry as u32);", "replace": "append(&mut digits, 0);"}],
+      "expect": [{"file": "verification/verus/exact_sum/wide.rs", "function": "doubled", "category": "postcondition not satisfied"}]
+    },
+    "wrong_shifted": {
+      "defect": "Returns the input after shifting it.",
+      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "    out\n}", "replace": "    of_halves(n.held.as_slice())\n}"}],
+      "expect": [{"file": "verification/verus/exact_sum/wide.rs", "function": "shifted", "category": "postcondition not satisfied"}]
+    },
+    "wrong_difference": {
+      "defect": "Discards the digits of the difference.",
+      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "    Wide { held: digits }\n}\n\n/// Divide", "replace": "    Wide { held: Vec::new() }\n}\n\n/// Divide"}],
+      "expect": [{"file": "verification/verus/exact_sum/wide.rs", "function": "difference", "category": "postcondition not satisfied"}]
+    },
+    "wrong_split": {
+      "defect": "Drops the low quotient bit.",
+      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "    (2 * high + bit, rem)", "replace": "    (2 * high, rem)"}],
+      "expect": [{"file": "verification/verus/exact_sum/wide.rs", "function": "split", "category": "postcondition not satisfied"}]
+    },
+    "wrong_quotient": {
+      "defect": "Reports a zero quotient for every input.",
+      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "    q\n}", "replace": "    0\n}"}],
+      "expect": [{"file": "verification/verus/exact_sum/wide.rs", "function": "quotient", "category": "postcondition not satisfied"}]
+    },
+    "wrong_remainder": {
+      "defect": "Returns the whole dividend as the remainder.",
+      "mutate": [{"file": "verification/verus/exact_sum/wide.rs", "find": "    r\n}", "replace": "    of_halves(n.held.as_slice())\n}"}],
+      "expect": [{"file": "verification/verus/exact_sum/wide.rs", "function": "remainder", "category": "postcondition not satisfied"}]
     },
     "wrong_of_halves": {
       "defect": "Discards every input digit.",

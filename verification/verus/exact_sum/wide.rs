@@ -1,6 +1,7 @@
 //! The specification that stands for `exact_sum/wide.rs`: whole numbers and their arithmetic.
 
 use vstd::{
+    arithmetic::div_mod::lemma_fundamental_div_mod_converse,
     arithmetic::power2::{lemma2_to64, lemma2_to64_rest, lemma_pow2_adds, lemma_pow2_pos, lemma_pow2_strictly_increases, lemma_pow2_unfold, pow2},
     prelude::*,
 };
@@ -96,10 +97,74 @@ pub fn bits(n: &Wide) -> (out: u64)
     0
 }
 
-#[verifier::external_body]
+/// Extend the low end already written by one more significant digit.
+fn append(held: &mut Vec<u32>, next: u32)
+    ensures
+        final(held)@.len() == old(held)@.len() + 1,
+        low_halves(final(held)@, final(held)@.len()) ==
+            low_halves(old(held)@, old(held)@.len()) + next * pow2(32 * old(held)@.len()),
+{
+    let ghost before = held@;
+    held.push(next);
+    proof {
+        crate::ratio::low_halves_reads_its_digits(before, held@, before.len());
+        assert(held@.len() - 1 == before.len());
+    }
+}
+
+fn doubled(n: &Wide) -> (out: Wide)
+    ensures number(out) == 2 * number(*n),
+{
+    let mut digits = Vec::new();
+    let mut carry = 0u128;
+    let mut at = 0usize;
+    assert(low_halves(n.held@, 0) == 0 && low_halves(digits@, 0) == 0);
+    while at < n.held.len()
+        invariant
+            at <= n.held@.len(), digits@.len() == at, carry <= 1,
+            low_halves(digits@, at as nat) + carry * pow2(32 * at as nat) == 2 * low_halves(n.held@, at as nat),
+        decreases n.held@.len() - at,
+    {
+        let d = n.held[at];
+        let (small, high) = crate::wide_step::lowest_half(2 * d as u128 + carry);
+        proof {
+            let unit = pow2(32 * at as nat) as int;
+            lemma2_to64();
+            lemma_pow2_adds(32 * at as nat, 32);
+            assert(pow2(32 * (at as nat + 1)) == unit * 0x1_0000_0000);
+            assert(small * unit + high * (unit * 0x1_0000_0000) == 2 * (d * unit) + carry * unit)
+                by (nonlinear_arith) requires small + 0x1_0000_0000 * high == 2 * d + carry;
+            assert(low_halves(n.held@, at as nat + 1) == low_halves(n.held@, at as nat) + d * unit);
+        }
+        append(&mut digits, small);
+        carry = high;
+        at += 1;
+    }
+    append(&mut digits, carry as u32);
+    proof { below_next_digit(n.held@, n.held@.len()); }
+    Wide { held: digits }
+}
+
 pub fn shifted(n: &Wide, by: u64) -> (out: Wide)
     ensures number(out) == number(*n) * pow2(by as nat),
-{ unimplemented!() }
+{
+    let mut out = of_halves(n.held.as_slice());
+    let mut done = 0u64;
+    proof { lemma2_to64(); }
+    while done < by
+        invariant done <= by, number(out) == number(*n) * pow2(done as nat),
+        decreases by - done,
+    {
+        proof {
+            lemma_pow2_unfold(done as nat + 1);
+            assert(2 * (number(*n) * pow2(done as nat)) == number(*n) * pow2(done as nat + 1))
+                by (nonlinear_arith) requires pow2(done as nat + 1) == 2 * pow2(done as nat);
+        }
+        out = doubled(&out);
+        done += 1;
+    }
+    out
+}
 
 /// A short number has zero in every higher place.
 spec fn prefix(digits: Seq<u32>, count: nat) -> int {
@@ -151,17 +216,97 @@ pub fn at_least(left: &Wide, right: &Wide) -> (out: bool)
     ge
 }
 
-#[verifier::external_body]
+fn difference(left: &Wide, right: &Wide) -> (out: Wide)
+    requires number(*left) >= number(*right),
+    ensures number(out) + number(*right) == number(*left),
+{
+    let mut digits = Vec::new();
+    let mut borrow = 0u64;
+    let mut at = 0usize;
+    assert(low_halves(left.held@, 0) == 0 && low_halves(right.held@, 0) == 0 && low_halves(digits@, 0) == 0);
+    while at < left.held.len() || at < right.held.len()
+        invariant
+            digits@.len() == at, borrow <= 1,
+            prefix(left.held@, at as nat) + borrow * pow2(32 * at as nat)
+                == prefix(right.held@, at as nat) + low_halves(digits@, at as nat),
+        decreases left.held@.len() + right.held@.len() - at,
+    {
+        let a = digit(left.held.as_slice(), at) as u64;
+        let b = digit(right.held.as_slice(), at) as u64;
+        let owed = b + borrow;
+        let (small, next) = if a < owed { (a + 0x1_0000_0000 - owed, 1u64) } else { (a - owed, 0u64) };
+        proof {
+            let unit = pow2(32 * at as nat) as int;
+            lemma2_to64();
+            lemma_pow2_adds(32 * at as nat, 32);
+            assert(pow2(32 * (at as nat + 1)) == unit * 0x1_0000_0000);
+            assert(small <= 0xffff_ffff);
+            assert(a * unit + next * (unit * 0x1_0000_0000) == b * unit + borrow * unit + small * unit)
+                by (nonlinear_arith) requires a + next * 0x1_0000_0000 == b + borrow + small;
+        }
+        append(&mut digits, small as u32);
+        borrow = next;
+        at += 1;
+    }
+    proof {
+        below_next_digit(left.held@, left.held@.len());
+        below_next_digit(right.held@, right.held@.len());
+        below_next_digit(digits@, digits@.len());
+        if borrow == 1 { assert(false); }
+    }
+    Wide { held: digits }
+}
+
+/// Divide by twice the divisor first. Its remainder determines the low quotient bit.
+fn split(n: &Wide, by: &Wide) -> (out: (u64, Wide))
+    requires number(*by) > 0, number(*n) < number(*by) * base(),
+    ensures
+        number(*n) == number(*by) * out.0 + number(out.1),
+        number(out.1) < number(*by),
+    decreases number(*n) - number(*by),
+{
+    if !at_least(n, by) {
+        return (0, of_halves(n.held.as_slice()));
+    }
+    let twice = doubled(by);
+    let (high, rest) = split(n, &twice);
+    let ghost original = number(rest);
+    let (bit, rem) = if at_least(&rest, by) { (1u64, difference(&rest, by)) } else { (0u64, rest) };
+    proof {
+        let d = number(*by) as int;
+        let q = 2 * high + bit;
+        assert(original == d * bit + number(rem));
+        assert(number(*n) == d * q + number(rem)) by (nonlinear_arith)
+            requires number(*n) == (2 * d) * high + original, original == d * bit + number(rem), q == 2 * high + bit;
+        assert(q < base()) by (nonlinear_arith)
+            requires d > 0, number(*n) == d * q + number(rem), number(*n) < d * base(), number(rem) >= 0;
+    }
+    (2 * high + bit, rem)
+}
+
 pub fn quotient(n: &Wide, by: &Wide) -> (out: u64)
     requires number(*by) > 0, number(*n) < number(*by) * base(),
     ensures out == number(*n) / number(*by),
-{ unimplemented!() }
+{
+    let (q, r) = split(n, by);
+    proof {
+        assert(q * number(*by) == number(*by) * q) by (nonlinear_arith);
+        lemma_fundamental_div_mod_converse(number(*n) as int, number(*by) as int, q as int, number(r) as int);
+    }
+    q
+}
 
-#[verifier::external_body]
 pub fn remainder(n: &Wide, by: &Wide) -> (out: Wide)
-    requires number(*by) > 0,
+    requires number(*by) > 0, number(*n) < number(*by) * base(),
     ensures number(out) == number(*n) % number(*by),
-{ unimplemented!() }
+{
+    let (q, r) = split(n, by);
+    proof {
+        assert(q * number(*by) == number(*by) * q) by (nonlinear_arith);
+        lemma_fundamental_div_mod_converse(number(*n) as int, number(*by) as int, q as int, number(r) as int);
+    }
+    r
+}
 
 pub fn of_halves(halves: &[u32]) -> (out: Wide)
     ensures number(out) == low_halves(halves@, halves@.len()),

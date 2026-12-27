@@ -144,7 +144,7 @@ pub open spec fn low_halves(halves: Seq<u32>, n: nat) -> int
     if n == 0 { 0 } else { low_halves(halves, (n - 1) as nat) + halves[n - 1] * pow2((32 * (n - 1)) as nat) }
 }
 
-proof fn low_halves_reads_its_digits(left: Seq<u32>, right: Seq<u32>, n: nat)
+pub(crate) proof fn low_halves_reads_its_digits(left: Seq<u32>, right: Seq<u32>, n: nat)
     requires n <= left.len(), n <= right.len(), forall|i: int| 0 <= i < n ==> #[trigger] left[i] == right[i],
     ensures low_halves(left, n) == low_halves(right, n),
     decreases n,
