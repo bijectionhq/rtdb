@@ -34,6 +34,14 @@ pub const CPU_TIME_UNMEASURABLE: Code = Code::new(
     "rtdb.query/cpu-time-unmeasurable",
     Kind::Unsupported(UnsupportedKind::Unsupported),
 );
+pub const EXTERNAL_BATCH: Code = Code::new(
+    "rtdb.query/external-batch",
+    Kind::Fault(FaultKind::Internal),
+);
+pub const EXTERNAL_TABLE: Code = Code::new(
+    "rtdb.query/external-table",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
 pub const FRAGMENT_PARTITIONS: Code = Code::new(
     "rtdb.query/fragment-partitions",
     Kind::Incorrect(IncorrectKind::Invalid),

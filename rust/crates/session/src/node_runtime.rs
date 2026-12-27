@@ -43,6 +43,9 @@ pub struct NodeServices {
     /// Immutable side-index plug-in registry assembled at host startup: its claims and read ports are consulted by every
     /// scan before it opens, unless `NodeOptions::scan_acceleration` is off.
     pub side_indexes: Arc<rtdb_query::SideIndexes>,
+    /// The tables of other systems that this node's statements read beside the stored ones. The host may register and
+    /// remove tables while the node runs.
+    pub external_tables: Arc<rtdb_query::ExternalTables>,
 }
 
 /// Process-supplied initialization for this runtime.
@@ -132,7 +135,7 @@ impl Node {
             execution_observer: services.execution_observer, tracer: services.tracer,
             clock: services.clock, cpu: services.cpu, entropy: services.entropy, monotonic: services.monotonic,
             side_indexes: if options.scan_acceleration { services.side_indexes } else { Arc::new(services.side_indexes.without_acceleration()) },
-            interactive_conflicts: Arc::default(), options });
+            external_tables: services.external_tables, interactive_conflicts: Arc::default(), options });
         let (placement, catalog_driver) = AttachmentPort::channel(
             Arc::clone(&catalog), factory.options.command_capacity, placed_opens_for(node_step::open_memory(factory.memory.limit_bytes())), closed,
         );
@@ -259,7 +262,8 @@ impl Node {
         application_name: Option<&str>, cancellation: &CancellationToken,
     ) -> Result<QueryAdmission> {
         let snapshots = BTreeMap::from([(database.to_owned(), snapshot)]);
-        let mut catalog = CatalogSnapshot::new(database, snapshots)?.with_writes(self.may_write(held, principal));
+        let mut catalog = CatalogSnapshot::new(database, snapshots)?.with_writes(self.may_write(held, principal))
+            .with_externals(self.factory.external_tables.seen_by(database));
         if system_reader.is_some() {
             catalog = catalog.with_system_providers(rtdb_query::context::SystemProviders {
                 metrics: Some(Arc::clone(&self.catalog_metrics)),
@@ -278,7 +282,8 @@ impl Node {
         cancellation: &CancellationToken,
     ) -> Result<StatementAdmission> {
         let snapshot = crate::admitted_snapshot(read, storage).await?;
-        let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into())?;
+        let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into())?
+            .with_externals(self.factory.external_tables.seen_by(database));
         let settings = ReadSettings::at(clock, "UTC", rtdb_query::Asker::in_public(principal.user_id()), reader_scope, DeliveryGuard::Unguarded(Unguarded::Transport));
         QueryAdmission::new(
             catalog, self.query_host(), self.wire_observation(cpu), settings, memory,
@@ -315,7 +320,8 @@ impl Node {
         read_settings.default_valid_time_range = settings.default_valid_time_range;
         read_settings.scan_iid_range = settings.scan_iid_range.map(|range| (range.start, range.end));
         let snapshot = crate::admitted_snapshot(read, reader.storage()).await?;
-        let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into())?;
+        let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into())?
+            .with_externals(self.factory.external_tables.seen_by(database));
         QueryAdmission::new(
             catalog,
             self.query_host(),
@@ -545,6 +551,7 @@ mod query_owner_tests {
             tracer: None,
             scan_fragmenter: None,
             side_indexes: Arc::new(rtdb_query::SideIndexes::empty()),
+            external_tables: Arc::new(rtdb_query::ExternalTables::empty()),
         };
         let assembly = RuntimeAssembly {
             write_resolver: |_| unreachable!("stateless analytical node never constructs a write resolver"),

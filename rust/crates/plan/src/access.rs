@@ -164,6 +164,8 @@ impl ScanKeys {
                         let demand = SystemCatalog::rtdb().place_demand(id);
                         keys.system_places = Some(access_step::system_demand(keys.system_places, demand));
                     }
+                    // Another system owns the rows, so no claim of this database covers them.
+                    TableSource::External => {}
                 }
             }
             pending.extend(relation.children().into_iter().map(|child| child.as_ref()));

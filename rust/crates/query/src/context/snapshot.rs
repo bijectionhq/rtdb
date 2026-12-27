@@ -287,6 +287,7 @@ pub struct CatalogSnapshot {
     pub(crate) fragmenter: Option<Arc<dyn rtdb_query_scan::ScanFragmenter>>,
     pub(crate) fragment_origin: Option<rtdb_query_scan::FragmentOrigin>,
     pub(super) read_view: Arc<std::sync::OnceLock<Arc<rtdb_unit_store::HeldView>>>,
+    externals: Arc<crate::ExternalCatalogs>,
 }
 
 impl CatalogSnapshot {
@@ -315,7 +316,7 @@ impl CatalogSnapshot {
     }
 
     fn holding(default_database: String, databases: BTreeMap<String, DatabaseSnapshot>, transaction_scoped: bool) -> Self {
-        Self { default_database, databases: Arc::new(databases), transaction_scoped, restricts_schema: false, writes: false, system_providers: SystemProviders::default(), fragmenter: None, fragment_origin: None, read_view: Arc::default() }
+        Self { default_database, databases: Arc::new(databases), transaction_scoped, restricts_schema: false, writes: false, system_providers: SystemProviders::default(), fragmenter: None, fragment_origin: None, read_view: Arc::default(), externals: Arc::default() }
     }
 
     /// This catalog as a connection sees it that may write the default database, if `writes`.
@@ -328,6 +329,24 @@ impl CatalogSnapshot {
         self.system_providers = providers;
         self
     }
+    /// This catalog with the external tables that its statement binds and reads.
+    pub fn with_externals(mut self, externals: Arc<crate::ExternalCatalogs>) -> Self {
+        self.externals = externals;
+        self
+    }
+
+    /// The external tables that the reader sees. An external row has no label to judge, so a reader whose rows are
+    /// restricted sees none, and neither does a read whose answer can decide a write.
+    pub(crate) fn externals(&self) -> Option<&crate::ExternalCatalogs> {
+        (!self.restricts_schema && !self.transaction_scoped).then_some(self.externals.as_ref())
+    }
+
+    /// The external tables of the catalog `name`, which no database of the read has.
+    fn externals_in(&self, name: &str) -> Option<&crate::ExternalCatalogs> {
+        if self.databases.contains_key(name) { return None; }
+        self.externals().filter(|externals| externals.holds(name))
+    }
+
     /// Splits this catalog's scans into fragments wherever `fragmenter` asks.
     pub fn with_fragmenter(mut self, fragmenter: Option<Arc<dyn rtdb_query_scan::ScanFragmenter>>, origin: Option<rtdb_query_scan::FragmentOrigin>) -> Self {
         self.fragmenter = fragmenter;
@@ -513,9 +532,18 @@ impl CatalogSnapshot {
 
 impl Catalog for CatalogSnapshot {
     fn default_database(&self) -> &str { &self.default_database }
-    fn databases(&self) -> BTreeSet<String> { self.databases.keys().cloned().collect() }
-    fn table(&self, name: &QualifiedTable) -> Result<Option<TableBinding>> { self.binding(&name.database, &name.table) }
+    fn databases(&self) -> BTreeSet<String> {
+        let externals = self.externals().into_iter().flat_map(crate::ExternalCatalogs::names);
+        self.databases.keys().chain(externals).cloned().collect()
+    }
+    fn table(&self, name: &QualifiedTable) -> Result<Option<TableBinding>> {
+        match self.externals_in(&name.database) {
+            Some(externals) => Ok(externals.binding(&name.database, &name.table)),
+            None => self.binding(&name.database, &name.table),
+        }
+    }
     fn tables(&self, database: &str) -> Result<Vec<TableBinding>> {
+        if let Some(externals) = self.externals_in(database) { return Ok(externals.bindings(database)); }
         let names = self.table_name_sources(database)?.collect::<BTreeSet<_>>();
         names.into_iter().map(|(schema, table)| {
             self.binding(database, &TableRef::new(schema, table))?.ok_or_else(|| invalid(crate::errors::MISSING_TABLE, "Enumerated table has no binding"))

@@ -896,6 +896,12 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- feat(sql,session): a statement reads the tables of an external source beside the stored ones (2026-12-27, by reading). Nothing was compiled, linted, tested or proved.
+  Owes `cargo test --locked` of `rtdb-plan`, `rtdb-query`, `rtdb-query-operators`, `rtdb-sql`, `rtdb-session` and `rtdb-engine`, and `cargo test --locked -p rtdb-host --test external_tables`, which is new.
+  Every literal of `NodeServices` was found by text search, so a build of all targets has to confirm that none lacks `external_tables`.
+  Owes `python3 verification/rtdb/shell_gate.py` with `--selftest`, the Verus areas over `query/src/operators.rs` and `query/src/context/snapshot.rs`, and the generated census and inventory, which were not written again.
+  Not shown by a passing test: no Iceberg or Delta reader exists, the tests use a source in memory. A source allocates a batch before it is charged. External rows are at no cut, and nothing fences them.
+
 - feat(typed,tx,typed-memory)!: a read and its guards over the places that flow to a reader's label, sought by a posted span (2026-12-27, by reading). Nothing was compiled, tested or proved.
   Owes `cargo test --locked` of `rtdb-value`, `rtdb-typed`, `rtdb-tx`, `rtdb-fold-persisted`, `rtdb-typed-memory`, `rtdb-adapter-api`, `rtdb-database` and `rtdb-embedded`. New: the module `memory::tests::cleared_places`, `a_put_posts_the_span_of_its_row_and_a_conjunct_that_requires_one_seeks_it`, `a_cleared_selection_takes_the_places_that_flow_to_its_reader_but_those_it_leaves_out`, `a_span_is_the_one_system_column_that_a_table_declares`, and those of `value/src/place/clearance.rs`.
   Owes `lake build RTDB.Read.ClearedPlaces` in `verification/rtdb`, the Verus areas `filter_meaning`, `id_bounds`, `filter_shape`, `filter_needs`, `decision_support` and `change_reach`, and `python3 verification/rtdb/shell_gate.py --logkeeper-root verification/rtdb/.lake/packages/logkeeper` with `--selftest`. Patterns of eight shell rules changed with the code and were compared with it as text only.

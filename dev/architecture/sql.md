@@ -49,6 +49,32 @@ The positions that `window_target` computes inside the one sorted run read the s
 Scalar evaluation is total in these laws, so failure, volatility and memory admission stay separate obligations of each rule.
 `RTDB.Query.All` imports these modules, so a build of the `RTDB` library checks them.
 
+## External tables
+
+A host registers tables that another system keeps, such as the snapshots of Iceberg or Delta, in `NodeServices::external_tables`.
+`rtdb-query` owns the registry `ExternalTables` and the traits `ExternalTableSource` and `ExternalPartition`, and `rtdb-session` exports them again.
+RTDB has no reader of a lakehouse format: the host brings one that gives Arrow batches.
+
+A table is registered for one database and is named `catalog.schema.table` there, so `catalog` stands where a database name stands.
+A database of the read with the same name hides the catalog.
+Its binding has the source `TableSource::External`, and `open_external_table` gives its batches to the same filters, joins, sorts and aggregates that stored rows meet.
+A statement holds the registry as it was when the statement was admitted, so a table that is removed meanwhile is read to its end.
+A cached plan binds again, so it does not outlive a table that was removed or has other columns.
+
+The comparisons of a column with a literal or a parameter are offered to the source as `ExternalFilter`.
+They are advice: the engine tests every predicate again, so a source that ignores them gives the same answer.
+Each batch is checked against the schema that was registered and is charged to the memory of the statement before an operator sees it.
+The source allocates the batch before that charge, so the charge does not bound what one batch of a source takes.
+
+An external row lies outside every guarantee that RTDB gives for its own rows:
+
+- It is read when the statement runs and at no cut. A snapshot token or an exact basis fixes the stored side alone, and a page that is asked again may differ. A source that has to repeat an answer registers a table over one fixed snapshot.
+- It has no valid time, no system time and no system column. A temporal clause on it is refused, and a default of the statement does not reach it.
+- No claim covers it, so a read-write transaction and a write see no external table. An erase does not reach it.
+- It has no label, so a reader whose rows are restricted sees no external table.
+- The planner knows no row count for it and splits it into no fragments. The partitions of a scan are read one after another.
+- `information_schema` and `pg_catalog` do not list it.
+
 ## Ordered slices
 
 `rtdb_plan::prepare` uses `fuse_bounds` to rebuild only a successful path to an unfetched sort.

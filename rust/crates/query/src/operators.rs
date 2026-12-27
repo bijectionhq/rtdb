@@ -107,8 +107,8 @@ fn open_batch_cursor_with_state(
         let already_in_operator = execution.context.operator_root.is_some();
         let mut execution = execution.in_operator();
         let context = Arc::clone(&execution.context);
-        let metadata_scan = matches!(physical.operator(), Op::Scan { source: TableSource::System(_), .. });
-        let reports = step::reports_itself(already_in_operator, metadata_scan);
+        let reported_by_source = matches!(physical.operator(), Op::Scan { source: TableSource::System(_) | TableSource::External, .. });
+        let reports = step::reports_itself(already_in_operator, reported_by_source);
         let analysis = match execution.analysis.clone() {
             Some(node) => Some(node),
             None if reports && crate::context::operator_evidence_enabled(&context) => {
@@ -298,6 +298,7 @@ async fn build_complex_batches_inner(
         Op::Values { rows } => open_values(rows, runtime.schema().len(), execution).await,
         Op::List { expr, page_rows, .. } => Ok(Some(Box::new(execution.open_list(expr.clone(), page_rows).await?))),
         Op::Scan { scan, source: TableSource::System(id), .. } => Ok(Some(open_system_relation(scan, id, &runtime, execution).await?)),
+        Op::Scan { scan, source: TableSource::External, .. } => Ok(Some(open_external_table(scan, &runtime, execution).await?)),
         Op::ColumnTable { expr, .. } => open_column_table(expr, execution).await,
         Op::Let { binding, .. } => build_materialized_columns(&runtime, binding, execution).await,
         Op::Reference { binding } => open_reference(binding, execution).await,
@@ -957,15 +958,30 @@ async fn open_system_relation(scan: &rtdb_plan::Scan, id: rtdb_plan::SystemRelat
     let execution = execution.in_operator();
     execution.context.check_cancelled()?;
     let reservation = state_reservation(runtime, &execution)?;
-    let analysis = execution.analysis.clone();
-    let context = Arc::clone(&execution.context);
-    let input = crate::catalog_relation::open_system_scan(scan, id, &context).await?;
+    let input = crate::catalog_relation::open_system_scan(scan, id, &execution.context).await?;
+    tested_source(input, scan, runtime, &execution, reservation)
+}
+
+async fn open_external_table(scan: &rtdb_plan::Scan, runtime: &Arc<EmittedRelation>, execution: Execution) -> Result<BoxBatchCursor> {
+    let execution = execution.in_operator();
+    execution.context.check_cancelled()?;
+    let reservation = state_reservation(runtime, &execution)?;
+    let input = crate::external::open_external_scan(scan, runtime.schema(), execution.clone()).await?;
+    tested_source(input, scan, runtime, &execution, reservation)
+}
+
+/// The rows of `input` that pass the predicates of `scan`, which its source did not test, reported as one operator.
+fn tested_source(
+    input: BoxBatchCursor, scan: &rtdb_plan::Scan, runtime: &Arc<EmittedRelation>, execution: &Execution,
+    reservation: Arc<rtdb_budget::memory::MemoryReservation>,
+) -> Result<BoxBatchCursor> {
     let batches: BoxBatchCursor = match rtdb_plan::tested_in_order(scan.predicates.iter().cloned()) {
         Some(predicate) => Box::new(BatchFilter::new(input, runtime.schema().clone(), predicate, execution.expressions())?),
         None => input,
     };
     let batches = retain_batch_state(batches, reservation);
-    Ok(crate::trace::wrap_batches(crate::analysis::wrap_batches(batches, analysis.clone(), &context), analysis, runtime.physical(), &context))
+    let (analysis, context) = (execution.analysis.clone(), &execution.context);
+    Ok(crate::trace::wrap_batches(crate::analysis::wrap_batches(batches, analysis.clone(), context), analysis, runtime.physical(), context))
 }
 
 fn open_stored_scan_boxed(

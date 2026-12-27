@@ -1430,6 +1430,8 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
 
     fn base_table_requested_columns(&self, binding: &TableBinding, visible: &[String], purpose: TablePurpose) -> Vec<String> {
         let mut requested = visible.to_vec();
+        // An external row has no identity and no history here, so a system column of it is an unknown name.
+        if binding.source().is_external() { return requested; }
         for col in rtdb_format::SystemColumn::NAMED {
             let name = col.name();
             if !requested.iter().any(|column| column == name) { requested.push(name.into()); }
@@ -1507,6 +1509,13 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         }
         let (valid_time, system_time, clamp_valid_time) = self.bind_temporal_clauses(temporal, purpose == TablePurpose::Mutation)?;
         let binding = resolve_table(self.queries.input.catalog, &names, &self.queries.input.options.search_path)?;
+        let (valid_time, system_time) = if binding.source().is_external() {
+            if purpose != TablePurpose::Query { return Err(error("An external table is read only")); }
+            if !temporal.is_empty() { return Err(error("An external table has no valid time and no system time")); }
+            (TemporalFilter::Default, TemporalFilter::Default)
+        } else {
+            (valid_time, system_time)
+        };
         let (qualifier, visible) = Self::base_table_visible_columns(&binding, alias);
         let requested = self.base_table_requested_columns(&binding, &visible, purpose);
         let field_qualifier = if purpose == TablePurpose::Query {

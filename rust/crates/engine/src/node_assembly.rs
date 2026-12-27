@@ -78,6 +78,7 @@ pub fn local_services(effects: &rtdb_effects::Effects, metrics: Arc<dyn CatalogM
         tracer: None,
         scan_fragmenter: None,
         side_indexes: default_side_indexes().expect("built-in side-index plug-ins have distinct KindIds"),
+        external_tables: Arc::new(rtdb_query::ExternalTables::empty()),
     }
 }
 

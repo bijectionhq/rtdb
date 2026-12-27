@@ -180,6 +180,7 @@ fn local_for(effects: &rtdb_effects::Effects) -> NodeServices {
         tracer: None,
         scan_fragmenter: None,
         side_indexes: Arc::clone(INDEXES.get_or_init(|| rtdb_engine::node_assembly::default_side_indexes().unwrap())),
+        external_tables: Arc::new(rtdb_query::ExternalTables::empty()),
     }
 }
 

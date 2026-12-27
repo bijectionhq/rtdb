@@ -28,6 +28,17 @@
 -- The captured cap and any narrower statement cap remain in force when the resulting token is redeemed again.
 -- A fast parameter projection runs in that same execution context.
 
+---- External tables
+
+-- A host registers a table that another system keeps under a catalog, a schema and a table name, for the statements of one database.
+-- A query reads it through the operators that read stored tables, so one statement joins, filters and aggregates rows of both.
+-- A statement binds and reads the registry as it was at its admission.
+-- A source may use the filters that it is offered or ignore them, and the answer is the same, because each predicate is tested again.
+-- A batch that differs from the registered schema ends the statement as a fault.
+-- External rows are read at no cut of the database. No snapshot token, claim or erase covers them.
+-- A temporal clause on an external table is refused, and its rows have no system columns.
+-- A write, a read-write transaction and a reader whose rows are restricted see no external table.
+
 ---- Scalar expressions
 
 -- Operators bind by level, loosest first: OR, AND, NOT, comparisons and IS, pattern predicates (IN, BETWEEN, LIKE, regular expressions, period predicates), string and bitwise operators, + and -, * / %, prefix signs, JSON access, AT TIME ZONE.

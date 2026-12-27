@@ -13,6 +13,7 @@ mod registry_step;
 
 mod point_read;
 mod side_indexes;
+mod external;
 mod text_score_admission;
 mod text_scores;
 pub use text_scores::TextStatisticsFootprint;
@@ -55,6 +56,7 @@ mod join_statistics;
 mod query_cpu;
 
 pub use side_indexes::SideIndexes;
+pub use external::{ExternalComparison, ExternalCatalogs, ExternalFilter, ExternalPartition, ExternalScan, ExternalTableName, ExternalTableSource, ExternalTables};
 pub use scan_admission::{LaneConcurrencyGate, LaneConcurrencyLimits, LaneConcurrencySnapshot, LanePermit, ScanAdmissionBudget, TrafficLane};
 pub use context::{CatalogSnapshot, DatabaseSnapshot, DeliveryGuard, HeldJudgement, LostFile, MaterializedDelivery, MemoryDatabase, Observation, QueryAdmission, QueryBinding, QueryContext, QueryDeliveryGuard, QueryHost, QueryOptions, ReadSettings, StatementSettings, Unguarded};
 pub use rtdb_lang::Asker;

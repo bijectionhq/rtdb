@@ -19,6 +19,7 @@ pub fn local_services(
         scan_fragmenter: None,
         side_indexes: rtdb_engine::node_assembly::default_side_indexes()
             .expect("built-in side-index plug-ins have distinct KindIds"),
+        external_tables: Arc::new(rtdb_query::ExternalTables::empty()),
     }
 }
 

@@ -46,6 +46,8 @@ pub enum TableSource {
     Stored,
     #[serde(rename = "Virtual")]
     System(SystemRelationId),
+    /// Rows that another system keeps, which a registered source reads. They have no history, no cut and no claim here.
+    External,
 }
 
 impl TableSource {
@@ -61,10 +63,14 @@ impl TableSource {
         matches!(self, Self::System(_))
     }
 
+    pub fn is_external(self) -> bool {
+        matches!(self, Self::External)
+    }
+
     pub fn system_id(self) -> Option<SystemRelationId> {
         match self {
             Self::System(id) => Some(id),
-            Self::Stored => None,
+            Self::Stored | Self::External => None,
         }
     }
 
@@ -408,6 +414,11 @@ impl TableBinding {
         let table = TableRef::new(schema, table);
         let oid = Some(rtdb_lang::pg_catalog::table_oid(None, &table));
         Self { name: QualifiedTable { database: database.into(), table }, oid, columns, source: TableSource::System(id), backfilled: BTreeMap::new(), dropped: Default::default() }
+    }
+
+    /// A table of an external catalog, which stands where a database stands in its name.
+    pub fn external(name: QualifiedTable, columns: StructFields<LogicalType>) -> Self {
+        Self { name, oid: None, columns, source: TableSource::External, backfilled: BTreeMap::new(), dropped: Default::default() }
     }
 
     /// Resolves the type of a column's stored cells, including system columns absent from document schemas.

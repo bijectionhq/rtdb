@@ -150,6 +150,7 @@ pub(crate) struct DatabaseFactory {
     pub execution_observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
     pub tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
     pub side_indexes: Arc<rtdb_query::SideIndexes>,
+    pub external_tables: Arc<rtdb_query::ExternalTables>,
     /// This node's count of transactions refused after their client read inside them, shared by its attachments.
     pub interactive_conflicts: Arc<crate::connection::InteractiveConflicts>,
 }
