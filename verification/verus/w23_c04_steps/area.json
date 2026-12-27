@@ -16,6 +16,7 @@
   ],
   "required_functions": {
     "proof::held_keys_step::same_texts": "rust/crates/adapter-services/src/protocol/interests/held_keys_step.rs",
+    "proof::egress_step::waits_for_client": "rust/crates/grpc/src/egress_step.rs",
     "proof::egress_step::unread": "rust/crates/grpc/src/egress_step.rs",
     "proof::egress_step::ends_in_order": "rust/crates/grpc/src/egress_step.rs",
     "proof::observed_step::with_tag": "rust/crates/telemetry/src/metrics/observed_step.rs",
@@ -53,6 +54,23 @@
     "proof::laws::a_long_is_read_as_written": "verification/verus/w23_c04_steps/laws.rs"
   },
   "controls": {
+    "grpc_idle_after_end": {
+      "defect": "Restarts the idle timer after the last item when the stream is exhausted.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/egress_step.rs",
+          "find": "matches!(ready, Some(Some(_)))",
+          "replace": "matches!(ready, Some(_))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/egress_step.rs",
+          "function": "waits_for_client",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "grpc_unpulled_limit_is_exclusive": {
       "defect": "An unread stream at the limit is kept open.",
       "mutate": [

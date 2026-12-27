@@ -150,7 +150,11 @@ impl http_body::Body for EgressBody {
                 return this.lapse(std::io::Error::new(std::io::ErrorKind::TimedOut, "The client stopped reading its answer"));
             };
             let polled = Pin::new(body).poll_frame(cx);
-            if matches!(polled, Poll::Ready(Some(_))) {
+            let ready = match &polled {
+                Poll::Pending => None,
+                Poll::Ready(item) => Some(item),
+            };
+            if egress_step::waits_for_client(ready) {
                 answer.unpulled = Some(HeldSince::now(&this.clock));
             }
             polled

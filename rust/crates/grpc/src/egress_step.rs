@@ -28,6 +28,18 @@ pub(crate) fn ends_in_order(ended: bool, inner: Option<bool>) -> bool {
     }
 }
 
+/// A pending poll and an exhausted body both leave the idle clock stopped.
+/// Any returned item, including an error, hands the next pull back to the client.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> match ready {
+        None => false,
+        Some(item) => (*item) is Some,
+    },
+))]
+pub(super) fn waits_for_client<T>(ready: Option<&Option<T>>) -> bool {
+    matches!(ready, Some(Some(_)))
+}
+
 /// Which observation the watcher needs before it can drop a body.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -59,4 +71,13 @@ fn the_idle_limit_includes_its_boundary_but_never_a_pending_poll() {
     assert_eq!(unread(Some(29), 30), Unread::WithinLimit);
     assert_eq!(unread(Some(30), 30), Unread::Release);
     assert_eq!(unread(Some(31), 30), Unread::Release);
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_a_returned_item_restarts_the_idle_clock() {
+    assert!(!waits_for_client::<u8>(None));
+    assert!(!waits_for_client::<u8>(Some(&None)));
+    assert!(waits_for_client(Some(&Some(Ok::<_, ()>(1)))));
+    assert!(waits_for_client(Some(&Some(Err::<(), _>(1)))));
 }

@@ -183,7 +183,7 @@ impl MeteredBody {
         let held = request_body_step::with_frame(self.framing.partial, data.len());
         self.hold(held)?;
         let completed = self.framing.advance(data);
-        let first = !data.is_empty() && !std::mem::replace(&mut self.begun, true);
+        let first = request_body_step::first_bytes(&mut self.begun, data.len());
         let from = self.stall.as_ref().map(|(_, from)| *from);
         if request_body_step::reset_timer(first, completed, self.framing.partial, from, SMALL) {
             self.stall = None;

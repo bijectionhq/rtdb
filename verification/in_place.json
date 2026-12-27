@@ -54448,6 +54448,7 @@
         "rtdb_grpc::deadline::deadline_step::stream_ended": "rust/crates/grpc/src/deadline_step.rs",
         "rtdb_grpc::egress::egress_step::ends_in_order": "rust/crates/grpc/src/egress_step.rs",
         "rtdb_grpc::egress::egress_step::unread": "rust/crates/grpc/src/egress_step.rs",
+        "rtdb_grpc::egress::egress_step::waits_for_client": "rust/crates/grpc/src/egress_step.rs",
         "rtdb_grpc::login::login_step::accept_bearer": "rust/crates/grpc/src/login_step.rs",
         "rtdb_grpc::login::login_step::has_identity": "rust/crates/grpc/src/login_step.rs",
         "rtdb_grpc::login::login_step::header_count": "rust/crates/grpc/src/login_step.rs",
@@ -54463,6 +54464,7 @@
         "rtdb_grpc::origin::origin_step::unique": "rust/crates/grpc/src/origin_step.rs",
         "rtdb_grpc::relayed_call::Opening::takes": "rust/crates/grpc/src/relayed_call.rs",
         "rtdb_grpc::request_body::request_body_step::body_left": "rust/crates/grpc/src/request_body_step.rs",
+        "rtdb_grpc::request_body::request_body_step::first_bytes": "rust/crates/grpc/src/request_body_step.rs",
         "rtdb_grpc::request_body::request_body_step::frame_take": "rust/crates/grpc/src/request_body_step.rs",
         "rtdb_grpc::request_body::request_body_step::large_budget": "rust/crates/grpc/src/request_body_step.rs",
         "rtdb_grpc::request_body::request_body_step::large_message": "rust/crates/grpc/src/request_body_step.rs",
@@ -54506,6 +54508,12 @@
           "find": "Some(parsed) => parsed,",
           "replace": "Some(None) => Some(interactive), Some(parsed) => parsed,"
         },
+        "grpc_idle_after_end": {
+          "function": "rtdb_grpc::egress::egress_step::waits_for_client",
+          "file": "rust/crates/grpc/src/egress_step.rs",
+          "find": "matches!(ready, Some(Some(_)))",
+          "replace": "matches!(ready, Some(_))"
+        },
         "grpc_isolated_watch_goes_direct": {
           "function": "rtdb_grpc::admission::admission_step::routes_answers",
           "file": "rust/crates/grpc/src/admission_step.rs",
@@ -54547,6 +54555,12 @@
           "file": "rust/crates/grpc/src/request_body_step.rs",
           "find": "    remaining - taken",
           "replace": "    remaining"
+        },
+        "w20_c13_request_body_empty_starts_call": {
+          "function": "rtdb_grpc::request_body::request_body_step::first_bytes",
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "find": "let first = !*begun && received != 0;",
+          "replace": "let first = !*begun;"
         },
         "w20_c13_request_body_frame_take": {
           "function": "rtdb_grpc::request_body::request_body_step::frame_take",

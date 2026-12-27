@@ -100,6 +100,19 @@ pub(crate) fn needs_timer(size: usize, begun: bool) -> bool {
     size != 0 || !begun
 }
 
+/// An empty frame cannot start a call or renew its first-message timer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    *final(begun) <==> (*old(begun) || received > 0),
+    out <==> (!*old(begun) && *final(begun)),
+))]
+pub(super) fn first_bytes(begun: &mut bool, received: usize) -> bool {
+    let first = !*begun && received != 0;
+    if first {
+        *begun = true;
+    }
+    first
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (first || completed || match from {
         Some(start) => progress(size, start, quantum),
@@ -112,4 +125,17 @@ pub(crate) fn reset_timer(first: bool, completed: bool, size: usize, from: Optio
         None => false,
     };
     first || completed || grew
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_the_first_nonempty_frame_starts_the_call() {
+    let mut begun = false;
+    assert!(!first_bytes(&mut begun, 0));
+    assert!(!begun);
+    assert!(first_bytes(&mut begun, 1));
+    assert!(begun);
+    assert!(!first_bytes(&mut begun, 0));
+    assert!(!first_bytes(&mut begun, 1));
+    assert!(begun);
 }

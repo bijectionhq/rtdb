@@ -1279,7 +1279,7 @@ class TrustShellTests(ShellCase):
             ("a pending poll clears the idle time and only a returned frame restarts it",
              "answer.unpulled = None;", ""),
             ("a pending poll clears the idle time and only a returned frame restarts it",
-             "if matches!(polled, Poll::Ready(Some(_))) {", "if polled.is_pending() {"),
+             "if egress_step::waits_for_client(ready) {", "if polled.is_pending() {"),
             ("a taken body cannot signal a clean end before the client sees the error",
              "egress_step::ends_in_order(self.ended,", "egress_step::ends_in_order(true,"),
             ("an answer its client stopped reading leaves without being polled, and its connection after it",

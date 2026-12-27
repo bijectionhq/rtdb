@@ -30,6 +30,7 @@
     "proof::request_body_step::with_frame": "rust/crates/grpc/src/request_body_step.rs",
     "proof::request_body_step::message_complete": "rust/crates/grpc/src/request_body_step.rs",
     "proof::request_body_step::needs_timer": "rust/crates/grpc/src/request_body_step.rs",
+    "proof::request_body_step::first_bytes": "rust/crates/grpc/src/request_body_step.rs",
     "proof::request_body_step::reset_timer": "rust/crates/grpc/src/request_body_step.rs",
     "proof::cold_tier_step::file_size": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
     "proof::cold_tier_step::patch_share": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
@@ -391,6 +392,23 @@
         {
           "file": "rust/crates/grpc/src/request_body_step.rs",
           "function": "needs_timer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_request_body_empty_starts_call": {
+      "defect": "Counts an empty data frame as progress on a call that has not started.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "find": "let first = !*begun && received != 0;",
+          "replace": "let first = !*begun;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "function": "first_bytes",
           "category": "postcondition not satisfied"
         }
       ]
