@@ -34,6 +34,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::read_bound::read_bound": "rust/crates/fold-persisted/src/head/sketches/read_bound.rs",
     "proof::layout_step::same_arity": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
     "proof::layout_step::same_name": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
     "proof::layout_step::document_charge": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
@@ -50,6 +51,23 @@
     "proof::laws::a_refusal_is_the_callers": "verification/verus/byte_sum/laws.rs"
   },
   "controls": {
+    "sketch_directory_is_free": {
+      "defect": "The sketch reader funds the decoded statistics but omits the fixed directory allowance.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/sketches/read_bound.rs",
+          "find": ".plus(0x10_0000)",
+          "replace": ".plus(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/sketches/read_bound.rs",
+          "function": "read_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_matching_prefix_is_enough": {
       "defect": "A shorter left layout loses the trailing fields of the right layout.",
       "mutate": [
