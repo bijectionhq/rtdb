@@ -29774,12 +29774,6 @@ rust/crates/reclaim/src/physical.rs	metric	shell	dispatches the generated incide
 rust/crates/reclaim/src/physical.rs	needs_masking	shell	compares the two optional ledger marks in their native order as required by the erase receipt
 rust/crates/reclaim/src/physical.rs	retirement_deadline	shell	translates the three folded deadline variants into the retirement timestamp required by the erase receipt
 rust/crates/reclaim/src/plaintext_hold.rs	fits	shell	passes the full nanosecond period and place to fits_nanos
-rust/crates/reclaim/src/plaintext_hold.rs	holds	shell	passes the stored hold and supplied clock to within
-rust/crates/reclaim/src/plaintext_hold.rs	new	shell	requires owner_fits on the full hold and wait in nanoseconds before storing the start and hold
-rust/crates/reclaim/src/plaintext_hold.rs	next_look	shell	looks_at_end decides between the end of the hold and the periodic look
-rust/crates/reclaim/src/plaintext_hold.rs	over	shell	waits until holds says no, and next_look says until when
-rust/crates/reclaim/src/plaintext_hold.rs	saw	shell	redates decides from the ticks and the suspend counts of both reads
-rust/crates/reclaim/src/plaintext_hold.rs	within	shell	samples suspend-inclusive elapsed time and passes both durations to within_micros
 rust/crates/reclaim/src/reach.rs	add_cold_manifest_for_birth	shell	inserts the manifest and references into the historical walk
 rust/crates/reclaim/src/reach.rs	add_cold_manifest_for_root	shell	inserts the manifest and referenced objects into current evidence
 rust/crates/reclaim/src/reach.rs	birth_may_share	shell	passes birth catalog membership and gaps to the walk verdict
