@@ -4,7 +4,9 @@
     "rust/crates/maintenance/src/jobs/refusals.rs"
   ],
   "flags": [
-    "--no-external-by-default"
+    "--no-external-by-default",
+    "--cfg",
+    "refused_files_model"
   ],
   "required_functions": {
     "proof::refusal_step::blame": "rust/crates/maintenance/src/jobs/refusal_step.rs",
