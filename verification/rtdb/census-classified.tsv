@@ -198,7 +198,8 @@ rust/crates/adapter-api/src/evidence/fork_discard.rs	from	shell	Copies child, pa
 rust/crates/adapter-api/src/evidence/fork_discard.rs	reservation_pool	shell	Projects the directory reply, passing database identity, full query equality, fallback generation and pool width to route.
 rust/crates/adapter-api/src/evidence/fork_discard.rs	reservation_route	shell	Forwards parent, child and feed from the exact route query to the directory request.
 rust/crates/adapter-api/src/evidence/fork_discard.rs	verify	shell	Checks the wire coordinates and both digests before delegating the unborn receipt to verify_unborn.
-rust/crates/adapter-api/src/evidence/limit.rs	admitted_bound	shell	projects the protobuf class and feed position into delivery_limit, told, row_delivery and cell_delivery and forwards their complete coordinates
+rust/crates/adapter-api/src/evidence/limit.rs	admitted_bound	shell	Forwards the classified limit and original feed coordinates to delivery_limit, told, row_delivery and cell_delivery.
+rust/crates/adapter-api/src/evidence/limit.rs	limit_class	shell	Projects the protobuf kind into the unknown, page byte or other class consumed by delivery_limit.
 rust/crates/adapter-api/src/evidence/lineage.rs	lineage	shell	opens the birth and each marker and has their chain checked
 rust/crates/adapter-api/src/evidence/lineage.rs	one_chain	shell	lineage_w41_step::claim_of names the end; ChainPage decides on the chain
 rust/crates/adapter-api/src/evidence/lineage.rs	restore	shell	lineage_w41_step::is_restore decides; opens one marker and names each refusal

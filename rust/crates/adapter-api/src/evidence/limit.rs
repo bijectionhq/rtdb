@@ -9,14 +9,18 @@ pub enum Bound {
     Delivery { item: Delivery, bytes: u64 },
 }
 
+fn limit_class(kind: LimitKind) -> LimitClass {
+    match kind {
+        LimitKind::Unspecified => LimitClass::Unknown,
+        LimitKind::PageBytes => LimitClass::PageBytes,
+        _ => LimitClass::Other,
+    }
+}
+
 impl LimitExceeded {
     pub fn admitted_bound(&self) -> Result<Bound, Malformed> {
         let kind = LimitKind::try_from(self.kind).map_err(|_| Malformed::UnknownClass)?;
-        let class = match kind {
-            LimitKind::Unspecified => LimitClass::Unknown,
-            LimitKind::PageBytes => LimitClass::PageBytes,
-            _ => LimitClass::Other,
-        };
+        let class = limit_class(kind);
         let (item, bytes) = match delivery_limit(class, self.feed_item.as_ref(), self.limit) {
             DeliveryLimit::UnknownClass => return Err(Malformed::UnknownClass),
             DeliveryLimit::Ordinary => return Ok(Bound::Ordinary { kind, limit: self.limit }),

@@ -9,6 +9,10 @@ class ReadShellTests(ShellCase):
             "change-feed", "only a recognized page byte limit can identify a delivery",
             "_ => LimitClass::Other,", ("_ => LimitClass::PageBytes,",),
         )
+        self.check_rejected_replacements(
+            "change-feed", "only a recognized page byte limit can identify a delivery",
+            "let class = limit_class(kind);", ("let class = limit_class(LimitKind::PageBytes);",),
+        )
         law = "a positive delivery ceiling is paired with the original row or Cell coordinate"
         for original, mutant in (
             ("delivery_limit(class, self.feed_item.as_ref(), self.limit)", "delivery_limit(class, None, self.limit)"),
