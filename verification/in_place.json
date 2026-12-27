@@ -142202,6 +142202,7 @@
         "rtdb_typed_engine::seek::seek_w35_step::leading_fields": "rust/crates/typed-engine/src/seek/seek_w35_step.rs",
         "rtdb_typed_engine::seek::seek_w35_step::range_rank": "rust/crates/typed-engine/src/seek/seek_w35_step.rs",
         "rtdb_typed_engine::storage::batch::batch_step::independent_query": "rust/crates/typed-engine/src/storage/batch/batch_step.rs",
+        "rtdb_typed_engine::storage::batch::batch_step::record_direct": "rust/crates/typed-engine/src/storage/batch/batch_step.rs",
         "rtdb_typed_engine::submit::distinct::index": "rust/crates/typed-engine/src/submit/distinct.rs",
         "rtdb_typed_engine::submit::global_changes::page_cut::page_cut": "rust/crates/typed-engine/src/submit/global_changes/page_cut.rs",
         "rtdb_typed_engine::submit::global_changes::page_step::count_valid": "rust/crates/typed-engine/src/submit/global_changes/page_step.rs",
@@ -142582,6 +142583,13 @@
           "find": "    current && selected && beyond",
           "replace": "    current && selected",
           "defect": "A row tied with the cursor is returned twice."
+        },
+        "batch_step_record_direct": {
+          "function": "rtdb_typed_engine::storage::batch::batch_step::record_direct",
+          "file": "rust/crates/typed-engine/src/storage/batch/batch_step.rs",
+          "find": "    matches!(eligibility, Some(true))",
+          "replace": "    eligibility.is_some()",
+          "defect": "A direct read records a query whose evidence cannot be reproduced."
         },
         "block_is_read_over_the_moved_one": {
           "function": "rtdb_typed_engine::judge::bounds::moved::Moved::read_block",

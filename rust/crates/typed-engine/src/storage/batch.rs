@@ -59,7 +59,7 @@ pub struct DirectRead<'a> {
 
 impl DirectRead<'_> {
     /// Whether the answer must keep the evidence that a recording of it needs.
-    pub fn records(&self) -> bool { self.batch.records && can_record(self.query) }
+    pub fn records(&self) -> bool { batch_step::record_direct(self.batch.records.then(|| can_record(self.query))) }
 }
 
 pub struct DirectAnswer {
@@ -105,10 +105,9 @@ impl<'a> TypedBatch<'a> {
     }
 }
 
-/// Each query is answered once, by the store where it can and else with the others in one shared evaluation.
-pub async fn evaluate<V: TypedReadView>(
+async fn direct_answers<V: TypedReadView>(
     view: &mut V, budget: &mut V::Budget, batch: &TypedBatch<'_>, queries: &[Query],
-) -> Result<Evaluated> {
+) -> Result<(BTreeMap<usize, DirectAnswer>, Vec<usize>)> {
     let mut direct = BTreeMap::new();
     let mut shared = Vec::new();
     for (index, query) in queries.iter().enumerate() {
@@ -125,12 +124,20 @@ pub async fn evaluate<V: TypedReadView>(
             }
         }
     }
+    Ok((direct, shared))
+}
+
+/// Each query is answered once, by the store where it can and else with the others in one shared evaluation.
+pub async fn evaluate<V: TypedReadView>(
+    view: &mut V, budget: &mut V::Budget, batch: &TypedBatch<'_>, queries: &[Query],
+) -> Result<Evaluated> {
+    let (direct, shared) = direct_answers(view, budget, batch, queries).await?;
     if direct.is_empty() {
         view.admit(queries, batch.definitions);
         let result = batch.pages(view, budget, queries, batch.report).await?;
         return Ok(Evaluated { result, columns: BTreeMap::new() });
     }
-    let mut rest = if shared.is_empty() {
+    let rest = if shared.is_empty() {
         ReadResult { answers: Vec::new(), fuse_inputs: BTreeMap::new(), work: Vec::new() }
     } else {
         let asked: Vec<_> = shared.iter().filter_map(|index| queries.get(*index)).cloned().collect();
@@ -145,6 +152,13 @@ pub async fn evaluate<V: TypedReadView>(
             }
         }
     };
+    assemble_answers(batch, queries, direct, &shared, rest)
+}
+
+fn assemble_answers(
+    batch: &TypedBatch<'_>, queries: &[Query], mut direct: BTreeMap<usize, DirectAnswer>,
+    shared: &[usize], mut rest: ReadResult,
+) -> Result<Evaluated> {
     let fuse_inputs = shared.iter().enumerate()
         .filter_map(|(position, index)| Some((*index, rest.fuse_inputs.remove(&position)?))).collect();
     let (mut answers, mut work, mut columns) = (Vec::with_capacity(queries.len()), Vec::new(), BTreeMap::new());

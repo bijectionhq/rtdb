@@ -37140,12 +37140,22 @@ rust/crates/typed-engine/src/read/expiry_rows.rs	selects	shell	projects expiry m
 rust/crates/typed-engine/src/recorded_answer.rs	agrees_spatial	shell	feeds admitted staged rows to the replay window and dispatches to the region or distance walk
 rust/crates/typed-engine/src/recorded_answer.rs	agrees_spatial_distance	shell	charges reached versions, submits competitive pieces to the ranked window and asks the probe to widen while pieces remain
 rust/crates/typed-engine/src/recorded_answer.rs	spatial_pieces	shell	groups slices accepted by spatial_replay_row_admitted by place, id and version
+rust/crates/typed-engine/src/storage.rs	changes	shell	forwards the captured change stream to feed::page
+rust/crates/typed-engine/src/storage.rs	read	shell	forwards the captured view, budget and queries to batch::evaluate
+rust/crates/typed-engine/src/storage.rs	redeem	shell	forwards the captured view, budget and recorded count to batch::redeem
+rust/crates/typed-engine/src/storage/batch.rs	admit	shell	the default view prepares nothing and Redemption binds its single query with query_at
+rust/crates/typed-engine/src/storage/batch.rs	assemble_answers	shell	joins direct answers and shared results in request order and records their work and column slots
+rust/crates/typed-engine/src/storage/batch.rs	direct	shell	returns no store-specific answer by default so the shared evaluator owns the query
+rust/crates/typed-engine/src/storage/batch.rs	direct_answers	shell	asks the store for admitted queries and collects shared indices, reporting finished work on refusal
+rust/crates/typed-engine/src/storage/batch.rs	records	shell	projects the batch recording request and can_record result into record_direct
+rust/crates/typed-engine/src/storage/batch.rs	unanswered	shell	constructs the typed QUERY_EXECUTION_FAILED anomaly for an absent result slot
 rust/crates/typed-engine/src/storage/census.rs	page	shell	selects the window of the hold or the inventory, offers the occupancy of the store and seals the page that finish selects
 rust/crates/typed-engine/src/storage/batch.rs	admits_direct	shell	independent_query and the query check decide; names the definition that a store may answer under
 rust/crates/typed-engine/src/storage/batch.rs	evaluate	shell	asks the store for each admitted query and the shared evaluation for the rest, then joins answers, work and columns in request order
 rust/crates/typed-engine/src/storage/batch.rs	pages	shell	passes the batch to the shared evaluation
 rust/crates/typed-engine/src/storage/batch.rs	record_refused	shell	puts the work of each finished query in its slot
 rust/crates/typed-engine/src/storage/batch.rs	redeem	shell	rebinds the cursor, counts again and attaches the page of contributors
+rust/crates/typed-engine/src/storage/feed.rs	map	shell	projects a covered page and forwards restore and expiration markers unchanged
 rust/crates/typed-engine/src/storage/feed.rs	page	shell	asks the store for its window and then for the events, and ends a feed whose erase no event tells
 rust/crates/typed-engine/src/storage/feed.rs	resident	shell	takes the page of a store that holds its history in memory on its first poll
 rust/crates/typed-engine/src/place_census.rs	retained_context	shell	hashes the selection, floor, scope, erasure and inventory into the continuation context

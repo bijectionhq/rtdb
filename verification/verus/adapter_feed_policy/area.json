@@ -32,7 +32,8 @@
     "proof::read_policy::record_batch": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
     "proof::read_policy::record_system_from": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
     "proof::read_policy::resume_key": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
-    "proof::read_policy::work_boundary": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs"
+    "proof::read_policy::work_boundary": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+    "proof::batch_step::record_direct": "rust/crates/typed-engine/src/storage/batch/batch_step.rs"
   },
   "controls": {
     "publish_unrequested_series_columns": {
@@ -439,6 +440,23 @@
         {
           "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
           "function": "resume_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_feed_policy_record_direct": {
+      "defect": "A direct read records a query whose evidence cannot be reproduced.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/storage/batch/batch_step.rs",
+          "find": "    matches!(eligibility, Some(true))",
+          "replace": "    eligibility.is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/storage/batch/batch_step.rs",
+          "function": "record_direct",
           "category": "postcondition not satisfied"
         }
       ]
