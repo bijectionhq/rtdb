@@ -65,7 +65,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
+        "rust/crates/adapter-services/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
         "the hosted discard passes its routed child and original feed and retry keys": "Request::DiscardFork\\(req\\) => self\\.dispatch_discard\\(caller, creator, capability, req\\)\\.await,[\\s\\S]*?async fn dispatch_discard\\([^)]*\\) -> Ordered<Done> \\{\\s*let before = Refused::before_order;\\s*if req\\.mode != Some\\(proto::ForkMode::Order\\) \\{\\s*return Err\\(before\\(Reason::Unsupported\\(Unsupported \\{ feature: \"mode\"\\.into\\(\\) \\}\\)\\)\\);\\s*\\}\\s*let child = req\\.child;[^{}]*?let order = fork_discard_order\\(self\\.desk\\.cell\\(\\), &self\\.pool, &req\\);\\s*let target = ForkDiscardTarget \\{\\s*parent: req\\.parent,\\s*cut: req\\.cut,\\s*filtered: req\\.filter\\.is_some\\(\\),\\s*feed_key: req\\.feed_key\\.clone\\(\\),\\s*\\};\\s*let named = target\\.clone\\(\\);\\s*let cell_req = LifecycleRequest::DiscardFork \\{\\s*child: child_name,\\s*pool: self\\.pool\\.clone\\(\\),\\s*db: child,\\s*order,\\s*target,\\s*\\};",
@@ -158,7 +158,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
+        "rust/crates/adapter-services/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
         "a hosted caller learns the end only of a fork that is tied to its parent": "let ours = hosted_step::replay_parent\\(capability\\.is_some\\(\\), recorded\\.is_some\\(\\), None\\)\\s*\\|\\| self\\.ended_fork_of\\(&key, \\(parent_db, child\\), birth\\.as_deref\\(\\)\\)\\.await\\.map_err\\(before\\)\\?;\\s*let lost = matches!\\(&end, DatabaseEnd::Lost\\(_\\)\\);\\s*match hosted_step::replay_end\\(end, ours, unread, lost\\) \\{\\s*hosted_step::EndReplay::Disclose\\(end\\) => match told_end\\(child, &end\\) \\{\\s*Reason::Gone\\(gone\\) => Ok\\(Done::EndedChild\\(gone\\)\\),\\s*other => Err\\(Refused::open\\(other\\)\\),\\s*\\},\\s*hosted_step::EndReplay::Spent => Err\\(Refused::replayed\\(Reason::ForkIdSpent\\(Empty \\{\\}\\)\\)\\),\\s*hosted_step::EndReplay::Unsettled => Err\\(Refused::open\\(unavailable\\(\\)\\)\\),",

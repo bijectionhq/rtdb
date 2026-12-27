@@ -318,12 +318,12 @@ struct DatabaseAdministrators {
 }
 
 #[cfg(feature = "servers")]
-impl rtdb_adapter_server::admin::database::DatabaseAdminAuthority for DatabaseAdministrators {
+impl rtdb_adapter_services::admin::database::DatabaseAdminAuthority for DatabaseAdministrators {
     fn authorize(
-        &self, actor: &rtdb_domain::tenant::TenantSelector, action: rtdb_adapter_server::admin::database::DatabaseAdminAction<'_>,
+        &self, actor: &rtdb_domain::tenant::TenantSelector, action: rtdb_adapter_services::admin::database::DatabaseAdminAction<'_>,
     ) -> Result<()> {
         if self.administrators.contains(actor)
-            || matches!(action, rtdb_adapter_server::admin::database::DatabaseAdminAction::Create { .. }) && self.creators.contains(actor)
+            || matches!(action, rtdb_adapter_services::admin::database::DatabaseAdminAction::Create { .. }) && self.creators.contains(actor)
         {
             return Ok(());
         }
@@ -336,11 +336,11 @@ impl rtdb_adapter_server::admin::database::DatabaseAdminAuthority for DatabaseAd
 pub(super) fn database_administrators(
     administrators: Option<Vec<Yaml>>,
     creators: Option<Vec<Yaml>>,
-) -> Result<Option<std::sync::Arc<dyn rtdb_adapter_server::admin::database::DatabaseAdminAuthority>>> {
+) -> Result<Option<std::sync::Arc<dyn rtdb_adapter_services::admin::database::DatabaseAdminAuthority>>> {
     let administrators = administrator_selectors("databaseAdminPrincipals", administrators)?;
     let creators = administrator_selectors("databaseCreatePrincipals", creators)?;
     Ok(step::database_admin_enabled(administrators.len(), creators.len()).then(|| {
-        std::sync::Arc::new(DatabaseAdministrators { administrators, creators }) as std::sync::Arc<dyn rtdb_adapter_server::admin::database::DatabaseAdminAuthority>
+        std::sync::Arc::new(DatabaseAdministrators { administrators, creators }) as std::sync::Arc<dyn rtdb_adapter_services::admin::database::DatabaseAdminAuthority>
     }))
 }
 
@@ -384,7 +384,7 @@ fn administrator_selector(field: &str, value: Yaml) -> Result<rtdb_domain::tenan
 #[cfg(all(test, feature = "servers"))]
 mod administration_tests {
     use super::*;
-    use rtdb_adapter_server::admin::database::DatabaseAdminAction::{Create, Delete, Fork, Restore, Resume, Suspend};
+    use rtdb_adapter_services::admin::database::DatabaseAdminAction::{Create, Delete, Fork, Restore, Resume, Suspend};
     use rtdb_cell_registers::records::Db;
     use rtdb_domain::tenant::TenantSelector;
 

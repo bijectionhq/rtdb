@@ -425,7 +425,7 @@ theorem limitedPage_progress (requested most : Nat) (items : List α) (positive 
 /-! ### Admitted page requests
 
 A protocol request that names its page size is admitted by the refusing form of the rule
-(`rtdb_typed_model::request_limit::admitted_limit`, Verus area `request_limit`; adapter-server's route, armed and fired
+(`rtdb_typed_model::request_limit::admitted_limit`, Verus area `request_limit`; adapter-services's route, armed and fired
 deadline pages and the fence-rebuild census page): a zero request asks for the page's fallback, a request past the
 bound is refused rather than cut, and any other request is answered exactly. -/
 

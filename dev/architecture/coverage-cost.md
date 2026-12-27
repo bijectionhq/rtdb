@@ -24,13 +24,13 @@ It counts a little differently from the census, which has 32,576.
 | `cell` | 1,753 | 534 | 1,076 | 143 |
 | `format` | 1,672 | 491 | 1,091 | 90 |
 | `tx` (sorted by text only, the list of its lane is missing) | 1,530 | 419 | 1,022 | 89 |
-| `adapter-server` | 1,391 | 410 | 879 | 102 |
+| `adapter-services` | 1,391 | 410 | 879 | 102 |
 | all others | 20,338 | 6,124 | 13,141 | 1,073 |
 | **All** | **34,004** | **10,204** | **21,915** | **1,885** |
 
 We drew 60 of the small deciding functions at random in each of three crates and read them.
 
-| What it would take | `fold-persisted` | `writer` | `adapter-server` | Of 180 | Over all crates | Range |
+| What it would take | `fold-persisted` | `writer` | `adapter-services` | Of 180 | Over all crates | Range |
 |---|---:|---:|---:|---:|---:|---:|
 | closes as it is | 3 | 2 | 2 | 4% | 850 | 400 to 1,700 |
 | closes after a type is split off | 5 | 12 | 11 | 16% | 3,400 | 2,400 to 4,700 |

@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/native.rs"
+        "rust/crates/adapter-services/src/protocol/native.rs"
       ],
       "require": {
         "a blinding value of another length is refused before it is ordered": "request\\.blinding\\.as_deref\\(\\)\\.map\\(\\|value\\|\\s+value\\.try_into\\(\\)\\.map\\(tx::Blinding::new\\)\\s+\\.map_err\\(\\|_\\|\\s+invalid_request_status\\(\"A\\s+blinding\\s+value\\s+has\\s+32\\s+bytes\"\\)\\)\\)\\.transpose\\(\\)"

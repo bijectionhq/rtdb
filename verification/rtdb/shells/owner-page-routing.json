@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/decode/data.rs"
+        "rust/crates/adapter-services/src/protocol/decode/data.rs"
       ],
       "require": {
         "OP1 a scoped archive refuses a writer epoch": "of_owner: owner_scope\\.is_some\\(\\),\\s*at_epoch: writer_epoch\\.is_some\\(\\),(?s:.*?)if let Some\\(fault\\) = archive_fault\\(ask\\) \\{\\s*return Err\\("
@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
         "OP1 archive authorization precedes the passive owner open": "(?s)let \\(admitted, pool, scope\\) = self\\.sealed_read_scope\\(id\\)\\.await\\?;\\s*crate::protocol::change_feed::require_every_row\\(&scope\\)\\?;\\s*let \\(mut interests, indexed\\).*?open_sealed_changes\\(reader, &pool, admitted\\)"

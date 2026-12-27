@@ -8,8 +8,8 @@
     "rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs",
     "rust/crates/unit-store/src/unit.rs",
     "rust/crates/cell/src/logkeeper_logs.rs",
-    "rust/crates/adapter-server/src/data/service/member_probe/descendant.rs",
-    "rust/crates/adapter-server/src/data/service/member_probe.rs"
+    "rust/crates/adapter-services/src/data/service/member_probe/descendant.rs",
+    "rust/crates/adapter-services/src/data/service/member_probe.rs"
   ],
   "flags": [
     "--edition",
@@ -92,10 +92,10 @@
     "proof::logkeeper_logs_step::range_continues": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
     "proof::logkeeper_logs_step::settling_pause": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
     "proof::logkeeper_logs_step::owner_name": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
-    "proof::member_probe_step::read_nanos": "rust/crates/adapter-server/src/data/service/member_probe/member_probe_step.rs",
-    "proof::member_probe_step::skew_micros": "rust/crates/adapter-server/src/data/service/member_probe/member_probe_step.rs",
-    "proof::member_probe_step::told": "rust/crates/adapter-server/src/data/service/member_probe/member_probe_step.rs",
-    "proof::member_probe_step::member_served": "rust/crates/adapter-server/src/data/service/member_probe/member_probe_step.rs",
+    "proof::member_probe_step::read_nanos": "rust/crates/adapter-services/src/data/service/member_probe/member_probe_step.rs",
+    "proof::member_probe_step::skew_micros": "rust/crates/adapter-services/src/data/service/member_probe/member_probe_step.rs",
+    "proof::member_probe_step::told": "rust/crates/adapter-services/src/data/service/member_probe/member_probe_step.rs",
+    "proof::member_probe_step::member_served": "rust/crates/adapter-services/src/data/service/member_probe/member_probe_step.rs",
     "proof::cell_step::opening": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::laws::a_cut_needs_one_opening_at_or_above_its_floor": "verification/verus/w14_c05_steps/laws.rs"
   },
@@ -1396,14 +1396,14 @@
       "defect": "Gives a call past its deadline the most time.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/member_probe/member_probe_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/member_probe/member_probe_step.rs",
           "find": "{ left as u64 } else { most }",
           "replace": "{ most } else { most }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/member_probe/member_probe_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/member_probe/member_probe_step.rs",
           "function": "read_nanos",
           "category": "postcondition not satisfied"
         }
@@ -1413,14 +1413,14 @@
       "defect": "Admits no skew at all.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/member_probe/member_probe_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/member_probe/member_probe_step.rs",
           "find": "{ Some(micros as i64) }",
           "replace": "{ Some(0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/member_probe/member_probe_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/member_probe/member_probe_step.rs",
           "function": "skew_micros",
           "category": "postcondition not satisfied"
         }
@@ -1430,14 +1430,14 @@
       "defect": "Asks for a new try at a member that another policy keeps.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/member_probe/member_probe_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/member_probe/member_probe_step.rs",
           "find": "        Failure::ReplicationDiffers | Failure::Other => Told::Own,",
           "replace": "        Failure::ReplicationDiffers | Failure::Other => Told::Busy,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/member_probe/member_probe_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/member_probe/member_probe_step.rs",
           "function": "told",
           "category": "postcondition not satisfied"
         }
@@ -1447,14 +1447,14 @@
       "defect": "Serves a member whose first byte differs.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/member_probe/member_probe_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/member_probe/member_probe_step.rs",
           "find": "{ return false; }\n        next += 1;",
           "replace": "{ return true; }\n        next += 1;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/member_probe/member_probe_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/member_probe/member_probe_step.rs",
           "function": "member_served",
           "category": "postcondition not satisfied"
         }

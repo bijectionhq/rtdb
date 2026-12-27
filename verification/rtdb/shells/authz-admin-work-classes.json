@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-server/src/admin/mod.rs"
+        "rust/crates/adapter-services/src/admin/mod.rs"
       ],
       "require": {
         "Admin checks the exact proved actor and erasure before dispatch": "(?s)fn admit\\(.*?let principal = admitted\\.principal\\(\\);\\s*let deny = [^;]+;\\s*admin_step::configured_account\\(principal\\.capability\\(\\), principal\\.proved_account\\(\\)\\)\\.ok_or_else\\(deny\\)\\?;\\s*let realm = lifecycle\\.realm\\(\\).*?let actor = principal\\.stable_actor\\(&realm\\)\\.ok_or_else\\(deny\\)\\?;\\s*authority\\.authorize\\(&actor, action\\)\\.map_err\\(\\|error\\| status_from_anomaly\\(error, RefusalEffect::NotApplied\\)\\)\\?;\\s*if let DatabaseAdminAction::Delete \\{ name \\} = action \\{\\s*principal\\.require_erasure\\(name\\).*?Ok\\(\\(lifecycle, actor\\)\\)",
@@ -10,7 +10,7 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/cell/lifecycle.rs"],
+      "paths": ["rust/crates/adapter-services/src/cell/lifecycle.rs"],
       "require": {
         "both lifecycle verbs settle under the same current exact actor": "(?s)impl DatabaseLifecycle for PoolLifecycle.*?async fn create_database.*?self\\.api\\.require_current_administrator\\(actor\\)\\.await\\?;.*?principal: rtdb_trust::actor::administrator_principal\\(actor\\).*?match self\\.api\\.create_database.*?self\\.api\\.require_current_administrator\\(actor\\)\\.await\\?;\\s*response.*?async fn delete_database.*?self\\.api\\.require_current_administrator\\(actor\\)\\.await\\?;.*?principal: rtdb_trust::actor::administrator_principal\\(actor\\).*?match self\\.api\\.delete_database.*?self\\.api\\.require_current_administrator\\(actor\\)\\.await\\?;\\s*response"
       }
@@ -18,7 +18,7 @@
     {
       "paths": ["rust/crates/host/src/config/authentication.rs"],
       "require": {
-        "database authority compares typed actors and keeps the creator verb separate": "(?s)struct DatabaseAdministrators \\{\\s*administrators: BTreeSet<rtdb_domain::tenant::TenantSelector>,\\s*creators: BTreeSet<rtdb_domain::tenant::TenantSelector>,.*?if self\\.administrators\\.contains\\(actor\\)\\s*\\|\\| matches!\\(action, rtdb_adapter_server::admin::database::DatabaseAdminAction::Create \\{ \\.\\. \\}\\) && self\\.creators\\.contains\\(actor\\)"
+        "database authority compares typed actors and keeps the creator verb separate": "(?s)struct DatabaseAdministrators \\{\\s*administrators: BTreeSet<rtdb_domain::tenant::TenantSelector>,\\s*creators: BTreeSet<rtdb_domain::tenant::TenantSelector>,.*?if self\\.administrators\\.contains\\(actor\\)\\s*\\|\\| matches!\\(action, rtdb_adapter_services::admin::database::DatabaseAdminAction::Create \\{ \\.\\. \\}\\) && self\\.creators\\.contains\\(actor\\)"
       }
     },
     {

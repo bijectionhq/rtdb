@@ -1,17 +1,17 @@
 {
   "summary": "What a read asks of its cut and which of its pages may leave. A reader that did not ask for the speculative head never gets a page of it, a speculative page names its head and carries no evidence, and no page lies below the cut that its read asks for. A speculative read asks for no evidence, signed cut, staged edit, resumed section, complete answer or table version, and only the writer answers it. No certificate moves a speculative read away from the writer, and a read that a peer relayed asks for no follower. A read whose caller presents no witness is no strict scan, records no answer and gets the evidence of its cut only if it asks for it. That such a page carries no witness is read from `Call::read`. That a page of the speculative head says so is read from the one match arm of `Call::read` that reads it, and that every reply passes `may_leave` is read from `verbs::read`. A page of a head read from a peer shows no less than the position that the writer certified; that each relay asks this is read from `check_relayed_page`.",
   "caller_sources": [
-    "rust/crates/adapter-server/src/verbs.rs",
-    "rust/crates/adapter-server/src/protocol/decode/data.rs",
-    "rust/crates/adapter-server/src/data/service.rs"
+    "rust/crates/adapter-services/src/verbs.rs",
+    "rust/crates/adapter-services/src/protocol/decode/data.rs",
+    "rust/crates/adapter-services/src/data/service.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::read_step::judge": "rust/crates/adapter-server/src/protocol/read_step.rs",
-    "proof::read_step::read_seat": "rust/crates/adapter-server/src/protocol/read_step.rs",
-    "proof::read_step::may_leave": "rust/crates/adapter-server/src/protocol/read_step.rs",
+    "proof::read_step::judge": "rust/crates/adapter-services/src/protocol/read_step.rs",
+    "proof::read_step::read_seat": "rust/crates/adapter-services/src/protocol/read_step.rs",
+    "proof::read_step::may_leave": "rust/crates/adapter-services/src/protocol/read_step.rs",
     "proof::laws::no_reader_gets_speculation_unasked": "verification/verus/read_basis/laws.rs",
     "proof::laws::a_speculative_page_says_so": "verification/verus/read_basis/laws.rs",
     "proof::laws::no_page_lies_below_its_cut": "verification/verus/read_basis/laws.rs",
@@ -20,11 +20,11 @@
     "proof::laws::a_read_at_a_named_position_gets_its_evidence": "verification/verus/read_basis/laws.rs",
     "proof::laws::only_the_writer_answers_a_speculative_read": "verification/verus/read_basis/laws.rs",
     "proof::laws::a_head_read_is_never_bounded": "verification/verus/read_basis/laws.rs",
-    "proof::read_step::read_path": "rust/crates/adapter-server/src/protocol/read_step.rs",
+    "proof::read_step::read_path": "rust/crates/adapter-services/src/protocol/read_step.rs",
     "proof::laws::a_certificate_never_moves_a_speculative_read": "verification/verus/read_basis/laws.rs",
     "proof::laws::a_relayed_read_asks_for_no_follower": "verification/verus/read_basis/laws.rs",
     "proof::laws::no_certificate_is_made_up": "verification/verus/read_basis/laws.rs",
-    "proof::read_step::relayed_cut": "rust/crates/adapter-server/src/protocol/read_step.rs",
+    "proof::read_step::relayed_cut": "rust/crates/adapter-services/src/protocol/read_step.rs",
     "proof::laws::a_peer_never_shows_less_than_the_certificate": "verification/verus/read_basis/laws.rs",
     "proof::laws::a_certificate_only_narrows": "verification/verus/read_basis/laws.rs"
   },
@@ -33,14 +33,14 @@
       "defect": "A read of the head gets a page of the speculative head.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/read_step.rs",
           "find": "        (_, Some(_)) => false,\n        (ReadCut::Head, None) => true,",
           "replace": "        (ReadCut::Head, _) => true,\n        (_, Some(_)) => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/read_step.rs",
           "function": "may_leave",
           "category": "postcondition not satisfied"
         }
@@ -50,14 +50,14 @@
       "defect": "A page below the min cut of its read leaves.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/read_step.rs",
           "find": "(ReadCut::AtLeast(position), None) => page.position >= position,",
           "replace": "(ReadCut::AtLeast(_), None) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/read_step.rs",
           "function": "may_leave",
           "category": "postcondition not satisfied"
         }
@@ -67,14 +67,14 @@
       "defect": "A speculative read answers for every row.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/read_step.rs",
           "find": "asks.resumed || asks.complete) {",
           "replace": "asks.resumed) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/read_step.rs",
           "function": "judge",
           "category": "postcondition not satisfied"
         }
@@ -84,14 +84,14 @@
       "defect": "A read whose caller presents nothing carries the evidence of its cut without asking.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/read_step.rs",
           "find": "(matches!(cut, ReadCut::Exact(_)) && !asks.unwitnessed))",
           "replace": "matches!(cut, ReadCut::Exact(_)))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/read_step.rs",
           "function": "judge",
           "category": "postcondition not satisfied"
         }
@@ -101,14 +101,14 @@
       "defect": "A read that says it presents nothing records its answers.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/read_step.rs",
           "find": "if asks.unwitnessed && (asks.strict_scan || asks.recorded) {",
           "replace": "if asks.unwitnessed && asks.strict_scan {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/read_step.rs",
           "function": "judge",
           "category": "postcondition not satisfied"
         }
@@ -118,14 +118,14 @@
       "defect": "An exact read that names no epoch asks the writer for a certificate.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/read_step.rs",
           "find": "        ReadCut::Exact(_) => if at_epoch { ReadSeat::Certified } else { ReadSeat::Bounded },",
           "replace": "        ReadCut::Exact(_) => ReadSeat::Certified,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/read_step.rs",
           "function": "read_seat",
           "category": "postcondition not satisfied"
         }
@@ -135,14 +135,14 @@
       "defect": "A read that a peer relayed is sent to a follower again.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/read_step.rs",
           "find": "matches!(seat, ReadSeat::Certified) && !relayed {",
           "replace": "matches!(seat, ReadSeat::Certified) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/read_step.rs",
           "function": "read_path",
           "category": "postcondition not satisfied"
         }
@@ -152,14 +152,14 @@
       "defect": "A read that only the writer answers runs at a replica when a certificate comes with it.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/read_step.rs",
           "find": "    if matches!(seat, ReadSeat::Writer) {\n        return ReadPath::Writer;\n    }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/read_step.rs",
           "function": "read_path",
           "category": "postcondition not satisfied"
         }
@@ -169,14 +169,14 @@
       "defect": "A read of the head takes an older page from a peer.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/read_step.rs",
           "find": "        (ReadCut::Head, Some(position)) => ReadCut::AtLeast(position),\n        _ => cut,\n    }\n}",
           "replace": "        (ReadCut::Head, Some(_)) => ReadCut::Head,\n        _ => cut,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/read_step.rs",
           "function": "relayed_cut",
           "category": "postcondition not satisfied"
         }

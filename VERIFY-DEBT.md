@@ -981,6 +981,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - **refactor(served): own revocation replay behind checked head evidence (unverified)**
   Owes targeted served journal, replay, loss, R88 and ended-node tests and the affected static and proof gates.
+
+- **refactor(adapter-server): separate charged HTTP dispatch from storage handlers (unverified)**
+  Owes the server dispatch test, adapter service codec, ingress and lifecycle tests, host listener assembly and crate graph gates for the new service owner and the affected static and proof gates.
 - **refactor(maintenance): remove job owner and report failures through observe (unverified)**
   Owes `cargo test --locked -p rtdb-maintenance --test failures`, JobRoot decoding tests and host incident registration checks and the affected static and proof gates.
 

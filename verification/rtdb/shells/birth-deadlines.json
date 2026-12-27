@@ -82,7 +82,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/decode/cell.rs"
+        "rust/crates/adapter-services/src/protocol/decode/cell.rs"
       ],
       "require": {
         "a fork request that names no known purpose is refused": "Ok\\(proto::ForkPurpose::Unspecified\\) \\| Err\\(_\\) =>\\s*return Err\\(invalid_request_status\\("

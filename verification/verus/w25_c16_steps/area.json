@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for page refusals, parking, recovery certificates, missed units, writer admission and relay path separation.",
   "caller_sources": [
-    "rust/crates/adapter-server/src/protocol/continuation.rs",
+    "rust/crates/adapter-services/src/protocol/continuation.rs",
     "rust/crates/cell/src/lifecycle/acts/parking.rs",
     "rust/crates/recovery-proof/src/verified.rs",
     "rust/crates/file-rewrite/src/held_units.rs",
@@ -16,14 +16,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::continuation_step::same_code": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
-    "proof::continuation_step::busy_event": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
-    "proof::continuation_step::is_erase": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
-    "proof::continuation_step::is_retired": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
-    "proof::continuation_step::is_restored": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
-    "proof::continuation_step::is_stale": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
-    "proof::continuation_step::loss": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
-    "proof::continuation_step::restart_message": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+    "proof::continuation_step::same_code": "rust/crates/adapter-services/src/protocol/continuation_step.rs",
+    "proof::continuation_step::busy_event": "rust/crates/adapter-services/src/protocol/continuation_step.rs",
+    "proof::continuation_step::is_erase": "rust/crates/adapter-services/src/protocol/continuation_step.rs",
+    "proof::continuation_step::is_retired": "rust/crates/adapter-services/src/protocol/continuation_step.rs",
+    "proof::continuation_step::is_restored": "rust/crates/adapter-services/src/protocol/continuation_step.rs",
+    "proof::continuation_step::is_stale": "rust/crates/adapter-services/src/protocol/continuation_step.rs",
+    "proof::continuation_step::loss": "rust/crates/adapter-services/src/protocol/continuation_step.rs",
+    "proof::continuation_step::restart_message": "rust/crates/adapter-services/src/protocol/continuation_step.rs",
     "proof::parking_step::same_seat": "rust/crates/cell/src/lifecycle/acts/parking_step.rs",
     "proof::parking_step::skip_claimed": "rust/crates/cell/src/lifecycle/acts/parking_step.rs",
     "proof::parking_step::skip_served": "rust/crates/cell/src/lifecycle/acts/parking_step.rs",
@@ -197,14 +197,14 @@
       "defect": "Accepts a different length as an exact match.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/continuation_step.rs",
           "find": "    if left.len() != right.len() { return false; }\n",
           "replace": "    if left.len() != right.len() { return true; }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/continuation_step.rs",
           "function": "same_code",
           "category": "postcondition not satisfied"
         }
@@ -214,14 +214,14 @@
       "defect": "Attributes ordinary contention to an erase.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/continuation_step.rs",
           "find": "    Event::Busy(same_code(code, erase_code))\n",
           "replace": "    Event::Busy(!same_code(code, erase_code))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/continuation_step.rs",
           "function": "busy_event",
           "category": "postcondition not satisfied"
         }
@@ -231,14 +231,14 @@
       "defect": "Ignores an erase reported through the busy code.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/continuation_step.rs",
           "find": "    matches!(event, Event::Erase | Event::Busy(true))\n",
           "replace": "    matches!(event, Event::Erase)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/continuation_step.rs",
           "function": "is_erase",
           "category": "postcondition not satisfied"
         }
@@ -248,14 +248,14 @@
       "defect": "Treats restoration as loss of retained history.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/continuation_step.rs",
           "find": "    matches!(event, Event::Retire)\n",
           "replace": "    matches!(event, Event::Restore)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/continuation_step.rs",
           "function": "is_retired",
           "category": "postcondition not satisfied"
         }
@@ -265,14 +265,14 @@
       "defect": "Treats retirement as a restore.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/continuation_step.rs",
           "find": "    matches!(event, Event::Restore)\n",
           "replace": "    matches!(event, Event::Retire)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/continuation_step.rs",
           "function": "is_restored",
           "category": "postcondition not satisfied"
         }
@@ -282,14 +282,14 @@
       "defect": "Reports unrelated refusals as cursor mismatches.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/continuation_step.rs",
           "find": "    matches!(event, Event::Stale)\n",
           "replace": "    matches!(event, Event::Unrelated)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/continuation_step.rs",
           "function": "is_stale",
           "category": "postcondition not satisfied"
         }
@@ -299,14 +299,14 @@
       "defect": "Loses the distinction between restore and retirement in the log.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/continuation_step.rs",
           "find": "    else if is_restored(event) { Some(restore) }\n",
           "replace": "    else if is_restored(event) { Some(retire) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/continuation_step.rs",
           "function": "loss",
           "category": "postcondition not satisfied"
         }
@@ -316,14 +316,14 @@
       "defect": "Asks the reader to reuse the stale page.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/continuation_step.rs",
           "find": "    \"This page cannot be continued. Begin the read again.\"\n",
           "replace": "    \"This page cannot be continued. Retry this page.\"\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/continuation_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/continuation_step.rs",
           "function": "restart_message",
           "category": "postcondition not satisfied"
         }

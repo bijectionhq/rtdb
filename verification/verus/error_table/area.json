@@ -4,7 +4,7 @@
     "rust/crates/adapter-api/src/status.rs",
     "rust/crates/wire/src/error_codec.rs",
     "rust/crates/adapter-api/src/status/anomaly.rs",
-    "rust/crates/adapter-server/src/cell/lifecycle.rs"
+    "rust/crates/adapter-services/src/cell/lifecycle.rs"
   ],
   "flags": [
     "--no-external-by-default",

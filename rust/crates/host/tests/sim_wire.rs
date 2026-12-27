@@ -1392,11 +1392,11 @@ impl SimGrpcServer {
             cancel.child_token(),
             64,
         );
-        let data = rtdb_adapter_server::data::service::DataService::new(
+        let data = rtdb_adapter_services::data::service::DataService::new(
             node.serving_catalog(),
             Arc::clone(&monotonic),
             Arc::clone(&clock) as Arc<dyn WallClock>,
-            rtdb_adapter_server::data::service::DataRoutes::Catalog,
+            rtdb_adapter_services::data::service::DataRoutes::Catalog,
             admission.chains().cloned(),
             Duration::from_secs(300),
         );

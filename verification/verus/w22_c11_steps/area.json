@@ -5,7 +5,7 @@
     "rust/crates/cell/src/lifecycle/region_recovery/root.rs",
     "rust/crates/dr-recovery/src/family_head/erase_seal.rs",
     "rust/crates/tx/src/transact/adapter_resolve/deadlines.rs",
-    "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs",
+    "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/sources.rs"
   ],
   "flags": [
@@ -16,18 +16,18 @@
     "silent"
   ],
   "required_functions": {
-    "proof::pool_feed_step::earliest_clock": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
-    "proof::pool_feed_step::sweep_cut": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
-    "proof::pool_feed_step::sample_tail": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
-    "proof::pool_feed_step::retain_sample": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
-    "proof::pool_feed_step::empty_sweep": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
-    "proof::pool_feed_step::read_immediately": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
-    "proof::pool_feed_step::can_advance": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
-    "proof::pool_feed_step::needs_proof": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
-    "proof::pool_feed_step::report_missing": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
-    "proof::pool_feed_step::first_read": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
-    "proof::pool_feed_step::send_changes": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
-    "proof::pool_feed_step::receive": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+    "proof::pool_feed_step::earliest_clock": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+    "proof::pool_feed_step::sweep_cut": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+    "proof::pool_feed_step::sample_tail": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+    "proof::pool_feed_step::retain_sample": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+    "proof::pool_feed_step::empty_sweep": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+    "proof::pool_feed_step::read_immediately": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+    "proof::pool_feed_step::can_advance": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+    "proof::pool_feed_step::needs_proof": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+    "proof::pool_feed_step::report_missing": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+    "proof::pool_feed_step::first_read": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+    "proof::pool_feed_step::send_changes": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+    "proof::pool_feed_step::receive": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
     "proof::root_step::select_head": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
     "proof::laws::a_root_keeps_the_whole_certified_cut": "verification/verus/w22_c11_steps/laws.rs",
     "proof::root_step::source_matches": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
@@ -252,12 +252,12 @@
     "w22_c11_pool_feed_continues_after_refusal": {
       "defect": "Retains the subscription and delivers buffered pages after a terminal refusal.",
       "mutate": [{
-        "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+        "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
         "find": "Some(Err(reason)) => (Err(reason), None),",
         "replace": "Some(Err(reason)) => (Err(reason), Some(live)),"
       }],
       "expect": [{
-        "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+        "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
         "function": "receive",
         "category": "postcondition not satisfied"
       }]
@@ -266,14 +266,14 @@
       "defect": "Disregards the clock spread.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
           "find": "    let time = now as i128 - spread as i128;\n    if time < i64::MIN as i128 { i64::MIN }\n    else if time > i64::MAX as i128 { i64::MAX }\n    else { time as i64 }\n",
           "replace": "    now\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
           "function": "earliest_clock",
           "category": "postcondition not satisfied"
         }
@@ -283,14 +283,14 @@
       "defect": "Includes the boundary instant in the completed sweep.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
           "find": "    let bound = earliest_clock(now, spread);\n    if bound == i64::MIN { bound } else { bound - 1 }\n",
           "replace": "    earliest_clock(now, spread)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
           "function": "sweep_cut",
           "category": "postcondition not satisfied"
         }
@@ -300,14 +300,14 @@
       "defect": "Never samples a missing or empty position.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
           "find": "    match empty {\n        None => true,\n        Some(is_empty) => is_empty,\n    }\n",
           "replace": "    false\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
           "function": "sample_tail",
           "category": "postcondition not satisfied"
         }
@@ -317,14 +317,14 @@
       "defect": "Keeps only empty samples.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
           "find": "    !empty\n",
           "replace": "    empty\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
           "function": "retain_sample",
           "category": "postcondition not satisfied"
         }
@@ -334,14 +334,14 @@
       "defect": "Finishes without reading a single followed database.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
           "find": "    cursors == 0\n",
           "replace": "    cursors <= 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
           "function": "empty_sweep",
           "category": "postcondition not satisfied"
         }
@@ -351,14 +351,14 @@
       "defect": "Delays a single id request by one period.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
           "find": "    requested != 0\n",
           "replace": "    requested > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
           "function": "read_immediately",
           "category": "postcondition not satisfied"
         }
@@ -368,14 +368,14 @@
       "defect": "Follows an ended head again.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
           "find": "    match ended {\n        Some(terminal) => !terminal,\n        None => true,\n    }\n",
           "replace": "    true\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
           "function": "can_advance",
           "category": "postcondition not satisfied"
         }
@@ -385,14 +385,14 @@
       "defect": "Skips coverage checks for unproved cursors.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
           "find": "    match admitted {\n        Some(known) => !known,\n        None => false,\n    }\n",
           "replace": "    false\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
           "function": "needs_proof",
           "category": "postcondition not satisfied"
         }
@@ -401,12 +401,12 @@
     "w22_c11_first_read_refusal_reports_absence": {
       "defect": "A failed first read reports a database as uncovered.",
       "mutate": [{
-        "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+        "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
         "find": "Ok(None) | Err(_) => FirstRead::Retry,",
         "replace": "Ok(None) => FirstRead::Retry, Err(_) => FirstRead::Missing,"
       }],
       "expect": [{
-        "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+        "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
         "function": "first_read",
         "category": "postcondition not satisfied"
       }]
@@ -415,14 +415,14 @@
       "defect": "Discloses missing databases that were never requested.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
           "find": "    absent && requested\n",
           "replace": "    absent\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
           "function": "report_missing",
           "category": "postcondition not satisfied"
         }
@@ -432,14 +432,14 @@
       "defect": "Suppresses a change for just one database.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
           "find": "    databases > 0\n",
           "replace": "    databases > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
           "function": "send_changes",
           "category": "postcondition not satisfied"
         }

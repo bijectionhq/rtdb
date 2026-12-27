@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for released answers, last words on erases, root byte estimates, known settings, frame bytes and due reports.",
   "caller_sources": [
-    "rust/crates/adapter-server/src/protocol/release.rs",
+    "rust/crates/adapter-services/src/protocol/release.rs",
     "rust/crates/erasure/src/passes/collection/last_word.rs",
     "rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes.rs",
     "rust/crates/session/src/settings/known.rs",
@@ -16,9 +16,9 @@
     "silent"
   ],
   "required_functions": {
-    "proof::release_step::with_release": "rust/crates/adapter-server/src/protocol/release_step.rs",
-    "proof::release_step::holds_release": "rust/crates/adapter-server/src/protocol/release_step.rs",
-    "proof::release_step::taken": "rust/crates/adapter-server/src/protocol/release_step.rs",
+    "proof::release_step::with_release": "rust/crates/adapter-services/src/protocol/release_step.rs",
+    "proof::release_step::holds_release": "rust/crates/adapter-services/src/protocol/release_step.rs",
+    "proof::release_step::taken": "rust/crates/adapter-services/src/protocol/release_step.rs",
     "proof::last_word_step::nothing_open": "rust/crates/gc/src/last_word_step.rs",
     "proof::last_word_step::joined": "rust/crates/gc/src/last_word_step.rs",
     "proof::last_word_step::relative": "rust/crates/gc/src/last_word_step.rs",
@@ -82,14 +82,14 @@
       "defect": "Drops the release and the closure check of an answer.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/release_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/release_step.rs",
           "find": "    (reply, Some((release, closure)))\n}\n\n/// Whether",
           "replace": "    (reply, None)\n}\n\n/// Whether"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/release_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/release_step.rs",
           "function": "with_release",
           "category": "postcondition not satisfied"
         }
@@ -99,14 +99,14 @@
       "defect": "Says that a refusal holds a release.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/release_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/release_step.rs",
           "find": "        None => false,\n",
           "replace": "        None => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/release_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/release_step.rs",
           "function": "holds_release",
           "category": "postcondition not satisfied"
         }
@@ -116,14 +116,14 @@
       "defect": "Tells a lapsed answer as a lost one.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/release_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/release_step.rs",
           "find": "        Some(Err(error)) => Taken::Refused(error),\n        None => Taken::Lost,\n",
           "replace": "        Some(Err(_)) => Taken::Lost,\n        None => Taken::Lost,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/release_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/release_step.rs",
           "function": "taken",
           "category": "postcondition not satisfied"
         }

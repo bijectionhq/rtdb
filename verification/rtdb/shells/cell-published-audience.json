@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route.rs"
+        "rust/crates/adapter-services/src/cell/heads/route.rs"
       ],
       "require": {
         "a capability route proves published membership before matching its coverage": "let member = self\\.principal\\.tenant_member\\(\\);\\s*let found = self\\.heads\\.access\\.route\\(db, \\|access\\| access\\.admits\\(member\\), \\|_\\| Ok\\(true\\), covers_key\\(capability, db, now\\)\\)[\\s\\S]+?capability\\.rights_on"
@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs"
       ],
       "require": {
         "a capability feed obtains the birth key only for its proved member": "let \\(admitted, key\\) = self\\.member_birth_key\\(node, principal, db\\)\\.await\\?\\s+\\.ok_or_else\\(\\|\\| denied\\(\"The capability does not admit this database\"\\)\\)\\?;\\s*Ok\\(\\(admitted, self\\.confirm_key\\(node, principal, db, labels, key\\)\\?\\)\\)\\s*\\}\\s*(?:///[^\\n]*\\s*)*pub\\(super\\) async fn member_birth_key\\([^)]*\\) -> Result<Option<\\(AdmittedDatabase, Vec<u8>\\)>> \\{\\s*node\\.access\\.admitted_birth_feed_key\\(db, principal\\.tenant_member\\(\\)\\)\\.await\\s*\\}[\\s\\S]*?fn release_sealed_page\\([\\s\\S]*?let \\(_, key\\) = self\\.member_birth_key\\(node, principal, db\\)\\.await\\?\\.ok_or_else\\(forbidden\\)\\?;"

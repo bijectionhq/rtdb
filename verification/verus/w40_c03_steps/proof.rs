@@ -8,7 +8,7 @@ mod site_w40_step;
 mod series_w40_step;
 #[path = "../../../rust/crates/row-deadlines/src/interest_cuts/interest_cuts_w40_step.rs"]
 mod interest_cuts_w40_step;
-#[path = "../../../rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs"]
 mod in_place_w40_step;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadlines_w40_step.rs"]
 mod row_deadlines_w40_step;

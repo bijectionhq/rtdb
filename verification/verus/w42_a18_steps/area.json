@@ -1,7 +1,7 @@
 {
   "summary": "A join is the only question of a committed, unwitnessed read and takes no work report or page limit.",
   "caller_sources": [
-    "rust/crates/adapter-server/src/protocol/decode/data.rs"
+    "rust/crates/adapter-services/src/protocol/decode/data.rs"
   ],
   "flags": [
     "--edition",
@@ -11,7 +11,7 @@
     "silent"
   ],
   "required_functions": {
-    "proof::data_step::join_read": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+    "proof::data_step::join_read": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
     "proof::laws::query_options_exclude_a_join": "verification/verus/w42_a18_steps/laws.rs",
     "proof::laws::a_lone_join_needs_a_committed_unwitnessed_read": "verification/verus/w42_a18_steps/laws.rs"
   },
@@ -20,14 +20,14 @@
       "defect": "Allows a speculative join.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
           "find": "    queries == 0 && unwitnessed && !report && !page_limit && !speculative",
           "replace": "    queries == 0 && unwitnessed && !report && !page_limit"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
           "function": "join_read",
           "category": "postcondition not satisfied"
         }
@@ -37,14 +37,14 @@
       "defect": "Allows queries alongside a join.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
           "find": "    queries == 0 && unwitnessed && !report && !page_limit && !speculative",
           "replace": "    unwitnessed && !report && !page_limit && !speculative"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
           "function": "join_read",
           "category": "postcondition not satisfied"
         }

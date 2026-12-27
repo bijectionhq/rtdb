@@ -22,7 +22,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/service.rs"
+        "rust/crates/adapter-services/src/data/service.rs"
       ],
       "require": {
         "erase status and floor raising select different authorities and seats": "(?s)async fn erase_status\\((?:(?!\\n    async fn ).)*?request\\.admitted\\.principal\\(\\)\\.require_erasure\\(&body\\.database\\)\\.map_err\\(pre\\)\\?;\\s*let decoded = DecodedEraseStatus::try_from\\(body\\)\\?;\\s*let route = WriterRoute \\{\\s*verb: WriterVerb::EraseStatus \\{ at_epoch: decoded\\.writer_epoch\\.is_some\\(\\) \\},\\s*name: body\\.database\\.clone\\(\\), epoch: decoded\\.writer_epoch,\\s*\\};\\s*self\\.unary_writer_write\\(\\s*request, route,.*?async fn raise_floor\\((?:(?!\\n    async fn ).)*?let principal = request\\.admitted\\.principal\\(\\);\\s*if let Some\\(capability\\) = principal\\.capability\\(\\) \\{\\s*let decoded = DecodedRaiseFloor::try_from\\(body\\)\\.map_err\\(before\\)\\?;\\s*if !capability\\.admits_floor_request\\(decoded\\.database\\.0, self\\.0\\.wall\\.now\\(\\)\\)\\.map_err\\(\\|error\\| before\\(pre\\(error\\)\\)\\)\\? \\{\\s*return Err\\(before\\(forbidden_status\\(\"History floor authority requires a grant for this database\"\\)\\)\\);\\s*\\}\\s*\\} else \\{\\s*if principal\\.proved_account\\(\\)\\.is_none\\(\\) \\{\\s*return Err\\(before\\(forbidden_status\\(\"History floor authority requires a proved account\"\\)\\)\\);\\s*\\}\\s*principal\\.authorize_control\\(\\&body\\.database\\)\\.map_err\\(\\|error\\| before\\(pre\\(error\\)\\)\\)\\?;\\s*\\}\\s*let route = WriterRoute \\{ verb: WriterVerb::RaiseFloor, name: body\\.database\\.clone\\(\\), epoch: body\\.writer_epoch \\};\\s*self\\.unary_write\\(\\s*request, route,"
@@ -66,7 +66,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/service/unary.rs"
+        "rust/crates/adapter-services/src/data/service/unary.rs"
       ],
       "require": {
         "the shared writer route opens the declared scoped right and seat": "(?s)async fn unary_writer_write(?:(?!\\n    pub\\(super\\) async fn ).)*?let verb = verb_of\\(route\\.verb\\);\\s*let placed = self\\.writer\\(&admitted, &route\\.name, route\\.epoch, route\\.verb\\)\\.await"

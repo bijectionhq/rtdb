@@ -1,6 +1,6 @@
 ---------------------- MODULE AdapterServerConcurrency ----------------------
 \* Concurrent RPC session, streaming, ingress forwarding, and watch-budget
-\* protocol for rust/crates/adapter-server:
+\* protocol for rust/crates/adapter-services:
 \* submit_session / run_until (data/service.rs), family_scan (data/service/family.rs),
 \* change_feed / watch_session (verbs.rs, data/adapter.rs, data/adapter/change_feed.rs,
 \* protocol/pages.rs), ingress::serve (ingress.rs), dispatch::poll_ready (dispatch.rs),

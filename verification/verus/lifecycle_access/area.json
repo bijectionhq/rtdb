@@ -4,9 +4,9 @@
     "rust/crates/trust/src/access.rs",
     "rust/crates/trust/src/capability.rs",
     "rust/crates/trust/src/trust_roots.rs",
-    "rust/crates/adapter-server/src/data/service.rs",
-    "rust/crates/adapter-server/src/cell/lifecycle.rs",
-    "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
+    "rust/crates/adapter-services/src/data/service.rs",
+    "rust/crates/adapter-services/src/cell/lifecycle.rs",
+    "rust/crates/adapter-services/src/cell/lifecycle/hosted.rs"
   ],
   "flags": [
     "--no-external-by-default"

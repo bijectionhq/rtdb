@@ -14,7 +14,7 @@ mod lex;
 mod fixed;
 #[path = "../../../rust/crates/scalar/src/ordered_hex/shortest.rs"]
 mod shortest;
-#[path = "../../../rust/crates/adapter-server/src/protocol/renewal_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/protocol/renewal_step.rs"]
 mod renewal_step;
 
 mod laws;

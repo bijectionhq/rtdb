@@ -7,10 +7,10 @@ pub mod lex;
 #[path = "../../../rust/crates/scalar/src/text_order.rs"]
 pub mod text_order;
 
-#[path = "../../../rust/crates/adapter-server/src/verbs/directory/totals_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/verbs/directory/totals_step.rs"]
 mod totals_step;
 mod laws;
-#[path = "../../../rust/crates/adapter-server/src/cell/heads/route/reach_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/cell/heads/route/reach_step.rs"]
 mod reach_step;
 
 fn main() {}

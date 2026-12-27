@@ -3,8 +3,8 @@
   "caller_sources": [
     "rust/crates/history/src/lib.rs",
     "rust/crates/cell/src/head_access.rs",
-    "rust/crates/adapter-server/src/cell/heads/route.rs",
-    "rust/crates/adapter-server/src/verbs.rs"
+    "rust/crates/adapter-services/src/cell/heads/route.rs",
+    "rust/crates/adapter-services/src/verbs.rs"
   ],
   "flags": [
     "--no-external-by-default"

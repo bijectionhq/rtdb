@@ -6,7 +6,7 @@ mod due_kind;
 mod checkpoint;
 #[path = "../../../rust/crates/tx/src/transact/opened_step.rs"]
 mod opened_step;
-#[path = "../../../rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs"]
 mod witnesses_step;
 #[path = "../../../rust/crates/log/src/fresh_step.rs"]
 mod fresh_step;

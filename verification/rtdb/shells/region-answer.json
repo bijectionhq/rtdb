@@ -83,7 +83,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/verbs/directory.rs"
+        "rust/crates/adapter-services/src/verbs/directory.rs"
       ],
       "require": {
         "a scope is confirmed only from a cell whose region still answers": "pub\\(super\\) async fn confirm_scope\\([^{]*\\{\\s*if let Some\\(proto::serving_scope_reply::Outcome::Scope\\(scope\\)\\) = &reply\\.outcome\\s*&& let Err\\(reason\\) = backend\\.confirm_region\\(scope\\)\\.await\\s*\\{\\s*return Ok\\(UnaryAnswer::refused\\(refused_scope\\(reply\\.database_id, Verb::ConfirmScopes, reason\\)\\)\\);\\s*\\}\\s*release_scope\\(backend, reply, Verb::ConfirmScopes\\)\\.await"

@@ -19,7 +19,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/adapter.rs"
+        "rust/crates/adapter-services/src/data/adapter.rs"
       ],
       "require": {
         "R105 the resume remembers the pool-signed certificate": "read_selection::seal\\([\\s\\S]*?\\*predecessor = Some\\(rtdb_adapter_api::evidence::certificate::scan_predecessor\\(certificate, opening\\)\\);"

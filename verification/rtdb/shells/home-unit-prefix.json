@@ -37,7 +37,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/verbs.rs"
+        "rust/crates/adapter-services/src/verbs.rs"
       ],
       "require": {
         "Capabilities publishes the constant under the advertised feature (HP-4)": "data_features\\(\\)\\.iter\\(\\)\\.any\\(\\|name\\| name == \"units\\.home-prefix\"\\)[\\s\\S]*?home_unit_prefix: advertises_home_unit_prefix\\(\\)\\.then_some\\(rtdb_value::key_id::HOME_UNIT_PREFIX\\),"
@@ -62,7 +62,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/service.rs"
+        "rust/crates/adapter-services/src/data/service.rs"
       ],
       "require": {
         "Place computes the advertised prefix before encoding the optional row cell (HP-4)": "fn place_reply\\(cell: Cell\\) -> proto::PlaceReply \\{\\s*let unit_prefix = verbs::advertises_home_unit_prefix\\(\\)\\.then\\(\\|\\| Cell::unit_prefix\\(cell\\)\\);\\s*let cell = match cell \\{"
@@ -70,7 +70,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/service.rs"
+        "rust/crates/adapter-services/src/data/service.rs"
       ],
       "require": {
         "Place publishes the prefix from the same authorized cell capture (HP-4)": "self\\.unary_writer_write\\(\\s*request, route,\\s*move \\|call, body, _, _\\| async move \\{(?:(?!\\.await)[\\s\\S])*?let cell = call\\.place_row\\(&table, &body\\.key\\)\\.await\\.map_err\\(refused\\)\\?;\\s*Ok\\(place_reply\\(cell\\)\\)"
@@ -78,7 +78,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/service/unary.rs"
+        "rust/crates/adapter-services/src/data/service/unary.rs"
       ],
       "require": {
         "writer replies recheck the same attachment after the call completes": "let database = Arc::clone\\(call\\.database\\(\\)\\);\\s*let effect = relay_effect\\(verb\\);\\s*let reply = run_until\\(&admitted,\\s*self\\.0\\.monotonic\\.as_ref\\(\\),\\s*controls\\.deadline, local\\(call, body, admitted\\.clone\\(\\), metadata\\), effect\\)\\.await\\?\\.map_err\\(Into::<Status>::into\\)\\?;\\s*self\\.check\\(&admitted, &database, effect\\)\\?;\\s*self\\.check_account\\(&admitted, effect\\)\\.await\\?;\\s*Ok\\(Response::new\\(reply\\)\\)"

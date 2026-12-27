@@ -375,8 +375,8 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/service.rs",
-        "rust/crates/adapter-server/src/data/adapter.rs"
+        "rust/crates/adapter-services/src/data/service.rs",
+        "rust/crates/adapter-services/src/data/adapter.rs"
       ],
       "require": {
         "placement opens a binding address under its exact write grant": "let visibility = request\\.admitted\\.principal\\(\\)\\.decision_visibility\\(&body\\.database\\);\\s*let binds_unit = binds_unit\\(&table, &body\\.key, &visibility\\);\\s*let route = WriterRoute \\{ verb: WriterVerb::Place \\{ binds_unit \\}, name: body\\.database\\.clone\\(\\), epoch: None \\};\\s*self\\.unary_writer_write\\(\\s*request, route,",
@@ -393,7 +393,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/adapter.rs"
+        "rust/crates/adapter-services/src/data/adapter.rs"
       ],
       "require": {
         "opening the minting cell reads only the captured catalog": "(?s)pub\\(crate\\) async fn place_row\\(.*?self\\.bound_scope\\(\\)\\.await\\?;\\s*let head = self\\.attachment\\(\\)\\.linearizable_head\\(\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*let cell = head\\.place_row\\(table, key\\)"

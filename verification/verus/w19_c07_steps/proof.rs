@@ -8,7 +8,7 @@ mod settings_step;
 mod access_step;
 #[path = "../../../rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs"]
 mod ranges_step;
-#[path = "../../../rust/crates/adapter-server/src/protocol/status/write/write_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/protocol/status/write/write_step.rs"]
 mod write_step;
 #[path = "../../../rust/crates/sql/src/expression/expression_step.rs"]
 mod expression_step;

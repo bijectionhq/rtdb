@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/value/src/diagnostics_step.rs"]
 mod diagnostics_step;
-#[path = "../../../rust/crates/adapter-server/src/admin/operator_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/admin/operator_step.rs"]
 mod operator_step;
 #[path = "../../../rust/crates/log/src/terminal_register_step.rs"]
 mod terminal_register_step;

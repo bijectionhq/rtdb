@@ -25,7 +25,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/admin/root_admin.rs"
+        "rust/crates/adapter-services/src/admin/root_admin.rs"
       ],
       "require": {
         "the operator listener performs mutual TLS before constructing the actor": "(?s)admission\\.accept\\(stream, Duration::from_secs\\(10\\)\\)\\.await.*?Ok\\(\\(stream, certified\\)\\).*?actor: OperatorActor::from_handshake\\(\\&certified\\)",
@@ -65,7 +65,7 @@
         "rust/crates/**/*.rs"
       ],
       "exclude": [
-        "rust/crates/adapter-server/src/admin/root_admin.rs",
+        "rust/crates/adapter-services/src/admin/root_admin.rs",
         "rust/crates/trust/src/operator.rs"
       ],
       "forbid": {
@@ -74,7 +74,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/admin/region_admin.rs"
+        "rust/crates/adapter-services/src/admin/region_admin.rs"
       ],
       "require": {
         "an order about a lost region runs under a permit of an operator and advances it before release": "(?s)Order::ReadCut\\(_\\) => OperatorEffect::Read,\\s*Order::TakeOver\\(_\\) \\| Order::Destroyed\\(_\\) => OperatorEffect::Write,.*?target: OperatorTarget::Recovery \\{ source: body\\.lost_cell\\.clone\\(\\) \\}, effect, request \\};\\s*let permit = cell\\.plane\\.authorize_operator\\(peer\\.actor, operation\\)\\.await.*?self\\.carry_out\\(body\\.lost_cell, order\\)\\.await;\\s*cell\\.plane\\.advance_operator\\(&permit\\)\\.await.*?ended\\.map\\("
@@ -82,7 +82,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/admin/operator.rs"
+        "rust/crates/adapter-services/src/admin/operator.rs"
       ],
       "require": {
         "each typed RPC advances its permit before release": "(?s)target: \\$target, effect: OperatorEffect::\\$effect, request: digest\\(\\$body\\).*?authorize_operator\\(\\$peer\\.actor\\.clone\\(\\), operation\\).*?let result: Result<_, \\$ended> = async \\{ \\$call \\}\\.await;.*?advance_operator\\(\\&\\$p\\)\\.await.*?if \\$p\\.writes\\(\\) \\{ WriteStatus::edited\\(MayStand::behind\\(error\\)\\.into_anomaly\\(\\)\\)\\.into_status\\(\\) \\} else \\{ not_applied\\(error\\) \\}"
@@ -98,7 +98,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/admin/maintenance.rs"
+        "rust/crates/adapter-services/src/admin/maintenance.rs"
       ],
       "require": {
         "maintenance rechecks the Control registration before each action": "(?s)let peer = request\\.extensions\\(\\)\\.get::<Certified>\\(\\).*?if !self\\.agent\\.admits_control\\(peer\\)\\.await.*?match work\\.action",
@@ -115,7 +115,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/admin/operator.rs"
+        "rust/crates/adapter-services/src/admin/operator.rs"
       ],
       "require": {
         "operator requests check retired fields before dispatch": "\\}, CheckedRequestCodec::default\\(\\), limit, limit\\)",
@@ -133,7 +133,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/admin/operator.rs"
+        "rust/crates/adapter-services/src/admin/operator.rs"
       ],
       "require": {
         "a read call of the operator service gets the read port alone": "authorized!\\(\\$message, Read, \\|\\$body\\| \\$target, \\|s, \\$r, permit, peer\\| \\{ let \\$reads = s\\.reads\\(\\); \\$call \\}\\)"
@@ -141,7 +141,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/admin/operator.rs"
+        "rust/crates/adapter-services/src/admin/operator.rs"
       ],
       "require": {
         "a write call of the operator service ends as a typed write status": "authorized!\\(@ \\$message, Write, WriteStatus, WriteStatus::into_status, "
@@ -149,7 +149,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/admin/maintenance.rs"
+        "rust/crates/adapter-services/src/admin/maintenance.rs"
       ],
       "require": {
         "a node that ended a maintenance call without a typed error leaves it open": "CheckedReplyCodec::default\\(\\)\\)\\.await\\s*\\.map\\(Response::into_inner\\)\\.map_err\\(WriteStatus::of_node\\)"
@@ -157,7 +157,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/status/write.rs"
+        "rust/crates/adapter-services/src/protocol/status/write.rs"
       ],
       "require": {
         "only the owner of an edit can say that it was not applied": "let effect = match error\\.fate_after_send\\(\\) \\{\\s*Fate::Unknown \\{ \\.\\. \\} => RefusalEffect::MayHaveApplied,\\s*Fate::Refused \\| Fate::Transient => RefusalEffect::NotApplied,[\\s\\S]*?None => Self\\(unsettled_write_status\\(status\\)\\),"
@@ -198,7 +198,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/admin/operator.rs"
+        "rust/crates/adapter-services/src/admin/operator.rs"
       ],
       "forbid": {
         "an operator read that holds the whole service": "authorized!\\(\\w+,\\s*Read,"
@@ -206,7 +206,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/admin/operator.rs"
+        "rust/crates/adapter-services/src/admin/operator.rs"
       ],
       "require": {
         "the operator read port is the reads of the grant roots alone": "fn reads\\(&self\\) -> &dyn GrantRootReads \\{ self\\.roots\\.as_ref\\(\\) \\}"

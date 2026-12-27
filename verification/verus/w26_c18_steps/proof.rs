@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/adapter-server/src/idle_owner/mark_codec_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/idle_owner/mark_codec_step.rs"]
 mod mark_codec_step;
 #[path = "../../../rust/crates/crypto/src/keyed_message_step.rs"]
 mod keyed_message_step;

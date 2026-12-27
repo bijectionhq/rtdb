@@ -12,7 +12,7 @@ The deciding reader merges the first retained put for each place across its runs
 At most 256 places in the interval occupied the page's cut, so the first 257 distinct places at the predecessor suffice to detect a newly occupied place.
 The caller can take the existing reservation after a conflict on a passed range.
 
-Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RTDB.Transaction` · Crates: `rtdb-typed-model`, `rtdb-typed-engine`, `rtdb-tx`, `rtdb-tx-contract`, `rtdb-typed-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-client-api`, `rtdb-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`.
+Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RTDB.Transaction` · Crates: `rtdb-typed-model`, `rtdb-typed-engine`, `rtdb-tx`, `rtdb-tx-contract`, `rtdb-typed-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-client-api`, `rtdb-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`.
 
 ## Durable retry evidence
 
@@ -373,7 +373,7 @@ A grouped condition can prove a narrower domain through equality on the governed
 A caller lacking clearance receives `ConstraintAboveWriter`.
 The SQL resolver carries each update row's original IID into its mutation batch, then deletes that IID over the put's valid interval when the new locality gives the row a different IID.
 The mutation columns stay in their original order when the resolver projects off the `RETURNING` columns, so response aliases cannot change the IID used for the move.
-`rtdb-adapter-server` serves `rtdb.data.v1` and `rtdb.cell.v1` through its internal `protocol` module.
+`rtdb-adapter-services` serves `rtdb.data.v1` and `rtdb.cell.v1` through its internal `protocol` module.
 `rtdb-adapter-api` publishes both message families.
 `rtdb.data.v1` serves typed tables (`rtdb_tx::typed`): declared columns over the system columns `_id`, `_place` and `_units`, native valid time, and an optional `_expires`.
 Submit and publication ingress admit exact put attachments in `Put.generation_units` and refuse the retired `Put.generation_unit` field before Protobuf decoding discards it.
@@ -812,7 +812,7 @@ One submit is one batch and one log append, bounded by `rtdb_typed_model::submit
 At most 8192 guards and 8192 mutations count toward the append.
 The request's encoding plus the key and value bytes of every named typed row can cost up to 8 MiB.
 The hosted and the embedded database admit the same batch, each measured in its own encoding, and each decides it as one native decision.
-The caller sends it as one request of the `Submit` stream. The message limit of 64 MiB is above the batch limit, which `rtdb_adapter_server::protocol` checks at compile time, so nothing above HTTP/2 divides a batch.
+The caller sends it as one request of the `Submit` stream. The message limit of 64 MiB is above the batch limit, which `rtdb_adapter_services::protocol` checks at compile time, so nothing above HTTP/2 divides a batch.
 `SUBMIT_ENVELOPE` is the smaller limit of what is never divided: 2048 guards, 2048 mutations and 4 MiB for the erases of one batch and for a batch with `expect_versions`.
 The server charges a call 32 times the bytes of its request, so a batch at the limit needs about 256 MiB of the node's execution memory, which is 512 MiB by default. A node without that room refuses the call for its memory.
 One mutation, sealed guard or non-predicate condition member with its row can cost up to 2 MiB.
@@ -1099,8 +1099,8 @@ Its own tests inject a fault, have a second writer take the log over, and compar
 
 | Where the commit ends | What is proven | What is told | Where | End |
 | --- | --- | --- | --- | --- |
-| Decoding, authorization, admission or routing refuses | This send reached no writer | Native: unknown, for nobody has looked the key up; `NOT_APPLIED` only of a request without a key. Adapter: unknown, with `appended_nothing` | `refusal` `native-api/src/grpc/request_codec.rs`, `unasked` `native-api/src/grpc/session_service.rs`, `transact` `session/src/admission.rs`, `submit` `adapter-server/src/data/service.rs`, `unappended_write_status` `adapter-server/src/protocol/status.rs` | `NeverReachedAWriter` |
-| The adapter cannot admit a decided submit | Nothing beyond what the writer was given | Unknown | `submit_decided` `adapter-server/src/data/adapter.rs`, `indeterminate_submit` `adapter-server/src/protocol/status.rs` | `AdapterCannotAdmit` |
+| Decoding, authorization, admission or routing refuses | This send reached no writer | Native: unknown, for nobody has looked the key up; `NOT_APPLIED` only of a request without a key. Adapter: unknown, with `appended_nothing` | `refusal` `native-api/src/grpc/request_codec.rs`, `unasked` `native-api/src/grpc/session_service.rs`, `transact` `session/src/admission.rs`, `submit` `adapter-services/src/data/service.rs`, `unappended_write_status` `adapter-services/src/protocol/status.rs` | `NeverReachedAWriter` |
+| The adapter cannot admit a decided submit | Nothing beyond what the writer was given | Unknown | `submit_decided` `adapter-services/src/data/adapter.rs`, `indeterminate_submit` `adapter-services/src/protocol/status.rs` | `AdapterCannotAdmit` |
 | The writer's queue is closed, or its reply is lost | Before the queue, that this send reached no log. After it, nothing | Unknown by its kind before the queue, and `CompletionUnknown` after it | `order` `writer/src/pipeline/writer.rs`, `interrupted` `writer/src/pipeline/writer.rs` | `WriterGone` |
 | A premise of the request is stale: an order, a reservation, a fence register that cannot be read, or an expired key | Nothing about an earlier send | Unknown | `require_fresh_transaction_order` `writer/src/pipeline/writer/decisions.rs`, `require_fresh_premises` `writer/src/pipeline/adapter_submit.rs`, `reservation_order_refusal` `tx/src/model.rs`, `tx/src/transact/fences.rs`, `expired_key` `tx/src/ledger.rs` | `StalePremise` |
 | The judge refuses and records nothing | The key is absent from the prefix that the judge read | `NOT_APPLIED` if that prefix is current evidence, unknown otherwise | `refused_after_miss` `writer/src/pipeline/replay.rs`, `open_judged` `writer/src/pipeline/replay.rs`, `resolve_missed_transaction` `writer/src/pipeline/writer/decisions.rs` | `RefusedUnrecorded` |
@@ -1114,7 +1114,7 @@ Its own tests inject a fault, have a second writer take the log over, and compar
 | The session sends again or gives up | What its sends proved together | Unknown once one send's fate was open; `NOT_APPLIED` only after the key was asked for and missed | `decide` `session/src/connection/write_retry.rs`, `failed_unsent` `session/src/connection/write_retry.rs`, `finish_cancelled` `session/src/txn.rs` | `SessionGivesUp` |
 | The call is cancelled or reaches its deadline | The write may be with the writer | `MaybeHeld`, so unknown | `native-api/src/grpc/session_service.rs`, `flight_write` `grpc/src/router.rs`, `stopped_write` `session/src/connection/control.rs`, `flight-sql/src/actions.rs`, `cancelled_at` `ffi/src/lib.rs` | `CallStopped` |
 | The task that ran the write stops | Nothing | A fault, so unknown | `ffi/src/errors.rs` | `TaskStopped` |
-| The write is recorded, and what follows fails: a detached attachment, the disclosure of erased units, the encoding of the receipt, or the reply | The write applied | Unknown, and the key answers with the receipt | `confirm_transact_reply` `session/src/admission.rs`, `erased_late` `adapter-server/src/data/adapter.rs`, `untold` `native-api/src/transact.rs`, `finish_submission` `session/src/session/state.rs` | `ReplyFailedAfterRecord` |
+| The write is recorded, and what follows fails: a detached attachment, the disclosure of erased units, the encoding of the receipt, or the reply | The write applied | Unknown, and the key answers with the receipt | `confirm_transact_reply` `session/src/admission.rs`, `erased_late` `adapter-services/src/data/adapter.rs`, `untold` `native-api/src/transact.rs`, `finish_submission` `session/src/session/state.rs` | `ReplyFailedAfterRecord` |
 | A statement committed, and the rest of its response fails | The write applied | `Committed`, so unknown; the session drops its transaction without a refusal | `pgwire/src/protocol.rs`, `pgwire/src/copy.rs`, `flight-sql/src/upload.rs`, `abandon` `session/src/session/state.rs` | `ResponseFailedAfterCommit` |
 
 Two rows say less than is proven.
@@ -1146,7 +1146,7 @@ Bijection’s `submit_mismatch` (`client/data_port/epochs.rs`) accepts a `Versio
 # Requirements of the serving process
 
 `rtdb-adapter-api::requirement` owns the names a client puts in `x-rtdb-require`.
-`rtdb-adapter-server::data::service` judges them first on every Data RPC, and a pool relay forwards them unchanged, so the relaying node and the serving node both judge them.
+`rtdb-adapter-services::data::service` judges them first on every Data RPC, and a pool relay forwards them unchanged, so the relaying node and the serving node both judge them.
 The Cell, Admin and Maintenance services judge the names too, against the features of the release.
 A name is a feature, a contract with a meaning, and never a build: `Capabilities.revision` is information, and no call can be held to it.
 A requirement is compatibility and never authority: which build may write is the cell's own record ([control-plane.md](control-plane.md#store-admission)), judged at the append.

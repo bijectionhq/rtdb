@@ -1,5 +1,5 @@
 //! End-to-end laws over the pure Verus state-machine modules carved out of
-//! `cow-tree` (`lib`), `adapter-server` (`cell/lifecycle/hosted`, `protocol/interests`,
+//! `cow-tree` (`lib`), `adapter-services` (`cell/lifecycle/hosted`, `protocol/interests`,
 //! `protocol/status`), `history` (`history_pin`), `writer` (`pipeline/writer/publication`,
 //! `speculation`), and `maintenance` (`job`).
 

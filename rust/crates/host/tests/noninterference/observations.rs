@@ -48,7 +48,7 @@ impl From<Status> for Refusal {
         if let Some(source) = std::error::Error::source(&status) {
             panic!("expected a server refusal, got a client transport failure: {status:?} ({source:?})");
         }
-        let details = rtdb_adapter_server::protocol::decode_status_refusal(&status)
+        let details = rtdb_adapter_services::protocol::decode_status_refusal(&status)
             .map(without_read_timing)
             .map_or_else(|| status.details().to_vec(), |refusal| refusal.encode_to_vec());
         Self {

@@ -2,11 +2,11 @@
   "summary": "What the cell ingress decides about a call before it knows the answer of the pool. A lost call that can change state is never settled, a keyed write stays unsettled, a call is authorized on its target unless it names a home on a path that crosses pools, and every read of a writer port needs a keeper witness. The pool relay policy determines which path may name a home and which stays between the nodes of a pool.",
   "caller_sources": [
     "rust/crates/wire/src/grpc/pool.rs",
-    "rust/crates/adapter-server/src/ingress.rs",
+    "rust/crates/adapter-services/src/ingress.rs",
     "rust/crates/cell/src/edge/pool_connections.rs",
-    "rust/crates/adapter-server/src/data/service/unary.rs",
+    "rust/crates/adapter-services/src/data/service/unary.rs",
     "rust/crates/wire/src/pool_relay.rs",
-    "rust/crates/adapter-server/src/protocol/verb.rs"
+    "rust/crates/adapter-services/src/protocol/verb.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -16,18 +16,18 @@
     "proof::pool_rule::selector_fields": "rust/crates/wire/src/pool_rule.rs",
     "proof::pool_rule::read_selector": "rust/crates/wire/src/pool_rule.rs",
     "proof::laws::selector_authority": "verification/verus/ingress_route/laws.rs",
-    "proof::ingress_call_step::feed_claim": "rust/crates/adapter-server/src/ingress_call_step.rs",
-    "proof::ingress_call_step::feed_end": "rust/crates/adapter-server/src/ingress_call_step.rs",
+    "proof::ingress_call_step::feed_claim": "rust/crates/adapter-services/src/ingress_call_step.rs",
+    "proof::ingress_call_step::feed_end": "rust/crates/adapter-services/src/ingress_call_step.rs",
     "proof::laws::feed_failure_keeps_the_claim": "verification/verus/ingress_route/laws.rs",
     "proof::pool_connections_step::slot_action": "rust/crates/cell/src/edge/pool_connections_step.rs",
     "proof::laws::closed_slots_cannot_reuse_a_handshake": "verification/verus/ingress_route/laws.rs",
-    "proof::ingress_step::answer": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+    "proof::ingress_step::answer": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
     "proof::laws::a_writer_body_requires_a_unique_witness": "verification/verus/ingress_route/laws.rs",
-    "proof::ingress_step::authorizing_pool": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-    "proof::ingress_step::handed_on": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-    "proof::ingress_step::key_claim": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-    "proof::ingress_step::writer_read_verb": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-    "proof::ingress_step::needs_witness": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+    "proof::ingress_step::authorizing_pool": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
+    "proof::ingress_step::handed_on": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
+    "proof::ingress_step::key_claim": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
+    "proof::ingress_step::writer_read_verb": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
+    "proof::ingress_step::needs_witness": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
     "proof::laws::a_lost_change_is_never_settled": "verification/verus/ingress_route/laws.rs",
     "proof::laws::an_unknown_path_is_never_settled": "verification/verus/ingress_route/laws.rs",
     "proof::laws::a_keyed_write_is_never_settled": "verification/verus/ingress_route/laws.rs",
@@ -36,16 +36,16 @@
     "proof::laws::a_writer_read_needs_a_witness": "verification/verus/ingress_route/laws.rs",
     "proof::laws::only_a_read_needs_a_witness": "verification/verus/ingress_route/laws.rs",
     "proof::laws::a_writer_read_changes_nothing": "verification/verus/ingress_route/laws.rs",
-    "proof::ingress_step::relay_requirement": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+    "proof::ingress_step::relay_requirement": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
     "proof::laws::a_crossing_carries_its_feature": "verification/verus/ingress_route/laws.rs",
-    "proof::ingress_step::forward": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+    "proof::ingress_step::forward": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
     "proof::route_step::classify": "rust/crates/wire/src/pool_relay/route_step.rs",
     "proof::laws::path_bytes_authorize_home": "verification/verus/ingress_route/laws.rs",
     "proof::route_step::member_probe": "rust/crates/wire/src/pool_relay/route_step.rs",
     "proof::route_step::owner_feed": "rust/crates/wire/src/pool_relay/route_step.rs",
     "proof::route_step::pool_feature": "rust/crates/wire/src/pool_relay/route_step.rs",
     "proof::laws::pool_path_authority": "verification/verus/ingress_route/laws.rs",
-    "proof::ingress_step::method_start": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+    "proof::ingress_step::method_start": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
     "proof::laws::method_frame_round_trip": "verification/verus/ingress_route/laws.rs"
   },
   "controls": {
@@ -138,14 +138,14 @@
       "defect": "The pool supplies two conflicting witnesses.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
           "find": "    if extra {",
           "replace": "    if extra && !bounded {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
           "function": "answer",
           "category": "postcondition not satisfied"
         }
@@ -155,14 +155,14 @@
       "defect": "An unwitnessed bounded answer releases a body without a terminal status.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
           "find": "            if !bounded {\n                Answer::Plain",
           "replace": "            if !bounded || !terminal {\n                Answer::Plain"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
           "function": "answer",
           "category": "postcondition not satisfied"
         }
@@ -172,14 +172,14 @@
       "defect": "A lost call on a path with no verb answers NOT_APPLIED.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
           "find": "        Some(true) | None => WriteState::MaybeHeld,",
           "replace": "        Some(true) => WriteState::MaybeHeld,\n        None => WriteState::NotSent,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
           "function": "handed_on",
           "category": "postcondition not satisfied"
         }
@@ -189,14 +189,14 @@
       "defect": "A keyed write that was sent claims that nothing was appended.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
           "find": "    } else if sent {\n        KeyClaim::Unsettled",
           "replace": "    } else if sent {\n        KeyClaim::Unappended"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
           "function": "key_claim",
           "category": "postcondition not satisfied"
         }
@@ -206,14 +206,14 @@
       "defect": "A path that does not cross pools is authorized on the home that the client names.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
           "find": "if crosses { Some(home) } else { None }",
           "replace": "Some(home)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
           "function": "authorizing_pool",
           "category": "postcondition not satisfied"
         }
@@ -223,7 +223,7 @@
       "defect": "An answer of ReadRecoveryCertificate leaves without a witness.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
           "find": "Verb::Read | Verb::PlaceCensus | Verb::ReadRecoveryCertificate => true,\n        Verb::ReadIndex",
           "replace": "Verb::Read | Verb::PlaceCensus => true,\n        Verb::ReadRecoveryCertificate | Verb::ReadIndex"
         }
@@ -245,7 +245,7 @@
       "defect": "The read of a recovery certificate counts as a change.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/table.rs",
           "find": "        Verb::PinFeed | Verb::ReleaseFeedPin",
           "replace": "        Verb::ReadRecoveryCertificate | Verb::PinFeed | Verb::ReleaseFeedPin"
         }
@@ -267,14 +267,14 @@
       "defect": "`is_keyed_write` answers `false` where it must answer `true` for `Work::ChangesUnderKey`.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/table.rs",
           "find": "Work::ChangesUnderKey => true,\n        Work::Reads | Work::Changes | Work::ChangesByOrder => false,",
           "replace": "Work::ChangesUnderKey => false,\n        Work::Reads | Work::Changes | Work::ChangesByOrder => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/table.rs",
           "function": "is_keyed_write",
           "category": "postcondition not satisfied"
         }
@@ -284,14 +284,14 @@
       "defect": "A keyed write that is sent again is told as if it was sent once.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/table.rs",
           "find": "is_keyed_write(verb) || is_order(verb)",
           "replace": "is_order(verb)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/table.rs",
           "function": "is_repeatable",
           "category": "postcondition not satisfied"
         }
@@ -301,14 +301,14 @@
       "defect": "No verb counts as a lifecycle order.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/table.rs",
           "find": "Work::ChangesByOrder => true,\n        Work::Reads | Work::Changes | Work::ChangesUnderKey => false,",
           "replace": "Work::ChangesByOrder => false,\n        Work::Reads | Work::Changes | Work::ChangesUnderKey => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/table.rs",
           "function": "is_order",
           "category": "postcondition not satisfied"
         }
@@ -318,14 +318,14 @@
       "defect": "The writer promises the index read verb for a recovery certificate request.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
           "find": "returns writer_read_verb(read)",
           "replace": "returns Verb::ReadIndex"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
           "function": "writer_read_verb",
           "category": "postcondition not satisfied"
         }
@@ -335,14 +335,14 @@
       "defect": "The relay omits the required feature on a call across pools.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
           "find": "    if different { feature } else { None }",
           "replace": "    if different { None } else { feature }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
           "function": "relay_requirement",
           "category": "postcondition not satisfied"
         }
@@ -352,14 +352,14 @@
       "defect": "A change stream is forwarded as a plain call.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
           "find": "if changes { Forward::Changes } else { Forward::Direct }",
           "replace": "if changes { Forward::Direct } else { Forward::Direct }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
           "function": "forward",
           "category": "postcondition not satisfied"
         }
@@ -454,14 +454,14 @@
       "defect": "Include the separator in a method name.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
           "find": "            return Some(at + 1);",
           "replace": "            return Some(at);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
           "function": "method_start",
           "category": "postcondition not satisfied"
         }
@@ -471,14 +471,14 @@
       "defect": "Dispatch a method name even where the path has no slash.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
           "find": "            return Some(at + 1);\n        }\n    }\n    None",
           "replace": "            return Some(at + 1);\n        }\n    }\n    Some(0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
           "function": "method_start",
           "category": "postcondition not satisfied"
         }
@@ -488,14 +488,14 @@
       "defect": "Promises that even a read needs no witness.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
           "find": "returns needs_witness(verb)",
           "replace": "returns false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
           "function": "needs_witness",
           "category": "postcondition not satisfied"
         }

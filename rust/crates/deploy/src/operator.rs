@@ -26,7 +26,7 @@ use crate::secret::Environment;
 mod operator_w41_step;
 use operator_w41_step::{Told, word_of};
 
-pub use rtdb_adapter_server::admin::root_admin::{OperatorDialer, OperatorRootAdmin};
+pub use rtdb_adapter_services::admin::root_admin::{OperatorDialer, OperatorRootAdmin};
 pub use rtdb_cell::admin::{PoolPopulation, Reply, Request, RevisionSet};
 pub use rtdb_cell::peer::parse_db_id;
 use rtdb_cell_evidence::DestroyedKeeperStore;
@@ -81,7 +81,7 @@ fn birth_report(database: &str, looked: &BirthLook) -> Result<Value> {
         BirthLook::Signed(birth) => json!({
             "answer": word_of(Told::Signed), "database_id": database,
             "birth_evidence": rtdb_value::ordered_hex::hex_bytes(
-                &rtdb_adapter_server::protocol::seal_evidence::birth_evidence_bytes(birth)?,
+                &rtdb_adapter_services::protocol::seal_evidence::birth_evidence_bytes(birth)?,
             ),
         }),
         BirthLook::Unsigned => json!({ "answer": word_of(Told::Unsigned) }),

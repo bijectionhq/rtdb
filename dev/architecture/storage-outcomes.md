@@ -85,7 +85,7 @@ The ledger joins them in one word, and only `retry_identity.rs` and `retry_ident
 ## What is still open
 
 - `Remedy.repeat` and `Repeat` still state whether a repeat is safe, in `Kind` and on the wire. The verdict of a write in `status/verdict.rs` reads it, and the area `error_table` proves it. Removing it needs one change here, in the proofs and in Bijection.
-- `adapter-server/src/cell/lifecycle.rs` builds a relayed `Busy` or `InvalidRequest` again from the reason alone, so a relayed one loses its `class` and reads as unspecified.
+- `adapter-services/src/cell/lifecycle.rs` builds a relayed `Busy` or `InvalidRequest` again from the reason alone, so a relayed one loses its `class` and reads as unspecified.
 - `ffi/src/fault.rs` has its own map to the three failing statuses and does not read `OutcomeClass`.
 - `CutUnsealable` is `NotFound` as a kind, but the reason for an absent thing can be `IncompleteHistory` on the wire, which is `Failed(Transient)`.
 - A perpetual key on the wire may have up to 63 bytes, and `IdempotencyKey` takes 56, the most that also fits beside a horizon.

@@ -4,8 +4,8 @@
     "rust/crates/history/src/history_pin.rs",
     "rust/crates/telemetry/src/metric_export/mod.rs",
     "rust/crates/index/src/occupancy.rs",
-    "rust/crates/adapter-server/src/admin/region_admin.rs",
-    "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs",
+    "rust/crates/adapter-services/src/admin/region_admin.rs",
+    "rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs",
     "rust/crates/maintenance/src/unit_purge.rs"
   ],
   "flags": [
@@ -33,13 +33,13 @@
     "proof::occupancy_step::is_retained": "rust/crates/index/src/occupancy_step.rs",
     "proof::occupancy_step::is_full": "rust/crates/index/src/occupancy_step.rs",
     "proof::occupancy_step::widened": "rust/crates/index/src/occupancy_step.rs",
-    "proof::order_step::names_cell": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
-    "proof::range_step::target": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
-    "proof::range_step::is_below_floor": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
-    "proof::range_step::cut_time": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
-    "proof::range_step::told_time": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
-    "proof::range_step::reads_owner": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
-    "proof::range_step::is_certified_seat": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+    "proof::order_step::names_cell": "rust/crates/adapter-services/src/admin/cell_operator/order_step.rs",
+    "proof::range_step::target": "rust/crates/adapter-services/src/cell/heads/route/sealed_changes/range_step.rs",
+    "proof::range_step::is_below_floor": "rust/crates/adapter-services/src/cell/heads/route/sealed_changes/range_step.rs",
+    "proof::range_step::cut_time": "rust/crates/adapter-services/src/cell/heads/route/sealed_changes/range_step.rs",
+    "proof::range_step::told_time": "rust/crates/adapter-services/src/cell/heads/route/sealed_changes/range_step.rs",
+    "proof::range_step::reads_owner": "rust/crates/adapter-services/src/cell/heads/route/sealed_changes/range_step.rs",
+    "proof::range_step::is_certified_seat": "rust/crates/adapter-services/src/cell/heads/route/sealed_changes/range_step.rs",
     "proof::unit_purge_step::earlier": "rust/crates/maintenance/src/unit_purge_step.rs",
     "proof::unit_purge_step::owing": "rust/crates/maintenance/src/unit_purge_step.rs",
     "proof::unit_purge_step::is_current": "rust/crates/maintenance/src/unit_purge_step.rs",
@@ -351,14 +351,14 @@
       "defect": "Takes a read that names no Cell.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/cell_operator/order_step.rs",
           "find": "    name_len > 0\n",
           "replace": "    true\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/cell_operator/order_step.rs",
           "function": "names_cell",
           "category": "postcondition not satisfied"
         }
@@ -368,14 +368,14 @@
       "defect": "Reads past the position that is asked for.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/sealed_changes/range_step.rs",
           "find": "        Some(through) => through,\n",
           "replace": "        Some(_) => last,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/sealed_changes/range_step.rs",
           "function": "target",
           "category": "postcondition not satisfied"
         }
@@ -385,14 +385,14 @@
       "defect": "Refuses the cursor that stands at the floor.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/sealed_changes/range_step.rs",
           "find": "    after < floor\n",
           "replace": "    after <= floor\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/sealed_changes/range_step.rs",
           "function": "is_below_floor",
           "category": "postcondition not satisfied"
         }
@@ -402,14 +402,14 @@
       "defect": "Gives the empty cut a time.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/sealed_changes/range_step.rs",
           "find": "if position > 0 { Some(time) } else { None }\n}",
           "replace": "Some(time)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/sealed_changes/range_step.rs",
           "function": "cut_time",
           "category": "postcondition not satisfied"
         }
@@ -419,14 +419,14 @@
       "defect": "Takes a cut without a time for one at the epoch.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/sealed_changes/range_step.rs",
           "find": "None => i64::MIN,",
           "replace": "None => 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/sealed_changes/range_step.rs",
           "function": "told_time",
           "category": "postcondition not satisfied"
         }
@@ -436,14 +436,14 @@
       "defect": "Lets a read of one owner go on over other tables.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/sealed_changes/range_step.rs",
           "find": "    no_writer && one_table\n",
           "replace": "    no_writer\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/sealed_changes/range_step.rs",
           "function": "reads_owner",
           "category": "postcondition not satisfied"
         }
@@ -453,14 +453,14 @@
       "defect": "Reads the head of another owner.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/sealed_changes/range_step.rs",
           "find": "    seat == owner && same_database\n",
           "replace": "    same_database\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/sealed_changes/range_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/sealed_changes/range_step.rs",
           "function": "is_certified_seat",
           "category": "postcondition not satisfied"
         }

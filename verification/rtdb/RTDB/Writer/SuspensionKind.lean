@@ -44,16 +44,16 @@ Production correspondence (`shells/suspension.json`):
 - `writer/src/pipeline/grant.rs` `WriterAdmission::require_scope_for` (`scopeAdmits`): `a suspended scope admits the
   erasure kind on its epoch alone`; `writer/src/pipeline/suspension.rs` `require_scope_in_pool`: `an ungranted scope
   check is the write kind`.
-- `adapter-server/src/data/adapter.rs` `submit_grant` (`submitGrant`): `a capability erases under the write right and a workload
+- `adapter-services/src/data/adapter.rs` `submit_grant` (`submitGrant`): `a capability erases under the write right and a workload
   grant never erases`.
 - `tx/src/log_entry.rs` `erasure_derived_tables`, `effects_commit_beyond_erasure`,
   `tx_commits_beyond_erasure`: `an erasure's own puts are classified by their origin and a client put never is`.
-- `adapter-server/src/data/service.rs` `suspended_submit_purpose` and the Serving-wake retry (`suspendedRetry`): `a suspended
+- `adapter-services/src/data/service.rs` `suspended_submit_purpose` and the Serving-wake retry (`suspendedRetry`): `a suspended
   submit exchange wakes for erasure only on an erase-only first submit`; `typed/src/submit/erase_only.rs` `erases_only`
   (`erasesOnly`), which Verus area `erase_only` proves and link area `erase_only` equates;
-  `adapter-server/src/data/service.rs` `suspended_submit_purpose` over `adapter-protocol/src/native.rs` `lower_submit_ops`
+  `adapter-services/src/data/service.rs` `suspended_submit_purpose` over `adapter-protocol/src/native.rs` `lower_submit_ops`
   (`submitFrameErasesOnly`, `lowerSubmitOps`): `the wake and the writer classify erasure by one function`;
-  `adapter-server` `lower_data_submit` (`WireSubmit.lowered`): `the writer lowers a submit's branches as the wake lowers
+  `adapter-services` `lower_data_submit` (`WireSubmit.lowered`): `the writer lowers a submit's branches as the wake lowers
   them`.
 - `cell/src/residency.rs` `Tenancies::enter` (link area `entry_step` over `residency/entry_step.rs`) and `cell/src/agent/mover.rs` `Mover::adapter_writer`
   (`enter`): `a suspended database held for erase answers suspended, never NotHere`, `ingress answers a held

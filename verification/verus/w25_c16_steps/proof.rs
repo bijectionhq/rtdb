@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/adapter-server/src/protocol/continuation_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/protocol/continuation_step.rs"]
 mod continuation_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/acts/parking_step.rs"]
 mod parking_step;

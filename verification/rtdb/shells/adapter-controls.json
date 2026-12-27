@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/native.rs"
+        "rust/crates/adapter-services/src/protocol/native.rs"
       ],
       "require": {
         "the data writer sees only its own unordered frame at the original charge": "(?s)let frame = submit\\(request, wire_bytes\\)\\?;\\s*let ordered = native_step::ordered_frame\\(\\s*frame\\.client_admission_tag\\.is_some\\(\\), frame\\.generation_lease\\.is_some\\(\\), request\\.expect_versions\\.is_some\\(\\), request\\.require_keeper_quorum,\\s*\\);\\s*let append_bytes = match native_step::data_frame\\(frame\\.append_bytes, ordered, frame\\.database\\.0, writer\\.database\\.0\\) \\{\\s*DataFrame::EnvelopeExceeded => return Err\\(DataSubmitError::EnvelopeExceeded\\),\\s*DataFrame::RequiresOrder => return Err\\(DataSubmitError::RequiresOrderedControl\\),\\s*DataFrame::WrongDatabase => return Err\\(invalid_request_status\\(\"adapter submission names another database\"\\)\\.into\\(\\)\\),\\s*DataFrame::Decode\\(size\\) => size,\\s*\\};\\s*let transaction = decode_transaction\\(request, frame\\.within, append_bytes, memory\\)\\?;\\s*if native_step::ordered_transaction\\(!transaction\\.fences\\.is_empty\\(\\), request\\.custody_edep\\.is_some\\(\\)\\) \\{\\s*return Err\\([^\n]*\\);\\s*\\}\\s*Ok\\(transaction\\.bind\\(writer\\.db_log\\)\\)",
@@ -11,9 +11,9 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/service.rs",
-        "rust/crates/adapter-server/src/data/service.rs",
-        "rust/crates/adapter-server/src/data/adapter.rs"
+        "rust/crates/adapter-services/src/cell/service.rs",
+        "rust/crates/adapter-services/src/data/service.rs",
+        "rust/crates/adapter-services/src/data/adapter.rs"
       ],
       "forbid": {
         "a write behind the data or the cell service that sets by hand whether it stands": "\\A(?:(?!\\n#\\[cfg\\(test\\)\\]\\nmod )[\\s\\S])*?(?:with_prior_use_unknown|RefusalEffect::MayHaveApplied|(?:unsettled|unappended)_write_status)"
@@ -21,14 +21,14 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs",
-        "rust/crates/adapter-server/src/cell/lifecycle.rs",
-        "rust/crates/adapter-server/src/admin/mod.rs",
-        "rust/crates/adapter-server/src/admin/operator.rs",
-        "rust/crates/adapter-server/src/admin/region_admin.rs",
-        "rust/crates/adapter-server/src/admin/grant_roots.rs",
-        "rust/crates/adapter-server/src/admin/maintenance.rs",
-        "rust/crates/adapter-server/src/admin/cell_operator.rs"
+        "rust/crates/adapter-services/src/cell/lifecycle/hosted.rs",
+        "rust/crates/adapter-services/src/cell/lifecycle.rs",
+        "rust/crates/adapter-services/src/admin/mod.rs",
+        "rust/crates/adapter-services/src/admin/operator.rs",
+        "rust/crates/adapter-services/src/admin/region_admin.rs",
+        "rust/crates/adapter-services/src/admin/grant_roots.rs",
+        "rust/crates/adapter-services/src/admin/maintenance.rs",
+        "rust/crates/adapter-services/src/admin/cell_operator.rs"
       ],
       "forbid": {
         "a door of a write that sets by hand whether the write stands": "with_prior_use_unknown|RefusalEffect::MayHaveApplied"
@@ -36,7 +36,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/status/order.rs"
+        "rust/crates/adapter-services/src/protocol/status/order.rs"
       ],
       "require": {
         "the order decides settlement from the terminal reason and any prior use": "let decided = matches!\\(reason, Reason::BirthEndedUnborn\\(_\\) \\| Reason::RestoreGivenUp\\(_\\)\\);\\s*let used = matches!\\(reason, Reason::KeyConflict\\(_\\) \\| Reason::KeyExpired\\(_\\)\\);\\s*let settled = effect::order_settled\\(known, decided, used\\);\\s*let effect = told_of\\(effect::write_behind\\(\\s*false, verb\\.order_is_open\\(settled\\), verb\\.is_keyed_write\\(\\), verb\\.is_mutating\\(\\), true, outcome_unknown\\(&reason\\),\\s*\\)\\);\\s*let appended_nothing = effect::order_unappended\\(known, effect == RefusalEffect::MayHaveApplied\\);\\s*Refusal \\{ appended_nothing, \\.\\.Refusal::new\\(reason, effect\\) \\}",
@@ -45,7 +45,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/ports.rs"
+        "rust/crates/adapter-services/src/protocol/ports.rs"
       ],
       "require": {
         "the refusal exchange supplies its actual recording and effect to the append decision": "if let Self::Refused \\{ recorded_at, effect, appended_nothing, \\.\\. \\} = &mut self \\{\\s*\\*appended_nothing = super::status::exchange_append\\(\\s*recorded_at\\.is_some\\(\\), \\*effect == super::RefusalEffect::MayHaveApplied, \\*appended_nothing, exchange,\\s*\\);\\s*\\}\\s*self"
@@ -53,7 +53,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/status.rs"
+        "rust/crates/adapter-services/src/protocol/status.rs"
       ],
       "require": {
         "the subscription filter relays only an invalid request detail": "(?s)let named = \\|\\| super::anomaly_refusal\\(error\\);\\s*match refusal_route\\(site, failure\\) \\{\\s*RefusalRoute::StaleCursor => Reason::RankedContinuationStale\\(Empty \\{\\}\\),\\s*RefusalRoute::Internal => Reason::Internal\\(Empty \\{\\}\\),\\s*RefusalRoute::Forbidden => Reason::Forbidden\\(Empty \\{\\}\\),\\s*RefusalRoute::InvalidRequestOnly => match named\\(\\) \\{\\s*Some\\(cured @ Reason::InvalidRequest\\(_\\)\\) => cured,\\s*_ => Reason::InvalidRequest\\(Default::default\\(\\)\\),\\s*\\}",
@@ -62,7 +62,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/status/write.rs"
+        "rust/crates/adapter-services/src/protocol/status/write.rs"
       ],
       "require": {
         "a write whose handler told no effect stays open": "let told = decode_status_refusal\\(&status\\)\\.is_some\\(\\);\\s*if status_step::handler_unsettled\\(verb\\.is_order\\(\\), verb\\.is_mutating\\(\\), told\\) \\{\\s*Self::unsettled\\(status\\)\\s*\\} else \\{\\s*Self\\(status\\)\\s*\\}"
@@ -70,7 +70,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/**/*.rs"
+        "rust/crates/adapter-services/src/**/*.rs"
       ],
       "forbid": {
         "a refusal of a write that is made of a bare reason or a bare status": "impl From<(?:Reason|Status|Anomaly)> for (?:WriteRefused|WriteStatus|Refused)\\b"
@@ -78,7 +78,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/status/write.rs"
+        "rust/crates/adapter-services/src/protocol/status/write.rs"
       ],
       "require": {
         "a refusal takes from the error of the writer whether the write stands, and a bare reason leaves it open": "impl WriteRefused \\{[\\s\\S]*?pub fn open\\(reason: Reason\\) -> Self \\{ Self \\{ reason, open: true \\} \\}[\\s\\S]*?pub fn of\\(reason: Reason, error: &Anomaly\\) -> Self \\{ Self \\{ reason, open: error\\.prior_use_unknown\\(\\) \\} \\}"
@@ -86,7 +86,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/verbs.rs"
+        "rust/crates/adapter-services/src/verbs.rs"
       ],
       "require": {
         "erase status dispatches on the decoded database": "at_bound\\(bound, Some\\(request\\.database\\), \\|\\| status\\(request\\)\\)\\.await;",
@@ -95,7 +95,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/adapter.rs"
+        "rust/crates/adapter-services/src/data/adapter.rs"
       ],
       "require": {
         "erase status checks writer scope and reads the decoded erasure position": "let\\s*\\(position,\\s*ordinal\\)\\s*=\\s*request\\.operation\\.ok_or\\(Reason::InvalidRequest\\(Default::default\\(\\)\\)\\)\\?;\\s*let answered =\\s*self\\.lifecycle\\(\\)\\s*\\.erase_status\\(position\\.0,\\s*ordinal,\\s*&self\\.cancellation\\)\\.await\\s*\\.map_err\\(\\|error\\|\\s*\\{(?:\\s*//[^\\n]*)*\\s*if error\\.code == rtdb_database::errors::UNKNOWN_ERASURE\\s*\\{\\s*Reason::NoDecision\\(proto::Empty\\s*\\{\\}\\)\\s*\\}\\s*else\\s*\\{\\s*refusal_of\\(&error\\)\\s*\\}\\s*\\}\\)\\?;\\s*use rtdb_database::serving::\\{EraseStatusAnswer, EraseStatusRead\\};\\s*let EraseStatusRead \\{ state, read_at, births \\} = match answered \\{\\s*EraseStatusAnswer::Recorded\\(read\\) => read,\\s*EraseStatusAnswer::IssuedByAncestor\\(issuer\\) => return Err\\(Reason::ErasureIssuedByAncestor\\(proto::refusal::ErasureIssuedByAncestor \\{\\s*issuer_database_id: issuer\\.map\\(to_wire\\),\\s*\\}\\)\\),\\s*\\};\\s*let issuer_lineage = births\\.iter\\(\\)\\.map\\(crate::protocol::pages::birth_cut_evidence\\)\\.collect::<Result<Vec<_>, _>>\\(\\)\\s*\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;[\\s\\S]*?database_id: to_wire\\(rtdb_value::coord::DatabaseId\\(erased\\.basis\\.database_id\\(\\)\\)\\),[\\s\\S]*?erasure:\\s*rtdb_typed_model::submit::erasure_id\\(position,\\s*ordinal\\),\\s*erased,\\s*requested_at,\\s*observed,\\s*target,\\s*erase_by,\\s*evidence,[\\s\\S]*?Ok\\(EraseAnswer \\{ status, issuer_lineage \\}\\)[\\s\\S]*?self\\.bound_scope\\(\\)\\.await\\?;\\s*self\\.erase_status_bound\\(request\\)\\.await"
@@ -103,7 +103,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/verbs/data.rs"
+        "rust/crates/adapter-services/src/verbs/data.rs"
       ],
       "require": {
         "undo checks each endpoint against the requested database and marker time": "Reason::Undone\\(undone\\) => \\{\\s*let marker = undone\\.restored_marker\\.as_ref\\(\\)\\.ok_or_else\\(invalid\\)\\?;\\s*let cap = undone\\.cap\\.as_ref\\(\\)\\.ok_or_else\\(invalid\\)\\?;\\s*let endpoint = \\|cut: &proto::Cut\\| reply_step::Endpoint \\{\\s*valid: valid_read_cut\\(cut\\), position: cut\\.position, time: cut\\.time_micros,\\s*\\};\\s*if !reply_step::undo_fits\\(\\s*endpoint\\(marker\\), endpoint\\(cap\\), database\\.map\\(\\|expected\\| expected == marker\\.database_id\\.as_ref\\(\\)\\),\\s*cap\\.database_id == marker\\.database_id,\\s*\\) \\{\\s*return Err\\(invalid\\(\\)\\);\\s*\\}\\s*return Ok\\(\\(\\)\\);",
@@ -113,7 +113,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/adapter.rs"
+        "rust/crates/adapter-services/src/data/adapter.rs"
       ],
       "require": {
         "a call appends only under a verb that the table calls a change": "(?s)let changes = verb_of\\(call\\)\\.is_mutating\\(\\);\\s*Ok\\(Call \\{ changes, \\.\\.self\\.bind\\(database, right_of\\(needs\\(call\\)\\.grant\\)\\)\\? \\}\\).*?fn permit_change\\(&self\\) -> Outcome<Change> \\{\\s*authority_step::change\\(self\\.changes\\)\\.ok_or\\(.*?async fn submit\\(.*?let change = match self\\.permit_change\\(\\) \\{\\s*Ok\\(change\\) => change,\\s*Err\\(reason\\) => return unsettled\\(reason\\),"
@@ -121,7 +121,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/verbs.rs"
+        "rust/crates/adapter-services/src/verbs.rs"
       ],
       "require": {
         "a writing port gets only a request that names the bound database": "async fn write_at_bound<T, F>\\([^{]*\\{\\s*if named == Some\\(bound\\) \\{ \\(port\\(\\)\\.await, true\\) \\} else \\{ \\(Err\\(WriteRefused::settled\\(rebound\\(bound\\)\\)\\), false\\) \\}\\s*\\}",

@@ -2,7 +2,7 @@
   "summary": "What may replace a reserved fork's disposition. An attach publishes exactly the binding it claimed, a fork is attached or discarded, never both, and an attach whose fork ended never goes on. A discard of a fork that something else ended tells which end it was only where the kept evidence names that fork. The audience of the parent decides who hears of a fork only while the fork is closed and waits for its attach. An attach hears that its fork ended only where that is recorded, one answer for every child that its reservation did not fork, and an effect of nothing only where no attach ever published the fork.",
   "caller_sources": [
     "rust/crates/cell-registers/src/records/fork.rs",
-    "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs",
+    "rust/crates/adapter-services/src/cell/lifecycle/hosted.rs",
     "rust/crates/cell/src/lifecycle/desk/operations.rs",
     "rust/crates/cell/src/lifecycle/acts/birth.rs",
     "rust/crates/cell/src/head_access/fork_reservation.rs",

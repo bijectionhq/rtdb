@@ -14,8 +14,8 @@ use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, Pol
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_adapter_feeds::read_tokens::ReadTokens;
 use rtdb_flight_sql::{FlightPorts, FlightTransport};
-use rtdb_adapter_server::cell::service::{CellRoutes, CellService};
-use rtdb_adapter_server::data::service::{DataRoutes, DataService};
+use rtdb_adapter_services::cell::service::{CellRoutes, CellService};
+use rtdb_adapter_services::data::service::{DataRoutes, DataService};
 use rtdb_native_api::grpc::{ExactReplicaResolver, NativeService};
 use rtdb_grpc::admission::AdmissionLayer;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
@@ -72,7 +72,7 @@ pub struct Grpc {
     /// The routes `rtdb.cell.v1.Cell` serves; absent, the service is not served.
     pub cell: Option<CellRoutes>,
     /// What `rtdb.admin.v1.Admin` administers databases through; absent, the service is not served.
-    pub admin: Option<rtdb_adapter_server::admin::AdminRoutes>,
+    pub admin: Option<rtdb_adapter_services::admin::AdminRoutes>,
     /// The trust roots capability chains are admitted against; absent, a capability chain is refused.
     pub trust_roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
     /// A cell realm whose recorded configured policy this fixture serves.
@@ -271,7 +271,7 @@ impl Running {
                     None => service,
                 })
             });
-            let admin = grpc.admin.map(|routes| admission.admit(rtdb_adapter_server::admin::AdminService::new(routes)));
+            let admin = grpc.admin.map(|routes| admission.admit(rtdb_adapter_services::admin::AdminService::new(routes)));
             for service in [native, data, family, cell, admin].into_iter().flatten() {
                 router.register_admitted(service);
             }

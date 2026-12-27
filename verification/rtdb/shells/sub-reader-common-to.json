@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-server/src/verbs/data.rs"
+        "rust/crates/adapter-services/src/verbs/data.rs"
       ],
       "require": {
         "SR1 validate the limit and its precise evidence": "!page_fits\\(\\s*FeedTerms \\{ after, end: open\\.through,[\\s\\S]*?certificate: page\\.certificate\\.as_ref\\(\\)\\.map\\(\\|proof\\| proof\\.version\\),\\s*owner: page\\.owner_complete_through\\.as_ref\\(\\)\\.map\\(\\|owner\\| owner\\.version\\),"
@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/verbs.rs"
+        "rust/crates/adapter-services/src/verbs.rs"
       ],
       "require": {
         "SR1 close after delivering the completed cut": "released\\.push\\(reply\\(Reply::Page\\(page\\)\\)\\);[\\s\\S]*?turn = proceed\\(turn, Met::Page \\{\\s*progress, end: open\\.through, through, whole_commit: after_event\\.is_none\\(\\),\\s*draining: pending_invalidations\\.through\\(\\)\\.is_some\\(\\),\\s*\\}\\);[\\s\\S]*?released\\.push\\(reply\\(Reply::WitnessInvalidated\\(invalidated\\)\\)\\);\\s*\\}\\s*\\}\\s*if !released\\.is_empty\\(\\) \\{\\s*yield FeedFrame::Released\\(closure\\.over\\(released\\), release\\);\\s*\\}\\s*(?://[^\\n]*\\s*)*if matches!\\(turn, Next::End\\) \\{\\s*break;"
@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/adapter.rs"
+        "rust/crates/adapter-services/src/data/adapter.rs"
       ],
       "require": {
         "SR1 cap the read at through": "let mut cap = request\\.open\\.through;[\\s\\S]*?cap = cap\\.into_iter\\(\\)\\.chain\\(inherited\\)\\.min\\(\\);[\\s\\S]*?through: cap,"

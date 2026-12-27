@@ -1,9 +1,9 @@
 {
-  "summary": "Pure Verus-verified state machines and decision steps carved out of adapter-server (data/adapter, verbs, protocol/decode/data), cell (lifecycle/pool_heads), cell-records (records/routes), and s3 (blob_store).",
+  "summary": "Pure Verus-verified state machines and decision steps carved out of adapter-services (data/adapter, verbs, protocol/decode/data), cell (lifecycle/pool_heads), cell-records (records/routes), and s3 (blob_store).",
   "caller_sources": [
-    "rust/crates/adapter-server/src/data/adapter.rs",
-    "rust/crates/adapter-server/src/verbs.rs",
-    "rust/crates/adapter-server/src/protocol/decode/data.rs",
+    "rust/crates/adapter-services/src/data/adapter.rs",
+    "rust/crates/adapter-services/src/verbs.rs",
+    "rust/crates/adapter-services/src/protocol/decode/data.rs",
     "rust/crates/cell/src/lifecycle/pool_heads.rs",
     "rust/crates/cell-registers/src/records/routes.rs",
     "rust/crates/s3/src/blob_store.rs"
@@ -16,51 +16,51 @@
     "silent"
   ],
   "required_functions": {
-    "proof::adapter_step::all_place_series_admitted": "rust/crates/adapter-server/src/data/adapter_step.rs",
-    "proof::adapter_step::count_redemption_invalid_witness": "rust/crates/adapter-server/src/data/adapter_step.rs",
-    "proof::adapter_step::should_collect_read_witnesses": "rust/crates/adapter-server/src/data/adapter_step.rs",
-    "proof::adapter_step::complete_aggregate_witness_admitted": "rust/crates/adapter-server/src/data/adapter_step.rs",
-    "proof::adapter_step::speculative_cursor_refused": "rust/crates/adapter-server/src/data/adapter_step.rs",
-    "proof::adapter_step::post_confirm_witness_missing": "rust/crates/adapter-server/src/data/adapter_step.rs",
-    "proof::adapter_step::cut_proof": "rust/crates/adapter-server/src/data/adapter_step.rs",
-    "proof::adapter_step::placed_summary": "rust/crates/adapter-server/src/data/adapter_step.rs",
-    "proof::adapter_step::seal_selection": "rust/crates/adapter-server/src/data/adapter_step.rs",
-    "proof::adapter_step::missing_carrier": "rust/crates/adapter-server/src/data/adapter_step.rs",
-    "proof::adapter_step::confirm_records": "rust/crates/adapter-server/src/data/adapter_step.rs",
-    "proof::adapter_step::fused_records": "rust/crates/adapter-server/src/data/adapter_step.rs",
+    "proof::adapter_step::all_place_series_admitted": "rust/crates/adapter-services/src/data/adapter_step.rs",
+    "proof::adapter_step::count_redemption_invalid_witness": "rust/crates/adapter-services/src/data/adapter_step.rs",
+    "proof::adapter_step::should_collect_read_witnesses": "rust/crates/adapter-services/src/data/adapter_step.rs",
+    "proof::adapter_step::complete_aggregate_witness_admitted": "rust/crates/adapter-services/src/data/adapter_step.rs",
+    "proof::adapter_step::speculative_cursor_refused": "rust/crates/adapter-services/src/data/adapter_step.rs",
+    "proof::adapter_step::post_confirm_witness_missing": "rust/crates/adapter-services/src/data/adapter_step.rs",
+    "proof::adapter_step::cut_proof": "rust/crates/adapter-services/src/data/adapter_step.rs",
+    "proof::adapter_step::placed_summary": "rust/crates/adapter-services/src/data/adapter_step.rs",
+    "proof::adapter_step::seal_selection": "rust/crates/adapter-services/src/data/adapter_step.rs",
+    "proof::adapter_step::missing_carrier": "rust/crates/adapter-services/src/data/adapter_step.rs",
+    "proof::adapter_step::confirm_records": "rust/crates/adapter-services/src/data/adapter_step.rs",
+    "proof::adapter_step::fused_records": "rust/crates/adapter-services/src/data/adapter_step.rs",
     "proof::laws::placed_count_retains_evidence": "verification/verus/w8_acs_steps/laws.rs",
     "proof::laws::no_speculative_placed_evidence": "verification/verus/w8_acs_steps/laws.rs",
     "proof::laws::a_fused_membership_has_one_carrier": "verification/verus/w8_acs_steps/laws.rs",
-    "proof::adapter_step::read_cut_refusal_kind": "rust/crates/adapter-server/src/data/adapter_step.rs",
-    "proof::verbs_step::strict_scan_certificate_valid": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
-    "proof::verbs_step::exact_seal_required": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
-    "proof::verbs_step::read_page_basis_matches": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
-    "proof::verbs_step::read_stream_should_stop": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
-    "proof::verbs_step::event_key_is_digest": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
-    "proof::verbs_step::authority_chain_within_limit": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
-    "proof::verbs_step::authority_renewal_admitted": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
-    "proof::verbs_step::pin_feed_dispatch": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
-    "proof::verbs_step::sealed_feed_continues": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
-    "proof::data_step::asks_live_feed": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
-    "proof::data_step::archive_answers": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
-    "proof::verbs_step::sealed_rows_page_admitted": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
-    "proof::verbs_step::watch_event_valid": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
-    "proof::data_step::scratch_buffer_reusable": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
-    "proof::data_step::section_credit": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
-    "proof::data_step::payload_bytes": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+    "proof::adapter_step::read_cut_refusal_kind": "rust/crates/adapter-services/src/data/adapter_step.rs",
+    "proof::verbs_step::strict_scan_certificate_valid": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
+    "proof::verbs_step::exact_seal_required": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
+    "proof::verbs_step::read_page_basis_matches": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
+    "proof::verbs_step::read_stream_should_stop": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
+    "proof::verbs_step::event_key_is_digest": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
+    "proof::verbs_step::authority_chain_within_limit": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
+    "proof::verbs_step::authority_renewal_admitted": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
+    "proof::verbs_step::pin_feed_dispatch": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
+    "proof::verbs_step::sealed_feed_continues": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
+    "proof::data_step::asks_live_feed": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
+    "proof::data_step::archive_answers": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
+    "proof::verbs_step::sealed_rows_page_admitted": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
+    "proof::verbs_step::watch_event_valid": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
+    "proof::data_step::scratch_buffer_reusable": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
+    "proof::data_step::section_credit": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
+    "proof::data_step::payload_bytes": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
     "proof::laws::section_frame_budget": "verification/verus/w8_acs_steps/laws.rs",
-    "proof::data_step::read_feed_cursor": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
-    "proof::data_step::write_feed_cursor": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+    "proof::data_step::read_feed_cursor": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
+    "proof::data_step::write_feed_cursor": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
     "proof::laws::feed_cursor_round_trip": "verification/verus/w8_acs_steps/laws.rs",
     "proof::laws::admitted_feed_cursor_is_canonical": "verification/verus/w8_acs_steps/laws.rs",
-    "proof::data_step::changes_open_needs_cut_evidence": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
-    "proof::data_step::answer_witness_kind": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
-    "proof::data_step::max_page_bytes_valid": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
-    "proof::data_step::read_records_all_place_series": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
-    "proof::data_step::read_is_strict_scan": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
-    "proof::data_step::query_has_staged_edits": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
-    "proof::data_step::held_segment_matches_signed": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
-    "proof::data_step::clamp_read_wait_millis": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+    "proof::data_step::changes_open_needs_cut_evidence": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
+    "proof::data_step::answer_witness_kind": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
+    "proof::data_step::max_page_bytes_valid": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
+    "proof::data_step::read_records_all_place_series": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
+    "proof::data_step::read_is_strict_scan": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
+    "proof::data_step::query_has_staged_edits": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
+    "proof::data_step::held_segment_matches_signed": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
+    "proof::data_step::clamp_read_wait_millis": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
     "proof::pool_heads_step::terminal_retention_consistent": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
     "proof::pool_heads_step::sealed_terminal_needs_evidence": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
     "proof::pool_heads_step::drop_envelope_header_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
@@ -113,46 +113,46 @@
   "controls": {
     "nonzero_frame_omits_seal": {
       "defect": "The first nonzero cut is treated as genesis.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/data/adapter_step.rs","find":"CutProof::Frame { seal: answered != 0 }","replace":"CutProof::Frame { seal: answered > 1 }"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/data/adapter_step.rs","function":"cut_proof","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/adapter-services/src/data/adapter_step.rs","find":"CutProof::Frame { seal: answered != 0 }","replace":"CutProof::Frame { seal: answered > 1 }"}],
+      "expect": [{"file":"rust/crates/adapter-services/src/data/adapter_step.rs","function":"cut_proof","category":"postcondition not satisfied"}]
     },
     "speculative_summary": {
       "defect": "A speculative selection becomes committed summary evidence.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/data/adapter_step.rs","find":"    !local && !speculative && (counted || aggregate) && named","replace":"    !local && (counted || aggregate) && named"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/data/adapter_step.rs","function":"placed_summary","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/adapter-services/src/data/adapter_step.rs","find":"    !local && !speculative && (counted || aggregate) && named","replace":"    !local && (counted || aggregate) && named"}],
+      "expect": [{"file":"rust/crates/adapter-services/src/data/adapter_step.rs","function":"placed_summary","category":"postcondition not satisfied"}]
     },
     "ranked_without_instant": {
       "defect": "A ranked valid-time selection is sealed without a time point.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/data/adapter_step.rs","find":"&& (!ranked || !valid_time || instant)","replace":"&& (!ranked || !valid_time || !instant)"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/data/adapter_step.rs","function":"seal_selection","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/adapter-services/src/data/adapter_step.rs","find":"&& (!ranked || !valid_time || instant)","replace":"&& (!ranked || !valid_time || !instant)"}],
+      "expect": [{"file":"rust/crates/adapter-services/src/data/adapter_step.rs","function":"seal_selection","category":"postcondition not satisfied"}]
     },
     "summary_without_carrier": {
       "defect": "A placed summary can leave without either carrier.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/data/adapter_step.rs","find":"    (indexed || summary || complete) && !inline && !held","replace":"    (indexed || complete) && !inline && !held"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/data/adapter_step.rs","function":"missing_carrier","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/adapter-services/src/data/adapter_step.rs","find":"    (indexed || summary || complete) && !inline && !held","replace":"    (indexed || complete) && !inline && !held"}],
+      "expect": [{"file":"rust/crates/adapter-services/src/data/adapter_step.rs","function":"missing_carrier","category":"postcondition not satisfied"}]
     },
     "partial_record_list": {
       "defect": "A truncated record list silently loses the final observation.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/data/adapter_step.rs","find":"if records > 0 && records != answers {","replace":"if records > answers {"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/data/adapter_step.rs","function":"confirm_records","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/adapter-services/src/data/adapter_step.rs","find":"if records > 0 && records != answers {","replace":"if records > answers {"}],
+      "expect": [{"file":"rust/crates/adapter-services/src/data/adapter_step.rs","function":"confirm_records","category":"postcondition not satisfied"}]
     },
     "truncated_rank_inputs": {
       "defect": "A fused answer is missing a rank input.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/data/adapter_step.rs","find":"if components != queries { return false; }","replace":"if components > queries { return false; }"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/data/adapter_step.rs","function":"fused_records","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/adapter-services/src/data/adapter_step.rs","find":"if components != queries { return false; }","replace":"if components > queries { return false; }"}],
+      "expect": [{"file":"rust/crates/adapter-services/src/data/adapter_step.rs","function":"fused_records","category":"postcondition not satisfied"}]
     },
     "w8_adapter_series_allows_speculative": {
       "defect": "All-place series admission ignores speculative flag.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
           "find": "    !records_all_place || (has_writer_epoch && has_catalog && !is_speculative)\n}",
           "replace": "    !records_all_place || (has_writer_epoch && has_catalog)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
           "function": "all_place_series_admitted",
           "category": "postcondition not satisfied"
         }
@@ -162,14 +162,14 @@
       "defect": "Count redemption witness error ignores CutUndone.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
           "find": "    redeems_count && (cut_retired || cut_undone)\n}",
           "replace": "    redeems_count && cut_retired\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
           "function": "count_redemption_invalid_witness",
           "category": "postcondition not satisfied"
         }
@@ -179,14 +179,14 @@
       "defect": "Witness collection runs even on unwitnessed reads.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
           "find": "    !unwitnessed && !redeems_count && (local_sections || !is_speculative)\n}",
           "replace": "    !redeems_count && (local_sections || !is_speculative)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
           "function": "should_collect_read_witnesses",
           "category": "postcondition not satisfied"
         }
@@ -196,14 +196,14 @@
       "defect": "Complete aggregate admission allows missing carrier.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
           "find": "    !complete || local_sections || indexed_members || exact_dest || placed_summary\n}",
           "replace": "    !complete || local_sections || indexed_members || exact_dest\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
           "function": "complete_aggregate_witness_admitted",
           "category": "postcondition not satisfied"
         }
@@ -213,14 +213,14 @@
       "defect": "Speculative read permits retained continuation cursor.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
           "find": "    is_speculative && has_retained_cursor\n}",
           "replace": "    has_retained_cursor\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
           "function": "speculative_cursor_refused",
           "category": "postcondition not satisfied"
         }
@@ -230,14 +230,14 @@
       "defect": "Post-confirm witness check fires on count redemption.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
           "find": "    !redeems_count && !has_witness && recorded_empty && has_memberships\n}",
           "replace": "    !has_witness && recorded_empty && has_memberships\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
           "function": "post_confirm_witness_missing",
           "category": "postcondition not satisfied"
         }
@@ -247,14 +247,14 @@
       "defect": "Cut refusal drops SealUnavailable when seal position is present.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
           "find": "    } else if seal_unavail && has_seal_pos {\n        ReadCutRefusalKind::SealUnavailable",
           "replace": "    } else if false && seal_unavail && has_seal_pos {\n        ReadCutRefusalKind::SealUnavailable"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
           "function": "read_cut_refusal_kind",
           "category": "postcondition not satisfied"
         }
@@ -262,21 +262,21 @@
     },
     "w8_verbs_no_seal_on_first_batch": {
       "defect": "The first non-genesis cut escapes the exact seal requirement.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/verbs/verbs_step.rs","find":"asked && position != Some(0) && !strict_scan","replace":"asked && position != Some(0) && position != Some(1) && !strict_scan"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/verbs/verbs_step.rs","function":"exact_seal_required","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/adapter-services/src/verbs/verbs_step.rs","find":"asked && position != Some(0) && !strict_scan","replace":"asked && position != Some(0) && position != Some(1) && !strict_scan"}],
+      "expect": [{"file":"rust/crates/adapter-services/src/verbs/verbs_step.rs","function":"exact_seal_required","category":"postcondition not satisfied"}]
     },
     "w8_verbs_strict_scan_skips_window": {
       "defect": "Strict scan certificate check ignores scan_window.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
           "find": "    !strict_scan || has_scan_window\n}",
           "replace": "    !strict_scan\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
           "function": "strict_scan_certificate_valid",
           "category": "postcondition not satisfied"
         }
@@ -286,14 +286,14 @@
       "defect": "Read basis check ignores EDEP evidence mismatch.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
           "find": "    db_matches && speculative_matches && cut_matches && evidence_matches\n        && edep_matches\n}",
           "replace": "    db_matches && speculative_matches && cut_matches && evidence_matches\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
           "function": "read_page_basis_matches",
           "category": "postcondition not satisfied"
         }
@@ -303,14 +303,14 @@
       "defect": "Read stream does not stop after a strict-scan page.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
           "find": "    complete || strict_scan\n}",
           "replace": "    complete\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
           "function": "read_stream_should_stop",
           "category": "postcondition not satisfied"
         }
@@ -320,14 +320,14 @@
       "defect": "Event key digest length accepts >= 32 instead of exact 32.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
           "find": "    len == 32\n}",
           "replace": "    len >= 32\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
           "function": "event_key_is_digest",
           "category": "postcondition not satisfied"
         }
@@ -337,14 +337,14 @@
       "defect": "Authority chain check rejects exact max_bytes.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
           "find": "    chain_len <= max_bytes\n}",
           "replace": "    chain_len < max_bytes\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
           "function": "authority_chain_within_limit",
           "category": "postcondition not satisfied"
         }
@@ -354,14 +354,14 @@
       "defect": "Authority renewal ignores same_authority match.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
           "find": "    same_authority && renewed\n}",
           "replace": "    renewed\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
           "function": "authority_renewal_admitted",
           "category": "postcondition not satisfied"
         }
@@ -371,14 +371,14 @@
       "defect": "Missing expiry routes to InvalidRequest instead of OutOfWindow.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
           "find": "    } else if is_missing_expiry {\n        PinFeedDispatch::OutOfWindow",
           "replace": "    } else if is_missing_expiry {\n        PinFeedDispatch::InvalidRequest"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
           "function": "pin_feed_dispatch",
           "category": "postcondition not satisfied"
         }
@@ -388,14 +388,14 @@
       "defect": "A sealed feed goes on after a page that does not advance.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
           "find": "        None => through > after && !owner_scoped,",
           "replace": "        None => !owner_scoped,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
           "function": "sealed_feed_continues",
           "category": "postcondition not satisfied"
         }
@@ -405,14 +405,14 @@
       "defect": "An open of a sealed range may name its database.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
           "find": "    asks.named || asks.seal_evidence || asks.event_pages || asks.enrolls\n}",
           "replace": "    asks.seal_evidence || asks.event_pages || asks.enrolls\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
           "function": "asks_live_feed",
           "category": "postcondition not satisfied"
         }
@@ -422,14 +422,14 @@
       "defect": "An archive answers a read bound to a writer epoch.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
           "find": "    asks.queries > 0 && asks.inline && !asks.describes && !asks.at_epoch && !asks.signed_cut && !asks.versions\n}",
           "replace": "    asks.queries > 0 && asks.inline && !asks.describes && !asks.signed_cut && !asks.versions\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
           "function": "archive_answers",
           "category": "postcondition not satisfied"
         }
@@ -439,14 +439,14 @@
       "defect": "Plain row page admitted on indexed sealed changes request.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
           "find": "    !request_indexed\n}",
           "replace": "    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
           "function": "sealed_rows_page_admitted",
           "category": "postcondition not satisfied"
         }
@@ -456,14 +456,14 @@
       "defect": "Watch event validation skips database_id check.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
           "find": "    db_matches && has_event\n}",
           "replace": "    has_event\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/verbs_step.rs",
           "function": "watch_event_valid",
           "category": "postcondition not satisfied"
         }
@@ -473,14 +473,14 @@
       "defect": "Scratch buffer retention allows oversized buffers.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
           "find": "    capacity <= 65536\n}",
           "replace": "    capacity <= 131072\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
           "function": "scratch_buffer_reusable",
           "category": "postcondition not satisfied"
         }
@@ -488,23 +488,23 @@
     },
     "feed_cursor_invents_genesis": {
       "defect": "A missing position becomes a cursor at genesis.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/decode/data_step.rs","find":"Some(at) => Some((at, event)),\n        None => None,","replace":"Some(at) => Some((at, event)),\n        None => Some((0, event)),"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/protocol/decode/data_step.rs","function":"read_feed_cursor","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/adapter-services/src/protocol/decode/data_step.rs","find":"Some(at) => Some((at, event)),\n        None => None,","replace":"Some(at) => Some((at, event)),\n        None => Some((0, event)),"}],
+      "expect": [{"file":"rust/crates/adapter-services/src/protocol/decode/data_step.rs","function":"read_feed_cursor","category":"postcondition not satisfied"}]
     },
     "feed_cursor_drops_event": {
       "defect": "Writing a partial cursor advances it to the whole commit.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/decode/data_step.rs","find":"    (Some(position), event)\n}","replace":"    (Some(position), None)\n}"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/protocol/decode/data_step.rs","function":"write_feed_cursor","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/adapter-services/src/protocol/decode/data_step.rs","find":"    (Some(position), event)\n}","replace":"    (Some(position), None)\n}"}],
+      "expect": [{"file":"rust/crates/adapter-services/src/protocol/decode/data_step.rs","function":"write_feed_cursor","category":"postcondition not satisfied"}]
     },
     "section_credit_truncated_database": {
       "defect": "A truncated database identifier earns continuation credit.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/decode/data_step.rs","find":"matches!(database, Some(16)) && token != 0","replace":"matches!(database, Some(15) | Some(16)) && token != 0"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/protocol/decode/data_step.rs","function":"section_credit","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/adapter-services/src/protocol/decode/data_step.rs","find":"matches!(database, Some(16)) && token != 0","replace":"matches!(database, Some(15) | Some(16)) && token != 0"}],
+      "expect": [{"file":"rust/crates/adapter-services/src/protocol/decode/data_step.rs","function":"section_credit","category":"postcondition not satisfied"}]
     },
     "section_double_credit": {
       "defect": "The received frame loses two copies of the continuation charge.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/decode/data_step.rs","find":"    frame.saturating_sub(credit)\n","replace":"    frame.saturating_sub(credit).saturating_sub(credit)\n"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/protocol/decode/data_step.rs","function":"payload_bytes","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/adapter-services/src/protocol/decode/data_step.rs","find":"    frame.saturating_sub(credit)\n","replace":"    frame.saturating_sub(credit).saturating_sub(credit)\n"}],
+      "expect": [{"file":"rust/crates/adapter-services/src/protocol/decode/data_step.rs","function":"payload_bytes","category":"postcondition not satisfied"}]
     },
     "section_credits_invalid_token": {
       "defect": "A malformed continuation is deducted from the received frame.",
@@ -515,14 +515,14 @@
       "defect": "Owner-scoped change feed omits cut evidence requirement.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
           "find": "    require_seal_evidence || has_through || has_owner_scope\n}",
           "replace": "    require_seal_evidence || has_through\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
           "function": "changes_open_needs_cut_evidence",
           "category": "postcondition not satisfied"
         }
@@ -532,14 +532,14 @@
       "defect": "Answer witness mode records answers even when unwitnessed is set.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
           "find": "    if unwitnessed {\n        AnswerWitnessKind::Unasked\n    } else if record_answers {",
           "replace": "    if record_answers {\n        AnswerWitnessKind::Recorded\n    } else if unwitnessed {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
           "function": "answer_witness_kind",
           "category": "postcondition not satisfied"
         }
@@ -549,14 +549,14 @@
       "defect": "max_page_bytes validation allows Some(0).",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
           "find": "    !matches!(max_page_bytes, Some(0u64))\n}",
           "replace": "    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
           "function": "max_page_bytes_valid",
           "category": "postcondition not satisfied"
         }
@@ -566,14 +566,14 @@
       "defect": "All-place series check ignores recorded witness requirement.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
           "find": "    is_recorded && queries_ok && has_all_place_series\n}",
           "replace": "    queries_ok && has_all_place_series\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
           "function": "read_records_all_place_series",
           "category": "postcondition not satisfied"
         }
@@ -583,14 +583,14 @@
       "defect": "Strict scan check allows multiple queries.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
           "find": "    queries_ok && query_count == 1 && first_is_strict_scan\n}",
           "replace": "    queries_ok && query_count >= 1 && first_is_strict_scan\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
           "function": "read_is_strict_scan",
           "category": "postcondition not satisfied"
         }
@@ -600,14 +600,14 @@
       "defect": "Staged edit check ignores child component staged edits.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
           "find": "    top_staged || child_staged\n}",
           "replace": "    top_staged\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
           "function": "query_has_staged_edits",
           "category": "postcondition not satisfied"
         }
@@ -617,14 +617,14 @@
       "defect": "Held segment check elides genesis without a held segment.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
           "find": "    has_held && matches_segment\n}",
           "replace": "    matches_segment\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
           "function": "held_segment_matches_signed",
           "category": "postcondition not satisfied"
         }
@@ -634,14 +634,14 @@
       "defect": "Read wait clamp returns asked value above max_millis.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
           "find": "    if asked <= max_millis {\n        asked\n    } else {\n        max_millis\n    }",
           "replace": "    if asked <= max_millis {\n        asked\n    } else {\n        asked\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
           "function": "clamp_read_wait_millis",
           "category": "postcondition not satisfied"
         }
@@ -1433,14 +1433,14 @@
       "defect": "`select_witness` no longer asks for `unstaged`.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
           "find": "unstaged && !every_place\n}",
           "replace": "!every_place\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
           "function": "select_witness",
           "category": "postcondition not satisfied"
         }
@@ -1450,14 +1450,14 @@
       "defect": "Requires a record for nonmembers and lets members omit it.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
           "find": "if membership && record.is_none()",
           "replace": "if !membership && record.is_none()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "file": "rust/crates/adapter-services/src/data/adapter_step.rs",
           "function": "component_record",
           "category": "postcondition not satisfied"
         }
@@ -1467,14 +1467,14 @@
       "defect": "Allows joining a speculative read.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
           "find": "&& !page_limit && !speculative\n}",
           "replace": "&& !page_limit\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
           "function": "join_read",
           "category": "postcondition not satisfied"
         }

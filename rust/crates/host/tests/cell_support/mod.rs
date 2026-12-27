@@ -280,7 +280,7 @@ impl logkeeper_effects::Entropy for RecordedDraws {
 
 struct TestControl {
     process: HostHandle,
-    operator: rtdb_adapter_server::admin::root_admin::OperatorDialer,
+    operator: rtdb_adapter_services::admin::root_admin::OperatorDialer,
     _standing: watch::Sender<Standing>,
 }
 
@@ -511,7 +511,7 @@ impl Cell {
         let (standing, certification) = watch::channel(Standing::Serving { not_after: identity.not_after() });
         let effects = rtdb_effects::system::effects();
         let network = Arc::new(rtdb_net::TcpNetwork::new(effects.monotonic().clone()));
-        let operator = rtdb_adapter_server::admin::root_admin::OperatorDialer::new(
+        let operator = rtdb_adapter_services::admin::root_admin::OperatorDialer::new(
             network.clone(), self.authority.operator(rtdb_effects::system::entropy().as_ref(), rtdb_identity::OperatorSubject::new(CELL, "tester")?)?,
             rtdb_cell_registers::timing::ACT_TIMEOUT, Arc::clone(effects.wall()),
         );
@@ -800,7 +800,7 @@ impl Cell {
             node: Arc::clone(&agent),
             records: self.registers.control_records(),
             wall: Arc::clone(effects.wall()),
-            extension_protocols: vec![Arc::new(peer::idle_owner::IdleOwnerProtocol::new(Arc::clone(&agent), rtdb_adapter_server::idle_owner::MarkTransport::new(&rtdb_budget::memory::MemoryBudget::new(64 << 20))))],
+            extension_protocols: vec![Arc::new(peer::idle_owner::IdleOwnerProtocol::new(Arc::clone(&agent), rtdb_adapter_services::idle_owner::MarkTransport::new(&rtdb_budget::memory::MemoryBudget::new(64 << 20))))],
             member_routes: Vec::new(),
             grpc: None,
             roots_rotated: Arc::new(|_| {}),

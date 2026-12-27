@@ -14,7 +14,7 @@
 //! its pool class's floor, zero, and ceiling (`rtdb-pool`); a follower counts nothing. Scaled in, a follower drains
 //! ([`drain`]): it takes no new relayed read, advertises itself draining, and finishes the reads in flight.
 
-use rtdb_adapter_server::cell::heads::{collaborators::CellHeadsCollaborators, route::{NodeHeads, PoolWatch}};
+use rtdb_adapter_services::cell::heads::{collaborators::CellHeadsCollaborators, route::{NodeHeads, PoolWatch}};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -76,7 +76,7 @@ impl std::fmt::Debug for FollowerAdapter {
 }
 
 #[async_trait::async_trait]
-impl rtdb_adapter_server::data::adapter::AdapterIngress for FollowerAdapter {
+impl rtdb_adapter_services::data::adapter::AdapterIngress for FollowerAdapter {
     fn pool(&self) -> &str { &self.pool }
 
     fn serving_node(&self) -> Option<String> { Some(self.node.as_str().to_owned()) }
@@ -84,18 +84,18 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for FollowerAdapter {
     async fn reader(
         &self, name: &str, principal: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin,
         read: rtdb_attachment::read_bound::ReplicaRead,
-    ) -> Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
+    ) -> Result<rtdb_adapter_services::data::adapter::ReaderTarget> {
         let reads = self.reads.get()
             .ok_or_else(|| Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The follower is starting"))?;
         let (db_id, access) = reads.admit(name, principal.tenant_member(), principal.capability()).await?;
         let attachment = followed_attachment(reads, db_id, &read, &self.pool, &self.memory, access).await?;
-        Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica { attachment, hold: None })
+        Ok(rtdb_adapter_services::data::adapter::ReaderTarget::Replica { attachment, hold: None })
     }
 
     async fn writer(
-        &self, _: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin, purpose: rtdb_adapter_server::data::adapter::WriterPurpose,
-    ) -> Result<rtdb_adapter_server::data::adapter::WriterTarget> {
-        if matches!(purpose, rtdb_adapter_server::data::adapter::WriterPurpose::Speculative) {
+        &self, _: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin, purpose: rtdb_adapter_services::data::adapter::WriterPurpose,
+    ) -> Result<rtdb_adapter_services::data::adapter::WriterTarget> {
+        if matches!(purpose, rtdb_adapter_services::data::adapter::WriterPurpose::Speculative) {
             return Err(rtdb_writer::adapter_submit::not_seat());
         }
         Err(Anomaly::from_code(crate::errors::FOLLOWER_READS_ONLY, "A read follower serves caller-bounded and writer-certified reads"))
@@ -197,7 +197,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     configuration.node_options(allocation_limit_bytes)?;
     let configured_cache = configuration.disk_cache.is_some();
     let adapter = Arc::new(FollowerAdapter::new(node.clone(), pool.as_str().to_owned(), Arc::clone(&memory)));
-    let pool_data = rtdb_adapter_server::data::service::PoolData { ingress: adapter.clone(), heads: Arc::clone(&heads) };
+    let pool_data = rtdb_adapter_services::data::service::PoolData { ingress: adapter.clone(), heads: Arc::clone(&heads) };
     let placed = HostedOptions { pool_data: Some(pool_data), key_homes: vec![storage.key_home.clone(), log_key_home], ..Default::default() };
     let session_state = staged_session_state_keyring(&session_state).await?;
     let ((server, mut server_driver), ()) = Box::pin(ServerDriver::open_hosted_application_with(
@@ -337,7 +337,7 @@ const MEMBERSHIP_POLL: Duration = Duration::from_millis(100);
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_adapter_server::data::adapter::AdapterIngress;
+    use rtdb_adapter_services::data::adapter::AdapterIngress;
     use rtdb_grpc::origin::RequestOrigin;
 
     async fn principal() -> Arc<rtdb_auth::Principal> {
@@ -359,7 +359,7 @@ mod tests {
             MemoryBudget::new(1 << 22),
         );
         let principal = principal().await;
-        for purpose in [rtdb_adapter_server::data::adapter::WriterPurpose::Serving, rtdb_adapter_server::data::adapter::WriterPurpose::Erasure] {
+        for purpose in [rtdb_adapter_services::data::adapter::WriterPurpose::Serving, rtdb_adapter_services::data::adapter::WriterPurpose::Erasure] {
             assert!(adapter.writer("db", &principal, relayed(), purpose).await.is_err());
         }
     }

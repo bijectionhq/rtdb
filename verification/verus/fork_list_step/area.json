@@ -4,7 +4,7 @@
     "rust/crates/cell/src/lifecycle/acts/reads.rs",
     "rust/crates/cell/src/lifecycle/seats/fork.rs",
     "rust/crates/lineage/src/lineage.rs",
-    "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
+    "rust/crates/adapter-services/src/cell/lifecycle/hosted.rs"
   ],
   "flags": [
     "--no-external-by-default"

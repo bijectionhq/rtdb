@@ -23,7 +23,7 @@ use arrow_flight::sql::{CommandGetCatalogs, CommandGetTables, CommandStatementQu
 use flight_support::{Grpc, Native, Running, database_id, pool_sessions};
 use observations::{Flight, Refusal, authenticated, data_read, native_query, pg_query};
 use rtdb_adapter_api::{DataClient, data::v1 as data, typed};
-use rtdb_adapter_server::data::service::DataRoutes;
+use rtdb_adapter_services::data::service::DataRoutes;
 use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
 use rtdb_cell::seat::Seat;
 use rtdb_attachment::{placement::AttachmentGeneration, tenant_access::TenantAccess, access::AttachmentAccess};
@@ -347,8 +347,8 @@ impl World {
 
     async fn sealed_ranked_page(&self, queries: Vec<data::Query>) -> data::ReadPage {
         use fixtures::sealed::{CellLogs, register_database, seal_with_hold};
-        use rtdb_adapter_server::cell::heads::route::NodeHeads;
-        use rtdb_adapter_server::verbs;
+        use rtdb_adapter_services::cell::heads::route::NodeHeads;
+        use rtdb_adapter_services::verbs;
         use rtdb_cell::head_access::HeadAccess;
         use rtdb_cell_due::due_store::DueStore;
         use rtdb_store::register::{Cell, Db, Pool};
@@ -368,13 +368,13 @@ impl World {
         seal_with_hold(&logs, &registers, MAIN, database, Db(uuid::Uuid::from_u128(123)), None,
             Some(Timestamp(1_000_000_000))).await;
         let heads = NodeHeads::new(HeadAccess::new(registers, logs, None, Cell::new("cell")),
-            &rtdb_frame_evidence::frame_facts::AlignedFacts, rtdb_adapter_server::cell::heads::collaborators::CellHeadsCollaborators {
+            &rtdb_frame_evidence::frame_facts::AlignedFacts, rtdb_adapter_services::cell::heads::collaborators::CellHeadsCollaborators {
         sealed_changes_reader: Some(crate::fixtures::sealed::sealed_changes_reader(cell)), ..Default::default()
     });
         let auth = Authenticator::open(auth_config(), self.running.node.memory().clone(), self.running.node.monotonic(), None)
             .await.unwrap();
         let bound = heads.bind(auth.verify_password(READER, PASSWORD).await.unwrap(), None);
-        let request = rtdb_adapter_server::protocol::decode::data::DecodedRead::try_from(&data::ReadRequest {
+        let request = rtdb_adapter_services::protocol::decode::data::DecodedRead::try_from(&data::ReadRequest {
             identity: Some(data::read_request::Identity::DatabaseId(bytes::Bytes::copy_from_slice(database.0.as_bytes()))),
             selector: Some(data::read_request::Selector::At(at)),
             queries,

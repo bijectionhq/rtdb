@@ -7,6 +7,7 @@ default-members = [
     "rust/crates/adapter-api",
     "rust/crates/adapter-feeds",
     "rust/crates/adapter-server",
+    "rust/crates/adapter-services",
     "rust/crates/arrow-ipc",
     "rust/crates/attachment",
     "rust/crates/auth",
@@ -153,6 +154,7 @@ stacker = "0.1.25"
 rtdb-adapter-api = { path = "rust/crates/adapter-api" }
 rtdb-adapter-feeds = { path = "rust/crates/adapter-feeds" }
 rtdb-adapter-server = { path = "rust/crates/adapter-server" }
+rtdb-adapter-services = { path = "rust/crates/adapter-services" }
 rtdb-arrow-ipc = { path = "rust/crates/arrow-ipc" }
 rtdb-attachment = { path = "rust/crates/attachment" }
 rtdb-auth = { path = "rust/crates/auth" }

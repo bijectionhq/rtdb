@@ -14,7 +14,7 @@ mod root_objects_w41_step;
 mod keyed_page_w41_step;
 #[path = "../../../rust/crates/trust/src/trust_roots/trust_roots_w41_step.rs"]
 mod trust_roots_w41_step;
-#[path = "../../../rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs"]
 mod seal_evidence_step;
 #[path = "../../../rust/crates/dues/src/derive_step.rs"]
 mod derive_step;

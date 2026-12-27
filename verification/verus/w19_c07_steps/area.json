@@ -6,7 +6,7 @@
     "rust/crates/cell-due/src/due_runner/ranges.rs",
     "rust/crates/plan/src/access.rs",
     "rust/crates/sql/src/expression.rs",
-    "rust/crates/adapter-server/src/protocol/status/write.rs",
+    "rust/crates/adapter-services/src/protocol/status/write.rs",
     "rust/crates/adapter-feeds/src/feeds/feed.rs"
   ],
   "flags": [
@@ -86,7 +86,7 @@
     "proof::expression_step::aggregate_order_allowed": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::quantifier": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::sum_widens": "rust/crates/sql/src/expression/expression_step.rs",
-    "proof::write_step::leaves_open": "rust/crates/adapter-server/src/protocol/status/write/write_step.rs",
+    "proof::write_step::leaves_open": "rust/crates/adapter-services/src/protocol/status/write/write_step.rs",
     "proof::laws::units_grow_in_their_order": "verification/verus/w19_c07_steps/laws.rs",
     "proof::laws::a_setting_outweighs_its_texts": "verification/verus/w19_c07_steps/laws.rs",
     "proof::laws::a_later_clock_waits_no_shorter": "verification/verus/w19_c07_steps/laws.rs",
@@ -1079,14 +1079,14 @@
       "defect": "Closes a write on an end that tells nothing.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/write/write_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/write/write_step.rs",
           "find": "        None => true,\n",
           "replace": "        None => false,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/write/write_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/write/write_step.rs",
           "function": "leaves_open",
           "category": "postcondition not satisfied"
         }

@@ -19,7 +19,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/decode/data.rs"
+        "rust/crates/adapter-services/src/protocol/decode/data.rs"
       ],
       "require": {
         "a state-bearing request checks retired fields before deserialization (P11)": "fn decode_checked_request<M: Name \\+ Default>\\(frame: Bytes, memory: &DecodeMemory\\)[^\\n]+\\{\\s*let walked = check_request_fields::<M>\\(&frame\\)\\.map_err\\(refused_frame\\)\\?;\\s*let _charged = charge_walked\\(walked, memory\\)\\?;\\s*M::decode\\(frame\\)\\.map_err\\(malformed_request_frame\\)"
@@ -51,7 +51,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/adapter.rs"
+        "rust/crates/adapter-services/src/data/adapter.rs"
       ],
       "require": {
         "typed Submit consumes the exact capability projection for the effects that can be selected": "(?s)async fn submit_bound\\(.*?let \\(visibility, write_admission\\) = self\\.submit_admission\\(transaction\\.required_rights\\(\\), order\\.client_admission_tag\\)\\?;.*?adapter_submit_ordered\\(\\s*epoch, principal, submit, grant,\\s*visibility,.*?fn authorize_submit\\(.*?self\\.principal\\.require_erasure\\(self\\.database\\.name\\(\\)\\).*?self\\.authorize\\(rights\\).*?fn submit_admission\\(.*?match self\\.authorize_submit\\(rights\\)\\? \\{\\s*Some\\(permit\\) => \\{\\s*let actor = self\\.principal\\.capability_actor\\(\\)\\.ok_or_else\\(\\|\\| Reason::Unauthorized\\(Default::default\\(\\)\\)\\)\\?;\\s*let \\(visibility, provenance\\) = permit\\.into_write_admission\\(actor\\)\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*\\(visibility, Some\\(provenance\\)\\)\\s*\\}\\s*None => \\{\\s*let provenance = self\\.principal\\.configured_provenance\\(self\\.database\\.name\\(\\)\\)\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*\\(self\\.principal\\.decision_visibility\\(self\\.database\\.name\\(\\)\\), provenance\\)\\s*\\}\\s*\\};\\s*match attributed\\(provenance, client_tag\\) \\{\\s*Ok\\(held\\) => Ok\\(\\(visibility, held\\.map\\(\\|\\(provenance, client_tag\\)\\| WriteAdmission \\{ provenance, client_tag \\}\\)\\)\\),\\s*Err\\(TagWithoutGrant\\) => Err\\(Reason::Unavailable\\(proto::Empty \\{\\}\\)\\),"

@@ -6,7 +6,7 @@
     "rust/crates/telemetry/src/tracing.rs",
     "rust/crates/query-operators/src/list_collection.rs",
     "rust/crates/reclaim/src/unit_evidence.rs",
-    "rust/crates/adapter-server/src/protocol/database.rs"
+    "rust/crates/adapter-services/src/protocol/database.rs"
   ],
   "flags": [
     "--edition",

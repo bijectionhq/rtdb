@@ -1,12 +1,12 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use rtdb_adapter_api::AdminClient;
-use rtdb_adapter_server::admin::{
+use rtdb_adapter_services::admin::{
     AdminRoutes,
     database::{DatabaseAdminAction, DatabaseAdminAuthority},
 };
-use rtdb_adapter_server::cell::lifecycle::DatabaseLifecycle;
-use rtdb_adapter_server::protocol::decode::{admin::{DecodedDatabaseFork, DecodedDatabaseRestore}, cell::{DecodedResume, DecodedSuspend}};
+use rtdb_adapter_services::cell::lifecycle::DatabaseLifecycle;
+use rtdb_adapter_services::protocol::decode::{admin::{DecodedDatabaseFork, DecodedDatabaseRestore}, cell::{DecodedResume, DecodedSuspend}};
 use rtdb_value::{error::{Anomaly, ForbiddenKind, Kind, NotFoundKind, Result}};
 use rtdb_domain::{names::CellName, tenant::TenantSelector};
 use rtdb_wire::admin::v1 as proto;

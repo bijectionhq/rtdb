@@ -4585,7 +4585,7 @@ class HistoryShellTests(ShellCase):
              "Err(error) => MarkReply { w: 0, time_micros: None, error: Some(encode_anomaly(&error)) },",
              "Err(_) => MarkReply::default(),"),
             ("The node installs the owner-time client and protocol",
-             "Arc::new(IdleOwnerProtocol::new(Arc::clone(&agent), rtdb_adapter_server::idle_owner::MarkTransport::new(server.node().memory()))),", ""),
+             "Arc::new(IdleOwnerProtocol::new(Arc::clone(&agent), rtdb_adapter_services::idle_owner::MarkTransport::new(server.node().memory()))),", ""),
             ("The shared listener admits the TLS certificate before expiry-bound negotiated dispatch",
              "let mut channel = admission.admit(stream, Usage::Client)?;",
              "let mut channel = unchecked_channel(stream);"),

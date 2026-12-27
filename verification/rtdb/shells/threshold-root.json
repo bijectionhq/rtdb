@@ -22,7 +22,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/admin/operator.rs"
+        "rust/crates/adapter-services/src/admin/operator.rs"
       ],
       "require": {
         "the pool signer read requires the operator read permit": "path::GRANT_ROOTS => reads!\\(GrantRootsRequest, \\|b\\| Target::GrantRoots \\{ root: None \\},\\s*\\|reads, r\\| grant_roots::for_pool\\(reads, r.into_inner\\(\\)\\)\\.await\\)",
@@ -39,7 +39,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/admin/grant_roots.rs"
+        "rust/crates/adapter-services/src/admin/grant_roots.rs"
       ],
       "require": {
         "operator grant roots reads the decoded pool": "backend\\.for_pool\\(pool_name\\(request\\.pool\\)\\?\\)\\.await"

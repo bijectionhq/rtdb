@@ -1,10 +1,10 @@
 {
   "summary": "A refusal states how far its write may have come, and WriteState::effect of rtdb-value (area outcome) says what that is told as: MAY_HAVE_APPLIED exactly for an ended Submit basis, a keyed write refused before hand-off, a lifecycle order that is not settled and an unknown backend outcome after hand-off on a mutating verb, so a definite NOT_APPLIED, on which the pin register frees a request's pins, is never answered for an attempt that may have applied (RTDB Core.PinSettlement). One table says of every verb whether it reads, changes state or writes under a retry key or orders a lifecycle act, and it names each verb. A change feed is a read unless its open enrols a cursor pin. No refusal that ends a feed denies a pin that the writer granted. A submit session goes on only when no earlier request of it can still apply on a retry. Every reason belongs to one class, which gives its status code, whether its outcome is open, whether it ends the binding and whether a retry can still apply. An open outcome is never told with a code that blames the request, and a final reason is never told as Unavailable. An error that cannot exclude an earlier use of its key is told as MAY_HAVE_APPLIED for every verb, and the detail of an open order says that prior use of its key is unknown. The reason of a refusal without its error leaves a write open after the hand-off.",
   "caller_sources": [
-    "rust/crates/adapter-server/src/data/service.rs",
-    "rust/crates/adapter-server/src/protocol/change_feed.rs",
-    "rust/crates/adapter-server/src/protocol/status.rs",
-    "rust/crates/adapter-server/src/protocol/status/order.rs"
+    "rust/crates/adapter-services/src/data/service.rs",
+    "rust/crates/adapter-services/src/protocol/change_feed.rs",
+    "rust/crates/adapter-services/src/protocol/status.rs",
+    "rust/crates/adapter-services/src/protocol/status/order.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -20,17 +20,17 @@
     "laws"
   ],
   "required_functions": {
-    "proof::effect::requested_pin": "rust/crates/adapter-server/src/protocol/status/effect.rs",
-    "proof::effect::pin_needs_write": "rust/crates/adapter-server/src/protocol/status/effect.rs",
-    "proof::effect::has_read_evidence": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+    "proof::effect::requested_pin": "rust/crates/adapter-services/src/protocol/status/effect.rs",
+    "proof::effect::pin_needs_write": "rust/crates/adapter-services/src/protocol/status/effect.rs",
+    "proof::effect::has_read_evidence": "rust/crates/adapter-services/src/protocol/status/effect.rs",
     "proof::laws::a_lost_open_preserves_the_pin_claim": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::refusal_evidence_is_monotone": "verification/verus/refusal_effect/laws.rs",
-    "proof::effect::replay_knowledge": "rust/crates/adapter-server/src/protocol/status/effect.rs",
-    "proof::effect::order_settled": "rust/crates/adapter-server/src/protocol/status/effect.rs",
-    "proof::effect::order_unappended": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+    "proof::effect::replay_knowledge": "rust/crates/adapter-services/src/protocol/status/effect.rs",
+    "proof::effect::order_settled": "rust/crates/adapter-services/src/protocol/status/effect.rs",
+    "proof::effect::order_unappended": "rust/crates/adapter-services/src/protocol/status/effect.rs",
     "proof::laws::a_replay_with_prior_use_cannot_settle_an_order": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::a_local_refusal_reports_only_its_own_attempt": "verification/verus/refusal_effect/laws.rs",
-    "proof::effect::write_behind": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+    "proof::effect::write_behind": "rust/crates/adapter-services/src/protocol/status/effect.rs",
     "proof::laws::a_keyed_write_refused_before_handoff_may_have_applied": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::an_ended_submit_may_have_applied_at_every_boundary": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::an_order_that_is_not_settled_may_have_applied": "verification/verus/refusal_effect/laws.rs",
@@ -39,37 +39,37 @@
     "proof::laws::an_unknown_outcome_after_handoff_may_have_applied": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::a_read_refusal_is_definite": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::a_definite_reason_after_handoff_is_not_applied": "verification/verus/refusal_effect/laws.rs",
-    "proof::table::work": "rust/crates/adapter-server/src/protocol/verb/table.rs",
-    "proof::table::is_keyed_write": "rust/crates/adapter-server/src/protocol/verb/table.rs",
-    "proof::table::is_mutating": "rust/crates/adapter-server/src/protocol/verb/table.rs",
-    "proof::table::is_order": "rust/crates/adapter-server/src/protocol/verb/table.rs",
-    "proof::table::order_is_open": "rust/crates/adapter-server/src/protocol/verb/table.rs",
-    "proof::table::is_repeatable": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+    "proof::table::work": "rust/crates/adapter-services/src/protocol/verb/table.rs",
+    "proof::table::is_keyed_write": "rust/crates/adapter-services/src/protocol/verb/table.rs",
+    "proof::table::is_mutating": "rust/crates/adapter-services/src/protocol/verb/table.rs",
+    "proof::table::is_order": "rust/crates/adapter-services/src/protocol/verb/table.rs",
+    "proof::table::order_is_open": "rust/crates/adapter-services/src/protocol/verb/table.rs",
+    "proof::table::is_repeatable": "rust/crates/adapter-services/src/protocol/verb/table.rs",
     "proof::laws::a_keyed_write_is_a_change": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::before_handoff_only_a_keyed_write_or_an_order_is_open": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::a_lost_change_is_never_settled": "verification/verus/refusal_effect/laws.rs",
-    "proof::effect::feed_write": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+    "proof::effect::feed_write": "rust/crates/adapter-services/src/protocol/status/effect.rs",
     "proof::laws::a_held_pin_is_never_denied": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::an_enrolment_answers_as_pin_feed": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::a_feed_without_a_pin_is_a_read": "verification/verus/refusal_effect/laws.rs",
-    "proof::effect::ends_session": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+    "proof::effect::ends_session": "rust/crates/adapter-services/src/protocol/status/effect.rs",
     "proof::laws::a_session_goes_on_only_past_a_closed_request": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::a_lost_submit_ends_its_session": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::a_settled_refusal_keeps_the_session": "verification/verus/refusal_effect/laws.rs",
-    "proof::class::told": "rust/crates/adapter-server/src/protocol/status/class.rs",
-    "proof::class::outcome_unknown": "rust/crates/adapter-server/src/protocol/status/class.rs",
-    "proof::class::unbinds": "rust/crates/adapter-server/src/protocol/status/class.rs",
-    "proof::class::retry_is_final": "rust/crates/adapter-server/src/protocol/status/class.rs",
+    "proof::class::told": "rust/crates/adapter-services/src/protocol/status/class.rs",
+    "proof::class::outcome_unknown": "rust/crates/adapter-services/src/protocol/status/class.rs",
+    "proof::class::unbinds": "rust/crates/adapter-services/src/protocol/status/class.rs",
+    "proof::class::retry_is_final": "rust/crates/adapter-services/src/protocol/status/class.rs",
     "proof::laws::an_open_outcome_is_never_told_as_a_fault_of_the_request": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::a_final_reason_does_not_invite_a_retry": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::a_session_ends_with_its_writer": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::a_session_never_passes_an_open_submit": "verification/verus/refusal_effect/laws.rs",
-    "proof::class::number": "rust/crates/adapter-server/src/protocol/status/class.rs",
+    "proof::class::number": "rust/crates/adapter-services/src/protocol/status/class.rs",
     "proof::laws::no_refusal_is_told_as_success": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::a_number_names_one_code": "verification/verus/refusal_effect/laws.rs",
-    "proof::effect::reason_leaves_open": "rust/crates/adapter-server/src/protocol/status/effect.rs",
-    "proof::effect::behind_error": "rust/crates/adapter-server/src/protocol/status/effect.rs",
-    "proof::effect::detail_leaves_key_open": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+    "proof::effect::reason_leaves_open": "rust/crates/adapter-services/src/protocol/status/effect.rs",
+    "proof::effect::behind_error": "rust/crates/adapter-services/src/protocol/status/effect.rs",
+    "proof::effect::detail_leaves_key_open": "rust/crates/adapter-services/src/protocol/status/effect.rs",
     "proof::laws::an_error_with_unknown_prior_use_may_have_applied": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::an_open_order_says_so_in_its_detail": "verification/verus/refusal_effect/laws.rs"
   },
@@ -78,14 +78,14 @@
       "defect": "The writer may have enrolled a zero pin, but the relay reports a read.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
           "find": "Some(_) => FeedPin::Asked,",
           "replace": "Some(0) => FeedPin::Unasked,\n        Some(_) => FeedPin::Asked,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
           "function": "requested_pin",
           "category": "postcondition not satisfied"
         }
@@ -95,14 +95,14 @@
       "defect": "An ordinary feed reaches the writer with a cursor pin and no write check.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
           "find": "!owner_scoped && matches!(requested_pin(cursor), FeedPin::Asked)",
           "replace": "owner_scoped && matches!(requested_pin(cursor), FeedPin::Asked)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
           "function": "pin_needs_write",
           "category": "postcondition not satisfied"
         }
@@ -112,14 +112,14 @@
       "defect": "A refusal loses the dependencies discovered through other owners.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
           "find": "cover || owners != 0",
           "replace": "cover"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
           "function": "has_read_evidence",
           "category": "postcondition not satisfied"
         }
@@ -129,14 +129,14 @@
       "defect": "A spent id rules out the very fork that could have been born under it.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
           "find": "if spent { OrderKnowledge::Nothing }",
           "replace": "if spent { OrderKnowledge::Settled }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
           "function": "replay_knowledge",
           "category": "postcondition not satisfied"
         }
@@ -146,14 +146,14 @@
       "defect": "A conflict or expired key is treated as proof the order was never recorded.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
           "find": "OrderKnowledge::Settled => decided || !used",
           "replace": "OrderKnowledge::Settled => true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
           "function": "order_settled",
           "category": "postcondition not satisfied"
         }
@@ -163,14 +163,14 @@
       "defect": "Every open order claims the current attempt appended nothing.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
           "find": "matches!(known, OrderKnowledge::ThisOne) && may_have_applied",
           "replace": "may_have_applied"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
           "function": "order_unappended",
           "category": "postcondition not satisfied"
         }
@@ -180,14 +180,14 @@
       "defect": "A keyed write refused before hand-off answers NOT_APPLIED although an earlier attempt under its key may have applied.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
           "find": "return if keyed_write { WriteState::MaybeHeld } else { WriteState::NotSent };",
           "replace": "return WriteState::NotSent;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
           "function": "write_behind",
           "category": "postcondition not satisfied"
         }
@@ -197,14 +197,14 @@
       "defect": "A refused order that is not settled answers NOT_APPLIED although an earlier attempt can have taken effect.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
           "find": "    if ended_submit || order_open {",
           "replace": "    if ended_submit {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
           "function": "write_behind",
           "category": "postcondition not satisfied"
         }
@@ -214,14 +214,14 @@
       "defect": "A mutating verb whose backend outcome is unknown answers NOT_APPLIED.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
           "find": "    } else if unknown_outcome {\n        WriteState::MaybeHeld",
           "replace": "    } else if unknown_outcome {\n        WriteState::NotSent"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
           "function": "write_behind",
           "category": "postcondition not satisfied"
         }
@@ -231,7 +231,7 @@
       "defect": "The decision promises nothing.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
           "find": "        out is MaybeHeld == (ended_submit || order_open || (keyed_write && !after_handoff) || (after_handoff && mutating && unknown_outcome)),\n",
           "replace": ""
         }
@@ -318,14 +318,14 @@
       "defect": "A keyed write counts as a read, so a lost one answers NOT_APPLIED.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/table.rs",
           "find": "        Work::Changes | Work::ChangesUnderKey | Work::ChangesByOrder => true,\n        Work::Reads => false,",
           "replace": "        Work::Changes | Work::ChangesByOrder => true,\n        Work::Reads | Work::ChangesUnderKey => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/table.rs",
           "function": "is_mutating",
           "category": "postcondition not satisfied"
         }
@@ -335,14 +335,14 @@
       "defect": "A feed that holds a cursor pin ends with NOT_APPLIED.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
           "find": "        FeedPin::Held => WriteState::Committed,\n",
           "replace": "        FeedPin::Held => WriteState::NotSent,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
           "function": "feed_write",
           "category": "postcondition not satisfied"
         }
@@ -352,14 +352,14 @@
       "defect": "A submit session goes on after a request whose outcome is unknown, so a later request applies before its retry.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
           "find": "    unbound || (may_have_applied && !retry_is_final)\n}",
           "replace": "    unbound\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
           "function": "ends_session",
           "category": "postcondition not satisfied"
         }
@@ -369,7 +369,7 @@
       "defect": "A reason after which the write may stand is told as an invalid argument.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/class.rs",
           "find": "        Class::Lost | Class::SealUnavailable | Class::NotTheWriter | Class::NotYet => Told::Unavailable,",
           "replace": "        Class::SealUnavailable => Told::InvalidArgument,\n        Class::Lost | Class::NotTheWriter | Class::NotYet => Told::Unavailable,"
         }
@@ -386,7 +386,7 @@
       "defect": "A key that is closed for good is told as Unavailable, so a transport sends it again.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/class.rs",
           "find": "        Class::Lost | Class::SealUnavailable | Class::NotTheWriter | Class::NotYet => Told::Unavailable,",
           "replace": "        Class::Lost | Class::SealUnavailable | Class::NotTheWriter | Class::NotYet | Class::KeyClosed => Told::Unavailable,"
         }
@@ -403,14 +403,14 @@
       "defect": "An order is told as not applied although nothing shows that no attempt was recorded.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/table.rs",
           "find": "    is_order(verb) && !settled\n",
           "replace": "    false\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/table.rs",
           "function": "order_is_open",
           "category": "postcondition not satisfied"
         }
@@ -420,7 +420,7 @@
       "defect": "A Drop is a change of no order, so its refusal for the caller answers NOT_APPLIED.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/table.rs",
           "find": "        Verb::RetirePool | Verb::ApplyAssignment | Verb::Create | Verb::Drop |",
           "replace": "        Verb::Drop => Work::Changes,\n        Verb::RetirePool | Verb::ApplyAssignment | Verb::Create |"
         }
@@ -437,7 +437,7 @@
       "defect": "A fault of the server is told with the number of a call that succeeded.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/class.rs",
           "find": "Told::Internal => 13,",
           "replace": "Told::Internal => 0,"
         }
@@ -454,7 +454,7 @@
       "defect": "The number of FailedPrecondition is that of Unavailable, so a transport sends the call again.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/class.rs",
           "find": "Told::FailedPrecondition => 9,",
           "replace": "Told::FailedPrecondition => 14,"
         }
@@ -471,14 +471,14 @@
       "defect": "An error that cannot exclude an earlier use of its key answers NOT_APPLIED.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
           "find": "    if prior_use_unknown || open {",
           "replace": "    if open {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
           "function": "behind_error",
           "category": "postcondition not satisfied"
         }
@@ -488,14 +488,14 @@
       "defect": "The detail of an open order says that its key was never used.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
           "find": "    order && may_have_applied\n",
           "replace": "    order && !may_have_applied\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
           "function": "detail_leaves_key_open",
           "category": "postcondition not satisfied"
         }
@@ -505,7 +505,7 @@
       "defect": "A submit session goes on after the epoch of its writer is over, so each later submit is sent to a writer that serves nothing.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/class.rs",
           "find": "Class::Lost | Class::EpochOver | Class::DatabaseLeft | Class::NotTheWriter => true,",
           "replace": "Class::Lost | Class::DatabaseLeft | Class::NotTheWriter => true,\n        Class::EpochOver => false,"
         }
@@ -522,7 +522,7 @@
       "defect": "A request at fault is taken for one with an unknown outcome, while its code tells the client that nothing happened.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/class.rs",
           "find": "| Class::KeyUnanswered | Class::KeyClosed => true,\n        Class::EpochOver",
           "replace": "| Class::KeyUnanswered | Class::KeyClosed | Class::BadRequest => true,\n        Class::EpochOver"
         }
@@ -539,7 +539,7 @@
       "defect": "A lost call is told as final for its key, although its code invites the client to send it again.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/class.rs",
           "find": "Class::KeyClosed | Class::TooLarge => true,",
           "replace": "Class::KeyClosed | Class::TooLarge | Class::Lost => true,"
         }
@@ -556,14 +556,14 @@
       "defect": "A write whose later step fails after the append answers NOT_APPLIED, because only its reason is told.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
           "find": "    mutating && after_handoff\n",
           "replace": "    false\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/effect.rs",
           "function": "reason_leaves_open",
           "category": "postcondition not satisfied"
         }
@@ -573,14 +573,14 @@
       "defect": "Every refusal is promised the code of a fault of the server.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/class.rs",
           "find": "returns told(class)",
           "replace": "returns Told::Internal"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/class.rs",
           "function": "told",
           "category": "postcondition not satisfied"
         }
@@ -590,14 +590,14 @@
       "defect": "Every code is promised the number of an internal fault.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/class.rs",
           "find": "returns number(code)",
           "replace": "returns 13i32"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/class.rs",
           "function": "number",
           "category": "postcondition not satisfied"
         },
@@ -612,14 +612,14 @@
       "defect": "No class is promised to leave the outcome of its attempt unknown.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/class.rs",
           "find": "returns outcome_unknown(class)",
           "replace": "returns false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/class.rs",
           "function": "outcome_unknown",
           "category": "postcondition not satisfied"
         }
@@ -629,14 +629,14 @@
       "defect": "Every refusal is promised to end the binding of its session.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/class.rs",
           "find": "returns unbinds(class)",
           "replace": "returns true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/class.rs",
           "function": "unbinds",
           "category": "postcondition not satisfied"
         }
@@ -646,14 +646,14 @@
       "defect": "No refusal is promised to be final for its key.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/class.rs",
           "find": "returns retry_is_final(class)",
           "replace": "returns false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "file": "rust/crates/adapter-services/src/protocol/status/class.rs",
           "function": "retry_is_final",
           "category": "postcondition not satisfied"
         }
@@ -663,14 +663,14 @@
       "defect": "Classifies every change as read-only in the refusal contract.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/table.rs",
           "find": "returns work(verb)",
           "replace": "returns Work::Reads"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+          "file": "rust/crates/adapter-services/src/protocol/verb/table.rs",
           "function": "work",
           "category": "postcondition not satisfied"
         }

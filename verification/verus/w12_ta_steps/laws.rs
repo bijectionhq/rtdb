@@ -1,5 +1,5 @@
 //! End-to-end laws over the pure Verus state-machine modules carved out of
-//! `tx` (`model`) and `adapter-server` (`cell/service`, `protocol/seal_evidence`).
+//! `tx` (`model`) and `adapter-services` (`cell/service`, `protocol/seal_evidence`).
 
 use crate::model_step::*;
 use crate::seal_evidence_step::*;

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/row_deadlines.rs"
       ],
       "require": {
         "only unrestricted readers receive the captured deadline cut and its opening": "(?s)let raw_progress = reader_scope == ScopeFilter::Unrestricted;.*?let through = page_step::deadline_progress\\(raw_progress, page\\.cut, page\\.time_micros\\)\\s*\\.map\\(\\|\\(position, time_micros\\)\\| proto::Cut \\{ database_id, position: Some\\(position\\), time_micros \\}\\);\\s*let \\(sealed, frame, inherited\\) = match through\\.as_ref\\(\\)\\.filter\\(\\|cut\\| due_step::cut_opens\\(cut\\.position\\)\\) \\{\\s*None => \\(None, None, None\\),\\s*Some\\(cut\\) => match OpenedEnd::of\\(page\\.opening, cut\\)\\?",
@@ -23,7 +23,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/row_deadlines.rs"
       ],
       "require": {
         "a pending selection binds its coordinate window and a watermark with it (R78)": "digest\\.update\\(window\\.end\\(\\)\\.to_be_bytes\\(\\)\\);",
@@ -36,7 +36,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/decode/data.rs"
+        "rust/crates/adapter-services/src/protocol/decode/data.rs"
       ],
       "require": {
         "a pending read resumes from a continuation or a watermark, never both (R78)": "require_pair\\(request\\.continuation\\.is_some\\(\\), Bound::Excludes, request\\.watermark\\.is_some\\(\\),"
@@ -101,7 +101,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/row_deadlines.rs"
       ],
       "require": {
         "a pending selection binds its owner, and a watermark with it (R78)": "(?s)if let Some\\(owner\\) = request\\.owner \\{\\s*digest\\.update\\(b\"\\\\0owner\\\\0\"\\);\\s*digest\\.update\\(owner\\.to_be_bytes\\(\\)\\);\\s*\\}.*?fn encode_watermark\\(watermark: PendingWatermark, binding: Bytes\\).*?selection_digest: binding, through: watermark\\.cut"

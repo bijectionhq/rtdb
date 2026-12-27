@@ -2,7 +2,7 @@
   "summary": "Pure decisions for backfilled columns, lifecycle receipts, entity ids, dues of one database, query arguments and ranked replays.",
   "caller_sources": [
     "rust/crates/plan/src/backfill.rs",
-    "rust/crates/adapter-server/src/verbs/lifecycle.rs",
+    "rust/crates/adapter-services/src/verbs/lifecycle.rs",
     "rust/crates/columnar/src/entity_id.rs",
     "rust/crates/cell-due/src/database_dues.rs",
     "rust/crates/columnar/src/arguments.rs",
@@ -37,24 +37,24 @@
     "proof::backfill_span::column_bytes": "rust/crates/plan/src/backfill_span.rs",
     "proof::laws::one_element_membership_tests_the_same_operand_as_equality": "verification/verus/w20_c03_steps/laws.rs",
     "proof::laws::a_current_column_retains_at_least_the_historical_charge": "verification/verus/w20_c03_steps/laws.rs",
-    "proof::receipt_step::epoch_serves": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
-    "proof::receipt_step::names_birth": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
-    "proof::receipt_step::same_time": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
-    "proof::receipt_step::cut_matches": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
-    "proof::receipt_step::names_child": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
-    "proof::receipt_step::key_answers": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
-    "proof::receipt_step::fence_stands": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
-    "proof::receipt_step::anchor_fits": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
-    "proof::receipt_step::succeeds": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
-    "proof::receipt_step::reaches_fence": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
-    "proof::receipt_step::proof_fits": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
-    "proof::receipt_step::restore_scope": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
-    "proof::receipt_step::restores_cut": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
-    "proof::receipt_step::loss_source": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
-    "proof::receipt_step::marker_batch": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
-    "proof::receipt_step::marker_versions": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::epoch_serves": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::names_birth": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::same_time": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::cut_matches": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::names_child": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::key_answers": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::fence_stands": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::anchor_fits": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::succeeds": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::reaches_fence": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::proof_fits": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::restore_scope": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::restores_cut": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::loss_source": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::marker_batch": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::marker_versions": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
     "proof::laws::restore_coordinates": "verification/verus/w20_c03_steps/laws.rs",
-    "proof::receipt_step::restore_proof": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::restore_proof": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
     "proof::laws::a_cold_restore_retires_the_suspended_epoch": "verification/verus/w20_c03_steps/laws.rs",
     "proof::id_step::cell_stands": "rust/crates/columnar/src/entity_id/id_step.rs",
     "proof::id_step::cell_turn": "rust/crates/columnar/src/entity_id/id_step.rs",
@@ -99,33 +99,33 @@
     },
     "restore_substitutes_cell": {
       "defect": "A loss birth from another replacement cell can witness the surviving cut.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs","find":"same_database && same_cell && covered == version && covered != 0","replace":"same_database && covered == version && covered != 0"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs","function":"loss_source","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs","find":"same_database && same_cell && covered == version && covered != 0","replace":"same_database && covered == version && covered != 0"}],
+      "expect": [{"file":"rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs","function":"loss_source","category":"postcondition not satisfied"}]
     },
     "restore_skips_a_record": {
       "defect": "The marker is accepted after a gap.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs","find":"marker == next && base == marker","replace":"marker >= next && base == marker"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs","function":"marker_batch","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs","find":"marker == next && base == marker","replace":"marker >= next && base == marker"}],
+      "expect": [{"file":"rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs","function":"marker_batch","category":"postcondition not satisfied"}]
     },
     "restore_loses_marker_time": {
       "defect": "The marker cut can contradict the signed cap time.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs","find":" && same_time(signed.2, marker.1)","replace":""}],
-      "expect": [{"file":"rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs","function":"marker_versions","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs","find":" && same_time(signed.2, marker.1)","replace":""}],
+      "expect": [{"file":"rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs","function":"marker_versions","category":"postcondition not satisfied"}]
     },
     "restore_keeps_the_parent": {
       "defect": "The original database is also named as its kept fork.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs","find":"(true, Some((16, false))) | (false, None)","replace":"(true, Some((16, _))) | (false, None)"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs","function":"restore_scope","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs","find":"(true, Some((16, false))) | (false, None)","replace":"(true, Some((16, _))) | (false, None)"}],
+      "expect": [{"file":"rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs","function":"restore_scope","category":"postcondition not satisfied"}]
     },
     "restore_ignores_target_time": {
       "defect": "A timed request accepts a surviving cut at a different time.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs","find":"(time.is_none() || same_time(time, told))","replace":"true"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs","function":"restores_cut","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs","find":"(time.is_none() || same_time(time, told))","replace":"true"}],
+      "expect": [{"file":"rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs","function":"restores_cut","category":"postcondition not satisfied"}]
     },
     "restore_keeps_the_rewound_writer": {
       "defect": "A cold marker comes from the same writer epoch as the head it replaces.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs","find":"if predecessor < successor => RestoreProof::Cold","replace":"if predecessor <= successor => RestoreProof::Cold"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs","function":"restore_proof","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs","find":"if predecessor < successor => RestoreProof::Cold","replace":"if predecessor <= successor => RestoreProof::Cold"}],
+      "expect": [{"file":"rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs","function":"restore_proof","category":"postcondition not satisfied"}]
     },
     "type_storage_charges_occupied_slots_again": {
       "defect": "The capacity charge includes slots already paid for by the retained types.",
@@ -231,14 +231,14 @@
       "defect": "Takes a birth of an epoch that the scope has not reached.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
           "find": "born > 0 && born <= serving",
           "replace": "born > 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
           "function": "epoch_serves",
           "category": "postcondition not satisfied"
         }
@@ -248,14 +248,14 @@
       "defect": "Takes the birth of another feed key.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
           "find": "&& same_place && same_key\n}",
           "replace": "&& same_place\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
           "function": "names_birth",
           "category": "postcondition not satisfied"
         }
@@ -265,14 +265,14 @@
       "defect": "Takes a missing time for the one that was named.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
           "find": "        (None, None) => true,\n        _ => false,",
           "replace": "        (None, None) => true,\n        _ => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
           "function": "same_time",
           "category": "postcondition not satisfied"
         }
@@ -282,14 +282,14 @@
       "defect": "Takes a position that is missing on both sides.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
           "find": "        _ => false,\n    };",
           "replace": "        _ => true,\n    };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
           "function": "cut_matches",
           "category": "postcondition not satisfied"
         }
@@ -299,14 +299,14 @@
       "defect": "Takes a birth that branched from nothing.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
           "find": "same_child && branched && same_cell\n}",
           "replace": "same_child && same_cell\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
           "function": "names_child",
           "category": "postcondition not satisfied"
         }
@@ -316,14 +316,14 @@
       "defect": "Refuses a receipt where no key was asked.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
           "find": "        Some(same) => same,\n        None => true,",
           "replace": "        Some(same) => same,\n        None => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
           "function": "key_answers",
           "category": "postcondition not satisfied"
         }
@@ -333,14 +333,14 @@
       "defect": "Takes a fence below the suspended epoch.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
           "find": "        Some(epoch) => epoch <= head,",
           "replace": "        Some(_) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
           "function": "fence_stands",
           "category": "postcondition not satisfied"
         }
@@ -350,14 +350,14 @@
       "defect": "Takes the genesis for a frame that the fence opened.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
           "find": "if opened { same_frame } else { genesis }",
           "replace": "if opened { genesis } else { genesis }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
           "function": "anchor_fits",
           "category": "postcondition not satisfied"
         }
@@ -367,14 +367,14 @@
       "defect": "Resumes under the epoch that was suspended.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
           "find": "successor > suspended\n",
           "replace": "successor >= suspended\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
           "function": "succeeds",
           "category": "postcondition not satisfied"
         }
@@ -384,14 +384,14 @@
       "defect": "Refuses a resumption at the fence itself.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
           "find": "at >= fence,",
           "replace": "at > fence,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
           "function": "reaches_fence",
           "category": "postcondition not satisfied"
         }
@@ -401,14 +401,14 @@
       "defect": "Takes a version above zero without its frame.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
           "find": "if version > 0 { sealed && framed }",
           "replace": "if version > 0 { sealed }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
           "function": "proof_fits",
           "category": "postcondition not satisfied"
         }

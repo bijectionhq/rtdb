@@ -6,7 +6,7 @@ mod counts;
 mod health_step;
 #[path = "../../../rust/crates/query/src/context/held_judgement_step.rs"]
 mod held_judgement_step;
-#[path = "../../../rust/crates/adapter-server/src/protocol/interests/place_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/protocol/interests/place_step.rs"]
 mod place_step;
 
 #[path = "../../../rust/crates/cell/src/head_access/head_access_step.rs"]

@@ -197,15 +197,15 @@ pub mod run_laws;
 #[path = "../join_key/laws.rs"]
 pub mod key_laws;
 
-#[path = "../../../rust/crates/adapter-server/src/protocol/interests/interval_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/protocol/interests/interval_step.rs"]
 mod interval_step;
-#[path = "../../../rust/crates/adapter-server/src/protocol/interests/interval_tree.rs"]
+#[path = "../../../rust/crates/adapter-services/src/protocol/interests/interval_tree.rs"]
 mod interval_tree;
-#[path = "../../../rust/crates/adapter-server/src/protocol/interests/posting_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/protocol/interests/posting_step.rs"]
 mod posting_step;
-#[path = "../../../rust/crates/adapter-server/src/protocol/interests/held_keys.rs"]
+#[path = "../../../rust/crates/adapter-services/src/protocol/interests/held_keys.rs"]
 mod held_keys;
-#[path = "../../../rust/crates/adapter-server/src/protocol/interests/place_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/protocol/interests/place_step.rs"]
 mod place_step;
 
 mod laws;

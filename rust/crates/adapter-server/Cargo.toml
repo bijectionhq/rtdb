@@ -1,102 +1,20 @@
 [package]
 name = "rtdb-adapter-server"
-description = "RTDB adapter data, cell and admin services"
+description = "Admitted RTDB adapter service bindings and charged gRPC dispatch"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-[package.metadata.verus]
-verify = true
-
-[features]
-verus = ["logkeeper-effects/verus", "rtdb-attachment/verus", "rtdb-budget/verus", "rtdb-cell/verus", "rtdb-domain/verus", "rtdb-history/verus", "rtdb-index/verus", "rtdb-index-witness/verus", "rtdb-trust/verus", "rtdb-typed-engine/verus", "rtdb-typed-model/verus", "rtdb-value/verus", "rtdb-wire/verus", "rtdb-frame-evidence/verus"]
-
 [dependencies]
-rtdb-adapter-feeds.workspace = true
-rtdb-cell-records.workspace = true
-rtdb-seal-history.workspace = true
-rtdb-delivery.workspace = true
-rtdb-schema-vocab.workspace = true
-rtdb-buggify.workspace = true
-rtdb-attachment.workspace = true
-logkeeper-effects.workspace = true
-rtdb-domain.workspace = true
-async-stream.workspace = true
-async-trait.workspace = true
-bytes.workspace = true
 futures.workspace = true
 http.workspace = true
-hyper = { version = "=1.12.0", features = ["http2", "server"] }
-hyper-util = { version = "=0.1.22", features = ["tokio"] }
-parking_lot.workspace = true
 prost.workspace = true
-rtdb-adapter-api = { workspace = true, features = ["grpc"] }
-rtdb-auth.workspace = true
-rtdb-frame-evidence.workspace = true
-rtdb-budget.workspace = true
-rtdb-cell.workspace = true
-rtdb-cell-registers.workspace = true
-rtdb-crypto.workspace = true
-rtdb-database.workspace = true
-rtdb-effects.workspace = true
 rtdb-grpc.workspace = true
-rtdb-history.workspace = true
-rtdb-identity.workspace = true
-rtdb-index.workspace = true
-rtdb-index-witness.workspace = true
-rtdb-log.workspace = true
-rtdb-net.workspace = true
-rtdb-observe.workspace = true
-rtdb-trust = { workspace = true, features = ["relay"] }
-rtdb-tx-contract.workspace = true
-rtdb-typed-engine.workspace = true
-rtdb-typed-model.workspace = true
-rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-wire = { workspace = true, features = ["grpc"] }
-serde_json.workspace = true
-sha2.workspace = true
-tokio-stream = { version = "=0.1.19", features = ["net"] }
-tokio-util.workspace = true
-tokio.workspace = true
 tonic = "=0.14.5"
 tonic-prost = "=0.14.5"
-tower = { version = "=0.5.3", features = ["util"] }
-tracing.workspace = true
-uuid.workspace = true
-
-[dev-dependencies]
-rtdb-keys.workspace = true
-rtdb-cell-membership.workspace = true
-rtdb-cell-due.workspace = true
-rtdb-record-payload.workspace = true
-logkeeper-contract.workspace = true
-rtdb-head-look.workspace = true
-rtdb-read-token.workspace = true
-rtdb-auth = { workspace = true, features = ["test-support"] }
-logkeeper-testkit.workspace = true
-logkeeper.workspace = true
-rcgen = "=0.14.10"
-rtdb-blob.workspace = true
-rtdb-catalog.workspace = true
-rtdb-cell = { workspace = true, features = ["test-support"] }
-rtdb-erasure = { workspace = true, features = ["test-support"] }
-rtdb-database = { workspace = true, features = ["test-support"] }
-rtdb-cell-registers = { workspace = true, features = ["test-fixtures"] }
-rtdb-effects = { workspace = true, features = ["deterministic"] }
-rtdb-erase-ledger.workspace = true
-rtdb-fold-core.workspace = true
-rtdb-fold-persisted.workspace = true
-rtdb-lineage.workspace = true
-rtdb-log = { workspace = true, features = ["test-fixtures"] }
-rtdb-maintenance.workspace = true
-rtdb-reclaim-ledger.workspace = true
-rtdb-row-deadlines.workspace = true
-rtdb-store.workspace = true
-rtdb-unit-store.workspace = true
-rtdb-writer.workspace = true
-tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

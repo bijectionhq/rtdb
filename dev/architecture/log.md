@@ -851,7 +851,7 @@ Over `n` records from an empty boundary the loop inspects at most `2n` vector en
 The vector uses one word per live cap and may retain unused allocation from an earlier step.
 This sparse representation does not attain the dense worst-case bit bound.
 
-A [page verifier](../../rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs) returns `More(next)` only on progress.
+A [page verifier](../../rust/crates/adapter-services/src/protocol/seal_evidence/chain_page.rs) returns `More(next)` only on progress.
 Use `next.marker()` as `from_marker` and `RestoreChainStart::Continue(next)` to check the reply.
 This binds the database and carries the order and cap obligations over the page break.
 A bare `FromMarker` starts a fresh query.

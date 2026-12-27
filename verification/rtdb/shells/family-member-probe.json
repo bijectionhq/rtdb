@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/service/member_probe.rs"
+        "rust/crates/adapter-services/src/data/service/member_probe.rs"
       ],
       "require": {
         "MR a probe answers only under the current member authority, checked before the member is opened": "async fn authorized_member[\\s\\S]*?routing\\.admit_family_member\\(member, authority\\.tenant_member\\(\\), authority\\.capability\\.coverage\\(\\)\\)\\.await\\.map_err\\(member_error\\)\\?;[\\s\\S]*?authority\\.check\\(\\)\\.await\\.map_err\\(member_error\\)\\?;\\s*let target = routing\\.family_member_target\\(member, origin\\)\\.await\\.map_err\\(member_error\\)\\?;",
@@ -28,7 +28,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/service/member_probe/descendant.rs"
+        "rust/crates/adapter-services/src/data/service/member_probe/descendant.rs"
       ],
       "require": {
         "MR reads dormant members without a writer": "FamilyMemberTarget::Dormant \\{ database, hold \\} => \\(Some\\(database\\), None, MemberRead::Dormant, Some\\(hold\\)\\),",
@@ -64,7 +64,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/ingress.rs"
+        "rust/crates/adapter-services/src/ingress.rs"
       ],
       "require": {
         "FX1 a client of the ingress asks for no family exchange": "refuse_private_exchange\\(request\\.uri\\(\\)\\.path\\(\\)\\)\\?;\\s*route_database\\([\\s\\S]*?fn refuse_private_exchange\\(path: &str\\)[^{]*\\{\\s*if family_exchange_path\\(path\\) \\{\\s*return Err\\("

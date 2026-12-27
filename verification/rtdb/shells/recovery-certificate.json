@@ -114,7 +114,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/service/recovery.rs"
+        "rust/crates/adapter-services/src/data/service/recovery.rs"
       ],
       "require": {
         "disabled recovery reads check the request, exact bound authority and unrestricted scope before admitting unavailability": "(?s)decode::data::database\\(&body\\.database_id\\)\\?;.*?match call_step::recovery_request\\(\\s*database != DatabaseId::default\\(\\), !body\\.database\\.is_empty\\(\\), body\\.expected_writer_epoch, body\\.challenge\\.len\\(\\),\\s*\\) \\{\\s*RecoveryRequest::Database => return Err\\(invalid_request_status\\([^\\n]+?\\)\\),\\s*RecoveryRequest::Name => return Err\\(invalid_request_status\\([^\\n]+?\\)\\),\\s*RecoveryRequest::Epoch => return Err\\(invalid_request_status\\([^\\n]+?\\)\\),\\s*RecoveryRequest::Challenge => return Err\\(invalid_request_status\\([^\\n]+?\\)\\),\\s*RecoveryRequest::Accept => \\{\\}\\s*\\}\\s*rtdb_auth::require_unrestricted_read\\(&request\\.admitted\\.principal\\(\\)\\.reader_scope\\(&body\\.database\\)\\).*?self\\.unary_writer_read\\(.*?\\(&body\\.database, Some\\(body\\.expected_writer_epoch\\), &body\\.database_id\\).*?match call\\.bound_scope\\(\\)\\.await.*?require_unrestricted_read\\(&call\\.reader_scope\\(\\)\\).*?Outcome::RecoveryCertificateUnavailable"
@@ -252,7 +252,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/admin/region_admin.rs"
+        "rust/crates/adapter-services/src/admin/region_admin.rs"
       ],
       "require": {
         "a read of the certified cut demands the qualified service and answers only a verified cut": "(?s)async fn carry_out.*?let port = told\\(\\|\\| self\\.0\\.recovery\\.service\\(\\)\\.map_err\\(not_applied\\)\\)\\?;.*?async fn certified_cut\\(.*?port\\.latest\\(lost_cell\\)\\.await\\?.*?Ok\\(encode_certified_cut\\(&verify_latest_cell_cut\\(&certificate, lost_cell, &view\\)\\?\\)\\)"
@@ -285,7 +285,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/service.rs"
+        "rust/crates/adapter-services/src/cell/service.rs"
       ],
       "forbid": {
         "the public Cell listener cannot serve an order about a lost region": "FAILOVER_REGION|region_recovery"

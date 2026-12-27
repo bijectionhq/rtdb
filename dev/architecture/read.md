@@ -120,7 +120,7 @@ The consumer still authenticates the cursor and checks the requested projection,
 ## Co-located binary frames
 
 [RTDBAF01](../../rust/crates/value/src/aligned.rs) has one builder and parser in `rtdb_value::aligned`.
-The [adapter visitor](../../rust/crates/adapter-server/src/protocol/pages.rs) validates the whole immutable lease before the first callback.
+The [adapter visitor](../../rust/crates/adapter-services/src/protocol/pages.rs) validates the whole immutable lease before the first callback.
 A directory end excludes padding even when the final data byte is zero.
 A valid slice can still fail the caller's value grammar.
 The local origin position identifies neither a database nor a read cut, so the surrounding read must supply both and retain its witnesses.
@@ -1110,7 +1110,7 @@ It drops before-images and keeps schema, range and address-only erasure events i
 The coalescer holds one address per distinct point and does not change the resumable cursor, including partial commits.
 Embedded `MemoryDatabase::latest_rows` applies the same page projection after the embedded authority and mask.
 Admission checks the Write right for a cursor pin before opening the writer route, and the decoded cursor, limits and seal requirement drive the feed and its reply checks.
-Its Active Object (`rtdb_adapter_server::verbs::change_feed`) holds a persistent interest index (`rtdb_adapter_server::protocol::interests::InterestIndex`).
+Its Active Object (`rtdb_adapter_services::verbs::change_feed`) holds a persistent interest index (`rtdb_adapter_services::protocol::interests::InterestIndex`).
 Authority entries and interests share the feed's 64 MiB residency limit.
 The client registers and unregisters interest IDs individually and refreshes credentials by authority handle.
 With `typed.byte-budgeted-selectors`, a Changes selection registration and the open of a sealed range use the shared 4 MiB Read envelope.
@@ -1337,7 +1337,7 @@ A feed of a sealed range builds the same index as a live feed.
 It decodes those selections once before opening the history and uses the resulting scoped index to check the reply.
 A `Read` at an exact cut of a database named by id falls to the archive when no live placement serves it (`DataService::archived_read`).
 The refusal of the live placement stands where the caller has no such archive, or where the read asks for what only a writer gives: a writer epoch, a signed cut, table versions, recorded or unwitnessed answers, or a description (`data_step::archive_answers`).
-The archive answers 1 to 64 typed queries at one exact cut of a terminally sealed database (a split's sealed parent) within its retention hold, from its pinned floor through its terminal cut; it opens the sealed head as a sealed range does and builds its page with the live read's `rtdb_adapter_server::protocol::pages::typed_read_page`.
+The archive answers 1 to 64 typed queries at one exact cut of a terminally sealed database (a split's sealed parent) within its retention hold, from its pinned floor through its terminal cut; it opens the sealed head as a sealed range does and builds its page with the live read's `rtdb_adapter_services::protocol::pages::typed_read_page`.
 The evidence route receives the admitted database and typed queries, and opens their authenticated section cursors under the captured head.
 `erase_status` answers whether the erase a typed submit recorded is purged: once the database's erase job covered its position, and otherwise pending with its legal deadline.
 
@@ -1577,7 +1577,7 @@ A replica follows the one writer segment it opened on: once a successor fences t
 It reads no seat: a followed reader's scope check (`ScopeFilter`) holds the pool and the database's own log, and checks the caller's capability pool, and a certified read preserves any epoch in the original call.
 A pool may run read followers (`rtdb run` with a `follower` process section, `rtdb-host::follower`): processes that advertise `MemberRole::Follower`, open the storage domain read-only (`rtdb-cell::read_only_reclaim`, a shared key service, no retirement) and serve only followed reads.
 A stateless analytical reader is not a read follower: it advertises `MemberRole::AnalyticalReader`, takes no relayed read and keeps no followed database (see [Disaggregated stateless analytical readers](#disaggregated-stateless-analytical-readers)).
-A node's `PoolAdapter::reader` counts a caller-bounded read as its pool's read demand (`rtdb-host::read_demand`) and asks `Mover::read_follower` for the database's followers, ranked by `PoolView::followers`, and relays the read to the first that accepts the peer adapter exchange (`ReaderTarget::Peer`, `rtdb-adapter-server` `relay_read`); a relayed read is served where it lands, and a node with no accepting follower serves the read from its own replica (`ReaderTarget::Replica`).
+A node's `PoolAdapter::reader` counts a caller-bounded read as its pool's read demand (`rtdb-host::read_demand`) and asks `Mover::read_follower` for the database's followers, ranked by `PoolView::followers`, and relays the read to the first that accepts the peer adapter exchange (`ReaderTarget::Peer`, `rtdb-adapter-services` `relay_read`); a relayed read is served where it lands, and a node with no accepting follower serves the read from its own replica (`ReaderTarget::Replica`).
 For a local replica, the adapter transfers the node's request lease into the reply stream so completion or cancellation releases the charge.
 An eligible head or scoped exact read contributes demand once at the writer, including when no follower is visible.
 Only the originating node chooses placement, so a writer with a different membership view can certify without relaying again.
@@ -1922,7 +1922,7 @@ It searches vectors exactly because it has no learned router.
 
 The Data capability `typed.vector-closed-distance` guarantees an inclusive numeric cosine ceiling for vector and fused reads.
 At a ceiling of `-0.0`, a distance of `+0.0` qualifies even though the float keys sort separately.
-The [adapter](../../rust/crates/adapter-server/src/data/service.rs) forwards required features to the serving peer, so discovery at ingress cannot admit a peer that silently drops this hit.
+The [adapter](../../rust/crates/adapter-services/src/data/service.rs) forwards required features to the serving peer, so discovery at ingress cannot admit a peer that silently drops this hit.
 
 The typed change feed uses the same predecessor-image fold and interest projection in hosted and embedded reads.
 The adapter advertises `typed.change-projection` for `Selection.columns` and `ChangeImages` on Changes.

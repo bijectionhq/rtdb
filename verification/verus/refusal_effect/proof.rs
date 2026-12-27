@@ -5,11 +5,11 @@ extern crate self as rtdb_value;
 pub mod outcome;
 #[path = "../../../rust/crates/value/src/ending.rs"]
 pub mod ending;
-#[path = "../../../rust/crates/adapter-server/src/protocol/status/class.rs"]
+#[path = "../../../rust/crates/adapter-services/src/protocol/status/class.rs"]
 mod class;
-#[path = "../../../rust/crates/adapter-server/src/protocol/status/effect.rs"]
+#[path = "../../../rust/crates/adapter-services/src/protocol/status/effect.rs"]
 mod effect;
-#[path = "../../../rust/crates/adapter-server/src/protocol/verb/table.rs"]
+#[path = "../../../rust/crates/adapter-services/src/protocol/verb/table.rs"]
 mod table;
 
 mod laws;

@@ -28,7 +28,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/adapter.rs"
+        "rust/crates/adapter-services/src/data/adapter.rs"
       ],
       "require": {
         "an exchange claims that it appended nothing only after its answer, uncancelled and unmarked": "let append = rtdb_tx_contract::adapter::AppendMark::default\\(\\);\\s*let outcome = self\\.submit_decided\\([^;]*append\\.clone\\(\\)\\)\\.await;\\s*(?://[^\\n]*\\n\\s*)*let nothing_appended = !self\\.cancellation\\.is_cancelled\\(\\) && !append\\.is_decided\\(\\);"

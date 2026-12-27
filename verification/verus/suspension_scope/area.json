@@ -1,14 +1,14 @@
 {
   "summary": "What a caller that names a writer epoch is told of a suspension. At most one epoch gets the receipt, a held database never answers that it runs, a retired epoch is told so and led to where the database stands in one step, an erase under a suspension hides it from nobody, and a fork page names a suspension only with its receipt.",
   "caller_sources": [
-    "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
+    "rust/crates/adapter-services/src/cell/lifecycle/hosted.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::suspension_step::scope_answer": "rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs",
-    "proof::suspension_step::more_forks": "rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs",
+    "proof::suspension_step::scope_answer": "rust/crates/adapter-services/src/cell/lifecycle/suspension_step.rs",
+    "proof::suspension_step::more_forks": "rust/crates/adapter-services/src/cell/lifecycle/suspension_step.rs",
     "proof::laws::two_epochs_never_get_one_receipt": "verification/verus/suspension_scope/laws.rs",
     "proof::laws::a_held_database_never_runs": "verification/verus/suspension_scope/laws.rs",
     "proof::laws::the_suspended_epoch_reads_its_receipt": "verification/verus/suspension_scope/laws.rs",
@@ -21,14 +21,14 @@
       "defect": "A caller gets the receipt of a suspension of another epoch.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/suspension_step.rs",
           "find": "            if epoch == asked {\n",
           "replace": "            if epoch == asked || !retired {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/suspension_step.rs",
           "function": "scope_answer",
           "category": "postcondition not satisfied"
         }
@@ -38,14 +38,14 @@
       "defect": "A caller whose epoch a resume retired is told that its scope runs.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/suspension_step.rs",
           "find": "            if !retired {\n",
           "replace": "            if !retired || asked < current {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/suspension_step.rs",
           "function": "scope_answer",
           "category": "postcondition not satisfied"
         }
@@ -55,14 +55,14 @@
       "defect": "The epoch whose suspension stands is told that it is retired.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/suspension_step.rs",
           "find": "            if epoch == asked {\n                ScopeAnswer::Receipt\n            } else if retired && asked < epoch {\n                ScopeAnswer::Retired { in_force: epoch }",
           "replace": "            if retired && asked <= epoch {\n                ScopeAnswer::Retired { in_force: epoch }\n            } else if epoch == asked {\n                ScopeAnswer::Receipt"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/suspension_step.rs",
           "function": "scope_answer",
           "category": "postcondition not satisfied"
         }
@@ -72,14 +72,14 @@
       "defect": "The epoch of an erase under a suspension is told that it is retired, as if the suspension had ended.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/suspension_step.rs",
           "find": "} else if retired && asked < epoch {",
           "replace": "} else if retired {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/suspension_step.rs",
           "function": "scope_answer",
           "category": "postcondition not satisfied"
         }
@@ -89,14 +89,14 @@
       "defect": "A retired caller is sent to the epoch of an erase, where no receipt is.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/suspension_step.rs",
           "find": "                ScopeAnswer::Retired { in_force: epoch }\n",
           "replace": "                ScopeAnswer::Retired { in_force: current }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/suspension_step.rs",
           "function": "scope_answer",
           "category": "postcondition not satisfied"
         }
@@ -106,14 +106,14 @@
       "defect": "A caller with the epoch of a quarantined head is told to ask for that epoch, for ever.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/suspension_step.rs",
           "find": "} else if asked < current {",
           "replace": "} else if asked <= current {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/suspension_step.rs",
           "function": "scope_answer",
           "category": "postcondition not satisfied"
         }
@@ -123,14 +123,14 @@
       "defect": "A fork page says that a suspension keeps it complete and names none.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/suspension_step.rs",
           "find": "if receipt { MoreForks::WhileSuspended } else { MoreForks::Open }",
           "replace": "MoreForks::WhileSuspended"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/suspension_step.rs",
           "function": "more_forks",
           "category": "postcondition not satisfied"
         }

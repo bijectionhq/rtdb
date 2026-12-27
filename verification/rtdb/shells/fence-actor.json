@@ -60,7 +60,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route.rs",
+        "rust/crates/adapter-services/src/cell/heads/route.rs",
         "rust/crates/writer/src/pipeline/fences.rs",
         "rust/crates/tx/src/transact.rs",
         "rust/crates/tx/src/model.rs",

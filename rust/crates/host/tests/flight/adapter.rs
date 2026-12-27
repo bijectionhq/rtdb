@@ -1,4 +1,4 @@
-use rtdb_adapter_server::cell::heads::{collaborators::CellHeadsCollaborators, route::PoolWatch};
+use rtdb_adapter_services::cell::heads::{collaborators::CellHeadsCollaborators, route::PoolWatch};
 use rtdb_cell::seat::Seat;
 use rtdb_domain::scope::DecisionScope;
 use std::sync::Arc;
@@ -7,14 +7,14 @@ use bytes::Bytes;
 use futures::{StreamExt, TryStreamExt, stream};
 use prost::Message;
 use rtdb_adapter_api::{CellClient, DataClient};
-use rtdb_adapter_server::protocol::{
+use rtdb_adapter_services::protocol::{
     WriterBinding, decode_status_refusal, proto,
 };
-use rtdb_adapter_server::cell::service::CellRoutes;
-use rtdb_adapter_server::data::adapter::{AdapterIngress, FollowerFanout, ReadIndexRouting, ReaderTarget, WriterPurpose, WriterTarget};
+use rtdb_adapter_services::cell::service::CellRoutes;
+use rtdb_adapter_services::data::adapter::{AdapterIngress, FollowerFanout, ReadIndexRouting, ReaderTarget, WriterPurpose, WriterTarget};
 use rtdb_grpc::origin::RequestOrigin;
 use rtdb_auth::Principal;
-use rtdb_adapter_server::data::service::DataRoutes;
+use rtdb_adapter_services::data::service::DataRoutes;
 use rtdb_flight_sql::{FlightPorts, FlightTransport};
 use rtdb_frame_evidence::frame_facts::AlignedFacts;
 use rtdb_wire::admin::v1 as admin;
@@ -667,13 +667,13 @@ impl std::fmt::Debug for PoolRoute {
 }
 
 #[async_trait::async_trait]
-impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolRoute {
+impl rtdb_adapter_services::data::adapter::AdapterIngress for PoolRoute {
     fn pool(&self) -> &str { "pool" }
 
     async fn reader(
         &self, name: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin,
         _: rtdb_attachment::read_bound::ReplicaRead,
-    ) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
+    ) -> rtdb_value::error::Result<rtdb_adapter_services::data::adapter::ReaderTarget> {
         let id = name.strip_prefix("db-").unwrap().parse::<u8>().unwrap();
         let reader = self.readers.reader(uuid::Uuid::from_bytes([id; 16])).await;
         let attachment = Arc::new(rtdb_database::serving::HostedDatabase::new(
@@ -687,13 +687,13 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolRoute {
         Ok(())
     }
 
-    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_server::data::adapter::WriterPurpose) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::WriterTarget> {
+    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_services::data::adapter::WriterPurpose) -> rtdb_value::error::Result<rtdb_adapter_services::data::adapter::WriterTarget> {
         self.writer.relay(origin).await.map(WriterTarget::Peer)
     }
 }
 
 /// A pool member's heads over no pool log: the calls this file makes never read a directory.
-fn unread_heads(pool_watch: Option<PoolWatch>) -> Arc<rtdb_adapter_server::cell::heads::route::NodeHeads> {
+fn unread_heads(pool_watch: Option<PoolWatch>) -> Arc<rtdb_adapter_services::cell::heads::route::NodeHeads> {
     struct NoPoolLogs;
 
     #[async_trait::async_trait]
@@ -703,7 +703,7 @@ fn unread_heads(pool_watch: Option<PoolWatch>) -> Arc<rtdb_adapter_server::cell:
         }
     }
 
-    rtdb_adapter_server::cell::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
+    rtdb_adapter_services::cell::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
         rtdb_cell_due::due_store::DueStore::in_memory(), Arc::new(NoPoolLogs), None, rtdb_store::register::Cell::new("cell"),
     ), &AlignedFacts, CellHeadsCollaborators { pool_watch, ..Default::default() })
 }
@@ -712,8 +712,8 @@ fn unread_heads(pool_watch: Option<PoolWatch>) -> Arc<rtdb_adapter_server::cell:
 async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     use crate::fixtures::cell_logs::CellLogs;
     use rtdb_adapter_api::evidence::certificate::{verify_owner_change_page, verify_owner_pass_cut};
-    use rtdb_adapter_server::cell::heads::route::NodeHeads;
-    use rtdb_adapter_server::data::service::PoolData;
+    use rtdb_adapter_services::cell::heads::route::NodeHeads;
+    use rtdb_adapter_services::data::service::PoolData;
     use rtdb_cell::head_access::HeadAccess;
     use rtdb_adapter_api::evidence::certificate::ClientState;
     use rtdb_frame_evidence::certificate::Selection;
@@ -857,7 +857,7 @@ async fn pool_data_calls_route_many_databases_locally_and_relay_the_write() {
     for id in reader_ids.clone() {
         writer.cell.create(uuid::Uuid::from_bytes([id; 16])).await;
     }
-    let receiver = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_adapter_server::data::service::PoolData {
+    let receiver = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_adapter_services::data::service::PoolData {
         ingress: Arc::new(PoolRoute { writer: writer.server.clone(), readers: Arc::clone(&writer.cell) }),
         heads: unread_heads(None),
     }), &[]).await;
@@ -906,13 +906,13 @@ impl std::fmt::Debug for FollowerRoute {
 }
 
 #[async_trait::async_trait]
-impl rtdb_adapter_server::data::adapter::AdapterIngress for FollowerRoute {
+impl rtdb_adapter_services::data::adapter::AdapterIngress for FollowerRoute {
     fn pool(&self) -> &str { "pool" }
 
     async fn reader(
         &self, name: &str, _: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin,
         _: rtdb_attachment::read_bound::ReplicaRead,
-    ) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
+    ) -> rtdb_value::error::Result<rtdb_adapter_services::data::adapter::ReaderTarget> {
         assert!(origin.relayed, "a follower is reached only through a node's relay");
         let id = if name == "tenant" {
             super::support::database_id(name)
@@ -927,7 +927,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for FollowerRoute {
         Ok(ReaderTarget::Replica { attachment, hold: Some(Box::new(lease)) })
     }
 
-    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_server::data::adapter::WriterPurpose) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::WriterTarget> {
+    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_services::data::adapter::WriterPurpose) -> rtdb_value::error::Result<rtdb_adapter_services::data::adapter::WriterTarget> {
         panic!("no write reaches a follower")
     }
 
@@ -959,17 +959,17 @@ impl std::fmt::Debug for RelayToFollower {
 }
 
 #[async_trait::async_trait]
-impl rtdb_adapter_server::data::adapter::AdapterIngress for RelayToFollower {
+impl rtdb_adapter_services::data::adapter::AdapterIngress for RelayToFollower {
     fn pool(&self) -> &str { "pool" }
 
     async fn reader(
         &self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin,
         _: rtdb_attachment::read_bound::ReplicaRead,
-    ) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
+    ) -> rtdb_value::error::Result<rtdb_adapter_services::data::adapter::ReaderTarget> {
         self.follower.relay(origin).await.map(ReaderTarget::Peer)
     }
 
-    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_server::data::adapter::WriterPurpose) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::WriterTarget> {
+    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_services::data::adapter::WriterPurpose) -> rtdb_value::error::Result<rtdb_adapter_services::data::adapter::WriterTarget> {
         panic!("this test writes nothing")
     }
 }
@@ -981,7 +981,7 @@ async fn a_pool_read_is_relayed_to_its_follower_which_refuses_a_min_cut_it_has_n
     ).await;
     writer.cell.create(uuid::Uuid::from_bytes([4; 16])).await;
     let revoked = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let follower = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_adapter_server::data::service::PoolData {
+    let follower = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_adapter_services::data::service::PoolData {
         ingress: Arc::new(FollowerRoute {
             revoked: Arc::clone(&revoked),
             readers: Arc::clone(&writer.cell),
@@ -989,7 +989,7 @@ async fn a_pool_read_is_relayed_to_its_follower_which_refuses_a_min_cut_it_has_n
         }),
         heads: unread_heads(None),
     }), &[]).await;
-    let node = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_adapter_server::data::service::PoolData {
+    let node = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_adapter_services::data::service::PoolData {
         ingress: Arc::new(RelayToFollower { follower: follower.server.clone() }),
         heads: unread_heads(None),
     }), &[]).await;
@@ -1087,7 +1087,7 @@ impl ReadIndexRouting for CertifiedRoute {
 #[tokio::test]
 async fn a_pool_head_read_obtains_a_remote_read_index_and_the_follower_answers_that_exact_cut() {
     use std::{sync::atomic::Ordering, time::Duration};
-    use rtdb_adapter_server::data::service::PoolData;
+    use rtdb_adapter_services::data::service::PoolData;
 
     let certifier = Arc::new(CertifiedRoute::default());
     let writer = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(PoolData {
@@ -1165,7 +1165,7 @@ impl AdapterIngress for SuspendedRoute {
 
     async fn suspended_reader(
         &self, name: &str, _: &Principal,
-    ) -> rtdb_value::error::Result<Option<rtdb_adapter_server::data::adapter::SuspendedReader>> {
+    ) -> rtdb_value::error::Result<Option<rtdb_adapter_services::data::adapter::SuspendedReader>> {
         if self.revoked.load(std::sync::atomic::Ordering::SeqCst) {
             return Err(rtdb_value::error::Anomaly::gone("The pool has no binding for this database"));
         }
@@ -1174,7 +1174,7 @@ impl AdapterIngress for SuspendedRoute {
         let read = rtdb_attachment::read_bound::ReplicaRead::from_read_index(followed.follower_head()?.cut().basis);
         let attachment = Arc::new(rtdb_database::serving::HostedDatabase::new(followed, Arc::clone(&self.readers.memory))
             .with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open));
-        Ok(Some(rtdb_adapter_server::data::adapter::SuspendedReader { attachment, read, hold: Box::new(()) }))
+        Ok(Some(rtdb_adapter_services::data::adapter::SuspendedReader { attachment, read, hold: Box::new(()) }))
     }
 
     async fn recheck_certified_read(&self, name: &str, database: DatabaseId, _: &Principal) -> rtdb_value::error::Result<()> {
@@ -1192,7 +1192,7 @@ async fn a_head_read_without_an_epoch_is_served_from_the_parked_head_of_a_suspen
     sql.update("INSERT INTO docs (_id) VALUES (1)", None).await;
     let committed = writer.seat("tenant").maintenance().applied_head().await.unwrap().cut().basis.position();
     let ingress = Arc::new(SuspendedRoute { readers: Arc::clone(&writer.cell), revoked: Default::default() });
-    let node = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_adapter_server::data::service::PoolData {
+    let node = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_adapter_services::data::service::PoolData {
         ingress: ingress.clone(), heads: unread_heads(None),
     }), &[]).await;
     let mut client = Data::connect(&node.server, Some("rtdb:secret")).await;
@@ -1203,7 +1203,7 @@ async fn a_head_read_without_an_epoch_is_served_from_the_parked_head_of_a_suspen
     assert_eq!(page.evidence.unwrap().sealed.unwrap().kind(), proto::SealKind::Exact);
 
     let refused = async |client: &mut Data, request: proto::ReadRequest| match client.read(request).await {
-        Err(status) => rtdb_adapter_server::protocol::decode_status_refusal(&status).unwrap().reason.unwrap(),
+        Err(status) => rtdb_adapter_services::protocol::decode_status_refusal(&status).unwrap().reason.unwrap(),
         Ok(replies) => match replies.into_iter().next().and_then(|reply| reply.outcome) {
             Some(proto::read_reply::Outcome::Refusal(refusal)) => refusal.reason.unwrap(),
             answer => panic!("the read is refused: {answer:?}"),
@@ -1225,18 +1225,18 @@ impl std::fmt::Debug for CountingNode {
 }
 
 #[async_trait::async_trait]
-impl rtdb_adapter_server::data::adapter::AdapterIngress for CountingNode {
+impl rtdb_adapter_services::data::adapter::AdapterIngress for CountingNode {
     fn pool(&self) -> &str { "pool" }
 
     async fn reader(
         &self, _: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin,
         _: rtdb_attachment::read_bound::ReplicaRead,
-    ) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
+    ) -> rtdb_value::error::Result<rtdb_adapter_services::data::adapter::ReaderTarget> {
         self.replica_reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Err(rtdb_value::error::Anomaly::gone("This test's replica serves no read"))
     }
 
-    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_server::data::adapter::WriterPurpose) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::WriterTarget> {
+    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_services::data::adapter::WriterPurpose) -> rtdb_value::error::Result<rtdb_adapter_services::data::adapter::WriterTarget> {
         self.writer_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.writer.relay(origin).await.map(WriterTarget::Peer)
     }
@@ -1252,7 +1252,7 @@ async fn writer_and_counting_node() -> (Running, Running, Arc<CountingNode>) {
         replica_reads: Default::default(),
         writer_calls: Default::default(),
     });
-    let node = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_adapter_server::data::service::PoolData {
+    let node = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_adapter_services::data::service::PoolData {
         ingress: ingress.clone(),
         heads: unread_heads(None),
     }), &[]).await;
@@ -1438,7 +1438,7 @@ mod pool_desk {
     };
     use rtdb_cell_registers::records::{ControlRecords, HistoryPolicy, LifecycleOutcome, RouteClaim};
     use rtdb_cell_registers::name::DatabaseName;
-    use rtdb_adapter_server::cell::lifecycle::PoolLifecycle;
+    use rtdb_adapter_services::cell::lifecycle::PoolLifecycle;
     use rtdb_frame_evidence::frame_facts::AlignedFacts;
     use rtdb_store::register::{Cell, Db, Pool, RegisterStore};
     use rtdb_value::error::Result;
@@ -1606,14 +1606,14 @@ mod pool_desk {
 #[derive(Debug)]
 struct Administrators;
 
-impl rtdb_adapter_server::admin::database::DatabaseAdminAuthority for Administrators {
-    fn authorize(&self, actor: &rtdb_domain::tenant::TenantSelector, action: rtdb_adapter_server::admin::database::DatabaseAdminAction<'_>) -> rtdb_value::error::Result<()> {
+impl rtdb_adapter_services::admin::database::DatabaseAdminAuthority for Administrators {
+    fn authorize(&self, actor: &rtdb_domain::tenant::TenantSelector, action: rtdb_adapter_services::admin::database::DatabaseAdminAction<'_>) -> rtdb_value::error::Result<()> {
         assert!(matches!(actor, rtdb_domain::tenant::TenantSelector::Local { realm, subject, incarnation }
             if realm.as_str() == "c" && subject == "rtdb" && *incarnation == rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16])));
         assert!(matches!(action,
-            rtdb_adapter_server::admin::database::DatabaseAdminAction::Create { name: "ledger" }
-                | rtdb_adapter_server::admin::database::DatabaseAdminAction::Delete { name: "ledger" }
-                | rtdb_adapter_server::admin::database::DatabaseAdminAction::Suspend { .. }));
+            rtdb_adapter_services::admin::database::DatabaseAdminAction::Create { name: "ledger" }
+                | rtdb_adapter_services::admin::database::DatabaseAdminAction::Delete { name: "ledger" }
+                | rtdb_adapter_services::admin::database::DatabaseAdminAction::Suspend { .. }));
         Ok(())
     }
 }
@@ -1622,7 +1622,7 @@ impl rtdb_adapter_server::admin::database::DatabaseAdminAuthority for Administra
 async fn databases_are_administered_through_the_lifecycle_desk_over_admin_grpc() {
     use rtdb_adapter_api::AdminClient;
     use rtdb_cell::lifecycle::desk::LifecycleAct;
-    use rtdb_adapter_server::admin::AdminRoutes;
+    use rtdb_adapter_services::admin::AdminRoutes;
 
     let (lifecycle, pool) = pool_desk::lifecycle();
     let admin_routes = AdminRoutes { assignments: None, lifecycle: Some(lifecycle), authority: Some(Arc::new(Administrators)) };
@@ -1706,7 +1706,7 @@ async fn an_account_without_an_assignment_cannot_order_a_tenant_birth() {
     let running = Running::start_with_grpc(
         None, FlightTransport::default(), FlightPorts::default(),
         Grpc {
-            admin: Some(rtdb_adapter_server::admin::AdminRoutes { assignments: Some(lifecycle), ..Default::default() }),
+            admin: Some(rtdb_adapter_services::admin::AdminRoutes { assignments: Some(lifecycle), ..Default::default() }),
             auth: Some(auth),
             ..Grpc::default()
         },
@@ -1730,7 +1730,7 @@ async fn an_account_without_an_assignment_cannot_order_a_tenant_birth() {
 #[tokio::test]
 async fn database_administration_without_a_grant_is_unimplemented_and_is_not_served_on_flight_sql() {
     use rtdb_adapter_api::AdminClient;
-    use rtdb_adapter_server::admin::AdminRoutes;
+    use rtdb_adapter_services::admin::AdminRoutes;
 
     let running = Running::start_with_grpc(
         Some("secret"), FlightTransport::default(), FlightPorts::default(),
@@ -1853,7 +1853,7 @@ mod writer_scope {
             }],
             within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
         };
-        let submit = rtdb_adapter_server::protocol::lower_data_submit(&binding, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
+        let submit = rtdb_adapter_services::protocol::lower_data_submit(&binding, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
         writer.placed().adapter_submit(bound.epoch, [0; 32], submit, None, DecisionScope::unrestricted(), &cancellation)
             .await.unwrap();
     }
@@ -2002,13 +2002,13 @@ mod erase {
 
     use bytes::Bytes;
     use prost::Message;
-    use rtdb_adapter_server::protocol::decode_status_refusal;
-    use rtdb_adapter_server::protocol::proto::{self, erase_status_reply, read_reply, refusal::Reason, submit_reply};
+    use rtdb_adapter_services::protocol::decode_status_refusal;
+    use rtdb_adapter_services::protocol::proto::{self, erase_status_reply, read_reply, refusal::Reason, submit_reply};
     use rtdb_adapter_api::typed::rows as typed_rows;
-    use rtdb_adapter_server::data::adapter::{AdapterIngress, FollowerFanout, ReadIndexRouting, ReaderTarget, WriterPurpose, WriterTarget};
+    use rtdb_adapter_services::data::adapter::{AdapterIngress, FollowerFanout, ReadIndexRouting, ReaderTarget, WriterPurpose, WriterTarget};
 use rtdb_grpc::origin::RequestOrigin;
 use rtdb_auth::Principal;
-use rtdb_adapter_server::data::service::DataRoutes;
+use rtdb_adapter_services::data::service::DataRoutes;
     use rtdb_flight_sql::{FlightPorts, FlightTransport};
     use rtdb_attachment::placement::AttachmentGeneration;
     use rtdb_session::serving::Attachment;
@@ -2996,13 +2996,13 @@ use rtdb_adapter_server::data::service::DataRoutes;
             let initial = Attachment::new(rtdb_database::serving::HostedDatabase::new(rtdb_database::DatabaseHandle::open(std::sync::Arc::new(cell.writer(DATABASE, 1).await)), Arc::clone(&cell.memory)).with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open));
             let cancellation = tokio_util::sync::CancellationToken::new();
             let bound = initial.placed().adapter_writer(&cancellation).await.unwrap();
-            let binding = rtdb_adapter_server::protocol::WriterBinding {
+            let binding = rtdb_adapter_services::protocol::WriterBinding {
                 database: DatabaseId(*DATABASE.as_bytes()),
                 db_log: bound.db_log,
                 epoch: rtdb_value::coord::WriterEpoch(bound.epoch),
             };
             let request = define_and_put(1, &[row(b"a", ERASED_UNIT), row(b"b", KEPT_UNIT)]);
-            let lowered = rtdb_adapter_server::protocol::lower_data_submit(&binding, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
+            let lowered = rtdb_adapter_services::protocol::lower_data_submit(&binding, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
             let (receipt, _) = initial.placed().adapter_submit(
                 bound.epoch, [0; 32], lowered, None, DecisionScope::unrestricted(), &cancellation,
             ).await.unwrap();
@@ -3065,7 +3065,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
 #[tokio::test]
 async fn every_data_rpc_refuses_a_request_without_an_egress_fence() {
-    use rtdb_adapter_server::data::service::DataService;
+    use rtdb_adapter_services::data::service::DataService;
     use tonic::{body::Body, server::NamedService};
     use tower::Service;
 

@@ -3,13 +3,13 @@
 #[path = "../../../rust/crates/cow-tree/src/cow_tree_step.rs"]
 pub mod cow_tree_step;
 
-#[path = "../../../rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs"]
 pub mod hosted_step;
 
-#[path = "../../../rust/crates/adapter-server/src/protocol/interests/interests_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/protocol/interests/interests_step.rs"]
 pub mod interests_step;
 
-#[path = "../../../rust/crates/adapter-server/src/protocol/status/status_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/protocol/status/status_step.rs"]
 pub mod status_step;
 
 #[path = "../../../rust/crates/history/src/history_pin_step.rs"]

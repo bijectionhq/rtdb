@@ -252,7 +252,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/admin/root_admin.rs"
+        "rust/crates/adapter-services/src/admin/root_admin.rs"
       ],
       "require": {
         "the operator listener hands each call the operator its handshake proved": "(?s)admission\\.accept\\(stream, Duration::from_secs\\(10\\)\\)\\.await.*?actor: OperatorActor::from_handshake\\(\\&certified\\)"

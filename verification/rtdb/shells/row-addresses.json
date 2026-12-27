@@ -114,7 +114,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/pages.rs"
+        "rust/crates/adapter-services/src/protocol/pages.rs"
       ],
       "require": {
         "a page says what the lines of its keyed interests leave out, from the caller's cursor": "named_lines\\.push\\(\\(line, start\\)\\);(?s:.*?)named_lines\\.iter\\(\\)\\.map\\(\\|\\(line, after\\)\\| line\\.left_out\\(\\*after, Version\\(last\\)\\)\\)\\.fold\\(LeftOut::Nothing, LeftOut::with\\),"

@@ -153,11 +153,11 @@ pub struct NodeConfiguration {
     /// The gRPC services, absent only for an ingest configuration, which serves nothing.
     pub grpc: Option<GrpcSettings>,
     #[cfg(feature = "servers")]
-    pub(crate) database_admin: Option<std::sync::Arc<dyn rtdb_adapter_server::admin::database::DatabaseAdminAuthority>>,
+    pub(crate) database_admin: Option<std::sync::Arc<dyn rtdb_adapter_services::admin::database::DatabaseAdminAuthority>>,
     #[cfg(feature = "servers")]
-    pub(crate) adapter_lifecycle: Option<std::sync::Arc<rtdb_adapter_server::cell::lifecycle::PoolLifecycle>>,
+    pub(crate) adapter_lifecycle: Option<std::sync::Arc<rtdb_adapter_services::cell::lifecycle::PoolLifecycle>>,
     #[cfg(feature = "servers")]
-    pub(crate) adapter_heads: Option<std::sync::Arc<rtdb_adapter_server::cell::heads::route::NodeHeads>>,
+    pub(crate) adapter_heads: Option<std::sync::Arc<rtdb_adapter_services::cell::heads::route::NodeHeads>>,
     pub(crate) cell_trust: Option<CellTrust>,
     pub memory_cache: MemoryCacheSettings,
     pub disk_cache: Option<DiskCacheSettings>,
@@ -194,7 +194,7 @@ impl std::fmt::Debug for NodeConfiguration {
 impl NodeConfiguration {
     /// Mounts the pool's lifecycle route on the ordinary Flight listener.
     #[cfg(feature = "servers")]
-    pub fn with_adapter_lifecycle(mut self, route: std::sync::Arc<rtdb_adapter_server::cell::lifecycle::PoolLifecycle>) -> Self {
+    pub fn with_adapter_lifecycle(mut self, route: std::sync::Arc<rtdb_adapter_services::cell::lifecycle::PoolLifecycle>) -> Self {
         self.adapter_lifecycle = Some(route);
         self
     }
@@ -207,7 +207,7 @@ impl NodeConfiguration {
 
     /// Serves the adapter's batched head read on the ordinary Flight listener through `route`.
     #[cfg(feature = "servers")]
-    pub fn with_adapter_heads(mut self, route: std::sync::Arc<rtdb_adapter_server::cell::heads::route::NodeHeads>) -> Self {
+    pub fn with_adapter_heads(mut self, route: std::sync::Arc<rtdb_adapter_services::cell::heads::route::NodeHeads>) -> Self {
         self.adapter_heads = Some(route);
         self
     }

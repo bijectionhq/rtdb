@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/pool_envelope.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/pool_envelope.rs"
       ],
       "require": {
         "the serving envelope checks the principal before reading its publication": "self\\.heads\\.reaches_cell\\(CellRead::Envelope, self\\.principal\\.capability\\(\\), false\\)\\?;\\s*let envelope = self\\.heads\\.access\\.pool_envelope\\(\\)\\.ok_or\\(Reason::Unavailable\\(Empty \\{\\}\\)\\)\\?;",

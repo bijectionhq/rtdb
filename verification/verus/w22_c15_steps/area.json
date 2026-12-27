@@ -2,7 +2,7 @@
   "summary": "Record opening, witness coverage, fresh cuts, statement batches, portal rows, Flight document admission, requested dues and grouped expiry admissions.",
   "caller_sources": [
     "rust/crates/tx/src/transact/opened.rs",
-    "rust/crates/adapter-server/src/protocol/interests/witnesses.rs",
+    "rust/crates/adapter-services/src/protocol/interests/witnesses.rs",
     "rust/crates/log/src/fresh.rs",
     "rust/crates/session/src/statement_batch.rs",
     "rust/crates/session/src/inputs.rs",
@@ -25,15 +25,15 @@
     "proof::opened_step::sweep_write": "rust/crates/tx/src/transact/opened_step.rs",
     "proof::opened_step::expected_floors": "rust/crates/tx/src/transact/opened_step.rs",
     "proof::opened_step::agrees": "rust/crates/tx/src/transact/opened_step.rs",
-    "proof::witnesses_step::root": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
-    "proof::witnesses_step::whole_after": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
-    "proof::witnesses_step::exact_addition": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
-    "proof::witnesses_step::change_for": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
-    "proof::witnesses_step::amendments": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
-    "proof::witnesses_step::no_live_witnesses": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
-    "proof::witnesses_step::due_times": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
-    "proof::witnesses_step::restore_times": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
-    "proof::witnesses_step::next_deadline": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+    "proof::witnesses_step::root": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
+    "proof::witnesses_step::whole_after": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
+    "proof::witnesses_step::exact_addition": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
+    "proof::witnesses_step::change_for": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
+    "proof::witnesses_step::amendments": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
+    "proof::witnesses_step::no_live_witnesses": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
+    "proof::witnesses_step::due_times": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
+    "proof::witnesses_step::restore_times": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
+    "proof::witnesses_step::next_deadline": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
     "proof::fresh_step::committed_cut": "rust/crates/log/src/fresh_step.rs",
     "proof::fresh_step::settled_cut": "rust/crates/log/src/fresh_step.rs",
     "proof::fresh_step::upgrade_probe": "rust/crates/log/src/fresh_step.rs",
@@ -214,14 +214,14 @@
       "defect": "Indexes the original selection in place of the captured rows.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
           "find": "        Root::Exact(places)\n",
           "replace": "        Root::Exact(selected)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
           "function": "root",
           "category": "postcondition not satisfied"
         }
@@ -231,14 +231,14 @@
       "defect": "Forgets a prior whole-table dependency.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
           "find": "pub(crate) fn whole_after(whole: bool, named: bool) -> bool {\n    whole || !named\n",
           "replace": "pub(crate) fn whole_after(whole: bool, named: bool) -> bool {\n    whole && !named\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
           "function": "whole_after",
           "category": "postcondition not satisfied"
         }
@@ -248,14 +248,14 @@
       "defect": "Posts exact places only under whole coverage.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
           "find": "    if whole { None } else { place }\n",
           "replace": "    if !whole { None } else { place }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
           "function": "exact_addition",
           "category": "postcondition not satisfied"
         }
@@ -265,14 +265,14 @@
       "defect": "Amends the disabled watch instead of the active one.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
           "find": "    if enabled { Some(change) } else { None }\n",
           "replace": "    if !enabled { Some(change) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
           "function": "change_for",
           "category": "postcondition not satisfied"
         }
@@ -282,14 +282,14 @@
       "defect": "Confuses router and whole-table amendments.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
           "find": "    (change_for(router, change), change_for(whole, change))\n",
           "replace": "    (change_for(router, change), change_for(router, change))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
           "function": "amendments",
           "category": "postcondition not satisfied"
         }
@@ -299,14 +299,14 @@
       "defect": "Treats a populated roll as empty.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
           "find": "    live == 0\n",
           "replace": "    live != 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
           "function": "no_live_witnesses",
           "category": "postcondition not satisfied"
         }
@@ -316,14 +316,14 @@
       "defect": "Schedules the keeper round on the ordered clock.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
           "find": "pub(crate) fn due_times(premise: i64, wake: i64) -> (i64, i64) {\n    (premise, wake)\n",
           "replace": "pub(crate) fn due_times(premise: i64, wake: i64) -> (i64, i64) {\n    (wake, premise)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
           "function": "due_times",
           "category": "postcondition not satisfied"
         }
@@ -333,14 +333,14 @@
       "defect": "Drops a saved recheck when reconstructing its two deadlines.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
           "find": "    match due {\n        None => None,\n        Some((premise, wake)) => Some(restore(premise, wake)),\n    }\n",
           "replace": "    match due {\n        None => None,\n        Some((premise, wake)) => None,\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
           "function": "restore_times",
           "category": "postcondition not satisfied"
         }
@@ -350,14 +350,14 @@
       "defect": "Drops the next scheduled deadline.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
           "find": "    match first {\n        Some(at) => Some(wrap(at)),\n        None => None,\n    }\n",
           "replace": "    match first {\n        Some(at) => None,\n        None => None,\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/witnesses_step.rs",
           "function": "next_deadline",
           "category": "postcondition not satisfied"
         }

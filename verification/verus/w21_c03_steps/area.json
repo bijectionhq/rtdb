@@ -5,7 +5,7 @@
     "rust/crates/fold-persisted/src/head/row_lookup.rs",
     "rust/crates/text/src/score/stability.rs",
     "rust/crates/domain/src/cell.rs",
-    "rust/crates/adapter-server/src/admin/mod.rs"
+    "rust/crates/adapter-services/src/admin/mod.rs"
   ],
   "flags": [
     "--edition",
@@ -46,10 +46,10 @@
     "proof::routing::Cell::place": "rust/crates/domain/src/cell/routing.rs",
     "proof::routing::Cell::is_home": "rust/crates/domain/src/cell/routing.rs",
     "proof::routing::Cell::anchor": "rust/crates/domain/src/cell/routing.rs",
-    "proof::admin_step::call_named": "rust/crates/adapter-server/src/admin/admin_step.rs",
-    "proof::admin_step::configured_account": "rust/crates/adapter-server/src/admin/admin_step.rs",
+    "proof::admin_step::call_named": "rust/crates/adapter-services/src/admin/admin_step.rs",
+    "proof::admin_step::configured_account": "rust/crates/adapter-services/src/admin/admin_step.rs",
     "proof::laws::a_capability_excludes_configured_authority": "verification/verus/w21_c03_steps/laws.rs",
-    "proof::admin_step::message_limit": "rust/crates/adapter-server/src/admin/admin_step.rs",
+    "proof::admin_step::message_limit": "rust/crates/adapter-services/src/admin/admin_step.rs",
     "proof::laws::no_relay_carries_a_watch": "verification/verus/w21_c03_steps/laws.rs",
     "proof::laws::a_public_call_never_waits_for_a_login": "verification/verus/w21_c03_steps/laws.rs",
     "proof::laws::header_order_changes_no_charge": "verification/verus/w21_c03_steps/laws.rs",
@@ -590,14 +590,14 @@
       "defect": "A capability backed by an account receives configured administration authority.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/admin/admin_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/admin_step.rs",
           "find": "Some(_) => None,",
           "replace": "Some(_) => proved,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/admin/admin_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/admin_step.rs",
           "function": "configured_account",
           "category": "postcondition not satisfied"
         }
@@ -607,14 +607,14 @@
       "defect": "A configured and proved account loses the right to apply for an administration grant.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/admin/admin_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/admin_step.rs",
           "find": "None => proved,",
           "replace": "None => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/admin/admin_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/admin_step.rs",
           "function": "configured_account",
           "category": "postcondition not satisfied"
         }
@@ -624,14 +624,14 @@
       "defect": "Creates the database that a call deletes.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/admin/admin_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/admin_step.rs",
           "find": "    } else if path.delete {\n        Some(Call::Delete)\n",
           "replace": "    } else if path.delete {\n        Some(Call::Create)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/admin/admin_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/admin_step.rs",
           "function": "call_named",
           "category": "postcondition not satisfied"
         }
@@ -641,14 +641,14 @@
       "defect": "Takes a mebibyte for a million bytes.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/admin/admin_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/admin_step.rs",
           "find": "    1_048_576\n",
           "replace": "    1_000_000\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/admin/admin_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/admin_step.rs",
           "function": "message_limit",
           "category": "postcondition not satisfied"
         }

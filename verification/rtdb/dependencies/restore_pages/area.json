@@ -11,7 +11,7 @@
     "contract/src/positions.rs"
   ],
   "caller_sources": [
-    "rust/crates/adapter-server/src/protocol/seal_evidence.rs",
+    "rust/crates/adapter-services/src/protocol/seal_evidence.rs",
     "rust/crates/cell/src/seal_history.rs",
     "rust/crates/history/src/basis.rs",
     "rust/crates/frame-evidence/src/frame_header.rs",

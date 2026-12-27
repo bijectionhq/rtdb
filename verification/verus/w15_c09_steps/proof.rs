@@ -10,9 +10,9 @@ mod router_rows_step;
 mod vector_step;
 #[path = "../../../rust/crates/value/src/error/carriage_step.rs"]
 mod carriage_step;
-#[path = "../../../rust/crates/adapter-server/src/cell/heads/route/row_deadlines/due_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/cell/heads/route/row_deadlines/due_step.rs"]
 mod due_step;
-#[path = "../../../rust/crates/adapter-server/src/cell/row_due/ticket_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/cell/row_due/ticket_step.rs"]
 mod ticket_step;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/desk_step.rs"]
 mod desk_step;

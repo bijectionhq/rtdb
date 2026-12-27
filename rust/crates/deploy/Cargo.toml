@@ -15,7 +15,7 @@ verus = [
     "rtdb-deploy-config/verus",
     "logkeeper-contract/verus",
     "logkeeper-effects/verus",
-    "rtdb-adapter-server/verus",
+    "rtdb-adapter-services/verus",
     "rtdb-auth/verus",
     "rtdb-blob/verus",
     "rtdb-budget/verus",
@@ -62,7 +62,7 @@ logkeeper-proto.workspace = true
 logkeeper.workspace = true
 logkeeper-contract.workspace = true
 logkeeper-net = { workspace = true, features = ["s3"] }
-rtdb-adapter-server.workspace = true
+rtdb-adapter-services.workspace = true
 rtdb-auth.workspace = true
 rtdb-blob.workspace = true
 rtdb-cell.workspace = true

@@ -174,7 +174,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route.rs"
+        "rust/crates/adapter-services/src/cell/heads/route.rs"
       ],
       "require": {
         "configured heads and route checks require a whole database right": "principal\\.authorize_whole\\(name,\\s+Right::Read\\)\\.map_err\\(\\|error\\|\\s+refusal\\(\\&error\\)\\)\\?;[\\s\\S]*?authorize_whole_name\\(principal,\\s+name,\\s+Right::Read\\)[\\s\\S]*?granted\\(name,\\s+\\|name\\|\\s+principal\\.authorize_whole\\(name,\\s+right\\)\\)[\\s\\S]*?None => NameGrant::Unnamed,\\s+Some\\(Ok\\(_\\)\\) => NameGrant::Covered,\\s+Some\\(Err\\(error\\)\\) if error\\.code == rtdb_auth::errors::DATABASE_NOT_GRANTED => NameGrant::Ungranted,\\s+Some\\(Err\\(_\\)\\) => NameGrant::Refused,[\\s\\S]*?\\(None, Some\\(Err\\(error\\)\\)\\) => Err\\(error\\),\\s+\\(named, _\\) => Ok\\(named == Some\\(true\\)\\)[\\s\\S]*?authorize_whole_name\\(\\&self\\.principal,\\s+name,\\s+Right::Write\\)[\\s\\S]*?authorize_whole_name\\(principal,\\s+name,\\s+Right::Read\\)"
@@ -182,7 +182,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/footprint.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/footprint.rs"
       ],
       "require": {
         "a configured footprint read requires a whole database right": "authorize_whole_name\\(\\&self\\.principal,\\s+name,\\s+Right::ReadFootprint\\)"
@@ -190,7 +190,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs"
       ],
       "require": {
         "owner feed interests project under their admitted scoped right": "(?s)None => principal\\.authorize_scoped\\(self\\.name\\(\\)\\?, Right::Read\\)\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?,.*?crate::protocol::change_feed::require_every_row\\(&scope\\)\\?;.*?fn release_reader\\(.*?let read = renewed\\.principal\\(\\)\\.configured_read\\(self\\.name\\(\\)\\?\\)\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?;\\s*crate::protocol::change_feed::require_every_row\\(read\\.reader_scope\\(\\)\\)\\?;.*?binding\\.admit_reader\\(principal,\\s*&self\\.local_pool,\\s+self\\.wall\\.now\\(\\)\\).*?let\\s+scope\\s+=\\s+self\\.check_interest\\(\\&principal\\)\\.await\\?;"
@@ -198,7 +198,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
         "sealed reads admit a configured scope and apply it to interests": "let\\s+\\(admitted,\\s+pool,\\s+name\\)\\s+=\\s+self\\.configured_sealed_binding\\(id\\)\\.await\\?;\\s+Ok\\(\\(admitted,\\s+pool,\\s+self\\.principal\\.reader_scope\\(\\&name\\)\\)\\)[\\s\\S]*?async fn configured_sealed_binding\\([\\s\\S]*?granted\\(name,\\s+\\|name\\|\\s+self\\.principal\\.authorize_scoped\\(name,\\s+Right::Read\\)\\)[\\s\\S]*?let\\s+\\(mut\\s+interests,\\s+indexed\\)\\s+=\\s+decoded\\.interests\\.admit\\(scope\\.clone\\(\\)\\);"
@@ -275,7 +275,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/admin/mod.rs"
+        "rust/crates/adapter-services/src/admin/mod.rs"
       ],
       "require": {
         "database creation carries the receipt owner and the authenticated tenant member": "(?s)let actor = principal\\.stable_actor\\(&realm\\)\\.ok_or_else\\(deny\\)\\?;.*?Ok\\(\\(lifecycle, actor\\)\\).*?let \\(lifecycle, actor\\) = self\\.admit\\(&admitted, DatabaseAdminAction::Create.*?lifecycle\\.create_database\\(request, &actor\\)"
@@ -324,7 +324,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/adapter/change_feed.rs"
+        "rust/crates/adapter-services/src/data/adapter/change_feed.rs"
       ],
       "require": {
         "an interest proves exact capability coverage and passes the tenant check before obtaining reader scope": "\\)\\.bind_read\\(opened\\.database\\.clone\\(\\)\\)\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*call\\.interest_scope\\(\\)\\.await\\?;\\s*let scope = call\\.reader_scope\\(\\)"
@@ -366,7 +366,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/lifecycle.rs"
+        "rust/crates/adapter-services/src/cell/lifecycle.rs"
       ],
       "require": {
         "Cell lifecycle derives the creator from the same proved tenant member used by reads": "let creator = principal\\.stable_actor\\(capability\\.cell\\(\\)\\)\\?;"
@@ -407,7 +407,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/adapter.rs"
+        "rust/crates/adapter-services/src/data/adapter.rs"
       ],
       "require": {
         "Data binding takes the capability target from the exact attachment": "fn bind<D: Serves>[\\s\\S]+?let capability_scope = capability_permit\\(&principal, database\\.serving\\(\\), RightSet::only\\(needed\\), wall\\.now\\(\\)\\)\\?;[\\s\\S]+?fn capability_permit\\([\\s\\S]+?let \\(pool, birth_key\\) = attachment\\.capability_scope\\(\\)[\\s\\S]*?capability\\.authorize_database\\(pool, attachment\\.database_id\\(\\), birth_key, attachment\\.explicit_ceilings\\(\\), rights, now\\)\\.map\\(Some\\)"

@@ -5,7 +5,7 @@
     "rust/crates/cell/src/head_access/route_view.rs",
     "rust/crates/host/src/health.rs",
     "rust/crates/query/src/context/held_judgement.rs",
-    "rust/crates/adapter-server/src/protocol/interests/place.rs"
+    "rust/crates/adapter-services/src/protocol/interests/place.rs"
   ],
   "flags": [
     "--edition",
@@ -40,13 +40,13 @@
     "proof::held_judgement_step::served": "rust/crates/query/src/context/held_judgement_step.rs",
     "proof::held_judgement_step::postponed": "rust/crates/query/src/context/held_judgement_step.rs",
     "proof::held_judgement_step::is_erased": "rust/crates/query/src/context/held_judgement_step.rs",
-    "proof::place_step::listed": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
-    "proof::place_step::id_limit": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
-    "proof::place_step::range_end": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
-    "proof::place_step::range_ends": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
-    "proof::place_step::field_term": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
-    "proof::place_step::pinned": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
-    "proof::place_step::filed": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+    "proof::place_step::listed": "rust/crates/adapter-services/src/protocol/interests/place_step.rs",
+    "proof::place_step::id_limit": "rust/crates/adapter-services/src/protocol/interests/place_step.rs",
+    "proof::place_step::range_end": "rust/crates/adapter-services/src/protocol/interests/place_step.rs",
+    "proof::place_step::range_ends": "rust/crates/adapter-services/src/protocol/interests/place_step.rs",
+    "proof::place_step::field_term": "rust/crates/adapter-services/src/protocol/interests/place_step.rs",
+    "proof::place_step::pinned": "rust/crates/adapter-services/src/protocol/interests/place_step.rs",
+    "proof::place_step::filed": "rust/crates/adapter-services/src/protocol/interests/place_step.rs",
     "proof::laws::a_weight_is_bounded_from_opposite_corners": "verification/verus/w24_c06_steps/laws.rs",
     "proof::laws::an_average_is_bounded_from_opposite_corners": "verification/verus/w24_c06_steps/laws.rs",
     "proof::laws::a_box_of_one_corpus_has_one_average": "verification/verus/w24_c06_steps/laws.rs",
@@ -320,14 +320,14 @@
       "defect": "Lists an interest without a destination nowhere.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/place_step.rs",
           "find": "    if destinations == 0 { 1 } else { destinations }\n",
           "replace": "    destinations\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/place_step.rs",
           "function": "listed",
           "category": "postcondition not satisfied"
         }
@@ -337,14 +337,14 @@
       "defect": "Gives each destination all four postings.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/place_step.rs",
           "find": "    4 / listed(destinations)\n",
           "replace": "    4\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/place_step.rs",
           "function": "id_limit",
           "category": "postcondition not satisfied"
         }
@@ -354,14 +354,14 @@
       "defect": "Opens a range at an end that no key can hold.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/place_step.rs",
           "find": "        Some(key) => Some(Some(key)),\n        None => None,\n",
           "replace": "        Some(key) => Some(Some(key)),\n        None => Some(None),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/place_step.rs",
           "function": "range_end",
           "category": "postcondition not satisfied"
         }
@@ -371,14 +371,14 @@
       "defect": "Files no range that has both ends.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/place_step.rs",
           "find": "        (Some(after), Some(through)) => Some((after, through)),\n",
           "replace": "        (Some(_), Some(_)) => None,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/place_step.rs",
           "function": "range_ends",
           "category": "postcondition not satisfied"
         }
@@ -388,14 +388,14 @@
       "defect": "Drops the terms on a field.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/place_step.rs",
           "find": "        Some(name) => Some((name, value)),\n",
           "replace": "        Some(_) => None,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/place_step.rs",
           "function": "field_term",
           "category": "postcondition not satisfied"
         }
@@ -405,14 +405,14 @@
       "defect": "Pins the ids of postings that list more than ids.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/place_step.rs",
           "find": "    if only_ids { Some(ids) } else { None }\n",
           "replace": "    Some(ids)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/place_step.rs",
           "function": "pinned",
           "category": "postcondition not satisfied"
         }
@@ -422,14 +422,14 @@
       "defect": "Files every filter with the residual ones.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/place_step.rs",
           "find": "        Some(shape) => shape,\n",
           "replace": "        Some(_) => residual,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/place_step.rs",
           "function": "filed",
           "category": "postcondition not satisfied"
         }

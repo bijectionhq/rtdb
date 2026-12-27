@@ -34,7 +34,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
+        "rust/crates/adapter-services/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
         "the restored cut writes the physical checkpoint and the logical marker into their wire fields": "at: cut\\.mark\\.at\\.0,[\\s\\S]*?source_through: cut\\.source_through\\.0,"
@@ -42,7 +42,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/verbs/lifecycle.rs"
+        "rust/crates/adapter-services/src/verbs/lifecycle.rs"
       ],
       "require": {
         "the ordinary cold marker binds the signed cap, sequence and scope independently of its source proof": "(?s)verify_restored_opening\\(database, sealed, frame, opening, facts\\).*?if !receipt_step::marker_batch\\(\\s*source_through\\.0, marker_lsn\\.0, writer\\.genesis\\.base\\.0, batch\\.previous_last\\.0, batch\\.last\\.0,\\s*evidence\\.source_root\\.len\\(\\),\\s*successor\\.pool == writer\\.genesis\\.log_ref\\.owner\\.group\\.as_str\\(\\) && successor\\.cell == writer\\.genesis\\.log_ref\\.cluster\\.as_str\\(\\),\\s*record\\.frame_digest\\.as_ref\\(\\) == opened\\.opening\\(\\)\\.header\\.digest\\(\\)\\.as_slice\\(\\),\\s*\\) \\|\\| !receipt_step::marker_versions\\(\\s*\\(signed\\.cap_position\\.0, signed\\.marker_version\\.0, signed\\.cap_time_micros\\),.*?\\(version\\.0, cut\\.time_micros\\), \\(marker_cut\\.position, marker_cut\\.time_micros\\),",
@@ -51,7 +51,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/verbs/lifecycle.rs"
+        "rust/crates/adapter-services/src/verbs/lifecycle.rs"
       ],
       "require": {
         "the ordinary cold receipt requires successor epoch, exact source and signed marker": "let predecessor = serving_scope_reply\\(done\\.predecessor\\.as_ref\\(\\), &database\\)\\?;\\s*let successor = serving_scope_reply\\(done\\.successor\\.as_ref\\(\\), &database\\)\\?;[\\s\\S]*?if !receipt_step::restore_scope\\(scope\\.writer_epoch, predecessor\\.writer_epoch, placement, keeps, retained\\) \\{\\s*return Err\\(invalid\\(\\)\\);\\s*\\}\\s*match receipt_step::restore_proof\\(\\s*predecessor\\.writer_epoch, successor\\.writer_epoch,\\s*done\\.restored\\.as_ref\\(\\), done\\.cut_evidence\\.as_ref\\(\\), done\\.marker_evidence\\.as_ref\\(\\),\\s*\\) \\{\\s*receipt_step::RestoreProof::Unchanged => Ok\\(\\(\\)\\),\\s*receipt_step::RestoreProof::Cold\\(marker, evidence, marker_evidence\\) => \\{\\s*let cut = evidence\\.surviving_cut\\.as_ref\\(\\)\\.filter\\(\\|cut\\| receipt_step::restores_cut\\(\\s*cut\\.database_id\\.as_ref\\(\\) == database\\.as_slice\\(\\), to\\.position, cut\\.position, to\\.time_micros, cut\\.time_micros,\\s*\\)\\)\\.ok_or_else\\(invalid\\)\\?;\\s*let successor = done\\.successor\\.as_ref\\(\\)\\.ok_or_else\\(invalid\\)\\?;\\s*cold_restore_marker\\(marker, evidence, marker_evidence, cut, successor, &database, facts\\)\\s*\\}\\s*receipt_step::RestoreProof::Invalid => Err\\(invalid\\(\\)\\),"
@@ -59,7 +59,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs"
+        "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs"
       ],
       "require": {
         "only a strictly later writer may offer a complete cold proof": "\\(Some\\(m\\), Some\\(c\\), Some\\(e\\)\\) if predecessor < successor => RestoreProof::Cold\\(m, c, e\\),"

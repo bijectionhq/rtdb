@@ -17,7 +17,7 @@ mod id { pub use crate::place::Place; }
 mod number;
 #[path = "../../../rust/crates/domain/src/cell/routing.rs"]
 mod routing;
-#[path = "../../../rust/crates/adapter-server/src/admin/admin_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/admin/admin_step.rs"]
 mod admin_step;
 
 mod laws;

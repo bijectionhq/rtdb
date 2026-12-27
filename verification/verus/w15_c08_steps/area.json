@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/cell/src/followers.rs",
     "rust/crates/unit-store/src/plaintext_cache.rs",
-    "rust/crates/adapter-server/src/protocol/fields.rs",
+    "rust/crates/adapter-services/src/protocol/fields.rs",
     "rust/crates/tx/src/family/request/recorded.rs",
     "rust/crates/typed-model/src/submit/columnar.rs"
   ],
@@ -39,21 +39,21 @@
     "proof::plaintext_cache_step::held": "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs",
     "proof::plaintext_cache_step::retires": "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs",
     "proof::plaintext_cache_step::still_spilled": "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs",
-    "proof::fields_step::id_sized": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
-    "proof::fields_step::retry_key_sized": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
-    "proof::fields_step::both_named": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
-    "proof::fields_step::seal_kind_admitted": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+    "proof::fields_step::id_sized": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
+    "proof::fields_step::retry_key_sized": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
+    "proof::fields_step::both_named": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
+    "proof::fields_step::seal_kind_admitted": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
     "proof::laws::disjoint_seal_kinds": "verification/verus/w15_c08_steps/laws.rs",
-    "proof::fields_step::certificate_alone": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
-    "proof::fields_step::anchored": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
-    "proof::fields_step::time_stated": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
-    "proof::fields_step::event_disclosed": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+    "proof::fields_step::certificate_alone": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
+    "proof::fields_step::anchored": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
+    "proof::fields_step::time_stated": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
+    "proof::fields_step::event_disclosed": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
     "proof::laws::erased_disclosure": "verification/verus/w15_c08_steps/laws.rs",
-    "proof::fields_step::images_asked": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
-    "proof::fields_step::born_at": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
-    "proof::fields_step::longest_key": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
-    "proof::fields_step::interval_fits": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
-    "proof::fields_step::feed_name": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+    "proof::fields_step::images_asked": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
+    "proof::fields_step::born_at": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
+    "proof::fields_step::longest_key": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
+    "proof::fields_step::interval_fits": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
+    "proof::fields_step::feed_name": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
     "proof::recorded_step::fences_named": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
     "proof::recorded_step::intent_stands": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
     "proof::recorded_step::keeps_actor": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
@@ -76,14 +76,14 @@
       "defect": "A table interest receives a selection transition without the grant.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
           "find": "of_table && !matches!(transition, Some(false)) && receipt",
           "replace": "of_table && receipt"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
           "function": "event_disclosed",
           "category": "postcondition not satisfied"
         }
@@ -501,14 +501,14 @@
       "defect": "Takes longer bytes for a database id.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
           "find": "    length == 16\n",
           "replace": "    length >= 16\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
           "function": "id_sized",
           "category": "postcondition not satisfied"
         }
@@ -518,14 +518,14 @@
       "defect": "Admits a retry key of any length from 16 bytes on.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
           "find": "    16 <= length && length <= 64\n",
           "replace": "    16 <= length\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
           "function": "retry_key_sized",
           "category": "postcondition not satisfied"
         }
@@ -535,14 +535,14 @@
       "defect": "Admits an empty inner name.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
           "find": "    outer != 0 && inner != 0\n",
           "replace": "    outer != 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
           "function": "both_named",
           "category": "postcondition not satisfied"
         }
@@ -552,14 +552,14 @@
       "defect": "An exact receipt can depend on a previously seen genesis.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
           "find": "wants_exact && genesis != 0",
           "replace": "wants_exact"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
           "function": "seal_kind_admitted",
           "category": "postcondition not satisfied"
         }
@@ -569,14 +569,14 @@
       "defect": "A missing batch seal satisfies an exact evidence request.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
           "find": "SealForm::Absent | SealForm::Covering => !wants_exact,",
           "replace": "SealForm::Absent => true, SealForm::Covering => !wants_exact,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
           "function": "seal_kind_admitted",
           "category": "postcondition not satisfied"
         }
@@ -586,14 +586,14 @@
       "defect": "Admits a frame beside a certificate without an anchor.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
           "find": "    certified && !sealed && !framed && !genesis\n",
           "replace": "    certified && !sealed && !genesis\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
           "function": "certificate_alone",
           "category": "postcondition not satisfied"
         }
@@ -603,14 +603,14 @@
       "defect": "Admits the digest of a frame at genesis, which has none.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
           "find": "!genesis && digest == 32,",
           "replace": "digest == 32,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
           "function": "anchored",
           "category": "postcondition not satisfied"
         }
@@ -620,14 +620,14 @@
       "defect": "Refuses the empty database without a time.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
           "find": "    position != 0 || !timed\n",
           "replace": "    position != 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
           "function": "time_stated",
           "category": "postcondition not satisfied"
         }
@@ -637,14 +637,14 @@
       "defect": "A receipt-bound erased address leaks the row id when the place is empty.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
           "find": "=> place == 0 && id == 0 && !before,\n",
           "replace": "=> place == 0 && !before,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
           "function": "images_asked",
           "category": "postcondition not satisfied"
         }
@@ -654,14 +654,14 @@
       "defect": "Admits rows from before beside an erase.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
           "find": "Shown::Other => !before,",
           "replace": "Shown::Other => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
           "function": "images_asked",
           "category": "postcondition not satisfied"
         }
@@ -671,14 +671,14 @@
       "defect": "Admits a birth at another time than its cut.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
           "find": "    placed && timed\n",
           "replace": "    placed\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
           "function": "born_at",
           "category": "postcondition not satisfied"
         }
@@ -688,14 +688,14 @@
       "defect": "Passes over a longer end.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
           "find": "if end > start { end } else { start }",
           "replace": "if end > start { start } else { start }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
           "function": "longest_key",
           "category": "postcondition not satisfied"
         }
@@ -705,14 +705,14 @@
       "defect": "Admits an interval whose end is not above its start.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
           "find": "=> start <= most && end <= most && rises,",
           "replace": "=> start <= most && end <= most,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
           "function": "interval_fits",
           "category": "postcondition not satisfied"
         }
@@ -722,14 +722,14 @@
       "defect": "Refuses every name.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
           "find": "        next += 1;\n    }\n    true\n",
           "replace": "        next += 1;\n    }\n    false\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
           "function": "feed_name",
           "category": "postcondition not satisfied"
         }

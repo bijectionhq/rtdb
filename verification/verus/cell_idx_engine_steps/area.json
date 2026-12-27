@@ -1,9 +1,9 @@
 {
-  "summary": "Pure Verus-verified decision steps carved out of index/section.rs, cell-due/due_queue.rs, adapter-server/data/service.rs, and cell-records/records.rs: section summary/encoding/restart/payload-delta/admission steps, due-queue validation/split/merge/retime/unindex steps, data-service auth/certify/cut/witness/dispatch steps, and control-records lineage/split/birth/import/membership steps.",
+  "summary": "Pure Verus-verified decision steps carved out of index/section.rs, cell-due/due_queue.rs, adapter-services/data/service.rs, and cell-records/records.rs: section summary/encoding/restart/payload-delta/admission steps, due-queue validation/split/merge/retime/unindex steps, data-service auth/certify/cut/witness/dispatch steps, and control-records lineage/split/birth/import/membership steps.",
   "caller_sources": [
     "rust/crates/index/src/section.rs",
     "rust/crates/cell-due/src/due_queue.rs",
-    "rust/crates/adapter-server/src/data/service.rs",
+    "rust/crates/adapter-services/src/data/service.rs",
     "rust/crates/cell-registers/src/records.rs"
   ],
   "flags": [
@@ -51,19 +51,19 @@
     "proof::due_step::retime_target_instant": "rust/crates/cell-due/src/due_queue/due_step.rs",
     "proof::due_step::clear_refreshes_summary": "rust/crates/cell-due/src/due_queue/due_step.rs",
     "proof::due_step::unindex_store_action": "rust/crates/cell-due/src/due_queue/due_step.rs",
-    "proof::service_step::needs_scoped_read_check": "rust/crates/adapter-server/src/data/service/service_step.rs",
-    "proof::service_step::capability_holds_right": "rust/crates/adapter-server/src/data/service/service_step.rs",
-    "proof::service_step::capability_matches_pool": "rust/crates/adapter-server/src/data/service/service_step.rs",
-    "proof::service_step::scan_permit_expired": "rust/crates/adapter-server/src/data/service/service_step.rs",
-    "proof::service_step::certify_read_index_admitted": "rust/crates/adapter-server/src/data/service/service_step.rs",
-    "proof::service_step::relayed_page_database_matches": "rust/crates/adapter-server/src/data/service/service_step.rs",
-    "proof::service_step::is_opening_head_read": "rust/crates/adapter-server/src/data/service/service_step.rs",
-    "proof::service_step::counts_writer_certified_demand": "rust/crates/adapter-server/src/data/service/service_step.rs",
-    "proof::service_step::relay_witness_forwards": "rust/crates/adapter-server/src/data/service/service_step.rs",
-    "proof::service_step::feed_witness_mode": "rust/crates/adapter-server/src/data/service/service_step.rs",
-    "proof::service_step::submit_frame_matches_session": "rust/crates/adapter-server/src/data/service/service_step.rs",
-    "proof::service_step::place_census_has_epoch": "rust/crates/adapter-server/src/data/service/service_step.rs",
-    "proof::service_step::dispatch_group_of": "rust/crates/adapter-server/src/data/service/service_step.rs",
+    "proof::service_step::needs_scoped_read_check": "rust/crates/adapter-services/src/data/service/service_step.rs",
+    "proof::service_step::capability_holds_right": "rust/crates/adapter-services/src/data/service/service_step.rs",
+    "proof::service_step::capability_matches_pool": "rust/crates/adapter-services/src/data/service/service_step.rs",
+    "proof::service_step::scan_permit_expired": "rust/crates/adapter-services/src/data/service/service_step.rs",
+    "proof::service_step::certify_read_index_admitted": "rust/crates/adapter-services/src/data/service/service_step.rs",
+    "proof::service_step::relayed_page_database_matches": "rust/crates/adapter-services/src/data/service/service_step.rs",
+    "proof::service_step::is_opening_head_read": "rust/crates/adapter-services/src/data/service/service_step.rs",
+    "proof::service_step::counts_writer_certified_demand": "rust/crates/adapter-services/src/data/service/service_step.rs",
+    "proof::service_step::relay_witness_forwards": "rust/crates/adapter-services/src/data/service/service_step.rs",
+    "proof::service_step::feed_witness_mode": "rust/crates/adapter-services/src/data/service/service_step.rs",
+    "proof::service_step::submit_frame_matches_session": "rust/crates/adapter-services/src/data/service/service_step.rs",
+    "proof::service_step::place_census_has_epoch": "rust/crates/adapter-services/src/data/service/service_step.rs",
+    "proof::service_step::dispatch_group_of": "rust/crates/adapter-services/src/data/service/service_step.rs",
     "proof::records_step::next_route_generation": "rust/crates/cell-registers/src/records/records_step.rs",
     "proof::records_step::inherits_founder_lineage": "rust/crates/cell-registers/src/records/records_step.rs",
     "proof::records_step::same_provisioned_birth": "rust/crates/cell-registers/src/records/records_step.rs",
@@ -91,9 +91,9 @@
     "proof::laws::certify_read_index_denies_direct": "verification/verus/cell_idx_engine_steps/laws.rs",
     "proof::laws::dispatch_group_codes_partition": "verification/verus/cell_idx_engine_steps/laws.rs",
     "proof::laws::route_generation_is_monotone": "verification/verus/cell_idx_engine_steps/laws.rs",
-    "proof::service_step::single_witness": "rust/crates/adapter-server/src/data/service/service_step.rs",
-    "proof::service_step::unary_delivery": "rust/crates/adapter-server/src/data/service/service_step.rs",
-    "proof::service_step::frame_delivery": "rust/crates/adapter-server/src/data/service/service_step.rs",
+    "proof::service_step::single_witness": "rust/crates/adapter-services/src/data/service/service_step.rs",
+    "proof::service_step::unary_delivery": "rust/crates/adapter-services/src/data/service/service_step.rs",
+    "proof::service_step::frame_delivery": "rust/crates/adapter-services/src/data/service/service_step.rs",
     "proof::laws::routed_frame": "verification/verus/cell_idx_engine_steps/laws.rs",
     "proof::laws::peer_witness_delivery": "verification/verus/cell_idx_engine_steps/laws.rs",
     "proof::due_step::may_publish_minimum": "rust/crates/cell-due/src/due_queue/due_step.rs",
@@ -734,14 +734,14 @@
       "defect": "Scoped read check fires even for pool-routed calls.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "find": "{\n    !has_capability && !has_pool && !is_read_or_erase\n}",
           "replace": "{\n    !has_capability && !is_read_or_erase\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "function": "needs_scoped_read_check",
           "category": "postcondition not satisfied"
         }
@@ -751,14 +751,14 @@
       "defect": "Capability right check admits callers lacking the required right.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "find": "{\n    !has_capability || has_right\n}",
           "replace": "{\n    !has_capability || true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "function": "capability_holds_right",
           "category": "postcondition not satisfied"
         }
@@ -768,14 +768,14 @@
       "defect": "Capability pool check admits a foreign pool capability.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "find": "{\n    !has_pool || !has_capability || same_pool\n}",
           "replace": "{\n    !has_pool || !has_capability || true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "function": "capability_matches_pool",
           "category": "postcondition not satisfied"
         }
@@ -785,14 +785,14 @@
       "defect": "Scan permit check ignores elapsed deadlines.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "find": "{\n    acquire_permit && has_deadline && deadline_reached\n}",
           "replace": "{\n    acquire_permit && has_deadline && false\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "function": "scan_permit_expired",
           "category": "postcondition not satisfied"
         }
@@ -802,14 +802,14 @@
       "defect": "ReadIndex admits direct non-relayed connections.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "find": "if !relayed {\n        CertifyAdmit::NotRelayed",
           "replace": "if false && !relayed {\n        CertifyAdmit::NotRelayed"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "function": "certify_read_index_admitted",
           "category": "postcondition not satisfied"
         }
@@ -819,14 +819,14 @@
       "defect": "Relayed page database check admits missing cut under certified basis.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "find": "{\n    !has_certified || (has_cut && same_db)\n}",
           "replace": "{\n    !has_certified || same_db\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "function": "relayed_page_database_matches",
           "category": "postcondition not satisfied"
         }
@@ -836,14 +836,14 @@
       "defect": "Describe read is misclassified as an opening head read.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "find": "{\n    queries_empty && is_head && !describes && !joined\n}",
           "replace": "{\n    queries_empty && is_head && !joined\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "function": "is_opening_head_read",
           "category": "postcondition not satisfied"
         }
@@ -853,14 +853,14 @@
       "defect": "Certified demand counts non-catalog replica answers.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "find": "{\n    eligible && is_catalog && has_routing\n}",
           "replace": "{\n    eligible && has_routing\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "function": "counts_writer_certified_demand",
           "category": "postcondition not satisfied"
         }
@@ -870,14 +870,14 @@
       "defect": "Unrouted response forwards internal relay witness header.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "find": "{\n    routed && has_witness\n}",
           "replace": "{\n    has_witness\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "function": "relay_witness_forwards",
           "category": "postcondition not satisfied"
         }
@@ -887,14 +887,14 @@
       "defect": "Routed feed without origin silently degrades to Unrouted.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "find": "        FeedWitnessMode::MissingOrigin\n    }",
           "replace": "        FeedWitnessMode::Unrouted\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "function": "feed_witness_mode",
           "category": "postcondition not satisfied"
         }
@@ -904,14 +904,14 @@
       "defect": "Submit session accepts a frame with a changed writer epoch.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "find": "{\n    same_database && same_epoch\n}",
           "replace": "{\n    same_database\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "function": "submit_frame_matches_session",
           "category": "postcondition not satisfied"
         }
@@ -921,14 +921,14 @@
       "defect": "Place census admits requests lacking a writer epoch.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "find": "{\n    has_writer_epoch\n}",
           "replace": "{\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "function": "place_census_has_epoch",
           "category": "postcondition not satisfied"
         }
@@ -1261,14 +1261,14 @@
       "defect": "Accepts a valid first witness even when a second follows.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "find": "if more { None } else { first }",
           "replace": "first"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "function": "single_witness",
           "category": "postcondition not satisfied"
         }
@@ -1278,14 +1278,14 @@
       "defect": "The origin trusts the incoming witness instead of the round for this delivery.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "find": "FrameSource::Origin(fresh) => Ok(Some(fresh)),",
           "replace": "FrameSource::Origin(_) => Ok(arrived),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "function": "frame_delivery",
           "category": "postcondition not satisfied"
         }
@@ -1295,14 +1295,14 @@
       "defect": "The relay forwards a frame with no witness.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "find": "FrameSource::Forward => unary_delivery(true, arrived),",
           "replace": "FrameSource::Forward => Ok(arrived),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "function": "frame_delivery",
           "category": "postcondition not satisfied"
         }
@@ -1312,14 +1312,14 @@
       "defect": "Allows a final reply after peer release admission failed.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "find": "None => Err(MissingRelease),",
           "replace": "None => if routed { Err(MissingRelease) } else { Ok(None) },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "function": "unary_delivery",
           "category": "postcondition not satisfied"
         }
@@ -1329,14 +1329,14 @@
       "defect": "Sends a peer witness to the final client.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "find": "Some(witness) => if forward { Ok(Some(witness)) } else { Ok(None) },",
           "replace": "Some(witness) => Ok(Some(witness)),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "function": "unary_delivery",
           "category": "postcondition not satisfied"
         }
@@ -1363,14 +1363,14 @@
       "defect": "`dispatch_group_of` answers `DispatchGroup::LifecycleOps` where it must answer `DispatchGroup::DataOps` for `1`.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "find": "1 => DispatchGroup::DataOps,",
           "replace": "1 => DispatchGroup::LifecycleOps,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
           "function": "dispatch_group_of",
           "category": "postcondition not satisfied"
         }

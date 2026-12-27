@@ -96,7 +96,7 @@ That proof is the audience in the birth record: the account, or the key of the f
 
 ### Cell: reads
 
-`audience` in `rust/crates/adapter-server/src/cell/service/call_step.rs` says for each method who may open it, and is verified.
+`audience` in `rust/crates/adapter-services/src/cell/service/call_step.rs` says for each method who may open it, and is verified.
 
 | Call | Who | What proves that the caller may see the database | What another caller learns |
 |---|---|---|---|
@@ -111,7 +111,7 @@ Only an operator can request `GrantRoots` or `RotateGrantRoot` from Control.
 Rotation also requires signatures under the installed rule.
 
 A configured account whose grant does not cover the name hears that the id is unknown, as a stranger does.
-`heads::unbound` gives that answer, and its decision is verified in `rust/crates/adapter-server/src/cell/heads/address_step.rs`.
+`heads::unbound` gives that answer, and its decision is verified in `rust/crates/adapter-services/src/cell/heads/address_step.rs`.
 An account whose grant names the database for fewer rows hears which right it lacks, because its grant tells it the name already.
 An owner-scoped feed answers `Forbidden` for an unknown database and for one that the caller may not read.
 
@@ -163,7 +163,7 @@ The configured operator of the control plane reaches every database, but decides
 
 Every call that names a database goes through one door, `PoolReads::admit`: audience, then coverage.
 Each refusal there is the same `not_bound`.
-`needs` in `rust/crates/adapter-server/src/data/writer_step.rs` says which right a call to the writer asks for, and is verified.
+`needs` in `rust/crates/adapter-services/src/data/writer_step.rs` says which right a call to the writer asks for, and is verified.
 The rows say what a call asks for beyond that, and what is marked.
 
 | Call | Who, beyond the door | What another caller learns |

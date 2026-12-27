@@ -82,7 +82,7 @@ impl Maintenance {
 
 #[cfg(feature = "servers")]
 #[async_trait::async_trait]
-impl rtdb_adapter_server::admin::maintenance::NodeMaintenance for Maintenance {
+impl rtdb_adapter_services::admin::maintenance::NodeMaintenance for Maintenance {
     fn request_drain(&self) -> Result<()> {
         self.commands.send(crate::driver::Command::Shutdown)
             .map_err(|_| Anomaly::from_code(crate::errors::NOT_SERVING, "The node has stopped"))

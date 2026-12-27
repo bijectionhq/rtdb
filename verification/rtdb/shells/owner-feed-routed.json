@@ -1,14 +1,14 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/adapter-server/src/data/service.rs"],
+      "paths": ["rust/crates/adapter-services/src/data/service.rs"],
       "require": {
         "an empty or unscoped opening cannot cross pools and owner reads use the authorized route": "(?s)fn require_owner_scope\\(cross_pool: bool, scoped: bool\\).*?if !enters_scoped\\(cross_pool, scoped\\) \\{\\s*return Err\\(forbidden_status.*?async fn changes\\(.*?else \\{\\s*require_owner_scope\\(origin\\.authorized_pool\\.is_some\\(\\), false\\)\\?;\\s*return Ok\\(Response::new\\(futures::stream::empty\\(\\)\\.boxed\\(\\)\\)\\);\\s*\\};\\s*require_owner_scope\\(origin\\.authorized_pool\\.is_some\\(\\),\\s*matches!\\(first\\.command\\.as_ref\\(\\), Some\\(Command::Open\\(open\\)\\) if open\\.owner_scope\\.is_some\\(\\)\\)\\)\\?;.*?require_every_row\\(&admitted\\.principal\\(\\)\\.reader_scope\\(&open\\.database\\)\\).*?if pin_needs_write\\(open\\.owner_scope\\.is_some\\(\\), open\\.cursor_pin_id\\) \\{\\s*self\\.admit_needs\\(&admitted, &open\\.database, needs\\(WriterVerb::PinFeed\\)\\)\\?;.*?let authorized_pool = origin\\.authorized_pool\\.as_ref\\(\\)\\.map_or_else\\(\\|\\| routes\\.ingress\\.pool\\(\\), \\|pool\\| pool\\.as_str\\(\\)\\);.*?OwnerFeedPort::open\\(Arc::clone\\(&routes\\.heads\\), owner, authorized_pool,"
       }
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs"
       ],
       "require": {
         "RX1 the authorized pool must equal the logical route": "if !in_pool\\(&self\\.binding\\.pool, authorized_pool\\)[\\s\\S]*?return Err\\(Reason::Forbidden\\(Empty \\{\\}\\)\\)"
@@ -16,7 +16,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs"
       ],
       "require": {
         "RX1 the keeper witness and the pin come from the installed owner head": "feed_pin_witness\\(self\\.seat\\.pool\\.name\\.as_str\\(\\),\\ self\\.seat\\.database\\)[\\s\\S]*?self\\.head\\.named_feed_hold\\(name,\\ after,\\ witnessed,\\ bound\\)"
@@ -24,7 +24,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs"
       ],
       "require": {
         "RX1 a named owner pin binds regardless of the owner stream id": "if\\ let\\ Some\\(id\\)\\ =\\ open\\.pin_id\\ \\{[\\s\\S]*?snapshot\\.named_pin\\(\\&heads,\\ open\\.database,\\ \\&name,\\ after,\\ None\\)\\.await\\?"
@@ -32,7 +32,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs"
       ],
       "require": {
         "RX1 coverage names the logical database and its birth key": "authorize_database\\(owner_pool, self\\.database\\(\\)\\.0, &birth_key,\\s*&rtdb_domain::tenant::ExplicitCeilings::NONE, RightSet::only\\(Right::Read\\), now\\)"
@@ -40,7 +40,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs"
       ],
       "require": {
         "RX1 each interest chain is readmitted against the routed proof": "chains\\.subscription\\(chain,\\ origin\\.proof,\\ opener,\\ now\\)"
@@ -48,7 +48,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs"
       ],
       "require": {
         "RX1 serving requires a local installed owner and rechecks the route": "match seat_reach\\(in_pool\\(seat\\.pool\\.name\\.as_str\\(\\), local_pool\\), seat\\.installed_head\\.is_some\\(\\)\\)[\\s\\S]*?current\\.seat != \\*read_seat[\\s\\S]*?self\\.require_current_route\\(\\)\\.await"
@@ -56,7 +56,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/service.rs"
+        "rust/crates/adapter-services/src/data/service.rs"
       ],
       "require": {
         "RX1 the cross-pool Changes handler requires owner scope before it opens a live feed or a sealed range": "data_paths::CHANGES => Some\\(Route::OwnerChanges\\),[\\s\\S]*?require_owner_scope\\(origin\\.authorized_pool\\.is_some\\(\\),\\s*matches!\\(first\\.command\\.as_ref\\(\\), Some\\(Command::Open\\(open\\)\\) if open\\.owner_scope\\.is_some\\(\\)\\)\\)\\?;[\\s\\S]*?Until::Sealed\\(range\\)\\) = &open\\.until \\{\\s*return Ok\\(Response::new\\(self\\.sealed_feed\\(admitted, open\\.clone\\(\\), range\\.clone\\(\\), deadline\\)\\?\\)\\);"
@@ -64,7 +64,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
         "RX1 live owner projection reads its definition from the owner catalog": "let catalog = if live\\.is_some\\(\\) \\{ &head \\} else \\{ archive\\.home\\(\\) \\};[\\s\\S]*?read_feed_definition\\(self\\.catalog, &self\\.archive\\.files\\(\\), table,"
@@ -80,7 +80,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs"
       ],
       "require": {
         "RX1 a target has the watch and archive reader for both owner feeds": "fn supports_owner_feeds\\(&self\\) -> bool \\{\\s*self\\.pool_watch\\.as_ref\\(\\)\\.is_some\\(\\) && self\\.sealed_changes_reader\\.as_ref\\(\\)\\.is_some\\(\\)"
@@ -88,7 +88,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/service.rs"
+        "rust/crates/adapter-services/src/data/service.rs"
       ],
       "require": {
         "RX1 negotiation and advertisement use the target owner's installed feed routes": "(?s)reply\\.features\\.retain\\(\\|name\\| has\\(Listener \\{ owner_feeds, family_members \\}, needed\\(name\\)\\)\\);.*?require_data_features\\(metadata\\.as_ref\\(\\), \\|name\\| has\\(Listener \\{ owner_feeds, family_members \\}, needed\\(name\\)\\)\\).*?matches!\\(&self\\.0\\.routes, DataRoutes::Pool\\(routes\\) if routes\\.heads\\.supports_owner_feeds\\(\\)\\).*?require_features\\(metadata, self\\.supports_owner_feeds\\(\\), self\\.family_member_routing\\(\\)\\.is_some\\(\\)\\).*?advertised_capabilities\\(self\\.supports_owner_feeds\\(\\), self\\.family_member_routing\\(\\)\\.is_some\\(\\)\\)"

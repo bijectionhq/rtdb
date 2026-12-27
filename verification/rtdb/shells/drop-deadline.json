@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
+        "rust/crates/adapter-services/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
         "the drop reply returns the recorded deadline": "LifecycleOutcome::Dropped\\s*\\{\\s*database, record, \\.\\.\\s*\\}\\s*=>\\s*\\{\\s*Done::Dropped\\(proto::Dropped\\s*\\{\\s*database_id:\\s*wire\\(\\*database\\),\\s*unreadable_by_micros:\\s*Some\\(record\\.unreadable_by_micros\\),\\s*caller_label:\\s*Some\\(Bytes::copy_from_slice\\(&record\\.origin\\.caller_label\\)\\),\\s*owner_counters_lost:\\s*record\\.counters\\.lost,\\s*\\}\\)",
@@ -74,7 +74,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/lifecycle.rs"
+        "rust/crates/adapter-services/src/cell/lifecycle.rs"
       ],
       "require": {
         "the erasure proof encodes the drop reply and preserves its deadline": "(?s)async fn delete_database\\(&self, request: admin::DeleteDatabaseRequest, actor: &rtdb_domain::tenant::TenantSelector\\) -> Result<admin::ErasureProof> \\{.*?match self\\.api\\.delete_database\\(&caller, &request, statement\\)\\.await \\{\\s*Ok\\(Done::Dropped\\(dropped\\)\\) => Ok\\(erasure_proof\\(request\\.name, &dropped\\)\\),.*?fn erasure_proof\\(name: String, dropped: &proto::Dropped\\) -> admin::ErasureProof \\{\\s*admin::ErasureProof\\s+\\{\\s*name,\\s*proof:\\s*dropped\\.encode_to_vec\\(\\),\\s*unreadable_by_micros:\\s*dropped\\.unreadable_by_micros\\s*\\}"
@@ -236,7 +236,7 @@
         "rust/crates/cell-registers/src/records/due_reports.rs",
         "rust/crates/cell-registers/src/records.rs",
         "rust/crates/cell/src/lifecycle/acts/verbs.rs",
-        "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs",
+        "rust/crates/adapter-services/src/cell/lifecycle/hosted.rs",
         "rust/crates/host/src/control.rs",
         "rust/crates/host/src/process.rs",
         "rust/crates/cell/src/lifecycle/acts/birth.rs",
@@ -259,7 +259,7 @@
         "rust/crates/cell-registers/src/**/*.rs",
         "rust/crates/cell-membership/src/**/*.rs",
         "rust/crates/cell-due/src/**/*.rs",
-        "rust/crates/adapter-server/src/**/*.rs",
+        "rust/crates/adapter-services/src/**/*.rs",
         "rust/crates/host/src/**/*.rs",
         "rust/crates/deploy/src/**/*.rs",
         "rust/crates/writer/src/**/*.rs",
@@ -326,7 +326,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route.rs"
+        "rust/crates/adapter-services/src/cell/heads/route.rs"
       ],
       "require": {
         "a disposed end is told only to a grant that names the id and its birth key": "rtdb_trust::capability::Coverage::Database \\{ id, birth_key, \\.\\. \\} if id == db\\.as_bytes\\(\\) => match reads\\(capability, db, birth_key, now\\) \\{\\s*Ok\\(admitted\\) => admitted\\.then_some\\(birth_key\\.as_slice\\(\\)\\),",

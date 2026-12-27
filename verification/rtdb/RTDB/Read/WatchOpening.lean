@@ -1,7 +1,7 @@
 import Std
 
 /-!
-The opening of a database subscription (`adapter-server/src/cell/heads/route/pool_watch/subscription.rs`).
+The opening of a database subscription (`adapter-services/src/cell/heads/route/pool_watch/subscription.rs`).
 
 A subscriber holds everything through its starting cut. The feed serves it only entries after a sampled tail, so the
 subscriber also asks for the committed end in a round sent after that sample and reports it when it exceeds the cut

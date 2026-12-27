@@ -4,7 +4,7 @@
 mod cut_step;
 #[path = "../../../rust/crates/host/src/driver/ending_step.rs"]
 mod ending_step;
-#[path = "../../../rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs"]
 mod fork_page_step;
 #[path = "../../../rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs"]
 mod section_step;

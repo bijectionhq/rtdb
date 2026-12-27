@@ -1,7 +1,7 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/adapter-server/src/verbs/directory.rs"],
+      "paths": ["rust/crates/adapter-services/src/verbs/directory.rs"],
       "require": {
         "Each entry of table totals is checked against its own query in a complete batch": "if entries\\.len\\(\\) != request\\.databases\\.len\\(\\) \\{ return Err\\(invalid\\(\\)\\); \\}\\s*for \\(query, entry\\) in request\\.databases\\.iter\\(\\)\\.zip\\(entries\\) \\{\\s*let outcome = totals_step::slot\\(&query\\.database_id, &entry\\.database_id, entry\\.outcome\\.as_ref\\(\\)\\)\\.ok_or_else\\(invalid\\)\\?;\\s*table_totals_reply\\(query, outcome\\)\\?;",
         "The table totals name each table once and in order": "(?s)fn tables_advance\\(.*?totals_step::names_advance\\(before\\.schema\\.as_bytes\\(\\), after\\.schema\\.as_bytes\\(\\)\\)\\s*\\|\\| before\\.schema == after\\.schema && totals_step::names_advance\\(before\\.name\\.as_bytes\\(\\), after\\.name\\.as_bytes\\(\\)\\)"
@@ -9,7 +9,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/verbs.rs"
+        "rust/crates/adapter-services/src/verbs.rs"
       ],
       "require": {
         "history evidence directory calls pass decoded database identities": "let database_id = request\\.database_id\\.clone\\(\\);\\s*let reply = \\|outcome\\| proto::RetainedFloorReply \\{ database_id: database_id\\.clone\\(\\), outcome: Some\\(outcome\\) \\};\\s*let refused = [^\\n]+\\s*if let Err\\(reason\\) = backend\\.footprint_right\\(\\) \\{ return Ok\\(refused\\(reason\\)\\); \\}\\s*let DecodedFloorRequest\\(database\\) = DecodedFloorRequest::try_from\\(request\\)\\?;\\s*Ok\\(match backend\\.retained_floor\\(database\\)\\.await \\{\\s*Ok\\(\\(retained, release\\)\\) => \\{\\s*directory::retained_floor_reply\\(&database_id, &retained\\)\\?;",
@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/row_deadlines.rs"
       ],
       "require": {
         "a pending row due continuation is admitted against the typed selection of the same pool and cell": "let selection = selection_binding\\(\\&request, \\&pool, self\\.heads\\.access\\.cell\\(\\)\\);[\\s\\S]*?chain_update\\(capture\\.paging_context\\(\\)\\)[\\s\\S]*?tokens\\.open_pending_dues\\(bytes\\)\\.await[\\s\\S]*?PendingResume::Cursor\\(decode_cursor\\(body, \\&binding\\)"
@@ -28,7 +28,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/footprint.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/footprint.rs"
       ],
       "require": {
         "a malformed footprint identity produces a refusal entry without a database lookup": "FootprintQuery::InvalidIdentity\\(database_id\\) => \\{\\s*let reason = grant\\.as_ref\\(\\)\\.err\\(\\)\\.cloned\\(\\)\\.unwrap_or_else\\(\\|\\| Reason::InvalidRequest\\(Default::default\\(\\)\\)\\);\\s*\\(database_id, Err\\(reason\\)\\)"
@@ -36,7 +36,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/service/directory.rs"
+        "rust/crates/adapter-services/src/data/service/directory.rs"
       ],
       "require": {
         "restorable floor directory calls pass decoded database identities": "self\\.released_directory\\(Verb::RestorableFloors, request, \\|heads, body\\| async move \\{\\s*use proto::restorable_floors_reply::Outcome;\\s*let database_id = body\\.database_id\\.clone\\(\\);\\s*let reply = \\|outcome\\| proto::RestorableFloorsReply \\{ database_id: database_id\\.clone\\(\\), outcome: Some\\(outcome\\) \\};\\s*let refused = [^\\n]+\\s*if let Err\\(reason\\) = heads\\.footprint_right\\(\\) \\{ return Ok\\(refused\\(reason\\)\\); \\}\\s*let DecodedFloorRequest\\(database\\) = DecodedFloorRequest::try_from\\(body\\)\\?;\\s*Ok\\(match heads\\.restorable_floors\\(database\\)\\.await \\{\\s*Ok\\(\\(floors, release\\)\\) => \\{\\s*directory::restorable_floors_reply\\(&database_id, &floors\\)\\?;",

@@ -8,7 +8,7 @@
     "rust/crates/typed-memory/src/durable/wal.rs",
     "rust/crates/identity/src/issuance.rs",
     "rust/crates/columnar/src/memory.rs",
-    "rust/crates/adapter-server/src/admin/mod.rs"
+    "rust/crates/adapter-services/src/admin/mod.rs"
   ],
   "flags": [
     "--edition",
@@ -57,8 +57,8 @@
     "proof::memory_step::owed_bytes": "rust/crates/columnar/src/memory/memory_step.rs",
     "proof::memory_step::built_bytes": "rust/crates/columnar/src/memory/memory_step.rs",
     "proof::memory_step::backing": "rust/crates/columnar/src/memory/memory_step.rs",
-    "proof::service_step::both_parts": "rust/crates/adapter-server/src/admin/service_step.rs",
-    "proof::service_step::ending": "rust/crates/adapter-server/src/admin/service_step.rs",
+    "proof::service_step::both_parts": "rust/crates/adapter-services/src/admin/service_step.rs",
+    "proof::service_step::ending": "rust/crates/adapter-services/src/admin/service_step.rs",
     "proof::memory_step::a_part_weighs_no_more": "rust/crates/columnar/src/memory/memory_step.rs",
     "proof::laws::a_gap_joins_two_spans": "verification/verus/w22_c09_steps/laws.rs",
     "proof::laws::a_chunk_keeps_off_the_footer": "verification/verus/w22_c09_steps/laws.rs",
@@ -374,14 +374,14 @@
       "defect": "Names the wrong absent part.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/admin/service_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/service_step.rs",
           "find": "        (Some(_), None) => Err(Absent::Lifecycle),\n",
           "replace": "        (Some(_), None) => Err(Absent::Authority),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/admin/service_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/service_step.rs",
           "function": "both_parts",
           "category": "postcondition not satisfied"
         }
@@ -391,14 +391,14 @@
       "defect": "Loses the answer of a call that was done.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/admin/service_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/service_step.rs",
           "find": "        Some(Ok(done)) => Ending::Done(done),\n",
           "replace": "        Some(Ok(_)) => Ending::Lost,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/admin/service_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/service_step.rs",
           "function": "ending",
           "category": "postcondition not satisfied"
         }

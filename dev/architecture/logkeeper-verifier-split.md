@@ -70,11 +70,11 @@ Paths are below `rust/crates`.
 | `writer/src/recovery.rs`, `writer/src/pipeline/writer/recovery.rs`, `flush.rs` (`advance`, `boundary_checkpoint`), `fork/boundary.rs` | Replay base, predecessors, boundaries | KEPT |
 | `cell/src/head_access.rs`, `head_evidence.rs`, `lifecycle/incident.rs`, `lifecycle/seats/quarantine.rs`, `lifecycle/seats/wake.rs` | Births, parked ends, disputes and heads as read | KEPT |
 | `erasure/src/passes/collection.rs` (`ship_recovery_checkpoint`), `collection/history_floor.rs` | The checkpoint of the registered root, a head | KEPT |
-| `history/src/audit.rs`, `adapter-server/src/protocol/seal_evidence.rs` (`verify_parked_fence`) | Receipts and parked ends, judged offline | KEPT |
+| `history/src/audit.rs`, `adapter-services/src/protocol/seal_evidence.rs` (`verify_parked_fence`) | Receipts and parked ends, judged offline | KEPT |
 | `log/src/served.rs`, `log/src/ended_node.rs`, `log/src/keeper/tier.rs`, `cell/src/logkeeper_logs.rs`, `host/src/{providers,process,follower}.rs`, `deploy/src/providers.rs`, `deploy/src/providers/{keepers,recovery}.rs` | Nothing: they build or pass the verifier | full verifier |
 
 `LocalSingleKeeperVerifier::new` in `log/src/keeper/tier.rs` stays, because one local keeper has no retired CA.
-Test verifiers in `log/src/memory.rs`, `history/src/certificate.rs`, `reclaim-ledger/src/collection.rs`, `adapter-server/src/verbs/lifecycle.rs`, `adapter-server/src/protocol/seal_evidence/tests.rs` and `deploy/src/providers/registers/iam_parity.rs` need a `NoneRetired` around them.
+Test verifiers in `log/src/memory.rs`, `history/src/certificate.rs`, `reclaim-ledger/src/collection.rs`, `adapter-services/src/verbs/lifecycle.rs`, `adapter-services/src/protocol/seal_evidence/tests.rs` and `deploy/src/providers/registers/iam_parity.rs` need a `NoneRetired` around them.
 
 ## Where it is not obvious
 

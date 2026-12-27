@@ -1,17 +1,17 @@
 {
   "summary": "A database that pages of deadlines name as not judged for ten minutes is told to an operator, once for each trouble. A pause of more than ten minutes ends the trouble.",
   "caller_sources": [
-    "rust/crates/adapter-server/src/cell/heads/route/unjudged.rs"
+    "rust/crates/adapter-services/src/cell/heads/route/unjudged.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::lasting_step::prune_before_page": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
-    "proof::lasting_step::follow_name": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
-    "proof::lasting_step::recent": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
+    "proof::lasting_step::prune_before_page": "rust/crates/adapter-services/src/cell/heads/route/lasting_step.rs",
+    "proof::lasting_step::follow_name": "rust/crates/adapter-services/src/cell/heads/route/lasting_step.rs",
+    "proof::lasting_step::recent": "rust/crates/adapter-services/src/cell/heads/route/lasting_step.rs",
     "proof::laws::pressure_preserves_the_first_report": "verification/verus/unjudged_lasting/laws.rs",
-    "proof::lasting_step::named_again": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
+    "proof::lasting_step::named_again": "rust/crates/adapter-services/src/cell/heads/route/lasting_step.rs",
     "proof::laws::a_trouble_is_told_once": "verification/verus/unjudged_lasting/laws.rs",
     "proof::laws::a_moment_is_no_incident": "verification/verus/unjudged_lasting/laws.rs"
   },
@@ -19,12 +19,12 @@
     "prune_at_exact_capacity": {
       "defect": "A page that fits exactly prunes tracked databases.",
       "mutate": [{
-        "file": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
+        "file": "rust/crates/adapter-services/src/cell/heads/route/lasting_step.rs",
         "find": "incoming > FOLLOWED - held",
         "replace": "incoming >= FOLLOWED - held"
       }],
       "expect": [{
-        "file": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
+        "file": "rust/crates/adapter-services/src/cell/heads/route/lasting_step.rs",
         "function": "prune_before_page",
         "category": "postcondition not satisfied"
       }]
@@ -32,12 +32,12 @@
     "full_table_loses_known_database": {
       "defect": "A full table skips even a tracked database.",
       "mutate": [{
-        "file": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
+        "file": "rust/crates/adapter-services/src/cell/heads/route/lasting_step.rs",
         "find": "known || held < FOLLOWED",
         "replace": "held < FOLLOWED"
       }],
       "expect": [{
-        "file": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
+        "file": "rust/crates/adapter-services/src/cell/heads/route/lasting_step.rs",
         "function": "follow_name",
         "category": "postcondition not satisfied"
       }]
@@ -45,12 +45,12 @@
     "early_deadline_eviction": {
       "defect": "The ten-minute boundary ends a continuing trouble early.",
       "mutate": [{
-        "file": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
+        "file": "rust/crates/adapter-services/src/cell/heads/route/lasting_step.rs",
         "find": "now - last <= APART_SECONDS",
         "replace": "now - last < APART_SECONDS"
       }],
       "expect": [{
-        "file": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
+        "file": "rust/crates/adapter-services/src/cell/heads/route/lasting_step.rs",
         "function": "recent",
         "category": "postcondition not satisfied"
       }]
@@ -59,14 +59,14 @@
       "defect": "An operator is told of every database that restarts.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/lasting_step.rs",
           "find": "now - named.since >= LASTING_SECONDS",
           "replace": "now - named.since < LASTING_SECONDS"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/lasting_step.rs",
           "function": "named_again",
           "category": "postcondition not satisfied"
         }
@@ -76,14 +76,14 @@
       "defect": "Every page raises the incident again.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/lasting_step.rs",
           "find": "told: named.told || lasts",
           "replace": "told: named.told"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/lasting_step.rs",
           "function": "named_again",
           "category": "postcondition not satisfied"
         }
@@ -93,14 +93,14 @@
       "defect": "Two troubles that lie far apart are told as one that lasted.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/lasting_step.rs",
           "find": "if !recent(named.last, now) { return (begins, false); }",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/lasting_step.rs",
           "function": "named_again",
           "category": "postcondition not satisfied"
         }

@@ -1,13 +1,13 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/adapter-server/src/cell/heads/route/sealed_read.rs"],
+      "paths": ["rust/crates/adapter-services/src/cell/heads/route/sealed_read.rs"],
       "require": {
         "snapshot evidence opens the exact answered cut and refuses an inherited prefix or an extended frame": "(?s)let answered = cut\\.told\\(\\)\\.map_err\\(\\|_\\| Reason::Internal\\(Empty \\{\\}\\)\\)\\?\\.position;\\s*let evidence = if answered == 0 \\{\\s*cut_evidence\\(None, None\\)\\s*\\} else \\{.*?let opening = sealed\\.cut_opening\\(answered\\)\\.await\\.map_err\\(\\|error\\| cut_refusal\\(&error, &cut\\)\\)\\?;\\s*match opening \\{\\s*(?://[^\\n]*\\n\\s*)*Some\\(CutOpening::Birth\\(birth\\)\\) => birth_cut_evidence\\(&birth\\).*?Some\\(CutOpening::Inherited \\{ through, \\.\\. \\}\\) => \\{\\s*return Err\\(Reason::CutUnsealable\\(proto::refusal::CutUnsealable \\{\\s*cut: Some\\(cut\\.clone\\(\\)\\), inherited_through: Some\\(through\\.0\\),\\s*\\}\\)\\);\\s*\\}\\s*Some\\(CutOpening::Frame\\(exact\\)\\) if exact\\.frame\\.opening\\.header\\.requires_extension\\(\\) => \\{\\s*return Err\\(Reason::CertificateRequired\\(proto::refusal::CertificateRequired \\{ cut: Some\\(cut\\.clone\\(\\)\\) \\}\\)\\);\\s*\\}\\s*opening => \\{\\s*let exact = opening\\.and_then\\(CutOpening::into_frame\\);\\s*let digest = exact\\.as_ref\\(\\)\\.map\\(\\|exact\\| exact\\.digest\\(\\)\\);\\s*let \\(seal, frame, _\\) = frame_sealed_exactly\\(exact, &cut\\)\\?;\\s*proto::ReadCutEvidence \\{ frame: Some\\(frame\\), \\.\\.cut_evidence\\(digest, Some\\(seal\\)\\) \\}"
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/verbs/directory/directory_step.rs"],
+      "paths": ["rust/crates/adapter-services/src/verbs/directory/directory_step.rs"],
       "require": {
         "a replacement must follow the same database inside the requested window": "fn replacement_fits\\(\\s*same_database: bool, next: bool, fresh: bool, at: u64, after: u64, window: u64, target: Option<u64>,\\s*\\) -> bool \\{\\s*let in_range = match target \\{ Some\\(end\\) => at <= end, None => true \\};\\s*same_database && next && fresh && in_range && within_window\\(at, after, window\\)\\s*\\}",
         "a replacement pin must be timed and carry a different full digest": "fn is_new_pin\\(timed: bool, digest: usize, same: bool\\) -> bool \\{\\s*timed && digest == 32 && !same\\s*\\}"
@@ -15,7 +15,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/pages.rs"
+        "rust/crates/adapter-services/src/protocol/pages.rs"
       ],
       "require": {
         "read evidence retains its selected database when projected to the wire": "if cut\\.basis\\.database != database \\{\\s*return Err\\(Reason::IncompleteHistory\\(proto::Empty \\{\\}\\)\\);\\s*\\}\\s*let position = cut\\.basis\\.position\\(\\);\\s*Ok\\(proto::Cut \\{ database_id: to_wire\\(cut\\.basis\\.database\\), position: Some\\(position\\),"
@@ -80,7 +80,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
         "sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying": "if let Some\\(beyond\\) = beyond_terminal\\(request\\.after, request\\.through, terminal\\) \\{\\s+return Err\\(unsealable\\(database, beyond\\)\\);\\s+\\}[\\s\\S]*?let\\s+source\\s*=\\s*SealedChanges\\s*\\{\\s*sealed:\\s*&sealed\\s*\\};[\\s\\S]*?project_typed_changes\\(&source,[\\s\\S]*?if\\s+at\\.position\\s+>\\s+0\\s+\\{\\s+opened_at\\(&sealed,\\s*&cut\\)\\.await\\?\\.attach\\(&mut page\\);\\s+\\}[\\s\\S]*?let response = sealed\\.clear_family\\(&decoded\\.work, response\\)\\.await\\.map_err\\(\\|error\\|\\s*refusal\\(&error\\)\\)\\?;\\s+self\\.heads\\.access\\.confirm_sealed_hold\\(reader,\\s+&pool,\\s+admitted\\)\\.await\\.map_err\\(sealed_error\\(\\)\\)\\?;\\s+self\\.confirm_reader\\(id, admitted, &pool, &scope\\)\\.await\\?;\\s+if\\s+pin\\.is_some\\(\\)\\s+\\{\\s+self\\.archive_pin\\(request,\\s*&pool,\\s*sealed\\.head\\(\\),\\s*pin\\.as_ref\\(\\)\\)\\.await\\?;\\s+\\}\\s+let\\s+release\\s+=\\s+self\\.sealed_read_release\\(id\\)\\.await\\?;\\s+Ok\\(\\(response,\\s*interests,\\s*release\\)\\)[\\s\\S]*?async fn opened_at\\([^\\n]*\\n\\s*let at = cut\\.told\\(\\)[^\\n]*\\n\\s*let opening = sealed\\.cut_opening\\(at\\.position\\)\\.await[^\\n]*\\n\\s*OpenedEnd::of\\(opening, cut\\)[\\s\\S]*?impl\\s+TypedChangeSource\\s+for\\s+SealedChanges<'_>\\s*\\{[\\s\\S]*?async\\s+fn\\s+touches\\(&self,\\s*request:\\s*AdapterChangesRequest\\)[^{]*\\{\\s*read_adapter_changes_from_floor\\(self\\.sealed\\.head\\(\\),\\s*&self\\.sealed\\.files\\(\\),\\s*&request,\\s*self\\.sealed\\.pinned_floor\\(\\)\\.position\\)",
@@ -90,7 +90,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/verbs/directory.rs"
+        "rust/crates/adapter-services/src/verbs/directory.rs"
       ],
       "require": {
         "sealed change page validation requires an Exact seal with inline genesis for positive cuts": "match page_proof\\(\\s*through, page\\.owner_complete_through\\.is_some\\(\\), page\\.certificate\\.as_ref\\(\\)\\.map\\(\\|proof\\| proof\\.version\\),\\s*page\\.inherited\\.is_some\\(\\), page\\.sealed\\.is_some\\(\\), page\\.frame\\.is_some\\(\\),\\s*\\) \\{\\s*PageProof::Genesis \\| PageProof::Certificate => Ok\\(\\(\\)\\),\\s*PageProof::CheckInheritance => \\{\\s*rtdb_adapter_api::evidence::certificate::verify_inherited_page\\(page, request\\.database\\.0, request\\.after\\)\\s*\\.map_err\\(\\|_\\| invalid_changes_page\\(\\)\\)\\?;\\s*Ok\\(\\(\\)\\)\\s*\\}\\s*PageProof::CheckSeal => \\{\\s*sealed_at\\(page\\.sealed\\.as_ref\\(\\), page\\.frame\\.as_ref\\(\\), cut\\)\\?;\\s*seal_kind\\(page\\.sealed\\.as_ref\\(\\), proto::SealKind::Exact\\)\\s*\\}\\s*PageProof::Refuse => Err\\(invalid_changes_page\\(\\)\\),",
@@ -149,7 +149,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
         "SHARD-v2 \u00a79 a retained owner page is certified through the checked archive before its wire proof is emitted": "let mut archive = self\\.heads\\.access\\.open_owner_archive\\(reader, pool, admitted\\)\\.await[\\s\\S]*?archive\\.certify\\([\\s\\S]*?wire::encode_single_log\\(version, opening_proof.frame\\)"

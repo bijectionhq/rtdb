@@ -321,7 +321,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/adapter/change_feed.rs"
+        "rust/crates/adapter-services/src/data/adapter/change_feed.rs"
       ],
       "require": {
         "changes check the writer scope before polling and after capturing the page": "let lapsed = interests_lapsed\\(request\\.interests, self\\.opened\\.wall\\.now\\(\\)\\)\\.await;\\s*if !lapsed\\.is_empty\\(\\) \\{ return Ok\\(FeedPage::AuthorityLapsed\\(lapsed\\)\\); \\}\\s*self\\.clear_feed_family\\(\\(\\)\\)\\.await\\.map\\(drop\\)\\?;\\s*self\\.require_history_pin\\(request\\.after\\)\\.await\\?;\\s*let attachment = self\\.opened\\.attachment\\(\\);\\s*let head = if request\\.interests\\.has_witnesses\\(\\) \\{\\s*Some\\(attachment\\.adapter_witness_head\\(\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?\\)\\s*\\} else \\{\\s*None\\s*\\};\\s*let page = self\\.opened\\.poll_changes\\(request, head\\.as_ref\\(\\)\\)\\.await;\\s*let witness_head = head\\.as_ref\\(\\)\\.filter\\(\\|_\\| matches!\\(&page, Ok\\(RowChangeResponse::Page\\(_\\)\\)\\)\\);\\s*let \\(advances, invalid\\) = self\\.witness_advances\\(request\\.interests, witness_head, request\\.witness_after\\.unwrap_or\\(request\\.after\\)\\)\\.await;\\s*let snapshot = self\\.opened\\.monotonic\\.now\\(\\);\\s*let release = match request\\.interests\\.authorities_released\\(self\\.opened\\.wall\\.now\\(\\), \\|call\\| call\\.interest_release_after_snapshot\\(snapshot\\)\\)\\.await \\{\\s*Ok\\(Some\\(release\\)\\) => release,\\s*Ok\\(None\\) => return Err\\(Reason::Unauthorized\\(Default::default\\(\\)\\)\\),\\s*Err\\(lapsed\\) => return Ok\\(FeedPage::AuthorityLapsed\\(lapsed\\)\\),\\s*\\};\\s*if !invalid\\.is_empty\\(\\) \\{ return Ok\\(FeedPage::Lapsed\\(invalid\\)\\); \\}\\s*let page = self\\.clear_feed_family\\(page\\)\\.await\\?;\\s*self\\.require_history_pin\\(request\\.after\\)\\.await\\?;\\s*page\\.transpose\\(\\)\\.map\\(\\|page\\| FeedPage::Read\\(page, advances, release\\)\\)[\\s\\S]*?async fn interest_scope\\(&self\\) -> Outcome<\\(\\)> \\{[^}]*?self\\.bound_scope\\(\\)\\.await\\s*\\}(?:\\s*///[^\\n]*)*\\s*async fn interest_release_after_snapshot\\(&self, snapshot: logkeeper_effects::Tick\\) -> Outcome<AnswerRelease> \\{\\s*self\\.interest_scope_after_snapshot\\(snapshot\\)\\.await\\?;\\s*self\\.answer_release\\(\\)\\.await\\s*\\}\\s*async fn interest_scope_after_snapshot\\(&self, snapshot: logkeeper_effects::Tick\\) -> Outcome<\\(\\)> \\{[^}]*?self\\.bound_scope_after_snapshot\\(snapshot\\)\\.await\\s*\\}"
@@ -329,7 +329,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/adapter.rs"
+        "rust/crates/adapter-services/src/data/adapter.rs"
       ],
       "require": {
         "reads check the writer scope after capturing each chunk": "\\n    async\\s*fn\\s*read\\(&self,\\s*request:\\s*DecodedRead\\)\\s*->\\s*std::result::Result<AdapterRead,\\s*CheckedReadFailure>\\s*\\{[\\s\\S]*?async fn check_read_scope\\(&self, speculative: bool, snapshot: Option<logkeeper_effects::Tick>\\) -> Outcome<\\(\\)> \\{\\s*use authority_step::ReadScope;\\s*match authority_step::read_scope\\(speculative, snapshot\\) \\{\\s*ReadScope::Reader => self\\.check_reader_authority\\(\\)\\.await,\\s*ReadScope::Bound => self\\.bound_scope\\(\\)\\.await,\\s*ReadScope::Captured\\(at\\) => self\\.bound_scope_after_snapshot\\(at\\)\\.await,\\s*\\}\\s*\\}[\\s\\S]*?pub\\(crate\\)\\s*async\\s*fn\\s*checked_read_outcome\\(\\s*self:\\s*Arc<Self>,\\s*request:\\s*DecodedRead,\\s*\\)\\s*->\\s*std::result::Result<AdapterRead,\\s*CheckedReadFailure>\\s*\\{\\s*let\\s*reading\\s*=\\s*self;\\s*let\\s*speculative\\s*=\\s*request\\.at\\s*==\\s*typed_wire::ReadAt::Speculative;\\s*reading\\.check_read_scope\\(speculative, None\\)\\.await\\?;\\s*let work = request\\.work\\.clone\\(\\);\\s*let read = match reading\\.read\\(request\\)\\.await \\{\\s*Ok\\(read\\) => read,\\s*Err\\(failure\\) => \\{\\s*let scope = reading\\.check_read_scope\\(speculative, None\\)\\.await;\\s*return Err\\(match authority_step::after_scope\\(failure, scope\\) \\{\\s*Ok\\(failure\\) => failure,\\s*Err\\(refusal\\) => \\{\\s*work\\.discard\\(\\);\\s*CheckedReadFailure::Reason\\(refusal\\)\\s*\\}\\s*\\}\\);\\s*\\}\\s*\\};\\s*let chunks = read\\.chunks\\.then\\(move \\|chunk\\| \\{\\s*let reading = Arc::clone\\(&reading\\);\\s*let work = work\\.clone\\(\\);\\s*async move \\{\\s*let snapshot = reading\\.monotonic\\.now\\(\\);\\s*let scope = reading\\.check_read_scope\\(speculative, Some\\(snapshot\\)\\)\\.await;\\s*match authority_step::after_scope\\(chunk, scope\\) \\{\\s*Ok\\(chunk\\) => chunk,\\s*Err\\(refusal\\) => \\{\\s*work\\.discard\\(\\);\\s*Err\\(refusal\\)\\s*\\}\\s*\\}\\s*\\}\\s*\\}\\);\\s*Ok\\(AdapterRead\\s*\\{\\s*chunks:\\s*Box::pin\\(chunks\\),\\s*delivery:\\s*read\\.delivery\\s*\\}\\)",
@@ -405,7 +405,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
+        "rust/crates/adapter-services/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
         "the adapter renders every fresh or retained typed cell outcome for the requested verb": "LifecycleRequest::Suspend\\s*\\{[^}]*\\};\\s*self\\.require_reach_or_own_order\\([^;]*;\\s*match\\s+self\\.desk\\.admit\\(caller,\\s*&key,\\s*now,\\s*cell_req\\)\\.await\\s*\\{\\s*Ok\\(outcome\\)\\s*=>\\s*self\\.render_outcome\\(&outcome\\)\\.await\\.unwrap_or_else\\(\\|e\\|\\s*Err\\(Refused::open\\(refusal\\(&e\\)\\)\\)\\),\\s*Err\\(refused\\)\\s*=>\\s*Err\\(desk_refusal\\(&refused\\)\\),"
@@ -452,7 +452,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/adapter.rs"
+        "rust/crates/adapter-services/src/data/adapter.rs"
       ],
       "require": {
         "a capability supplies its explicit erase right and expiry at writer order": "let \\(epoch, serving\\) = authority_step::submission_epochs\\(self\\.writer_epoch, writer\\.epoch\\.0, basis_generation\\.is_some\\(\\)\\);\\s*let grant = submit_grant\\(&self\\.principal\\);[\\s\\S]*?\\.adapter_submit_ordered\\(\\s*epoch,\\s+principal,\\s+submit,\\s+grant,\\s*visibility,\\s*work,\\s*options,\\s*fences,\\s*order\\.custody_edep,\\s*write_admission,\\s*self\\.descendant_reader\\.clone\\(\\),\\s*&self\\.cancellation,\\s*\\)[\\s\\S]*?fn\\s+submit_grant\\(principal:\\s+&Principal\\)\\s+->\\s+Option<rtdb_typed_model::submit::SubmitGrant>\\s+\\{\\s+principal\\.capability\\(\\)\\.map\\(\\|cap\\|\\s+rtdb_typed_model::submit::SubmitGrant\\s+\\{\\s+expiry:\\s+rtdb_value::timestamp::Timestamp\\(cap\\.expires_at\\(\\)\\.as_micros\\(\\)\\),\\s+erases:\\s+cap\\.rights\\(\\)\\.contains\\(Right::Erase\\),\\s+\\}\\)\\s+\\}"
@@ -468,7 +468,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/service.rs"
+        "rust/crates/adapter-services/src/data/service.rs"
       ],
       "require": {
         "a suspended submit exchange wakes for erasure only on an erase-only first submit": "verb: WriterVerb::EraseStatus \\{ at_epoch: decoded\\.writer_epoch\\.is_some\\(\\) \\},[\\s\\S]*?let asked = proto::submit_request::Bound::told\\(first\\.bound\\.as_ref\\(\\)\\)\\.map_err\\([^\\n]*\\)\\?;\\s+let\\s+\\(name,\\s+writer_epoch\\)\\s+=\\s+\\(first\\.database\\.clone\\(\\),\\s+asked\\.copied\\(\\)\\);[\\s\\S]*?let first_decoded = DecodedSubmit::decode\\(&first, first_wire_bytes, admitted\\.memory\\(\\)\\)\\?;[\\s\\S]*?match self\\.writer\\(&admitted, &name, writer_epoch, opens\\)\\.await\\? \\{\\s*Placed::Here\\(call, held\\) => \\(call, held\\),\\s*Placed::Peer\\(peer\\) => return Ok\\(self\\.relay_submit\\(admitted, peer, metadata, first, requests,[\\s\\S]*?let\\s+mut\\s+pending\\s+=\\s+Some\\(\\(first_decoded, first_charge,\\s*first_digest\\)\\);[\\s\\S]*?async\\s+fn\\s+relay_submit\\([\\s\\S]*?let\\s+forwarded\\s+=\\s+async_stream::stream!\\s+\\{\\s+yield\\s+first;",
@@ -478,7 +478,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/native.rs"
+        "rust/crates/adapter-services/src/protocol/native.rs"
       ],
       "require": {
         "the writer lowers a submit's branches as the wake lowers them": "(?s)transaction: decode_transaction\\(request, frame\\.within, append_bytes, memory\\),.*?pub fn required_rights\\(&self\\) -> RightSet \\{\\s*self\\.order\\.as_ref\\(\\)\\s*\\.and_then\\(\\|order\\| order\\.transaction\\.as_ref\\(\\)\\.ok\\(\\)\\)\\s*\\.map_or_else\\(\\|\\| RightSet::only\\(Right::Write\\), SubmitTransaction::required_rights\\).*?writes: !(?:\\w+::)*erases_only\\(&self\\.ops\\).*?fn decode_transaction\\(.*?\\{\\s*let rows = bounded_rows\\(request, append_bytes, memory\\)\\?;\\s*let ops = decode_ops\\(request, &rows\\)\\?;\\s*Ok\\(SubmitTransaction \\{[^}]*?\\s+ops,"
@@ -494,7 +494,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/service.rs"
+        "rust/crates/adapter-services/src/data/service.rs"
       ],
       "require": {
         "a read publishes its delivery view only for a page that passed its checked read": "let\\s*read\\s*=\\s*match\\s*reading\\.checked_read_outcome\\(request\\)\\.await\\s*\\{\\s*Ok\\(read\\)\\s*=>\\s*read,\\s*Err\\(super::adapter::CheckedReadFailure::Reason\\(reason\\)\\)\\s*=>\\s*return\\s*Err\\(reason\\),[\\s\\S]*?let\\s*view\\s*=\\s*read\\.delivery;\\s*//\\s*Only\\s*a\\s*page\\s*that\\s*passed\\s*its\\s*final\\s*scope\\s*check\\s*publishes\\s*the\\s*view\\s*that\\s*fences\\s*its\\s*delivery\\.\\s*let\\s*chunks\\s*=\\s*read\\.chunks\\.inspect\\(move\\s*\\|page\\|\\s*\\{\\s*if\\s*page\\.is_ok\\(\\)\\s*\\{\\s*\\*published_delivery\\.lock\\(\\)\\.unwrap_or_else\\(std::sync::PoisonError::into_inner\\)\\s*=\\s*Some\\(Arc::clone\\(&view\\)\\);",
@@ -503,7 +503,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/service.rs"
+        "rust/crates/adapter-services/src/cell/service.rs"
       ],
       "require": {
         "Directory reads go directly to their evidence route": "async\\ fn\\ heads\\(\\&self,\\ request:\\ Request<proto::HeadsRequest>\\)[^{]*\\{\\s*let\\ admitted\\ =\\ Admitted::of\\(\\&request\\)\\?;\\s*capability_admits\\(\\&admitted,\\ CellCall::Heads\\)\\?;\\s*let\\ body\\ =\\ request\\.into_inner\\(\\);\\s*let\\ _charged\\ =\\ charge\\(admitted\\.memory\\(\\),\\ body\\.encoded_len\\(\\),\\ 32\\)\\?;\\s*let\\ backend\\ =\\ self\\.directory\\(\\&admitted,\\ body\\.writer_epoch\\)\\?;\\s*self\\.released\\(run\\(\\&admitted,\\ verbs::heads\\(\\&backend,\\ body\\),\\ RefusalEffect::NotApplied\\)\\.await\\?\\?\\)[\\s\\S]*?async\\ fn\\ seals_after\\(\\&self,\\ request:\\ Request<proto::SealsAfterRequest>\\)[^{]*\\{\\s*let\\ admitted\\ =\\ Admitted::of\\(\\&request\\)\\?;\\s*capability_admits\\(\\&admitted,\\ CellCall::SealsAfter\\)\\?;\\s*let\\ body\\ =\\ request\\.into_inner\\(\\);\\s*let\\ _charged\\ =\\ charge\\(admitted\\.memory\\(\\),\\ body\\.encoded_len\\(\\),\\ 32\\)\\?;\\s*let\\ backend\\ =\\ self\\.directory\\(\\&admitted,\\ body\\.writer_epoch\\)\\?;\\s*self\\.released\\(run\\(\\&admitted,\\ verbs::seals_after\\(\\&backend,\\ body\\),\\ RefusalEffect::NotApplied\\)\\.await\\?\\?\\)[\\s\\S]*?async\\ fn\\ restore_chain\\(\\&self,\\ request:\\ Request<proto::RestoreChainRequest>\\)[^{]*\\{\\s*let\\ admitted\\ =\\ Admitted::of\\(\\&request\\)\\?;\\s*capability_admits\\(\\&admitted,\\ CellCall::RestoreChain\\)\\?;\\s*let\\ body\\ =\\ request\\.into_inner\\(\\);\\s*let\\ _charged\\ =\\ charge\\(admitted\\.memory\\(\\),\\ body\\.encoded_len\\(\\),\\ 32\\)\\?;\\s*let\\ backend\\ =\\ self\\.directory\\(\\&admitted,\\ body\\.writer_epoch\\)\\?;\\s*self\\.released\\(run\\(\\&admitted,\\ verbs::restore_chain\\(\\&backend,\\ body\\),\\ RefusalEffect::NotApplied\\)\\.await\\?\\?\\)[\\s\\S]*?async\\ fn\\ fork_filter_opening\\(\\&self,\\ request:\\ Request<proto::ForkFilterOpeningRequest>\\)[^{]*\\{\\s*let\\ admitted\\ =\\ Admitted::of\\(\\&request\\)\\?;\\s*capability_admits\\(\\&admitted,\\ CellCall::ForkFilterOpening\\)\\?;\\s*let\\ body\\ =\\ request\\.into_inner\\(\\);\\s*let\\ _charged\\ =\\ charge\\(admitted\\.memory\\(\\),\\ body\\.encoded_len\\(\\),\\ 32\\)\\?;\\s*let\\ backend\\ =\\ self\\.directory\\(\\&admitted,\\ body\\.writer_epoch\\)\\?;\\s*self\\.released\\(run\\(\\&admitted,\\ verbs::fork_filter_opening\\(\\&backend,\\ body\\),\\ RefusalEffect::NotApplied\\)\\.await\\?\\?\\)[\\s\\S]*?async\\ fn\\ serving_scope\\(\\&self,\\ request:\\ Request<proto::ServingScopeRequest>\\)[^{]*\\{\\s*let\\ admitted\\ =\\ Admitted::of\\(\\&request\\)\\?;\\s*capability_admits\\(\\&admitted,\\ CellCall::ServingScope\\)\\?;\\s*let\\ body\\ =\\ request\\.into_inner\\(\\);\\s*let\\ _charged\\ =\\ charge\\(admitted\\.memory\\(\\),\\ body\\.encoded_len\\(\\),\\ 32\\)\\?;\\s*let\\ backend\\ =\\ self\\.directory\\(\\&admitted,\\ body\\.writer_epoch\\)\\?;\\s*self\\.released\\(run\\(\\&admitted,\\ verbs::serving_scope\\(\\&backend,\\ body,\\ self\\.0\\.routes\\.recovery_coverage\\.as_deref\\(\\)\\),\\ RefusalEffect::NotApplied\\)\\.await\\?\\?\\)[\\s\\S]*?async\\ fn\\ confirm_scopes\\(\\&self,\\ request:\\ Request<proto::ConfirmScopesRequest>\\)[^{]*\\{\\s*let\\ admitted\\ =\\ Admitted::of\\(\\&request\\)\\?;\\s*capability_admits\\(\\&admitted,\\ CellCall::ConfirmScopes\\)\\?;\\s*let\\ body\\ =\\ request\\.into_inner\\(\\);\\s*let\\ _charged\\ =\\ charge\\(admitted\\.memory\\(\\),\\ body\\.encoded_len\\(\\),\\ 32\\)\\?;\\s*let\\ backend\\ =\\ self\\.directory\\(\\&admitted,\\ body\\.writer_epoch\\)\\?;\\s*self\\.released\\(run\\(\\&admitted,\\ verbs::confirm_scopes\\(\\&backend,\\ body,\\ self\\.0\\.routes\\.recovery_coverage\\.as_deref\\(\\)\\),\\ RefusalEffect::NotApplied\\)\\.await\\?\\?\\)"
@@ -511,7 +511,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/service/peer.rs"
+        "rust/crates/adapter-services/src/cell/service/peer.rs"
       ],
       "require": {
         "Peer feed reads bind the writer epoch without waking a database": "async\\ fn\\ feed_position\\(\\&self,\\ request:\\ Request<proto::FeedPositionRequest>\\)[^{]*\\{\\s*let\\ admitted\\ =\\ Admitted::of\\(\\&request\\)\\?;\\s*require_read\\(\\&admitted\\)\\?;\\s*let\\ body\\ =\\ request\\.into_inner\\(\\);\\s*let\\ _charged\\ =\\ charge\\(admitted\\.memory\\(\\),\\ body\\.encoded_len\\(\\),\\ 32\\)\\?;\\s*let\\ backend\\ =\\ self\\.0\\.directory\\(\\&admitted,\\ body\\.writer_epoch\\)\\?;\\s*self\\.0\\.released\\(run\\(\\&admitted,\\ verbs::feed_position\\(\\&backend,\\ body\\),\\ RefusalEffect::NotApplied\\)\\.await\\?\\?\\)[\\s\\S]*?async\\ fn\\ pool_watch\\(\\&self,\\ request:\\ Request<proto::PoolWatchRequest>\\)[^{]*\\{\\s*let\\ admitted\\ =\\ Admitted::of\\(\\&request\\)\\?;\\s*require_read\\(\\&admitted\\)\\?;\\s*let\\ body\\ =\\ request\\.into_inner\\(\\);\\s*let\\ _charged\\ =\\ charge\\(admitted\\.memory\\(\\),\\ body\\.encoded_len\\(\\),\\ 32\\)\\?;\\s*let\\ backend\\ =\\ self\\.0\\.directory\\(\\&admitted,\\ body\\.writer_epoch\\)\\?;\\s*self\\.0\\.released\\(run\\(\\&admitted,\\ verbs::pool_watch\\(\\&backend,\\ body\\),\\ RefusalEffect::NotApplied\\)\\.await\\?\\?\\)"
@@ -536,7 +536,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/adapter.rs"
+        "rust/crates/adapter-services/src/data/adapter.rs"
       ],
       "require": {
         "the hosted writer orders the same transaction that the suspended wake can classify": "(?s)let mut transaction = order\\.transaction\\.map_err\\(DataSubmitError::reason\\)\\?;\\s*let \\(visibility, write_admission\\) = self\\.submit_admission\\(transaction\\.required_rights\\(\\), order\\.client_admission_tag\\)\\?;\\s*let fences = std::mem::take\\(&mut transaction\\.fences\\);\\s*let mut submit = transaction\\.bind\\(writer\\.db_log\\);\\s*submit\\.resolve_literal_unions\\(\\);.*?let \\(epoch, serving\\) = authority_step::submission_epochs\\(self\\.writer_epoch, writer\\.epoch\\.0, basis_generation\\.is_some\\(\\)\\);\\s*let grant = submit_grant\\(&self\\.principal\\);[\\s\\S]*?\\.adapter_submit_ordered\\(\\s*epoch, principal, submit,"
@@ -552,7 +552,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/service/directory.rs"
+        "rust/crates/adapter-services/src/data/service/directory.rs"
       ],
       "require": {
         "pending row dues opens evidence at the admitted epoch": "async fn pending_row_dues\\([^\\n]+\\{\\s*let request = self\\.unary_request\\(request, UnaryBudget::Uncharged\\)\\?;\\s*read_right\\(&request\\.admitted\\)\\?;\\s*let epoch = request\\.body\\.writer_epoch;\\s*self\\.unary_directory\\(Verb::PendingRowDues, request, epoch, \\|heads, body, _\\| async move \\{\\s*let decoded = DecodedPendingRowDues::try_from\\(body\\)\\?;\\s*let database_id = Bytes::copy_from_slice\\(&decoded\\.database\\.0\\);\\s*let answer = UnaryAnswer::from_read\\(heads\\.pending_row_dues\\(decoded\\)\\.await, \\|result\\| pending_row_dues_reply\\(database_id, result\\)\\);",
@@ -561,7 +561,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/service/unary.rs"
+        "rust/crates/adapter-services/src/data/service/unary.rs"
       ],
       "require": {
         "shared unary admission checks feature requirements and request authority before dispatch": "(?s)fn unary_request<R: Message>\\((?:(?!\\n    pub\\(super\\) ).)*?\\{\\s*self\\.require_features\\(request\\.metadata\\(\\)\\)\\?;\\s*let admitted = Admitted::of\\(&request\\)\\?;\\s*let controls\\s*=\\s*self\\.admit_controls\\(&admitted,\\s*request\\.metadata\\(\\),\\s*unary_step::read_limited\\(budget\\)\\)\\?;\\s*let egress = request\\.extensions\\(\\)\\.get::<Arc<StreamEgress>>\\(\\)\\.cloned\\(\\);\\s*let\\s*\\(metadata, _, body\\) = request\\.into_parts\\(\\);",

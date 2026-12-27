@@ -2,7 +2,7 @@
   "summary": "Pure decisions for page evidence, pages of a sealed history, incident evidence, the read follower and the memory of a sort.",
   "caller_sources": [
     "rust/crates/typed-model/src/query/page_admission.rs",
-    "rust/crates/adapter-server/src/cell/heads/route/seal_history.rs",
+    "rust/crates/adapter-services/src/cell/heads/route/seal_history.rs",
     "rust/crates/cell/src/lifecycle/incident.rs",
     "rust/crates/host/src/follower.rs",
     "rust/crates/query/src/sort.rs"
@@ -28,12 +28,12 @@
     "proof::page_admission_step::nearest_continues": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
     "proof::page_admission_step::page_fits": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
     "proof::page_admission_step::group_shape": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
-    "proof::page_step::history_access": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
-    "proof::page_step::history_opens": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
-    "proof::page_step::history_goes_on": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
-    "proof::page_step::position_only": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
-    "proof::page_step::restored_cuts": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
-    "proof::page_step::unsealable_anchor": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
+    "proof::page_step::history_access": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
+    "proof::page_step::history_opens": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
+    "proof::page_step::history_goes_on": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
+    "proof::page_step::position_only": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
+    "proof::page_step::restored_cuts": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
+    "proof::page_step::unsealable_anchor": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
     "proof::laws::history_needs_the_watch_at_release": "verification/verus/w24_c07_steps/laws.rs",
     "proof::laws::only_the_undone_pair_inherits_cap_time": "verification/verus/w24_c07_steps/laws.rs",
     "proof::incident_step::parks_segment": "rust/crates/cell/src/lifecycle/incident/incident_step.rs",
@@ -54,13 +54,13 @@
   "controls": {
     "history_without_a_watch_resolves": {
       "defect": "A capability whose watch disappeared is treated as a configured principal.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/cell/heads/route/page_step.rs","find":"(true, None) => HistoryAccess::Unavailable,","replace":"(true, None) => HistoryAccess::Resolve,"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/cell/heads/route/page_step.rs","function":"history_access","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/adapter-services/src/cell/heads/route/page_step.rs","find":"(true, None) => HistoryAccess::Unavailable,","replace":"(true, None) => HistoryAccess::Resolve,"}],
+      "expect": [{"file":"rust/crates/adapter-services/src/cell/heads/route/page_step.rs","function":"history_access","category":"postcondition not satisfied"}]
     },
     "history_retirement_invents_a_time": {
       "defect": "A missing floor instant becomes a stated Unix epoch.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/cell/heads/route/page_step.rs","find":"    (position, None)\n}","replace":"    (position, Some(0))\n}"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/cell/heads/route/page_step.rs","function":"position_only","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/adapter-services/src/cell/heads/route/page_step.rs","find":"    (position, None)\n}","replace":"    (position, Some(0))\n}"}],
+      "expect": [{"file":"rust/crates/adapter-services/src/cell/heads/route/page_step.rs","function":"position_only","category":"postcondition not satisfied"}]
     },
     "w24_c07_page_fused_width": {
       "defect": "Takes a fusion of one leg.",

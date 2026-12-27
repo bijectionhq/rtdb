@@ -13,7 +13,7 @@ mod binary_op;
 #[path = "../../../rust/crates/plan/src/backfill/backfill_step.rs"]
 mod backfill_step;
 
-#[path = "../../../rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs"]
 mod receipt_step;
 #[path = "../../../rust/crates/columnar/src/entity_id/id_step.rs"]
 mod id_step;

@@ -1,13 +1,13 @@
 {
-  "summary": "Pure Verus-verified state machines and decision steps carved out of tx (model) and adapter-server (cell/service, protocol/seal_evidence).",
+  "summary": "Pure Verus-verified state machines and decision steps carved out of tx (model) and adapter-services (cell/service, protocol/seal_evidence).",
   "caller_sources": [
     "rust/crates/tx/src/model.rs",
     "rust/crates/tx-contract/src/premises.rs",
     "rust/crates/tx-contract/src/reservation.rs",
-    "rust/crates/adapter-server/src/cell/service.rs",
-    "rust/crates/adapter-server/src/protocol/seal_evidence.rs",
-    "rust/crates/adapter-server/src/cell/heads.rs",
-    "rust/crates/adapter-server/src/verbs/directory.rs"
+    "rust/crates/adapter-services/src/cell/service.rs",
+    "rust/crates/adapter-services/src/protocol/seal_evidence.rs",
+    "rust/crates/adapter-services/src/cell/heads.rs",
+    "rust/crates/adapter-services/src/verbs/directory.rs"
   ],
   "flags": [
     "--edition",
@@ -32,32 +32,32 @@
     "proof::model_step::client_admission_payload_len": "rust/crates/tx/src/model/model_step.rs",
     "proof::model_step::ungranted_is_uncovered": "rust/crates/tx/src/model/model_step.rs",
     "proof::model_step::cell_resolution_kind": "rust/crates/tx/src/model/model_step.rs",
-    "proof::service_step::watch_command_is_too_large": "rust/crates/adapter-server/src/cell/service/service_step.rs",
-    "proof::service_step::watch_uses_own_chain": "rust/crates/adapter-server/src/cell/service/service_step.rs",
-    "proof::service_step::watch_reply_reserve_bytes": "rust/crates/adapter-server/src/cell/service/service_step.rs",
-    "proof::service_step::watch_frame_delivery": "rust/crates/adapter-server/src/cell/service/service_step.rs",
-    "proof::service_step::capability_check_needed": "rust/crates/adapter-server/src/cell/service/service_step.rs",
-    "proof::service_step::refusal_wraps_write_verb": "rust/crates/adapter-server/src/cell/service/service_step.rs",
-    "proof::seal_evidence_step::parked_cut_matches": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
-    "proof::seal_evidence_step::parked_exact_shape_valid": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
-    "proof::seal_evidence_step::parked_exact_continuity_valid": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
-    "proof::seal_evidence_step::exact_version_matches": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
-    "proof::seal_evidence_step::decode_genesis_source": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
-    "proof::seal_evidence_step::seal_has_batch_bytes": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
-    "proof::seal_evidence_step::exact_version_frame_lsn": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
-    "proof::seal_evidence_step::created_birth_genesis_valid": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
-    "proof::seal_evidence_step::created_birth_identity_valid": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
-    "proof::seal_evidence_step::restored_opening_continuity_valid": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
-    "proof::seal_evidence_step::exact_floor_position_valid": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
-    "proof::seal_evidence_step::genesis_floor_header_valid": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
-    "proof::seal_evidence_step::genesis_floor_chain_valid": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
-    "proof::seal_evidence_step::fork_floor_matches": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
-    "proof::seal_evidence_step::frame_fact_is_unsupported_extension": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+    "proof::service_step::watch_command_is_too_large": "rust/crates/adapter-services/src/cell/service/service_step.rs",
+    "proof::service_step::watch_uses_own_chain": "rust/crates/adapter-services/src/cell/service/service_step.rs",
+    "proof::service_step::watch_reply_reserve_bytes": "rust/crates/adapter-services/src/cell/service/service_step.rs",
+    "proof::service_step::watch_frame_delivery": "rust/crates/adapter-services/src/cell/service/service_step.rs",
+    "proof::service_step::capability_check_needed": "rust/crates/adapter-services/src/cell/service/service_step.rs",
+    "proof::service_step::refusal_wraps_write_verb": "rust/crates/adapter-services/src/cell/service/service_step.rs",
+    "proof::seal_evidence_step::parked_cut_matches": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+    "proof::seal_evidence_step::parked_exact_shape_valid": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+    "proof::seal_evidence_step::parked_exact_continuity_valid": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+    "proof::seal_evidence_step::exact_version_matches": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+    "proof::seal_evidence_step::decode_genesis_source": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+    "proof::seal_evidence_step::seal_has_batch_bytes": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+    "proof::seal_evidence_step::exact_version_frame_lsn": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+    "proof::seal_evidence_step::created_birth_genesis_valid": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+    "proof::seal_evidence_step::created_birth_identity_valid": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+    "proof::seal_evidence_step::restored_opening_continuity_valid": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+    "proof::seal_evidence_step::exact_floor_position_valid": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+    "proof::seal_evidence_step::genesis_floor_header_valid": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+    "proof::seal_evidence_step::genesis_floor_chain_valid": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+    "proof::seal_evidence_step::fork_floor_matches": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+    "proof::seal_evidence_step::frame_fact_is_unsupported_extension": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
     "proof::laws::tx_model_floor_and_guard_sound": "verification/verus/w12_ta_steps/laws.rs",
     "proof::laws::cell_service_dispatch_and_limits_sound": "verification/verus/w12_ta_steps/laws.rs",
     "proof::laws::seal_evidence_bounds_and_birth_sound": "verification/verus/w12_ta_steps/laws.rs",
-    "proof::seal_evidence_step::write_floor": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
-    "proof::seal_evidence_step::read_floor": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+    "proof::seal_evidence_step::write_floor": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+    "proof::seal_evidence_step::read_floor": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
     "proof::laws::floor_round_trip": "verification/verus/w12_ta_steps/laws.rs",
     "proof::laws::admitted_floor_is_canonical": "verification/verus/w12_ta_steps/laws.rs"
   },
@@ -321,14 +321,14 @@
       "defect": "watch_command_is_too_large never flags OutOfRange.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/service/service_step.rs",
           "find": "pub fn watch_command_is_too_large(is_out_of_range: bool) -> bool {\n    is_out_of_range\n}",
           "replace": "pub fn watch_command_is_too_large(is_out_of_range: bool) -> bool {\n    false\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/service/service_step.rs",
           "function": "watch_command_is_too_large",
           "category": "postcondition not satisfied"
         }
@@ -338,14 +338,14 @@
       "defect": "watch_uses_own_chain returns true even for an empty chain.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/service/service_step.rs",
           "find": "pub fn watch_uses_own_chain(chain_len: usize) -> bool {\n    chain_len > 0\n}",
           "replace": "pub fn watch_uses_own_chain(chain_len: usize) -> bool {\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/service/service_step.rs",
           "function": "watch_uses_own_chain",
           "category": "postcondition not satisfied"
         }
@@ -355,14 +355,14 @@
       "defect": "watch_reply_reserve_bytes drops the 512-byte reservation overhead.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/service/service_step.rs",
           "find": "    encoded_len.saturating_add(WATCH_REPLY_RESERVE_OVERHEAD)",
           "replace": "    encoded_len"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/service/service_step.rs",
           "function": "watch_reply_reserve_bytes",
           "category": "postcondition not satisfied"
         }
@@ -372,14 +372,14 @@
       "defect": "watch_frame_delivery returns Immediate even when a release is present.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/service/service_step.rs",
           "find": "    if has_release {\n        WatchFrameDelivery::Released",
           "replace": "    if has_release {\n        WatchFrameDelivery::Immediate"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/service/service_step.rs",
           "function": "watch_frame_delivery",
           "category": "postcondition not satisfied"
         }
@@ -389,14 +389,14 @@
       "defect": "capability_check_needed skips checking capabilities.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/service/service_step.rs",
           "find": "pub fn capability_check_needed(has_capability: bool) -> bool {\n    has_capability\n}",
           "replace": "pub fn capability_check_needed(has_capability: bool) -> bool {\n    false\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/service/service_step.rs",
           "function": "capability_check_needed",
           "category": "postcondition not satisfied"
         }
@@ -406,14 +406,14 @@
       "defect": "refusal_wraps_write_verb never wraps write verbs.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/service/service_step.rs",
           "find": "pub fn refusal_wraps_write_verb(verb_known: bool) -> bool {\n    verb_known\n}",
           "replace": "pub fn refusal_wraps_write_verb(verb_known: bool) -> bool {\n    false\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/service/service_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/service/service_step.rs",
           "function": "refusal_wraps_write_verb",
           "category": "postcondition not satisfied"
         }
@@ -423,14 +423,14 @@
       "defect": "parked_cut_matches ignores cut_db_matches.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "find": "    cut_position == Some(parked_through) && cut_db_matches",
           "replace": "    cut_position == Some(parked_through)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "function": "parked_cut_matches",
           "category": "postcondition not satisfied"
         }
@@ -440,14 +440,14 @@
       "defect": "parked_exact_shape_valid ignores frame_digest_len == 32.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "find": "    is_exact_kind && has_frame_digest && frame_digest_len == FRAME_DIGEST_BYTES",
           "replace": "    is_exact_kind && has_frame_digest"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "function": "parked_exact_shape_valid",
           "category": "postcondition not satisfied"
         }
@@ -457,14 +457,14 @@
       "defect": "parked_exact_continuity_valid ignores chain_matches.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "find": "    verified_holds_through && seal_last == parked_through && chain_matches && db_matches",
           "replace": "    verified_holds_through && seal_last == parked_through && db_matches"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "function": "parked_exact_continuity_valid",
           "category": "postcondition not satisfied"
         }
@@ -474,14 +474,14 @@
       "defect": "exact_version_matches accepts a version strictly less than expected.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "find": "pub fn exact_version_matches(found: u64, expected: u64) -> bool {\n    found == expected\n}",
           "replace": "pub fn exact_version_matches(found: u64, expected: u64) -> bool {\n    found <= expected\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "function": "exact_version_matches",
           "category": "postcondition not satisfied"
         }
@@ -491,14 +491,14 @@
       "defect": "decode_genesis_source ignores inline genesis bytes.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "find": "    if genesis_len > 0 {\n        GenesisSource::DecodeInline",
           "replace": "    if genesis_len > 0 {\n        GenesisSource::UseKnown"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "function": "decode_genesis_source",
           "category": "postcondition not satisfied"
         }
@@ -508,14 +508,14 @@
       "defect": "seal_has_batch_bytes treats empty seal bytes as present.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "find": "pub fn seal_has_batch_bytes(seal_len: usize) -> bool {\n    seal_len > 0\n}",
           "replace": "pub fn seal_has_batch_bytes(seal_len: usize) -> bool {\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "function": "seal_has_batch_bytes",
           "category": "postcondition not satisfied"
         }
@@ -525,14 +525,14 @@
       "defect": "exact_version_frame_lsn adds 2 instead of 1 to previous_last.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "find": "    let first = previous_last.checked_add(1)?;\n    first.checked_add(batch_index)",
           "replace": "    let first = previous_last.checked_add(2)?;\n    first.checked_add(batch_index)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "function": "exact_version_frame_lsn",
           "category": "postcondition not satisfied"
         }
@@ -542,14 +542,14 @@
       "defect": "created_birth_genesis_valid omits predecessor_empty check.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "find": "    predecessor_empty && genesis_well_formed && batch_last == genesis_base && batch_prev_last == predecessor_end",
           "replace": "    genesis_well_formed && batch_last == genesis_base && batch_prev_last == predecessor_end"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "function": "created_birth_genesis_valid",
           "category": "postcondition not satisfied"
         }
@@ -559,14 +559,14 @@
       "defect": "created_birth_identity_valid allows writer_epoch == 0.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "find": "    db_matches_genesis && !db_is_zero && writer_epoch > 0",
           "replace": "    db_matches_genesis && !db_is_zero"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "function": "created_birth_identity_valid",
           "category": "postcondition not satisfied"
         }
@@ -576,14 +576,14 @@
       "defect": "restored_opening_continuity_valid ignores batch_holds_marker.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "find": "    db_matches && genesis_well_formed && batch_holds_marker",
           "replace": "    db_matches && genesis_well_formed"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "function": "restored_opening_continuity_valid",
           "category": "postcondition not satisfied"
         }
@@ -593,14 +593,14 @@
       "defect": "exact_floor_position_valid accepts version 0 as an Exact floor.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "find": "pub fn exact_floor_position_valid(position: u64) -> bool {\n    position > 0\n}",
           "replace": "pub fn exact_floor_position_valid(position: u64) -> bool {\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "function": "exact_floor_position_valid",
           "category": "postcondition not satisfied"
         }
@@ -610,14 +610,14 @@
       "defect": "genesis_floor_header_valid ignores !has_time_micros.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "find": "    start_position == 0 && !has_time_micros && genesis_position == 0",
           "replace": "    start_position == 0 && genesis_position == 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "function": "genesis_floor_header_valid",
           "category": "postcondition not satisfied"
         }
@@ -627,14 +627,14 @@
       "defect": "genesis_floor_chain_valid accepts mismatched chain_base.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "find": "    (seg_len == SEGMENT_ID_BYTES && chain_base_matches) || (seg_len == 0 && chain_base_len == 0)",
           "replace": "    seg_len == SEGMENT_ID_BYTES || (seg_len == 0 && chain_base_len == 0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "function": "genesis_floor_chain_valid",
           "category": "postcondition not satisfied"
         }
@@ -644,14 +644,14 @@
       "defect": "fork_floor_matches ignores birth_time_micros == start_time_micros.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "find": "    db_matches && birth_position == start_position && birth_time_micros == start_time_micros",
           "replace": "    db_matches && birth_position == start_position"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "function": "fork_floor_matches",
           "category": "postcondition not satisfied"
         }
@@ -661,14 +661,14 @@
       "defect": "frame_fact_is_unsupported_extension suppresses UnsupportedExtension.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "find": "pub fn frame_fact_is_unsupported_extension(is_extension_unsupported: bool) -> bool {\n    is_extension_unsupported\n}",
           "replace": "pub fn frame_fact_is_unsupported_extension(is_extension_unsupported: bool) -> bool {\n    false\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "function": "frame_fact_is_unsupported_extension",
           "category": "postcondition not satisfied"
         }
@@ -678,14 +678,14 @@
       "defect": "Emits an exact floor without the frame that proves its position.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "find": "FloorProof::Exact((seal, frame)) => (FloorProof::Exact(seal), Some(frame)),",
           "replace": "FloorProof::Exact((seal, frame)) => (FloorProof::Exact(seal), None),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "function": "write_floor",
           "category": "postcondition not satisfied"
         }
@@ -695,14 +695,14 @@
       "defect": "Allows an inherited birth to smuggle an unrelated exact frame.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "find": "| (Some(FloorProof::Genesis(_) | FloorProof::Fork(_)), Some(_)) => None,",
           "replace": "| (Some(FloorProof::Genesis(_)), Some(_)) => None,\n        (Some(FloorProof::Fork(birth)), Some(_)) => Some(FloorProof::Fork(birth)),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "function": "read_floor",
           "category": "postcondition not satisfied"
         }
@@ -729,14 +729,14 @@
       "defect": "Accepts a nonempty payload for the empty point.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "find": "0 if payload == 0 => Some(PointForm::Empty)",
           "replace": "0 => Some(PointForm::Empty)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "function": "point_form",
           "category": "postcondition not satisfied"
         }
@@ -746,14 +746,14 @@
       "defect": "Accepts a checkpoint for a different root.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "find": "through == parked && same_chain && same_root\n}",
           "replace": "through == parked && same_chain\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "function": "binds_parked_head",
           "category": "postcondition not satisfied"
         }

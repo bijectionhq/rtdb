@@ -4,7 +4,7 @@ set_option autoImplicit false
 # What a refused write is told
 
 An answer says `NOT_APPLIED` or `MAY_HAVE_APPLIED`. `value/src/ending.rs` takes the word from how far the write came, and
-`adapter-server/src/protocol/status/effect.rs` joins what the error knows of earlier sends with what the reason says of this
+`adapter-services/src/protocol/status/effect.rs` joins what the error knows of earlier sends with what the reason says of this
 one. Link area `write_told` binds these definitions to the contracts of both. `System.NotTaken` says what the word is worth in
 the log. Lean was not run on this file.
 -/

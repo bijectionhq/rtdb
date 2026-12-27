@@ -1,9 +1,9 @@
 {
   "summary": "Which commands of a feed or a watch session are formed. A feed of one owner registers rows alone, a lane and the latest rows need a feed that splits commits, no id and no authority is replaced unseen, and a subscription starts at a cut of its own database.",
   "caller_sources": [
-    "rust/crates/adapter-server/src/protocol/interests.rs",
-    "rust/crates/adapter-server/src/protocol/watch.rs",
-    "rust/crates/adapter-server/src/verbs.rs"
+    "rust/crates/adapter-services/src/protocol/interests.rs",
+    "rust/crates/adapter-services/src/protocol/watch.rs",
+    "rust/crates/adapter-services/src/verbs.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -11,11 +11,11 @@
     "silent"
   ],
   "required_functions": {
-    "proof::admission_step::cursor_room": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+    "proof::admission_step::cursor_room": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
     "proof::laws::database_cursor_fits_exactly": "verification/verus/feed_admission/laws.rs",
-    "proof::admission_step::registers": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
-    "proof::admission_step::names_authority": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
-    "proof::admission_step::subscribes": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+    "proof::admission_step::registers": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
+    "proof::admission_step::names_authority": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
+    "proof::admission_step::subscribes": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
     "proof::laws::a_limited_feed_takes_rows_alone": "verification/verus/feed_admission/laws.rs",
     "proof::laws::a_live_interest_keeps_its_id": "verification/verus/feed_admission/laws.rs",
     "proof::laws::a_handle_is_registered_or_renewed": "verification/verus/feed_admission/laws.rs"
@@ -23,13 +23,13 @@
   "controls": {
     "cursor_loses_outer_length": {
       "defect": "The reserved length omits the Subscribe message delimiter.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/interests/admission_step.rs","find":".saturating_sub(subscribe_key)\n        .saturating_sub(delimiter)","replace":".saturating_sub(subscribe_key)"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/protocol/interests/admission_step.rs","function":"cursor_room","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/adapter-services/src/protocol/interests/admission_step.rs","find":".saturating_sub(subscribe_key)\n        .saturating_sub(delimiter)","replace":".saturating_sub(subscribe_key)"}],
+      "expect": [{"file":"rust/crates/adapter-services/src/protocol/interests/admission_step.rs","function":"cursor_room","category":"postcondition not satisfied"}]
     },
     "cursor_loses_base": {
       "defect": "The cursor spends bytes belonging to the full credential chain and cut.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/interests/admission_step.rs","find":".saturating_sub(base)","replace":""}],
-      "expect": [{"file":"rust/crates/adapter-server/src/protocol/interests/admission_step.rs","function":"cursor_room","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/adapter-services/src/protocol/interests/admission_step.rs","find":".saturating_sub(base)","replace":""}],
+      "expect": [{"file":"rust/crates/adapter-services/src/protocol/interests/admission_step.rs","function":"cursor_room","category":"postcondition not satisfied"}]
     },
     "cursor_uses_an_unframed_limit": {
       "defect": "Admission uses the entire frame as cursor space.",
@@ -40,14 +40,14 @@
       "defect": "A lane is registered on a feed that cannot say where in a commit it stands.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
           "find": "InterestKind::KeyedRows => form.positioned && !form.of_owner,",
           "replace": "InterestKind::KeyedRows => !form.of_owner,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
           "function": "registers",
           "category": "postcondition not satisfied"
         }
@@ -57,14 +57,14 @@
       "defect": "An owner feed registers an answer that its reader holds.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
           "find": "InterestKind::Answer => !form.of_owner,",
           "replace": "InterestKind::Answer => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
           "function": "registers",
           "category": "postcondition not satisfied"
         }
@@ -74,14 +74,14 @@
       "defect": "A target that the server does not know is registered.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
           "find": "        InterestKind::Unnamed => false,",
           "replace": "        InterestKind::Unnamed => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
           "function": "registers",
           "category": "postcondition not satisfied"
         }
@@ -91,14 +91,14 @@
       "defect": "A registration takes the id of a live interest.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
           "find": "    !live && match kind {",
           "replace": "    match kind {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
           "function": "registers",
           "category": "postcondition not satisfied"
         }
@@ -108,14 +108,14 @@
       "defect": "A registration replaces the authority of a handle that is in use.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
           "find": "renews: bool) -> bool { held == renews }",
           "replace": "renews: bool) -> bool { held || !renews }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
           "function": "names_authority",
           "category": "postcondition not satisfied"
         }
@@ -125,14 +125,14 @@
       "defect": "A subscription starts at the cut of another database.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
           "find": "    id == 16 && cut_is_its_own && cursor <= most_cursor\n",
           "replace": "    id == 16 && cursor <= most_cursor\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
           "function": "subscribes",
           "category": "postcondition not satisfied"
         }

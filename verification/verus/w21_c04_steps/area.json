@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for the wire form of a loss, pages of forks, root sections, the end of a process, canonical sizes and cut times.",
   "caller_sources": [
-    "rust/crates/adapter-server/src/cell/lifecycle/reads.rs",
+    "rust/crates/adapter-services/src/cell/lifecycle/reads.rs",
     "rust/crates/fold-persisted/src/catalog/pages/section_sizes.rs",
     "rust/crates/host/src/driver.rs",
     "rust/crates/value/src/canonical_size.rs",
@@ -16,13 +16,13 @@
   ],
   "required_functions": {
     "proof::laws::a_field_charges_one_tag_then_its_name_and_value": "verification/verus/w21_c04_steps/laws.rs",
-    "proof::fork_page_step::takes_more": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
-    "proof::fork_page_step::passed_over": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
-    "proof::fork_page_step::count_fork": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+    "proof::fork_page_step::takes_more": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
+    "proof::fork_page_step::passed_over": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
+    "proof::fork_page_step::count_fork": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
     "proof::laws::a_hidden_suffix_is_charged_at_the_next_visible_fork": "verification/verus/w21_c04_steps/laws.rs",
-    "proof::fork_page_step::page_end": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
-    "proof::fork_page_step::withheld": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
-    "proof::fork_page_step::finish_page": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+    "proof::fork_page_step::page_end": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
+    "proof::fork_page_step::withheld": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
+    "proof::fork_page_step::finish_page": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
     "proof::laws::finishing_two_fork_pages": "verification/verus/w21_c04_steps/laws.rs",
     "proof::section_step::section_page": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
     "proof::section_step::lies_on": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
@@ -60,14 +60,14 @@
       "defect": "The caller loses the count of hidden forks before the cursor.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
           "find": "        (passed_over(named_over, trailing), 0)",
           "replace": "        (named_over, 0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
           "function": "count_fork",
           "category": "postcondition not satisfied"
         }
@@ -94,14 +94,14 @@
       "defect": "The last visible name becomes a cursor even after the final batch.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
           "find": "Some((count, if follows { last } else { None }))",
           "replace": "Some((count, last))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
           "function": "finish_page",
           "category": "postcondition not satisfied"
         }
@@ -111,14 +111,14 @@
       "defect": "The cursor includes the hidden suffix in its count and the next page sees that suffix again.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
           "find": "match withheld(end, named_over, trailing)",
           "replace": "match withheld(PageEnd::Last, named_over, trailing)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
           "function": "finish_page",
           "category": "postcondition not satisfied"
         }
@@ -128,14 +128,14 @@
       "defect": "Keeps a closed answer once the list is open again.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
           "find": "    !told || open\n",
           "replace": "    !told\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
           "function": "takes_more",
           "category": "postcondition not satisfied"
         }
@@ -145,14 +145,14 @@
       "defect": "Forgets the forks that were withheld just before the one named.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
           "find": "{ named_over + trailing } else { u64::MAX }\n}",
           "replace": "{ named_over } else { u64::MAX }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
           "function": "passed_over",
           "category": "postcondition not satisfied"
         }
@@ -162,14 +162,14 @@
       "defect": "Ends the list where forks follow that no cursor can reach.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
           "find": "        PageEnd::Unnamed\n    }",
           "replace": "        PageEnd::Last\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
           "function": "page_end",
           "category": "postcondition not satisfied"
         }
@@ -179,14 +179,14 @@
       "defect": "Counts on this page the forks that the next one counts again.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
           "find": "        PageEnd::Cursor => Some(named_over),\n        PageEnd::Unnamed => None,\n",
           "replace": "        PageEnd::Cursor => Some(passed_over(named_over, trailing)),\n        PageEnd::Unnamed => None,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/reads/fork_page_step.rs",
           "function": "withheld",
           "category": "postcondition not satisfied"
         }

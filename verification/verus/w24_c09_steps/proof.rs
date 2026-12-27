@@ -8,7 +8,7 @@ mod submit_refusal_step;
 mod store_admission_step;
 #[path = "../../../rust/crates/schema-vocab/src/relation_types_step.rs"]
 mod relation_types_step;
-#[path = "../../../rust/crates/adapter-server/src/data/service/call_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/data/service/call_step.rs"]
 mod call_step;
 
 mod laws;

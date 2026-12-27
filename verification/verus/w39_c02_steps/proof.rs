@@ -10,7 +10,7 @@ mod view_step;
 mod upkeep_step;
 #[path = "../../../rust/crates/log/src/head_annex/head_annex_w39_step.rs"]
 mod head_annex_w39_step;
-#[path = "../../../rust/crates/adapter-server/src/admin/cell_operator/order_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/admin/cell_operator/order_step.rs"]
 mod order_step;
 
 mod laws;

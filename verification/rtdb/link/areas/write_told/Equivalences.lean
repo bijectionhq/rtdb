@@ -2,7 +2,7 @@ import RTDB.Link.Generated
 import RTDB.Core.WriteTold
 
 /-! `value/src/ending.rs` `told_not_applied` is the contract of `WriteState::effect`, and `left_open` of
-`adapter-server/src/protocol/status/effect.rs` that of `behind_error`. Both are the definitions of Lean `RTDB.Core.WriteTold`,
+`adapter-services/src/protocol/status/effect.rs` that of `behind_error`. Both are the definitions of Lean `RTDB.Core.WriteTold`,
 which `RTDB.System.NotTaken` reads. -/
 
 namespace RTDB.Link.write_told

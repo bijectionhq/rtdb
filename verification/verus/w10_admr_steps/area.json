@@ -1,12 +1,12 @@
 {
-  "summary": "Pure Verus-verified state machines and decision steps carved out of read-tiers (disk_cache), database (read_capture), adapter-server (cell/heads/route, protocol/decode/cell, cell/heads/route/owner_feed), and maintenance (jobs/domain).",
+  "summary": "Pure Verus-verified state machines and decision steps carved out of read-tiers (disk_cache), database (read_capture), adapter-services (cell/heads/route, protocol/decode/cell, cell/heads/route/owner_feed), and maintenance (jobs/domain).",
   "caller_sources": [
     "rust/crates/read-tiers/src/disk_cache.rs",
     "rust/crates/adapter-feeds/src/read_capture.rs",
-    "rust/crates/adapter-server/src/cell/heads/route.rs",
+    "rust/crates/adapter-services/src/cell/heads/route.rs",
     "rust/crates/maintenance/src/jobs/domain.rs",
-    "rust/crates/adapter-server/src/protocol/decode/cell.rs",
-    "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
+    "rust/crates/adapter-services/src/protocol/decode/cell.rs",
+    "rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs"
   ],
   "flags": [
     "--edition",
@@ -39,16 +39,16 @@
     "proof::read_capture_step::needs_left_rows_reload": "rust/crates/adapter-feeds/src/read_capture_step.rs",
     "proof::read_capture_step::needs_residency_load": "rust/crates/adapter-feeds/src/read_capture_step.rs",
     "proof::read_capture_step::floor_check_action": "rust/crates/adapter-feeds/src/read_capture_step.rs",
-    "proof::route_step::birth_generation_unchanged": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
-    "proof::route_step::capability_name_matches": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
-    "proof::route_step::confirmed_or_end_checks_capability": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
-    "proof::route_step::trust_root_lookup_admitted": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
-    "proof::route_step::classify_confirmed": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
-    "proof::route_step::map_lineage_policy": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
-    "proof::route_step::renewed_wall_micros": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
-    "proof::route_step::served_outcome_kind": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
-    "proof::route_step::fork_birth_is_imported": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
-    "proof::route_step::opened_scope_audience_salt_present": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
+    "proof::route_step::birth_generation_unchanged": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
+    "proof::route_step::capability_name_matches": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
+    "proof::route_step::confirmed_or_end_checks_capability": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
+    "proof::route_step::trust_root_lookup_admitted": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
+    "proof::route_step::classify_confirmed": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
+    "proof::route_step::map_lineage_policy": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
+    "proof::route_step::renewed_wall_micros": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
+    "proof::route_step::served_outcome_kind": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
+    "proof::route_step::fork_birth_is_imported": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
+    "proof::route_step::opened_scope_audience_salt_present": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
     "proof::domain_step::classify_job_refusal": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
     "proof::domain_step::classify_removal_report": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
     "proof::domain_step::measured_rate_is_slow": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
@@ -64,39 +64,39 @@
     "proof::domain_step::cold_offload_gate": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
     "proof::domain_step::finalize_job_execution": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
     "proof::domain_step::offload_run_masked": "rust/crates/maintenance/src/jobs/domain/domain_step.rs",
-    "proof::cell_step::check_selector_places": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
-    "proof::cell_step::writer_continuation_restored_valid": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
-    "proof::cell_step::seal_history_genesis_within": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
-    "proof::cell_step::restore_chain_marker_valid": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
-    "proof::cell_step::pool_watch_follow_within": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
-    "proof::cell_step::fired_deadline_narrowed": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
-    "proof::cell_step::due_table_valid": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
-    "proof::cell_step::confirm_scopes_nonempty": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
-    "proof::cell_step::attach_route_name_valid": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
-    "proof::cell_step::seal_terminal_successor_nil_order": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
-    "proof::cell_step::split_child_distinct": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
-    "proof::cell_step::scope_writer_epoch_valid": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
-    "proof::cell_step::route_wait_clamped": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
-    "proof::cell_step::list_forks_has_after": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
-    "proof::cell_step::lifecycle_mode_admitted": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
-    "proof::owner_feed_step::unauthorized_masked_as_unknown": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
-    "proof::owner_feed_step::owner_feed_target_version": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
-    "proof::owner_feed_step::owner_interest_auth_action": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
-    "proof::owner_feed_step::same_owner_authority": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
-    "proof::owner_feed_step::classify_owner_certify": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
-    "proof::owner_feed_step::owner_feed_scope_matches_table": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
-    "proof::owner_feed_step::owner_authority_unchanged": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
-    "proof::owner_feed_step::owner_page_has_lapsed": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
-    "proof::owner_feed_step::owner_feed_table_admitted": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
-    "proof::owner_feed_step::owner_feed_capture_step": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
+    "proof::cell_step::check_selector_places": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
+    "proof::cell_step::writer_continuation_restored_valid": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
+    "proof::cell_step::seal_history_genesis_within": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
+    "proof::cell_step::restore_chain_marker_valid": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
+    "proof::cell_step::pool_watch_follow_within": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
+    "proof::cell_step::fired_deadline_narrowed": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
+    "proof::cell_step::due_table_valid": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
+    "proof::cell_step::confirm_scopes_nonempty": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
+    "proof::cell_step::attach_route_name_valid": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
+    "proof::cell_step::seal_terminal_successor_nil_order": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
+    "proof::cell_step::split_child_distinct": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
+    "proof::cell_step::scope_writer_epoch_valid": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
+    "proof::cell_step::route_wait_clamped": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
+    "proof::cell_step::list_forks_has_after": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
+    "proof::cell_step::lifecycle_mode_admitted": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
+    "proof::owner_feed_step::unauthorized_masked_as_unknown": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
+    "proof::owner_feed_step::owner_feed_target_version": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
+    "proof::owner_feed_step::owner_interest_auth_action": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
+    "proof::owner_feed_step::same_owner_authority": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
+    "proof::owner_feed_step::classify_owner_certify": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
+    "proof::owner_feed_step::owner_feed_scope_matches_table": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
+    "proof::owner_feed_step::owner_authority_unchanged": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
+    "proof::owner_feed_step::owner_page_has_lapsed": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
+    "proof::owner_feed_step::owner_feed_table_admitted": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
+    "proof::owner_feed_step::owner_feed_capture_step": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
     "proof::laws::disk_cache_geometry_and_storage_sound": "verification/verus/w10_admr_steps/laws.rs",
     "proof::laws::route_trust_root_and_opening_sound": "verification/verus/w10_admr_steps/laws.rs",
     "proof::laws::domain_jobs_root_and_offload_sound": "verification/verus/w10_admr_steps/laws.rs",
     "proof::laws::cell_decode_epoch_and_wait_sound": "verification/verus/w10_admr_steps/laws.rs",
     "proof::laws::owner_feed_auth_and_authority_sound": "verification/verus/w10_admr_steps/laws.rs",
     "proof::laws::read_capture_residency_and_digest_sound": "verification/verus/w10_admr_steps/laws.rs",
-    "proof::route_step::capable_binding_step": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
-    "proof::route_step::subscribe_feed_gate": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs"
+    "proof::route_step::capable_binding_step": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
+    "proof::route_step::subscribe_feed_gate": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs"
   },
   "controls": {
     "w10_disk_cache_open_capacity_allows_zero": {
@@ -494,14 +494,14 @@
       "defect": "birth_generation_unchanged uses <= instead of ==.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
           "find": "pub fn birth_generation_unchanged(initial: u64, rechecked: u64) -> bool {\n    initial == rechecked\n}",
           "replace": "pub fn birth_generation_unchanged(initial: u64, rechecked: u64) -> bool {\n    initial <= rechecked\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
           "function": "birth_generation_unchanged",
           "category": "postcondition not satisfied"
         }
@@ -511,14 +511,14 @@
       "defect": "capability_name_matches uses && instead of ||.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
           "find": "pub fn capability_name_matches(matches_published: bool, matches_db_id: bool) -> bool {\n    matches_published || matches_db_id\n}",
           "replace": "pub fn capability_name_matches(matches_published: bool, matches_db_id: bool) -> bool {\n    matches_published && matches_db_id\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
           "function": "capability_name_matches",
           "category": "postcondition not satisfied"
         }
@@ -528,14 +528,14 @@
       "defect": "confirmed_or_end_checks_capability skips same_cell check.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
           "find": "    has_capability && elsewhere && same_cell",
           "replace": "    has_capability && elsewhere"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
           "function": "confirmed_or_end_checks_capability",
           "category": "postcondition not satisfied"
         }
@@ -545,14 +545,14 @@
       "defect": "trust_root_lookup_admitted ignores has_pool_watch.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
           "find": "pub fn trust_root_lookup_admitted(same_cell: bool, has_pool_watch: bool) -> bool {\n    same_cell && has_pool_watch\n}",
           "replace": "pub fn trust_root_lookup_admitted(same_cell: bool, has_pool_watch: bool) -> bool {\n    same_cell\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
           "function": "trust_root_lookup_admitted",
           "category": "postcondition not satisfied"
         }
@@ -562,14 +562,14 @@
       "defect": "classify_confirmed maps forbidden to Unread.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
           "find": "    } else if is_forbidden {\n        SeenOutcome::Refused",
           "replace": "    } else if is_forbidden {\n        SeenOutcome::Unread"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
           "function": "classify_confirmed",
           "category": "postcondition not satisfied"
         }
@@ -579,14 +579,14 @@
       "defect": "map_lineage_policy returns Data for Ledger.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
           "find": "    if is_immutable {\n        WireLineagePolicy::Immutable",
           "replace": "    if is_immutable {\n        WireLineagePolicy::Mutable"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
           "function": "map_lineage_policy",
           "category": "postcondition not satisfied"
         }
@@ -596,14 +596,14 @@
       "defect": "renewed_wall_micros returns 0 instead of i64::MAX when unwatched.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
           "find": "    if has_watch { watch_micros } else { i64::MAX }",
           "replace": "    if has_watch { watch_micros } else { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
           "function": "renewed_wall_micros",
           "category": "postcondition not satisfied"
         }
@@ -613,14 +613,14 @@
       "defect": "served_outcome_kind maps Moved to Gone.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
           "find": "    } else if is_moved {\n        ServedKind::Moved",
           "replace": "    } else if is_moved {\n        ServedKind::Gone"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
           "function": "served_outcome_kind",
           "category": "postcondition not satisfied"
         }
@@ -630,14 +630,14 @@
       "defect": "fork_birth_is_imported ignores has_imported_root.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
           "find": "pub fn fork_birth_is_imported(is_forked: bool, has_imported_root: bool) -> bool {\n    is_forked && has_imported_root\n}",
           "replace": "pub fn fork_birth_is_imported(is_forked: bool, has_imported_root: bool) -> bool {\n    is_forked\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
           "function": "fork_birth_is_imported",
           "category": "postcondition not satisfied"
         }
@@ -647,14 +647,14 @@
       "defect": "opened_scope_audience_salt_present ignores published birth.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
           "find": "pub fn opened_scope_audience_salt_present(has_birth: bool, has_seed: bool) -> bool {\n    has_birth && has_seed\n}",
           "replace": "pub fn opened_scope_audience_salt_present(has_birth: bool, has_seed: bool) -> bool {\n    has_seed\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
           "function": "opened_scope_audience_salt_present",
           "category": "postcondition not satisfied"
         }
@@ -919,14 +919,14 @@
       "defect": "check_selector_places accepts duplicate places.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "find": "    } else if unique_count != count {\n        SelectorPlacesCheck::Duplicate",
           "replace": "    } else if unique_count != count {\n        SelectorPlacesCheck::Valid"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "function": "check_selector_places",
           "category": "postcondition not satisfied"
         }
@@ -936,14 +936,14 @@
       "defect": "writer_continuation_restored_valid allows zero restored_at.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "find": "pub fn writer_continuation_restored_valid(has_restored: bool, restored_at: u64) -> bool {\n    !has_restored || restored_at > 0\n}",
           "replace": "pub fn writer_continuation_restored_valid(has_restored: bool, restored_at: u64) -> bool {\n    !has_restored || restored_at >= 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "function": "writer_continuation_restored_valid",
           "category": "postcondition not satisfied"
         }
@@ -953,14 +953,14 @@
       "defect": "seal_history_genesis_within rejects genesis equal to through.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "find": "pub fn seal_history_genesis_within(genesis_pos: u64, through_pos: u64) -> bool {\n    genesis_pos <= through_pos\n}",
           "replace": "pub fn seal_history_genesis_within(genesis_pos: u64, through_pos: u64) -> bool {\n    genesis_pos < through_pos\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "function": "seal_history_genesis_within",
           "category": "postcondition not satisfied"
         }
@@ -970,14 +970,14 @@
       "defect": "restore_chain_marker_valid rejects absent marker.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "find": "pub fn restore_chain_marker_valid(has_marker: bool, marker: u64) -> bool {\n    !has_marker || marker > 0\n}",
           "replace": "pub fn restore_chain_marker_valid(has_marker: bool, marker: u64) -> bool {\n    marker > 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "function": "restore_chain_marker_valid",
           "category": "postcondition not satisfied"
         }
@@ -987,14 +987,14 @@
       "defect": "pool_watch_follow_within rejects exact max_followed.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "find": "pub fn pool_watch_follow_within(count: usize, max_followed: usize) -> bool {\n    count <= max_followed\n}",
           "replace": "pub fn pool_watch_follow_within(count: usize, max_followed: usize) -> bool {\n    count < max_followed\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "function": "pool_watch_follow_within",
           "category": "postcondition not satisfied"
         }
@@ -1004,14 +1004,14 @@
       "defect": "fired_deadline_narrowed uses && instead of ||.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "find": "pub fn fired_deadline_narrowed(purpose_nonempty: bool, prefix_nonempty: bool) -> bool {\n    purpose_nonempty || prefix_nonempty\n}",
           "replace": "pub fn fired_deadline_narrowed(purpose_nonempty: bool, prefix_nonempty: bool) -> bool {\n    purpose_nonempty && prefix_nonempty\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "function": "fired_deadline_narrowed",
           "category": "postcondition not satisfied"
         }
@@ -1021,14 +1021,14 @@
       "defect": "due_table_valid omits name_nonempty check.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "find": "pub fn due_table_valid(has_table: bool, schema_nonempty: bool, name_nonempty: bool) -> bool {\n    has_table && schema_nonempty && name_nonempty\n}",
           "replace": "pub fn due_table_valid(has_table: bool, schema_nonempty: bool, name_nonempty: bool) -> bool {\n    has_table && schema_nonempty\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "function": "due_table_valid",
           "category": "postcondition not satisfied"
         }
@@ -1038,14 +1038,14 @@
       "defect": "confirm_scopes_nonempty allows empty batch.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "find": "pub fn confirm_scopes_nonempty(count: usize) -> bool {\n    count > 0\n}",
           "replace": "pub fn confirm_scopes_nonempty(count: usize) -> bool {\n    count >= 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "function": "confirm_scopes_nonempty",
           "category": "postcondition not satisfied"
         }
@@ -1055,14 +1055,14 @@
       "defect": "attach_route_name_valid rejects absent route name.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "find": "pub fn attach_route_name_valid(has_name: bool, name_nonempty: bool) -> bool {\n    !has_name || name_nonempty\n}",
           "replace": "pub fn attach_route_name_valid(has_name: bool, name_nonempty: bool) -> bool {\n    name_nonempty\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "function": "attach_route_name_valid",
           "category": "postcondition not satisfied"
         }
@@ -1072,14 +1072,14 @@
       "defect": "seal_terminal_successor_nil_order ignores is_order_mode.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "find": "pub fn seal_terminal_successor_nil_order(successor_is_nil: bool, is_order_mode: bool) -> bool {\n    successor_is_nil && is_order_mode\n}",
           "replace": "pub fn seal_terminal_successor_nil_order(successor_is_nil: bool, is_order_mode: bool) -> bool {\n    successor_is_nil\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "function": "seal_terminal_successor_nil_order",
           "category": "postcondition not satisfied"
         }
@@ -1089,14 +1089,14 @@
       "defect": "split_child_distinct ignores newly_inserted.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "find": "pub fn split_child_distinct(differs_from_parent: bool, newly_inserted: bool) -> bool {\n    differs_from_parent && newly_inserted\n}",
           "replace": "pub fn split_child_distinct(differs_from_parent: bool, newly_inserted: bool) -> bool {\n    differs_from_parent\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "function": "split_child_distinct",
           "category": "postcondition not satisfied"
         }
@@ -1106,14 +1106,14 @@
       "defect": "scope_writer_epoch_valid allows epoch 0.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "find": "pub fn scope_writer_epoch_valid(writer_epoch: u64) -> bool {\n    writer_epoch > 0\n}",
           "replace": "pub fn scope_writer_epoch_valid(writer_epoch: u64) -> bool {\n    writer_epoch >= 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "function": "scope_writer_epoch_valid",
           "category": "postcondition not satisfied"
         }
@@ -1123,14 +1123,14 @@
       "defect": "route_wait_clamped returns unclamped wait_millis.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "find": "    if w <= max_wait_millis { w } else { max_wait_millis }",
           "replace": "    w"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "function": "route_wait_clamped",
           "category": "postcondition not satisfied"
         }
@@ -1140,14 +1140,14 @@
       "defect": "list_forks_has_after ignores 1-byte after cursor.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "find": "pub fn list_forks_has_after(after_len: usize) -> bool {\n    after_len > 0\n}",
           "replace": "pub fn list_forks_has_after(after_len: usize) -> bool {\n    after_len > 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "function": "list_forks_has_after",
           "category": "postcondition not satisfied"
         }
@@ -1157,14 +1157,14 @@
       "defect": "lifecycle_mode_admitted admits Unspecified.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "find": "pub fn lifecycle_mode_admitted(known_variant: bool, is_unspecified: bool) -> bool {\n    known_variant && !is_unspecified\n}",
           "replace": "pub fn lifecycle_mode_admitted(known_variant: bool, is_unspecified: bool) -> bool {\n    known_variant\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/cell_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "function": "lifecycle_mode_admitted",
           "category": "postcondition not satisfied"
         }
@@ -1174,14 +1174,14 @@
       "defect": "unauthorized_masked_as_unknown masks refusals with a root_id.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
           "find": "pub fn unauthorized_masked_as_unknown(is_unauthorized: bool, has_root_id: bool) -> bool {\n    is_unauthorized && !has_root_id\n}",
           "replace": "pub fn unauthorized_masked_as_unknown(is_unauthorized: bool, has_root_id: bool) -> bool {\n    is_unauthorized\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
           "function": "unauthorized_masked_as_unknown",
           "category": "postcondition not satisfied"
         }
@@ -1191,14 +1191,14 @@
       "defect": "owner_feed_target_version returns 0 instead of u64::MAX when unbounded.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
           "find": "    if has_through { through } else { u64::MAX }",
           "replace": "    if has_through { through } else { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
           "function": "owner_feed_target_version",
           "category": "postcondition not satisfied"
         }
@@ -1208,14 +1208,14 @@
       "defect": "owner_interest_auth_action reuses capability opener without a chain.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
           "find": "        if opener_is_capability {\n            OwnerInterestAuthAction::RejectCapabilityWithoutChain",
           "replace": "        if opener_is_capability {\n            OwnerInterestAuthAction::ReuseOpener"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
           "function": "owner_interest_auth_action",
           "category": "postcondition not satisfied"
         }
@@ -1225,14 +1225,14 @@
       "defect": "same_owner_authority ignores receipt namespace equality.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
           "find": "pub fn same_owner_authority(same_user: bool, same_receipt_ns: bool) -> bool {\n    same_user && same_receipt_ns\n}",
           "replace": "pub fn same_owner_authority(same_user: bool, same_receipt_ns: bool) -> bool {\n    same_user\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
           "function": "same_owner_authority",
           "category": "postcondition not satisfied"
         }
@@ -1242,14 +1242,14 @@
       "defect": "classify_owner_certify maps needs_certificate to Refused.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
           "find": "    } else if needs_certificate {\n        CertifyStep::Waiting",
           "replace": "    } else if needs_certificate {\n        CertifyStep::Refused"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
           "function": "classify_owner_certify",
           "category": "postcondition not satisfied"
         }
@@ -1259,14 +1259,14 @@
       "defect": "owner_feed_scope_matches_table ignores single_table check.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
           "find": "pub fn owner_feed_scope_matches_table(single_table: bool, same_table: bool) -> bool {\n    single_table && same_table\n}",
           "replace": "pub fn owner_feed_scope_matches_table(single_table: bool, same_table: bool) -> bool {\n    same_table\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
           "function": "owner_feed_scope_matches_table",
           "category": "postcondition not satisfied"
         }
@@ -1276,14 +1276,14 @@
       "defect": "owner_authority_unchanged ignores route generation.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
           "find": "pub fn owner_authority_unchanged(same_binding: bool, same_generation: bool) -> bool {\n    same_binding && same_generation\n}",
           "replace": "pub fn owner_authority_unchanged(same_binding: bool, same_generation: bool) -> bool {\n    same_binding\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
           "function": "owner_authority_unchanged",
           "category": "postcondition not satisfied"
         }
@@ -1293,14 +1293,14 @@
       "defect": "owner_page_has_lapsed ignores a single lapsed authority.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
           "find": "pub fn owner_page_has_lapsed(lapsed_count: usize) -> bool {\n    lapsed_count > 0\n}",
           "replace": "pub fn owner_page_has_lapsed(lapsed_count: usize) -> bool {\n    lapsed_count > 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
           "function": "owner_page_has_lapsed",
           "category": "postcondition not satisfied"
         }
@@ -1310,14 +1310,14 @@
       "defect": "owner_feed_table_admitted ignores table equality.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
           "find": "pub fn owner_feed_table_admitted(table_matches: bool, has_authority: bool) -> bool {\n    table_matches && has_authority\n}",
           "replace": "pub fn owner_feed_table_admitted(table_matches: bool, has_authority: bool) -> bool {\n    has_authority\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
           "function": "owner_feed_table_admitted",
           "category": "postcondition not satisfied"
         }
@@ -1327,14 +1327,14 @@
       "defect": "owner_feed_capture_step skips pin verification when a pin is bound.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
           "find": "    } else if has_pin {\n        OwnerCaptureStep::VerifyPin",
           "replace": "    } else if has_pin {\n        OwnerCaptureStep::Ready"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/owner_feed_step.rs",
           "function": "owner_feed_capture_step",
           "category": "postcondition not satisfied"
         }
@@ -1344,14 +1344,14 @@
       "defect": "capable_binding_step maps wrong pool to Admitted.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
           "find": "    } else if in_serving_pool {\n        CapableBindingStep::Admitted",
           "replace": "    } else if !in_serving_pool {\n        CapableBindingStep::Admitted"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
           "function": "capable_binding_step",
           "category": "postcondition not satisfied"
         }
@@ -1361,14 +1361,14 @@
       "defect": "subscribe_feed_gate maps BadEpoch to Ready.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
           "find": "    if !without_epoch {\n        SubscribeGate::BadEpoch",
           "replace": "    if !without_epoch {\n        SubscribeGate::Ready"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/route_step.rs",
           "function": "subscribe_feed_gate",
           "category": "postcondition not satisfied"
         }

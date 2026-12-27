@@ -78,7 +78,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/admin/operator.rs"
+        "rust/crates/adapter-services/src/admin/operator.rs"
       ],
       "require": {
         "the operator validates the principal width before recording its immutable row": "(?s)path::REVOKE_PRINCIPAL => authorized!\\(RevokePrincipalRequest, Write.*?principal: b\\.principal\\.as_slice\\(\\)\\.try_into\\(\\)\\.map_err\\(.*?s\\.cell\\.plane\\.revoke_principal\\(principal\\)\\.await"
@@ -86,7 +86,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/admin/operator.rs"
+        "rust/crates/adapter-services/src/admin/operator.rs"
       ],
       "require": {
         "only operator dispatch admits a bounded terminal revocation": "(?s)let limit = Some\\(step::message_limit\\(http\\.uri\\(\\)\\.path\\(\\) == path::REVOKE_PRINCIPAL, crate::cell::service::MAX_MESSAGE_BYTES\\)\\);.*?CheckedRequestCodec::default\\(\\), limit, limit.*?path::REVOKE_PRINCIPAL => authorized!"

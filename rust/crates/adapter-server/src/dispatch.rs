@@ -3,16 +3,17 @@
 use std::{convert::Infallible, future::Future};
 
 use futures::{Stream, future::BoxFuture};
-use rtdb_grpc::request_body::DecodeMemory;
 use tonic::{
     Request, Response, Status, Streaming,
     codec::Codec,
     server::{Grpc, ServerStreamingService, StreamingService, UnaryService},
 };
 
-pub(crate) type HttpReply = BoxFuture<'static, Result<http::Response<tonic::body::Body>, Infallible>>;
+pub const MAX_MESSAGE_BYTES: usize = rtdb_wire::limits::MAX_MESSAGE_BYTES;
 
-pub(crate) fn grpc<C: Codec>(codec: C, decode: Option<usize>, encode: Option<usize>) -> Grpc<C> {
+pub type HttpReply = BoxFuture<'static, Result<http::Response<tonic::body::Body>, Infallible>>;
+
+pub fn grpc<C: Codec>(codec: C, decode: Option<usize>, encode: Option<usize>) -> Grpc<C> {
     let mut grpc = Grpc::new(codec);
     if let Some(limit) = decode {
         grpc = grpc.max_decoding_message_size(limit);
@@ -23,28 +24,23 @@ pub(crate) fn grpc<C: Codec>(codec: C, decode: Option<usize>, encode: Option<usi
     grpc
 }
 
-/// A codec that charges each request before it decodes it. A codec by itself has a budget of its own.
-pub(crate) trait Charging: Sized {
-    fn charging(self, memory: DecodeMemory) -> Self;
-}
-
 /// Where the requests of a call are charged, by the shape of the call.
-pub(crate) mod memory {
+pub mod memory {
     use rtdb_grpc::request_body::DecodeMemory;
 
     /// The handler has the one request for as long as it runs.
-    pub(crate) fn unary(call: &http::Extensions) -> DecodeMemory { DecodeMemory::of(call) }
+    pub fn unary(call: &http::Extensions) -> DecodeMemory { DecodeMemory::of(call) }
 
-    pub(crate) fn server_streaming(call: &http::Extensions) -> DecodeMemory { DecodeMemory::of(call) }
+    pub fn server_streaming(call: &http::Extensions) -> DecodeMemory { DecodeMemory::of(call) }
 
     /// The handler charges what it keeps of each request.
-    pub(crate) fn streaming(call: &http::Extensions) -> DecodeMemory { DecodeMemory::of(call).passing() }
+    pub fn streaming(call: &http::Extensions) -> DecodeMemory { DecodeMemory::of(call).passing() }
 }
 
-pub(crate) struct Handler<F>(Option<F>);
+pub struct Handler<F>(Option<F>);
 
 impl<F> Handler<F> {
-    pub(crate) fn new(call: F) -> Self {
+    pub fn new(call: F) -> Self {
         Self(Some(call))
     }
 
@@ -97,32 +93,31 @@ where
     }
 }
 
+#[macro_export]
 macro_rules! streaming_route {
     ($shape:ident, $request:expr, $call:expr, $codec:expr, $decode:expr, $encode:expr) => {{
         let method = $crate::dispatch::Handler::new($call);
         let request = $request;
         Box::pin(async move {
-            let codec = $crate::dispatch::Charging::charging($codec, $crate::dispatch::memory::$shape(request.extensions()));
+            let codec = ($codec).charging($crate::dispatch::memory::$shape(request.extensions()));
             let mut grpc = $crate::dispatch::grpc(codec, $decode, $encode);
             Ok(grpc.$shape(method, request).await)
         })
     }};
 }
 
+#[macro_export]
 macro_rules! unary_route {
-    ($service:expr, $request:expr, $handler:ident, $req:ty, $reply:ty) => {
-        $crate::dispatch::unary_route!($service, $request, $handler, $req, $reply, $crate::protocol::decode::data::CheckedRequestCodec::default())
-    };
     ($service:expr, $request:expr, $handler:ident, $req:ty, $reply:ty, $codec:expr) => {
-        $crate::dispatch::unary_route!(
+        $crate::unary_route!(
             $service, $request, $handler, $req, $reply, $codec,
-            Some($crate::protocol::change_feed::MAX_GRPC_MESSAGE_BYTES),
-            Some($crate::protocol::change_feed::MAX_GRPC_MESSAGE_BYTES)
+            Some($crate::dispatch::MAX_MESSAGE_BYTES),
+            Some($crate::dispatch::MAX_MESSAGE_BYTES)
         )
     };
     ($service:expr, $request:expr, $handler:ident, $req:ty, $reply:ty, $codec:expr, $decode:expr, $encode:expr) => {{
         let service = $service;
-        $crate::dispatch::streaming_route!(
+        $crate::streaming_route!(
             unary, $request, move |request: tonic::Request<$req>| async move {
                 let response: tonic::Response<$reply> = service.$handler(request).await?;
                 Ok(response)
@@ -131,6 +126,7 @@ macro_rules! unary_route {
     }};
 }
 
+#[macro_export]
 macro_rules! http_service {
     ($service:ty) => {
         impl tower::Service<http::Request<tonic::body::Body>> for $service {
@@ -149,4 +145,20 @@ macro_rules! http_service {
     };
 }
 
-pub(crate) use {http_service, streaming_route, unary_route};
+#[cfg(test)]
+mod tests {
+    use futures::FutureExt;
+    use tonic::{Request, Response, Status, server::UnaryService};
+
+    use super::Handler;
+
+    #[test]
+    fn unary_dispatch_preserves_the_request_and_the_handlers_refusal() {
+        let mut handler = Handler::new(|request: Request<u64>| async move {
+            assert_eq!(request.into_inner(), 17);
+            Err::<Response<()>, _>(Status::permission_denied("denied"))
+        });
+        let refused = UnaryService::call(&mut handler, Request::new(17)).now_or_never().unwrap().unwrap_err();
+        assert_eq!(refused.code(), tonic::Code::PermissionDenied);
+    }
+}

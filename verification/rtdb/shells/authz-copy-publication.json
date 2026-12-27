@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/decode/cell.rs"
+        "rust/crates/adapter-services/src/protocol/decode/cell.rs"
       ],
       "require": {
         "the two Attach dispositions are mutually exclusive": "let named = audience\\(\\s*request\\.audience\\.is_some\\(\\), request\\.fresh_audience\\.is_some\\(\\), request\\.fresh_publication_consent\\.is_some\\(\\),\\s*\\);(?s:.*?)Audience::TwoNamed => Err\\(",
@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/lifecycle.rs"
+        "rust/crates/adapter-services/src/cell/lifecycle.rs"
       ],
       "require": {
         "first attachment requires explicit Export before resolving a fresh source": "(?s)AttachAudience::Fresh \\{ \\.\\. \\}\\)\\).*?capability\\.held_rights\\(\\)\\.contains\\(rtdb_auth::Right::Export\\).*?Access::admits_copy_export.*?return Err\\(Refused::before_order\\(Reason::Forbidden\\(Empty \\{\\}\\)\\)\\);.*?self\\.api\\.dispatch"

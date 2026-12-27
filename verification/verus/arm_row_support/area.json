@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/typed-model/src/submit.rs",
     "rust/crates/tx/src/publication.rs",
-    "rust/crates/adapter-server/src/protocol/native.rs"
+    "rust/crates/adapter-services/src/protocol/native.rs"
   ],
   "flags": [
     "--no-external-by-default"

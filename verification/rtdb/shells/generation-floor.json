@@ -122,7 +122,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/decode/data.rs"
+        "rust/crates/adapter-services/src/protocol/decode/data.rs"
       ],
       "require": {
         "write frames reject retired fields before Prost discards them": "(?s)fn decode_checked_request[^\\n]*\\n\\s*let walked = check_request_fields::<M>\\(&frame\\)\\.map_err\\(refused_frame\\)\\?;\\s*let _charged = charge_walked\\(walked, memory\\)\\?;\\s*M::decode\\(frame\\)"
@@ -147,7 +147,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/service.rs"
+        "rust/crates/adapter-services/src/data/service.rs"
       ],
       "require": {
         "submit ingress uses the write frame codec": "data_paths::SUBMIT\\s+=>\\s+streaming_route!\\(\\s+streaming,\\s+request,\\s+move\\s+\\|request:\\s+Request<Streaming<SubmitRequest>>\\|\\s+async\\s+move\\s+\\{\\s+service\\.submit\\(request\\)\\.await\\.map_err\\(WriteStatus::into_status\\)\\s+\\},\\s+CheckedRequestCodec::default\\(\\),\\s+Some\\(MAX_MESSAGE_BYTES\\),\\s+Some\\(MAX_MESSAGE_BYTES\\)\\s+\\),",

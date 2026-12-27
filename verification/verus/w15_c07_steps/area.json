@@ -4,7 +4,7 @@
     "rust/crates/geometry/src/predicates/prepared.rs",
     "rust/crates/cell/src/head_access/row_deadlines.rs",
     "rust/crates/typed-memory/src/memory.rs",
-    "rust/crates/adapter-server/src/protocol/pages.rs",
+    "rust/crates/adapter-services/src/protocol/pages.rs",
     "rust/crates/pg-codec/src/text.rs",
     "rust/crates/value/src/array_text.rs"
   ],
@@ -16,22 +16,22 @@
     "silent"
   ],
   "required_functions": {
-    "proof::pages_step::delivery_budget": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::delivery_budget": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
     "proof::laws::sealed_delivery_budget": "verification/verus/w15_c07_steps/laws.rs",
-    "proof::pages_step::prefix_end": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
-    "proof::pages_step::take_delivery": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::prefix_end": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::take_delivery": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
     "proof::laws::fragment_cursor": "verification/verus/w15_c07_steps/laws.rs",
     "proof::laws::retry_end": "verification/verus/w15_c07_steps/laws.rs",
-    "proof::pages_step::page_end": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
-    "proof::pages_step::past_seen": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
-    "proof::pages_step::refuses_latest": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
-    "proof::pages_step::tellable": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
-    "proof::pages_step::earlier_restore": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
-    "proof::pages_step::names_one_key": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
-    "proof::pages_step::states_transition": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
-    "proof::pages_step::last_commit": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
-    "proof::pages_step::cut_time": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
-    "proof::pages_step::whole_read": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::page_end": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::past_seen": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::refuses_latest": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::tellable": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::earlier_restore": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::names_one_key": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::states_transition": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::last_commit": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::cut_time": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::whole_read": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
     "proof::engine_step::slice_nonempty": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::engine_step::reads_whole_history": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::engine_step::within_walk": "rust/crates/typed-memory/src/memory/engine_step.rs",
@@ -99,46 +99,46 @@
   "controls": {
     "fragment_costs_no_event": {
       "defect": "A complete fragmented delivery leaves the event budget available for another delivery.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/pages/pages_step.rs","find":"Some((shown + fragments, remaining - 1))","replace":"Some((shown + fragments, remaining))"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/protocol/pages/pages_step.rs","function":"take_delivery","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/adapter-services/src/protocol/pages/pages_step.rs","find":"Some((shown + fragments, remaining - 1))","replace":"Some((shown + fragments, remaining))"}],
+      "expect": [{"file":"rust/crates/adapter-services/src/protocol/pages/pages_step.rs","function":"take_delivery","category":"postcondition not satisfied"}]
     },
     "drop_last_fragment": {
       "defect": "The last fragment that exactly fills the group is refused.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/pages/pages_step.rs","find":"fragments > held - shown","replace":"fragments >= held - shown"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/protocol/pages/pages_step.rs","function":"take_delivery","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/adapter-services/src/protocol/pages/pages_step.rs","find":"fragments > held - shown","replace":"fragments >= held - shown"}],
+      "expect": [{"file":"rust/crates/adapter-services/src/protocol/pages/pages_step.rs","function":"take_delivery","category":"postcondition not satisfied"}]
     },
     "retry_loses_the_partial_commit": {
       "defect": "A partial commit advertises the complete commit and skips the remaining deliveries.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/pages/pages_step.rs","find":"Some((last.at, Some(delivery)))","replace":"Some((last.at, None))"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/protocol/pages/pages_step.rs","function":"prefix_end","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/adapter-services/src/protocol/pages/pages_step.rs","find":"Some((last.at, Some(delivery)))","replace":"Some((last.at, None))"}],
+      "expect": [{"file":"rust/crates/adapter-services/src/protocol/pages/pages_step.rs","function":"prefix_end","category":"postcondition not satisfied"}]
     },
     "retry_keeps_the_old_frontier": {
       "defect": "A shortened page advances beyond the last commit selected.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/pages/pages_step.rs","find":"        Some((last.at, None))\n    }","replace":"        Some((through, None))\n    }"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/protocol/pages/pages_step.rs","function":"prefix_end","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/adapter-services/src/protocol/pages/pages_step.rs","find":"        Some((last.at, None))\n    }","replace":"        Some((through, None))\n    }"}],
+      "expect": [{"file":"rust/crates/adapter-services/src/protocol/pages/pages_step.rs","function":"prefix_end","category":"postcondition not satisfied"}]
     },
     "retry_with_zero_resets_the_event_limit": {
       "defect": "A singleton over budget retries with zero and reopens the entire window.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/pages/pages_step.rs","find":"if count > 1 && (bytes > requested || bytes > transport)","replace":"if count > 0 && (bytes > requested || bytes > transport)"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/protocol/pages/pages_step.rs","function":"delivery_budget","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/adapter-services/src/protocol/pages/pages_step.rs","find":"if count > 1 && (bytes > requested || bytes > transport)","replace":"if count > 0 && (bytes > requested || bytes > transport)"}],
+      "expect": [{"file":"rust/crates/adapter-services/src/protocol/pages/pages_step.rs","function":"delivery_budget","category":"postcondition not satisfied"}]
     },
     "singleton_exceeds_transport": {
       "defect": "An indivisible event evades the hard ceiling when the client requested a larger reply.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/pages/pages_step.rs","find":"} else if bytes > transport {","replace":"} else if bytes > requested {"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/protocol/pages/pages_step.rs","function":"delivery_budget","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/adapter-services/src/protocol/pages/pages_step.rs","find":"} else if bytes > transport {","replace":"} else if bytes > requested {"}],
+      "expect": [{"file":"rust/crates/adapter-services/src/protocol/pages/pages_step.rs","function":"delivery_budget","category":"postcondition not satisfied"}]
     },
     "w15_c07_pages_page_end": {
       "defect": "Keeps the later of two ends.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
           "find": "pub(super) fn page_end(held: Option<u64>, end: u64) -> u64 {\n    match held {\n        Some(at) => if at < end { at } else { end }",
           "replace": "pub(super) fn page_end(held: Option<u64>, end: u64) -> u64 {\n    match held {\n        Some(at) => if at < end { end } else { at }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
           "function": "page_end",
           "category": "postcondition not satisfied"
         }
@@ -148,14 +148,14 @@
       "defect": "Refuses a cut that every scan has just seen.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
           "find": "    match requested {\n        Some(cut) => cut > seen",
           "replace": "    match requested {\n        Some(cut) => cut >= seen"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
           "function": "past_seen",
           "category": "postcondition not satisfied"
         }
@@ -165,14 +165,14 @@
       "defect": "Takes the latest rows of a table with valid time.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
           "find": "!event_pages || valid_time",
           "replace": "!event_pages"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
           "function": "refuses_latest",
           "category": "postcondition not satisfied"
         }
@@ -182,14 +182,14 @@
       "defect": "Tells a touch that is withheld.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
           "find": "pub(super) fn tellable(withheld: bool, visible: bool, images: bool) -> bool {\n    !withheld && (visible || images)",
           "replace": "pub(super) fn tellable(withheld: bool, visible: bool, images: bool) -> bool {\n    visible || images"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
           "function": "tellable",
           "category": "postcondition not satisfied"
         }
@@ -199,14 +199,14 @@
       "defect": "Tells the later of two restores.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
           "find": "Some(first) => at < first",
           "replace": "Some(first) => at > first"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
           "function": "earlier_restore",
           "category": "postcondition not satisfied"
         }
@@ -216,14 +216,14 @@
       "defect": "Takes an end of the right length that starts with another key.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
           "find": "            return false;\n        }\n        index += 1;",
           "replace": "            return true;\n        }\n        index += 1;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
           "function": "names_one_key",
           "category": "postcondition not satisfied"
         }
@@ -233,14 +233,14 @@
       "defect": "States a transition whose origin is masked.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
           "find": "pub(super) fn states_transition(own: bool, visible: bool, masked: bool, columns_stood: bool, resumed: bool) -> bool {\n    own && visible && !masked && columns_stood",
           "replace": "pub(super) fn states_transition(own: bool, visible: bool, masked: bool, columns_stood: bool, resumed: bool) -> bool {\n    own && visible && columns_stood"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
           "function": "states_transition",
           "category": "postcondition not satisfied"
         }
@@ -250,14 +250,14 @@
       "defect": "Leaves the last commit off the page.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
           "find": "Some(limit - 1)",
           "replace": "Some(0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
           "function": "last_commit",
           "category": "postcondition not satisfied"
         }
@@ -267,14 +267,14 @@
       "defect": "Gives the empty prefix a time.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
           "find": "pub(super) fn cut_time(position: u64, micros: i64) -> Option<i64> {\n    if position > 0",
           "replace": "pub(super) fn cut_time(position: u64, micros: i64) -> Option<i64> {\n    if position >= 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
           "function": "cut_time",
           "category": "postcondition not satisfied"
         }
@@ -284,14 +284,14 @@
       "defect": "Says that a scan of section rows is whole.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
           "find": "!scans || !sections",
           "replace": "!scans || sections"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
           "function": "whole_read",
           "category": "postcondition not satisfied"
         }

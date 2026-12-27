@@ -8,10 +8,10 @@
     "laws"
   ],
   "required_functions": {
-    "proof::production::deadline_selected": "rust/crates/adapter-server/src/protocol/interests/witnesses/premise.rs",
+    "proof::production::deadline_selected": "rust/crates/adapter-services/src/protocol/interests/witnesses/premise.rs",
     "proof::laws::ordered_progress_without_a_keeper": "verification/verus/witness_selection/laws.rs",
     "proof::laws::selection_is_a_prefix": "verification/verus/witness_selection/laws.rs",
-    "proof::production::premise_selected": "rust/crates/adapter-server/src/protocol/interests/witnesses/premise.rs",
+    "proof::production::premise_selected": "rust/crates/adapter-services/src/protocol/interests/witnesses/premise.rs",
     "proof::laws::silence_selects_nothing": "verification/verus/witness_selection/laws.rs",
     "proof::laws::a_later_floor_keeps_the_selection": "verification/verus/witness_selection/laws.rs",
     "proof::laws::an_unpassed_premise_waits": "verification/verus/witness_selection/laws.rs"
@@ -21,14 +21,14 @@
       "defect": "With no keeper answer, every premise is selected as if passed.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses/premise.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/witnesses/premise.rs",
           "find": "pub fn premise_selected(lower: Option<i64>, premise: i64) -> bool {\n    match lower {\n        Some(lo) => premise <= lo,\n        None => false,",
           "replace": "pub fn premise_selected(lower: Option<i64>, premise: i64) -> bool {\n    match lower {\n        Some(lo) => premise <= lo,\n        None => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses/premise.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/witnesses/premise.rs",
           "function": "premise_selected",
           "category": "postcondition not satisfied"
         }
@@ -38,14 +38,14 @@
       "defect": "`deadline_selected` compares `premise <= ordered` with `<` in place of `<=`.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses/premise.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/witnesses/premise.rs",
           "find": "premise <= ordered || premise_selected(lower, premise)",
           "replace": "premise < ordered || premise_selected(lower, premise)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses/premise.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/witnesses/premise.rs",
           "function": "deadline_selected",
           "category": "postcondition not satisfied"
         }

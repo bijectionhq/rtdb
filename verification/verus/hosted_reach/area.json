@@ -1,16 +1,16 @@
 {
   "summary": "A hosted caller orders something of a database only in its audience and under a grant over it, takes it as a source only in its audience, and hears of a fork only in its audience or before the fork was given to anybody, and is told that an id is taken only by a database that it reaches.",
   "caller_sources": [
-    "rust/crates/adapter-server/src/cell/lifecycle/reads.rs",
-    "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
+    "rust/crates/adapter-services/src/cell/lifecycle/reads.rs",
+    "rust/crates/adapter-services/src/cell/lifecycle/hosted.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::reach_step::reaches": "rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs",
-    "proof::reach_step::birth_told": "rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs",
-    "proof::reach_step::split_goes_on": "rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs",
+    "proof::reach_step::reaches": "rust/crates/adapter-services/src/cell/lifecycle/reach_step.rs",
+    "proof::reach_step::birth_told": "rust/crates/adapter-services/src/cell/lifecycle/reach_step.rs",
+    "proof::reach_step::split_goes_on": "rust/crates/adapter-services/src/cell/lifecycle/reach_step.rs",
     "proof::laws::coverage_is_no_audience": "verification/verus/hosted_reach/laws.rs",
     "proof::laws::an_unknown_database_is_answered_as_one_of_another_tenant": "verification/verus/hosted_reach/laws.rs",
     "proof::laws::an_order_needs_both": "verification/verus/hosted_reach/laws.rs",
@@ -21,14 +21,14 @@
       "defect": "A grant over the cell orders in the database of another tenant.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/reach_step.rs",
           "find": "Wants::Order => born.admits && born.covers,\n            Wants::Source => born.admits,\n            Wants::ForkName => born.admits || !born.attached,\n        },\n    }\n}",
           "replace": "Wants::Order => born.covers,\n            Wants::Source => born.admits,\n            Wants::ForkName => born.admits || !born.attached,\n        },\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/reach_step.rs",
           "function": "reaches",
           "category": "postcondition not satisfied"
         }
@@ -38,14 +38,14 @@
       "defect": "A caller learns that no database has an id.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/reach_step.rs",
           "find": "        None => false,",
           "replace": "        None => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/reach_step.rs",
           "function": "reaches",
           "category": "postcondition not satisfied"
         }
@@ -55,14 +55,14 @@
       "defect": "A caller learns that a database of another tenant has an id.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/reach_step.rs",
           "find": "Some(false) => BirthTold::Unreached,",
           "replace": "Some(false) => BirthTold::IdTaken,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/reach_step.rs",
           "function": "birth_told",
           "category": "postcondition not satisfied"
         }
@@ -72,14 +72,14 @@
       "defect": "A split goes on although the caller does not reach the database that the children were forked from.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/reach_step.rs",
           "find": "        Some(false) => false,\n",
           "replace": "        Some(false) => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/reach_step.rs",
           "function": "split_goes_on",
           "category": "postcondition not satisfied"
         }

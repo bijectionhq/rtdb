@@ -4,7 +4,7 @@
 mod read_step;
 #[path = "../../../rust/crates/domain/src/retry_identity/minted_step.rs"]
 mod minted_step;
-#[path = "../../../rust/crates/adapter-server/src/cell/heads/route/footprint/footprint_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/cell/heads/route/footprint/footprint_step.rs"]
 mod footprint_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs"]
 mod admission_step;

@@ -50,7 +50,7 @@
         "rust/crates/cell-membership/src/**/*.rs",
         "rust/crates/cell-due/src/**/*.rs",
         "rust/crates/log/src/**/*.rs",
-        "rust/crates/adapter-server/src/**/*.rs",
+        "rust/crates/adapter-services/src/**/*.rs",
         "rust/crates/tx/src/**/*.rs"
       ],
       "forbid": {

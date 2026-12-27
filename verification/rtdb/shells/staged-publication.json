@@ -380,7 +380,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/native.rs"
+        "rust/crates/adapter-services/src/protocol/native.rs"
       ],
       "require": {
         "Submit ingress selects the submission envelope": "match append::framing\\(request, wire_bytes\\) \\{\\s*Ok\\(usage\\) => Some\\(usage\\.bytes\\),\\s*Err\\(AppendEnvelopeError::EnvelopeExceeded\\) => None,"
@@ -427,7 +427,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/adapter.rs"
+        "rust/crates/adapter-services/src/data/adapter.rs"
       ],
       "require": {
         "publication ingress checks a named Stage or Abandon scope around its writer lookup": "async fn bind_writer\\([^)]*\\) -> Outcome<WriterBinding> \\{\\s*let database = self\\.database_id\\(\\);\\s*self\\.scope_at\\(scope_epoch\\)\\.await\\?;\\s*let writer = self\\.attachment\\(\\)\\.adapter_writer\\(&self\\.cancellation\\)\\.await;\\s*self\\.scope_at\\(scope_epoch\\)\\.await\\?;\\s*let writer = writer\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;"
@@ -547,7 +547,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/service/unary.rs"
+        "rust/crates/adapter-services/src/data/service/unary.rs"
       ],
       "require": {
         "the shared writer classifies publication routing failures before handoff": "let placed = self\\.writer\\(&admitted, &route\\.name, route\\.epoch, route\\.verb\\)\\.await\\s*\\.map_err\\(\\|error\\| status_before_handoff\\(verb, error\\)\\)\\?;",
@@ -557,7 +557,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/service.rs"
+        "rust/crates/adapter-services/src/data/service.rs"
       ],
       "require": {
         "relay failure rendering preserves typed details and uses the caller effect": "fn relayed_reply<T>\\(\\s*reply: Result<Result<Response<T>, Status>, Status>,\\s*effect: RefusalEffect,\\s*\\) -> Result<Response<T>, Status> \\{\\s*reply\\?\\.map_err\\(\\|error\\| status_from_external\\(error, effect\\)\\)\\s*\\}"

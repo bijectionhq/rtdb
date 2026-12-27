@@ -62,7 +62,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/service.rs"
+        "rust/crates/adapter-services/src/cell/service.rs"
       ],
       "forbid": {
         "the pool cell service never routes the reservation limit edit": "\\bSET_RESERVATION_LIMITS\\b"

@@ -191,7 +191,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route.rs"
+        "rust/crates/adapter-services/src/cell/heads/route.rs"
       ],
       "require": {
         "the named incarnation orders the same observed restore marker below the durable birth generation": "let marker = match reply\\.last_restore\\.as_ref\\(\\)\\.and_then\\(\\|restore\\| restore\\.marker\\.as_ref\\(\\)\\) \\{\\s*Some\\(marker\\) => marker\\.told\\(\\)\\.map_err\\(\\|_\\| Reason::Internal\\(Empty \\{\\}\\)\\)\\?\\.position,\\s*None => 0,\\s*\\};\\s*let generation = \\(u128::from\\(birth\\.get\\(\\)\\) << 64\\) \\| u128::from\\(marker\\);"
@@ -304,7 +304,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/route_feed.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/route_feed.rs"
       ],
       "require": {
         "the route feed reads only under Read on the whole cell": "capability\\.rights_on\\(AccessTarget::Cell,\\s+watch\\.wall\\.now\\(\\)\\)\\.is_ok_and\\(\\|rights\\|\\s+rights\\.contains\\(Right::Read\\)\\)",
@@ -315,7 +315,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/verbs.rs"
+        "rust/crates/adapter-services/src/verbs.rs"
       ],
       "require": {
         "route and scope directory calls pass decoded database identities": "let DecodedDirectoryDatabase\\(database\\) = DecodedDirectoryDatabase::try_from\\(request\\)\\?;[\\s\\S]*?backend\\.opened_scope\\(database\\)\\.await[\\s\\S]*?let asked = crate::protocol::decode::cell::DecodedRoute::try_from\\(request\\)\\?;\\s*let database_id = Bytes::copy_from_slice\\(&asked\\.database\\.0\\);\\s*Ok\\(UnaryAnswer::from_unerasable\\(backend\\.route\\(asked\\)\\.await, NoErasable::Directory,[\\s\\S]*?proto::RouteReply \\{ database_id, outcome: Some\\(outcome\\) \\}",
@@ -324,7 +324,7 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/protocol/decode/cell.rs"],
+      "paths": ["rust/crates/adapter-services/src/protocol/decode/cell.rs"],
       "require": {
         "a reservation carries the original query only for its own parent and exact cut": "(?s)impl TryFrom<proto::RouteRequest> for DecodedRoute.*?let database = decode_database_id\\(&request\\.database_id\\)\\?;\\s*let Some\\(query\\) = request\\.fork_reservation else \\{ return Ok\\(Self \\{ database, reservation: None \\}\\) \\};\\s*let \\(child, source\\) = fork_reservation\\(Some\\(database\\), &query\\.child_database_id, query\\.parent_cut\\.as_ref\\(\\), &query\\.feed_key\\)\\?;\\s*Ok\\(Self \\{ database, reservation: Some\\(\\(child, source\\.cut, query\\)\\) \\}\\).*?fn fork_reservation\\(.*?let child = crate::protocol::fields::reserved_uuid\\(child\\)\\?;\\s*let parent = parent\\.ok_or_else.*?let parent_db = crate::protocol::fields::reserved_uuid\\(&parent\\.database_id\\)\\?;\\s*let database = routed\\.unwrap_or_else\\(\\|\\| DatabaseId::from_uuid\\(parent_db\\.0\\)\\);\\s*require\\(reservation_pair\\(&database\\.0, &parent\\.database_id, child\\.0\\.as_bytes\\(\\)\\),.*?let cut = parent\\.told\\(\\)\\.map_err\\(field_refused\\)\\?;\\s*require\\(ends_a_parent\\(cut\\.position, cut\\.time_micros\\.is_some\\(\\)\\),.*?require_at_most\\(feed_key\\.len\\(\\), rtdb_log::feed_key::MAX_FEED_KEY,.*?let cut = TerminalCut \\{ position: cut\\.position, time_micros: cut\\.time_micros \\};\\s*Ok\\(\\(child, ForkSource \\{ parent: parent_db, cut \\}\\)\\)"
       }
@@ -596,7 +596,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
+        "rust/crates/adapter-services/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
         "that another birth holds an id is told only to a caller that reaches it": "async fn refused_birth\\([\\s\\S]*?Some\\(self\\.reads\\.require_reach\\(capability, actor, database\\)\\.await\\)[\\s\\S]*?match \\(birth_told\\(holder\\.as_ref\\(\\)\\.map\\(\\|reached\\| reached\\.is_ok\\(\\)\\)\\), holder\\) \\{\\s+\\(BirthTold::IdTaken, _\\) => Refused::of\\(Reason::DatabaseIdTaken\\(Empty \\{\\}\\), refused\\),\\s+(?://[^\\n]*\\n\\s*)*\\(BirthTold::Unreached, Some\\(Err\\(reason\\)\\)\\) => Refused::open\\(reason\\),"
@@ -639,7 +639,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/route_feed.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/route_feed.rs"
       ],
       "require": {
         "a route listing names each database whose route does not decode": "unread: page\\.unread\\.iter\\(\\)\\.map\\(wire_unread\\)\\.collect\\(\\),"

@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/client-api/src/archive/journal.rs",
     "rust/crates/cell-registers/src/byte_text.rs",
-    "rust/crates/adapter-server/src/protocol/decode/admin.rs",
+    "rust/crates/adapter-services/src/protocol/decode/admin.rs",
     "rust/crates/log/src/proven_root.rs",
     "rust/crates/typed-model/src/read/series/range.rs",
     "rust/crates/cell/src/lifecycle/region_recovery.rs"
@@ -20,7 +20,7 @@
     "proof::journal_step::refused_by": "rust/crates/client-api/src/archive/journal/journal_step.rs",
     "proof::journal_step::upkeep": "rust/crates/client-api/src/archive/journal/journal_step.rs",
     "proof::byte_text_step::nullable": "rust/crates/cell-registers/src/byte_text/byte_text_step.rs",
-    "proof::admin_step::makes_another": "rust/crates/adapter-server/src/protocol/decode/admin/admin_step.rs",
+    "proof::admin_step::makes_another": "rust/crates/adapter-services/src/protocol/decode/admin/admin_step.rs",
     "proof::proven_root_step::judged": "rust/crates/log/src/proven_root/proven_root_step.rs",
     "proof::proven_root_step::covers": "rust/crates/log/src/proven_root/proven_root_step.rs",
     "proof::proven_root_step::handed_on": "rust/crates/log/src/proven_root/proven_root_step.rs",
@@ -110,14 +110,14 @@
       "defect": "Lets a fork overwrite its parent.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/admin/admin_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/admin/admin_step.rs",
           "find": "    parent != child\n",
           "replace": "    parent == child\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/decode/admin/admin_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/decode/admin/admin_step.rs",
           "function": "makes_another",
           "category": "postcondition not satisfied"
         }

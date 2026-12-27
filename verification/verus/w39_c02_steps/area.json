@@ -4,7 +4,7 @@
     "rust/crates/client/src/interests/state.rs",
     "rust/crates/client/src/feed/shared.rs",
     "rust/crates/typed-model/src/view.rs",
-    "rust/crates/adapter-server/src/admin/region_admin.rs",
+    "rust/crates/adapter-services/src/admin/region_admin.rs",
     "rust/crates/embedded/src/upkeep.rs",
     "rust/crates/log/src/head_annex.rs"
   ],
@@ -42,7 +42,7 @@
     "proof::upkeep_step::next_pause": "rust/crates/embedded/src/upkeep/upkeep_step.rs",
     "proof::head_annex_w39_step::stamp": "rust/crates/log/src/head_annex/head_annex_w39_step.rs",
     "proof::head_annex_w39_step::told_length": "rust/crates/log/src/head_annex/head_annex_w39_step.rs",
-    "proof::order_step::names_cell": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
+    "proof::order_step::names_cell": "rust/crates/adapter-services/src/admin/cell_operator/order_step.rs",
     "proof::laws::a_forgotten_commit_is_read_in_the_history": "verification/verus/w39_c02_steps/laws.rs",
     "proof::laws::cursors_ignore_the_order_of_positions": "verification/verus/w39_c02_steps/laws.rs",
     "proof::laws::a_carried_cursor_stays_carried": "verification/verus/w39_c02_steps/laws.rs",

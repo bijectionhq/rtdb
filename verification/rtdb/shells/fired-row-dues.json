@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/unjudged.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/unjudged.rs"
       ],
       "require": {
         "a listed database clears only a resolved trouble and a retained trouble keeps its prior clock": "for db in listed\\.filter\\(\\|db\\| !unjudged\\.contains\\(db\\)\\) \\{ followed\\.named\\.remove\\(&db\\); \\}\\s*if prune_before_page\\(followed\\.named\\.len\\(\\), unjudged\\.len\\(\\)\\) \\{\\s*followed\\.named\\.retain\\(\\|_, named\\| recent\\(named\\.last, now\\)\\);\\s*\\}\\s*for db in unjudged \\{\\s*let before = followed\\.named\\.get\\(db\\)\\.copied\\(\\);\\s*if !follow_name\\(followed\\.named\\.len\\(\\), before\\.is_some\\(\\)\\) \\{ continue; \\}\\s*let \\(named, told\\) = named_again\\(before, now\\);\\s*followed\\.named\\.insert\\(\\*db, named\\);\\s*if told \\{ lasting\\.push\\(\\*db\\); \\}"
@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/row_due.rs"
+        "rust/crates/adapter-services/src/cell/row_due.rs"
       ],
       "require": {
         "a ticket writes the subject and positional firing once": "let \\(width, times, ids, certificate\\) = write_firing\\(Firing \\{\\s*at_micros: self\\.at_micros, fired_at_micros: self\\.fired_at_micros,\\s*event_id: self\\.event_id, edit_generation: self\\.edit_generation, certificate: self\\.certificate,\\s*\\}\\);\\s*let mut buffer = Writer::new\\(\\);\\s*buffer\\.array\\(width\\)\\.str\\(&self\\.cell\\)\\.str\\(&self\\.pool\\)\\.bytes\\(&self\\.database\\)\\.u64\\(self\\.writer_epoch\\)\\s*\\.str\\(&self\\.table\\.schema\\)\\.str\\(&self\\.table\\.table\\)\\.bytes\\(&self\\.row_key\\)\\.str\\(&self\\.purpose\\)\\s*\\.i64\\(times\\.0\\)\\.i64\\(times\\.1\\)\\.bytes\\(&ids\\.0\\)\\.bytes\\(&ids\\.1\\);\\s*match &certificate \\{\\s*Some\\(certificate\\) => buffer\\.bytes\\(certificate\\),\\s*None => buffer\\.null\\(\\),\\s*\\};\\s*buffer\\.finish\\(\\)",
@@ -75,7 +75,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/row_deadlines.rs"
       ],
       "require": {
         "deadline disclosure requires the same unrestricted read scope as native admission": "rtdb_auth::require_unrestricted_read\\(&capability\\.reader_scope\\(\\)\\)\\s*\\.map_err\\(\\|_\\| Reason::Unsupported",
@@ -86,7 +86,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs"
       ],
       "require": {
         "pool watch polls admit deadline disclosure before reading feed evidence": "let capability = self\\.admit\\(node, principal, request\\.pool\\.as_str\\(\\), target\\)\\?;\\s*if database\\.is_none\\(\\) \\{\\s*row_deadlines::admit_deadline_disclosure\\(&capability\\)\\?;\\s*\\}\\s*let feed",
@@ -103,7 +103,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/row_deadlines.rs"
       ],
       "require": {
         "armed, fired and pool feed deadlines pass one judgement": "self\\.access\\.clear_deadlines\\(reader, pool, listed, admits\\)\\.await[\\s\\S]*?self\\.heads\\.clear_deadlines\\(request\\.pool\\.as_str\\(\\), page\\.deadlines, \\|row\\| \\{\\s*row\\.row_key\\.starts_with\\(&request\\.row_key_prefix\\)\\s*\\}\\)\\.await\\?\\.split\\(\\);\\s*let standing = standing\\.within_bound\\(\\)[\\s\\S]*?self\\.heads\\.clear_deadlines\\(request\\.pool\\.as_str\\(\\), page\\.dues, \\|_\\| true\\)\\.await\\?\\.split\\(\\);\\s*let mut standing = standing\\.within_bound\\(\\)"
@@ -111,7 +111,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs"
       ],
       "require": {
         "a pool feed page judges its row dues and names each database it could not judge": "node\\.clear_deadlines\\(&self\\.pool, fired, \\|_\\| true\\)\\.await\\?\\.split\\(\\);\\s*clipped\\.extend\\(standing\\.unjudged\\);\\s*clipped\\.extend\\(standing\\.beyond\\);"
@@ -119,7 +119,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs"
       ],
       "require": {
         "watch session pool feeds admit deadline disclosure before reading feed evidence": "let capability = self\\.admit\\([^\\n]*\\)\\?;\\s*row_deadlines::admit_deadline_disclosure\\(&capability\\)\\?;\\s*let feed"
@@ -154,7 +154,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/row_deadlines.rs"
       ],
       "require": {
         "a page of one fired due per database passes the common judgement and goes on at the first due it withheld": "\\.fired_databases\\([\\s\\S]*?self\\.heads\\.clear_deadlines\\(request\\.pool\\.as_str\\(\\), dues, \\|_\\| true\\)\\.await\\?\\.split\\(\\);\\s*let \\(mut standing, stopped\\) = standing\\.through_first_withheld\\(&listed\\);\\s*standing\\.unjudged\\.extend\\(unjudged\\);\\s*let remainder = fired_remainder\\(stopped\\.or\\(resume\\)"
@@ -162,7 +162,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/row_deadlines.rs"
       ],
       "require": {
         "a page of armed deadlines names the databases that the listing or the judgement could not tell": "let mut unjudged = standing\\.unjudged;\\s*unjudged\\.extend\\(page\\.unjudged\\);[\\s\\S]*?let unjudged_databases = database_ids\\(&unjudged\\);\\s*let unjudged_databases_count = Some\\(rtdb_value::needed::counted\\(&unjudged_databases\\)\\);\\s*let release = self\\.deadline_release\\(&request\\.pool, disclosed\\)\\.await\\?;\\s*Ok\\(\\(closure\\.over\\(proto::ArmedDeadlinesPage \\{\\s*deadlines, remainder: Some\\(remainder\\), unjudged_databases, unjudged_databases_count, unnamed_entries: Some\\(page\\.unnamed\\),",
@@ -211,7 +211,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs"
       ],
       "require": {
         "the pool watch names the databases that it does not read once nothing answers": "let Some\\(left\\) = pool_watch_step::due_limit\\(silent, fired\\.len\\(\\), ROW_DUES_PER_PAGE\\) else \\{\\s*clipped\\.insert\\(db\\);\\s*continue;\\s*\\};\\s*let read = node\\.access\\.fired_row_deadlines_of\\(&self\\.pool, db, left\\)\\.await\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?;\\s*if read\\.clipped \\{ clipped\\.insert\\(db\\); \\}\\s*silent = pool_watch_step::silence_left\\(silent, read\\.silent, rtdb_cell::head_access::SILENT_DATABASES\\);"
@@ -219,7 +219,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/row_deadlines.rs"
       ],
       "require": {
         "both pages follow the databases that they name, so that one that stays is told to an operator": "(?s)self\\.heads\\.unjudged\\.page\\(&unjudged, standing\\.deadlines\\.iter\\(\\)\\.map\\(\\|\\(armed, _, _\\)\\| armed\\.db\\), watch\\.monotonic\\.now\\(\\)\\);.*?self\\.heads\\.unjudged\\.page\\(&unjudged, standing\\.deadlines\\.iter\\(\\)\\.map\\(\\|\\(due, _, _\\)\\| due\\.db\\), watch\\.monotonic\\.now\\(\\)\\);"

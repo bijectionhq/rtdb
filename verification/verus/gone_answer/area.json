@@ -4,7 +4,7 @@
     "rust/crates/cell-registers/src/records/names.rs",
     "rust/crates/cell/src/head_evidence.rs",
     "rust/crates/cell/src/pool_reads.rs",
-    "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
+    "rust/crates/adapter-services/src/cell/lifecycle/hosted.rs"
   ],
   "flags": [
     "--no-external-by-default"

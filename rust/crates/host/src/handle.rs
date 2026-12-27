@@ -14,7 +14,7 @@ use rtdb_cell::peer::Verdict;
 use rtdb_cell_registers::records::ServingScope;
 use rtdb_cell_due::due_store::DueStore;
 #[cfg(feature = "servers")]
-use rtdb_adapter_server::cell::lifecycle::{DatabaseLifecycle, PoolLifecycle};
+use rtdb_adapter_services::cell::lifecycle::{DatabaseLifecycle, PoolLifecycle};
 #[cfg(feature = "servers")]
 use rtdb_wire::admin::v1 as admin;
 use rtdb_store::register::Pool;
@@ -267,7 +267,7 @@ async fn create(node: &NodeParts, name: &str) -> Result<DatabaseId> {
 #[cfg(feature = "servers")]
 fn created_database(id: &[u8]) -> Result<DatabaseId> {
     handle_step::created_id(id).map(|id| DatabaseId::from(uuid::Uuid::from_bytes(id))).ok_or_else(|| {
-        Anomaly::from_code(rtdb_adapter_server::protocol::errors::CREATED_DATABASE_ID, "The pool answered a malformed database id")
+        Anomaly::from_code(rtdb_adapter_services::protocol::errors::CREATED_DATABASE_ID, "The pool answered a malformed database id")
     })
 }
 

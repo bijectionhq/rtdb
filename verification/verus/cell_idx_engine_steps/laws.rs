@@ -1,5 +1,5 @@
 //! End-to-end laws over the pure decision modules carved out of `index/src/section.rs`,
-//! `cell-due/src/due_queue.rs`, `adapter-server/src/data/service.rs`, and
+//! `cell-due/src/due_queue.rs`, `adapter-services/src/data/service.rs`, and
 //! `cell-registers/src/records.rs`.
 
 use crate::due_step::*;

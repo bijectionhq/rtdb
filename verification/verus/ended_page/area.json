@@ -1,7 +1,7 @@
 {
   "summary": "A read that goes on from an earlier page hears one word for each event that ends the page, so nobody concludes an erase from it.",
   "caller_sources": [
-    "rust/crates/adapter-server/src/protocol/continuation.rs",
+    "rust/crates/adapter-services/src/protocol/continuation.rs",
     "rust/crates/database/src/read_progress.rs"
   ],
   "flags": [

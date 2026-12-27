@@ -3586,6 +3586,19 @@ dependencies = [
 name = "rtdb-adapter-server"
 version = "0.1.0"
 dependencies = [
+ "futures",
+ "http",
+ "prost",
+ "rtdb-grpc",
+ "rtdb-wire",
+ "tonic",
+ "tonic-prost",
+]
+
+[[package]]
+name = "rtdb-adapter-services"
+version = "0.1.0"
+dependencies = [
  "async-stream",
  "async-trait",
  "bijection-effects",
@@ -3602,6 +3615,7 @@ dependencies = [
  "rcgen",
  "rtdb-adapter-api",
  "rtdb-adapter-feeds",
+ "rtdb-adapter-server",
  "rtdb-attachment",
  "rtdb-auth",
  "rtdb-blob",
@@ -4338,7 +4352,7 @@ dependencies = [
  "logkeeper-contract",
  "logkeeper-net",
  "logkeeper-proto",
- "rtdb-adapter-server",
+ "rtdb-adapter-services",
  "rtdb-auth",
  "rtdb-aws-dr",
  "rtdb-azure",
@@ -5122,6 +5136,7 @@ dependencies = [
  "rtdb-adapter-api",
  "rtdb-adapter-feeds",
  "rtdb-adapter-server",
+ "rtdb-adapter-services",
  "rtdb-attachment",
  "rtdb-auth",
  "rtdb-blob",

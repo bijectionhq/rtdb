@@ -1,9 +1,9 @@
 {
   "summary": "The keys under which the interest index of the service files interests, and how a row is read for them. The orders of places, row ids, values, positions and witnessed rows are lawful, columns and orders that say the same read a row alike, and a row whose cells tie with what a filter asks finds the interest, with no premise on a key left.",
   "caller_sources": [
-    "rust/crates/adapter-server/src/protocol/interests/place.rs",
-    "rust/crates/adapter-server/src/protocol/interests.rs",
-    "rust/crates/adapter-server/src/protocol/interests/witnesses.rs"
+    "rust/crates/adapter-services/src/protocol/interests/place.rs",
+    "rust/crates/adapter-services/src/protocol/interests.rs",
+    "rust/crates/adapter-services/src/protocol/interests/witnesses.rs"
   ],
   "flags": [
     "--cfg",
@@ -26,21 +26,21 @@
   ],
   "required_functions": {
     "proof::model::F64::order_key": "verification/verus/interest_keys/proof.rs",
-    "proof::held_keys::held_keys_step::same_texts": "rust/crates/adapter-server/src/protocol/interests/held_keys_step.rs",
-    "proof::place_step::listed": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
-    "proof::place_step::id_limit": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
-    "proof::place_step::range_end": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
-    "proof::place_step::range_ends": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
-    "proof::place_step::field_term": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
-    "proof::place_step::pinned": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
-    "proof::place_step::filed": "rust/crates/adapter-server/src/protocol/interests/place_step.rs",
+    "proof::held_keys::held_keys_step::same_texts": "rust/crates/adapter-services/src/protocol/interests/held_keys_step.rs",
+    "proof::place_step::listed": "rust/crates/adapter-services/src/protocol/interests/place_step.rs",
+    "proof::place_step::id_limit": "rust/crates/adapter-services/src/protocol/interests/place_step.rs",
+    "proof::place_step::range_end": "rust/crates/adapter-services/src/protocol/interests/place_step.rs",
+    "proof::place_step::range_ends": "rust/crates/adapter-services/src/protocol/interests/place_step.rs",
+    "proof::place_step::field_term": "rust/crates/adapter-services/src/protocol/interests/place_step.rs",
+    "proof::place_step::pinned": "rust/crates/adapter-services/src/protocol/interests/place_step.rs",
+    "proof::place_step::filed": "rust/crates/adapter-services/src/protocol/interests/place_step.rs",
     "proof::laws::range_keeps_both_bounds": "verification/verus/interest_keys/laws.rs",
     "proof::laws::posting_budget_survives_fanout": "verification/verus/interest_keys/laws.rs",
-    "proof::held_keys::is_same_column": "rust/crates/adapter-server/src/protocol/interests/held_keys.rs",
-    "proof::held_keys::read_field": "rust/crates/adapter-server/src/protocol/interests/held_keys.rs",
-    "proof::held_keys::read_cell": "rust/crates/adapter-server/src/protocol/interests/held_keys.rs",
-    "proof::held_keys::read_id": "rust/crates/adapter-server/src/protocol/interests/held_keys.rs",
-    "proof::held_keys::row_ids_are_ordered": "rust/crates/adapter-server/src/protocol/interests/held_keys.rs",
+    "proof::held_keys::is_same_column": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+    "proof::held_keys::read_field": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+    "proof::held_keys::read_cell": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+    "proof::held_keys::read_id": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+    "proof::held_keys::row_ids_are_ordered": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
     "proof::laws::positions_are_bounds": "verification/verus/interest_keys/laws.rs",
     "proof::laws::columns_group": "verification/verus/interest_keys/laws.rs",
     "proof::laws::the_index_files_by_lawful_keys": "verification/verus/interest_keys/laws.rs",
@@ -84,21 +84,21 @@
     },
     "different_column_names_share_a_heading": {
       "defect": "A heading comparison accepts the first different column name.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/interests/held_keys_step.rs","find":"            return false;\n        }","replace":"            return true;\n        }"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/protocol/interests/held_keys_step.rs","function":"same_texts","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/adapter-services/src/protocol/interests/held_keys_step.rs","find":"            return false;\n        }","replace":"            return true;\n        }"}],
+      "expect": [{"file":"rust/crates/adapter-services/src/protocol/interests/held_keys_step.rs","function":"same_texts","category":"postcondition not satisfied"}]
     },
     "an_absent_column_has_no_order": {
       "defect": "A row without a column is taken for one that no key can hold.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/held_keys.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
           "find": "        None => Some(Value::Null),\n",
           "replace": "        None => None,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/held_keys.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
           "function": "read_field",
           "category": "postcondition not satisfied"
         }
@@ -108,14 +108,14 @@
       "defect": "Two columns of different names are filed as one.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/held_keys.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
           "find": "(Column::Field(one), Column::Field(two)) => *one == *two,",
           "replace": "(Column::Field(_), Column::Field(_)) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/held_keys.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
           "function": "is_same_column",
           "category": "postcondition not satisfied"
         }
@@ -125,14 +125,14 @@
       "defect": "A range over the end of rows is asked with their start.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/held_keys.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
           "find": "Column::ValidTo => Some(match row.valid.to { Some(to) => Value::Timestamp(to), None => Value::Null }),\n        Column::Expires => Some(match row.expires { Some(at) => Value::Timestamp(at), None => Value::Null }),\n        Column::Field(name) => read_field(row, name),",
           "replace": "Column::ValidTo => Some(Value::Timestamp(row.valid.from)),\n        Column::Expires => Some(match row.expires { Some(at) => Value::Timestamp(at), None => Value::Null }),\n        Column::Field(name) => read_field(row, name),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/held_keys.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
           "function": "read_cell",
           "category": "postcondition not satisfied"
         }
@@ -142,14 +142,14 @@
       "defect": "An order and its reverse share one tree of ranges.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/held_keys.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
           "find": "if one[at].descending != two[at].descending || !is_same_column(",
           "replace": "if !is_same_column("
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/held_keys.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
           "function": "agrees",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -159,14 +159,14 @@
       "defect": "The tree of a descending order is searched as if it ascended.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/held_keys.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
           "find": "|i: usize| -> bool { i < order.len() && order[i].descending }",
           "replace": "|i: usize| -> bool { i < order.len() && false }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/held_keys.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
           "function": "compare",
           "category": "unable to prove post-condition of closure"
         }
@@ -176,14 +176,14 @@
       "defect": "The values of a row lack a column.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/held_keys.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
           "find": "                        assert(self.tells(*columns, None));\n                    }\n                    return None;\n                }\n            };\n            values.push(value);\n",
           "replace": "                        assert(self.tells(*columns, None));\n                    }\n                    return None;\n                }\n            };\n            let _ = value;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/held_keys.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
           "function": "values",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -193,14 +193,14 @@
       "defect": "Reading a row id returns null in place of its identifier bytes.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/held_keys.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
           "find": "    Value::Id(id)\n}",
           "replace": "    let _ = id;\n    Value::Null\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/held_keys.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
           "function": "read_id",
           "category": "postcondition not satisfied"
         }

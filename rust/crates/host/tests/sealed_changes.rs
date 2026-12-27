@@ -11,7 +11,7 @@ use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 
 use bytes::Bytes;
 use logkeeper_contract::{Head, Lsn};
-use rtdb_adapter_server::protocol::{
+use rtdb_adapter_services::protocol::{
     decode::data::{DecodedRead, DecodedSealedChanges},
     proto::{
         self, Empty,
@@ -20,9 +20,9 @@ use rtdb_adapter_server::protocol::{
     },
     seal_evidence::decode,
 };
-use rtdb_adapter_server::cell::heads::route::{BoundHeads, NodeHeads};
-use rtdb_adapter_server::protocol::proto::refusal::cursor_expired::End;
-use rtdb_adapter_server::verbs;
+use rtdb_adapter_services::cell::heads::route::{BoundHeads, NodeHeads};
+use rtdb_adapter_services::protocol::proto::refusal::cursor_expired::End;
+use rtdb_adapter_services::verbs;
 use rtdb_auth::{
     AuthConfig, Authenticator, Method, MethodRule, PasswordHash,
     Principal,
@@ -48,18 +48,18 @@ use uuid::Uuid;
 struct DirectoryIngress;
 
 #[async_trait::async_trait]
-impl rtdb_adapter_server::data::adapter::AdapterIngress for DirectoryIngress {
+impl rtdb_adapter_services::data::adapter::AdapterIngress for DirectoryIngress {
     fn pool(&self) -> &str { "pool" }
 
     async fn reader(
         &self, _: &str, _: &Principal, _: rtdb_grpc::origin::RequestOrigin, _: rtdb_attachment::read_bound::ReplicaRead,
-    ) -> Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
+    ) -> Result<rtdb_adapter_services::data::adapter::ReaderTarget> {
         panic!("directory reads use the shared heads route")
     }
 
     async fn writer(
-        &self, _: &str, _: &Principal, _: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_server::data::adapter::WriterPurpose,
-    ) -> Result<rtdb_adapter_server::data::adapter::WriterTarget> {
+        &self, _: &str, _: &Principal, _: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_services::data::adapter::WriterPurpose,
+    ) -> Result<rtdb_adapter_services::data::adapter::WriterTarget> {
         panic!("directory reads use the shared heads route")
     }
 }
@@ -67,7 +67,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for DirectoryIngress {
 async fn serve_directory(
     heads: Arc<NodeHeads>, grants: &[(&str, rtdb_auth::PolicyGrant)],
 ) -> (serving_fixture::Running, rtdb_adapter_api::DataClient<tonic::transport::Channel>) {
-    use rtdb_adapter_server::data::service::{DataRoutes, PoolData};
+    use rtdb_adapter_services::data::service::{DataRoutes, PoolData};
     use rtdb_flight_sql::{FlightPorts, FlightTransport};
 
     let password = rtdb_auth::LocalAccount::new(PasswordHash::bcrypt("secret", rtdb_effects::system::entropy().as_ref()).unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap());
@@ -229,7 +229,7 @@ fn assert_exact_seal(page: &proto::RowChangePage, expected_cut: u64) {
     let seal = seal.expect("Exact seal carries a batch seal");
     VerifiedSeal::verify(&genesis, &seal).expect("Exact seal verifies cryptographically");
     assert!(seal.holds(Lsn(expected_cut)), "Exact seal holds the page cut");
-    rtdb_adapter_server::protocol::fields::sealed_at(Some(sealed), page.frame.as_ref(), through).expect("the page's own frame is under the seal");
+    rtdb_adapter_services::protocol::fields::sealed_at(Some(sealed), page.frame.as_ref(), through).expect("the page's own frame is under the seal");
     assert!(page.frame.is_some() && page.inherited.is_none());
 }
 
@@ -327,7 +327,7 @@ async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log
     let logs = Arc::new(CellLogs(cell.logs().clone()));
     cell.logs().set_time(125);
     seal_with_hold(&logs, &registers, "orders", db, Db(Uuid::from_u128(0x4e32)), None, Some(Timestamp(1_000))).await;
-    let route = NodeHeads::new(HeadAccess::new(registers, logs, None, Cell::new("cell")), rtdb_host::database_runtime::install().frame_facts(), rtdb_adapter_server::cell::heads::collaborators::CellHeadsCollaborators {
+    let route = NodeHeads::new(HeadAccess::new(registers, logs, None, Cell::new("cell")), rtdb_host::database_runtime::install().frame_facts(), rtdb_adapter_services::cell::heads::collaborators::CellHeadsCollaborators {
         sealed_changes_reader: Some(sealed_changes_reader(&cell)), ..Default::default()
     });
     let authorized = route.bind(reader(&["orders"]).await, None);
@@ -367,7 +367,7 @@ impl ParkedOwner {
         register_database(&registers, "orders", db).await;
         cell.create(db.0).await;
         let logs = Arc::new(CellLogs(cell.logs().clone()));
-        let route = NodeHeads::new(HeadAccess::new(registers, logs, None, Cell::new("cell")), rtdb_host::database_runtime::install().frame_facts(), rtdb_adapter_server::cell::heads::collaborators::CellHeadsCollaborators {
+        let route = NodeHeads::new(HeadAccess::new(registers, logs, None, Cell::new("cell")), rtdb_host::database_runtime::install().frame_facts(), rtdb_adapter_services::cell::heads::collaborators::CellHeadsCollaborators {
             sealed_changes_reader: Some(sealed_changes_reader(&cell)), ..Default::default()
         });
         let heads = route.bind(reader(&["orders"]).await, None);
@@ -569,7 +569,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
         Arc::clone(&logs) as Arc<dyn PoolLogs>,
         None,
         Cell::new("cell"),
-    ), rtdb_host::database_runtime::install().frame_facts(), rtdb_adapter_server::cell::heads::collaborators::CellHeadsCollaborators {
+    ), rtdb_host::database_runtime::install().frame_facts(), rtdb_adapter_services::cell::heads::collaborators::CellHeadsCollaborators {
         sealed_changes_reader: Some(sealed_changes_reader(&cell)), ..Default::default()
     });
     let route = heads;
@@ -811,7 +811,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
         Arc::clone(&logs) as Arc<dyn PoolLogs>,
         None,
         Cell::new("cell"),
-    ), rtdb_host::database_runtime::install().frame_facts(), rtdb_adapter_server::cell::heads::collaborators::CellHeadsCollaborators {
+    ), rtdb_host::database_runtime::install().frame_facts(), rtdb_adapter_services::cell::heads::collaborators::CellHeadsCollaborators {
         sealed_changes_reader: Some(sealed_changes_reader(&cell)), ..Default::default()
     });
     let route = heads;
@@ -1147,7 +1147,7 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
         Arc::clone(&logs) as Arc<dyn PoolLogs>,
         None,
         Cell::new("cell"),
-    ), rtdb_host::database_runtime::install().frame_facts(), rtdb_adapter_server::cell::heads::collaborators::CellHeadsCollaborators {
+    ), rtdb_host::database_runtime::install().frame_facts(), rtdb_adapter_services::cell::heads::collaborators::CellHeadsCollaborators {
         sealed_changes_reader: Some(sealed_changes_reader(&cell)), ..Default::default()
     });
     let route = heads;
@@ -1408,7 +1408,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
     }).with_scoped_heads();
     let registers = DueStore::in_memory();
     let logs = Arc::new(CellLogs(cell.logs().clone()));
-    let route = NodeHeads::new(HeadAccess::new(registers.clone(), logs.clone(), None, Cell::new("cell")), rtdb_host::database_runtime::install().frame_facts(), rtdb_adapter_server::cell::heads::collaborators::CellHeadsCollaborators {
+    let route = NodeHeads::new(HeadAccess::new(registers.clone(), logs.clone(), None, Cell::new("cell")), rtdb_host::database_runtime::install().frame_facts(), rtdb_adapter_services::cell::heads::collaborators::CellHeadsCollaborators {
         sealed_changes_reader: Some(sealed_changes_reader(&cell)), ..Default::default()
     });
     let db = Db(Uuid::from_u128(61));

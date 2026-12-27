@@ -10,7 +10,7 @@ mod key_home_step;
 mod deadlines_step;
 #[path = "../../../rust/crates/resolve/src/resolver/transaction_reads_step.rs"]
 mod transaction_reads_step;
-#[path = "../../../rust/crates/adapter-server/src/admin/grant_roots_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/admin/grant_roots_step.rs"]
 mod grant_roots_step;
 
 mod laws;

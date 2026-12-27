@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs"
       ],
       "require": {
         "a sweep separates unheld requests from resumed cursors lacking proof": "let followed: BTreeSet<_> = state\\.cursors\\.values\\(\\)\\s*\\.filter_map\\(followed_database\\)\\s*\\.collect\\(\\);\\s*let pages = state\\.pages;\\s*state\\.sweeps\\.begin\\(sweep_start\\(watch, &self\\.verifier\\), pages, followed\\.len\\(\\)\\);\\s*let unheld = self\\.by_id\\.iter\\(\\)\\.copied\\(\\)\\s*\\.filter\\(\\|database\\| !state\\.cursors\\.contains_key\\(database\\.as_bytes\\(\\)\\.as_slice\\(\\)\\)\\)\\.collect\\(\\);\\s*let unproved = followed\\.iter\\(\\)\\.copied\\(\\)\\s*\\.filter\\(\\|database\\| pool_feed_step::needs_proof\\(\\s*state\\.cursors\\.get\\(database\\.as_bytes\\(\\)\\.as_slice\\(\\)\\)\\.map\\(\\|held\\| held\\.admitted\\),\\s*\\)\\)\\.collect\\(\\);\\s*Round \\{ followed, unproved, unheld \\}",
@@ -12,7 +12,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/pool_watch/head_reads.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/pool_watch/head_reads.rs"
       ],
       "require": {
         "a prior undelivered advance is judged before the next observation": "let overdue = seen\\.overdue\\(held_point\\(state, read\\.from, 0\\)\\);\\s*let Some\\(change\\) = observe_head\\(overdue, change, incomplete\\(\\)\\)\\? else \\{ return Ok\\(\\(\\)\\) \\};",
@@ -58,8 +58,8 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs",
-        "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs",
+        "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs"
       ],
       "require": {
         "only a delivered page keeps the receiver and its cancellation guard": "let received = pages\\.recv\\(\\)\\.await;\\s*Some\\(pool_feed_step::receive\\(received, \\(pages, running\\), Reason::Unavailable\\(Empty \\{\\}\\)\\)\\)",
@@ -89,7 +89,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs"
       ],
       "require": {
         "an advance is told only to a reader that the audience of its database admits": "if pool_watch_step::needs_audience\\(cursors\\.get\\(&id\\)\\.map\\(\\|held\\| held\\.admitted\\), changes\\.by_database\\.contains_key\\(&id\\)\\)\\s*&& self\\.member_birth_key\\(node, principal, database\\)\\.await\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?\\.is_none\\(\\)\\s*\\{\\s*changes\\.left_out\\.insert\\(database\\);\\s*return Ok\\(Applied::Consumed\\);\\s*\\}\\s*let mut state = changes",
@@ -101,12 +101,12 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/**/*.rs"
+        "rust/crates/adapter-services/src/**/*.rs"
       ],
       "exclude": [
-        "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs",
-        "rust/crates/adapter-server/src/cell/heads/route/tests.rs",
-        "rust/crates/adapter-server/src/cell/heads/route/test_fixtures.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs",
+        "rust/crates/adapter-services/src/cell/heads/route/tests.rs",
+        "rust/crates/adapter-services/src/cell/heads/route/test_fixtures.rs"
       ],
       "forbid": {
         "completeness is claimed in one place": "complete_through_us:|named_in_pages:"
@@ -114,7 +114,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs"
       ],
       "require": {
         "a sweep takes its databases and the pages that named them together": "let mut state = self\\.state\\.lock\\(\\)\\.await;\\s*let followed: [^=]*= state\\.cursors\\.values\\(\\)[\\s\\S]*?let pages = state\\.pages;\\s*state\\.sweeps\\.begin\\(sweep_start\\(watch, &self\\.verifier\\), pages, followed\\.len\\(\\)\\);[\\s\\S]*?Round \\{ followed, unproved, unheld \\}\\s*\\}",

@@ -1102,7 +1102,7 @@ class ControlPlaneShellTests(ShellCase):
                                            "DatabaseEnd", "ConfirmScopes", "ReadSuspension", "ListForks"})
         client = (ROOT / "rust/crates/adapter-api/src/client.rs").read_text()
         routes = dict(re.findall(r'pub const (\w+): &str = "/rtdb\.operator\.v1\.Operator/(\w+)";', client))
-        server = (ROOT / "rust/crates/adapter-server/src/admin/operator.rs").read_text()
+        server = (ROOT / "rust/crates/adapter-services/src/admin/operator.rs").read_text()
         self.assertEqual(set(routes.values()), commands)
         self.assertEqual(set(routes), set(re.findall(r'path::(\w+) =>', server)))
         self.assertEqual(set(routes), set(re.findall(r'unary!\(\w+, operator_paths::(\w+),', client)))
@@ -1190,7 +1190,7 @@ class ControlPlaneShellTests(ShellCase):
             root = Path(directory)
             manifest = root / "operator-authority.json"
             manifest.write_text(json.dumps({"checks": [forbid]}))
-            for relative in ("rust/crates/adapter-server/src/admin/root_admin.rs", "rust/crates/trust/src/operator.rs",
+            for relative in ("rust/crates/adapter-services/src/admin/root_admin.rs", "rust/crates/trust/src/operator.rs",
                              "rust/crates/cell/src/control.rs"):
                 target = root / relative
                 target.parent.mkdir(parents=True, exist_ok=True)

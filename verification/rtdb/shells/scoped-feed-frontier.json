@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/change_feed.rs"
+        "rust/crates/adapter-services/src/protocol/change_feed.rs"
       ],
       "require": {
         "a typed feed is refused to a reader who is not granted every row": "pub fn require_every_row\\(scope: &rtdb_domain::scope::ScopeFilter\\) -> Outcome<\\(\\)> \\{\\s*use rtdb_domain::scope::ScopeFilter;\\s*match scope \\{\\s*ScopeFilter::Unrestricted => Ok\\(\\(\\)\\),\\s*ScopeFilter::PublicOnly \\| ScopeFilter::Scoped \\{ \\.\\. \\} => \\{\\s*Err\\(proto::refusal::Reason::Unsupported\\(proto::refusal::Unsupported \\{ feature: rtdb_trust::principal::ROW_VISIBILITY\\.into\\(\\) \\}\\)\\)\\s*\\}\\s*\\}\\s*\\}"
@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/service.rs"
+        "rust/crates/adapter-services/src/data/service.rs"
       ],
       "require": {
         "named Data feeds refuse restricted readers before routing or opening history": "(?s)async fn changes\\(&self, request: Request<Streaming<proto::ChangesCommand>>\\).*?require_every_row\\(&admitted\\.principal\\(\\)\\.reader_scope\\(&open\\.database\\)\\).*?let open = DecodedChangesOpen::try_from\\(open\\)\\?;.*?OwnerFeedPort::open\\(.*?self\\.at_writer\\("
@@ -26,7 +26,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/adapter/change_feed.rs"
+        "rust/crates/adapter-services/src/data/adapter/change_feed.rs"
       ],
       "require": {
         "change interests check their own scope before opening authority": "(?s)async fn admit_authority\\(&self, authority: &proto::InterestAuthority\\).*?let principal = self.interest_principal\\(&authority\\.capability_chain\\)\\.await\\?;\\s*require_every_row\\(&principal\\.reader_scope\\(opened\\.database\\.name\\(\\)\\)\\)\\?;\\s*let call = Call::unbound\\("
@@ -34,7 +34,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs"
       ],
       "require": {
         "owner feeds constrain both configured and capability readers": "(?s)let scope = match principal\\.capability\\(\\) \\{\\s*None => principal\\.authorize_scoped\\(self\\.name\\(\\)\\?, Right::Read\\)\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?,\\s*(?://[^\\n]*\\s*)*Some\\(capability\\) => self\\.reader_permit\\(capability, owner_pool, now\\)\\?\\.into_reader_scope\\(\\),\\s*\\};\\s*crate::protocol::change_feed::require_every_row\\(&scope\\)\\?;.*?let Some\\(capability\\) = renewed\\.capability\\(\\) else \\{\\s*let read = renewed\\.principal\\(\\)\\.configured_read\\(self\\.name\\(\\)\\?\\).*?require_every_row\\(read\\.reader_scope\\(\\)\\)\\?;.*?require_every_row\\(permit\\.reader_scope\\(\\)\\)\\?;.*?capability\\.authorize_database\\(owner_pool, self\\.database\\(\\)\\.0, &birth_key,\\s*&rtdb_domain::tenant::ExplicitCeilings::NONE, RightSet::only\\(Right::Read\\), now\\).*?authority\\.admit_reader\\(&opener, &local_pool, wall\\.now\\(\\)\\)\\.map_err\\(as_unknown\\)\\?;.*?OwnerSnapshot::capture\\("
@@ -42,7 +42,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
         "sealed feed refuses before archive open": "(?s)let \\(admitted, pool, scope\\) = self\\.sealed_read_scope\\(id\\)\\.await\\?;\\s*crate::protocol::change_feed::require_every_row\\(&scope\\)\\?;.*?self\\.heads\\.access\\.open_sealed_changes\\("

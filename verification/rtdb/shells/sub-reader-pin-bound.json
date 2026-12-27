@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/adapter/change_feed.rs"
+        "rust/crates/adapter-services/src/data/adapter/change_feed.rs"
       ],
       "require": {
         "R112 bind the opener and recheck the same pin around each live page": "principal_pin_name\\(&self\\.opened\\.principal, id\\)[\\s\\S]*?live_feed_hold\\(&expected\\.name, after, Some\\(expected\\)\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*crate::protocol::pages::live_hold\\(self\\.database_id\\(\\), held\\)\\?;[\\s\\S]*?self\\.require_history_pin\\(request\\.after\\)\\.await\\?;[\\s\\S]*?self\\.opened\\.poll_changes\\(request, head\\.as_ref\\(\\)\\)\\.await;[\\s\\S]*?self\\.require_history_pin\\(request\\.after\\)\\.await\\?;\\s*page\\.transpose\\(\\)\\.map"
@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
+        "rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
         "R112 check the same pin on a freshly opened Home before releasing an owner archive page": "let pin = self\\.archive_pin\\(request, pool, home, None\\)\\.await\\?;[\\s\\S]*?let current = self\\.heads\\.access\\.open_owner_archive\\(reader, pool, admitted\\)\\.await\\.map_err\\(sealed_error\\(\\)\\)\\?;\\s*self\\.archive_pin\\(request, pool, current\\.home\\(\\), pin\\.as_ref\\(\\)\\)\\.await\\?;"

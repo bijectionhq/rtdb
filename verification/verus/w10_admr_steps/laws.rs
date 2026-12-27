@@ -1,5 +1,5 @@
 //! End-to-end laws over the pure Verus state-machine modules carved out of
-//! `read-tiers` (`disk_cache`), `database` (`read_capture`), `adapter-server`
+//! `read-tiers` (`disk_cache`), `database` (`read_capture`), `adapter-services`
 //! (`cell/heads/route`, `protocol/decode/cell`, `cell/heads/route/owner_feed`),
 //! and `maintenance` (`jobs/domain`).
 

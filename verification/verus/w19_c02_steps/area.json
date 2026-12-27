@@ -2,7 +2,7 @@
   "summary": "Pure decisions for directory evidence, SQL metadata, pin registers, lease clocks, restore ports and erasure walks.",
   "caller_sources": [
     "rust/crates/adapter-api/src/evidence/floors.rs",
-    "rust/crates/adapter-server/src/verbs/directory.rs",
+    "rust/crates/adapter-services/src/verbs/directory.rs",
     "rust/crates/flight-sql/src/metadata.rs",
     "rust/crates/fold-persisted/src/history/pins.rs",
     "rust/crates/domain/src/lapse.rs",
@@ -17,17 +17,17 @@
     "silent"
   ],
   "required_functions": {
-    "proof::directory_step::replacement_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::bound_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::refusal_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::awake_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::parked_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::head_numbers_stand": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::created_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::forked_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::opening_reaches": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::segment_named": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::genesis_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::replacement_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::bound_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::refusal_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::awake_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::parked_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::head_numbers_stand": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::created_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::forked_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::opening_reaches": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::segment_named": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::genesis_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::admission_step::inventory_fits": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
     "proof::admission_step::version_at": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
     "proof::admission_step::step_back": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
@@ -241,14 +241,14 @@
       "defect": "The new pin is later than the requested end.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "find": "next && fresh && in_range && within_window",
           "replace": "next && fresh && within_window"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "function": "replacement_fits",
           "category": "postcondition not satisfied"
         }
@@ -258,14 +258,14 @@
       "defect": "The new pin skips a position after the prefix.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "find": "same_database && next && fresh && in_range",
           "replace": "same_database && fresh && in_range"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "function": "replacement_fits",
           "category": "postcondition not satisfied"
         }
@@ -275,14 +275,14 @@
       "defect": "An unrelated log justifies a position beyond the head.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "find": "    position <= at || same_segment",
           "replace": "    true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "function": "opening_reaches",
           "category": "postcondition not satisfied"
         }
@@ -292,14 +292,14 @@
       "defect": "A truncated segment id is treated as absent.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "find": "else { id == 0 && chain == 0",
           "replace": "else { chain == 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "function": "segment_named",
           "category": "postcondition not satisfied"
         }
@@ -309,14 +309,14 @@
       "defect": "A genesis floor carries an Exact frame.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "find": "named && !timed && !framed && start",
           "replace": "named && !timed && start"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "function": "genesis_fits",
           "category": "postcondition not satisfied"
         }
@@ -326,14 +326,14 @@
       "defect": "A nonempty segment id names a different genesis.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "find": "FloorOrigin::Genesis(bytes, same) => same || bytes == 0",
           "replace": "FloorOrigin::Genesis(bytes, same) => true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "function": "created_fits",
           "category": "postcondition not satisfied"
         }
@@ -343,14 +343,14 @@
       "defect": "A creation claims a writer epoch after the head version.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "find": "if epoch > version { return false; }",
           "replace": "if epoch < version { return false; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "function": "created_fits",
           "category": "postcondition not satisfied"
         }
@@ -360,14 +360,14 @@
       "defect": "A different fork is accepted as evidence of this birth.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "find": "FloorOrigin::Fork(same) => same",
           "replace": "FloorOrigin::Fork(same) => true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "function": "forked_fits",
           "category": "postcondition not satisfied"
         }
@@ -377,14 +377,14 @@
       "defect": "A refused head also states evidence.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "find": "version == 0 && none_there(stated) && told",
           "replace": "version == 0 && told"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "function": "refusal_fits",
           "category": "postcondition not satisfied"
         }
@@ -394,14 +394,14 @@
       "defect": "A parked chain stops before the head.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "find": "    chain == 32 && through == at",
           "replace": "    chain == 32 && through <= at"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "function": "parked_fits",
           "category": "postcondition not satisfied"
         }
@@ -411,14 +411,14 @@
       "defect": "An awake head opens a different database.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "find": "    !sealed && predecessor == at && same_database",
           "replace": "    !sealed && predecessor == at"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "function": "awake_fits",
           "category": "postcondition not satisfied"
         }
@@ -428,14 +428,14 @@
       "defect": "A writer epoch outruns the observed head version.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "find": "epoch != 0 && epoch <= version && whole",
           "replace": "epoch != 0 && whole"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "function": "head_numbers_stand",
           "category": "postcondition not satisfied"
         }
@@ -445,14 +445,14 @@
       "defect": "An exact count carries an excuse while an estimate omits it.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "find": "=> exact != explained,",
           "replace": "=> exact == explained,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "function": "bound_fits",
           "category": "postcondition not satisfied"
         }

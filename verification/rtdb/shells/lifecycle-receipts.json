@@ -33,7 +33,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/lifecycle.rs"
+        "rust/crates/adapter-services/src/cell/lifecycle.rs"
       ],
       "require": {
         "only a replay can carry an authenticated child end as a successful fork answer": "pub async fn fork\\(\\&self, request: DecodedFork\\) \\-> Ordered<ForkAnswer> \\{\\s*use lifecycle_step::\\{ForkQuestion, fork_answer\\};\\s*let question = match request\\.mode \\{\\s*Some\\(proto::ForkMode::ReplayOnly\\) => ForkQuestion::Replay,\\s*Some\\(proto::ForkMode::ResolveForkExpiry\\) => ForkQuestion::Resolve,\\s*Some\\(proto::ForkMode::Order \\| proto::ForkMode::Unspecified\\) \\| None => ForkQuestion::Order,\\s*\\};\\s*let report = Self::fork_report\\(self\\.run\\(Request::Fork\\(request\\)\\)\\.await\\);\\s*fork_answer\\(question, report\\)\\.ok_or_else\\(\\|\\| Refused::open\\(unavailable\\(\\)\\)\\)\\?\\s*\\}\\s*fn fork_report\\(answer: Ordered<Done>\\) \\-> lifecycle_step::ForkReport<ForkAnswer, Refused> \\{\\s*use lifecycle_step::ForkReport::\\*;\\s*match answer \\{\\s*Ok\\(Done::Forked\\(forked\\)\\) => Birth\\(ForkAnswer::Born\\(forked\\)\\),\\s*Ok\\(Done::EndedChild\\(end\\)\\) => End\\(ForkAnswer::Ended\\(end\\)\\),\\s*Ok\\(Done::NeverAttached\\) => Absence\\(ForkAnswer::NeverAttached\\),\\s*Ok\\(Done::NeverAdmitted\\) => Absence\\(ForkAnswer::NeverAdmitted\\),\\s*Err\\(error\\) => \\{\\s*let indirect = matches!\\(error\\.reason\\(\\), Reason::ForkDiscardSelected\\(_\\) \\| Reason::ForkReservationMissing\\(_\\)\\);\\s*Refusal\\(error, indirect\\)\\s*\\}\\s*Ok\\(_\\) => Unexpected,\\s*\\}\\s*\\}",
@@ -236,7 +236,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
+        "rust/crates/adapter-services/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
         "the hosted lifecycle takes a receipt key only from the issued key": "let\\s+key\\s+=\\s+ReceiptKey::issued\\(caller\\.principal\\(\\),\\s+retry_key\\)\\.map_err\\(\\|error\\|\\s+refusal\\(\\&error\\)\\)\\?;\\s+Ok\\(\\(self\\.now_millis\\(\\),\\s+key\\)\\)"
@@ -252,7 +252,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/lifecycle/reads.rs"
+        "rust/crates/adapter-services/src/cell/lifecycle/reads.rs"
       ],
       "require": {
         "a hosted caller outside the audience, or with a grant for another database, is refused alike for every database": "admits: member\\.is_some_and\\(\\|member\\| binding\\.access\\.admits\\(Some\\(member\\)\\)\\),\\s*covers: capability\\.is_some_and\\(\\|capability\\| capability\\.covers_database\\(database\\.0\\.into_bytes\\(\\), &binding\\.birth\\.feed_key\\)\\),[\\s\\S]*?if !reaches_born\\(capability, actor, database, binding\\.as_ref\\(\\), Wants::Order\\) \\{ return Err\\(Reason::Forbidden\\(Empty \\{\\}\\)\\); \\}",
@@ -281,7 +281,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
+        "rust/crates/adapter-services/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
         "only a receipt of the same order answers a caller whose database was disposed of, and a key whose receipt can be gone is expired": "if capability\\.is_some_and\\(\\|capability\\| !capability\\.may_cover_database\\(database\\.0\\.into_bytes\\(\\)\\)\\) \\{\\s*return Err\\(Reason::Forbidden\\(Empty \\{\\}\\)\\);\\s*\\}\\s*match self\\.reads\\.require_reach\\(capability, actor, database\\)\\.await \\{\\s*Err\\(Reason::Forbidden\\(_\\)\\) => self\\.require_own_order\\(key, order\\)\\.await,\\s*answer => answer,[\\s\\S]*?match self\\.desk\\.outsider\\(&self\\.pool, key, order\\)\\.await\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\? \\{\\s*OutsiderStep::Replay => Ok\\(\\(\\)\\),\\s*OutsiderStep::Expired => Err\\(refusal\\(&rtdb_cell_registers::errors::receipt_expired\\(\\)\\)\\),\\s*OutsiderStep::NeverAdmitted => Err\\(Reason::Forbidden\\(Empty \\{\\}\\)\\),",

@@ -6,7 +6,7 @@ pub mod fork_list_step;
 pub mod lifecycle {
     pub use crate::fork_list_step;
 }
-#[path = "../../../rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/cell/lifecycle/suspension_step.rs"]
 mod suspension_step;
 mod laws;
 

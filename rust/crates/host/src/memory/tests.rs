@@ -13,10 +13,10 @@ use crate::driver::HostExit;
 use crate::providers::{Keys, Providers, WorkerProviders};
 use crate::spec::{ControlSections, IngressSections, ProcessSpec, Role, WorkerSections};
 
-fn operator_dialer(media: &MemoryMedia, name: &str) -> (rtdb_adapter_server::admin::root_admin::OperatorDialer, rtdb_crypto::KeyDigest) {
+fn operator_dialer(media: &MemoryMedia, name: &str) -> (rtdb_adapter_services::admin::root_admin::OperatorDialer, rtdb_crypto::KeyDigest) {
     let identity = media.authority.ca().operator(rtdb_effects::system::entropy().as_ref(), rtdb_identity::OperatorSubject::new(MEMORY_CELL, name).unwrap()).unwrap();
     let key = identity.key_digest();
-    let dialer = rtdb_adapter_server::admin::root_admin::OperatorDialer::new(
+    let dialer = rtdb_adapter_services::admin::root_admin::OperatorDialer::new(
         media.network(), identity, Duration::from_secs(5), media.effects.wall().clone(),
     );
     (dialer, key)
@@ -152,7 +152,7 @@ async fn control_retirement_refuses_the_same_unauthorized_order_before_membershi
     let wall = media.effects.wall().clone();
     let now = wall.now();
     let (dialer, holder) = operator_dialer(&media, "tester");
-    let channel = rtdb_adapter_server::admin::root_admin::connect_operator(&dialer, &address).await.unwrap();
+    let channel = rtdb_adapter_services::admin::root_admin::connect_operator(&dialer, &address).await.unwrap();
     let mut client = rtdb_adapter_api::OperatorClient::new(channel);
     let denied = assignment_chain(&signer, holder, Coverage::Cell, RightSet::only(Right::Read), Access::RECOVER, now);
     let mut retry_key = now.as_millis().to_be_bytes().to_vec();
@@ -232,7 +232,7 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
     assert!(node.server().unwrap().flight().is_some());
     let endpoint = tokio::time::timeout(Duration::from_secs(45), control.lifecycle().serving()).await.unwrap().unwrap().operator.unwrap();
     let (dialer, holder) = operator_dialer(&media, "tester");
-    let channel = rtdb_adapter_server::admin::root_admin::connect_operator(&dialer, &endpoint.to_string()).await.unwrap();
+    let channel = rtdb_adapter_services::admin::root_admin::connect_operator(&dialer, &endpoint.to_string()).await.unwrap();
     let mut client = rtdb_adapter_api::OperatorClient::new(channel);
 
     let now = rtdb_effects::system::effects().wall().now();
@@ -861,7 +861,7 @@ async fn a_failover_reaches_control_without_a_writer_and_no_order_of_it_runs_whi
     let mut lifecycle = handle.lifecycle();
     let run = tokio::spawn(driver.run());
     let address = tokio::time::timeout(Duration::from_secs(10), lifecycle.serving()).await.unwrap().unwrap().operator.unwrap();
-    let channel = rtdb_adapter_server::admin::root_admin::connect_operator(&dialer, &address.to_string()).await.unwrap();
+    let channel = rtdb_adapter_services::admin::root_admin::connect_operator(&dialer, &address.to_string()).await.unwrap();
     let mut client = RegionAdminClient::new(channel);
     let unsaid = FailoverRegionRequest { lost_cell: "lost".into(), order: None };
     assert_eq!(client.failover_region(unsaid).await.unwrap_err().code(), tonic::Code::InvalidArgument);
@@ -885,7 +885,7 @@ async fn operator_rotation_checks_the_installed_threshold_and_publishes_once_for
     use rtdb_adapter_api::{OperatorClient, data::v1::refusal::{Reason, conflict::Standing}, operator::v1::{
         GrantRootsRequest, RotateGrantRootRequest, GrantRootRotated, grant_roots_reply, rotate_grant_root_reply::Outcome,
     }};
-    use rtdb_adapter_server::admin::root_admin::{OperatorRootAdmin, connect_operator};
+    use rtdb_adapter_services::admin::root_admin::{OperatorRootAdmin, connect_operator};
     use rtdb_crypto::signed::Signed;
     use rtdb_domain::names::{CellName, RootId};
     use rtdb_trust::{access::AssignmentRoot, capability::{PoolSigner, RootRule, ThresholdRule}, rotation::Rotation};
@@ -945,7 +945,7 @@ async fn operator_rotation_checks_the_installed_threshold_and_publishes_once_for
 
 #[tokio::test]
 async fn operator_edits_grants_only_on_the_operator_port_and_loses_access_on_revocation() {
-    use rtdb_adapter_server::admin::root_admin::{OperatorRootAdmin, connect_operator};
+    use rtdb_adapter_services::admin::root_admin::{OperatorRootAdmin, connect_operator};
     use rtdb_adapter_api::{OperatorClient, operator::v1::RevokePrincipalRequest};
     use rtdb_trust::{capability::{Coverage, LabelCoverage, PoolSigner, RootCeiling}, rights::{Right, RightSet}};
     use sha2::{Digest, Sha256};
@@ -1010,7 +1010,7 @@ async fn operator_reservation_limits_require_a_routed_dedicated_birth_and_the_cu
     let run = tokio::spawn(driver.run());
     let endpoint = control.lifecycle().serving().await.unwrap().operator.unwrap();
     let (dialer, _) = operator_dialer(&media, "tester");
-    let channel = rtdb_adapter_server::admin::root_admin::connect_operator(&dialer, &endpoint.to_string()).await.unwrap();
+    let channel = rtdb_adapter_services::admin::root_admin::connect_operator(&dialer, &endpoint.to_string()).await.unwrap();
     let mut client = OperatorClient::new(channel);
     let records = ControlRecords::new(media.registers.clone());
     let cell = Cell::new(MEMORY_CELL);
@@ -1062,7 +1062,7 @@ async fn control_operator_repeats_a_terminal_principal_revocation_receipt() {
     let mut lifecycle = handle.lifecycle();
     let run = tokio::spawn(driver.run());
     let address = tokio::time::timeout(Duration::from_secs(10), lifecycle.serving()).await.unwrap().unwrap().operator.unwrap();
-    let channel = rtdb_adapter_server::admin::root_admin::connect_operator(&dialer, &address.to_string()).await.unwrap();
+    let channel = rtdb_adapter_services::admin::root_admin::connect_operator(&dialer, &address.to_string()).await.unwrap();
     let mut client = OperatorClient::new(channel.clone());
     let invalid = RevokePrincipalRequest { principal: vec![1; 31] };
     assert_eq!(client.revoke_principal(invalid).await.unwrap_err().code(), tonic::Code::InvalidArgument);
@@ -1405,7 +1405,7 @@ async fn admin_create_provisions_the_kernel_only_on_the_commissioned_database() 
     assert!(client.read(read("other", db)).await.is_err());
 
     use rtdb_adapter_api::operator::v1::{FinishBlockRequest, NodeTarget};
-    let channel = rtdb_adapter_server::admin::root_admin::connect_operator(&operator, &address).await.unwrap();
+    let channel = rtdb_adapter_services::admin::root_admin::connect_operator(&operator, &address).await.unwrap();
     let mut maintenance = rtdb_adapter_api::OperatorClient::new(channel);
     let target = NodeTarget { pool: pool.to_string(), node: serving.node.unwrap() };
     let ledger_hold = node.attach("ledger").await.unwrap();

@@ -22,7 +22,7 @@ Production correspondence:
 - `Database.birth`: the id with the birth key. `Database.name`: what the name register resolves to it, which no rule reads.
 - `Database.audience`: the audience that the birth recorded (`RTDB.Cell.FixedAudience`). A database that the cell does not
   know is `none`, and one that is not attached has nobody in its audience.
-- `call`: the arms of `LifecycleApi::dispatch` in `adapter-server/src/cell/lifecycle/hosted.rs`, where `require_reach` comes
+- `call`: the arms of `LifecycleApi::dispatch` in `adapter-services/src/cell/lifecycle/hosted.rs`, where `require_reach` comes
   before every read of the database.
 - `Suspension.beganBy` and `byCell`: `SuspensionId.began_by`, written by the act that suspends. `reliedOn`:
   `Service::Suspended.relied_on`, written by `PoolHeads::rely_for_drop` and by Control's freeze (`restore_step::relies`).

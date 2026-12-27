@@ -220,121 +220,121 @@
       "model": "AdapterServerConcurrency",
       "test": "rust/crates/adapter-api/src/whole_stream_tests.rs::an_answer_that_is_its_status_alone_ends_with_its_head"
     },
-    "rust/crates/adapter-server/src/admin/root_admin.rs::poll_flush": {
+    "rust/crates/adapter-services/src/admin/root_admin.rs::poll_flush": {
       "model": "AdapterServerConcurrency",
-      "test": "rust/crates/adapter-server/src/admin/mod.rs::only_the_database_rpcs_are_admitted_on_the_pool_listener"
+      "test": "rust/crates/adapter-services/src/admin/mod.rs::only_the_database_rpcs_are_admitted_on_the_pool_listener"
     },
-    "rust/crates/adapter-server/src/admin/root_admin.rs::poll_read": {
+    "rust/crates/adapter-services/src/admin/root_admin.rs::poll_read": {
       "model": "AdapterServerConcurrency",
-      "test": "rust/crates/adapter-server/src/admin/mod.rs::only_the_database_rpcs_are_admitted_on_the_pool_listener"
+      "test": "rust/crates/adapter-services/src/admin/mod.rs::only_the_database_rpcs_are_admitted_on_the_pool_listener"
     },
-    "rust/crates/adapter-server/src/admin/root_admin.rs::poll_shutdown": {
+    "rust/crates/adapter-services/src/admin/root_admin.rs::poll_shutdown": {
       "model": "AdapterServerConcurrency",
-      "test": "rust/crates/adapter-server/src/admin/mod.rs::only_the_database_rpcs_are_admitted_on_the_pool_listener"
+      "test": "rust/crates/adapter-services/src/admin/mod.rs::only_the_database_rpcs_are_admitted_on_the_pool_listener"
     },
-    "rust/crates/adapter-server/src/admin/root_admin.rs::poll_write": {
+    "rust/crates/adapter-services/src/admin/root_admin.rs::poll_write": {
       "model": "AdapterServerConcurrency",
-      "test": "rust/crates/adapter-server/src/admin/mod.rs::only_the_database_rpcs_are_admitted_on_the_pool_listener"
+      "test": "rust/crates/adapter-services/src/admin/mod.rs::only_the_database_rpcs_are_admitted_on_the_pool_listener"
     },
-    "rust/crates/adapter-server/src/cell/heads/route.rs::pool_watch": {
+    "rust/crates/adapter-services/src/cell/heads/route.rs::pool_watch": {
       "model": "Following",
-      "test": "rust/crates/adapter-server/src/cell/heads/route/tests.rs::pool_watch_round_trips_a_terminal_head_with_its_segment_genesis"
+      "test": "rust/crates/adapter-services/src/cell/heads/route/tests.rs::pool_watch_round_trips_a_terminal_head_with_its_segment_genesis"
     },
-    "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs::poll": {
+    "rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs::poll": {
       "model": "Following",
-      "test": "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs::page_budget_counts_accumulated_lifecycle_and_preserves_the_previous_change"
+      "test": "rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs::page_budget_counts_accumulated_lifecycle_and_preserves_the_previous_change"
     },
-    "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs::poll_interval": {
+    "rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs::poll_interval": {
       "model": "Following",
-      "test": "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs::keeper_scope_denials_use_the_existing_forbidden_refusal"
+      "test": "rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs::keeper_scope_denials_use_the_existing_forbidden_refusal"
     },
-    "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs::claim": {
+    "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs::claim": {
       "model": "Following",
-      "test": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs::a_feed_that_stops_without_a_reason_is_refused"
+      "test": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs::a_feed_that_stops_without_a_reason_is_refused"
     },
-    "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs::deliver": {
+    "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs::deliver": {
       "model": "Following",
-      "test": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs::a_malformed_keeper_request_ends_the_pool_watch_with_an_internal_refusal"
+      "test": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs::a_malformed_keeper_request_ends_the_pool_watch_with_an_internal_refusal"
     },
-    "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs::open": {
+    "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs::open": {
       "model": "Following",
-      "test": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs::a_feed_that_stops_without_a_reason_is_refused"
+      "test": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs::a_feed_that_stops_without_a_reason_is_refused"
     },
-    "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs::settle": {
+    "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs::settle": {
       "model": "Following",
-      "test": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs::a_feed_that_stops_without_a_reason_is_refused"
+      "test": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs::a_feed_that_stops_without_a_reason_is_refused"
     },
-    "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs::subscribe_feed": {
+    "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs::subscribe_feed": {
       "model": "Following",
-      "test": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs::a_malformed_keeper_request_ends_the_pool_watch_with_an_internal_refusal"
+      "test": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs::a_malformed_keeper_request_ends_the_pool_watch_with_an_internal_refusal"
     },
-    "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs::tell_not_covered": {
+    "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs::tell_not_covered": {
       "model": "Following",
-      "test": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs::a_keeper_scope_denial_ends_the_pool_watch_with_a_forbidden_refusal"
+      "test": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs::a_keeper_scope_denial_ends_the_pool_watch_with_a_forbidden_refusal"
     },
-    "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs::await_advance": {
+    "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs::await_advance": {
       "model": "Following",
-      "test": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs::a_database_watch_reports_definite_keeper_wait_refusals"
+      "test": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs::a_database_watch_reports_definite_keeper_wait_refusals"
     },
-    "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs::next": {
+    "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs::next": {
       "model": "Following",
-      "test": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs::a_subscription_allows_an_idle_database_to_park"
+      "test": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs::a_subscription_allows_an_idle_database_to_park"
     },
-    "rust/crates/adapter-server/src/data/adapter.rs::poll_changes": {
+    "rust/crates/adapter-services/src/data/adapter.rs::poll_changes": {
       "model": "AdapterServerConcurrency",
-      "test": "rust/crates/adapter-server/src/data/adapter.rs::a_suspend_during_a_scoped_typed_change_poll_delivers_no_page"
+      "test": "rust/crates/adapter-services/src/data/adapter.rs::a_suspend_during_a_scoped_typed_change_poll_delivers_no_page"
     },
-    "rust/crates/adapter-server/src/data/adapter/change_feed.rs::change_page": {
+    "rust/crates/adapter-services/src/data/adapter/change_feed.rs::change_page": {
       "model": "AdapterServerConcurrency",
-      "test": "rust/crates/adapter-server/src/data/adapter/change_feed.rs::a_clock_premise_is_judged_at_the_keeper_lower_bound_and_rewoken_on_the_node_clock_after_it"
+      "test": "rust/crates/adapter-services/src/data/adapter/change_feed.rs::a_clock_premise_is_judged_at_the_keeper_lower_bound_and_rewoken_on_the_node_clock_after_it"
     },
-    "rust/crates/adapter-server/src/data/service.rs::run_until": {
+    "rust/crates/adapter-services/src/data/service.rs::run_until": {
       "model": "AdapterServerConcurrency",
-      "test": "rust/crates/adapter-server/src/data/service.rs::a_relay_keeps_the_failure_that_ends_the_commands_of_its_client"
+      "test": "rust/crates/adapter-services/src/data/service.rs::a_relay_keeps_the_failure_that_ends_the_commands_of_its_client"
     },
-    "rust/crates/adapter-server/src/data/service.rs::submit_session": {
+    "rust/crates/adapter-services/src/data/service.rs::submit_session": {
       "model": "AdapterServerConcurrency",
-      "test": "rust/crates/adapter-server/src/verbs/tests.rs::adapter_session_loss_delivers_the_refusal_and_stops_pipelined_writes"
+      "test": "rust/crates/adapter-services/src/verbs/tests.rs::adapter_session_loss_delivers_the_refusal_and_stops_pipelined_writes"
     },
     "rust/crates/adapter-server/src/dispatch.rs::poll_ready": {
       "model": "AdapterServerConcurrency",
-      "test": "rust/crates/adapter-server/src/verbs/tests.rs::adapter_contract_pipelined_submissions_wait_for_previous_outcome"
+      "test": "rust/crates/adapter-services/src/verbs/tests.rs::adapter_contract_pipelined_submissions_wait_for_previous_outcome"
     },
-    "rust/crates/adapter-server/src/idle_owner.rs::poll_flush": {
+    "rust/crates/adapter-services/src/idle_owner.rs::poll_flush": {
       "model": "CellConcurrency",
       "test": "rust/crates/cell/src/peer/idle_owner.rs::only_a_same_pool_unseated_opening_can_reach_owner_time"
     },
-    "rust/crates/adapter-server/src/idle_owner.rs::poll_read": {
+    "rust/crates/adapter-services/src/idle_owner.rs::poll_read": {
       "model": "CellConcurrency",
       "test": "rust/crates/cell/src/peer/idle_owner.rs::only_a_same_pool_unseated_opening_can_reach_owner_time"
     },
-    "rust/crates/adapter-server/src/idle_owner.rs::poll_ready": {
+    "rust/crates/adapter-services/src/idle_owner.rs::poll_ready": {
       "model": "CellConcurrency",
       "test": "rust/crates/cell/src/peer/idle_owner.rs::only_a_same_pool_unseated_opening_can_reach_owner_time"
     },
-    "rust/crates/adapter-server/src/idle_owner.rs::poll_shutdown": {
+    "rust/crates/adapter-services/src/idle_owner.rs::poll_shutdown": {
       "model": "CellConcurrency",
       "test": "rust/crates/cell/src/peer/idle_owner.rs::only_a_same_pool_unseated_opening_can_reach_owner_time"
     },
-    "rust/crates/adapter-server/src/idle_owner.rs::poll_write": {
+    "rust/crates/adapter-services/src/idle_owner.rs::poll_write": {
       "model": "CellConcurrency",
       "test": "rust/crates/cell/src/peer/idle_owner.rs::only_a_same_pool_unseated_opening_can_reach_owner_time"
     },
-    "rust/crates/adapter-server/src/ingress.rs::serve": {
+    "rust/crates/adapter-services/src/ingress.rs::serve": {
       "model": "AdapterServerConcurrency",
-      "test": "rust/crates/adapter-server/src/ingress.rs::a_forwarded_call_that_reaches_its_deadline_says_so_and_keeps_its_effect"
+      "test": "rust/crates/adapter-services/src/ingress.rs::a_forwarded_call_that_reaches_its_deadline_says_so_and_keeps_its_effect"
     },
-    "rust/crates/adapter-server/src/protocol/pages.rs::project_change_window": {
+    "rust/crates/adapter-services/src/protocol/pages.rs::project_change_window": {
       "model": "AdapterServerConcurrency",
-      "test": "rust/crates/adapter-server/src/protocol/pages.rs::a_keyed_feed_delivers_its_signed_marker_without_opening_the_ordinary_scan"
+      "test": "rust/crates/adapter-services/src/protocol/pages.rs::a_keyed_feed_delivers_its_signed_marker_without_opening_the_ordinary_scan"
     },
-    "rust/crates/adapter-server/src/verbs.rs::change_feed": {
+    "rust/crates/adapter-services/src/verbs.rs::change_feed": {
       "model": "AdapterServerConcurrency",
-      "test": "rust/crates/adapter-server/src/verbs/tests.rs::a_feed_waits_for_an_advance_and_reads_only_after_its_position"
+      "test": "rust/crates/adapter-services/src/verbs/tests.rs::a_feed_waits_for_an_advance_and_reads_only_after_its_position"
     },
-    "rust/crates/adapter-server/src/verbs.rs::watch_session": {
+    "rust/crates/adapter-services/src/verbs.rs::watch_session": {
       "model": "AdapterServerConcurrency",
-      "test": "rust/crates/adapter-server/src/verbs/tests.rs::watch_session_unsubscribe_releases_the_pending_subscription"
+      "test": "rust/crates/adapter-services/src/verbs/tests.rs::watch_session_unsubscribe_releases_the_pending_subscription"
     },
     "rust/crates/auth/src/oidc.rs::revalidate": {
       "model": "IdentityAndMembershipConcurrency",

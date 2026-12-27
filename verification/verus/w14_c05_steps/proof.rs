@@ -10,7 +10,7 @@ mod cell_step;
 mod unit_step;
 #[path = "../../../rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs"]
 mod logkeeper_logs_step;
-#[path = "../../../rust/crates/adapter-server/src/data/service/member_probe/member_probe_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/data/service/member_probe/member_probe_step.rs"]
 mod member_probe_step;
 
 mod laws;

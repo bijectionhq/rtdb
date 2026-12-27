@@ -12,10 +12,11 @@ verify = true
 
 [features]
 default = ["servers", "flight-sql", "pgwire", "native-api"]
-# Client-facing HTTP/gRPC server and adapter routes (`rtdb-adapter-server`, `rtdb-grpc`).
+# Client-facing HTTP/gRPC server and adapter routes (`rtdb-adapter-services`, `rtdb-grpc`).
 # Disabled by lean simulation harnesses (`rtdb-sim`) that drive nodes directly through `rtdb-session`.
 servers = [
     "dep:rtdb-adapter-server",
+    "dep:rtdb-adapter-services",
     "dep:rtdb-adapter-api",
     "dep:rtdb-grpc",
     "rtdb-wire/grpc",
@@ -50,7 +51,7 @@ verus = [
     "logkeeper-contract/verus",
     "logkeeper-effects/verus",
     "rtdb-adapter-api?/verus",
-    "rtdb-adapter-server?/verus",
+    "rtdb-adapter-services?/verus",
     "rtdb-attachment/verus",
     "rtdb-auth/verus",
     "rtdb-blob/verus",
@@ -145,6 +146,7 @@ rtdb-erase-ledger.workspace = true
 rtdb-catalog.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-adapter-server = { workspace = true, optional = true }
+rtdb-adapter-services = { workspace = true, optional = true }
 rtdb-adapter-api = { workspace = true, features = ["grpc"], optional = true }
 rtdb-native-api = { workspace = true, optional = true }
 rtdb-observe.workspace = true
@@ -226,7 +228,7 @@ prost-types.workspace = true
 rcgen = "=0.14.10"
 rtdb-adapter-api = { workspace = true, features = ["grpc"] }
 rtdb-blob = { workspace = true, features = ["test-support"] }
-rtdb-adapter-server.workspace = true
+rtdb-adapter-services.workspace = true
 rtdb-cell = { workspace = true, features = ["test-support"] }
 rtdb-cell-membership = { workspace = true, features = ["test-fixtures"] }
 rtdb-cell-registers = { workspace = true, features = ["test-fixtures"] }

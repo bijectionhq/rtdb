@@ -37,13 +37,13 @@ These read a reply by it:
 - `session/src/connection/write_retry.rs`, the retry of a SQL write under its key.
 - `cell/src/control/act_sends.rs`, the sends of one lifecycle act to the nodes of a pool.
 - `lineage/src/lineage/fork_fence/gate.rs` `gate_error`, the refusal of an append whose renewal failed.
-- `adapter-server/src/admin/cell_operator.rs` `edit_refusal`, the effect of a refused operator edit.
+- `adapter-services/src/admin/cell_operator.rs` `edit_refusal`, the effect of a refused operator edit.
 
 These do not, each for its reason:
 
 - `writer/src/pipeline/writer/recovery/failure.rs` says what the log may hold of a batch.
   It makes the fact that a reply carries and reads no retry advice, and the contracts in Verus `retained_watch_ack` say that a batch the log may hold is never answered as refused.
-- `adapter-server/src/protocol/status/effect.rs` answers for every attempt under a key, also before the hand-off, from the verb and the wire reason.
+- `adapter-services/src/protocol/status/effect.rs` answers for every attempt under a key, also before the hand-off, from the verb and the wire reason.
   A test holds its table of reasons to `fate_after_send`.
 - `cell/src/control.rs` `read` and `fold-persisted/src/durable_roots/fetch.rs` repeat a read, which has no effect.
 - `cell/src/control.rs` `genesis_databases` and `cell/src/lifecycle/seats/parking.rs` `seal_cut_root` read what is recorded before each pass, so an unknown outcome is settled by the next pass and does not end them.
@@ -71,9 +71,9 @@ A row can name several functions that ask one question.
 | `writer/src/pipeline/writer.rs` | `reload_writer_fold` | `unwrap_or(false)` | Does this entry change trust? | fixed | An entry that does not decode reloads the fold. |
 | `cell/src/head_access.rs` | `read_feed_head` | birth `.ok()` | Was this database forked? | fixed | An unreadable birth refuses the read (6c82e864ff). |
 | `cell/src/pool_feed.rs` | `decode_advances` | birth `.ok()` | Was this database forked? | fixed | The error stays with the entry until the entry is selected, then refuses it (6c82e864ff). |
-| `adapter-server/src/cell/heads/route.rs` | `serving_scope`, `admitted_here` | `.is_ok()` | Does this pool admit the caller? | fixed | Only a `Forbidden` refusal says no. Any other error reaches the caller (b0184bea40). |
-| `adapter-server/src/cell/lifecycle/hosted.rs` | `render_discard` | `Err(_) => RetiredUnborn` | Was the discarded child ever born? | fixed | The receipt carries `ForkDiscardFence` as its type (e0e2b05717). |
-| `adapter-server/src/cell/lifecycle/reads.rs` | `resolve_name_for_db` | `if let Ok` | Which name does policy judge? | fixed | No lifecycle decision judges a name. It is deleted. |
+| `adapter-services/src/cell/heads/route.rs` | `serving_scope`, `admitted_here` | `.is_ok()` | Does this pool admit the caller? | fixed | Only a `Forbidden` refusal says no. Any other error reaches the caller (b0184bea40). |
+| `adapter-services/src/cell/lifecycle/hosted.rs` | `render_discard` | `Err(_) => RetiredUnborn` | Was the discarded child ever born? | fixed | The receipt carries `ForkDiscardFence` as its type (e0e2b05717). |
+| `adapter-services/src/cell/lifecycle/reads.rs` | `resolve_name_for_db` | `if let Ok` | Which name does policy judge? | fixed | No lifecycle decision judges a name. It is deleted. |
 | `cell/src/decide.rs` | `owner_ended` | `Err(NotFound) => Ok(())` | Does the owner of a moving database hold nothing? | fixed | No production code called it. It is deleted (8299d41876). |
 | `log/src/database_scope/keeper_release.rs` | `keeps_segments_in_this_pool` | `Err(NotFound) => Ok(false)` | Did the database leave segments on this pool's keepers? | fixed | A register without a head refuses, so the pool keeps its hold. |
 | `writer/src/record_protection.rs` | the two opens of a puncture | failed open as "no marker" | Is this record a restore marker? | fixed | Only a record that opened as a plain commitment is none (a56a1ac5ec). |
@@ -286,31 +286,31 @@ A row can name several functions that ask one question.
 | `host/src/maintenance.rs` | `authenticate` | `.ok()?` | Who is the caller? | safe | No one. The call is denied. |
 | `host/src/config/*`, `logging/*`, `metrics/*`, `otlp.rs`, `process.rs` | settings and telemetry | `.ok()`, `unwrap_or` | none | safe | On none of these paths. |
 
-### Served answers: `adapter-server`
+### Served answers: `adapter-services`
 
 | File | Where | Form | Question | Verdict | Why |
 | --- | --- | --- | --- | --- | --- |
-| `adapter-server/src/data/adapter.rs` | `settled_effect` | `Err(_) => NotApplied` | Was the refused pin request undone? | safe | The receipt was compared and is absent. The spec says that an unreachable writer leaves the refusal standing and the pins armed (`PinRefusalFence`). |
-| `adapter-server/src/data/adapter.rs` | `signed_cut`, `erased_evidence` | `.ok()?` | Is there signed evidence? | safe | The answer carries none. |
-| `adapter-server/src/data/adapter.rs` | `submit` | `.ok()`, `.is_ok()` | May the work report be told? | safe | It is left out. |
-| `adapter-server/src/data/adapter/change_feed.rs` | `floor_delivery`, `witness_advances`, `floors_for`, `retained_floor_for` | `let Ok else`, `Unwitnessed` | May this floor or time be told? | safe | It is not told. |
-| `adapter-server/src/data/adapter/change_feed.rs` | `same_authority` | `is_ok() == is_ok()` | Did the authority change? | safe | A change reopens the feed. |
-| `adapter-server/src/data/service.rs` | `route_read` | `?.ok()` | Is there a time ceiling? | safe | It is left out, and then the answer cannot close a wait. |
-| `adapter-server/src/data/service.rs` | `admit`, `obtain_read_index`, `relay_witness` | `.ok()?` | Is the caller or the field valid? | safe | Refused. |
-| `adapter-server/src/cell/lifecycle.rs` | `bind` | `.is_ok()` | Is the caller the cell operator? | safe | The caller is judged as an ordinary one. |
-| `adapter-server/src/cell/heads/route.rs` | `database_route` | inner `Err(_)` | Is the database bound here? | cannot fail | The inner error is the typed refusal of the register. `end_or_unknown` then tells a covering grant how the database ended. Read errors propagate. |
-| `adapter-server/src/cell/heads/route/footprint.rs` | `footprint_access`, `of` | `.ok()`, inner `Err(_)` | May this caller read the footprint? | safe | `Unauthorized` follows a rights check that needs no read. A read error is `Unavailable`. |
-| `adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs` | `settle` | `.ok().flatten()` | What changed? | safe | The sweep counts it as missed. |
-| `adapter-server/src/cell/heads/route/pool_watch/subscription.rs` | `read_head`, `changed` | `.ok().flatten()` | What changed? | safe | Nothing is told, and the next event reads again. |
-| `adapter-server/src/verbs/directory.rs` | `attach_recovery_coverage` | `let Ok else return` | Is the database covered? | safe | Coverage is not stated. |
-| `adapter-server/src/protocol/fields.rs` | `sealed`, `fork_birth_proves` | `.is_err()`, `.is_ok_and` | Is the proof valid? | safe | Refused. |
-| `adapter-server/src/protocol/decode/*`, `admin/*`, `verbs/data.rs`, `data/service/member_probe*` | the decoders | `.ok()` | What did the caller ask? | safe | Each has a named invalid order or a refusal. |
+| `adapter-services/src/data/adapter.rs` | `settled_effect` | `Err(_) => NotApplied` | Was the refused pin request undone? | safe | The receipt was compared and is absent. The spec says that an unreachable writer leaves the refusal standing and the pins armed (`PinRefusalFence`). |
+| `adapter-services/src/data/adapter.rs` | `signed_cut`, `erased_evidence` | `.ok()?` | Is there signed evidence? | safe | The answer carries none. |
+| `adapter-services/src/data/adapter.rs` | `submit` | `.ok()`, `.is_ok()` | May the work report be told? | safe | It is left out. |
+| `adapter-services/src/data/adapter/change_feed.rs` | `floor_delivery`, `witness_advances`, `floors_for`, `retained_floor_for` | `let Ok else`, `Unwitnessed` | May this floor or time be told? | safe | It is not told. |
+| `adapter-services/src/data/adapter/change_feed.rs` | `same_authority` | `is_ok() == is_ok()` | Did the authority change? | safe | A change reopens the feed. |
+| `adapter-services/src/data/service.rs` | `route_read` | `?.ok()` | Is there a time ceiling? | safe | It is left out, and then the answer cannot close a wait. |
+| `adapter-services/src/data/service.rs` | `admit`, `obtain_read_index`, `relay_witness` | `.ok()?` | Is the caller or the field valid? | safe | Refused. |
+| `adapter-services/src/cell/lifecycle.rs` | `bind` | `.is_ok()` | Is the caller the cell operator? | safe | The caller is judged as an ordinary one. |
+| `adapter-services/src/cell/heads/route.rs` | `database_route` | inner `Err(_)` | Is the database bound here? | cannot fail | The inner error is the typed refusal of the register. `end_or_unknown` then tells a covering grant how the database ended. Read errors propagate. |
+| `adapter-services/src/cell/heads/route/footprint.rs` | `footprint_access`, `of` | `.ok()`, inner `Err(_)` | May this caller read the footprint? | safe | `Unauthorized` follows a rights check that needs no read. A read error is `Unavailable`. |
+| `adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs` | `settle` | `.ok().flatten()` | What changed? | safe | The sweep counts it as missed. |
+| `adapter-services/src/cell/heads/route/pool_watch/subscription.rs` | `read_head`, `changed` | `.ok().flatten()` | What changed? | safe | Nothing is told, and the next event reads again. |
+| `adapter-services/src/verbs/directory.rs` | `attach_recovery_coverage` | `let Ok else return` | Is the database covered? | safe | Coverage is not stated. |
+| `adapter-services/src/protocol/fields.rs` | `sealed`, `fork_birth_proves` | `.is_err()`, `.is_ok_and` | Is the proof valid? | safe | Refused. |
+| `adapter-services/src/protocol/decode/*`, `admin/*`, `verbs/data.rs`, `data/service/member_probe*` | the decoders | `.ok()` | What did the caller ask? | safe | Each has a named invalid order or a refusal. |
 | `cell/src/pool_feed.rs` | `verify_head`, `verify_genesis`, `check_seal_step`, `decode_cursors` | `.is_ok()`, `.ok()?` | Is the page proved? | safe | The page is refused. |
 | `cell/src/pool_feed.rs` | `segment_end` | `Err(NotFound, Punctured, Lapsed or Trimmed) => None` | Where did the segment end? | safe | The page waits for the predecessor and shows no end. |
-| `adapter-server/src/cell/lifecycle/reads.rs` | `require_reach`, `reaches` | no birth record as `Forbidden` | May this caller act on the database? | safe | An unread register is an error of its own. A missing record is `Forbidden` like another tenant's database, so it says nothing about whether the database exists. |
-| `adapter-server/src/cell/lifecycle/hosted.rs` | `refused_birth` | an id that another birth holds, or that a database ended under, as `Forbidden` | Why was the birth refused? | safe | A caller that reaches the database of that birth is told `DatabaseIdTaken`. For any other the answer is the one of a grant that creates nothing, so it does not learn that the id exists. Disposal deletes the birth record, so after it the former owner of an ended id gets `Forbidden` too. A birth that ended unborn is told to its own caller before this (`refuse_ended_unborn`). |
-| `adapter-server/src/cell/lifecycle/hosted.rs` | `require_reach_or_own_order`, `require_copy_parent`, `require_own_order` | no receipt as `KeyExpired` or `Forbidden` | Did this caller's order apply before the database was disposed of? | safe | Only a receipt of exactly this order under this caller's key counts. The watermark is read after the receipt, which is deleted only once the watermark has passed its key (`receipt_step::outsider_step`). So `Forbidden` means that no order under this key was admitted in this pool, and `KeyExpired` leaves it open. |
-| `adapter-server/src/cell/lifecycle.rs` | `admit` | `Forbidden` before a receipt is read | Did this caller's order apply before it lost the right? | tells nothing | The caller can have lost the right of this act or its coverage after the order. This `Forbidden` speaks of the grant alone, and a caller that lost a right has to read the state under another grant. |
+| `adapter-services/src/cell/lifecycle/reads.rs` | `require_reach`, `reaches` | no birth record as `Forbidden` | May this caller act on the database? | safe | An unread register is an error of its own. A missing record is `Forbidden` like another tenant's database, so it says nothing about whether the database exists. |
+| `adapter-services/src/cell/lifecycle/hosted.rs` | `refused_birth` | an id that another birth holds, or that a database ended under, as `Forbidden` | Why was the birth refused? | safe | A caller that reaches the database of that birth is told `DatabaseIdTaken`. For any other the answer is the one of a grant that creates nothing, so it does not learn that the id exists. Disposal deletes the birth record, so after it the former owner of an ended id gets `Forbidden` too. A birth that ended unborn is told to its own caller before this (`refuse_ended_unborn`). |
+| `adapter-services/src/cell/lifecycle/hosted.rs` | `require_reach_or_own_order`, `require_copy_parent`, `require_own_order` | no receipt as `KeyExpired` or `Forbidden` | Did this caller's order apply before the database was disposed of? | safe | Only a receipt of exactly this order under this caller's key counts. The watermark is read after the receipt, which is deleted only once the watermark has passed its key (`receipt_step::outsider_step`). So `Forbidden` means that no order under this key was admitted in this pool, and `KeyExpired` leaves it open. |
+| `adapter-services/src/cell/lifecycle.rs` | `admit` | `Forbidden` before a receipt is read | Did this caller's order apply before it lost the right? | tells nothing | The caller can have lost the right of this act or its coverage after the order. This `Forbidden` speaks of the grant alone, and a caller that lost a right has to read the state under another grant. |
 
 ### Erasure and collection: `erasure`
 

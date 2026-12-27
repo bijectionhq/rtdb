@@ -5,10 +5,10 @@
     "rust/crates/format/src/vector_index_spec.rs",
     "rust/crates/cell/src/lifecycle/move_fence.rs",
     "rust/crates/reclaim-ledger/src/held_answers.rs",
-    "rust/crates/adapter-server/src/admin/maintenance.rs",
-    "rust/crates/adapter-server/src/admin/database.rs",
-    "rust/crates/adapter-server/src/admin/operator.rs",
-    "rust/crates/adapter-server/src/ingress.rs"
+    "rust/crates/adapter-services/src/admin/maintenance.rs",
+    "rust/crates/adapter-services/src/admin/database.rs",
+    "rust/crates/adapter-services/src/admin/operator.rs",
+    "rust/crates/adapter-services/src/ingress.rs"
   ],
   "flags": [
     "--edition",
@@ -40,13 +40,13 @@
     "proof::move_fence_step::same_order": "rust/crates/cell/src/lifecycle/move_fence_step.rs",
     "proof::held_answers_step::cut_end": "rust/crates/reclaim-ledger/src/held_answers_step.rs",
     "proof::held_answers_step::ends_any": "rust/crates/reclaim-ledger/src/held_answers_step.rs",
-    "proof::maintenance_step::transfer": "rust/crates/adapter-server/src/admin/maintenance_step.rs",
-    "proof::maintenance_step::database_bytes": "rust/crates/adapter-server/src/admin/maintenance_step.rs",
-    "proof::maintenance_step::named_database": "rust/crates/adapter-server/src/admin/maintenance_step.rs",
+    "proof::maintenance_step::transfer": "rust/crates/adapter-services/src/admin/maintenance_step.rs",
+    "proof::maintenance_step::database_bytes": "rust/crates/adapter-services/src/admin/maintenance_step.rs",
+    "proof::maintenance_step::named_database": "rust/crates/adapter-services/src/admin/maintenance_step.rs",
     "proof::laws::named_database_round_trip": "verification/verus/w24_c08_steps/laws.rs",
-    "proof::maintenance_step::reports_flush": "rust/crates/adapter-server/src/admin/maintenance_step.rs",
-    "proof::ingress_call_step::feed_claim": "rust/crates/adapter-server/src/ingress_call_step.rs",
-    "proof::ingress_call_step::feed_end": "rust/crates/adapter-server/src/ingress_call_step.rs",
+    "proof::maintenance_step::reports_flush": "rust/crates/adapter-services/src/admin/maintenance_step.rs",
+    "proof::ingress_call_step::feed_claim": "rust/crates/adapter-services/src/ingress_call_step.rs",
+    "proof::ingress_call_step::feed_end": "rust/crates/adapter-services/src/ingress_call_step.rs",
     "proof::laws::digits_name_one_number": "verification/verus/w24_c08_steps/laws.rs",
     "proof::laws::a_limb_fills_two_digits": "verification/verus/w24_c08_steps/laws.rs",
     "proof::laws::a_scale_ignores_the_order": "verification/verus/w24_c08_steps/laws.rs",
@@ -62,8 +62,8 @@
   "controls": {
     "drop_a_named_database": {
       "defect": "Admission rejects even a database with a nonzero byte.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/admin/maintenance_step.rs","find":"            return Some(id);","replace":"            return None;"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/admin/maintenance_step.rs","function":"named_database","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/adapter-services/src/admin/maintenance_step.rs","find":"            return Some(id);","replace":"            return None;"}],
+      "expect": [{"file":"rust/crates/adapter-services/src/admin/maintenance_step.rs","function":"named_database","category":"postcondition not satisfied"}]
     },
     "transfer_another_database": {
       "defect": "Transfer receives the nil UUID in place of the admitted database.",
@@ -424,14 +424,14 @@
       "defect": "Parks a database that has a successor.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/admin/maintenance_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/maintenance_step.rs",
           "find": "Some(node) => Transfer::To(node),\n        None",
           "replace": "Some(_) => Transfer::Parked,\n        None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/admin/maintenance_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/maintenance_step.rs",
           "function": "transfer",
           "category": "postcondition not satisfied"
         }
@@ -441,14 +441,14 @@
       "defect": "Writes zeros in place of the id.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/admin/maintenance_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/maintenance_step.rs",
           "find": "    Some(id)\n}\n",
           "replace": "    Some([0u8; 16])\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/admin/maintenance_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/maintenance_step.rs",
           "function": "database_bytes",
           "category": "postcondition not satisfied"
         }
@@ -458,14 +458,14 @@
       "defect": "Reports a flush that was not asked for.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/admin/maintenance_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/maintenance_step.rs",
           "find": "        None => false,\n",
           "replace": "        None => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/admin/maintenance_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/maintenance_step.rs",
           "function": "reports_flush",
           "category": "postcondition not satisfied"
         }
@@ -475,14 +475,14 @@
       "defect": "Claims a pin before any command asked for one.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/ingress_call_step.rs",
+          "file": "rust/crates/adapter-services/src/ingress_call_step.rs",
           "find": "-> P {\n    if asked { held } else { free }\n}\n\n/// How",
           "replace": "-> P {\n    if asked { free } else { held }\n}\n\n/// How"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/ingress_call_step.rs",
+          "file": "rust/crates/adapter-services/src/ingress_call_step.rs",
           "function": "feed_claim",
           "category": "postcondition not satisfied"
         }
@@ -492,14 +492,14 @@
       "defect": "Ends a feed cleanly after a command failed.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/ingress_call_step.rs",
+          "file": "rust/crates/adapter-services/src/ingress_call_step.rs",
           "find": "Ok(error) => Err(error),",
           "replace": "Ok(_) => Ok(()),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/ingress_call_step.rs",
+          "file": "rust/crates/adapter-services/src/ingress_call_step.rs",
           "function": "feed_end",
           "category": "postcondition not satisfied"
         }

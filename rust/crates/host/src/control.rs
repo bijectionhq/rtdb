@@ -14,7 +14,7 @@ use rtdb_cell::peer::{self, Dialer};
 use rtdb_cell_registers::records::{ControlRecords, MemberRole};
 use rtdb_cell_registers::registers::Registers;
 #[cfg(feature = "servers")]
-use rtdb_adapter_server::admin::grant_roots::{GrantRootAdmin, GrantRootReads};
+use rtdb_adapter_services::admin::grant_roots::{GrantRootAdmin, GrantRootReads};
 use rtdb_net::listen::AcceptMetrics;
 use rtdb_store::register::{Cell, NodeId, Pool};
 use rtdb_value::error::{Anomaly, Result};
@@ -235,7 +235,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
             operator_listener, rtdb_net::listen::ListenerMode::Plain, rtdb_net::listen::AcceptConfig::default(), operator_accepts,
             Arc::clone(effects.monotonic()), cancellation.clone(),
         );
-        driver.spawn(rtdb_adapter_server::admin::root_admin::serve_operator(
+        driver.spawn(rtdb_adapter_services::admin::root_admin::serve_operator(
             Arc::new(RootAdmin(plane.clone())), Arc::clone(&plane), region_recovery,
             accept, admission, cancellation.clone(),
         ));

@@ -6,7 +6,7 @@
     "rust/crates/identity/src/issuer_records/accounts.rs",
     "rust/crates/plan/src/statement.rs",
     "rust/crates/writer/src/exact_mirror.rs",
-    "rust/crates/adapter-server/src/data/service/unary.rs"
+    "rust/crates/adapter-services/src/data/service/unary.rs"
   ],
   "flags": [
     "--edition",
@@ -16,14 +16,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::unary_step::expansion": "rust/crates/adapter-server/src/data/service/unary_step.rs",
-    "proof::unary_step::needs_size": "rust/crates/adapter-server/src/data/service/unary_step.rs",
-    "proof::unary_step::read_limited": "rust/crates/adapter-server/src/data/service/unary_step.rs",
-    "proof::unary_step::read_check": "rust/crates/adapter-server/src/data/service/unary_step.rs",
-    "proof::unary_step::reserve": "rust/crates/adapter-server/src/data/service/unary_step.rs",
-    "proof::unary_step::charge_plan": "rust/crates/adapter-server/src/data/service/unary_step.rs",
-    "proof::unary_step::after_handoff": "rust/crates/adapter-server/src/data/service/unary_step.rs",
-    "proof::unary_step::outgoing_witness": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+    "proof::unary_step::expansion": "rust/crates/adapter-services/src/data/service/unary_step.rs",
+    "proof::unary_step::needs_size": "rust/crates/adapter-services/src/data/service/unary_step.rs",
+    "proof::unary_step::read_limited": "rust/crates/adapter-services/src/data/service/unary_step.rs",
+    "proof::unary_step::read_check": "rust/crates/adapter-services/src/data/service/unary_step.rs",
+    "proof::unary_step::reserve": "rust/crates/adapter-services/src/data/service/unary_step.rs",
+    "proof::unary_step::charge_plan": "rust/crates/adapter-services/src/data/service/unary_step.rs",
+    "proof::unary_step::after_handoff": "rust/crates/adapter-services/src/data/service/unary_step.rs",
+    "proof::unary_step::outgoing_witness": "rust/crates/adapter-services/src/data/service/unary_step.rs",
     "proof::key_answer::may_bind": "rust/crates/cell/src/lifecycle/key_answer.rs",
     "proof::key_answer::inquiry": "rust/crates/cell/src/lifecycle/key_answer.rs",
     "proof::key_answer::key_answer": "rust/crates/cell/src/lifecycle/key_answer.rs",
@@ -111,12 +111,12 @@
     "w25_c14_unary_expansion": {
       "defect": "Assigns a reservation factor to an uncharged request.",
       "mutate": [{
-        "file": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+        "file": "rust/crates/adapter-services/src/data/service/unary_step.rs",
         "find": "UnaryBudget::Uncharged => None,",
         "replace": "UnaryBudget::Uncharged => Some(1),"
       }],
       "expect": [{
-        "file": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+        "file": "rust/crates/adapter-services/src/data/service/unary_step.rs",
         "function": "expansion",
         "category": "postcondition not satisfied"
       }]
@@ -124,12 +124,12 @@
     "w25_c14_unary_needs_size": {
       "defect": "Skips sizing charged non-read messages.",
       "mutate": [{
-        "file": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+        "file": "rust/crates/adapter-services/src/data/service/unary_step.rs",
         "find": "expansion(budget).is_some()",
         "replace": "read_limited(budget)"
       }],
       "expect": [{
-        "file": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+        "file": "rust/crates/adapter-services/src/data/service/unary_step.rs",
         "function": "needs_size",
         "category": "postcondition not satisfied"
       }]
@@ -137,12 +137,12 @@
     "w25_c14_unary_read_limited": {
       "defect": "Applies the read controls to ordinary messages instead of reads.",
       "mutate": [{
-        "file": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+        "file": "rust/crates/adapter-services/src/data/service/unary_step.rs",
         "find": "matches!(budget, UnaryBudget::Read(_))",
         "replace": "matches!(budget, UnaryBudget::Message(_))"
       }],
       "expect": [{
-        "file": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+        "file": "rust/crates/adapter-services/src/data/service/unary_step.rs",
         "function": "read_limited",
         "category": "postcondition not satisfied"
       }]
@@ -150,12 +150,12 @@
     "w25_c14_unary_read_check": {
       "defect": "Reports every read as empty to the read limiter.",
       "mutate": [{
-        "file": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+        "file": "rust/crates/adapter-services/src/data/service/unary_step.rs",
         "find": "if read_limited(budget) { Some(bytes) }",
         "replace": "if read_limited(budget) { Some(0) }"
       }],
       "expect": [{
-        "file": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+        "file": "rust/crates/adapter-services/src/data/service/unary_step.rs",
         "function": "read_check",
         "category": "postcondition not satisfied"
       }]
@@ -163,12 +163,12 @@
     "w25_c14_unary_reserve": {
       "defect": "Ignores the message's expansion factor when reserving memory.",
       "mutate": [{
-        "file": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+        "file": "rust/crates/adapter-services/src/data/service/unary_step.rs",
         "find": "Some(factor) => Some((bytes, factor)),",
         "replace": "Some(_) => Some((bytes, 1)),"
       }],
       "expect": [{
-        "file": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+        "file": "rust/crates/adapter-services/src/data/service/unary_step.rs",
         "function": "reserve",
         "category": "postcondition not satisfied"
       }]
@@ -176,12 +176,12 @@
     "w25_c14_unary_charge_plan": {
       "defect": "Charges an empty body after checking the actual size.",
       "mutate": [{
-        "file": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+        "file": "rust/crates/adapter-services/src/data/service/unary_step.rs",
         "find": "(read_check(budget, bytes), reserve(budget, bytes))",
         "replace": "(read_check(budget, bytes), reserve(budget, 0))"
       }],
       "expect": [{
-        "file": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+        "file": "rust/crates/adapter-services/src/data/service/unary_step.rs",
         "function": "charge_plan",
         "category": "postcondition not satisfied"
       }]
@@ -189,12 +189,12 @@
     "w25_c14_unary_after_handoff": {
       "defect": "Treats failures during execution as pre-dispatch refusals.",
       "mutate": [{
-        "file": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+        "file": "rust/crates/adapter-services/src/data/service/unary_step.rs",
         "find": "matches!(stage, FailureAt::Execution)",
         "replace": "matches!(stage, FailureAt::Admission)"
       }],
       "expect": [{
-        "file": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+        "file": "rust/crates/adapter-services/src/data/service/unary_step.rs",
         "function": "after_handoff",
         "category": "postcondition not satisfied"
       }]
@@ -202,12 +202,12 @@
     "w25_c14_unary_outgoing_witness": {
       "defect": "Attaches origin witnesses only to direct replies.",
       "mutate": [{
-        "file": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+        "file": "rust/crates/adapter-services/src/data/service/unary_step.rs",
         "find": "if routed { Some(database) } else { None }",
         "replace": "if routed { None } else { Some(database) }"
       }],
       "expect": [{
-        "file": "rust/crates/adapter-server/src/data/service/unary_step.rs",
+        "file": "rust/crates/adapter-services/src/data/service/unary_step.rs",
         "function": "outgoing_witness",
         "category": "postcondition not satisfied"
       }]

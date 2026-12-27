@@ -5,7 +5,7 @@
     "rust/crates/local-log/src/site.rs",
     "rust/crates/typed-model/src/read/series.rs",
     "rust/crates/row-deadlines/src/interest_cuts.rs",
-    "rust/crates/adapter-server/src/cell/lifecycle/in_place.rs",
+    "rust/crates/adapter-services/src/cell/lifecycle/in_place.rs",
     "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
     "rust/crates/adapter-api/src/typed/read_admission/materialized.rs"
   ],
@@ -33,10 +33,10 @@
     "proof::series_w40_step::meets_window": "rust/crates/typed-model/src/read/series/series_w40_step.rs",
     "proof::series_w40_step::committed_at": "rust/crates/typed-model/src/read/series/series_w40_step.rs",
     "proof::interest_cuts_w40_step::newest": "rust/crates/row-deadlines/src/interest_cuts/interest_cuts_w40_step.rs",
-    "proof::in_place_w40_step::is_judged": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
-    "proof::in_place_w40_step::is_same": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
-    "proof::in_place_w40_step::followed": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
-    "proof::in_place_w40_step::is_settled": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+    "proof::in_place_w40_step::is_judged": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+    "proof::in_place_w40_step::is_same": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+    "proof::in_place_w40_step::followed": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+    "proof::in_place_w40_step::is_settled": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
     "proof::row_deadlines_w40_step::timer_turn": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadlines_w40_step.rs",
     "proof::materialized_w40_step::is_committed": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
     "proof::materialized_w40_step::is_untouched": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
@@ -331,14 +331,14 @@
       "defect": "Restores over a head at another time than the one judged.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
           "find": "        (Some(asked), Some(stands)) => asked == stands,\n",
           "replace": "        (Some(_), Some(_)) => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
           "function": "is_judged",
           "category": "postcondition not satisfied"
         }
@@ -348,14 +348,14 @@
       "defect": "Takes a head whose time is not known for the one that was asked for.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
           "find": "        (Some(_), None) | (None, Some(_)) => false,\n",
           "replace": "        (Some(_), None) | (None, Some(_)) => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
           "function": "is_same",
           "category": "postcondition not satisfied"
         }
@@ -365,14 +365,14 @@
       "defect": "Orders the resume again under the head that was refused.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
           "find": "if is_same(next, asked) { None } else { Some(next) }",
           "replace": "Some(next)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
           "function": "followed",
           "category": "postcondition not satisfied"
         }
@@ -382,14 +382,14 @@
       "defect": "Tells a restore as settled whose fork can be born already.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
           "find": "    resumed && !keeps\n",
           "replace": "    resumed\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
           "function": "is_settled",
           "category": "postcondition not satisfied"
         }

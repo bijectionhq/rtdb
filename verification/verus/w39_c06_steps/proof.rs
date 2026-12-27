@@ -4,7 +4,7 @@
 mod journal_step;
 #[path = "../../../rust/crates/cell-registers/src/byte_text/byte_text_step.rs"]
 mod byte_text_step;
-#[path = "../../../rust/crates/adapter-server/src/protocol/decode/admin/admin_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/protocol/decode/admin/admin_step.rs"]
 mod admin_step;
 #[path = "../../../rust/crates/log/src/proven_root/proven_root_step.rs"]
 mod proven_root_step;

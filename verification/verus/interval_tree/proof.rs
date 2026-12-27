@@ -21,9 +21,9 @@ mod position;
 mod keyset;
 
 mod laws;
-#[path = "../../../rust/crates/adapter-server/src/protocol/interests/interval_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/protocol/interests/interval_step.rs"]
 mod interval_step;
-#[path = "../../../rust/crates/adapter-server/src/protocol/interests/interval_tree.rs"]
+#[path = "../../../rust/crates/adapter-services/src/protocol/interests/interval_tree.rs"]
 mod interval_tree;
 
 fn main() {}

@@ -36,7 +36,7 @@ For local Multi development, run `rtdb run --config FILE` with a `deployment.loc
 The link:../dev/architecture/README.md[crate architecture] owns the subsystem map and dependency rules.
 Its records link each subsystem to its owning crates and Allium specification.
 
-`rtdb-adapter-server` serves the typed data and cell services.
+`rtdb-adapter-services` serves the typed data and cell services.
 `rtdb-flight-sql`, `rtdb-native-api`, and `rtdb-pgwire` own the native client protocol surfaces.
 `rtdb-columnar` and `rtdb-ipc` own funded Arrow batches and their IPC messages, and `rtdb-format` owns persisted encodings.
 

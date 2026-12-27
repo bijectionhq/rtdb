@@ -375,7 +375,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/adapter.rs"
+        "rust/crates/adapter-services/src/data/adapter.rs"
       ],
       "require": {
         "adapter erase requires the lifecycle role before calling it": "impl WriteCall \\{[\\s\\S]*?async fn erase_status_bound\\(&self, request: DecodedEraseStatus\\) -> Outcome<EraseAnswer> \\{[\\s\\S]*?let answered = self\\.lifecycle\\(\\)\\s*\\.erase_status\\(position\\.0, ordinal,\\s*&self\\.cancellation\\)\\.await",

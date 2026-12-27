@@ -46,7 +46,7 @@ use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, pool_acts::PoolActs};
 #[cfg(feature = "servers")]
 use rtdb_cell::lifecycle::desk::LifecycleDesk;
 #[cfg(feature = "servers")]
-use rtdb_adapter_server::cell::{
+use rtdb_adapter_services::cell::{
     heads::{collaborators::CellHeadsCollaborators, route::{NodeHeads, PoolWatch}},
     lifecycle::PoolLifecycle,
 };
@@ -494,16 +494,16 @@ impl PoolAdapter {
 
 #[cfg(feature = "servers")]
 #[async_trait::async_trait]
-impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
+impl rtdb_adapter_services::data::adapter::AdapterIngress for PoolAdapter {
     fn pool(&self) -> &str { &self.pool }
 
     fn serving_node(&self) -> Option<String> { Some(self.agent().ok()?.node_id().to_owned()) }
 
-    fn read_indexes(&self) -> Option<&dyn rtdb_adapter_server::data::adapter::ReadIndexRouting> {
+    fn read_indexes(&self) -> Option<&dyn rtdb_adapter_services::data::adapter::ReadIndexRouting> {
         Some(self)
     }
 
-    fn family_member_routing(&self) -> Option<&dyn rtdb_adapter_server::data::adapter::FamilyMemberRouting> { Some(self) }
+    fn family_member_routing(&self) -> Option<&dyn rtdb_adapter_services::data::adapter::FamilyMemberRouting> { Some(self) }
 
     async fn recheck_certified_read(
         &self, name: &str, database: rtdb_value::coord::DatabaseId, principal: &rtdb_auth::Principal,
@@ -519,11 +519,11 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
     /// A client's bounded read counts as its pool's read demand ([`PoolReadDemand::place`]), then goes to the follower
     /// the pool places its database's reads on; a relayed one, uncounted, or one whose pool has no follower that accepts
     /// it, is served here from this node's followed replica once it has applied the read's cut. A linearizable read
-    /// never comes here: the data service sends it to the writer ([`rtdb_adapter_server::data::adapter::AdapterIngress::writer`]).
+    /// never comes here: the data service sends it to the writer ([`rtdb_adapter_services::data::adapter::AdapterIngress::writer`]).
     async fn reader(
         &self, name: &str, principal: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin,
         read: rtdb_attachment::read_bound::ReplicaRead,
-    ) -> Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
+    ) -> Result<rtdb_adapter_services::data::adapter::ReaderTarget> {
         if matches!(read.cut(), rtdb_attachment::read_bound::ReplicaCut::Certified(_)) {
             return Err(Anomaly::from_code(rtdb_value::errors::FOLLOWER_UNAVAILABLE, "Only a read follower serves a certified read"));
         }
@@ -534,10 +534,10 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
         if self.demand.place(&origin, db_id, self.monotonic.now()) == ReadPlace::Pool
             && let Some(follower) = agent.mover().read_follower(db_id, origin.proof, origin.remote).await
         {
-            return Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Peer(follower));
+            return Ok(rtdb_adapter_services::data::adapter::ReaderTarget::Peer(follower));
         }
         let attachment = followed_attachment(reads, db_id, &read, &self.pool, &self.memory, access).await?;
-        Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica {
+        Ok(rtdb_adapter_services::data::adapter::ReaderTarget::Replica {
             attachment,
             hold: Some(Box::new(qos_lease)),
         })
@@ -545,7 +545,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
 
     async fn suspended_reader(
         &self, name: &str, principal: &rtdb_auth::Principal,
-    ) -> Result<Option<rtdb_adapter_server::data::adapter::SuspendedReader>> {
+    ) -> Result<Option<rtdb_adapter_services::data::adapter::SuspendedReader>> {
         let agent = self.agent()?;
         let reads = agent.residency().reads();
         let (db_id, access) = reads.admit(name, principal.tenant_member(), principal.capability()).await?;
@@ -555,7 +555,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
         let attachment = rtdb_database::serving::HostedDatabase::new(handle, Arc::clone(&self.memory))
             .with_attachment_access(access)
             .with_capability_scope(self.pool.clone(), feed_key);
-        Ok(Some(rtdb_adapter_server::data::adapter::SuspendedReader {
+        Ok(Some(rtdb_adapter_services::data::adapter::SuspendedReader {
             attachment: Arc::new(attachment),
             read: rtdb_attachment::read_bound::ReplicaRead::from_read_index(head.cut().basis),
             hold: Box::new(qos_lease),
@@ -564,10 +564,10 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
 
     async fn writer(
         &self, name: &str, principal: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin,
-        purpose: rtdb_adapter_server::data::adapter::WriterPurpose,
-    ) -> Result<rtdb_adapter_server::data::adapter::WriterTarget> {
+        purpose: rtdb_adapter_services::data::adapter::WriterPurpose,
+    ) -> Result<rtdb_adapter_services::data::adapter::WriterTarget> {
         let agent = self.agent()?;
-        use rtdb_adapter_server::data::adapter::{WriterPurpose, WriterTarget};
+        use rtdb_adapter_services::data::adapter::{WriterPurpose, WriterTarget};
         let reads = agent.residency().reads();
         let (db_id, access) = reads.admit(name, principal.tenant_member(), principal.capability()).await?;
         let qos_lease = self.qos.admit_request(db_id)?;
@@ -599,7 +599,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
 
 #[cfg(feature = "servers")]
 #[async_trait::async_trait]
-impl rtdb_adapter_server::data::adapter::FamilyMemberRouting for PoolAdapter {
+impl rtdb_adapter_services::data::adapter::FamilyMemberRouting for PoolAdapter {
     async fn member_read_skew(&self, member: rtdb_value::coord::DatabaseId) -> Result<Option<std::time::Duration>> {
         self.agent()?.residency().reads().member_read_skew(member).await
     }
@@ -623,8 +623,8 @@ impl rtdb_adapter_server::data::adapter::FamilyMemberRouting for PoolAdapter {
 
     async fn family_member_target(
         &self, member: rtdb_value::coord::DatabaseId, origin: rtdb_grpc::origin::RequestOrigin,
-    ) -> Result<rtdb_adapter_server::data::adapter::FamilyMemberTarget> {
-        use rtdb_adapter_server::data::adapter::{FamilyMemberTarget, WriterTarget};
+    ) -> Result<rtdb_adapter_services::data::adapter::FamilyMemberTarget> {
+        use rtdb_adapter_services::data::adapter::{FamilyMemberTarget, WriterTarget};
         use rtdb_cell::pool_reads::FamilyMember;
 
         let agent = self.agent()?;
@@ -652,19 +652,19 @@ impl rtdb_adapter_server::data::adapter::FamilyMemberRouting for PoolAdapter {
 
 #[cfg(feature = "servers")]
 #[async_trait::async_trait]
-impl rtdb_adapter_server::data::adapter::ReadIndexRouting for PoolAdapter {
+impl rtdb_adapter_services::data::adapter::ReadIndexRouting for PoolAdapter {
     fn has_read_followers(&self) -> bool {
         self.agent().is_ok_and(|agent| agent.mover().has_read_followers())
     }
 
     fn count_certified(
         &self, database: rtdb_value::coord::DatabaseId, now: logkeeper_effects::Tick,
-    ) -> rtdb_adapter_server::data::adapter::FollowerFanout {
+    ) -> rtdb_adapter_services::data::adapter::FollowerFanout {
         self.demand.place_certified(database, now)
     }
 
     async fn certified_follower(
-        &self, database: rtdb_value::coord::DatabaseId, fanout: rtdb_adapter_server::data::adapter::FollowerFanout,
+        &self, database: rtdb_value::coord::DatabaseId, fanout: rtdb_adapter_services::data::adapter::FollowerFanout,
         origin: rtdb_grpc::origin::RequestOrigin,
     ) -> Result<rtdb_identity::network_caps::CellChannel> {
         self.agent()?.mover().certified_follower(database, origin.proof, origin.remote, fanout.width, fanout.ticket).await
@@ -780,7 +780,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     let region = region_recovery.as_ref().map(|recovery| Arc::clone(&recovery.writer));
     let enrollment = region.clone().map(|region| region as Arc<dyn rtdb_log::database_scope::CellWriteFence>);
     #[cfg(feature = "servers")]
-    let revision = rtdb_adapter_server::verbs::capabilities().revision;
+    let revision = rtdb_adapter_services::verbs::capabilities().revision;
     #[cfg(not(feature = "servers"))]
     let revision = option_env!("RTDB_REVISION").unwrap_or_default().to_owned();
     let admission = Arc::new(rtdb_cell::store_admission::StoreAdmission::new(
@@ -1068,7 +1068,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                 let heads = {
                     let route = Arc::new(HomeRoute::new(pool.clone(), own_log.clone(), settings.registers.control_records(), Arc::clone(effects.wall())));
                     let dial = Dialer::new(settings.network.clone(), settings.identity.clone(), Duration::from_secs(10), Arc::clone(effects.wall()))?;
-                    let beacon = Arc::new(RemoteIdleBeacon::new(route, dial, rtdb_adapter_server::idle_owner::MarkTransport::new(&settings.memory)));
+                    let beacon = Arc::new(RemoteIdleBeacon::new(route, dial, rtdb_adapter_services::idle_owner::MarkTransport::new(&settings.memory)));
                     let reader = SealedChangesReader::new(views.clone()).with_idle_beacon(beacon);
                     let heads = NodeHeads::new(settings.access.with_pool_envelope(pool_envelope), settings.runtime.frame_facts(), CellHeadsCollaborators {
                         pool_watch: Some(PoolWatch::new(
@@ -1096,7 +1096,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                 };
                 let placed = HostedOptions {
                     #[cfg(feature = "servers")]
-                    pool_data: Some(rtdb_adapter_server::data::service::PoolData {
+                    pool_data: Some(rtdb_adapter_services::data::service::PoolData {
                         ingress: adapter.clone(), heads: Arc::clone(&heads),
                     }),
                     key_births: Some(Arc::new(crate::key_births::ControlKeyBirths::new(
@@ -1384,9 +1384,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         node: agent.clone(), records: registers.control_records(), wall: Arc::clone(effects.wall()),
         extension_protocols: vec![
             #[cfg(feature = "servers")]
-            Arc::new(IdleOwnerProtocol::new(Arc::clone(&agent), rtdb_adapter_server::idle_owner::MarkTransport::new(server.node().memory()))),
+            Arc::new(IdleOwnerProtocol::new(Arc::clone(&agent), rtdb_adapter_services::idle_owner::MarkTransport::new(server.node().memory()))),
             #[cfg(feature = "servers")]
-            Arc::new(rtdb_adapter_server::admin::maintenance::Maintenance {
+            Arc::new(rtdb_adapter_services::admin::maintenance::Maintenance {
                 agent: Arc::clone(&agent),
                 host: Arc::new(crate::maintenance::Maintenance {
                     seats: Arc::clone(agent.seats()), server: server.clone(), commands: commands.clone(),
@@ -1588,7 +1588,7 @@ impl std::fmt::Debug for StatelessAnalyticalAdapter {
 
 #[cfg(feature = "servers")]
 #[async_trait::async_trait]
-impl rtdb_adapter_server::data::adapter::AdapterIngress for StatelessAnalyticalAdapter {
+impl rtdb_adapter_services::data::adapter::AdapterIngress for StatelessAnalyticalAdapter {
     fn pool(&self) -> &str { &self.pool }
 
     fn serving_node(&self) -> Option<String> { Some(self.node.as_str().to_owned()) }
@@ -1596,7 +1596,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for StatelessAnalyticalA
     async fn reader(
         &self, name: &str, principal: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin,
         _: rtdb_attachment::read_bound::ReplicaRead,
-    ) -> Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
+    ) -> Result<rtdb_adapter_services::data::adapter::ReaderTarget> {
         let starting = || Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The stateless analytical reader is starting");
         let reads = self.reads.get().ok_or_else(starting)?;
         let views = self.views.get().ok_or_else(starting)?;
@@ -1609,14 +1609,14 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for StatelessAnalyticalA
         let attachment = Arc::new(
             hosted.with_serving_role(rtdb_database::serving::ServingRole::StatelessAnalytical).with_attachment_access(access).with_capability_scope(self.pool.clone(), feed_key),
         );
-        Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica { attachment, hold: Some(Box::new(view)) })
+        Ok(rtdb_adapter_services::data::adapter::ReaderTarget::Replica { attachment, hold: Some(Box::new(view)) })
     }
 
     async fn writer(
         &self, _: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin,
-        purpose: rtdb_adapter_server::data::adapter::WriterPurpose,
-    ) -> Result<rtdb_adapter_server::data::adapter::WriterTarget> {
-        if matches!(purpose, rtdb_adapter_server::data::adapter::WriterPurpose::Speculative) {
+        purpose: rtdb_adapter_services::data::adapter::WriterPurpose,
+    ) -> Result<rtdb_adapter_services::data::adapter::WriterTarget> {
+        if matches!(purpose, rtdb_adapter_services::data::adapter::WriterPurpose::Speculative) {
             return Err(rtdb_writer::adapter_submit::not_seat());
         }
         Err(Anomaly::from_code(
@@ -1738,7 +1738,7 @@ async fn stateless_analytical_node(
                 configuration.adapter_heads = Some(Arc::clone(&heads));
                 configuration.cell_trust = Some(crate::config::CellTrust { realm, roots: heads.clone() });
                 let placed = HostedOptions {
-                    pool_data: Some(rtdb_adapter_server::data::service::PoolData {
+                    pool_data: Some(rtdb_adapter_services::data::service::PoolData {
                         ingress: adapter.clone(), heads: Arc::clone(&heads),
                     }),
                     key_homes,
@@ -1906,7 +1906,7 @@ pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressP
     let membership = Arc::clone(router.membership());
     let dialer = rtdb_cell::peer::Dialer::new(network.clone(), identity, options.node_within, wall.clone())?;
     let reader_entropy = effects.entropy().clone();
-    let ingress = rtdb_adapter_server::ingress::RoutedIngress::new(router.clone(), dialer, clients, effects, options.k);
+    let ingress = rtdb_adapter_services::ingress::RoutedIngress::new(router.clone(), dialer, clients, effects, options.k);
     let Supervision { mut driver, commands, lifecycle } = supervision;
     let cancellation = driver.cancellation();
     driver.hold(certification);

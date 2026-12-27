@@ -10,7 +10,7 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/protocol/verb.rs"],
+      "paths": ["rust/crates/adapter-services/src/protocol/verb.rs"],
       "require": {
         "The refusal verb uses only the final method of a delimited path": "fn from_path\\(path: &str\\) -> Option<Self> \\{\\s*let start = ingress_step::method_start\\(path\\.as_bytes\\(\\)\\)\\?;\\s*Self::from_method\\(path\\.get\\(start\\.\\.\\)\\?\\)\\s*\\}",
         "The method decoder accepts exactly the named variants": "fn from_method\\(method: &str\\) -> Option<Self> \\{\\s*match method \\{ \\$\\(stringify!\\(\\$name\\) => Some\\(Self::\\$name\\),\\)\\+ _ => None \\}\\s*\\}"
@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/service.rs"
+        "rust/crates/adapter-services/src/cell/service.rs"
       ],
       "require": {
         "a Cell call that names an unknown feature is refused before its path is read": "fn dispatch\\([^{]*\\{\\s*if let Err\\(status\\) = require_known_features\\(request\\.headers\\(\\)\\)"
@@ -26,7 +26,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/admin/mod.rs"
+        "rust/crates/adapter-services/src/admin/mod.rs"
       ],
       "require": {
         "an admin call that names an unknown feature is refused before its path is read": "fn dispatch\\([^{]*\\{\\s*if let Err\\(status\\) = require_known_features\\(request\\.headers\\(\\)\\)"
@@ -34,7 +34,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/admin/maintenance.rs"
+        "rust/crates/adapter-services/src/admin/maintenance.rs"
       ],
       "require": {
         "a Maintenance call that names an unknown feature is refused before its path is read": "fn dispatch\\([^{]*\\{\\s*if let Err\\(status\\) = require_known_features\\(request\\.headers\\(\\)\\)"
@@ -42,7 +42,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/requirement.rs"
+        "rust/crates/adapter-services/src/protocol/requirement.rs"
       ],
       "require": {
         "only a feature of the release passes outside the Data service": "judge\\(callee, has_feature\\(name\\), offered\\)[\\s\\S]*?require\\(Callee::Other, name, None\\)",
@@ -116,7 +116,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/ingress.rs"
+        "rust/crates/adapter-services/src/ingress.rs"
       ],
       "require": {
         "ingress strips the caller marker and asks the selected pool for its own witness": "let watch = request\\.uri\\(\\)\\.path\\(\\) == WATCH_SESSION;[\\s\\S]*?let WitnessHeaders \\{ ask_pool, report_deadline \\} = ingress_step::witness_headers\\(\\s*watch, request\\.headers\\(\\)\\.get\\(DELEGATION_HEADER\\)\\.map\\(\\|value\\| value == \"forward\"\\),\\s*\\);\\s*request\\.headers_mut\\(\\)\\.remove\\(DELEGATION_HEADER\\);\\s*if ask_pool \\{\\s*request\\.headers_mut\\(\\)\\.insert\\(DELEGATION_HEADER, http::HeaderValue::from_static\\(\"forward\"\\)\\);\\s*\\}[\\s\\S]*?self\\.admit_answer\\([^;]+\\?;\\s*if !report_deadline \\{\\s*response\\.headers_mut\\(\\)\\.remove\\(DELEGATION_HEADER\\);\\s*\\}\\s*Ok\\(response\\)",

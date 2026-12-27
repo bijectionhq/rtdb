@@ -12,7 +12,7 @@ mod seal_step;
 mod selection_step;
 #[path = "../../../rust/crates/identity/src/issuance/issuance_step.rs"]
 mod issuance_step;
-#[path = "../../../rust/crates/adapter-server/src/admin/service_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/admin/service_step.rs"]
 mod service_step;
 #[path = "../../../rust/crates/columnar/src/charge_step.rs"]
 mod charge_step;

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/adapter.rs"
+        "rust/crates/adapter-services/src/data/adapter.rs"
       ],
       "require": {
         "The signed reply preserves the original ask and effective target": "requested: raise\\.requested,\\s*raised_to: raise\\.raised_to,"

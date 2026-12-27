@@ -6,7 +6,7 @@ pub mod section_step;
 #[path = "../../../rust/crates/cell-due/src/due_queue/due_step.rs"]
 pub mod due_step;
 
-#[path = "../../../rust/crates/adapter-server/src/data/service/service_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/data/service/service_step.rs"]
 pub mod service_step;
 
 #[path = "../../../rust/crates/cell-registers/src/records/records_step.rs"]

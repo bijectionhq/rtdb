@@ -1,5 +1,5 @@
 //! End-to-end laws over the pure Verus decision modules carved out of
-//! `adapter-server` (`data/adapter`, `verbs`, `protocol/decode/data`),
+//! `adapter-services` (`data/adapter`, `verbs`, `protocol/decode/data`),
 //! `cell` (`lifecycle/pool_heads`), `cell-records` (`records/routes`),
 //! and `s3` (`blob_store`).
 

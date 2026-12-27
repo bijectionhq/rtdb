@@ -1,12 +1,12 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/adapter-server/src/data/adapter_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/data/adapter_step.rs"]
 pub mod adapter_step;
 
-#[path = "../../../rust/crates/adapter-server/src/verbs/verbs_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/verbs/verbs_step.rs"]
 pub mod verbs_step;
 
-#[path = "../../../rust/crates/adapter-server/src/protocol/decode/data_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/protocol/decode/data_step.rs"]
 pub mod data_step;
 
 #[path = "../../../rust/crates/cell/src/lifecycle/pool_heads_step.rs"]

@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for interest headings, answer egress, observed counters, batched SQL arguments and XTQL cast options.",
   "caller_sources": [
-    "rust/crates/adapter-server/src/protocol/interests/held_keys.rs",
+    "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
     "rust/crates/grpc/src/egress.rs",
     "rust/crates/telemetry/src/metrics/observed.rs",
     "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs",
@@ -15,7 +15,7 @@
     "silent"
   ],
   "required_functions": {
-    "proof::held_keys_step::same_texts": "rust/crates/adapter-server/src/protocol/interests/held_keys_step.rs",
+    "proof::held_keys_step::same_texts": "rust/crates/adapter-services/src/protocol/interests/held_keys_step.rs",
     "proof::egress_step::unread": "rust/crates/grpc/src/egress_step.rs",
     "proof::egress_step::ends_in_order": "rust/crates/grpc/src/egress_step.rs",
     "proof::observed_step::with_tag": "rust/crates/telemetry/src/metrics/observed_step.rs",
@@ -74,14 +74,14 @@
       "defect": "Takes two headings of different widths for one.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/held_keys_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys_step.rs",
           "find": "    if one.len() != two.len() { return false; }\n",
           "replace": "    if one.len() != two.len() { return true; }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/interests/held_keys_step.rs",
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys_step.rs",
           "function": "same_texts",
           "category": "postcondition not satisfied"
         }

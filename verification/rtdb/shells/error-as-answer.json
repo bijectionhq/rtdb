@@ -5,7 +5,7 @@
         "rust/crates/*/src/**/*.rs"
       ],
       "exclude": [
-        "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs",
+        "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs",
         "rust/crates/blob/src/object.rs",
         "rust/crates/cell/src/head_access/footprint.rs",
         "rust/crates/cell/src/lifecycle/pool_heads.rs",
@@ -45,7 +45,7 @@
         "rust/crates/*/src/**/*.rs"
       ],
       "exclude": [
-        "rust/crates/adapter-server/src/data/adapter.rs",
+        "rust/crates/adapter-services/src/data/adapter.rs",
         "rust/crates/budget/src/memory.rs",
         "rust/crates/cell-membership/src/membership.rs",
         "rust/crates/cell-registers/src/records.rs",

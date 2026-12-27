@@ -1,24 +1,25 @@
-#![allow(unexpected_cfgs)]
-#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
-#![recursion_limit = "256"]
+//! HTTP/2 dispatch for the adapter listener. Handlers supply request policy and admitted routes.
 #![forbid(unsafe_code)]
 
-//! Server bindings for the RTDB adapter's data, cell and admin services.
+use rtdb_grpc::{admission::AdmittedService, router::GrpcPathRouter};
 
-#![cfg_attr(not(test), deny(clippy::disallowed_types))]
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+pub mod codec;
+pub mod dispatch;
 
-pub mod admin;
-pub mod cell;
-pub mod data;
-mod dispatch;
-pub mod ingress;
-pub mod protocol;
-pub mod verbs;
+/// The data and cell APIs each have a companion peer service.
+/// Install all five admitted surfaces together on the shared listener.
+pub struct AdapterServer {
+    pub family: AdmittedService,
+    pub data: AdmittedService,
+    pub directory: AdmittedService,
+    pub cell: AdmittedService,
+    pub admin: AdmittedService,
+}
 
-#[cfg(test)]
-mod status_tests;
-#[cfg(test)]
-mod cell_verb_tests;
-
-pub mod idle_owner;
+impl AdapterServer {
+    pub fn register(self, router: &mut GrpcPathRouter) {
+        for service in [self.family, self.data, self.directory, self.cell, self.admin] {
+            router.register_admitted(service);
+        }
+    }
+}

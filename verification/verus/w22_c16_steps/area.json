@@ -2,7 +2,7 @@
   "summary": "Pure decisions for typed write authority, descendant probes, merge paths, session controls, domain media and cold archives.",
   "caller_sources": [
     "rust/crates/typed-engine/src/client_write.rs",
-    "rust/crates/adapter-server/src/data/service/member_probe/descendant.rs",
+    "rust/crates/adapter-services/src/data/service/member_probe/descendant.rs",
     "rust/crates/maintenance/src/merge/planner.rs",
     "rust/crates/session/src/connection/control/set.rs",
     "rust/crates/cell-registers/src/records/domain_media.rs",
@@ -16,14 +16,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::descendant_step::point_allowed": "rust/crates/adapter-server/src/data/service/member_probe/descendant_step.rs",
-    "proof::descendant_step::probe_expiry": "rust/crates/adapter-server/src/data/service/member_probe/descendant_step.rs",
-    "proof::member_step::probe_basis": "rust/crates/adapter-server/src/data/service/member_probe/member_step.rs",
-    "proof::member_step::probe_results": "rust/crates/adapter-server/src/data/service/member_probe/member_step.rs",
-    "proof::member_step::read_probe_point": "rust/crates/adapter-server/src/data/service/member_probe/member_step.rs",
-    "proof::descendant_step::new_issuer": "rust/crates/adapter-server/src/data/service/member_probe/descendant_step.rs",
-    "proof::descendant_step::denied": "rust/crates/adapter-server/src/data/service/member_probe/descendant_step.rs",
-    "proof::descendant_step::failure": "rust/crates/adapter-server/src/data/service/member_probe/descendant_step.rs",
+    "proof::descendant_step::point_allowed": "rust/crates/adapter-services/src/data/service/member_probe/descendant_step.rs",
+    "proof::descendant_step::probe_expiry": "rust/crates/adapter-services/src/data/service/member_probe/descendant_step.rs",
+    "proof::member_step::probe_basis": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
+    "proof::member_step::probe_results": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
+    "proof::member_step::read_probe_point": "rust/crates/adapter-services/src/data/service/member_probe/member_step.rs",
+    "proof::descendant_step::new_issuer": "rust/crates/adapter-services/src/data/service/member_probe/descendant_step.rs",
+    "proof::descendant_step::denied": "rust/crates/adapter-services/src/data/service/member_probe/descendant_step.rs",
+    "proof::descendant_step::failure": "rust/crates/adapter-services/src/data/service/member_probe/descendant_step.rs",
     "proof::domain_media_step::binding": "rust/crates/cell-registers/src/records/domain_media_step.rs",
     "proof::domain_media_step::initial_media": "rust/crates/cell-registers/src/records/domain_media_step.rs",
     "proof::laws::a_confirmation_and_a_binding_disagree_only_for_an_unbound_pool": "verification/verus/w22_c16_steps/laws.rs",
@@ -82,12 +82,12 @@
     "probe_wrong_ordinal": {
       "defect": "A point of the same descendant passes at the wrong ordinal.",
       "mutate": [{
-        "file": "rust/crates/adapter-server/src/data/service/member_probe/descendant_step.rs",
+        "file": "rust/crates/adapter-services/src/data/service/member_probe/descendant_step.rs",
         "find": "at_ordinal && names_member(descendant, member)",
         "replace": "names_member(descendant, member)"
       }],
       "expect": [{
-        "file": "rust/crates/adapter-server/src/data/service/member_probe/descendant_step.rs",
+        "file": "rust/crates/adapter-services/src/data/service/member_probe/descendant_step.rs",
         "function": "point_allowed",
         "category": "postcondition not satisfied"
       }]
@@ -95,12 +95,12 @@
     "probe_outlives_grant": {
       "defect": "A delegation survives the earlier of the two deadlines.",
       "mutate": [{
-        "file": "rust/crates/adapter-server/src/data/service/member_probe/descendant_step.rs",
+        "file": "rust/crates/adapter-services/src/data/service/member_probe/descendant_step.rs",
         "find": "if expiry < deadline",
         "replace": "if expiry > deadline"
       }],
       "expect": [{
-        "file": "rust/crates/adapter-server/src/data/service/member_probe/descendant_step.rs",
+        "file": "rust/crates/adapter-services/src/data/service/member_probe/descendant_step.rs",
         "function": "probe_expiry",
         "category": "postcondition not satisfied"
       }]
@@ -108,12 +108,12 @@
     "probe_replaces_mark": {
       "defect": "A repeated issuer replaces its former through version.",
       "mutate": [{
-        "file": "rust/crates/adapter-server/src/data/service/member_probe/descendant_step.rs",
+        "file": "rust/crates/adapter-services/src/data/service/member_probe/descendant_step.rs",
         "find": "previous.is_none()",
         "replace": "true"
       }],
       "expect": [{
-        "file": "rust/crates/adapter-server/src/data/service/member_probe/descendant_step.rs",
+        "file": "rust/crates/adapter-services/src/data/service/member_probe/descendant_step.rs",
         "function": "new_issuer",
         "category": "postcondition not satisfied"
       }]
@@ -121,12 +121,12 @@
     "probe_ignores_authentication": {
       "defect": "An unauthenticated probe looks incomplete.",
       "mutate": [{
-        "file": "rust/crates/adapter-server/src/data/service/member_probe/descendant_step.rs",
+        "file": "rust/crates/adapter-services/src/data/service/member_probe/descendant_step.rs",
         "find": "    permission || unauthenticated\n",
         "replace": "    permission\n"
       }],
       "expect": [{
-        "file": "rust/crates/adapter-server/src/data/service/member_probe/descendant_step.rs",
+        "file": "rust/crates/adapter-services/src/data/service/member_probe/descendant_step.rs",
         "function": "denied",
         "category": "postcondition not satisfied"
       }]
@@ -134,12 +134,12 @@
     "probe_conceals_policy": {
       "defect": "A transport refusal masks the replication policy.",
       "mutate": [{
-        "file": "rust/crates/adapter-server/src/data/service/member_probe/descendant_step.rs",
+        "file": "rust/crates/adapter-services/src/data/service/member_probe/descendant_step.rs",
         "find": "if policy { Failure::Replication }",
         "replace": "if policy && !forbidden { Failure::Replication }"
       }],
       "expect": [{
-        "file": "rust/crates/adapter-server/src/data/service/member_probe/descendant_step.rs",
+        "file": "rust/crates/adapter-services/src/data/service/member_probe/descendant_step.rs",
         "function": "failure",
         "category": "postcondition not satisfied"
       }]

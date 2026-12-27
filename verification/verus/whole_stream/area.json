@@ -6,9 +6,9 @@
     "rust/crates/native-api/src/grpc/client.rs",
     "rust/crates/grpc/src/egress.rs",
     "rust/crates/grpc/src/server.rs",
-    "rust/crates/adapter-server/src/ingress.rs",
-    "rust/crates/adapter-server/src/admin/root_admin.rs",
-    "rust/crates/adapter-server/src/admin/maintenance.rs"
+    "rust/crates/adapter-services/src/ingress.rs",
+    "rust/crates/adapter-services/src/admin/root_admin.rs",
+    "rust/crates/adapter-services/src/admin/maintenance.rs"
   ],
   "flags": [
     "--no-external-by-default"

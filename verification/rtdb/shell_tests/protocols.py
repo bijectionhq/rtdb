@@ -447,7 +447,7 @@ class ProtocolsShellTests(ShellCase):
              "self.api.require_current_administrator(actor).await?;\n        response\n    }\n}",
              "response\n    }\n}"),
             ("database authority compares typed actors and keeps the creator verb separate",
-             "matches!(action, rtdb_adapter_server::admin::database::DatabaseAdminAction::Create { .. }) && self.creators.contains(actor)",
+             "matches!(action, rtdb_adapter_services::admin::database::DatabaseAdminAction::Create { .. }) && self.creators.contains(actor)",
              "self.creators.contains(actor)"),
             ("the Admin pair compares refused replies and all work classes",
              "WorkSnapshot { admission: 3, lookup: 0, effect: 0 }", "WorkSnapshot { admission: 3, lookup: 1, effect: 0 }"),
@@ -3107,9 +3107,9 @@ class ProtocolsShellTests(ShellCase):
              "view.followers(key, now, None).into_iter().take(width)",
              ("view.followers(key, now, None).into_iter()",)),
             ("the hosted node has a read-index route and refuses certified replica execution",
-             ("fn read_indexes(&self) -> Option<&dyn rtdb_adapter_server::data::adapter::ReadIndexRouting> {\n"
+             ("fn read_indexes(&self) -> Option<&dyn rtdb_adapter_services::data::adapter::ReadIndexRouting> {\n"
               "        Some(self)"),
-             (("fn read_indexes(&self) -> Option<&dyn rtdb_adapter_server::data::adapter::ReadIndexRouting> {\n"
+             (("fn read_indexes(&self) -> Option<&dyn rtdb_adapter_services::data::adapter::ReadIndexRouting> {\n"
                "        None"),)),
         ):
             self.check_rejected_replacements("certified-read-index", law, original, replacements)

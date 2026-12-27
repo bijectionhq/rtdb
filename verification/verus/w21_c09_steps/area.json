@@ -17,7 +17,7 @@
     "silent"
   ],
   "required_functions": {
-    "proof::idle_owner_step::session_failure": "rust/crates/adapter-server/src/idle_owner/idle_owner_step.rs",
+    "proof::idle_owner_step::session_failure": "rust/crates/adapter-services/src/idle_owner/idle_owner_step.rs",
     "proof::egress_step::meeting": "rust/crates/delivery/src/egress_step.rs",
     "proof::egress_step::either": "rust/crates/delivery/src/egress_step.rs",
     "proof::egress_step::falls_short": "rust/crates/delivery/src/egress_step.rs",
@@ -64,14 +64,14 @@
       "defect": "Ends a broken session as if it went well.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/idle_owner/idle_owner_step.rs",
+          "file": "rust/crates/adapter-services/src/idle_owner/idle_owner_step.rs",
           "find": "        Err(error) => Some(error),\n",
           "replace": "        Err(_) => None,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/idle_owner/idle_owner_step.rs",
+          "file": "rust/crates/adapter-services/src/idle_owner/idle_owner_step.rs",
           "function": "session_failure",
           "category": "postcondition not satisfied"
         }

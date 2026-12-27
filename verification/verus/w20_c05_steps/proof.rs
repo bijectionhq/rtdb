@@ -2,13 +2,13 @@
 
 #[path = "../../../rust/crates/plan/src/physical_step.rs"]
 mod physical_step;
-#[path = "../../../rust/crates/adapter-server/src/admin/root_admin/operator_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/admin/root_admin/operator_step.rs"]
 mod operator_step;
-#[path = "../../../rust/crates/adapter-server/src/verbs/acknowledge_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/verbs/acknowledge_step.rs"]
 mod acknowledge_step;
-#[path = "../../../rust/crates/adapter-server/src/verbs/answer_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/verbs/answer_step.rs"]
 mod answer_step;
-#[path = "../../../rust/crates/adapter-server/src/verbs/data/reply_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/verbs/data/reply_step.rs"]
 mod reply_step;
 #[path = "../../../rust/crates/eval/src/run/arrays/array_step.rs"]
 mod array_step;

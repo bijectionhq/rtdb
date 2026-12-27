@@ -76,7 +76,7 @@ async fn a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner() {
     let HomeWriter::Live(member) = route.peer_of(database, budget).await.unwrap() else { panic!("Home writer was unresolved") };
     assert_eq!(member.pool(), &pool);
 
-    let beacon = Arc::new(RemoteIdleBeacon::new(route, dial, rtdb_adapter_server::idle_owner::MarkTransport::new(&rtdb_budget::memory::MemoryBudget::new(64 << 20))));
+    let beacon = Arc::new(RemoteIdleBeacon::new(route, dial, rtdb_adapter_services::idle_owner::MarkTransport::new(&rtdb_budget::memory::MemoryBudget::new(64 << 20))));
     let access = reader.head_access();
     let views = rtdb_cell::cut_views::CutViews::new(
         pool.clone(), reader.log().clone(), reader.storage().clone(),
@@ -956,7 +956,7 @@ async fn a_filtered_loss_signs_the_selected_time_before_the_parent_checkpoint() 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_loss_successor_opens_at_the_surviving_cut_with_evidence() {
     use rtdb_adapter_api::evidence::certificate::verify_birth_cut;
-    use rtdb_adapter_server::protocol::{fields, pages};
+    use rtdb_adapter_services::protocol::{fields, pages};
     use rtdb_adapter_feeds::feeds::AdapterReadEvidence;
     use rtdb_writer::cut_evidence::INHERITED_THROUGH;
 

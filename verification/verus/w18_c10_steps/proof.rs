@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/adapter-server/src/verbs/directory/directory_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/verbs/directory/directory_step.rs"]
 mod directory_step;
 #[path = "../../../rust/crates/session/src/node_runtime/node_step.rs"]
 mod node_step;

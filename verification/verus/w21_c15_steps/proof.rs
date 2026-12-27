@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/value/src/decimal_text_step.rs"]
 mod decimal_text_step;
-#[path = "../../../rust/crates/adapter-server/src/protocol/change_feed_step.rs"]
+#[path = "../../../rust/crates/adapter-services/src/protocol/change_feed_step.rs"]
 mod change_feed_step;
 #[path = "../../../rust/crates/log/src/database_scope/terminal_segments_step.rs"]
 mod terminal_segments_step;

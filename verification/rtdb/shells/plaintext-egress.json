@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-server/src/**/*.rs",
+        "rust/crates/adapter-services/src/**/*.rs",
         "rust/crates/catalog/src/**/*.rs",
         "rust/crates/cell-due/src/**/*.rs",
         "rust/crates/cell-membership/src/**/*.rs",
@@ -37,7 +37,7 @@
         "rust/crates/writer/src/**/*.rs"
       ],
       "exclude": [
-        "rust/crates/adapter-server/src/admin/root_admin.rs",
+        "rust/crates/adapter-services/src/admin/root_admin.rs",
         "rust/crates/cell/src/peer/idle_owner.rs",
         "rust/crates/cell/src/logkeeper_logs.rs",
         "rust/crates/read-tiers/src/peer_server.rs",

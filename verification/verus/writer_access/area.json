@@ -1,22 +1,22 @@
 {
   "summary": "What a call must hold before it opens the writer of its database. Every call that changes state asks for Write, a submit session that only erases asks for Erase, Read opens only the place of a row, only the status of an erasure that names no epoch wakes a suspended database at once, a refusal wakes it only for a submit session that begins with an erasure and names no epoch, a read wakes none for erasure, and the holds are for a caller that sees the whole database. The first check admits nothing without its grant and, at pool ingress, no capability of another pool, and it refuses what needs the whole database to a caller that sees only some of its rows. That the facts given to it are those of the caller is read from the source. Only `Call::bind_writer` binds a call to a writer, and it takes the call, not a right.",
   "caller_sources": [
-    "rust/crates/adapter-server/src/data/adapter.rs",
-    "rust/crates/adapter-server/src/data/service.rs",
-    "rust/crates/adapter-server/src/data/service/unary.rs"
+    "rust/crates/adapter-services/src/data/adapter.rs",
+    "rust/crates/adapter-services/src/data/service.rs",
+    "rust/crates/adapter-services/src/data/service/unary.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::writer_step::verb_of": "rust/crates/adapter-server/src/data/writer_step.rs",
-    "proof::writer_step::needs": "rust/crates/adapter-server/src/data/writer_step.rs",
-    "proof::writer_step::read_needs": "rust/crates/adapter-server/src/data/writer_step.rs",
-    "proof::writer_step::reopens": "rust/crates/adapter-server/src/data/writer_step.rs",
-    "proof::writer_step::enter": "rust/crates/adapter-server/src/data/writer_step.rs",
-    "proof::table::work": "rust/crates/adapter-server/src/protocol/verb/table.rs",
-    "proof::table::is_keyed_write": "rust/crates/adapter-server/src/protocol/verb/table.rs",
-    "proof::table::is_mutating": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+    "proof::writer_step::verb_of": "rust/crates/adapter-services/src/data/writer_step.rs",
+    "proof::writer_step::needs": "rust/crates/adapter-services/src/data/writer_step.rs",
+    "proof::writer_step::read_needs": "rust/crates/adapter-services/src/data/writer_step.rs",
+    "proof::writer_step::reopens": "rust/crates/adapter-services/src/data/writer_step.rs",
+    "proof::writer_step::enter": "rust/crates/adapter-services/src/data/writer_step.rs",
+    "proof::table::work": "rust/crates/adapter-services/src/protocol/verb/table.rs",
+    "proof::table::is_keyed_write": "rust/crates/adapter-services/src/protocol/verb/table.rs",
+    "proof::table::is_mutating": "rust/crates/adapter-services/src/protocol/verb/table.rs",
     "proof::laws::a_change_asks_for_a_writing_grant": "verification/verus/writer_access/laws.rs",
     "proof::laws::a_reader_only_places": "verification/verus/writer_access/laws.rs",
     "proof::laws::only_an_erasure_wakes": "verification/verus/writer_access/laws.rs",
@@ -32,7 +32,7 @@
       "defect": "The holds of a feed ask for Read.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "file": "rust/crates/adapter-services/src/data/writer_step.rs",
           "find": "        // The pin register lists what every reader of the database holds.\n        WriterVerb::PinFeed | WriterVerb::ReleaseFeedPin | WriterVerb::ReadPinRegister =>\n            Needs { grant: Grant::Write,",
           "replace": "        WriterVerb::PinFeed | WriterVerb::ReleaseFeedPin | WriterVerb::ReadPinRegister =>\n            Needs { grant: Grant::Read,"
         }
@@ -54,7 +54,7 @@
       "defect": "The status of an erasure at a writer epoch wakes a suspended database.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "file": "rust/crates/adapter-services/src/data/writer_step.rs",
           "find": "        // writer that serves.\n        WriterVerb::EraseStatus { at_epoch } => Needs { grant: Grant::Erase, whole: false, opens: if at_epoch { WriterPurpose::Serving } else { WriterPurpose::Erasure } },",
           "replace": "        // writer that serves.\n        WriterVerb::EraseStatus { at_epoch } => Needs { grant: Grant::Erase, whole: false, opens: WriterPurpose::Erasure },"
         }
@@ -71,14 +71,14 @@
       "defect": "A capability of another pool passes the ingress of this one.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "file": "rust/crates/adapter-services/src/data/writer_step.rs",
           "find": "        Some(true) => if of_pool { granted } else { Entry::AnotherPool },",
           "replace": "        Some(true) => granted,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "file": "rust/crates/adapter-services/src/data/writer_step.rs",
           "function": "enter",
           "category": "postcondition not satisfied"
         }
@@ -88,14 +88,14 @@
       "defect": "A capability without the right passes outside pool ingress.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "file": "rust/crates/adapter-services/src/data/writer_step.rs",
           "find": "    if !holds {\n        return Entry::LacksRight;\n    }\n",
           "replace": "    if !holds && named.is_some() {\n        return Entry::LacksRight;\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "file": "rust/crates/adapter-services/src/data/writer_step.rs",
           "function": "enter",
           "category": "postcondition not satisfied"
         }
@@ -105,7 +105,7 @@
       "defect": "A submit session that writes opens with the right to erase.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "file": "rust/crates/adapter-services/src/data/writer_step.rs",
           "find": "checked for all the rights that it asks.\n        WriterVerb::Submit { writes } =>\n            Needs { grant: if writes { Grant::Write } else { Grant::Erase },",
           "replace": "checked for all the rights that it asks.\n        WriterVerb::Submit { writes: _ } =>\n            Needs { grant: Grant::Erase,"
         }
@@ -127,14 +127,14 @@
       "defect": "A submit session that begins with a write wakes a suspended database.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "file": "rust/crates/adapter-services/src/data/writer_step.rs",
           "find": "        (Grant::Erase, WriterPurpose::Serving) if suspended && !at_epoch => Some(WriterPurpose::Erasure),",
           "replace": "        (Grant::Erase, WriterPurpose::Serving) if suspended && !at_epoch => Some(WriterPurpose::Erasure),\n        (Grant::Write, WriterPurpose::Serving) if suspended && !at_epoch => Some(WriterPurpose::Erasure),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "file": "rust/crates/adapter-services/src/data/writer_step.rs",
           "function": "reopens",
           "category": "postcondition not satisfied"
         }
@@ -144,14 +144,14 @@
       "defect": "A read that did not ask for it is answered before its data is durable.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "file": "rust/crates/adapter-services/src/data/writer_step.rs",
           "find": "opens: if speculative { WriterPurpose::Speculative } else { WriterPurpose::Serving }",
           "replace": "opens: WriterPurpose::Speculative"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "file": "rust/crates/adapter-services/src/data/writer_step.rs",
           "function": "read_needs",
           "category": "postcondition not satisfied"
         }
@@ -161,7 +161,7 @@
       "defect": "A caller that sees only some labels reads the pin register.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "file": "rust/crates/adapter-services/src/data/writer_step.rs",
           "find": "        WriterVerb::PinFeed | WriterVerb::ReleaseFeedPin | WriterVerb::ReadPinRegister =>\n            Needs { grant: Grant::Write, whole: true,",
           "replace": "        WriterVerb::PinFeed | WriterVerb::ReleaseFeedPin | WriterVerb::ReadPinRegister =>\n            Needs { grant: Grant::Write, whole: false,"
         }
@@ -178,14 +178,14 @@
       "defect": "What needs the whole database is not asked of the caller.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "file": "rust/crates/adapter-services/src/data/writer_step.rs",
           "find": "let granted = if whole && !every_row { Entry::HidesRows } else { Entry::Admitted };",
           "replace": "let granted = Entry::Admitted;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "file": "rust/crates/adapter-services/src/data/writer_step.rs",
           "function": "enter",
           "category": "postcondition not satisfied"
         }
@@ -195,14 +195,14 @@
       "defect": "The refusal of every call is promised to be told as the refusal of a read.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "file": "rust/crates/adapter-services/src/data/writer_step.rs",
           "find": "returns verb_of(call)",
           "replace": "returns Verb::Read"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "file": "rust/crates/adapter-services/src/data/writer_step.rs",
           "function": "verb_of",
           "category": "postcondition not satisfied"
         }
@@ -212,14 +212,14 @@
       "defect": "Promises the floor grant and scope even for row placement and feed pins.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "file": "rust/crates/adapter-services/src/data/writer_step.rs",
           "find": "returns needs(call)",
           "replace": "returns needs(WriterVerb::RaiseFloor)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "file": "rust/crates/adapter-services/src/data/writer_step.rs",
           "function": "needs",
           "category": "postcondition not satisfied"
         }

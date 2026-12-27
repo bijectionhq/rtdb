@@ -26,7 +26,7 @@ pub struct HostedOptions {
     pub exact_replicas: Option<Arc<dyn rtdb_native_api::grpc::ExactReplicaResolver>>,
     /// A pool member's data routes; absent, the data service serves this node's catalog only.
     #[cfg(feature = "servers")]
-    pub pool_data: Option<rtdb_adapter_server::data::service::PoolData>,
+    pub pool_data: Option<rtdb_adapter_services::data::service::PoolData>,
     pub recovery_coverage: Option<Arc<dyn rtdb_recovery_proof::cell::CellCoverageRead>>,
     /// Every key home this process uses: RTDB's, and Logkeeper's where it opens logs.
     pub key_homes: Vec<crate::NodeKeyHome>,
@@ -397,12 +397,12 @@ impl ServerDriver {
                 Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), cancellation.child_token(),
                 rtdb_grpc::server::MAXIMUM_CONCURRENT_CALLS,
             );
-            let data = rtdb_adapter_server::data::service::DataService::new(node.serving_catalog(), node.monotonic(), Arc::clone(node.clock()), match pool_data {
-                Some(pool) => rtdb_adapter_server::data::service::DataRoutes::Pool(pool),
-                None => rtdb_adapter_server::data::service::DataRoutes::Catalog,
+            let data = rtdb_adapter_services::data::service::DataService::new(node.serving_catalog(), node.monotonic(), Arc::clone(node.clock()), match pool_data {
+                Some(pool) => rtdb_adapter_services::data::service::DataRoutes::Pool(pool),
+                None => rtdb_adapter_services::data::service::DataRoutes::Catalog,
             }, admission.chains().cloned(), settings.typed_read_time);
-            let cell = rtdb_adapter_server::cell::service::CellService::new(
-                rtdb_adapter_server::cell::service::CellRoutes {
+            let cell = rtdb_adapter_services::cell::service::CellService::new(
+                rtdb_adapter_services::cell::service::CellRoutes {
                     lifecycle: config.adapter_lifecycle.clone(), heads: config.adapter_heads.clone(),
                     recovery_coverage,
                 },
@@ -419,18 +419,20 @@ impl ServerDriver {
                 };
                 router.register_admitted(admission.admit(native));
             }
-            let admin = rtdb_adapter_server::admin::AdminService::new(rtdb_adapter_server::admin::AdminRoutes {
+            let admin = rtdb_adapter_services::admin::AdminService::new(rtdb_adapter_services::admin::AdminRoutes {
                 assignments: config.adapter_lifecycle.clone(),
                 lifecycle: config.adapter_lifecycle.clone().map(|lifecycle| {
-                    lifecycle as Arc<dyn rtdb_adapter_server::cell::lifecycle::DatabaseLifecycle>
+                    lifecycle as Arc<dyn rtdb_adapter_services::cell::lifecycle::DatabaseLifecycle>
                 }),
                 authority: config.database_admin.clone(),
             });
-            router.register_admitted(admission.admit(data.family()));
-            router.register_admitted(admission.admit(data));
-            router.register_admitted(admission.admit(cell.peer_directory()));
-            router.register_admitted(admission.admit(cell));
-            router.register_admitted(admission.admit(admin));
+            rtdb_adapter_server::AdapterServer {
+                family: admission.admit(data.family()),
+                data: admission.admit(data),
+                directory: admission.admit(cell.peer_directory()),
+                cell: admission.admit(cell),
+                admin: admission.admit(admin),
+            }.register(&mut router);
             #[cfg(feature = "flight-sql")]
             if let Some(flight_settings) = &settings.flight_sql {
                 let dynamic_endpoints = crate::process::resolved_analytical_endpoints(

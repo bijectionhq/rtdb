@@ -10,10 +10,10 @@
     "laws"
   ],
   "required_functions": {
-    "proof::opening::unreported": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
-    "proof::opening::Reported::starting_at": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
-    "proof::opening::Reported::position": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
-    "proof::opening::Reported::report": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
+    "proof::opening::unreported": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/opening.rs",
+    "proof::opening::Reported::starting_at": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/opening.rs",
+    "proof::opening::Reported::position": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/opening.rs",
+    "proof::opening::Reported::report": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/opening.rs",
     "proof::laws::a_subscription_reports_every_advance_once": "verification/verus/watch_opening/laws.rs",
     "proof::laws::a_commit_before_the_round_is_reported": "verification/verus/watch_opening/laws.rs",
     "proof::laws::a_held_end_is_not_reported_again": "verification/verus/watch_opening/laws.rs"
@@ -23,14 +23,14 @@
       "defect": "The subscription starts at the sampled feed tail and never reports the commits before it.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/opening.rs",
           "find": "    if held < committed { Some(committed) } else { None }\n}",
           "replace": "    None\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/opening.rs",
           "function": "unreported",
           "category": "postcondition not satisfied"
         }
@@ -40,14 +40,14 @@
       "defect": "A subscriber at the committed end hears its own starting cut again.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/opening.rs",
           "find": "    if held < committed { Some(committed) } else { None }\n}",
           "replace": "    if held <= committed { Some(committed) } else { None }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/opening.rs",
           "function": "unreported",
           "category": "postcondition not satisfied"
         }
@@ -57,14 +57,14 @@
       "defect": "The subscription does not remember what it reported, so it reports it again.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/opening.rs",
           "find": "        if let Some(position) = owed { self.0 = position; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/opening.rs",
           "function": "report",
           "category": "postcondition not satisfied"
         }
@@ -74,14 +74,14 @@
       "defect": "The opening promises nothing.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/opening.rs",
           "find": "    ensures out == if held < committed { Some(committed) } else { None },",
           "replace": "    ensures true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/opening.rs",
           "function": "report",
           "category": "postcondition not satisfied"
         },
@@ -101,14 +101,14 @@
       "defect": "`position` always ends with the answer `0`.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/opening.rs",
           "find": "pub(super) fn position(&self) -> u64 { self.0 }",
           "replace": "pub(super) fn position(&self) -> u64 { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/opening.rs",
           "function": "position",
           "category": "postcondition not satisfied"
         }
@@ -118,14 +118,14 @@
       "defect": "A subscription forgets its starting cut, so it reports commits that the subscriber holds already.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/opening.rs",
           "find": "pub(super) fn starting_at(cut: u64) -> Self { Self(cut) }",
           "replace": "pub(super) fn starting_at(cut: u64) -> Self { Self(0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/opening.rs",
           "function": "starting_at",
           "category": "postcondition not satisfied"
         }
@@ -135,7 +135,7 @@
       "defect": "A report does not promise which position it leaves behind.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/opening.rs",
           "find": "            final(self).at() == (if old(self).at() < position { position } else { old(self).at() }),\n",
           "replace": ""
         }

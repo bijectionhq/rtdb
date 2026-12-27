@@ -1,6 +1,6 @@
 // The page request limit (Lean `RTDB.Read.Changes.requestLimit`): what the paging callers in `typed`
 // (`query::effective_limit`, ranked `at_position`, change `group_limit`, `event_limit` and `byte_limit`) rely on,
-// and its refusing form `admitted_limit` (Lean `admittedLimit`) that adapter-server's page decoders rely on; the
+// and its refusing form `admitted_limit` (Lean `admittedLimit`) that adapter-services's page decoders rely on; the
 // ranked window `ranked_window` (Lean `rankedKept`, `rankedRead`) that the maintained ranked legs, their seed pages and
 // `top_k` rely on.
 use crate::request_limit::{admitted_limit, is_whole_list, ranked_window, request_limit};

@@ -34,7 +34,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/ingress.rs"
+        "rust/crates/adapter-services/src/ingress.rs"
       ],
       "require": {
         "the cell ingress hands on only whole requests and answers": "let request = whole_request\\(request\\.map\\(Body::new\\)\\);[\\s\\S]*?ingress\\.forward\\(request,[\\s\\S]*?Ok\\(rtdb_grpc::egress::fenced\\(response, fence, connection, clock\\)\\)"
@@ -69,7 +69,7 @@
       "exclude": [
         "rust/crates/cell/src/peer/idle_owner.rs",
         "rust/crates/grpc/src/server.rs",
-        "rust/crates/adapter-server/src/ingress.rs"
+        "rust/crates/adapter-services/src/ingress.rs"
       ],
       "forbid": {
         "no other place serves gRPC without the check of the end of its answers": "\\.add_service\\((?!WholeAnswers::of\\()|\\.add_routes\\(|\\bhttp2::Builder::new\\("

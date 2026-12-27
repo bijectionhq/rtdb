@@ -6,7 +6,7 @@
     "rust/crates/deploy/src/providers/key_home.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/deadlines.rs",
     "rust/crates/resolve/src/resolver/transaction_reads.rs",
-    "rust/crates/adapter-server/src/admin/grant_roots.rs"
+    "rust/crates/adapter-services/src/admin/grant_roots.rs"
   ],
   "flags": [
     "--edition",
@@ -16,8 +16,8 @@
     "silent"
   ],
   "required_functions": {
-    "proof::grant_roots_step::rotation_from_version_valid": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
-    "proof::grant_roots_step::grant_roots_capacity": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+    "proof::grant_roots_step::rotation_from_version_valid": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
+    "proof::grant_roots_step::grant_roots_capacity": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
     "proof::laws::registered_edit_keeps_its_fields": "verification/verus/w24_c12_steps/laws.rs",
     "proof::laws::rejected_fields_are_distinguishable": "verification/verus/w24_c12_steps/laws.rs",
     "proof::pool_domain_step::media_family": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
@@ -60,14 +60,14 @@
     "proof::transaction_reads_step::point_access": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
     "proof::transaction_reads_step::interval_flags": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
     "proof::transaction_reads_step::scan_result": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
-    "proof::grant_roots_step::register": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
-    "proof::grant_roots_step::remove": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
-    "proof::grant_roots_step::widen": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
-    "proof::grant_roots_step::checked_id": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
-    "proof::grant_roots_step::checked_rule": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
-    "proof::grant_roots_step::checked_ceiling": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
-    "proof::grant_roots_step::encoded": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
-    "proof::grant_roots_step::acknowledged": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+    "proof::grant_roots_step::register": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
+    "proof::grant_roots_step::remove": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
+    "proof::grant_roots_step::widen": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
+    "proof::grant_roots_step::checked_id": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
+    "proof::grant_roots_step::checked_rule": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
+    "proof::grant_roots_step::checked_ceiling": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
+    "proof::grant_roots_step::encoded": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
+    "proof::grant_roots_step::acknowledged": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
     "proof::laws::the_two_registers_have_different_envelopes": "verification/verus/w24_c12_steps/laws.rs",
     "proof::laws::recovery_uses_the_replica_region": "verification/verus/w24_c12_steps/laws.rs",
     "proof::laws::checking_both_buckets_cannot_make_one_name_sufficient": "verification/verus/w24_c12_steps/laws.rs",
@@ -86,14 +86,14 @@
       "defect": "rotation_from_version_valid accepts from_version == 0.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
           "find": "pub fn rotation_from_version_valid(from_version: u64) -> bool {\n    from_version > 0\n}",
           "replace": "pub fn rotation_from_version_valid(from_version: u64) -> bool {\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
           "function": "rotation_from_version_valid",
           "category": "postcondition not satisfied"
         }
@@ -103,14 +103,14 @@
       "defect": "grant_roots_capacity omits pool signer slot.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
           "find": "    if has_pool_signer { root_count + 1 } else { root_count }",
           "replace": "    root_count"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
           "function": "grant_roots_capacity",
           "category": "postcondition not satisfied"
         }
@@ -820,14 +820,14 @@
       "defect": "Exchanges the rule and ceiling on registration.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
           "find": "    (version, id, Change::Register { rule, ceiling })\n}\n",
           "replace": "    (version, id, Change::Register { rule: ceiling, ceiling: rule })\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
           "function": "register",
           "category": "postcondition not satisfied"
         }
@@ -837,14 +837,14 @@
       "defect": "Requests removal at version zero.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
           "find": "    (version, id, Change::Remove)\n}\n",
           "replace": "    (0, id, Change::Remove)\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
           "function": "remove",
           "category": "postcondition not satisfied"
         }
@@ -854,14 +854,14 @@
       "defect": "Turns a widening into removal.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
           "find": "    (version, id, Change::Widen { ceiling })\n}\n",
           "replace": "    (version, id, Change::Remove)\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
           "function": "widen",
           "category": "postcondition not satisfied"
         }
@@ -871,14 +871,14 @@
       "defect": "Misidentifies an invalid grant root id.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
           "find": "    match input {\n        Ok(value) => Ok(value),\n        Err(_) => Err(Invalid::Id),\n    }\n}\n",
           "replace": "    match input {\n        Ok(value) => Ok(value),\n        Err(_) => Err(Invalid::Rule),\n    }\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
           "function": "checked_id",
           "category": "postcondition not satisfied"
         }
@@ -888,14 +888,14 @@
       "defect": "Misidentifies an invalid grant root rule.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
           "find": "    match input {\n        Ok(value) => Ok(value),\n        Err(_) => Err(Invalid::Rule),\n    }\n}\n",
           "replace": "    match input {\n        Ok(value) => Ok(value),\n        Err(_) => Err(Invalid::Id),\n    }\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
           "function": "checked_rule",
           "category": "postcondition not satisfied"
         }
@@ -905,14 +905,14 @@
       "defect": "Misidentifies an invalid grant root ceiling.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
           "find": "    match input {\n        Ok(value) => Ok(value),\n        Err(_) => Err(Invalid::Ceiling),\n    }\n}\n",
           "replace": "    match input {\n        Ok(value) => Ok(value),\n        Err(_) => Err(Invalid::Id),\n    }\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
           "function": "checked_ceiling",
           "category": "postcondition not satisfied"
         }
@@ -922,14 +922,14 @@
       "defect": "Refuses a successfully encoded grant field.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
           "find": "    match input {\n        Err(_) => Err(()),\n        Ok(value) => Ok(value),\n    }\n}\n",
           "replace": "    match input {\n        Err(_) => Err(()),\n        Ok(_) => Err(()),\n    }\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
           "function": "encoded",
           "category": "postcondition not satisfied"
         }
@@ -939,14 +939,14 @@
       "defect": "Acknowledges a failed edit.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
           "find": "    match applied {\n        Err(error) => Err(error),\n        Ok(()) => Ok(version),\n    }\n}\n",
           "replace": "    match applied {\n        Err(_) => Ok(version),\n        Ok(()) => Ok(version),\n    }\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
           "function": "acknowledged",
           "category": "postcondition not satisfied"
         }
