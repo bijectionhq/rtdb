@@ -10,7 +10,7 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> seat_epoch == granted_epoch && over_head,
 ))]
-pub(super) fn seat_stands(seat_epoch: u64, granted_epoch: u64, over_head: bool) -> bool {
+pub fn seat_stands(seat_epoch: u64, granted_epoch: u64, over_head: bool) -> bool {
     seat_epoch == granted_epoch && over_head
 }
 
@@ -18,7 +18,7 @@ pub(super) fn seat_stands(seat_epoch: u64, granted_epoch: u64, over_head: bool) 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> selected != Some(true),
 ))]
-pub(super) fn awaits_register(selected: Option<bool>) -> bool {
+pub fn awaits_register(selected: Option<bool>) -> bool {
     match selected {
         Some(selected) => !selected,
         None => true,
@@ -29,6 +29,6 @@ pub(super) fn awaits_register(selected: Option<bool>) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> at_birth && !timed,
 ))]
-pub(super) fn looks_up_time(at_birth: bool, timed: bool) -> bool {
+pub fn looks_up_time(at_birth: bool, timed: bool) -> bool {
     at_birth && !timed
 }

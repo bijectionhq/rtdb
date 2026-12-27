@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/writer/src/pipeline/restore/floor_step.rs"]
+#[path = "../../../rust/crates/restore-plan/src/floor_step.rs"]
 mod floor_step;
 
 #[path = "../../../rust/crates/tx/src/restore_proof/basis.rs"]

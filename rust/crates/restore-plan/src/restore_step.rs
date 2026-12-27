@@ -20,7 +20,7 @@ pub open spec fn fenced_at(read: Option<Option<i64>>) -> i64 {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Hand {
+pub enum Hand {
     /// The record of an earlier writer is taken.
     Take,
     /// The record made here is sent.
@@ -36,7 +36,7 @@ pub(super) enum Hand {
         out is Send <==> !recovered && pending,
         out is Nothing <==> !recovered && !pending,
 ))]
-pub(super) fn hand(recovered: bool, pending: bool) -> Hand {
+pub fn hand(recovered: bool, pending: bool) -> Hand {
     if recovered {
         Hand::Take
     } else if pending {
@@ -51,7 +51,7 @@ pub(super) fn hand(recovered: bool, pending: bool) -> Hand {
     ensures
         out == fenced_at(read),
 ))]
-pub(super) fn fence_time(read: Option<Option<i64>>) -> i64 {
+pub fn fence_time(read: Option<Option<i64>>) -> i64 {
     match read {
         Some(Some(time)) => time,
         Some(None) | None => i64::MIN,
@@ -63,7 +63,7 @@ pub(super) fn fence_time(read: Option<Option<i64>>) -> i64 {
     ensures
         out <==> !masking && beacon,
 ))]
-pub(super) fn can_mark(masking: bool, beacon: bool) -> bool {
+pub fn can_mark(masking: bool, beacon: bool) -> bool {
     !masking && beacon
 }
 
@@ -72,7 +72,7 @@ pub(super) fn can_mark(masking: bool, beacon: bool) -> bool {
     ensures
         out <==> standing != Some(false),
 ))]
-pub(super) fn leaves_nothing(standing: Option<bool>) -> bool {
+pub fn leaves_nothing(standing: Option<bool>) -> bool {
     match standing {
         Some(standing) => standing,
         None => true,
@@ -84,7 +84,7 @@ pub(super) fn leaves_nothing(standing: Option<bool>) -> bool {
     ensures
         !out <==> !rewind && !stamp && !given_up,
 ))]
-pub(super) fn knows_format(rewind: bool, stamp: bool, given_up: bool) -> bool {
+pub fn knows_format(rewind: bool, stamp: bool, given_up: bool) -> bool {
     rewind || stamp || given_up
 }
 
@@ -93,7 +93,7 @@ pub(super) fn knows_format(rewind: bool, stamp: bool, given_up: bool) -> bool {
     ensures
         out <==> scoped != Some(true),
 ))]
-pub(super) fn owes_none(scoped: Option<bool>) -> bool {
+pub fn owes_none(scoped: Option<bool>) -> bool {
     match scoped {
         Some(scoped) => !scoped,
         None => true,
@@ -105,7 +105,7 @@ pub(super) fn owes_none(scoped: Option<bool>) -> bool {
     ensures
         out <==> floor != 0,
 ))]
-pub(super) fn ends_answers(floor: u64) -> bool {
+pub fn ends_answers(floor: u64) -> bool {
     floor > 0
 }
 
@@ -115,7 +115,7 @@ pub(super) fn ends_answers(floor: u64) -> bool {
         recorded matches Some(cap) ==> out == cap,
         recorded is None ==> out == asked,
 ))]
-pub(super) fn shown_cap(recorded: Option<i64>, asked: i64) -> i64 {
+pub fn shown_cap(recorded: Option<i64>, asked: i64) -> i64 {
     match recorded {
         Some(cap) => cap,
         None => asked,
@@ -127,7 +127,7 @@ pub(super) fn shown_cap(recorded: Option<i64>, asked: i64) -> i64 {
     ensures
         out <==> found != expected,
 ))]
-pub(super) fn has_moved(found: u64, expected: u64) -> bool {
+pub fn has_moved(found: u64, expected: u64) -> bool {
     found != expected
 }
 
@@ -136,6 +136,6 @@ pub(super) fn has_moved(found: u64, expected: u64) -> bool {
     ensures
         out <==> identity && same_log && sealed && names_cut,
 ))]
-pub(super) fn is_consistent(identity: bool, same_log: bool, sealed: bool, names_cut: bool) -> bool {
+pub fn is_consistent(identity: bool, same_log: bool, sealed: bool, names_cut: bool) -> bool {
     identity && same_log && sealed && names_cut
 }

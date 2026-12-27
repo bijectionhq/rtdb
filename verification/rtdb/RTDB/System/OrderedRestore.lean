@@ -7,7 +7,7 @@ set_option autoImplicit false
 
 What an ordered restore appends: nothing, one stamp, or one marker whose cap is the ordered cut.
 
-`order` is the rule of `writer/src/pipeline/restore/order_step.rs`, bound by the link area `restore_order`. `appended` gives
+`order` is the rule of `restore-plan/src/order_step.rs`, bound by the link area `restore_order`. `appended` gives
 the records of an order as `RecordEffect` reads them, so `one_record` and `what_stands` say what they do to the answers.
 
 * `one_marker_with_the_ordered_cap`: a cut below the head gets exactly one marker, with that cut as its cap. A second order of

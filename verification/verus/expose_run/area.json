@@ -11,9 +11,9 @@
     "rust/crates/writer/src/pipeline/restore.rs"
   ],
   "required_functions": {
-    "proof::expose_run::begin": "rust/crates/writer/src/pipeline/restore/expose_run.rs",
-    "proof::expose_run::ExposeRun::step": "rust/crates/writer/src/pipeline/restore/expose_run.rs",
-    "proof::expose_run::ExposeRun::shows_only_a_registered_head": "rust/crates/writer/src/pipeline/restore/expose_run.rs",
+    "proof::expose_run::begin": "rust/crates/restore-plan/src/expose_run.rs",
+    "proof::expose_run::ExposeRun::step": "rust/crates/restore-plan/src/expose_run.rs",
+    "proof::expose_run::ExposeRun::shows_only_a_registered_head": "rust/crates/restore-plan/src/expose_run.rs",
     "proof::laws::a_foreign_receipt_shows_no_head": "verification/verus/expose_run/laws.rs"
   },
   "controls": {
@@ -21,14 +21,14 @@
       "defect": "A receipt of another epoch shows the head.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/expose_run.rs",
+          "file": "rust/crates/restore-plan/src/expose_run.rs",
           "find": "if named.receipt_epoch != named.epoch || named.receipt_at != named.at {",
           "replace": "if named.receipt_at != named.at {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/expose_run.rs",
+          "file": "rust/crates/restore-plan/src/expose_run.rs",
           "function": "begin",
           "category": "postcondition not satisfied"
         }
@@ -38,14 +38,14 @@
       "defect": "The mark goes before the register names the root.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/expose_run.rs",
+          "file": "rust/crates/restore-plan/src/expose_run.rs",
           "find": "Next::Ask(Ask::Register, ExposeRun { scoped, stage: Stage::Register })",
           "replace": "Next::Ask(Ask::Show, ExposeRun { scoped, stage: Stage::Show })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/expose_run.rs",
+          "file": "rust/crates/restore-plan/src/expose_run.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -55,14 +55,14 @@
       "defect": "The restore is told as done while the mark still hides its head.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/expose_run.rs",
+          "file": "rust/crates/restore-plan/src/expose_run.rs",
           "find": "                if !scoped { return Next::Done(Ok(())); }\n                Next::Ask(Ask::Show, ExposeRun { scoped, stage: Stage::Show })\n",
           "replace": "                Next::Done(Ok(()))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/expose_run.rs",
+          "file": "rust/crates/restore-plan/src/expose_run.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -72,14 +72,14 @@
       "defect": "The law is asked of the first step too.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/expose_run.rs",
+          "file": "rust/crates/restore-plan/src/expose_run.rs",
           "find": "        requires self.asks(Ask::Show),\n        ensures stored(), registered(),",
           "replace": "        ensures stored(), registered(),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/expose_run.rs",
+          "file": "rust/crates/restore-plan/src/expose_run.rs",
           "function": "shows_only_a_registered_head",
           "category": "postcondition not satisfied"
         }

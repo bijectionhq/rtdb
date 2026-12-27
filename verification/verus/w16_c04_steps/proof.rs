@@ -10,7 +10,7 @@ mod keyed_step;
 mod timing_step;
 #[path = "../../../rust/crates/native-api/src/grpc/session_service_step.rs"]
 mod session_service_step;
-#[path = "../../../rust/crates/writer/src/pipeline/restore/admit_step.rs"]
+#[path = "../../../rust/crates/restore-plan/src/admit_step.rs"]
 mod admit_step;
 
 mod laws;

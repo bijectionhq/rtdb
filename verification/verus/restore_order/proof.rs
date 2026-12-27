@@ -11,7 +11,7 @@ pub mod timestamp;
 #[path = "../../../rust/crates/history/src/basis/interval.rs"]
 pub mod interval;
 
-#[path = "../../../rust/crates/writer/src/pipeline/restore/order_step.rs"]
+#[path = "../../../rust/crates/restore-plan/src/order_step.rs"]
 mod order_step;
 
 mod laws;

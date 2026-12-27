@@ -20,7 +20,7 @@ pub open spec fn read_at(recorded: Option<i64>) -> i64 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> opened == recorded,
 ))]
-pub(super) fn follows_same(opened: Option<u64>, recorded: Option<u64>) -> bool {
+pub fn follows_same(opened: Option<u64>, recorded: Option<u64>) -> bool {
     match (opened, recorded) {
         (Some(one), Some(other)) => one == other,
         (None, None) => true,
@@ -32,7 +32,7 @@ pub(super) fn follows_same(opened: Option<u64>, recorded: Option<u64>) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> unwoken == Some(true),
 ))]
-pub(super) fn stands_unwoken(unwoken: Option<bool>) -> bool {
+pub fn stands_unwoken(unwoken: Option<bool>) -> bool {
     match unwoken {
         Some(stands) => stands,
         None => false,
@@ -43,7 +43,7 @@ pub(super) fn stands_unwoken(unwoken: Option<bool>) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> now == judged,
 ))]
-pub(super) fn unmoved(now: u64, judged: u64) -> bool {
+pub fn unmoved(now: u64, judged: u64) -> bool {
     now == judged
 }
 
@@ -51,7 +51,7 @@ pub(super) fn unmoved(now: u64, judged: u64) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == read_at(recorded),
 ))]
-pub(super) fn cap_time(recorded: Option<i64>) -> i64 {
+pub fn cap_time(recorded: Option<i64>) -> i64 {
     match recorded {
         Some(time) => time,
         None => i64::MIN,

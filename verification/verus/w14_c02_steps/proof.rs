@@ -10,7 +10,7 @@ mod content_step;
 mod sql_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs"]
 mod operations_step;
-#[path = "../../../rust/crates/writer/src/pipeline/restore/record_step.rs"]
+#[path = "../../../rust/crates/restore-plan/src/record_step.rs"]
 mod record_step;
 
 mod laws;

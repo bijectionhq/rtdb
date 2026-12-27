@@ -22,7 +22,7 @@ BANDS = {
     'Transport and security': 'auth identity identity-aws net outbound principal recovery-proof telemetry trust',
     'Storage and log': 'blob blob-http cow-tree delivery dr-recovery keys lineage local-log log read-tiers reclaim reclaim-ledger record-payload scratch store token-issuer unit-store',
     'Index': 'catalog dues erase-ledger file-rewrite fold-core fold-persisted row-deadlines',
-    'Write path': 'collection erasure maintenance tx writer',
+    'Write path': 'collection erasure maintenance restore-plan tx writer',
     'Query engine': 'eval lang plan query '
                     'query-operators query-scan sql sql-indexes xtql',
     'Database serving': 'database typed-memory embedded',
@@ -116,7 +116,7 @@ USES = {
     'aws-dr': 'dr-recovery keys',  # The keystore over KMS and the recovery witness over DynamoDB.
     'store-fs': 'blob',
     'maintenance': 'tx',  # It derives the sections of the typed tables with the derivation of the write path.
-    'writer': 'maintenance recovery-proof tx',
+    'writer': 'maintenance recovery-proof restore-plan tx',
     'collection': 'erasure maintenance writer',  # It answers the writer's reclaim port with the executor of erasure.
     'sql': 'lang plan',  # It plans a query of another language through the port of `plan`.
     'xtql': 'lang plan',

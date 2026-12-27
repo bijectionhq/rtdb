@@ -76,6 +76,7 @@
         "rtdb_record_payload": [],
         "rtdb_recovery_proof": [],
         "rtdb_resolve": [],
+        "rtdb_restore_plan": [],
         "rtdb_row_deadlines": [],
         "rtdb_s3": [],
         "rtdb_scalar": [],

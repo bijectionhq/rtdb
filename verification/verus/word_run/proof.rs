@@ -9,7 +9,7 @@ pub mod plan {
     pub use crate::contract::{Next, Plan};
 }
 
-#[path = "../../../rust/crates/writer/src/pipeline/restore/word_run.rs"]
+#[path = "../../../rust/crates/restore-plan/src/word_run.rs"]
 mod word_run;
 
 mod laws;

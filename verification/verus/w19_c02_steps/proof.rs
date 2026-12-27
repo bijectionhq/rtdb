@@ -10,7 +10,7 @@ mod metadata_step;
 mod register_step;
 #[path = "../../../rust/crates/domain/src/lapse/clock_step.rs"]
 mod clock_step;
-#[path = "../../../rust/crates/writer/src/pipeline/restore/port_step.rs"]
+#[path = "../../../rust/crates/restore-plan/src/port_step.rs"]
 mod port_step;
 #[path = "../../../rust/crates/erasure/src/passes/erasure/walks/walk_step.rs"]
 mod walk_step;

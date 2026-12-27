@@ -11,11 +11,11 @@
     "rust/crates/writer/src/pipeline/restore.rs"
   ],
   "required_functions": {
-    "proof::path_step::enter": "rust/crates/writer/src/pipeline/restore/path_step.rs",
-    "proof::path_step::resume": "rust/crates/writer/src/pipeline/restore/path_step.rs",
-    "proof::path_step::decided": "rust/crates/writer/src/pipeline/restore/path_step.rs",
-    "proof::path_step::left": "rust/crates/writer/src/pipeline/restore/path_step.rs",
-    "proof::path_step::fit": "rust/crates/writer/src/pipeline/restore/path_step.rs",
+    "proof::path_step::enter": "rust/crates/restore-plan/src/path_step.rs",
+    "proof::path_step::resume": "rust/crates/restore-plan/src/path_step.rs",
+    "proof::path_step::decided": "rust/crates/restore-plan/src/path_step.rs",
+    "proof::path_step::left": "rust/crates/restore-plan/src/path_step.rs",
+    "proof::path_step::fit": "rust/crates/restore-plan/src/path_step.rs",
     "proof::laws::a_restore_stands_above_every_position": "verification/verus/restore_path/laws.rs",
     "proof::laws::a_finished_restore_brings_no_erased_value_back": "verification/verus/restore_path/laws.rs",
     "proof::laws::a_given_up_restore_is_only_released": "verification/verus/restore_path/laws.rs"
@@ -25,14 +25,14 @@
       "defect": "The receipt of the order stands, and the order hides the head once more.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/path_step.rs",
+          "file": "rust/crates/restore-plan/src/path_step.rs",
           "find": "} else if recorded {\n        Entry::Recorded",
           "replace": "} else if recorded {\n        Entry::Fresh"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/path_step.rs",
+          "file": "rust/crates/restore-plan/src/path_step.rs",
           "function": "enter",
           "category": "postcondition not satisfied"
         }
@@ -42,14 +42,14 @@
       "defect": "The order hides the head, and its receipt answers as if it were shown.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/path_step.rs",
+          "file": "rust/crates/restore-plan/src/path_step.rs",
           "find": "    if pending {\n        Entry::Pending\n    } else if recorded {",
           "replace": "    if pending && !recorded {\n        Entry::Pending\n    } else if recorded {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/path_step.rs",
+          "file": "rust/crates/restore-plan/src/path_step.rs",
           "function": "enter",
           "category": "postcondition not satisfied"
         }
@@ -59,14 +59,14 @@
       "defect": "The private head still has a segment, and it is shown.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/path_step.rs",
+          "file": "rust/crates/restore-plan/src/path_step.rs",
           "find": "    if hidden.working > hidden.base && hidden.parked {\n        Resume::Show",
           "replace": "    if hidden.working > hidden.base {\n        Resume::Show"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/path_step.rs",
+          "file": "rust/crates/restore-plan/src/path_step.rs",
           "function": "resume",
           "category": "postcondition not satisfied"
         }
@@ -76,14 +76,14 @@
       "defect": "The private head is the base itself, and it is shown as restored.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/path_step.rs",
+          "file": "rust/crates/restore-plan/src/path_step.rs",
           "find": "    if hidden.working > hidden.base && hidden.parked {\n        Resume::Show",
           "replace": "    if hidden.parked {\n        Resume::Show"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/path_step.rs",
+          "file": "rust/crates/restore-plan/src/path_step.rs",
           "function": "resume",
           "category": "postcondition not satisfied"
         }
@@ -93,14 +93,14 @@
       "defect": "The receipt is stored, and the keepers of the segment are asked once more.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/path_step.rs",
+          "file": "rust/crates/restore-plan/src/path_step.rs",
           "find": "        Resume::FromReceipt\n",
           "replace": "        Resume::Attempt\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/path_step.rs",
+          "file": "rust/crates/restore-plan/src/path_step.rs",
           "function": "resume",
           "category": "postcondition not satisfied"
         }
@@ -110,14 +110,14 @@
       "defect": "The receipt of a stamp is taken as its end, although its segment can be open.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/path_step.rs",
+          "file": "rust/crates/restore-plan/src/path_step.rs",
           "find": "KeyWord::Rewind | KeyWord::GivenUp)",
           "replace": "KeyWord::Rewind | KeyWord::Stamp | KeyWord::GivenUp)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/path_step.rs",
+          "file": "rust/crates/restore-plan/src/path_step.rs",
           "function": "decided",
           "category": "postcondition not satisfied"
         }
@@ -127,14 +127,14 @@
       "defect": "The word that gives a restore up no longer ends it.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/path_step.rs",
+          "file": "rust/crates/restore-plan/src/path_step.rs",
           "find": "matches!(word, KeyWord::Rewind | KeyWord::GivenUp)",
           "replace": "matches!(word, KeyWord::Rewind)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/path_step.rs",
+          "file": "rust/crates/restore-plan/src/path_step.rs",
           "function": "decided",
           "category": "postcondition not satisfied"
         }
@@ -144,14 +144,14 @@
       "defect": "A restore that was given up is finished from its record.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/path_step.rs",
+          "file": "rust/crates/restore-plan/src/path_step.rs",
           "find": "(KeyWord::GivenUp, _) => LeftOrder::GivenUp,",
           "replace": "(KeyWord::GivenUp, true) => LeftOrder::Record,\n        (KeyWord::GivenUp, false) => LeftOrder::GivenUp,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/path_step.rs",
+          "file": "rust/crates/restore-plan/src/path_step.rs",
           "function": "left",
           "category": "postcondition not satisfied"
         }
@@ -161,14 +161,14 @@
       "defect": "The stamp's segment is open, and its order is not read from the record.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/path_step.rs",
+          "file": "rust/crates/restore-plan/src/path_step.rs",
           "find": "(KeyWord::Stamp, false) => LeftOrder::ParkedStamp,\n        (KeyWord::Stamp | KeyWord::Absent, true) =>",
           "replace": "(KeyWord::Stamp, _) => LeftOrder::ParkedStamp,\n        (KeyWord::Absent, true) =>"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/path_step.rs",
+          "file": "rust/crates/restore-plan/src/path_step.rs",
           "function": "left",
           "category": "postcondition not satisfied"
         }
@@ -178,14 +178,14 @@
       "defect": "The erases read now miss one that the restore applied, and the restore goes on.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/path_step.rs",
+          "file": "rust/crates/restore-plan/src/path_step.rs",
           "find": "    if !erases {\n",
           "replace": "    if !erases && !same_root {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/path_step.rs",
+          "file": "rust/crates/restore-plan/src/path_step.rs",
           "function": "fit",
           "category": "postcondition not satisfied"
         }
@@ -195,14 +195,14 @@
       "defect": "The receipt was written over a root that ends elsewhere, and it is taken.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/path_step.rs",
+          "file": "rust/crates/restore-plan/src/path_step.rs",
           "find": "receipt.at == base.at && receipt.through == base.through && same_previous",
           "replace": "receipt.at == base.at && same_previous"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/path_step.rs",
+          "file": "rust/crates/restore-plan/src/path_step.rs",
           "function": "fit",
           "category": "postcondition not satisfied"
         }
@@ -212,14 +212,14 @@
       "defect": "The base lacks the restore before this one, and the receipt is taken.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/path_step.rs",
+          "file": "rust/crates/restore-plan/src/path_step.rs",
           "find": "        (None, None) => true,\n        _ => false,",
           "replace": "        (None, None) => true,\n        _ => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/path_step.rs",
+          "file": "rust/crates/restore-plan/src/path_step.rs",
           "function": "fit",
           "category": "postcondition not satisfied"
         }

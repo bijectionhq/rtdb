@@ -4,7 +4,7 @@
 mod writer_plan;
 #[path = "../../../rust/crates/writer/src/pipeline/flush/plan_step.rs"]
 mod flush_plan;
-#[path = "../../../rust/crates/writer/src/pipeline/restore/plan_step.rs"]
+#[path = "../../../rust/crates/restore-plan/src/plan_step.rs"]
 mod restore_plan;
 
 mod laws;

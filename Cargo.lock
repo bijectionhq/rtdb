@@ -5944,6 +5944,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-restore-plan"
+version = "0.1.0"
+dependencies = [
+ "rtdb-effects",
+]
+
+[[package]]
 name = "rtdb-row-deadlines"
 version = "0.1.0"
 dependencies = [
@@ -6608,6 +6615,7 @@ dependencies = [
  "rtdb-reclaim-ledger",
  "rtdb-record-payload",
  "rtdb-recovery-proof",
+ "rtdb-restore-plan",
  "rtdb-row-deadlines",
  "rtdb-schema-vocab",
  "rtdb-scratch",

@@ -44,21 +44,21 @@
     "proof::flush_plan::projected_head_version": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
     "proof::flush_plan::chain_target_within_head": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
     "proof::flush_plan::needs_deadline_trim": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
-    "proof::restore_plan::receipt_identity_matches": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
-    "proof::restore_plan::committed_page_valid": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
-    "proof::restore_plan::starts_resumed": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
-    "proof::restore_plan::private_scope_valid": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
-    "proof::restore_plan::rewind_record_valid": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
-    "proof::restore_plan::stamp_record_valid": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
-    "proof::restore_plan::base_needs_settle": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
-    "proof::restore_plan::cut_time_agrees": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
-    "proof::restore_plan::head_shows_stamp": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
-    "proof::restore_plan::unwoken_birth_matches": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
-    "proof::restore_plan::restore_deadlines_empty": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
-    "proof::restore_plan::unreadable_answer_floor": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
-    "proof::restore_plan::passed_answers_due": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
-    "proof::restore_plan::restore_epoch_matches": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
-    "proof::restore_plan::unscoped_head_shows_restore": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+    "proof::restore_plan::receipt_identity_matches": "rust/crates/restore-plan/src/plan_step.rs",
+    "proof::restore_plan::committed_page_valid": "rust/crates/restore-plan/src/plan_step.rs",
+    "proof::restore_plan::starts_resumed": "rust/crates/restore-plan/src/plan_step.rs",
+    "proof::restore_plan::private_scope_valid": "rust/crates/restore-plan/src/plan_step.rs",
+    "proof::restore_plan::rewind_record_valid": "rust/crates/restore-plan/src/plan_step.rs",
+    "proof::restore_plan::stamp_record_valid": "rust/crates/restore-plan/src/plan_step.rs",
+    "proof::restore_plan::base_needs_settle": "rust/crates/restore-plan/src/plan_step.rs",
+    "proof::restore_plan::cut_time_agrees": "rust/crates/restore-plan/src/plan_step.rs",
+    "proof::restore_plan::head_shows_stamp": "rust/crates/restore-plan/src/plan_step.rs",
+    "proof::restore_plan::unwoken_birth_matches": "rust/crates/restore-plan/src/plan_step.rs",
+    "proof::restore_plan::restore_deadlines_empty": "rust/crates/restore-plan/src/plan_step.rs",
+    "proof::restore_plan::unreadable_answer_floor": "rust/crates/restore-plan/src/plan_step.rs",
+    "proof::restore_plan::passed_answers_due": "rust/crates/restore-plan/src/plan_step.rs",
+    "proof::restore_plan::restore_epoch_matches": "rust/crates/restore-plan/src/plan_step.rs",
+    "proof::restore_plan::unscoped_head_shows_restore": "rust/crates/restore-plan/src/plan_step.rs",
     "proof::laws::a_waiting_publication_forces_cut_drain": "verification/verus/writer_pipeline_steps/laws.rs",
     "proof::laws::an_unsettled_prefix_never_dispatches_settled_maintenance": "verification/verus/writer_pipeline_steps/laws.rs",
     "proof::laws::a_forced_stamp_never_uses_append_witness": "verification/verus/writer_pipeline_steps/laws.rs",
@@ -652,14 +652,14 @@
       "defect": "A stored receipt matches another retry digest on the same database.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "find": "    same_database && same_retry\n}",
           "replace": "    same_database\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "function": "receipt_identity_matches",
           "category": "postcondition not satisfied"
         }
@@ -669,14 +669,14 @@
       "defect": "A restore private segment page with more than one record is accepted.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "find": "    same_segment && same_lsn && record_count == 1\n}",
           "replace": "    same_segment && same_lsn && record_count >= 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "function": "committed_page_valid",
           "category": "postcondition not satisfied"
         }
@@ -686,14 +686,14 @@
       "defect": "A restore attempt resumes a segment without holding a restore claim.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "find": "    has_claim && has_segment\n}",
           "replace": "    has_segment\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "function": "starts_resumed",
           "category": "postcondition not satisfied"
         }
@@ -703,14 +703,14 @@
       "defect": "A private restore accepts a scope naming another cell.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "find": "    same_database && same_pool && same_cell\n}",
           "replace": "    same_database && same_pool\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "function": "private_scope_valid",
           "category": "postcondition not satisfied"
         }
@@ -720,14 +720,14 @@
       "defect": "An unmasked rewind record passes validation.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "find": "    masking && same_through && same_root && same_previous\n}",
           "replace": "    same_through && same_root && same_previous\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "function": "rewind_record_valid",
           "category": "postcondition not satisfied"
         }
@@ -737,14 +737,14 @@
       "defect": "A masked record passes head-stamp validation.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "find": "    !masking && is_beacon && marker_matches\n}",
           "replace": "    is_beacon && marker_matches\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "function": "stamp_record_valid",
           "category": "postcondition not satisfied"
         }
@@ -754,14 +754,14 @@
       "defect": "A Cold base without a checkpoint is treated as needing settlement.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "find": "    is_cold && has_checkpoint\n}",
           "replace": "    is_cold\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "function": "base_needs_settle",
           "category": "postcondition not satisfied"
         }
@@ -771,14 +771,14 @@
       "defect": "An explicit cut timestamp matches a cut with no recorded time.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "find": "        Some(t) => match recorded {\n            Some(r) => r == t,\n            None => false,\n        },",
           "replace": "        Some(t) => match recorded {\n            Some(r) => r == t,\n            None => true,\n        },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "function": "cut_time_agrees",
           "category": "postcondition not satisfied"
         }
@@ -788,14 +788,14 @@
       "defect": "A head standing exactly at the stamp position fails to show the stamp.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "find": "    recorded_lsn >= stamp_at\n}",
           "replace": "    recorded_lsn > stamp_at\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "function": "head_shows_stamp",
           "category": "postcondition not satisfied"
         }
@@ -805,14 +805,14 @@
       "defect": "An unwoken birth check ignores whether state_head stands at root_lsn.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "find": "    is_cold_birth && head_recorded == root_lsn && state_head == root_lsn\n}",
           "replace": "    is_cold_birth && head_recorded == root_lsn\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "function": "unwoken_birth_matches",
           "category": "postcondition not satisfied"
         }
@@ -822,14 +822,14 @@
       "defect": "Automatic expiry indexes are skipped when staging restored deadlines.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "find": "    pre_roots_default && folded_empty && !has_expiry_indexes\n}",
           "replace": "    pre_roots_default && folded_empty\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "function": "restore_deadlines_empty",
           "category": "postcondition not satisfied"
         }
@@ -839,14 +839,14 @@
       "defect": "Unreadable answer floor picks the lower bound instead of the higher.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "find": "    if restored >= raised { restored } else { raised }\n}",
           "replace": "    if restored <= raised { restored } else { raised }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "function": "unreadable_answer_floor",
           "category": "postcondition not satisfied"
         }
@@ -856,14 +856,14 @@
       "defect": "Passed answers run even when the read floor is at Timestamp::MIN.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "find": "    in_force != 0 && !readable_is_min\n}",
           "replace": "    in_force != 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "function": "passed_answers_due",
           "category": "postcondition not satisfied"
         }
@@ -873,14 +873,14 @@
       "defect": "Restore exposure accepts a mismatched successor epoch.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "find": "    scope_successor == writer_epoch\n}",
           "replace": "    scope_successor >= writer_epoch\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "function": "restore_epoch_matches",
           "category": "postcondition not satisfied"
         }
@@ -890,14 +890,14 @@
       "defect": "An unscoped head standing exactly at the restore marker does not show it.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "find": "    recorded_lsn >= marker_lsn\n}",
           "replace": "    recorded_lsn > marker_lsn\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "function": "unscoped_head_shows_restore",
           "category": "postcondition not satisfied"
         }
@@ -951,12 +951,12 @@
       "defect": "Code and contract allow an unmasked rewind record to pass validation.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "find": "    out == (masking && same_through && same_root && same_previous),",
           "replace": "    out == (same_through && same_root && same_previous),"
         },
         {
-          "file": "rust/crates/writer/src/pipeline/restore/plan_step.rs",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
           "find": "    masking && same_through && same_root && same_previous\n}",
           "replace": "    same_through && same_root && same_previous\n}"
         }

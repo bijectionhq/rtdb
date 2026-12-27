@@ -20,7 +20,7 @@ pub open spec fn least_or(recorded: Option<i64>) -> i64 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == least_or(recorded),
 ))]
-pub(super) fn time_or_least(recorded: Option<i64>) -> i64 {
+pub fn time_or_least(recorded: Option<i64>) -> i64 {
     match recorded {
         Some(time) => time,
         None => i64::MIN,

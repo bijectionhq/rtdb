@@ -9,9 +9,9 @@ pub mod plan {
     pub use crate::contract::{Next, Plan};
 }
 
-#[path = "../../../rust/crates/writer/src/pipeline/restore/order_step.rs"]
+#[path = "../../../rust/crates/restore-plan/src/order_step.rs"]
 mod order_step;
-#[path = "../../../rust/crates/writer/src/pipeline/restore/rewind_run.rs"]
+#[path = "../../../rust/crates/restore-plan/src/rewind_run.rs"]
 mod rewind_run;
 
 mod laws;

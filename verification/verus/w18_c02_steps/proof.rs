@@ -6,7 +6,7 @@ mod cells_step;
 mod definition_step;
 #[path = "../../../rust/crates/recovery-proof/src/cose/cose_step.rs"]
 mod cose_step;
-#[path = "../../../rust/crates/writer/src/pipeline/restore/restore_step.rs"]
+#[path = "../../../rust/crates/restore-plan/src/restore_step.rs"]
 mod restore_step;
 #[path = "../../../rust/crates/auth/src/password/password_step.rs"]
 mod password_step;

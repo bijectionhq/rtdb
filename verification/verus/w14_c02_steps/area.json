@@ -64,12 +64,12 @@
     "proof::operations_step::storage_described": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
     "proof::operations_step::moved_generation": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
     "proof::operations_step::held_placement": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
-    "proof::record_step::expected_cap": "rust/crates/writer/src/pipeline/restore/record_step.rs",
-    "proof::record_step::keeps_fork": "rust/crates/writer/src/pipeline/restore/record_step.rs",
-    "proof::record_step::recorded_time": "rust/crates/writer/src/pipeline/restore/record_step.rs",
-    "proof::record_step::review_at": "rust/crates/writer/src/pipeline/restore/record_step.rs",
-    "proof::record_step::first_kept": "rust/crates/writer/src/pipeline/restore/record_step.rs",
-    "proof::record_step::lapsed": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+    "proof::record_step::expected_cap": "rust/crates/restore-plan/src/record_step.rs",
+    "proof::record_step::keeps_fork": "rust/crates/restore-plan/src/record_step.rs",
+    "proof::record_step::recorded_time": "rust/crates/restore-plan/src/record_step.rs",
+    "proof::record_step::review_at": "rust/crates/restore-plan/src/record_step.rs",
+    "proof::record_step::first_kept": "rust/crates/restore-plan/src/record_step.rs",
+    "proof::record_step::lapsed": "rust/crates/restore-plan/src/record_step.rs",
     "proof::laws::bounded_search_is_by_unit": "verification/verus/w14_c02_steps/laws.rs",
     "proof::laws::a_reading_that_holds_outranks_all": "verification/verus/w14_c02_steps/laws.rs",
     "proof::laws::admission_is_monotone": "verification/verus/w14_c02_steps/laws.rs",
@@ -817,14 +817,14 @@
       "defect": "Names a cap time for a restore to the beginning.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+          "file": "rust/crates/restore-plan/src/record_step.rs",
           "find": "if position > 0 { cut_time } else { None }",
           "replace": "{ let _ = position; cut_time }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+          "file": "rust/crates/restore-plan/src/record_step.rs",
           "function": "expected_cap",
           "category": "postcondition not satisfied"
         }
@@ -834,14 +834,14 @@
       "defect": "Takes a record that keeps no fork for one that keeps the named fork.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+          "file": "rust/crates/restore-plan/src/record_step.rs",
           "find": "            None => false,\n        },",
           "replace": "            None => true,\n        },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+          "file": "rust/crates/restore-plan/src/record_step.rs",
           "function": "keeps_fork",
           "category": "postcondition not satisfied"
         }
@@ -851,14 +851,14 @@
       "defect": "Reports the earliest time for a cut that no batch wrote.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+          "file": "rust/crates/restore-plan/src/record_step.rs",
           "find": "if time == i64::MIN { None } else { Some(time) }",
           "replace": "if time == i64::MIN { Some(time) } else { Some(time) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+          "file": "rust/crates/restore-plan/src/record_step.rs",
           "function": "recorded_time",
           "category": "postcondition not satisfied"
         }
@@ -868,14 +868,14 @@
       "defect": "Looks at a restore again at once when the clock is near its end.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+          "file": "rust/crates/restore-plan/src/record_step.rs",
           "find": "{ now + wait } else { i64::MAX }",
           "replace": "{ now + wait } else { now }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+          "file": "rust/crates/restore-plan/src/record_step.rs",
           "function": "review_at",
           "category": "postcondition not satisfied"
         }
@@ -885,14 +885,14 @@
       "defect": "Ends answers that one of the floors still keeps.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+          "file": "rust/crates/restore-plan/src/record_step.rs",
           "find": "if floor <= other { floor } else { other }",
           "replace": "if floor <= other { other } else { floor }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+          "file": "rust/crates/restore-plan/src/record_step.rs",
           "function": "first_kept",
           "category": "postcondition not satisfied"
         }
@@ -902,14 +902,14 @@
       "defect": "Keeps the answers of a batch that lapsed at the limit.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+          "file": "rust/crates/restore-plan/src/record_step.rs",
           "find": "if time <= limit { Some(time) } else { None }",
           "replace": "if time < limit { Some(time) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/record_step.rs",
+          "file": "rust/crates/restore-plan/src/record_step.rs",
           "function": "lapsed",
           "category": "postcondition not satisfied"
         }

@@ -1,7 +1,7 @@
 import RTDB.Link.Generated
 import RTDB.System.OrderedRestore
 
-/-! `writer/src/pipeline/restore/order_step.rs` `order`, the contract of `ordered` in Verus area `restore_order`, is Lean
+/-! `restore-plan/src/order_step.rs` `order`, the contract of `ordered` in Verus area `restore_order`, is Lean
 `RTDB.System.OrderedRestore.order`. -/
 
 namespace RTDB.Link.restore_order

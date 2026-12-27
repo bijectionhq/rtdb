@@ -182,6 +182,7 @@ rtdb-scratch = { path = "rust/crates/scratch" }
 rtdb-keys = { path = "rust/crates/keys" }
 rtdb-dr-recovery = { path = "rust/crates/dr-recovery" }
 rtdb-recovery-proof = { path = "rust/crates/recovery-proof" }
+rtdb-restore-plan = { path = "rust/crates/restore-plan" }
 rtdb-unit-store = { path = "rust/crates/unit-store" }
 rtdb-reclaim-ledger = { path = "rust/crates/reclaim-ledger" }
 rtdb-lineage = { path = "rust/crates/lineage" }

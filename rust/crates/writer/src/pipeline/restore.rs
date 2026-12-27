@@ -71,49 +71,12 @@ pub struct Restored {
     pub root: [u8; 32],
 }
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod admit_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod attempt_run;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod evidence_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod expose_run;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod floor_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod give_up_run;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod judge_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod mark_run;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod order_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod parked_drop_run;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod path_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod plan_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod port_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod record_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod restore_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod rewind_run;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod show_run;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod stamp_run;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod word_run;
-use floor_step::{FloorSource, LossBirth, LossRoot};
-use judge_step::{CutEvidence, CutFacts, HiddenVerdict, StoredWord};
-use order_step::RestoreOrder;
-use path_step::{Entry, Fit, Hidden, KeyWord, LeftOrder, Over, Resume};
-use restore_step::Hand;
+use rtdb_restore_plan::{admit_step, evidence_step, expose_run, floor_step, give_up_run, judge_step, mark_run, order_step, parked_drop_run, path_step, plan_step, port_step, record_step, restore_step, rewind_run, show_run, stamp_run, word_run};
+use rtdb_restore_plan::floor_step::{FloorSource, LossBirth, LossRoot};
+use rtdb_restore_plan::judge_step::{CutEvidence, CutFacts, HiddenVerdict, StoredWord};
+use rtdb_restore_plan::order_step::RestoreOrder;
+use rtdb_restore_plan::path_step::{Entry, Fit, Hidden, KeyWord, LeftOrder, Over, Resume};
+use rtdb_restore_plan::restore_step::Hand;
 
 pub(in crate::pipeline) use attempt::{RestoreAttempt, RestoreStep, Unsent, committed_record};
 
@@ -145,7 +108,7 @@ mod attempt {
     use rtdb_log::scoped_head::{RestoreClaim, RestoreEnd};
     use rtdb_log::segment_log::SealedRecord;
     use std::sync::OnceLock;
-    use super::attempt_run::{self, Ask, Ended, Known, Told, Work};
+    use rtdb_restore_plan::attempt_run::{self, Ask, Ended, Known, Told, Work};
 
     /// A private segment that a fence closed over the restore's record.
     #[derive(Clone)]
