@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, io, path::Path, sync::Arc};
 #[cfg(test)]
 use std::fs;
 
-mod delta;
+pub(in crate::durable) mod delta;
 mod journal;
 mod manifest;
 

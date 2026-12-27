@@ -1063,3 +1063,16 @@ An acknowledgement covers one completed group.
 A failed multi-group write may leave a committed prefix.
 Close and reopen the database to resolve the prefix before issuing another mutation.
 The database has no installed application state or typed history.
+
+## Opaque committed images
+
+[Decision segments](../../rust/crates/typed-memory/src/durable/decisions.rs) use the native WAL frame, replay scanner, file barrier and stopped-writer state for hosts that already own a checkpoint envelope.
+The passive journal receives an exclusively locked file and a byte offset after the checkpoint.
+The caller supplies the checkpoint digest and installs scratch state only after the entire scan succeeds.
+Its callback can bind host authentication to the exact preceding commitment.
+The relative position advances on every body, even when the image stays the same.
+A sealed archive uses the same frames and requires complete consumption.
+The optional difference codec uses the family copy-span representation before host encryption.
+Each reconstructed image must fit the supplied limit and be smaller than 4 GiB minus one byte.
+The stream provides neither authentication nor rollback protection against replacement of a whole file.
+It confers no database identity, retention lease or hosted authority.

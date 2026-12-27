@@ -27,7 +27,7 @@ fn literal(bytes: &mut Framing, data: &[u8]) {
 
 /// Index one anchor per block, then find exact matches of arbitrary length.
 /// Include a common prefix and suffix even for small metadata-only turns.
-pub(super) fn encode(old: &[u8], new: &[u8]) -> Vec<u8> {
+pub(in crate::durable) fn encode(old: &[u8], new: &[u8]) -> Vec<u8> {
     let mut bytes = Framing::new(&[]);
     FamilyDeltaSize { decoded: (new.len() as u32).to_le_bytes() }.commit(&mut bytes);
     let prefix = delta_run_step::common_prefix(old, new);
@@ -72,7 +72,7 @@ fn moved(bytes: &mut Framing, old: &[u8], new: &[u8], mut pending: usize, index:
 
 /// Validate every span before copying. The output cap is independent of
 /// compression ratio, and neither input nor output may have a trailing gap.
-pub(super) fn apply(old: &[u8], bytes: &[u8], limit: usize) -> io::Result<Vec<u8>> {
+pub(in crate::durable) fn apply(old: &[u8], bytes: &[u8], limit: usize) -> io::Result<Vec<u8>> {
     let (size, mut bytes) = FamilyDeltaSize::restore(bytes).map_err(|_| invalid("short family delta"))?;
     let length = u32::from_le_bytes(size.decoded) as usize;
     require!(length <= limit, "oversize family image");

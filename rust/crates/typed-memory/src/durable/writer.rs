@@ -390,7 +390,7 @@ fn stamp(database: &MemoryDatabase) -> Stamp {
     Stamp { position: database.cut().basis.position(), digest: database.journal_ancestry() }
 }
 
-fn stopped(error: Stop<io::Error>) -> io::Error {
+pub(super) fn stopped(error: Stop<io::Error>) -> io::Error {
     match error {
         Stop::File(error) => error,
         Stop::Stopped => io::Error::other("uncertain write, reopen database"),

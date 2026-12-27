@@ -95,6 +95,12 @@
 -- A slot switch also waits for durable removal of the old slot before sampling an erasure witness.
 -- Uncertain publication fences the entire family until reopening. A family purge cannot be reported complete before this barrier.
 -- Recovery repeats pending work once per affected lineage before exposing any live handle and retains deferred work under the same mask.
+-- An opaque decision segment is rooted at a host checkpoint digest and counts consecutive bodies from one.
+-- Its commitment covers the preceding digest, the relative position and the exact already-decided bytes.
+-- An immutable segment must be complete. Only a locked recovering writer may remove a torn final append.
+-- A damaged complete frame, a missing position or a changed predecessor rejects the entire candidate.
+-- The open writer advances its visible commitment only after the file barrier and stops on uncertain writes.
+-- Optional image differences copy checked spans from the immediately preceding image within the supplied expansion bound.
 -- The durable session owns the decoded database and its journal together and exposes observations without a mutable replacement operation.
 -- Its shared observation cannot register the journaled root as a family member or fork a linked child.
 -- A detached memory snapshot can fork independently without changing the durable erasure ledger.

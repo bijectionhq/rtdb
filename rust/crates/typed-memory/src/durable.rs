@@ -28,6 +28,7 @@ macro_rules! require {
 }
 
 mod checkpoint;
+pub mod decisions;
 pub use checkpoint::{Mirror, MirrorDirectory, Rotation, initialize};
 use checkpoint::{Opening, Restored};
 mod writer;
