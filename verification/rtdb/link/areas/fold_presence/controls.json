@@ -1,0 +1,37 @@
+[
+  {
+    "name": "partial_limit_known",
+    "file": "rust/crates/fold-persisted/src/said_limits.rs",
+    "find": "envelope && tag",
+    "replace": "envelope || tag",
+    "theorem": "link_limit_known"
+  },
+  {
+    "name": "partial_span_known",
+    "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+    "find": "start && end_tag",
+    "replace": "start || end_tag",
+    "theorem": "link_span_known"
+  },
+  {
+    "name": "partial_range_known",
+    "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+    "find": "lower && upper && time",
+    "replace": "lower && upper || time",
+    "theorem": "link_range_known"
+  },
+  {
+    "name": "partial_mark_complete",
+    "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+    "find": "time && version && ordinal",
+    "replace": "time && version || ordinal",
+    "theorem": "link_mark_complete"
+  },
+  {
+    "name": "partial_mark_absent",
+    "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+    "find": "!time && !version && !ordinal",
+    "replace": "!time || !version || !ordinal",
+    "theorem": "link_mark_absent"
+  }
+]

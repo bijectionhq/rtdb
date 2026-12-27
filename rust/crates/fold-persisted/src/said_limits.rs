@@ -6,7 +6,7 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, told_messages))]
 use vstd::prelude::*;
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
@@ -27,8 +27,14 @@ pub struct EndsTold {
     pub valid_at: Option<Option<i64>>,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, told_messages))]
 verus! {
+
+/// An explicit unbounded choice still needs both the envelope and its tag.
+// lean-link: fold_presence = RTDB.Repr.FoldPresence.limitKnown
+pub open spec fn limit_known(envelope: bool, tag: bool) -> bool {
+    envelope && tag
+}
 
 pub open spec fn bound_says(wire: Option<KeyBound>) -> Option<Option<Vec<u8>>> {
     match wire {
@@ -57,7 +63,10 @@ pub open spec fn width_says(wire: Option<GroupWidth>) -> Option<Option<u32>> {
 }
 
 /// An end of a range of index keys.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == bound_says(wire)))]
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
+    out == bound_says(wire),
+    (out is Some) == limit_known(wire is Some, match wire { Some(msg) => msg.bound is Some, None => false }),
+))]
 pub fn key_bound(wire: Option<KeyBound>) -> Option<Option<Vec<u8>>> {
     let Some(KeyBound { bound }) = wire else { return None };
     match bound {
@@ -67,13 +76,16 @@ pub fn key_bound(wire: Option<KeyBound>) -> Option<Option<Vec<u8>>> {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures bound_says(Some(out)) == Some(limit)))]
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures bound_says(Some(out)) == Some(limit)))]
 pub fn key_bound_message(limit: Option<Vec<u8>>) -> KeyBound {
     KeyBound { bound: Some(match limit { None => Bound::Unbounded(EmptyType {}), Some(key) => Bound::Key(key) }) }
 }
 
 /// The valid time that a guard or a constraint looks at. `Some(None)` is that of the transaction.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == time_says(wire)))]
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
+    out == time_says(wire),
+    (out is Some) == limit_known(wire is Some, match wire { Some(msg) => msg.at is Some, None => false }),
+))]
 pub fn valid_at(wire: Option<ValidAt>) -> Option<Option<i64>> {
     let Some(ValidAt { at }) = wire else { return None };
     match at {
@@ -83,13 +95,16 @@ pub fn valid_at(wire: Option<ValidAt>) -> Option<Option<i64>> {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures time_says(Some(out)) == Some(limit)))]
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures time_says(Some(out)) == Some(limit)))]
 pub fn valid_at_message(limit: Option<i64>) -> ValidAt {
     ValidAt { at: Some(match limit { None => At::TransactionTime(EmptyType {}), Some(at) => At::Micros(at) }) }
 }
 
 /// How much of a value names its group. `Some(None)` is the whole value.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == width_says(wire)))]
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
+    out == width_says(wire),
+    (out is Some) == limit_known(wire is Some, match wire { Some(msg) => msg.width is Some, None => false }),
+))]
 pub fn group_width(wire: Option<GroupWidth>) -> Option<Option<u32>> {
     let Some(GroupWidth { width }) = wire else { return None };
     match width {
@@ -99,7 +114,7 @@ pub fn group_width(wire: Option<GroupWidth>) -> Option<Option<u32>> {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures width_says(Some(out)) == Some(limit)))]
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures width_says(Some(out)) == Some(limit)))]
 pub fn group_width_message(limit: Option<u32>) -> GroupWidth {
     GroupWidth { width: Some(match limit { None => Width::WholeValue(EmptyType {}), Some(bytes) => Width::PrefixBytes(bytes) }) }
 }

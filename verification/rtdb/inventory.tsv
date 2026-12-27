@@ -13324,6 +13324,7 @@ verification/rtdb/RTDB/Repr/Range/Normal.lean	-	lean	keep	r-w5-compaction	RTDB.R
 verification/rtdb/RTDB/Repr/Recency.lean	-	lean	keep	r-w2-fold	RTDB.Repr.Recency (bounded_valid_ends_cannot_raise_recency, ordered_recency_shortcut_refines_full_fold) [spec/catalog.allium; rtdb-fold-persisted]	design	active
 verification/rtdb/RTDB/Repr/Refinement.lean	-	lean	keep	r-w2-fold	RTDB.Repr.Refinement (reference_event_erases, reference_event_time) [spec/catalog.allium; rtdb-fold-persisted]	design	active
 verification/rtdb/RTDB/Repr/Summary.lean	-	lean	keep	r-w2-fold	RTDB.Repr.Summary (Bounds.covers_left, Bounds.covers_right) [spec/catalog.allium; rtdb-fold-persisted]	design	active
+verification/rtdb/RTDB/Repr/FoldPresence.lean	-	lean	keep	r-w2-fold	RTDB.Repr.FoldPresence (torn_iff_disagreement, partial_mark_is_neither, missing_limit_loses_range, explicit_unbounded) [rtdb-fold-persisted]	design	active
 verification/rtdb/RTDB/Repr/Temporal.lean	-	lean	keep	r-w2-fold	RTDB.Repr.Temporal import composition [spec/catalog.allium; rtdb-fold-persisted]	design	active
 verification/rtdb/RTDB/Repr/Temporal/Coverage.lean	-	lean	keep	r-w4-temporal	RTDB.Repr.Temporal.Coverage (completed_coordinate_iff, completed_point_iff) [spec/history.allium; rtdb-fold-core]	design	active
 verification/rtdb/RTDB/Repr/Temporal/Normalize.lean	-	lean	keep	r-w4-temporal	RTDB.Repr.Temporal.Normalize (batch_normal_form) [spec/history.allium; rtdb-fold-core]	design	active

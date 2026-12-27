@@ -6,7 +6,7 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, told_messages))]
 use vstd::prelude::*;
 
 use crate::proto::{
@@ -64,7 +64,7 @@ pub(super) struct EditRow {
     pub(super) command: Command,
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
     out.id == wire.id, out.owner == wire.owner, out.basis == wire.basis, out.valid_at == wire.valid_at,
     out.expires_at == wire.expires_at, out.row == wire.row, out.address == wire.address,
     out.publication_written == wire.publication_written,
@@ -74,7 +74,7 @@ pub(super) fn retain(wire: ScopedHoldRetain) -> RetainFields {
     RetainFields { id, owner, basis, valid_at, expires_at, row, address, publication_written }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
     out.id == Some(hold.id), out.owner == Some(hold.owner), out.basis == Some(hold.basis), out.valid_at == Some(hold.valid_at),
     out.expires_at == Some(hold.expires_at), out.row == Some(hold.row), out.address == Some(hold.address),
     out.publication_written == Some(hold.publication_written),
@@ -87,19 +87,19 @@ pub(super) fn retain_message(hold: RetainRow) -> ScopedHoldRetain {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.id == wire.id, out.owner == wire.owner))]
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures out.id == wire.id, out.owner == wire.owner))]
 pub(super) fn release(wire: ScopedHoldRelease) -> ReleaseFields {
     let ScopedHoldRelease { id, owner } = wire;
     ReleaseFields { id, owner }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.id == Some(hold.id), out.owner == Some(hold.owner)))]
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures out.id == Some(hold.id), out.owner == Some(hold.owner)))]
 pub(super) fn release_message(hold: ReleaseRow) -> ScopedHoldRelease {
     let ReleaseRow { id, owner } = hold;
     ScopedHoldRelease { id: Some(id), owner: Some(owner) }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
     out.observed_at == wire.observed_at, out.floor == wire.floor, out.command == wire.command,
 ))]
 pub(super) fn edit(wire: ScopedHoldEdit) -> EditFields {
@@ -107,7 +107,7 @@ pub(super) fn edit(wire: ScopedHoldEdit) -> EditFields {
     EditFields { observed_at, floor, command }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
     out.observed_at == Some(row.observed_at), out.floor == Some(row.floor), out.command == Some(row.command),
 ))]
 pub(super) fn edit_message(row: EditRow) -> ScopedHoldEdit {
@@ -185,8 +185,18 @@ pub(super) struct SubjectRow {
     pub(super) exact: Vec<MaskedVersionMark>,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, told_messages))]
 verus! {
+
+// lean-link: fold_presence = RTDB.Repr.FoldPresence.markComplete
+pub(super) open spec fn mark_complete(time: bool, version: bool, ordinal: bool) -> bool {
+    time && version && ordinal
+}
+
+// lean-link: fold_presence = RTDB.Repr.FoldPresence.markAbsent
+pub(super) open spec fn mark_absent(time: bool, version: bool, ordinal: bool) -> bool {
+    !time && !version && !ordinal
+}
 
 /// The three numbers of a version, if all of them are there.
 pub(super) open spec fn whole(time: Option<i64>, version: Option<u64>, ordinal: Option<u64>) -> Option<Mark> {
@@ -206,9 +216,10 @@ pub(super) open spec fn told(time: Option<i64>, version: Option<u64>, ordinal: O
 
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
     out.schema == wire.schema, out.table == wire.table, out.generation == wire.generation, out.place == wire.place,
     out.cell == wire.cell, out.row == wire.row,
+    (out.version is Some) == mark_complete(wire.version_time is Some, wire.version_position is Some, wire.version_ordinal is Some),
     out.version == whole(wire.version_time, wire.version_position, wire.version_ordinal),
     out.deadline == wire.deadline, out.projections == wire.projections, out.groups == wire.groups,
 ))]
@@ -223,7 +234,7 @@ pub(super) fn masked_row(wire: MaskedRowEntry) -> MaskedFields {
     MaskedFields { schema, table, generation, place, cell, row, version, deadline, projections, groups }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
     out.schema == Some(facts.schema), out.table == Some(facts.table), out.generation == Some(facts.generation),
     out.place == Some(facts.place), out.cell == facts.cell, out.row == Some(facts.row),
     whole(out.version_time, out.version_position, out.version_ordinal) == Some(facts.version),
@@ -239,7 +250,10 @@ pub(super) fn masked_row_message(facts: MaskedFacts) -> MaskedRowEntry {
 }
 
 /// An erase of one version of a row.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == whole(wire.time, wire.version, wire.ordinal)))]
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
+    out == whole(wire.time, wire.version, wire.ordinal),
+    (out is Some) == mark_complete(wire.time is Some, wire.version is Some, wire.ordinal is Some),
+))]
 pub(super) fn exact_mark(wire: MaskedVersionMark) -> Option<Mark> {
     let MaskedVersionMark { time, ordinal, version } = wire;
     match (time, version, ordinal) {
@@ -248,14 +262,16 @@ pub(super) fn exact_mark(wire: MaskedVersionMark) -> Option<Mark> {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures whole(out.time, out.version, out.ordinal) == Some(mark)))]
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures whole(out.time, out.version, out.ordinal) == Some(mark)))]
 pub(super) fn exact_mark_message(mark: Mark) -> MaskedVersionMark {
     let Mark { time, version, ordinal } = mark;
     MaskedVersionMark { time: Some(time), version: Some(version), ordinal: Some(ordinal) }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
     out.issuer_slot == wire.issuer_slot, out.schema == wire.schema, out.table == wire.table, out.row == wire.row,
+    (out.through is Whole) == mark_complete(wire.through_time is Some, wire.through_version is Some, wire.through_ordinal is Some),
+    (out.through is Nothing) == mark_absent(wire.through_time is Some, wire.through_version is Some, wire.through_ordinal is Some),
     out.through == told(wire.through_time, wire.through_version, wire.through_ordinal), out.exact == wire.exact,
     out.exact_count == wire.exact_count,
 ))]
@@ -269,7 +285,7 @@ pub(super) fn masked_subject(wire: MaskedSubjectEntry) -> SubjectFields {
     SubjectFields { issuer_slot, schema, table, row, through, exact, exact_count }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
     out.issuer_slot == Some(subject.issuer_slot), out.schema == Some(subject.schema), out.table == Some(subject.table),
     out.row == Some(subject.row), out.exact == subject.exact,
     out.exact_count matches Some(c) && c == subject.exact@.len(),

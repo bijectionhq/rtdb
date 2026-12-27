@@ -282,6 +282,7 @@ import RTDB.Reclaim.Kernel
 import RTDB.Reclaim.UnreadDisposal
 import RTDB.Repr.Account
 import RTDB.Repr.All
+import RTDB.Repr.FoldPresence
 import RTDB.Repr.Temporal
 import RTDB.Trace.Temporal
 import RTDB.Query.All
