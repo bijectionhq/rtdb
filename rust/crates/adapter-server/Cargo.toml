@@ -64,6 +64,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-record-payload.workspace = true
 logkeeper-contract.workspace = true
 rtdb-head-look.workspace = true
 rtdb-read-token.workspace = true

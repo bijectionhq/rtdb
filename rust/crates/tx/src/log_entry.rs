@@ -506,7 +506,7 @@ pub fn created_header_matches(database: uuid::Uuid, at: Lsn, epoch: WriterEpoch,
 }
 
 pub fn invalid_genesis() -> Anomaly {
-    Anomaly::from_code(rtdb_unit_store::errors::PLAIN_COMMITMENT, "The genesis entry disagrees with its signed birth")
+    Anomaly::from_code(rtdb_history::errors::PLAIN_COMMITMENT, "The genesis entry disagrees with its signed birth")
 }
 
 pub fn restored_control_fields(

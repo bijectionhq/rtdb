@@ -2153,7 +2153,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn refused_entropy_leaves_publication_and_record_unallocated() {
+    async fn refused_entropy_leaves_the_publication_unallocated() {
         use logkeeper_effects::{Entropy, EntropyFailed};
         struct Refuse;
         impl Entropy for Refuse {
@@ -2176,8 +2176,6 @@ mod tests {
         assert!(publication.ring().is_err());
         assert!(publication.assign(&ObjectKey::new("~objects/a/0").unwrap()).await.is_err());
         assert!(publication.ring().is_err());
-        let records = crate::record_payload::RecordKeys::new(keys, LINEAGE, uuid::Uuid::from_u128(1));
-        assert!(records.payload(b"body").is_err());
     }
 
     #[test]

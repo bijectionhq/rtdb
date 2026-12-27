@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/unit-store/src/record_payload.rs"
+        "rust/crates/record-payload/src/lib.rs"
       ],
       "require": {
         "the birth digest and leaf share the record salt": "pub\\s+fn\\s+fork_filter_digest\\(\\&self,\\s+filter:\\s+\\&ForkScopeFilter\\)\\s+\\->\\s+Result<\\[u8;\\s+32\\]>\\s+\\{\\s+fork_filter_digest\\(\\&fork_filter_salt\\(self\\.salt\\(\\)\\),\\s+filter\\)\\s+\\}[\\s\\S]*?pub\\s+fn\\s+leaf\\(\\&self\\)\\s+\\->\\s+\\[u8;\\s+32\\]\\s+\\{\\s+record_leaf\\(self\\.salt\\(\\),\\s+self\\.plaintext\\(\\)\\)\\s+\\}\\s+fn\\s+salt\\(\\&self\\)\\s+\\->\\s+\\&\\[u8;\\s+32\\]\\s+\\{\\s+self\\.parts\\(\\)\\.0\\s+\\}\\s+pub\\s+fn\\s+digest\\(\\&self\\)\\s+\\->\\s+\\[u8;\\s+32\\]\\s+\\{\\s+hiding_digest\\(self\\.salt\\(\\),\\s+self\\.plaintext\\(\\)\\)\\s+\\}",

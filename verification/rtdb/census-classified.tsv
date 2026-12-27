@@ -39300,38 +39300,38 @@ rust/crates/unit-store/src/publication/lease.rs	ending	shell	puts another end in
 rust/crates/unit-store/src/publication/lease.rs	later	shell	gives each upload its claim with the later end; Lease::renew decides
 rust/crates/unit-store/src/publication/lease.rs	publish	shell	writes the owed claims, a bounded number at once
 rust/crates/unit-store/src/publication/lease.rs	renew	shell	takes what a later end owes and publishes it
-rust/crates/unit-store/src/record_payload.rs	compressed	shell	compressible, wire_length and saves_space decide; LZ4 writes the block
-rust/crates/unit-store/src/record_payload.rs	count_record	shell	is_spent and assigned_after decide which keyring counts the record
-rust/crates/unit-store/src/record_payload.rs	decode	shell	framing decides how the body is read
-rust/crates/unit-store/src/record_payload.rs	decompressed	shell	body_length, salted_length and is_whole decide; LZ4 reads the block
-rust/crates/unit-store/src/record_payload.rs	digest	shell	passes the salt and the plain text to hiding_digest
-rust/crates/unit-store/src/record_payload.rs	expired_lease	shell	names the refusal of an expired lease
-rust/crates/unit-store/src/record_payload.rs	fork_filter_digest	shell	passes the salt and the filter to fork_filter_digest
-rust/crates/unit-store/src/record_payload.rs	fork_filter_salt	shell	passes the salt to fork_filter_salt
-rust/crates/unit-store/src/record_payload.rs	fresh_publication	shell	makes a keyring for the lineage
-rust/crates/unit-store/src/record_payload.rs	invalid_payload	shell	names the refusal of an invalid payload
-rust/crates/unit-store/src/record_payload.rs	leaf	shell	passes the salt and the plain text to record_leaf
-rust/crates/unit-store/src/record_payload.rs	new	shell	draws a salt, or a first keyring, and passes it to the constructor
-rust/crates/unit-store/src/record_payload.rs	open	shell	answers none for a punctured key and compares the digest and the commitment of what was opened
-rust/crates/unit-store/src/record_payload.rs	open_staged	shell	passes the bytes to open_staged_raw and derives the salt of its answer; open callees: open_staged_raw (this file)
-rust/crates/unit-store/src/record_payload.rs	open_staged_fork_filter	shell	asks for the keys of a record and passes its bytes to open_staged; open callees: unit_seal (this file), fresh_assignment (keys/src/keyrings.rs)
-rust/crates/unit-store/src/record_payload.rs	open_staged_raw	shell	answers none for a punctured key and reads the filter
-rust/crates/unit-store/src/record_payload.rs	parts	shell	splits the salt off, which each constructor puts first
-rust/crates/unit-store/src/record_payload.rs	payload	shell	passes the plain text and the entropy to RecordPayload::new
-rust/crates/unit-store/src/record_payload.rs	plaintext	shell	projects the plain text of the parts; open callees: parts (this file)
-rust/crates/unit-store/src/record_payload.rs	puncture	shell	names the record and passes its seal to puncture_object; open callees: unit_seal (this file)
-rust/crates/unit-store/src/record_payload.rs	record_object	shell	names the unit of a record by its database and address
-rust/crates/unit-store/src/record_payload.rs	replace_expired	shell	takes a new keyring unless another record replaced the expired one, by the identity of the shared pointer
-rust/crates/unit-store/src/record_payload.rs	restore_digest	shell	passes the salt and the fields to restore_digest
-rust/crates/unit-store/src/record_payload.rs	restore_open_salt	shell	passes the salt to restore_open_salt
-rust/crates/unit-store/src/record_payload.rs	restored_opening	shell	refuses fields that are not valid and passes the derived salt
-rust/crates/unit-store/src/record_payload.rs	salt	shell	projects the salt of the parts; open callees: parts (this file)
-rust/crates/unit-store/src/record_payload.rs	seal	shell	seals_again decides whether a refused seal is tried once more; the payload seals under its layout; open callees: assign (keys/src/keyrings.rs)
-rust/crates/unit-store/src/record_payload.rs	seal_fork_birth	shell	opens the staged filter, refuses another one and seals the birth under its salt; open callees: fresh_assignment (keys/src/keyrings.rs)
-rust/crates/unit-store/src/record_payload.rs	stage_fork_filter	shell	passes the split filter to the payload and to seal
-rust/crates/unit-store/src/record_payload.rs	unit_seal	shell	is_record decides whether the header names a record of this lineage
-rust/crates/unit-store/src/record_payload.rs	unseal	shell	opens the unit and answers none for a punctured key; decode reads it
-rust/crates/unit-store/src/record_payload.rs	with_salt	shell	puts the plain text behind the salt
+rust/crates/record-payload/src/lib.rs	compressed	shell	compressible, wire_length and saves_space decide; LZ4 writes the block
+rust/crates/record-payload/src/lib.rs	count_record	shell	is_spent and assigned_after decide which keyring counts the record
+rust/crates/record-payload/src/lib.rs	decode	shell	framing decides how the body is read
+rust/crates/record-payload/src/lib.rs	decompressed	shell	body_length, salted_length and is_whole decide; LZ4 reads the block
+rust/crates/record-payload/src/lib.rs	digest	shell	passes the salt and the plain text to hiding_digest
+rust/crates/record-payload/src/lib.rs	expired_lease	shell	names the refusal of an expired lease
+rust/crates/record-payload/src/lib.rs	fork_filter_digest	shell	passes the salt and the filter to fork_filter_digest
+rust/crates/record-payload/src/lib.rs	fork_filter_salt	shell	passes the salt to fork_filter_salt
+rust/crates/record-payload/src/lib.rs	fresh_publication	shell	makes a keyring for the lineage
+rust/crates/record-payload/src/lib.rs	invalid_payload	shell	names the refusal of an invalid payload
+rust/crates/record-payload/src/lib.rs	leaf	shell	passes the salt and the plain text to record_leaf
+rust/crates/record-payload/src/lib.rs	new	shell	draws a salt, or a first keyring, and passes it to the constructor
+rust/crates/record-payload/src/lib.rs	open	shell	answers none for a punctured key and compares the digest and the commitment of what was opened
+rust/crates/record-payload/src/lib.rs	open_staged	shell	passes the bytes to open_staged_raw and derives the salt of its answer; open callees: open_staged_raw (this file)
+rust/crates/record-payload/src/lib.rs	open_staged_fork_filter	shell	asks for the keys of a record and passes its bytes to open_staged; open callees: unit_seal (this file), fresh_assignment (keys/src/keyrings.rs)
+rust/crates/record-payload/src/lib.rs	open_staged_raw	shell	answers none for a punctured key and reads the filter
+rust/crates/record-payload/src/lib.rs	parts	shell	splits the salt off, which each constructor puts first
+rust/crates/record-payload/src/lib.rs	payload	shell	passes the plain text and the entropy to RecordPayload::new
+rust/crates/record-payload/src/lib.rs	plaintext	shell	projects the plain text of the parts; open callees: parts (this file)
+rust/crates/record-payload/src/lib.rs	puncture	shell	names the record and passes its seal to puncture_object; open callees: unit_seal (this file)
+rust/crates/record-payload/src/lib.rs	record_object	shell	names the unit of a record by its database and address
+rust/crates/record-payload/src/lib.rs	replace_expired	shell	takes a new keyring unless another record replaced the expired one, by the identity of the shared pointer
+rust/crates/record-payload/src/lib.rs	restore_digest	shell	passes the salt and the fields to restore_digest
+rust/crates/record-payload/src/lib.rs	restore_open_salt	shell	passes the salt to restore_open_salt
+rust/crates/record-payload/src/lib.rs	restored_opening	shell	refuses fields that are not valid and passes the derived salt
+rust/crates/record-payload/src/lib.rs	salt	shell	projects the salt of the parts; open callees: parts (this file)
+rust/crates/record-payload/src/lib.rs	seal	shell	seals_again decides whether a refused seal is tried once more; the payload seals under its layout; open callees: assign (keys/src/keyrings.rs)
+rust/crates/record-payload/src/lib.rs	seal_fork_birth	shell	opens the staged filter, refuses another one and seals the birth under its salt; open callees: fresh_assignment (keys/src/keyrings.rs)
+rust/crates/record-payload/src/lib.rs	stage_fork_filter	shell	passes the split filter to the payload and to seal
+rust/crates/record-payload/src/lib.rs	unit_seal	shell	is_record decides whether the header names a record of this lineage
+rust/crates/record-payload/src/lib.rs	unseal	shell	opens the unit and answers none for a punctured key; decode reads it
+rust/crates/record-payload/src/lib.rs	with_salt	shell	puts the plain text behind the salt
 rust/crates/unit-store/src/recovery_point.rs	add	shell	inserts one mark under the lock, after verified recovery_point_step::is_full
 rust/crates/unit-store/src/recovery_point.rs	contain	shell	looks one mark up under the lock
 rust/crates/unit-store/src/recovery_point.rs	name	shell	hashes the kind and digest of verified recovery_point_step with the key

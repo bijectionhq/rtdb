@@ -19,6 +19,8 @@ pub const INVALID_ENTRY: Code = Code::new("rtdb.history/invalid-entry", Kind::In
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
 pub const INVALID_RESTORE: Code = Code { name: "rtdb.history/invalid-restore", kind: Kind::Fault(FaultKind::Internal) };
 pub const MISSING_SNAPSHOT: Code = Code::new("rtdb.history/missing-snapshot", Kind::Incorrect(IncorrectKind::Invalid));
+/// A decrypted record, or what was read from it, is not the one that its signed commitment names.
+pub const PLAIN_COMMITMENT: Code = Code::new("rtdb.log/plain-commitment", Kind::Fault(FaultKind::PlainCommitment));
 pub const SPLIT_FILTER: Code = Code::new("rtdb/split-filter", Kind::Fault(FaultKind::Internal));
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
 pub const FRAME_HEADER: Code = Code { name: "rtdb.adapter/frame-header", kind: Kind::Fault(FaultKind::Internal) };

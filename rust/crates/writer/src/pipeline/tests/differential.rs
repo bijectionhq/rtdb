@@ -493,7 +493,7 @@ async fn run(workload: &Workload) -> Result<(DifferentialCell, Vec<Json>)> {
 /// recorded time, plaintext and keyring unit name, and every store unit's name and plaintext.
 pub async fn capture(workload: &Workload) -> Result<Json> {
     use rtdb_history::frame_header::{ContinuingTime, FrameHeader};
-    use rtdb_unit_store::record_payload::{RecordKeys, record_object};
+    use rtdb_record_payload::{RecordKeys, record_object};
 
     let (cell, requests) = run(workload).await?;
     let logs = cell.logs();
@@ -798,7 +798,7 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
     use rtdb_format::log_record::Record;
     use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
     use rtdb_tx::log_entry::OpenedBody;
-    use rtdb_unit_store::record_payload::RecordKeys;
+    use rtdb_record_payload::RecordKeys;
     use rtdb_value::schema::Schema;
 
     let (cell, _) = run(workload).await?;

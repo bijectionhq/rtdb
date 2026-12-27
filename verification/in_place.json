@@ -94510,6 +94510,100 @@
         "rust/crates/reclaim-ledger/src/collection/register.rs"
       ]
     },
+    "rust/crates/record-payload": {
+      "required": {
+        "rtdb_record_payload::record_payload_step::assigned_after": "rust/crates/record-payload/src/record_payload_step.rs",
+        "rtdb_record_payload::record_payload_step::body_length": "rust/crates/record-payload/src/record_payload_step.rs",
+        "rtdb_record_payload::record_payload_step::compressible": "rust/crates/record-payload/src/record_payload_step.rs",
+        "rtdb_record_payload::record_payload_step::framing": "rust/crates/record-payload/src/record_payload_step.rs",
+        "rtdb_record_payload::record_payload_step::is_record": "rust/crates/record-payload/src/record_payload_step.rs",
+        "rtdb_record_payload::record_payload_step::is_spent": "rust/crates/record-payload/src/record_payload_step.rs",
+        "rtdb_record_payload::record_payload_step::is_whole": "rust/crates/record-payload/src/record_payload_step.rs",
+        "rtdb_record_payload::record_payload_step::salted_length": "rust/crates/record-payload/src/record_payload_step.rs",
+        "rtdb_record_payload::record_payload_step::saves_space": "rust/crates/record-payload/src/record_payload_step.rs",
+        "rtdb_record_payload::record_payload_step::seals_again": "rust/crates/record-payload/src/record_payload_step.rs",
+        "rtdb_record_payload::record_payload_step::wire_length": "rust/crates/record-payload/src/record_payload_step.rs"
+      },
+      "controls": {
+        "w18_c06_record_assigned_after": {
+          "function": "rtdb_record_payload::record_payload_step::assigned_after",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
+          "find": "-> u16 {\n    if assigned >= most { 1 }",
+          "replace": "-> u16 {\n    if assigned >= most { 0 }",
+          "defect": "Forgets the record that begins a new keyring."
+        },
+        "w18_c06_record_body_length": {
+          "function": "rtdb_record_payload::record_payload_step::body_length",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
+          "find": "if length > most || length <= held {",
+          "replace": "if length > most {",
+          "defect": "Takes a compressed body that states less than it holds."
+        },
+        "w18_c06_record_compressible": {
+          "function": "rtdb_record_payload::record_payload_step::compressible",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
+          "find": "    64 <= length && length <= most\n",
+          "replace": "    length <= most\n",
+          "defect": "Compresses a body that is too short to gain by it."
+        },
+        "w18_c06_record_framing": {
+          "function": "rtdb_record_payload::record_payload_step::framing",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
+          "find": "        1 => Some(Framing::Plain),\n",
+          "replace": "        1 => Some(Framing::Compressed),\n",
+          "defect": "Reads a plain payload as a compressed one."
+        },
+        "w18_c06_record_is_record": {
+          "function": "rtdb_record_payload::record_payload_step::is_record",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
+          "find": "    ours && pages == 1\n",
+          "replace": "    pages == 1\n",
+          "defect": "Takes a record of another family."
+        },
+        "w18_c06_record_is_spent": {
+          "function": "rtdb_record_payload::record_payload_step::is_spent",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
+          "find": "    assigned >= most\n",
+          "replace": "    assigned > most\n",
+          "defect": "Seals one record more under a keyring than it may."
+        },
+        "w18_c06_record_is_whole": {
+          "function": "rtdb_record_payload::record_payload_step::is_whole",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
+          "find": "    written == stated\n",
+          "replace": "    true\n",
+          "defect": "Takes a block that gave fewer bytes than it states."
+        },
+        "w18_c06_record_salted_length": {
+          "function": "rtdb_record_payload::record_payload_step::salted_length",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
+          "find": "Some(32 + body)",
+          "replace": "Some(body)",
+          "defect": "Leaves no room for the salt."
+        },
+        "w18_c06_record_saves_space": {
+          "function": "rtdb_record_payload::record_payload_step::saves_space",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
+          "find": "    block < body && budget < body - block && 4 < body - block - budget\n",
+          "replace": "    block < body\n",
+          "defect": "Stores a block that saves less than its second chunk costs."
+        },
+        "w18_c06_record_seals_again": {
+          "function": "rtdb_record_payload::record_payload_step::seals_again",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
+          "find": "    attempt == 0 && expired\n",
+          "replace": "    attempt == 0\n",
+          "defect": "Tries again after a refusal that no new lease heals."
+        },
+        "w18_c06_record_wire_length": {
+          "function": "rtdb_record_payload::record_payload_step::wire_length",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
+          "find": "Some(36 + block)",
+          "replace": "Some(block)",
+          "defect": "Leaves the salt and the length out of the room for a payload."
+        }
+      }
+    },
     "rust/crates/recovery-proof": {
       "required": {
         "rtdb_recovery_proof::bucket_step::admission": "rust/crates/recovery-proof/src/bucket_step.rs",
@@ -126054,17 +126148,6 @@
         "rtdb_unit_store::publication::publication_step::keeps_claims": "rust/crates/unit-store/src/publication/publication_step.rs",
         "rtdb_unit_store::publication::writer_kind::WriterKind::ended_by": "rust/crates/unit-store/src/publication/writer_kind.rs",
         "rtdb_unit_store::publication::writer_kind::announcement": "rust/crates/unit-store/src/publication/writer_kind.rs",
-        "rtdb_unit_store::record_payload::record_payload_step::assigned_after": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-        "rtdb_unit_store::record_payload::record_payload_step::body_length": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-        "rtdb_unit_store::record_payload::record_payload_step::compressible": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-        "rtdb_unit_store::record_payload::record_payload_step::framing": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-        "rtdb_unit_store::record_payload::record_payload_step::is_record": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-        "rtdb_unit_store::record_payload::record_payload_step::is_spent": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-        "rtdb_unit_store::record_payload::record_payload_step::is_whole": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-        "rtdb_unit_store::record_payload::record_payload_step::salted_length": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-        "rtdb_unit_store::record_payload::record_payload_step::saves_space": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-        "rtdb_unit_store::record_payload::record_payload_step::seals_again": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-        "rtdb_unit_store::record_payload::record_payload_step::wire_length": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
         "rtdb_unit_store::recovery_point::recovery_point_step::digest_or": "rust/crates/unit-store/src/recovery_point_step.rs",
         "rtdb_unit_store::recovery_point::recovery_point_step::is_full": "rust/crates/unit-store/src/recovery_point_step.rs",
         "rtdb_unit_store::recovery_point::recovery_point_step::kind_of": "rust/crates/unit-store/src/recovery_point_step.rs",
@@ -126698,83 +126781,6 @@
           "file": "rust/crates/unit-store/src/publication/publication_step.rs",
           "find": "    issuer.is_some()\n",
           "replace": "    issuer.is_none()\n"
-        },
-        "w18_c06_record_assigned_after": {
-          "function": "rtdb_unit_store::record_payload::record_payload_step::assigned_after",
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-          "find": "-> u16 {\n    if assigned >= most { 1 }",
-          "replace": "-> u16 {\n    if assigned >= most { 0 }",
-          "defect": "Forgets the record that begins a new keyring."
-        },
-        "w18_c06_record_body_length": {
-          "function": "rtdb_unit_store::record_payload::record_payload_step::body_length",
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-          "find": "if length > most || length <= held {",
-          "replace": "if length > most {",
-          "defect": "Takes a compressed body that states less than it holds."
-        },
-        "w18_c06_record_compressible": {
-          "function": "rtdb_unit_store::record_payload::record_payload_step::compressible",
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-          "find": "    64 <= length && length <= most\n",
-          "replace": "    length <= most\n",
-          "defect": "Compresses a body that is too short to gain by it."
-        },
-        "w18_c06_record_framing": {
-          "function": "rtdb_unit_store::record_payload::record_payload_step::framing",
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-          "find": "        1 => Some(Framing::Plain),\n",
-          "replace": "        1 => Some(Framing::Compressed),\n",
-          "defect": "Reads a plain payload as a compressed one."
-        },
-        "w18_c06_record_is_record": {
-          "function": "rtdb_unit_store::record_payload::record_payload_step::is_record",
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-          "find": "    ours && pages == 1\n",
-          "replace": "    pages == 1\n",
-          "defect": "Takes a record of another family."
-        },
-        "w18_c06_record_is_spent": {
-          "function": "rtdb_unit_store::record_payload::record_payload_step::is_spent",
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-          "find": "    assigned >= most\n",
-          "replace": "    assigned > most\n",
-          "defect": "Seals one record more under a keyring than it may."
-        },
-        "w18_c06_record_is_whole": {
-          "function": "rtdb_unit_store::record_payload::record_payload_step::is_whole",
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-          "find": "    written == stated\n",
-          "replace": "    true\n",
-          "defect": "Takes a block that gave fewer bytes than it states."
-        },
-        "w18_c06_record_salted_length": {
-          "function": "rtdb_unit_store::record_payload::record_payload_step::salted_length",
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-          "find": "Some(32 + body)",
-          "replace": "Some(body)",
-          "defect": "Leaves no room for the salt."
-        },
-        "w18_c06_record_saves_space": {
-          "function": "rtdb_unit_store::record_payload::record_payload_step::saves_space",
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-          "find": "    block < body && budget < body - block && 4 < body - block - budget\n",
-          "replace": "    block < body\n",
-          "defect": "Stores a block that saves less than its second chunk costs."
-        },
-        "w18_c06_record_seals_again": {
-          "function": "rtdb_unit_store::record_payload::record_payload_step::seals_again",
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-          "find": "    attempt == 0 && expired\n",
-          "replace": "    attempt == 0\n",
-          "defect": "Tries again after a refusal that no new lease heals."
-        },
-        "w18_c06_record_wire_length": {
-          "function": "rtdb_unit_store::record_payload::record_payload_step::wire_length",
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-          "find": "Some(36 + block)",
-          "replace": "Some(block)",
-          "defect": "Leaves the salt and the length out of the room for a payload."
         },
         "w18_c08_budget_decoded_share": {
           "function": "rtdb_unit_store::cache_budget::budget_step::decoded_share",

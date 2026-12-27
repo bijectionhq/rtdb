@@ -3628,6 +3628,7 @@ dependencies = [
  "rtdb-principal",
  "rtdb-read-token",
  "rtdb-reclaim-ledger",
+ "rtdb-record-payload",
  "rtdb-row-deadlines",
  "rtdb-store",
  "rtdb-trust",
@@ -4689,6 +4690,7 @@ dependencies = [
  "rtdb-log",
  "rtdb-observe",
  "rtdb-reclaim-ledger",
+ "rtdb-record-payload",
  "rtdb-row-deadlines",
  "rtdb-schema-vocab",
  "rtdb-scratch",
@@ -5707,6 +5709,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-record-payload"
+version = "0.1.0"
+dependencies = [
+ "bijection-effects",
+ "bytes",
+ "logkeeper-contract",
+ "lz4_flex",
+ "parking_lot",
+ "rtdb-blob",
+ "rtdb-effects",
+ "rtdb-history",
+ "rtdb-keys",
+ "rtdb-layout",
+ "rtdb-unit-store",
+ "rtdb-value",
+ "tokio",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
 name = "rtdb-recovery-proof"
 version = "0.1.0"
 dependencies = [
@@ -6234,7 +6257,6 @@ dependencies = [
  "keyhome",
  "libc",
  "logkeeper-proto",
- "lz4_flex",
  "memmap2",
  "parking_lot",
  "rtdb-blob",
@@ -6244,7 +6266,6 @@ dependencies = [
  "rtdb-dr-recovery",
  "rtdb-effects",
  "rtdb-format",
- "rtdb-history",
  "rtdb-index",
  "rtdb-keys",
  "rtdb-layout",
@@ -6358,6 +6379,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-reclaim",
  "rtdb-reclaim-ledger",
+ "rtdb-record-payload",
  "rtdb-recovery-proof",
  "rtdb-row-deadlines",
  "rtdb-schema-vocab",

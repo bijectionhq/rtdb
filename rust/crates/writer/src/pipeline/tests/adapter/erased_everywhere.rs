@@ -207,7 +207,7 @@ impl World {
 
     /// The records that the log of `member` still serves, each as it is stored and as `keys` open it.
     async fn log_of(&self, member: Uuid, home: &str, keys: &Arc<UnitKeyrings>, stored: &mut Vec<(String, Vec<u8>)>) {
-        let keys = rtdb_unit_store::record_payload::RecordKeys::new(
+        let keys = rtdb_record_payload::RecordKeys::new(
             Arc::clone(keys), rtdb_keys::names::LineageId(DATABASE.into_bytes()), member,
         );
         for position in 1..=self.cell.committed(member).await.0 {

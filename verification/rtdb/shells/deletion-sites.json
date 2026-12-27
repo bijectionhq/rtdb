@@ -63,7 +63,7 @@
         "rust/crates/keys/src/service.rs",
         "rust/crates/dr-recovery/src/family_head/recovery/destroyed.rs",
         "rust/crates/unit-store/src/unit_store.rs",
-        "rust/crates/unit-store/src/record_payload.rs",
+        "rust/crates/record-payload/src/lib.rs",
         "rust/crates/lineage/src/birth_records.rs",
         "rust/crates/log/src/segment_log.rs",
         "rust/crates/reclaim-ledger/src/collection/late_writes.rs",

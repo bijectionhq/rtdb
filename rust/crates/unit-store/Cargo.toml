@@ -11,7 +11,7 @@ verify = true
 
 [features]
 test-support = []
-verus = ["rtdb-blob/verus", "rtdb-budget/verus", "rtdb-dr-recovery/verus", "rtdb-effects/verus", "rtdb-format/verus", "rtdb-history/verus", "rtdb-recovery-proof/verus", "rtdb-store/verus", "rtdb-value/verus"]
+verus = ["rtdb-blob/verus", "rtdb-budget/verus", "rtdb-dr-recovery/verus", "rtdb-effects/verus", "rtdb-format/verus", "rtdb-recovery-proof/verus", "rtdb-store/verus", "rtdb-value/verus"]
 
 [dependencies]
 arrow-array.workspace = true
@@ -26,7 +26,6 @@ rtdb-seal.workspace = true
 rtdb-blob.workspace = true
 rtdb-read-tiers.workspace = true
 rtdb-reclaim.workspace = true
-rtdb-history.workspace = true
 rtdb-crypto.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects.workspace = true
@@ -43,7 +42,6 @@ base64.workspace = true
 zeroize.workspace = true
 sha2.workspace = true
 bytes.workspace = true
-lz4_flex.workspace = true
 parking_lot.workspace = true
 uuid.workspace = true
 

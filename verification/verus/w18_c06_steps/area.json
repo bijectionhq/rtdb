@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for record payloads, peer adapters, table storage totals, event file magic, joined read work and window pages.",
   "caller_sources": [
-    "rust/crates/unit-store/src/record_payload.rs",
+    "rust/crates/record-payload/src/lib.rs",
     "rust/crates/cell/src/peer/node.rs",
     "rust/crates/cell/src/head_access/table_storage_totals.rs",
     "rust/crates/format/src/event_file.rs",
@@ -18,17 +18,17 @@
     "silent"
   ],
   "required_functions": {
-    "proof::record_payload_step::compressible": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-    "proof::record_payload_step::wire_length": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-    "proof::record_payload_step::saves_space": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-    "proof::record_payload_step::framing": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-    "proof::record_payload_step::body_length": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-    "proof::record_payload_step::salted_length": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-    "proof::record_payload_step::is_whole": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-    "proof::record_payload_step::is_spent": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-    "proof::record_payload_step::assigned_after": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-    "proof::record_payload_step::seals_again": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
-    "proof::record_payload_step::is_record": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
+    "proof::record_payload_step::compressible": "rust/crates/record-payload/src/record_payload_step.rs",
+    "proof::record_payload_step::wire_length": "rust/crates/record-payload/src/record_payload_step.rs",
+    "proof::record_payload_step::saves_space": "rust/crates/record-payload/src/record_payload_step.rs",
+    "proof::record_payload_step::framing": "rust/crates/record-payload/src/record_payload_step.rs",
+    "proof::record_payload_step::body_length": "rust/crates/record-payload/src/record_payload_step.rs",
+    "proof::record_payload_step::salted_length": "rust/crates/record-payload/src/record_payload_step.rs",
+    "proof::record_payload_step::is_whole": "rust/crates/record-payload/src/record_payload_step.rs",
+    "proof::record_payload_step::is_spent": "rust/crates/record-payload/src/record_payload_step.rs",
+    "proof::record_payload_step::assigned_after": "rust/crates/record-payload/src/record_payload_step.rs",
+    "proof::record_payload_step::seals_again": "rust/crates/record-payload/src/record_payload_step.rs",
+    "proof::record_payload_step::is_record": "rust/crates/record-payload/src/record_payload_step.rs",
     "proof::node_step::age_millis": "rust/crates/cell/src/peer/node/node_step.rs",
     "proof::node_step::offered": "rust/crates/cell/src/peer/node/node_step.rs",
     "proof::totals_step::is_asked_head": "rust/crates/cell/src/head_access/table_storage_totals/totals_step.rs",
@@ -75,14 +75,14 @@
       "defect": "Compresses a body that is too short to gain by it.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
           "find": "    64 <= length && length <= most\n",
           "replace": "    length <= most\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
           "function": "compressible",
           "category": "postcondition not satisfied"
         }
@@ -92,14 +92,14 @@
       "defect": "Leaves the salt and the length out of the room for a payload.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
           "find": "Some(36 + block)",
           "replace": "Some(block)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
           "function": "wire_length",
           "category": "postcondition not satisfied"
         }
@@ -109,14 +109,14 @@
       "defect": "Stores a block that saves less than its second chunk costs.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
           "find": "    block < body && budget < body - block && 4 < body - block - budget\n",
           "replace": "    block < body\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
           "function": "saves_space",
           "category": "postcondition not satisfied"
         }
@@ -126,14 +126,14 @@
       "defect": "Reads a plain payload as a compressed one.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
           "find": "        1 => Some(Framing::Plain),\n",
           "replace": "        1 => Some(Framing::Compressed),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
           "function": "framing",
           "category": "postcondition not satisfied"
         }
@@ -143,14 +143,14 @@
       "defect": "Takes a compressed body that states less than it holds.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
           "find": "if length > most || length <= held {",
           "replace": "if length > most {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
           "function": "body_length",
           "category": "postcondition not satisfied"
         }
@@ -160,14 +160,14 @@
       "defect": "Leaves no room for the salt.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
           "find": "Some(32 + body)",
           "replace": "Some(body)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
           "function": "salted_length",
           "category": "postcondition not satisfied"
         }
@@ -177,14 +177,14 @@
       "defect": "Takes a block that gave fewer bytes than it states.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
           "find": "    written == stated\n",
           "replace": "    true\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
           "function": "is_whole",
           "category": "postcondition not satisfied"
         }
@@ -194,14 +194,14 @@
       "defect": "Seals one record more under a keyring than it may.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
           "find": "    assigned >= most\n",
           "replace": "    assigned > most\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
           "function": "is_spent",
           "category": "postcondition not satisfied"
         }
@@ -211,14 +211,14 @@
       "defect": "Forgets the record that begins a new keyring.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
           "find": "-> u16 {\n    if assigned >= most { 1 }",
           "replace": "-> u16 {\n    if assigned >= most { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
           "function": "assigned_after",
           "category": "postcondition not satisfied"
         }
@@ -228,14 +228,14 @@
       "defect": "Tries again after a refusal that no new lease heals.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
           "find": "    attempt == 0 && expired\n",
           "replace": "    attempt == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
           "function": "seals_again",
           "category": "postcondition not satisfied"
         }
@@ -245,14 +245,14 @@
       "defect": "Takes a record of another family.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
           "find": "    ours && pages == 1\n",
           "replace": "    pages == 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/record_payload/record_payload_step.rs",
+          "file": "rust/crates/record-payload/src/record_payload_step.rs",
           "function": "is_record",
           "category": "postcondition not satisfied"
         }

@@ -20,7 +20,7 @@ BANDS = {
     'Foundation': 'arrow-ipc budget buggify codec-derive columnar crypto derivation domain effects format geometry history index index-witness layout observe read-token scalar schema-vocab seal sql-ident sql-syntax text text-epochs typed value wire-build',
     'Data models and wire contracts': 'client-api pg-codec wire',
     'Transport and security': 'auth identity identity-aws net outbound principal recovery-proof trust',
-    'Storage and log': 'blob blob-http cow-tree delivery dr-recovery keys lineage local-log log log-release read-tiers reclaim reclaim-ledger scratch store token-issuer unit-store',
+    'Storage and log': 'blob blob-http cow-tree delivery dr-recovery keys lineage local-log log log-release read-tiers reclaim reclaim-ledger record-payload scratch store token-issuer unit-store',
     'Index': 'catalog erase-ledger fold-core fold-persisted row-deadlines',
     'Write path': 'collection erasure maintenance tx writer',
     'Query engine': 'eval lang plan query '
@@ -101,6 +101,7 @@ USES = {
     'read-tiers': 'blob',
     'delivery': 'blob',
     'unit-store': 'blob dr-recovery keys read-tiers reclaim recovery-proof scratch store',
+    'record-payload': 'blob keys unit-store',
     'token-issuer': 'blob keys store unit-store',
     'lineage': 'blob keys reclaim recovery-proof store unit-store',
     'reclaim-ledger': 'blob keys lineage log log-release reclaim store unit-store',

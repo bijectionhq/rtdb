@@ -267,7 +267,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     assert_eq!(crate::protocol::seal_evidence::verify_fork_filter_opening(&birth, &opening).unwrap(), filter);
 
     let (_, ciphertext) = log.fork_birth_ciphertext().await.unwrap().unwrap();
-    let keys = rtdb_unit_store::record_payload::RecordKeys::new(
+    let keys = rtdb_record_payload::RecordKeys::new(
         storage.units().keys().clone(), rtdb_keys::names::LineageId(parent.into_bytes()), child,
     );
     keys.puncture(rtdb_history::frame_header::FrameAddress::birth(signed.witness.genesis.base), &ciphertext).await.unwrap();

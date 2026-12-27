@@ -8,7 +8,7 @@ use logkeeper_contract::{BatchSeal, Lsn, SegmentRef};
 use rtdb_value::{schema::Schema};
 use rtdb_tx::log_entry::OpenedBody;
 use rtdb_lineage::birth_records;
-use rtdb_unit_store::record_payload::{RecordKeys, RecordPayload};
+use rtdb_record_payload::{RecordKeys, RecordPayload};
 use rtdb_log::segment_log::commitment::{OpeningPurpose, RecordProtection, SealHeader};
 use {rtdb_value::error::{Anomaly, FaultKind, Kind, Result}, rtdb_history::frame_header::{FrameAddress, FrameHeader, FrameOpening, RestoredRecordOpening}};
 
@@ -116,7 +116,7 @@ pub struct LogRecordProtection {
 }
 
 pub fn invalid_opening() -> Anomaly {
-    Anomaly::from_code(rtdb_unit_store::errors::PLAIN_COMMITMENT, "The recorded metadata disagrees with the decrypted frame")
+    Anomaly::from_code(rtdb_history::errors::PLAIN_COMMITMENT, "The recorded metadata disagrees with the decrypted frame")
 }
 
 impl LogRecordProtection {

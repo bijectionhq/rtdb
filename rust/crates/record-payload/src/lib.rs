@@ -1,4 +1,8 @@
-//! The erasable inner payload of a log frame.
+//! The erasable inner payload of a log frame, sealed as a unit of its database so that a puncture erases it.
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
+#![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 use bytes::Bytes;
 #[cfg(test)]
@@ -12,7 +16,9 @@ use rtdb_layout::{Chunk, ChunkOf, PageLayout};
 use rtdb_blob::{error::Error, key::ObjectKey};
 use zeroize::Zeroizing;
 
-use crate::unit::{self, SealingKeyring};
+use rtdb_unit_store::unit::{self, SealingKeyring};
+
+pub mod errors;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod record_payload_step;
@@ -147,7 +153,7 @@ impl RecordPayload {
     ) -> Result<Option<Self>> {
         let Some(payload) = Self::unseal(keyring, name, bytes)? else { return Ok(None); };
         if header.digest() != payload.digest() || header.commitment(&payload.leaf())? != *commit {
-            return Err(Anomaly::from_code(crate::errors::PLAIN_COMMITMENT, "The decrypted record differs from its signed plaintext commitment"));
+            return Err(Anomaly::from_code(rtdb_history::errors::PLAIN_COMMITMENT, "The decrypted record differs from its signed plaintext commitment"));
         }
         Ok(Some(payload))
     }
@@ -318,6 +324,17 @@ mod tests {
 
     impl SealingKeyring for TestRing {
         fn current(&self) -> Option<&Keyring> { Some(&self.0) }
+    }
+
+    #[test]
+    fn a_payload_is_refused_where_no_salt_can_be_drawn() {
+        struct Refuse;
+        impl logkeeper_effects::Entropy for Refuse {
+            fn fill_bytes(&self, _: &mut [u8]) -> std::result::Result<(), logkeeper_effects::EntropyFailed> {
+                Err(logkeeper_effects::EntropyFailed)
+            }
+        }
+        assert!(RecordPayload::new(b"body", &Refuse).is_err());
     }
 
     #[test]

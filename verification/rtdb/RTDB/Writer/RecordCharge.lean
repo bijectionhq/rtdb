@@ -15,7 +15,7 @@ transcribed here for a continuing frame that is neither an idle beacon, a genesi
 * the opening (`FrameOpening::encode`, rust/crates/history/src/frame_header/opening.rs): the 32-byte record leaf, then
   `FrameHeader::encode`: version, variant, segment (16), hiding digest (32) and tag byte, 51 bytes, then 8 for a
   committed time, 8 for a nonzero version offset, and 33 for a restore commitment (untimed only);
-* the sealed unit (`RecordPayload::seal`, rust/crates/unit-store/src/record_payload.rs; `unit::seal`,
+* the sealed unit (`RecordPayload::seal`, rust/crates/record-payload/src/lib.rs; `unit::seal`,
   rust/crates/unit-store/src/unit.rs; `Frames`, rust/crates/seal/src/frames.rs): a 34-byte key locator, the 38-byte
   fixed frame header, 7 bytes and a 16-byte GCM tag per chunk, and the payload wire.
   The wire is the 32-byte salt and the entry in one chunk, or, when the entry is 64 bytes to 16 MiB and its LZ4 block

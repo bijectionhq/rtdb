@@ -19,6 +19,7 @@ rtdb-domain.workspace = true
 rtdb-dr-recovery.workspace = true
 rtdb-token-issuer.workspace = true
 rtdb-reclaim-ledger.workspace = true
+rtdb-record-payload.workspace = true
 rtdb-lineage.workspace = true
 rtdb-index.workspace = true
 rtdb-layout.workspace = true
