@@ -106,10 +106,10 @@ pub fn table_ended_at_cut(dropped: bool, generation: u64, cut_position: u64) -> 
 /// Whether a folded receipt settles its armed history pins as committed.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out <==> outcome_is_then && adapter_applied_primary,
+        out <==> outcome_is_then && adapter_applied,
 ))]
-pub fn pins_settled_as_committed(outcome_is_then: bool, adapter_applied_primary: bool) -> bool {
-    outcome_is_then && adapter_applied_primary
+pub fn pins_settled_as_committed(outcome_is_then: bool, adapter_applied: bool) -> bool {
+    outcome_is_then && adapter_applied
 }
 
 /// Whether `stage_unsettled` can stage in one pass without estimating new table OIDs.

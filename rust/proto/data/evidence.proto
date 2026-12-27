@@ -204,12 +204,6 @@ message FrameEvidence {
   repeated bytes siblings = 4;
 }
 
-enum SubmitSite {
-  SUBMIT_SITE_UNSPECIFIED = 0;
-  SUBMIT_SITE_CONDITION = 1;
-  SUBMIT_SITE_PRIMARY = 2;
-  SUBMIT_SITE_ALTERNATIVE = 3;
-}
 
 message ReadCutEvidence {
   message Record {

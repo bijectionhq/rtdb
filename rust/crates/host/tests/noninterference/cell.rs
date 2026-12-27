@@ -208,7 +208,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
             op: Some(data::mutation::Op::Put(data::Put {
                 table: Some(table(TYPED_PUBLIC)), row: Some(0), terms: vec![], generation_units: vec![],
             })),
-            bound_debits: Vec::new(),
+
         }],
         rows: vec![data::TableRows {
             table: Some(table(TYPED_PUBLIC)),

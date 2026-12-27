@@ -7,7 +7,7 @@ mod outcome_step;
 
 use rtdb_history::row_deadline::Armed;
 use rtdb_typed::submit::{
-    AddResult, Branch, DeadlineMinimumArm, Evidence, Head, Key, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdited,
+    AddResult, DeadlineMinimumArm, Evidence, Head, Key, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdited,
     erasure_bytes,
 };
 use rtdb_value::{coord::{DatabaseId, LogCut, LogId, Version}, id::TableRef, timestamp::Timestamp};
@@ -24,10 +24,8 @@ pub fn applied(database: DatabaseId, wire: &proto::Applied) -> Result<Evidence, 
         head: Head {
             cut: LogCut { log: LogId::of(database), through: Version(cut.position) }, time: cut.time_micros.map(Timestamp),
         },
-        branch: if wire.took_alternative { Branch::Alternative } else { Branch::Primary },
         batch_digest: fixed(&wire.batch_digest)?,
         adds: wire.adds.iter().map(add).collect(),
-        condition_adds: wire.condition_adds.iter().map(add).collect(),
         row_deadlines: wire.row_deadlines.iter().map(edited).collect::<Result<_, _>>()?,
         cancelled: wire.cancelled_deadlines.iter().map(cancelled).collect::<Result<_, _>>()?,
         erasures: wire.erasures.iter()

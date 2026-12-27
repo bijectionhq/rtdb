@@ -18,7 +18,7 @@ use rtdb_value::{hash::Digest, id::TableRef, key_id::names_receipt_dependency};
 
 use crate::erase::binding::{BoundUnit, is_system_table};
 use crate::model::{OWN, TableName, typed_table};
-use crate::submit::{Branch, Mutation, Refusal, SWEEP_PRINCIPAL, Submit, SubmitSite, supplied_units};
+use crate::submit::{Mutation, Refusal, SWEEP_PRINCIPAL, Submit, supplied_units};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod gate;
@@ -53,7 +53,7 @@ fn unit_name(unit: &[u8]) -> UnitName {
 #[derive(Clone, Copy, Debug)]
 pub struct Cleared(());
 
-/// A typed submission whose every operation, in either arm, this module admitted for its principal.
+/// A typed submission whose every operation this module admitted for its principal.
 #[derive(Clone, Copy, Debug)]
 pub struct Admitted<'a> {
     principal: Digest,
@@ -75,9 +75,9 @@ fn reach(op: &Mutation) -> Reach<&TableName> {
         Mutation::Put { table, .. } | Mutation::PutBound { table, .. } => put_reach(table, op),
         Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => step::removal(table),
         Mutation::InstantSeries(edit) => step::series(&edit.table),
-        Mutation::Delta(crate::submit::FieldDelta { table, .. }) | Mutation::Add(crate::submit::BoundedAdd { table, .. }) => step::counter(table),
+        Mutation::AtomicAdd(crate::submit::AtomicAdd { table, .. }) => step::counter(table),
         Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ExpireIndexStage(_) => Reach::Maintenance,
-        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Interest(_)
+        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::RequireUnique(_) | Mutation::Interest(_)
         | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => Reach::NoTable,
     }
 }
@@ -97,8 +97,7 @@ fn admits(op: &Mutation) -> bool {
     table && supplied_units(op).into_iter().flatten().all(|unit| may_name(used, unit_name(unit)))
 }
 
-/// Admits a typed submission of `principal`: every operation of both arms and every add of its condition, whichever arm
-/// its condition selects. A page of maintenance is the writer's alone, and the only operation of its submission.
+/// Admits all operations of the principal's submission. A maintenance page must stand alone and belong to the writer.
 pub fn admit(principal: Digest, submit: &Submit) -> Result<Admitted<'_>, Refusal> {
     let page = submit.sweep_entries().is_some() || submit.bound_reclaim().is_some() || submit.bound_seed().is_some()
         || submit.index_stage_expiry().is_some();
@@ -107,33 +106,10 @@ pub fn admit(principal: Digest, submit: &Submit) -> Result<Admitted<'_>, Refusal
     {
         return Err(Refusal::InvalidMutation { mutation });
     }
-    admit_condition(submit)?;
-    admit_arms(submit)?;
+    if let Some(mutation) = submit.ops.iter().position(|op| !admits(op)) {
+        return Err(Refusal::InvalidMutation { mutation });
+    }
     Ok(Admitted { principal, submit })
-}
-
-/// Admits every add of the condition of `submit`.
-fn admit_condition(submit: &Submit) -> Result<(), Refusal> {
-    for (mutation, add) in submit.selected_adds(Branch::Primary).iter().enumerate() {
-        if !typed_may(&add.table, Act::Count)
-            || !add.units_on_create.iter().all(|unit| may_name(UnitUse::Attach, unit_name(unit)))
-        {
-            return Err(Refusal::InvalidMutation { mutation }.at(SubmitSite::Condition));
-        }
-    }
-    Ok(())
-}
-
-/// Admits every operation of both arms of `submit`. A submission with one arm is told of no arm.
-fn admit_arms(submit: &Submit) -> Result<(), Refusal> {
-    for branch in [Branch::Primary, Branch::Alternative] {
-        let Some(ops) = submit.selected_ops(branch) else { continue };
-        if let Some(mutation) = ops.iter().position(|op| !admits(op)) {
-            let refusal = Refusal::InvalidMutation { mutation };
-            return Err(if submit.alternative.is_some() { refusal.at(branch.into()) } else { refusal });
-        }
-    }
-    Ok(())
 }
 
 /// Whether the rows of `table` have their units in a unit index. Elsewhere no row carries a unit: an erase would hide the
@@ -193,7 +169,7 @@ mod tests {
         }]);
         let submit = |ops| Submit {
             fence_lineage: None, blinding: None, database_id: [0; 32], retry_key: RetryIdentity::perpetual([1; 16]).unwrap(),
-            guards: vec![], alternative: None, within: None, ops,
+            guards: vec![], within: None, ops,
         };
         assert!(admit(SWEEP_PRINCIPAL, &submit(vec![sweep(b"a")])).is_ok());
         for (principal, ops) in [([7; 32], vec![sweep(b"a")]), (SWEEP_PRINCIPAL, vec![sweep(b"a"), sweep(b"b")])] {

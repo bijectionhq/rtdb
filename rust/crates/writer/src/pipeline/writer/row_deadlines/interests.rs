@@ -57,7 +57,7 @@ impl OwnerInterests {
             Some(BatchOutcome::Writes { branch, .. }) => {
                 request = tx.recorded_request().ok_or_else(invalid_frame)?.decode()?;
                 let submission = request.submission().ok_or_else(invalid_frame)?;
-                let ops = submission.applied_ops(*branch).ok_or_else(invalid_frame)?;
+                let ops = submission.applied_ops().ok_or_else(invalid_frame)?;
                 Some((*submission.principal(), ops))
             }
             Some(BatchOutcome::Refused(_)) | None => None,

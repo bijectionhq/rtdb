@@ -125,8 +125,8 @@ impl ResolvedTransact {
 pub(super) fn restored_floors<'a>(
     evidence: Option<&Evidence>, request: impl FnOnce() -> Result<&'a Recorded>,
 ) -> Result<GenerationFloors> {
-    let Some(Evidence::Applied { branch, erasures, .. }) = evidence else { return Ok(GenerationFloors::default()) };
+    let Some(Evidence::Applied { erasures, .. }) = evidence else { return Ok(GenerationFloors::default()) };
     if erasures.is_empty() { return Ok(GenerationFloors::default()); }
-    let ops = request()?.submission().and_then(|submission| submission.applied_ops(*branch)).ok_or_else(invalid_record)?;
+    let ops = request()?.submission().and_then(|submission| submission.applied_ops()).ok_or_else(invalid_record)?;
     Ok(GenerationFloors::of_arm(ops))
 }

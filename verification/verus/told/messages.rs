@@ -92,13 +92,9 @@ pub mod data {
             pub place: u8, pub subject: u8, pub proposed_unit: u8, pub must_exist: Option<bool>, pub descendant: u8,
             pub attach_only: Option<bool>,
         }
-        pub struct BoundedAdd {
+        pub struct AtomicAdd {
             pub table: u8, pub place: u8, pub id: u8, pub column: u8, pub delta: Option<i64>, pub min: Option<i64>,
-            pub max: Option<i64>, pub overflow: u8, pub expires_at_micros: u8, pub units_on_create: u8, pub bound_debits: u8, pub bindings: u8,
-        }
-        pub struct FieldDelta {
-            pub table: u8, pub place: u8, pub id: u8, pub column: u8, pub delta: Option<i64>, pub min_bound: Option<i64>,
-            pub max_bound: Option<i64>,
+            pub max: Option<i64>,
         }
         /// Carried whole.
         pub struct Table { pub schema: String, pub name: String }
@@ -252,14 +248,9 @@ pub mod kept {
         pub id: u8, pub place: u8, pub units: u8, pub valid_from: Option<Instant>, pub valid_to: Option<Instant>,
         pub expires: Option<Instant>, pub columns: u8,
     }
-    pub struct BoundedAdd {
+    pub struct AtomicAdd {
         pub table: u8, pub place: u8, pub id: u8, pub column: u8, pub delta: Option<i64>, pub min: Option<i64>,
-        pub max: Option<i64>, pub overflow: u8, pub expires: Option<i64>, pub units_on_create: u8, pub bound_debits: u8,
-        pub bindings: u8,
-    }
-    pub struct FieldDelta {
-        pub table: u8, pub place: u8, pub id: u8, pub column: u8, pub delta: Option<i64>, pub min_bound: Option<i64>,
-        pub max_bound: Option<i64>,
+        pub max: Option<i64>,
     }
     /// Carried whole.
     pub struct TableRef { pub schema: Option<String>, pub table: Option<String> }

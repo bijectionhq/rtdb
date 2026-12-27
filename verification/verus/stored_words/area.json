@@ -23,8 +23,6 @@
     "proof::words::overflow_said": "rust/crates/tx/src/family/words.rs",
     "proof::words::on_expire": "rust/crates/tx/src/family/words.rs",
     "proof::words::on_expire_said": "rust/crates/tx/src/family/words.rs",
-    "proof::words::branch": "rust/crates/tx/src/family/words.rs",
-    "proof::words::branch_said": "rust/crates/tx/src/family/words.rs",
     "proof::words::minimum_arm": "rust/crates/tx/src/family/words.rs",
     "proof::words::minimum_arm_said": "rust/crates/tx/src/family/words.rs",
     "proof::words::time_unit": "rust/crates/tx/src/family/words.rs",
@@ -279,40 +277,6 @@
         {
           "file": "rust/crates/tx/src/family/words.rs",
           "function": "on_expire_said",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "the_other_arm_is_stored": {
-      "defect": "The outcome names the arm that was not applied.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/words.rs",
-          "find": "Branch::Alternative => proto::Branch::Alternative as i32",
-          "replace": "Branch::Alternative => proto::Branch::Primary as i32"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/words.rs",
-          "function": "branch",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_arm_that_was_not_named_is_the_first": {
-      "defect": "An outcome that names no arm is read as one of the first arm.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/words.rs",
-          "find": "    if code == proto::Branch::Alternative as i32 { return Some(Branch::Alternative); }\n    None",
-          "replace": "    if code == proto::Branch::Alternative as i32 { return Some(Branch::Alternative); }\n    Some(Branch::Primary)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/words.rs",
-          "function": "branch_said",
           "category": "postcondition not satisfied"
         }
       ]

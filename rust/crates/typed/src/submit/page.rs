@@ -21,10 +21,10 @@ pub(super) open spec fn asked<T, F: Fn(&T, &T) -> bool>(before: F) -> bool {
 }
 
 /// Whether a submission holds one operation and nothing that guards it, chooses between arms or limits its time.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (operations == 1 && guards == 0 && !alternative && !within)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (operations == 1 && guards == 0 && !within)))]
 // lean-link: submit_order = RTDB.Transaction.Submission.isolated
-pub(super) fn is_alone(operations: usize, guards: usize, alternative: bool, within: bool) -> bool {
-    operations == 1 && guards == 0 && !alternative && !within
+pub(super) fn is_alone(operations: usize, guards: usize, within: bool) -> bool {
+    operations == 1 && guards == 0 && !within
 }
 
 /// Whether a page holds something and no more than `most`.
@@ -92,10 +92,10 @@ pub(super) fn lies_between<K, F: Fn(&K, &K) -> bool>(after: Option<&K>, keys: &[
 
 /// Whether a kept receipt tells its reader nothing but where it was applied: the request is erases and nothing else, and no
 /// deadline that it cancelled names a row.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (guards == 0 && !alternative && cancelled == 0 && only_erases)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (guards == 0 && cancelled == 0 && only_erases)))]
 // lean-link: submit_order = RTDB.Transaction.Submission.cutOnly
-pub(super) fn tells_only_its_cut(guards: usize, alternative: bool, cancelled: usize, only_erases: bool) -> bool {
-    guards == 0 && !alternative && cancelled == 0 && only_erases
+pub(super) fn tells_only_its_cut(guards: usize, cancelled: usize, only_erases: bool) -> bool {
+    guards == 0 && cancelled == 0 && only_erases
 }
 
 #[cfg(test)]
@@ -109,7 +109,7 @@ mod tests {
     fn a_page_repeats_no_row_and_stands_alone() {
         assert!(ascends(&[], &below) && ascends(&[1], &below) && ascends(&[1, 2, 4], &below));
         assert!(!ascends(&[1, 1], &below) && !ascends(&[1, 3, 2], &below));
-        assert!(is_alone(1, 0, false, false) && !is_alone(2, 0, false, false) && !is_alone(1, 1, false, false));
+        assert!(is_alone(1, 0, false) && !is_alone(2, 0, false) && !is_alone(1, 1, false));
         assert!(!is_filled(0, 4) && is_filled(4, 4) && !is_filled(5, 4));
     }
 
@@ -123,10 +123,9 @@ mod tests {
 
     #[test]
     fn a_cancelled_deadline_discloses_a_row_even_on_an_erase_only_arm() {
-        assert!(tells_only_its_cut(0, false, 0, true));
-        assert!(!tells_only_its_cut(0, false, 1, true));
-        assert!(!tells_only_its_cut(0, true, 0, true));
-        assert!(!tells_only_its_cut(1, false, 0, true));
-        assert!(!tells_only_its_cut(0, false, 0, false));
+        assert!(tells_only_its_cut(0, 0, true));
+        assert!(!tells_only_its_cut(0, 1, true));
+        assert!(!tells_only_its_cut(1, 0, true));
+        assert!(!tells_only_its_cut(0, 0, false));
     }
 }

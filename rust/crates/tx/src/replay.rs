@@ -354,7 +354,7 @@ fn name_erase(mut refused: rtdb_value::error::Anomaly, erase: &ResolvedTransact)
         refused.message = Some(format!(
             "Nothing was erased. The erase takes {} entries of the ledger, one for each row, version and unit and its boundary, and one log record \
             cannot hold it whole. No setting raises that. An erase by unit is recorded in parts, and its copies under a \
-            hold go ahead of it, where the other operations of its batch fit and the batch has no alternative and no guard on rtdb.held", erase.ledger_subjects()));
+            hold go ahead of it, where the other operations of its batch fit and the batch has no guard on rtdb.held", erase.ledger_subjects()));
     }
     refused
 }
@@ -902,10 +902,6 @@ fn root_reader_pin(
 }
 
 impl Committed {
-
-
-
-
 
     /// The lower bound on now that the head folded from every witness of its log, equal wherever the replay began.
     pub fn witnessed_bound(&self) -> Option<rtdb_domain::lapse::WitnessedLower> {
@@ -1869,8 +1865,6 @@ impl Committed {
     fn version_of(&self, lsn: Lsn) -> Result<Version> {
         self.stream.version(lsn)
     }
-
-
 
     /// The version of the applied frame at `lsn`.
     pub fn version_at(&self, lsn: Lsn) -> Result<Version> {

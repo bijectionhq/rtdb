@@ -1,7 +1,6 @@
 //! The typed adapter submission (`dev/doc/typed-tables.adoc`): predicate guards and typed mutations over typed
 //! tables, decided at one ordered predecessor by [`crate::judge::SubmitJudge`].
 
-mod branch;
 pub mod columnar;
 pub mod decision;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -19,8 +18,6 @@ mod erase_only;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod distinct;
 pub mod global_changes;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod guard_order;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod instant;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -46,11 +43,9 @@ mod submit_w41_step;
 mod window;
 
 use row_support::{RestsOn, tells_of_rows};
-use guard_order::{Part as GuardPart, part_of};
 use scope_ceiling::Unlabelled;
 use sorts::{Ask, Sort};
 use submit_w29_step::{BindingTables, binding_tables};
-pub use branch::Branch;
 pub use envelope::{PreparedSubmission, SubmissionPlan, SubmitRecords};
 pub use ordinal::SubmissionOrdinals;
 pub use columnar::ColumnarSubmitBatch;
@@ -69,7 +64,6 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use rtdb_history::row_deadline::{Refusal as SlotRefusal, RowAddress, Slots};
-use rtdb_index::total::Overflow;
 use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, WitnessEvidence};
 use {rtdb_value::{counter::count, id::TableRef, timestamp::Timestamp, coord::{DatabaseId, Version, LogCut, LogId, SpeculativeGeneration, TimedCut}, error::Result as AnomalyResult, hash::Digest}, rtdb_domain::{retry_identity::RetryIdentity, scope::ScopeFilter}};
 
@@ -233,7 +227,7 @@ pub enum DeadlineMinimumArm {
 }
 
 /// A row deadline the batch cancelled by removing its row (NoDeadlineOutlivesItsRow): operation `mutation_ordinal` of
-/// the selected arm deleted the row, erased its visible version or dropped its table, and the deadline `armed`, armed
+/// the batch deleted the row, erased its visible version or dropped its table, and the deadline `armed`, armed
 /// at the predecessor (fired or not), ended with it. A row the batch removes twice is reported at its first removal.
 /// A batch that writes to a row reports as well each deadline of it that had ended before, by the clock alone.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -389,42 +383,8 @@ pub struct PutRow {
     pub valid_to: Option<Instant>,
     pub expires: Option<Instant>,
     pub columns: BTreeMap<String, Term>,
-    #[serde(skip_serializing_if = "BoundDebits::is_empty")]
-    pub bound_debits: BoundDebits,
 }
 
-/// A store-applied add to an `Int64` column of one row; a null column reads as zero, and an absent row is created at
-/// `place` with only this column set.
-/// A row expired at the batch's commit time is absent ([`Row::live_at`](crate::model::Row::live_at)): the add
-/// starts from zero and creates the row afresh.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct BoundedAdd {
-    pub table: TableName,
-    pub place: Vec<u8>,
-    pub id: Vec<u8>,
-    pub column: String,
-    pub delta: i64,
-    pub min: i64,
-    pub max: i64,
-    pub overflow: Overflow,
-    /// The row's absolute expiry in microseconds, admitted only in a table with a lifetime: a row the add creates takes
-    /// it, and a live row's expiry rises to it and never falls; no expiry is later than every instant.
-    pub expires: Option<i64>,
-    /// The erasure units of a counter created from zero. A live row keeps its own units.
-    pub units_on_create: BTreeSet<Vec<u8>>,
-    /// Ordered unit bindings, judged as a [`Mutation::PutBound`]'s are. A counter the add creates carries their units
-    /// besides `units_on_create`. A live counter must already carry each of them. A condition's add names none.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub bindings: Vec<crate::erase::binding::BindingRef>,
-    #[serde(skip_serializing_if = "BoundDebits::is_empty")]
-    pub bound_debits: BoundDebits,
-}
-
-impl BoundedAdd {
-    fn cell(&self) -> (&TableName, &[u8], &[u8], &str) { (&self.table, &self.place, &self.id, &self.column) }
-}
-
-/// A standing retention hold an erase copies its versions into `rtdb.held` under.
 /// The hold ID is the copy's read label.
 /// Release its copies by erasing [`rtdb_domain::typed_tables::hold_unit`] of the ID.
 ///
@@ -498,14 +458,14 @@ pub fn erase_requested(ops: &[Mutation]) -> Option<Timestamp> {
 
 /// Checked addition to an existing live Int64 field. Missing endpoints span the i64 domain.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct FieldDelta {
+pub struct AtomicAdd {
     pub table: TableName,
     pub place: Vec<u8>,
     pub id: Vec<u8>,
     pub column: String,
     pub delta: i64,
-    pub min_bound: Option<i64>,
-    pub max_bound: Option<i64>,
+    pub min: Option<i64>,
+    pub max: Option<i64>,
 }
 
 /// One mutation of an application's guarded batch ([`Submit`]), as `rtdb.data.v1` names it (`Mutation.op`).
@@ -523,7 +483,6 @@ pub enum Mutation {
     PutBound { table: TableName, row: PutRow, bindings: Vec<crate::erase::binding::BindingRef> },
     /// Ends the live row. `units` are what the removal depends on, judged whether or not the row is there.
     Delete { table: TableName, place: Vec<u8>, id: Vec<u8>, units: BTreeSet<Vec<u8>> },
-    Add(BoundedAdd),
     Erase(EraseUnits),
     RowDeadline(RowDeadlineEdit),
     Interest(interest::InterestEdit),
@@ -536,7 +495,7 @@ pub enum Mutation {
     /// Retract the visible slices of a row in a valid-time interval resolved at ordering.
     /// Each ended slice depends on every one of `units`, judged as a delete's are.
     Retract { table: TableName, place: Vec<u8>, id: Vec<u8>, from: Option<Instant>, to: Option<Instant>, units: BTreeSet<Vec<u8>> },
-    /// Require at most one live row for the indexed tuple after the selected arm's writes.
+    /// Require at most one live row for the indexed tuple after the batch's writes.
     RequireUnique(UniqueCondition),
     /// Authorizes expiry summaries over the named uncovered fields at table creation.
     DefineWithCoverage { def: TableDef, visibility: Option<rtdb_domain::scope::ScopeTagColumn>, uncovered_fields: BTreeSet<String> },
@@ -544,9 +503,7 @@ pub enum Mutation {
     SetGlobal { key: Vec<u8>, value_digest: Digest },
     AddOwnerCounter(crate::owner_counter::Add),
     SettleOwnerCounter(crate::owner_counter::Settlement),
-    /// A predecessor guard required only if this operation's arm is selected.
-    Observe(Guard),
-    Delta(FieldDelta),
+    AtomicAdd(AtomicAdd),
 }
 
 /// Whether the answer to `arm` tells the caller about stored rows that the request does not give. Such an arm needs Read.
@@ -565,14 +522,14 @@ impl Mutation {
     /// What its answer rests on, where its arm leaves the rows `written` live.
     fn rests_on(&self, written: &BTreeSet<Key>) -> RestsOn {
         match self {
-            Self::Delta(_) | Self::Observe(_) | Self::RequireUnique(_) => RestsOn::Stored,
+            Self::AtomicAdd(_) | Self::RequireUnique(_) => RestsOn::Stored,
             Self::RowDeadline(edit) if edit.names_event() => RestsOn::Stored,
             Self::RowDeadline(edit) => RestsOn::Presence { given: written.contains(&edit.address.key) },
             Self::Interest(interest::InterestEdit::Declare(interest)) =>
                 RestsOn::Presence { given: written.contains(&interest.deadline.key) },
             Self::InstantSeries(_) | Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
             | Self::PrepareIndex { .. } | Self::ExpireIndexStage(_) | Self::DropTable { .. } | Self::Put { .. }
-            | Self::PutBound { .. } | Self::Delete { .. } | Self::Retract { .. } | Self::Add(_) | Self::Erase(_)
+            | Self::PutBound { .. } | Self::Delete { .. } | Self::Retract { .. } | Self::Erase(_)
             | Self::Interest(interest::InterestEdit::Withdraw { .. }) | Self::SweepExpired(_) | Self::ReclaimBounds(_)
             | Self::SeedBound(_) | Self::Fence(_)
             | Self::SetGlobal { .. } | Self::AddOwnerCounter(_) | Self::SettleOwnerCounter(_) => RestsOn::Request,
@@ -588,7 +545,6 @@ impl Mutation {
     fn sort(&self) -> Sort {
         match self {
             Self::PutBound { .. } => Sort::Bound,
-            Self::Add(add) if !add.bindings.is_empty() => Sort::Bound,
             Self::InstantSeries(_) => Sort::Series,
             Self::Erase(erase) => Sort::Erase { held: erase.hold.is_some() },
             Self::AddOwnerCounter(_) => Sort::AddCounter,
@@ -600,9 +556,9 @@ impl Mutation {
             Self::ReclaimBounds(_) => Sort::Reclaim,
             Self::SeedBound(_) => Sort::Seed,
             Self::ExpireIndexStage(_) => Sort::ExpireStage,
-            Self::Add(_) | Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
+            Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
             | Self::PrepareIndex { .. } | Self::DropTable { .. } | Self::Put { .. } | Self::Delete { .. } | Self::Retract { .. }
-            | Self::RowDeadline(_) | Self::RequireUnique(_) | Self::Observe(_) | Self::Delta(_) => Sort::Plain,
+            | Self::RowDeadline(_) | Self::RequireUnique(_) | Self::AtomicAdd(_) => Sort::Plain,
         }
     }
 
@@ -614,7 +570,6 @@ impl Mutation {
             Self::Put { table, row } | Self::PutBound { table, row, .. }
                 if submit_w41_step::is_unbounded(row.valid_from.is_some(), row.valid_to.is_some()) =>
                 (table, &row.place, &row.id),
-            Self::Add(add) => (&add.table, &add.place, &add.id),
             _ => return None,
         };
         Some(Key { table: table.table_ref(), bytes: row_key(place, id).into() })
@@ -623,7 +578,7 @@ impl Mutation {
     /// Binding references in their original order within the carrier.
     pub fn binding_refs(&self) -> &[crate::erase::binding::BindingRef] {
         match self {
-            Self::PutBound { bindings, .. } | Self::Add(BoundedAdd { bindings, .. }) => bindings,
+            Self::PutBound { bindings, .. } => bindings,
             _ => &[],
         }
     }
@@ -641,23 +596,15 @@ impl Mutation {
             Self::DropTable { table, .. } => vec![(table.clone(), None)],
             Self::SweepExpired(entries) => entries.iter().map(|entry| (entry.table.clone(), Some(entry.key.clone()))).collect(),
             Self::ReclaimBounds(rows) => rows.iter().map(|row| (row.table.clone(), Some(row.key.clone()))).collect(),
-            Self::PutBound { bindings, .. } | Self::Add(BoundedAdd { bindings, .. }) => bindings.iter().filter_map(|binding| match binding.intent {
+            Self::PutBound { bindings, .. } => bindings.iter().filter_map(|binding| match binding.intent {
                 // The live binding takes the place of an attachment of the unit.
                 BindingIntent::Adopt { .. } => Some((attachment_table(), Some(binding.attachment_key()))),
                 BindingIntent::Propose(_) | BindingIntent::Existing(_) | BindingIntent::Attach { .. } => None,
             }).collect(),
             Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. } | Self::PrepareIndex { .. }
-            | Self::ExpireIndexStage(_) | Self::Put { .. } | Self::Delta(_) | Self::Erase(_) | Self::InstantSeries(_) | Self::RowDeadline(_)
+            | Self::ExpireIndexStage(_) | Self::Put { .. } | Self::AtomicAdd(_) | Self::Erase(_) | Self::InstantSeries(_) | Self::RowDeadline(_)
             | Self::SeedBound(_) | Self::RequireUnique(_) | Self::Interest(_) | Self::Fence(_) | Self::SetGlobal { .. }
-            | Self::AddOwnerCounter(_) | Self::SettleOwnerCounter(_) | Self::Observe(_) => Vec::new(),
-        }
-    }
-
-    pub fn bound_debits(&self) -> Option<&BoundDebits> {
-        match self {
-            Self::Put { row, .. } | Self::PutBound { row, .. } => Some(&row.bound_debits),
-            Self::Add(add) => Some(&add.bound_debits),
-            _ => None,
+            | Self::AddOwnerCounter(_) | Self::SettleOwnerCounter(_) => Vec::new(),
         }
     }
 
@@ -670,16 +617,6 @@ impl Mutation {
         }
     }
 
-    pub fn observation(&self) -> Option<&Guard> {
-        match self {
-            Self::Observe(guard) => Some(guard),
-            _ => None,
-        }
-    }
-
-    pub fn resolve_observation(&mut self) {
-        if let Self::Observe(guard) = self { guard.resolve_literal_union(); }
-    }
 }
 
 /// An exact ordered-index tuple at one logical place, judged at commit.
@@ -756,114 +693,6 @@ pub struct ExpiryEntry {
     pub expires: i64,
 }
 
-/// Nonempty bounded adds on distinct cells, each refusing overflow.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-#[serde(transparent)]
-pub struct BoundedAddGroup {
-    adds: Vec<BoundedAdd>,
-    #[serde(skip)]
-    pub(crate) procedure: Option<crate::procedure::Invocation>,
-}
-
-impl BoundedAddGroup {
-    pub fn adds(&self) -> &[BoundedAdd] { &self.adds }
-    pub fn procedure_digest(&self) -> Option<Digest> { self.procedure.as_ref().map(|p| p.digest()) }
-
-    /// Opening a recorded request restores identity only. It cannot authorize fresh execution.
-    pub fn recorded(mut self, digest: Digest) -> Self {
-        self.procedure = Some(crate::procedure::Invocation::Recorded(digest));
-        self
-    }
-
-    pub(crate) fn scaled(&self, amount: i64, invocation: crate::procedure::Invocation) -> Option<Self> {
-        // Scaling preserves distinct addresses, bindings and overflow policy.
-        let mut adds = self.adds.clone();
-        for add in &mut adds { add.delta = add.delta.checked_mul(amount)?; }
-        Some(Self { adds, procedure: Some(invocation) })
-    }
-
-    pub fn new(adds: Vec<BoundedAdd>) -> Option<Self> {
-        (!adds.is_empty() && distinct::index(adds.iter().map(BoundedAdd::cell).collect()).is_some()
-            && adds.iter().all(|add| add.overflow == Overflow::Refuse && add.bindings.is_empty())).then_some(Self { adds, procedure: None })
-    }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct AssertionGroup(Vec<Guard>);
-
-impl AssertionGroup {
-    pub fn guards(&self) -> &[Guard] { &self.0 }
-
-    pub fn new(guards: Vec<Guard>) -> Option<Self> { (!guards.is_empty()).then_some(Self(guards)) }
-}
-
-/// One declared total bound at an exact group, named in the bound's scope order.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub struct BoundGroup {
-    pub table: TableName,
-    pub index: String,
-    pub scope: Vec<TypedValue>,
-}
-
-/// The distinct bounded totals an operation declares that it charges. Each one refuses the submission past its maximum.
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
-#[serde(transparent)]
-pub struct BoundDebits(Vec<BoundGroup>);
-
-impl BoundDebits {
-    pub fn new(groups: Vec<BoundGroup>) -> Option<Self> {
-        distinct::index(groups.iter().map(BoundGroup::bound_key).collect::<Option<Vec<_>>>()?)?;
-        Some(Self(groups))
-    }
-
-    pub fn groups(&self) -> &[BoundGroup] { &self.0 }
-
-    pub fn is_empty(&self) -> bool { self.0.is_empty() }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub enum Condition {
-    Guards(AssertionGroup),
-    Adds(BoundedAddGroup),
-    /// Selects the alternative if the proposed primary overlay has more than one live holder.
-    RequireUnique(UniqueCondition),
-    /// Selects the alternative if any listed tuple has more than one live holder in the primary overlay.
-    RequireUniqueAll(UniqueGroup),
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct UniqueGroup(Vec<UniqueCondition>);
-
-impl UniqueGroup {
-    pub fn new(tuples: Vec<UniqueCondition>) -> Option<Self> {
-        (!tuples.is_empty()).then_some(Self(tuples))
-    }
-
-    pub fn tuples(&self) -> &[UniqueCondition] { &self.0 }
-}
-
-impl Condition {
-    pub fn resolve_literal_unions(&mut self) {
-        if let Self::Guards(group) = self {
-            for guard in &mut group.0 { guard.resolve_literal_union(); }
-        }
-    }
-
-    pub fn unique_conditions(&self) -> &[UniqueCondition] {
-        match self {
-            Self::RequireUnique(condition) => std::slice::from_ref(condition),
-            Self::RequireUniqueAll(group) => group.tuples(),
-            Self::Guards(_) | Self::Adds(_) => &[],
-        }
-    }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct Alternative {
-    pub condition: Condition,
-    pub on_false: Vec<Mutation>,
-}
-
 /// Byte, mutation and guard limits owned by the write path.
 /// The history window is not counted.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -900,11 +729,9 @@ pub const SUBMIT_BATCH: SubmitEnvelope = SubmitEnvelope {
     max_bytes_per_operation: SUBMIT_ENVELOPE.max_bytes_per_operation,
 };
 
-/// Physical storage addresses in either mutation arm and the primary condition's adds.
-pub fn row_addresses<'a>(
-    ops: impl IntoIterator<Item = &'a Mutation>, condition_adds: &[BoundedAdd],
-) -> BTreeSet<(TableName, Vec<u8>)> {
-    let mut rows: BTreeSet<_> = condition_adds.iter().map(|add| (add.table.clone(), row_key(&add.place, &add.id))).collect();
+/// Physical storage addresses in this batch.
+pub fn row_addresses<'a>(ops: impl IntoIterator<Item = &'a Mutation>) -> BTreeSet<(TableName, Vec<u8>)> {
+    let mut rows = BTreeSet::new();
     for op in ops { add_rows(op, &mut rows); }
     rows
 }
@@ -921,13 +748,12 @@ fn named_row(op: &Mutation) -> Option<(TableName, Vec<u8>)> {
         Mutation::InstantSeries(edit) => Some((edit.table.clone(), row_key(&edit.place, &edit.series_id))),
         Mutation::RowDeadline(edit) => deadline_row(&edit.address),
         Mutation::Interest(edit) => deadline_row(edit.deadline()),
-        Mutation::Delta(d) => Some((d.table.clone(), row_key(&d.place, &d.id))),
-        Mutation::Add(add) => Some((add.table.clone(), row_key(&add.place, &add.id))),
+        Mutation::AtomicAdd(d) => Some((d.table.clone(), row_key(&d.place, &d.id))),
         Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
         | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
         | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::RequireUnique(_)
         | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
-        | Mutation::Observe(_) => None,
+        => None,
     }
 }
 
@@ -941,11 +767,11 @@ fn add_rows(op: &Mutation, rows: &mut BTreeSet<(TableName, Vec<u8>)>) {
             rows.extend(page.keys.iter().map(|key| (page.table.clone(), key.clone())));
         }
         Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::InstantSeries(_)
-        | Mutation::RowDeadline(_) | Mutation::Delta(_) | Mutation::Add(_)
+        | Mutation::RowDeadline(_) | Mutation::AtomicAdd(_)
         | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
         | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::RequireUnique(_) | Mutation::Interest(_)
         | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
-        | Mutation::Observe(_) => {}
+        => {}
     }
 }
 
@@ -964,13 +790,13 @@ fn named_table(op: &Mutation) -> Option<&TableName> {
         | Mutation::PrepareIndex { def, .. } => Some(&def.table),
         Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::PutBound { table, .. } | Mutation::Delete { table, .. }
         | Mutation::Retract { table, .. } => Some(table),
-        Mutation::Delta(d) => Some(&d.table),
+        Mutation::AtomicAdd(d) => Some(&d.table),
         Mutation::InstantSeries(edit) => Some(&edit.table),
         Mutation::ExpireIndexStage(expiry) => Some(&expiry.table),
         Mutation::RequireUnique(condition) => Some(&condition.table),
         Mutation::Interest(interest::InterestEdit::Declare(interest)) => Some(&interest.table),
-        Mutation::Interest(interest::InterestEdit::Withdraw { .. }) | Mutation::Add(_) | Mutation::Erase(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
-        | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_)
+        Mutation::Interest(interest::InterestEdit::Withdraw { .. }) | Mutation::Erase(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
+        | Mutation::SettleOwnerCounter(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_)
         | Mutation::SeedBound(_) | Mutation::RowDeadline(_) => None,
     }
 }
@@ -979,7 +805,6 @@ fn add_tables(op: &Mutation, tables: &mut BTreeSet<TableName>) {
     tables.extend(named_table(op).cloned());
     match op {
         Mutation::PutBound { bindings, .. } => add_binding_tables(true, bindings, tables),
-        Mutation::Add(add) => add_binding_tables(!add.bindings.is_empty(), &add.bindings, tables),
         Mutation::SweepExpired(entries) => tables.extend(entries.iter().map(|entry| entry.table.clone())),
         Mutation::ReclaimBounds(rows) => {
             tables.insert(crate::bound::bound_ends_table().table);
@@ -989,10 +814,10 @@ fn add_tables(op: &Mutation, tables: &mut BTreeSet<TableName>) {
         Mutation::RowDeadline(edit) => tables.extend(edit.address.key.typed_table()),
         Mutation::Interest(edit) => tables.extend(edit.deadline().key.typed_table()),
         Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
-        | Mutation::DropTable { .. } | Mutation::Put { .. } | Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::Delta(_)
+        | Mutation::DropTable { .. } | Mutation::Put { .. } | Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::AtomicAdd(_)
         | Mutation::InstantSeries(_) | Mutation::ExpireIndexStage(_) | Mutation::RequireUnique(_)
         | Mutation::Erase(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
-        | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => {}
+        | Mutation::SettleOwnerCounter(_) => {}
     }
 }
 
@@ -1005,17 +830,14 @@ fn add_binding_tables(binds: bool, bindings: &[crate::erase::binding::BindingRef
     }
 }
 
-/// Units carried by new row bytes or by a removal in either arm, or by the primary condition's adds.
-pub fn new_units<'a>(
-    ops: impl IntoIterator<Item = &'a Mutation>, condition_adds: &[BoundedAdd],
-) -> BTreeSet<Vec<u8>> {
-    let mut units: BTreeSet<_> = condition_adds.iter().flat_map(|add| add.units_on_create.iter().cloned()).collect();
+/// Units carried by new row bytes or by a removal.
+pub fn new_units<'a>(ops: impl IntoIterator<Item = &'a Mutation>) -> BTreeSet<Vec<u8>> {
+    let mut units = BTreeSet::new();
     for op in ops {
         match op {
             Mutation::Put { row, .. } | Mutation::PutBound { row, .. } => units.extend(row.units.iter().cloned()),
             Mutation::Delete { units: carried, .. } | Mutation::Retract { units: carried, .. } => units.extend(carried.iter().cloned()),
             Mutation::InstantSeries(edit) => units.extend(edit.units().into_iter().flatten().cloned()),
-            Mutation::Add(add) => units.extend(add.units_on_create.iter().cloned()),
             op => units.extend(held_unit(op)),
         }
     }
@@ -1028,11 +850,11 @@ fn held_unit(op: &Mutation) -> Option<Vec<u8>> {
     match op {
         Mutation::Erase(erase) => erase.hold.as_ref().map(|hold| rtdb_domain::typed_tables::hold_unit(&hold.id)),
         Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::InstantSeries(_)
-        | Mutation::Add(_) | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
+        | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
         | Mutation::PrepareIndex { .. } | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::RowDeadline(_)
         | Mutation::Interest(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
         | Mutation::RequireUnique(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
-        | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) | Mutation::Delta(_) => None,
+        | Mutation::SettleOwnerCounter(_) | Mutation::AtomicAdd(_) => None,
     }
 }
 
@@ -1042,19 +864,18 @@ pub(crate) fn supplied_units(op: &Mutation) -> Option<&BTreeSet<Vec<u8>>> {
         Mutation::Put { row, .. } | Mutation::PutBound { row, .. } => Some(&row.units),
         Mutation::Delete { units, .. } | Mutation::Retract { units, .. } => Some(units),
         Mutation::InstantSeries(edit) => edit.units(),
-        Mutation::Add(add) => Some(&add.units_on_create),
         Mutation::Erase(erase) => Some(&erase.units),
         Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
         | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::RowDeadline(_) | Mutation::Interest(_)
         | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::RequireUnique(_)
         | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
-        | Mutation::Observe(_) | Mutation::Delta(_) => None,
+        | Mutation::AtomicAdd(_) => None,
     }
 }
 
-/// Check the unit identifiers of both mutation arms and the condition before ordering.
+/// Check the unit identifiers of the submitted mutations before ordering.
 pub fn validate_unit_ids<'a>(
-    ops: impl IntoIterator<Item = &'a Mutation>, condition_adds: &'a [BoundedAdd],
+    ops: impl IntoIterator<Item = &'a Mutation>,
 ) -> rtdb_value::error::Result<()> {
     for op in ops {
         for unit in supplied_units(op).into_iter().flatten() { rtdb_value::key_id::unit_prefix_number(unit)?; }
@@ -1062,7 +883,6 @@ pub fn validate_unit_ids<'a>(
             for unit in hold.on.keys() { rtdb_value::key_id::unit_prefix_number(unit)?; }
         }
     }
-    for unit in condition_adds.iter().flat_map(|add| &add.units_on_create) { rtdb_value::key_id::unit_prefix_number(unit)?; }
     Ok(())
 }
 
@@ -1072,7 +892,6 @@ pub struct Submit {
     pub retry_key: RetryIdentity,
     pub guards: Vec<Guard>,
     pub ops: Vec<Mutation>,
-    pub alternative: Option<Alternative>,
     pub within: Option<HistoryWindow>,
     /// The caller's lineage for every fence write, present exactly when the submit carries one.
     pub fence_lineage: Option<crate::fence::FenceLineageName>,
@@ -1095,153 +914,49 @@ impl Submit {
 
     pub fn resolve_literal_unions(&mut self) {
         for guard in &mut self.guards { guard.resolve_literal_union(); }
-        for op in &mut self.ops { op.resolve_observation(); }
-        if let Some(arm) = &mut self.alternative {
-            arm.condition.resolve_literal_unions();
-            for op in &mut arm.on_false { op.resolve_observation(); }
-        }
     }
 
-    fn conditional_guards(&self) -> &[Guard] {
-        match self.alternative.as_ref().map(|alternative| &alternative.condition) {
-            Some(Condition::Guards(group)) => group.guards(),
-            _ => &[],
-        }
-    }
+    pub fn all_guards(&self) -> impl Iterator<Item = &Guard> { self.guards.iter() }
 
-    pub fn unique_conditions(&self) -> &[UniqueCondition] {
-        self.alternative.as_ref().map_or(&[], |arm| arm.condition.unique_conditions())
-    }
-
-    /// Common guards and the guard reads that determine the selected arm.
-    pub fn selection_guards(&self) -> impl Iterator<Item = &Guard> {
-        self.guards.iter().chain(self.conditional_guards())
-    }
-
-    pub fn arm_observations(&self, branch: Branch) -> impl Iterator<Item = &Guard> {
-        self.selected_ops(branch).into_iter().flatten().filter_map(Mutation::observation)
-    }
-
-    /// The guard dependencies of a decision at the selected branch.
-    pub fn decision_guards(&self, branch: Branch) -> impl Iterator<Item = &Guard> {
-        self.selection_guards().chain(self.arm_observations(branch))
-    }
-
-    /// The submitted guards for envelope and authority checks, in refusal-index order.
-    pub fn all_guards(&self) -> impl Iterator<Item = &Guard> {
-        self.decision_guards(Branch::Primary).chain(self.arm_observations(Branch::Alternative))
-    }
-
-    pub(crate) fn observation_offset(&self, branch: Branch) -> usize {
-        let part = match branch { Branch::Primary => GuardPart::Primary, Branch::Alternative => GuardPart::Alternative };
-        let (selection, primary) = self.guard_counts();
-        guard_order::start(part, selection, primary)
-    }
-
-    /// How many guards select the arm, and how many observations the first arm has.
-    fn guard_counts(&self) -> (usize, usize) {
-        (submit_w41_step::selection_guards(self.guards.len(), self.conditional_guards().len()), self.arm_observations(Branch::Primary).count())
-    }
-
-    /// The guard dependencies reached on the way to an assertion conflict.
-    pub fn conflict_guards(&self, index: usize) -> impl Iterator<Item = &Guard> {
-        let (selection, primary) = self.guard_counts();
-        let branch = match part_of(index, selection, primary) {
-            GuardPart::Selection => None,
-            GuardPart::Primary => Some(Branch::Primary),
-            GuardPart::Alternative => Some(Branch::Alternative),
-        };
-        let condition = branch.is_some().then_some(self.conditional_guards()).into_iter().flatten();
-        self.guards.iter().chain(condition).chain(branch.into_iter().flat_map(move |branch| self.arm_observations(branch)))
-    }
-
-    /// The submitted operations of the selected branch, in mutation ordinal order.
-    pub fn selected_ops(&self, branch: Branch) -> Option<&[Mutation]> {
-        match branch {
-            Branch::Primary => Some(&self.ops),
-            Branch::Alternative => self.alternative.as_ref().map(|alternative| alternative.on_false.as_slice()),
-        }
-    }
-
-    /// The refusal of the definition of `table` in the selected branch, by an engine whose catalog keeps another declaration.
-    pub fn incompatible_definition(&self, branch: Branch, table: &TableName) -> Option<Refusal> {
-        let mutation = self.selected_ops(branch)?.iter().position(|op| op.definition().is_some_and(|def| def.table == *table))?;
+    pub fn incompatible_definition(&self, table: &TableName) -> Option<Refusal> {
+        let mutation = self.ops.iter().position(|op| op.definition().is_some_and(|def| def.table == *table))?;
         let refusal = Refusal::IncompatibleDefinition { mutation, table: table.clone() };
-        Some(if self.alternative.is_some() { refusal.at(branch.into()) } else { refusal })
+        Some(refusal)
     }
 
-    /// Input records for the writer's scheduling estimate, before an arm is selected.
-    /// Each arm observation occupies one operation slot, already included in its arm.
     pub fn decision_records(&self) -> usize {
-        let condition = match self.alternative.as_ref().map(|arm| &arm.condition) {
-            None => 0,
-            Some(Condition::Guards(group)) => group.guards().len(),
-            Some(Condition::Adds(group)) => group.adds().len(),
-            Some(Condition::RequireUnique(_)) => 1,
-            Some(Condition::RequireUniqueAll(group)) => group.tuples().len(),
-        };
-        submit_step::decision_record_total(self.guards.len(), condition, self.all_ops().count())
+        submit_step::decision_record_total(self.guards.len(), self.ops.len())
     }
 
-    /// Every operation of either branch.
     pub fn all_ops(&self) -> impl Iterator<Item = &Mutation> {
-        self.ops.iter().chain(self.alternative.iter().flat_map(|alternative| &alternative.on_false))
+        self.ops.iter()
     }
 
-    /// Whether either guarded branch edits a declared change interest.
+    /// Whether the batch edits a declared change interest.
     pub fn edits_interests(&self) -> bool { self.asks(Ask::Interest) }
 
-    /// Whether an operation of either branch answers `ask`.
+    /// Whether an operation of the batch answers `ask`.
     fn asks(&self, ask: Ask) -> bool { self.all_ops().any(|op| op.answers(ask)) }
 
-    /// The ordinal of the first operation of either branch that answers `ask`.
+    /// The ordinal of the first operation of the batch that answers `ask`.
     fn names(&self, ask: Ask) -> Option<usize> { self.all_ops().position(|op| op.answers(ask)) }
 
     /// Whether it carries one operation and nothing besides.
-    fn is_alone(&self) -> bool { page::is_alone(self.ops.len(), self.guards.len(), self.alternative.is_some(), self.within.is_some()) }
+    fn is_alone(&self) -> bool { page::is_alone(self.ops.len(), self.guards.len(), self.within.is_some()) }
 
     pub fn require_interest_admission(&self) -> rtdb_value::error::Result<()> {
         interest::require_admission(self.all_ops())
-    }
-
-    pub fn procedure_digest(&self) -> Option<Digest> {
-        match &self.alternative.as_ref()?.condition {
-            Condition::Adds(group) => group.procedure_digest(),
-            _ => None,
-        }
-    }
-
-    /// Every bounded add of either branch and of the condition.
-    pub fn all_adds(&self) -> impl Iterator<Item = &BoundedAdd> {
-        let condition = match self.alternative.as_ref().map(|alternative| &alternative.condition) {
-            Some(Condition::Adds(group)) => group.adds(),
-            _ => &[],
-        };
-        condition.iter().chain(self.all_ops().filter_map(|op| match op {
-            Mutation::Add(add) => Some(add),
-            _ => None,
-        }))
-    }
-
-    /// The condition's adds run only on the primary arm.
-    pub fn selected_adds(&self, branch: Branch) -> &[BoundedAdd] {
-        match (branch, self.alternative.as_ref().map(|alternative| &alternative.condition)) {
-            (Branch::Primary, Some(Condition::Adds(group))) => group.adds(),
-            _ => &[],
-        }
     }
 
     /// Every typed table the submission names, its registry included where it defines or drops one.
     pub fn tables(&self) -> BTreeSet<TableName> {
         let mut tables = BTreeSet::new();
         tables.extend(self.all_guards().filter_map(|guard| Some(guard.predicate()?.table.clone())));
-        tables.extend(self.all_adds().map(|add| add.table.clone()));
-        tables.extend(self.unique_conditions().iter().map(|condition| condition.table.clone()));
         for op in self.all_ops() { add_tables(op, &mut tables); }
         tables
     }
 
-    /// Every definition target in either branch.
+    /// Every definition target in the batch.
     pub fn definitions(&self) -> impl Iterator<Item = &TableDef> {
         self.all_ops().filter_map(|op| match op {
             Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } => Some(def),
@@ -1249,15 +964,15 @@ impl Submit {
         })
     }
 
-    /// Whether either branch erases by unit, which reads every typed table's versions of the erased units.
+    /// Whether the batch erases by unit, which reads every typed table's versions of the erased units.
     pub fn erases(&self) -> bool { self.asks(Ask::Erase) }
 
-    /// Whether an erase of either branch copies what it ends under a hold.
+    /// Whether an erase of the batch copies what it ends under a hold.
     pub fn erases_under_hold(&self) -> bool { self.asks(Ask::EraseUnderHold) }
 
     pub fn owner_counter_settlement(&self) -> Option<&crate::owner_counter::Settlement> {
-        match (self.ops.as_slice(), &self.alternative) {
-            ([Mutation::SettleOwnerCounter(settlement)], None) => Some(settlement),
+        match self.ops.as_slice() {
+            [Mutation::SettleOwnerCounter(settlement)] => Some(settlement),
             _ => None,
         }
     }
@@ -1291,12 +1006,12 @@ impl Submit {
 
     pub fn fence_only(&self) -> bool {
         submit_step::is_fence_only(
-            self.guards.len(), self.alternative.is_some(), self.ops.len(),
+            self.guards.len(), self.ops.len(),
             self.ops.iter().all(|op| op.answers(Ask::Fence)),
         )
     }
 
-    /// The units either branch erases.
+    /// The units the batch erases.
     pub fn erased_units(&self) -> BTreeSet<Vec<u8>> {
         self.all_ops().filter_map(|op| match op {
             Mutation::Erase(erase) => Some(erase.units.iter().cloned()),
@@ -1305,25 +1020,24 @@ impl Submit {
     }
 
     pub fn validate_unit_ids(&self) -> rtdb_value::error::Result<()> {
-        validate_unit_ids(self.all_ops(), self.selected_adds(Branch::Primary))
+        validate_unit_ids(self.all_ops())
     }
 
-    /// Every unit supplied for a row either branch may write or a removal it may make, including the condition's counter
-    /// creations.
+    /// Every unit supplied by a put or a removal.
     /// The live rows an add moves carry their current units, which the add reads at the head.
     pub fn put_units(&self) -> BTreeSet<Vec<u8>> {
-        new_units(self.all_ops(), self.selected_adds(Branch::Primary))
+        new_units(self.all_ops())
     }
 
-    /// Every row that the judge may end for either branch ([`Mutation::ends`]).
+    /// Every row that the judge may end ([`Mutation::ends`]).
     pub fn removable(&self) -> BTreeSet<(TableName, Option<Vec<u8>>)> { self.all_ops().flat_map(Mutation::ends).collect() }
 
     /// Every row a deadline edit, an add, a put or a delete reads at the head, by storage key.
     pub fn rows(&self) -> BTreeSet<(TableName, Vec<u8>)> {
-        row_addresses(self.all_ops(), self.selected_adds(Branch::Primary))
+        row_addresses(self.all_ops())
     }
 
-    /// Binding points name potential participants. Only the selected arm reads or creates a binding.
+    /// Binding points name potential participants. The judge reads bindings after guards pass.
     pub fn binding_points(&self) -> impl Iterator<Item = &crate::erase::binding::BindingRef> {
         self.all_ops().flat_map(Mutation::binding_refs)
     }
@@ -1337,7 +1051,7 @@ impl Submit {
             fence_lineage: None, blinding: None,
             database_id, retry_key,
             guards: Vec::new(),
-            ops: vec![Mutation::SweepExpired(entries)], alternative: None, within: None,
+            ops: vec![Mutation::SweepExpired(entries)], within: None,
         }
     }
 
@@ -1364,7 +1078,7 @@ impl Submit {
             fence_lineage: None, blinding: None,
             database_id, retry_key,
             guards: Vec::new(),
-            ops: vec![Mutation::ReclaimBounds(rows)], alternative: None, within: None,
+            ops: vec![Mutation::ReclaimBounds(rows)], within: None,
         }
     }
 
@@ -1379,7 +1093,7 @@ impl Submit {
         ok.then_some(rows)
     }
 
-    /// The ordinal of an operation of either branch that reclaims bound rows, which only the writer's page carries, alone.
+    /// The ordinal of an operation of the batch that reclaims bound rows, which only the writer's page carries, alone.
     pub fn names_bound_reclaim(&self) -> Option<usize> {
         self.names(Ask::Reclaim)
     }
@@ -1391,7 +1105,7 @@ impl Submit {
             fence_lineage: None, blinding: None,
             database_id, retry_key,
             guards: Vec::new(),
-            ops: vec![Mutation::SeedBound(page)], alternative: None, within: None,
+            ops: vec![Mutation::SeedBound(page)], within: None,
         }
     }
 
@@ -1401,7 +1115,7 @@ impl Submit {
         (self.is_alone() && page.valid()).then_some(page)
     }
 
-    /// The ordinal of an operation of either branch that seeds a bound, which only the writer's page carries, alone.
+    /// The ordinal of an operation of the batch that seeds a bound, which only the writer's page carries, alone.
     pub fn names_bound_seed(&self) -> Option<usize> {
         self.names(Ask::Seed)
     }
@@ -1415,7 +1129,7 @@ impl Submit {
         let retry_key = RetryIdentity::perpetual(payload).expect("index stage expiry payload is 63 non-zero bytes");
         Self {
             fence_lineage: None, blinding: None,
-            database_id, retry_key, guards: Vec::new(), alternative: None, within: None,
+            database_id, retry_key, guards: Vec::new(), within: None,
             ops: vec![Mutation::ExpireIndexStage(expiry)],
         }
     }
@@ -1431,7 +1145,7 @@ impl Submit {
         self.names(Ask::ExpireStage)
     }
 
-    /// The ordinal of an operation of either branch that sweeps, which only the writer's sweep carries, alone.
+    /// The ordinal of an operation of the batch that sweeps, which only the writer's sweep carries, alone.
     pub fn names_sweep(&self) -> Option<usize> {
         self.names(Ask::Sweep)
     }
@@ -1441,23 +1155,6 @@ impl Submit {
 pub struct Head {
     pub cut: LogCut,
     pub time: Option<Timestamp>,
-}
-
-/// Which list a refusal's mutation index addresses in a conditional submission.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub enum SubmitSite {
-    Condition,
-    Primary,
-    Alternative,
-}
-
-impl From<Branch> for SubmitSite {
-    fn from(branch: Branch) -> Self {
-        match branch {
-            Branch::Primary => Self::Primary,
-            Branch::Alternative => Self::Alternative,
-        }
-    }
 }
 
 /// The most units of a hold that one refusal names ([`Refusal::HoldUnfound`]).
@@ -1487,10 +1184,9 @@ pub enum Refusal {
     /// a search would leave its row out. A column without such an index takes it.
     ZeroVector { mutation: usize },
     RowDeadline { mutation: usize },
-    /// Operation `mutation` of the selected arm writes a row already expired at the batch's commit time: a put whose
-    /// `_expires` or an add whose resulting expiry is at or before it. Inside `Condition::Adds` the same case is false.
+    /// Put `mutation` expires at or before commit time.
     Expired { mutation: usize },
-    /// The selected arm's row-deadline edit `mutation` arms a deadline (a set or a move) on a row absent at the batch's
+    /// The batch's row-deadline edit `mutation` arms a deadline (a set or a move) on a row absent at the batch's
     /// commit time ([`Row::live_at`](crate::model::Row::live_at)): never put, removed by the batch, or expired.
     /// A row the batch itself puts or adds to counts as present. No deadline outlives its row, so none is armed without one.
     RowAbsent { mutation: usize },
@@ -1508,7 +1204,7 @@ pub enum Refusal {
     KeyConflict,
     KeyExpired,
     InvalidKey,
-    /// The selected arm's operation `mutation` puts a row whose units include `unit`, which an erase at or before the
+    /// The batch's operation `mutation` puts a row whose units include `unit`, which an erase at or before the
     /// batch's position closed, its own erases included ([`crate::erased_units`]).
     Erased { mutation: usize, unit: Vec<u8> },
     /// The proposed unit at this index in the selected carrier is closed or the required live binding is absent.
@@ -1529,13 +1225,13 @@ pub enum Refusal {
     /// Mint a fresh unit and reseal before retrying this carrier. The submitted unit can never be proposed again.
     #[serde(skip)]
     BindingProposalExpired { mutation: usize, binding_ref_index: usize },
-    /// Internal replan: the selected arm needs a current authorized read of this descendant's binding.
+    /// Internal replan: the batch needs a current authorized read of this descendant's binding.
     #[serde(skip)]
-    DescendantBindingUnread { bindings: Vec<crate::erase::binding::BindingRef>, branch: Branch },
+    DescendantBindingUnread { bindings: Vec<crate::erase::binding::BindingRef> },
     /// The retirement frontier passed the descendant probe while the carrier was being ordered.
     #[serde(skip)]
     BindingProbeRetired,
-    /// The selected arm requires a binding read at the same predecessor.
+    /// The batch requires a binding read at the same predecessor.
     #[serde(skip)]
     BindingUnread { binding: crate::erase::binding::BindingRef, carrier: Key },
     /// Ordering control: retry the selected binding at a new predecessor after the outstanding decision settles.
@@ -1562,7 +1258,6 @@ pub enum Refusal {
     /// and both kinds.
     #[serde(skip)]
     InvalidPredicate { detail: String },
-    At { site: SubmitSite, cause: Box<Self> },
     /// An embedded public submission must wait for an earlier public reservation.
     #[serde(skip)]
     ReservationDeferred { until: Timestamp },
@@ -1593,9 +1288,6 @@ pub enum Refusal {
     /// The judge needs this exact signed-prefix count at the same predecessor.
     #[serde(skip)]
     UniqueUnread(BTreeSet<UniqueRead>),
-    /// The selected arm's predecessor guard evidence is needed before the decision can settle.
-    #[serde(skip)]
-    ArmObservationsUnread(Branch),
     /// The edit of a change interest was refused before the rows or the receipt were published.
     #[serde(skip)]
     Interest(Box<rtdb_value::error::Anomaly>),
@@ -1612,35 +1304,9 @@ pub enum Refusal {
 }
 
 impl Refusal {
-    pub fn at(self, site: SubmitSite) -> Self {
-        if matches!(self, Self::UniqueUnread(_) | Self::ArmObservationsUnread(_) | Self::HoldDestinationsUnread(_)) { return self; }
+    pub fn bound_denial(&self) -> Option<&CapacityDisclosure> {
         match self {
-            Self::At { .. } | Self::ProtectedRowUnreadable | Self::StoredContradiction { .. } | Self::BoundUnread { .. } => self,
-            cause => Self::At { site, cause: Box::new(cause) },
-        }
-    }
-
-    pub fn site_and_cause(&self) -> (Option<SubmitSite>, &Self) {
-        match self {
-            Self::At { site, cause } => (Some(*site), cause),
-            cause => (None, cause),
-        }
-    }
-
-    /// Attribution for a denial in an ordered submit frame.
-    pub fn bound_denial(&self) -> Option<(Branch, &CapacityDisclosure)> {
-        let (site, cause) = self.site_and_cause();
-        let kind = match site? {
-            SubmitSite::Primary => submit_step::SiteKind::Primary,
-            SubmitSite::Alternative => submit_step::SiteKind::Alternative,
-            SubmitSite::Condition => submit_step::SiteKind::Condition,
-        };
-        let branch = match submit_step::denial_branch(kind)? {
-            submit_step::ArmKind::Primary => Branch::Primary,
-            submit_step::ArmKind::Alternative => Branch::Alternative,
-        };
-        match cause {
-            Self::CapacityExceeded(capacity) => capacity.disclosure.as_ref().map(|disclosure| (branch, disclosure)),
+            Self::CapacityExceeded(capacity) => capacity.disclosure.as_ref(),
             _ => None,
         }
     }
@@ -1676,16 +1342,14 @@ pub struct CapacityDisclosure {
 /// The first mutation whose signed prefix exceeds the available headroom of the refused group.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct BoundCrossing {
-    pub site: SubmitSite,
     pub mutation_index: u32,
     pub headroom: u64,
 }
 
-/// Zero-based sources of the refused debit, in the selected mutation arm and the successful condition's add group.
+/// Zero-based indices of mutations contributing to the refused debit.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub struct BoundContributors {
     pub mutations: BTreeSet<u32>,
-    pub condition_adds: BTreeSet<u32>,
 }
 
 impl Capacity {
@@ -1704,10 +1368,10 @@ impl Capacity {
     }
 }
 
-/// The effect of one bounded add of the selected arm or of a successful condition.
+/// The effect of one applied atomic add.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct AddResult {
-    /// Zero-based index into the operations of the selected arm or the adds of the condition, as named by the receipt.
+    /// Zero-based index in the submitted mutations.
     pub mutation_ordinal: u32,
     pub effective_delta: i64,
 }
@@ -1721,10 +1385,9 @@ pub use erasure::{erasure_at, erasure_bytes, erasure_id, erasure_of};
 pub enum Recorded {
     Applied {
         head: Head,
-        branch: Branch,
+
         batch_digest: Digest,
         adds: Vec<AddResult>,
-        condition_adds: Vec<AddResult>,
         row_deadlines: Vec<RowDeadlineEdited>,
         cancelled: Vec<RowDeadlineCancelled>,
         erasures: Vec<[u8; 16]>,
@@ -1874,9 +1537,6 @@ impl ChangeError {
 /// Its rows are the stored versions, whatever their `_expires`: the judge reads them only through its view at the
 /// commit's time, which applies [`Row::live_at`](crate::model::Row::live_at) to every one.
 pub trait Predecessor: crate::erase::ErasedUnits {
-    /// A prefetched predecessor names the arm whose observations it loaded at this cut.
-    fn arm_observations_loaded(&self, branch: Branch) -> bool;
-
     fn head(&self) -> Head;
     fn global_generation(&self, record: &GlobalRef) -> Option<Version>;
     /// Attributes a common guard at an owner that judged the complete submission order.
@@ -1948,21 +1608,19 @@ mod evidence;
 pub use evidence::Evidence;
 
 impl Evidence {
-    /// Only the primary arm records its placements and ends the pins it replaces.
-    /// A written alternative has its own effects but did not take the primary arm.
-    pub fn applied_primary(&self) -> bool {
-        matches!(self, Self::Applied { branch: Branch::Primary, .. })
+    pub fn applied(&self) -> bool {
+        matches!(self, Self::Applied { .. })
     }
 
     /// Whether the kept receipt of an erasing `submit` tells its holder nothing but where it was applied. The receipt holds
     /// the request's fingerprint and the batch digest beside the retry key both are taken over, so whoever reads it can
-    /// test guesses of anything else the request names: a guard's comparand, a written or deleted row, the other arm.
+    /// test guesses of anything else the request names: a guard's comparand, a written or deleted row.
     /// So the request must be erases by unit and nothing else. Each erase's marker already keeps the digest of its unit.
     /// A cancelled deadline names an erased row.
     pub fn acknowledges_only(&self, submit: &Submit) -> bool {
         match self {
             Self::Applied { cancelled, .. } => page::tells_only_its_cut(
-                submit.guards.len(), submit.alternative.is_some(), cancelled.len(), submit.ops.iter().all(|op| op.answers(Ask::Erase)),
+                submit.guards.len(), cancelled.len(), submit.ops.iter().all(|op| op.answers(Ask::Erase)),
             ),
             Self::Refused(_) | Self::Validated { .. } | Self::Unrecorded(_) => false,
         }
@@ -1970,7 +1628,7 @@ impl Evidence {
 
     /// An unrecorded stale-order refusal leaves prior use of the key indeterminate.
     pub fn prior_use_unknown(&self) -> bool {
-        matches!(self, Self::Unrecorded(refusal) if matches!(refusal.site_and_cause().1,
+        matches!(self, Self::Unrecorded(refusal) if matches!(refusal,
             Refusal::IncarnationChanged | Refusal::Fence(crate::fence::FenceRefusal::FencesUnenrolled { .. })))
     }
 
@@ -1992,9 +1650,9 @@ impl Evidence {
     pub fn recorded(&self, head: Head) -> Option<Recorded> {
         let head = self.reply_cut(head)?;
         match self {
-            Self::Applied { head: _, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fences } => Some(Recorded::Applied {
-                head, branch: *branch, batch_digest: *batch_digest, adds: adds.clone(), row_deadlines: row_deadlines.clone(),
-                condition_adds: condition_adds.clone(),
+            Self::Applied { head: _, batch_digest, adds, row_deadlines, cancelled, erasures, fences } => Some(Recorded::Applied {
+                head, batch_digest: *batch_digest, adds: adds.clone(), row_deadlines: row_deadlines.clone(),
+
                 cancelled: cancelled.clone(), erasures: erasures.clone(),
                 fences: fences.clone(),
             }),
@@ -2007,8 +1665,8 @@ impl Evidence {
 impl From<Recorded> for Evidence {
     fn from(recorded: Recorded) -> Self {
         match recorded {
-            Recorded::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fences } =>
-                Self::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fences },
+            Recorded::Applied { head, batch_digest, adds, row_deadlines, cancelled, erasures, fences } =>
+                Self::Applied { head, batch_digest, adds, row_deadlines, cancelled, erasures, fences },
             Recorded::Refused { cause, .. } => Self::Refused(cause),
         }
     }
@@ -2159,7 +1817,7 @@ mod tests {
         let table = TableName::new("app", "notes").unwrap();
         let row = PutRow {
             id: b"a".to_vec(), place: b"home".to_vec(), units: BTreeSet::new(), valid_from: None, valid_to: None, expires: None,
-            columns: BTreeMap::new(), bound_debits: Default::default(),
+            columns: BTreeMap::new(),
         };
         assert!(!Mutation::Put { table: table.clone(), row: row.clone() }.needs_round());
         assert!(Mutation::PutBound { table, row, bindings: Vec::new() }.needs_round());
@@ -2173,7 +1831,7 @@ mod tests {
         let table = TableName::new("app", "notes").unwrap();
         let put = |id: &[u8], valid_from| Mutation::Put { table: table.clone(), row: PutRow {
             id: id.to_vec(), place: b"home".to_vec(), units: BTreeSet::new(), valid_from, valid_to: None, expires: None,
-            columns: BTreeMap::new(), bound_debits: Default::default(),
+            columns: BTreeMap::new(),
         } };
         let edit = |id: &[u8], edit| Mutation::RowDeadline(RowDeadlineEdit {
             address: RowDeadlineAddress {
@@ -2232,38 +1890,11 @@ mod tests {
         Mutation::Delete { table: TableName { schema: "public".into(), name: "notes".into() }, place: b"p".to_vec(), id: b"a".to_vec(), units: BTreeSet::new() }
     }
 
-    fn guarded(on_false: Vec<Mutation>) -> Alternative {
-        let predicate = Predicate {
-            table: TableName { schema: "public".into(), name: "notes".into() },
-            places: [b"p".to_vec()].into(), families: BTreeSet::new(), valid: crate::filter::ValidSelect::All, filter: None,
-        };
-        Alternative { condition: Condition::Guards(AssertionGroup::new(vec![Guard::Absent { predicate }]).unwrap()), on_false }
-    }
-
-    fn adds(on_false: Vec<Mutation>) -> Alternative {
-        let add = BoundedAdd {
-            bound_debits: Default::default(),
-            table: TableName { schema: "public".into(), name: "notes".into() },
-            place: b"p".to_vec(), id: b"a".to_vec(), column: "n".into(), delta: 1, min: 0, max: 10, overflow: Overflow::Refuse,
-            expires: None,
-            units_on_create: BTreeSet::new(),
-            bindings: Vec::new(),
-        };
-        Alternative { condition: Condition::Adds(BoundedAddGroup::new(vec![add]).unwrap()), on_false }
-    }
-
     #[test]
-    fn r97_admission_checks_erase_selectors_and_counter_creations() {
+    fn r97_admission_checks_erase_selectors() {
         use rtdb_value::error::{IncorrectKind, Kind};
 
-        assert!(validate_unit_ids([&erase()], &[]).unwrap_err().is(&Kind::Incorrect(IncorrectKind::UnitIdTooShort)));
-        let Condition::Adds(group) = adds(Vec::new()).condition else { unreachable!() };
-        let mut add = group.adds()[0].clone();
-        add.units_on_create.insert(vec![0; 7]);
-        assert!(validate_unit_ids([], &[add.clone()]).is_err());
-        assert!(validate_unit_ids([&Mutation::Add(add.clone())], &[]).is_err());
-        add.units_on_create = [vec![0; 8]].into();
-        assert!(validate_unit_ids([], &[add]).is_ok());
+        assert!(validate_unit_ids([&erase()]).unwrap_err().is(&Kind::Incorrect(IncorrectKind::UnitIdTooShort)));
     }
 
     #[test]
@@ -2274,7 +1905,7 @@ mod tests {
         let next = GenerationUnit { generation: 2, ..previous };
         let submit = Submit {
             fence_lineage: None, blinding: None,
-            database_id: [0; 32], retry_key: RetryIdentity::perpetual([1; 16]).unwrap(), guards: vec![], alternative: None, within: None,
+            database_id: [0; 32], retry_key: RetryIdentity::perpetual([1; 16]).unwrap(), guards: vec![], within: None,
             ops: vec![Mutation::Erase(EraseUnits {
                 units: [previous.to_unit(), next.to_unit()].into(), permit: [7; 32], hold: None,
                 requested_at: None,
@@ -2287,18 +1918,10 @@ mod tests {
     }
 
     #[test]
-    fn a_submit_erases_only_iff_it_has_an_operation_every_operation_of_either_branch_erases_and_its_condition_adds_nothing() {
-        assert!(erases_only(&[erase()], None));
-        assert!(erases_only(&[erase(), erase()], None));
-        assert!(erases_only(&[erase()], Some(&guarded(vec![erase()]))));
-        assert!(erases_only(&[], Some(&guarded(vec![erase()]))), "an erase-only alternative with no primary operation");
-        assert!(!erases_only(&[], None), "no operation");
-        assert!(!erases_only(&[], Some(&guarded(Vec::new()))), "no operation in either branch");
-        assert!(!erases_only(&[erase(), delete()], None), "an erase beside a delete");
-        assert!(!erases_only(&[delete()], None), "a delete");
-        assert!(!erases_only(&[erase()], Some(&guarded(vec![delete()]))), "the alternative deletes");
-        assert!(!erases_only(&[], Some(&guarded(vec![delete()]))), "an alternative that deletes, with no primary operation");
-        assert!(!erases_only(&[erase()], Some(&adds(vec![erase()]))), "a condition that adds");
+    fn only_a_nonempty_list_of_erases_is_an_erasure() {
+        assert!(!erases_only(&[]));
+        assert!(erases_only(&[erase()]));
+        assert!(!erases_only(&[erase(), delete()]));
     }
 
     /// ix-placeset SHARD handoff (R43, R57 §3): the owners' parts of one indexed guard fold into one deduplicated destination set,

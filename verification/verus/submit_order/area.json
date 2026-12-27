@@ -1,5 +1,5 @@
 {
-  "summary": "Typed routing preserves each submitted slot in its lane and keeps terminal erases after ordinary and deadline edits. Guard refusals recover the original position within the selected part. The judge resolves mandatory and unique conditions before binding the selected arm.",
+  "summary": "Order and ordinal checks for a guarded mutation list and standalone maintenance pages.",
   "caller_sources": [
     "rust/crates/typed/src/judge.rs",
     "rust/crates/typed/src/submit.rs",
@@ -11,18 +11,13 @@
   ],
   "required_functions": {
     "proof::arm::mandatory": "rust/crates/typed/src/judge/arm.rs",
-    "proof::arm::chosen": "rust/crates/typed/src/judge/arm.rs",
-    "proof::arm::binds_later": "rust/crates/typed/src/judge/arm.rs",
-    "proof::laws::deferred_bindings_require_a_choice": "verification/verus/submit_order/laws.rs",
     "proof::page::is_alone": "rust/crates/typed/src/submit/page.rs",
     "proof::page::is_filled": "rust/crates/typed/src/submit/page.rs",
     "proof::page::ascends": "rust/crates/typed/src/submit/page.rs",
     "proof::page::lies_between": "rust/crates/typed/src/submit/page.rs",
     "proof::page::tells_only_its_cut": "rust/crates/typed/src/submit/page.rs",
-    "proof::guard_order::part_of": "rust/crates/typed/src/submit/guard_order.rs",
-    "proof::guard_order::start": "rust/crates/typed/src/submit/guard_order.rs",
-    "proof::laws::guard_position": "verification/verus/submit_order/laws.rs",
-    "proof::order::bounded_slot": "rust/crates/typed/src/submit/order.rs"
+    "proof::order::bounded_slot": "rust/crates/typed/src/submit/order.rs",
+    "proof::laws::a_receipt_keeps_the_mutation_ordinal": "verification/verus/submit_order/laws.rs"
   },
   "controls": {
     "mandatory_refusal_is_a_duplicate": {
@@ -38,57 +33,6 @@
         {
           "file": "rust/crates/typed/src/judge/arm.rs",
           "function": "mandatory",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "duplicate_beats_missing_evidence": {
-      "defect": "A duplicate can choose the alternative while another check lacks evidence.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/judge/arm.rs",
-          "find": "if unread { Together::Unread } else if duplicate { Together::Duplicate }",
-          "replace": "if duplicate { Together::Duplicate } else if unread { Together::Unread }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/judge/arm.rs",
-          "function": "chosen",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "defer_alternative_bindings": {
-      "defect": "The alternative can postpone its own bindings.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/judge/arm.rs",
-          "find": "    primary && alternative && conditional && binds\n",
-          "replace": "    alternative && conditional && binds\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/judge/arm.rs",
-          "function": "binds_later",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "timed_maintenance": {
-      "defect": "A maintenance page carries a client time window.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/page.rs",
-          "find": "    operations == 1 && guards == 0 && !alternative && !within\n",
-          "replace": "    operations == 1 && guards == 0 && !alternative\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/page.rs",
-          "function": "is_alone",
           "category": "postcondition not satisfied"
         }
       ]
@@ -144,57 +88,6 @@
         }
       ]
     },
-    "disclose_alternative": {
-      "defect": "A receipt whose fingerprint also covers another arm is treated as disclosing only its cut.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/page.rs",
-          "find": "    guards == 0 && !alternative && cancelled == 0 && only_erases\n",
-          "replace": "    guards == 0 && cancelled == 0 && only_erases\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/page.rs",
-          "function": "tells_only_its_cut",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "primary_ends_one_guard_late": {
-      "defect": "The first alternative observation is charged to the primary arm.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/guard_order.rs",
-          "find": "index - selection < primary",
-          "replace": "index - selection <= primary"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/guard_order.rs",
-          "function": "part_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "saturation_restarts_guard_numbering": {
-      "defect": "When the two preceding lengths overflow, the alternative starts at zero.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/guard_order.rs",
-          "find": "Part::Alternative => selection.saturating_add(primary),",
-          "replace": "Part::Alternative => if primary > usize::MAX - selection { 0 } else { selection + primary },"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/guard_order.rs",
-          "function": "start",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "one_past_the_arm": {
       "defect": "The original index can equal the number of submitted mutations.",
       "mutate": [
@@ -208,23 +101,6 @@
         {
           "file": "rust/crates/typed/src/submit/order.rs",
           "function": "bounded_slot",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "law_position_keeps_global_index": {
-      "defect": "Returns the global index inside each part.",
-      "mutate": [
-        {
-          "file": "verification/verus/submit_order/laws.rs",
-          "find": "(part, index - base)",
-          "replace": "(part, index)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/submit_order/laws.rs",
-          "function": "guard_position",
           "category": "postcondition not satisfied"
         }
       ]

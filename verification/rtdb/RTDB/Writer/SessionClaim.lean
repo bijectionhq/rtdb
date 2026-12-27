@@ -18,7 +18,7 @@ theorem retry_iff_resolution_missed (digest single empty session missed : Bool)
       digest = true ∧ single = true ∧ empty = true ∧ missed = true := by
   simp [vacant, shape, resolution, and_assoc]
 
-theorem alternative_writes_consume_the_key (digest single session missed : Bool)
+theorem nonempty_writes_consume_the_key (digest single session missed : Bool)
     (shape : session = true ↔ resolution digest single false) : ¬ vacant false session missed := by
   simp [vacant, shape, resolution]
 

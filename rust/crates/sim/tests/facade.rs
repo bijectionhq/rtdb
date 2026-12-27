@@ -27,7 +27,7 @@ fn define() -> Mutation {
 fn put(id: u8, text: &str) -> Mutation {
     Mutation::Put { table: table(), row: PutRow {
         id: vec![id], place: PLACE.to_vec(), units: [vec![id]].into(), valid_from: None, valid_to: None, expires: None,
-        columns: [("text".into(), Term::Value(Value::Utf8(text.into())))].into(), bound_debits: Default::default(),
+        columns: [("text".into(), Term::Value(Value::Utf8(text.into())))].into(),
     } }
 }
 
@@ -36,7 +36,7 @@ fn request(database: &SimHandle, tag: u8, ops: Vec<Mutation>) -> Submit {
     token[1] = tag;
     Submit {
         database_id: LogId::of(database.id()).bytes(), retry_key: RetryIdentity::perpetual(token).unwrap(),
-        guards: vec![], alternative: None, within: None, ops, fence_lineage: None, blinding: None,
+        guards: vec![], within: None, ops, fence_lineage: None, blinding: None,
     }
 }
 

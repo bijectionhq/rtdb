@@ -490,12 +490,6 @@ message Outcome {
   }
 }
 
-enum Branch {
-  BRANCH_UNSPECIFIED = 0;
-  BRANCH_PRIMARY = 1;
-  BRANCH_ALTERNATIVE = 2;
-}
-
 enum WindowSide {
   WINDOW_SIDE_UNSPECIFIED = 0;
   WINDOW_SIDE_EARLY = 1;
@@ -541,13 +535,6 @@ message RowDeadlineCancelled {
 message CancelledDeadline {
   optional RowDeadlineAddress address = 1;
   optional ArmedDeadline armed = 2;
-}
-
-enum SubmitSite {
-  SUBMIT_SITE_UNSPECIFIED = 0;
-  SUBMIT_SITE_CONDITION = 1;
-  SUBMIT_SITE_PRIMARY = 2;
-  SUBMIT_SITE_ALTERNATIVE = 3;
 }
 
 // Why an adapter submission was refused.
@@ -596,13 +583,15 @@ message AdapterRefusal {
     repeated TypedValue scope = 3;
     optional bool full = 4;
     repeated uint32 contributing_mutation_indices = 5;
-    repeated uint32 contributing_condition_add_indices = 6;
+    reserved 6;
+    reserved "contributing_condition_add_indices";
     Crossing first_crossing = 7;
     optional bool exact_bound = 8;
     message Crossing {
       optional uint32 mutation_index = 1;
       optional uint64 headroom = 2;
-      SubmitSite site = 3;
+      reserved 3;
+      reserved "site";
     }
   }
   oneof kind {
@@ -637,7 +626,8 @@ message AdapterRefusal {
     FenceRefusal fence = 28;
     uint64 zero_vector = 30;
   }
-  optional SubmitSite site = 23;
+  reserved 23;
+  reserved "site";
 }
 
 // What a receipt says of an adapter submission beyond its cut: only a recorded outcome is stored.
@@ -645,13 +635,15 @@ message AdapterEvidence {
   message Applied {
     reserved 8, 10;
     reserved "fit_denials", "escrow";
-    optional Branch branch = 1;
+    reserved 1;
+    reserved "branch";
     optional bytes batch_digest = 2;
     repeated AddResult adds = 3;
     repeated RowDeadlineEdited row_deadlines = 4;
     repeated bytes erasures = 5;
     repeated RowDeadlineCancelled cancelled = 6;
-    repeated AddResult condition_adds = 7;
+    reserved 7;
+    reserved "condition_adds";
     repeated FenceState fences = 9;
   }
   oneof kind {
@@ -777,7 +769,7 @@ message TransactionRecord {
   // How many entries each of these lists has. A list that got lost is refused, and never read as an empty one.
   optional uint64 receipt_units_count = 19;
   optional uint64 ended_labels_count = 20;
-  // The copies that the erases of the applied arm made in the hold table, those of the records ahead of it included. Required,
+  // The copies that the erases of the batch made in the hold table, those of the records ahead of it included. Required,
   // zero as well. Its ledger entry repeats it. The submit frame and the receipt do not.
   optional uint64 retained_copies = 22;
 }
@@ -1242,17 +1234,7 @@ enum Overflow {
 
 // Update only an existing live Int64 field. Bounds are inclusive.
 // Missing bounds extend to the respective Int64 limit. Overflow refuses.
-message FieldDelta {
-  optional TypedTable table = 1;
-  optional bytes place = 2;
-  optional bytes id = 3;
-  optional string column = 4;
-  optional sint64 delta = 5;
-  optional sint64 min_bound = 6;
-  optional sint64 max_bound = 7;
-}
-
-message BoundedAdd {
+message AtomicAdd {
   optional TypedTable table = 1;
   optional bytes place = 2;
   optional bytes id = 3;
@@ -1260,12 +1242,8 @@ message BoundedAdd {
   optional sint64 delta = 5;
   optional sint64 min = 6;
   optional sint64 max = 7;
-  optional Overflow overflow = 8;
-  // The row's absolute expiry in microseconds; absent for an add that sets none.
-  optional sint64 expires = 9;
-  repeated bytes units_on_create = 10;
-  repeated BoundGroup bound_debits = 11;
-  repeated Mutation.BindingRef bindings = 12;
+  reserved 8 to 12;
+  reserved "overflow", "expires", "units_on_create", "bound_debits", "bindings";
 }
 
 message LegalHold {
@@ -1341,11 +1319,6 @@ message UniqueCondition {
   repeated TypedValue values = 4;
 }
 
-message UniqueGroup {
-  repeated UniqueCondition tuples = 1;
-}
-
-// A declared change interest, or its end. The deadline names it.
 message InterestEdit {
   message Places { repeated bytes place = 1; }
   message Declare {
@@ -1453,8 +1426,7 @@ message Mutation {
     DropTable drop_table = 2;
     Put put = 3;
     Delete delete = 4;
-    FieldDelta delta = 25;
-    BoundedAdd add = 5;
+    AtomicAdd atomic_add = 28;
     EraseUnits erase = 6;
     RowDeadlineEdit row_deadline = 7;
     SweepExpired sweep_expired = 8;
@@ -1464,7 +1436,6 @@ message Mutation {
     InterestEdit interest = 13;
     rtdb.fold.FenceEdits.Operation fence = 15;
     SetGlobal set_global = 17;
-    TypedGuard observe = 18;
     PutBound put_bound = 19;
     ExpireIndexStage expire_index_stage = 20;
     rtdb.fold.OwnerCounterAdd add_owner_counter = 21;
@@ -1473,33 +1444,8 @@ message Mutation {
     ReclaimBounds reclaim_bounds = 26;
     SeedBound seed_bound = 27;
   }
-  repeated BoundGroup bound_debits = 23;
-}
-
-message BoundGroup {
-  optional TypedTable table = 1;
-  optional string index = 2;
-  repeated TypedValue scope = 3;
-}
-
-message Alternative {
-  message Guards {
-    repeated TypedGuard guards = 1;
-  }
-  message Adds {
-    repeated BoundedAdd adds = 1;
-    // Identity for receipt comparison only. Never executable after decoding.
-    optional bytes procedure_digest = 2;
-  }
-  reserved 5, 7, 8;
-  reserved "fits_bound", "admitted_bound_fit", "scoped_unique";
-  oneof condition {
-    Guards guards = 1;
-    Adds adds = 2;
-    UniqueCondition require_unique = 4;
-    UniqueGroup require_unique_all = 6;
-  }
-  repeated Mutation on_false = 3;
+  reserved 5, 18, 23, 25;
+  reserved "add", "observe", "bound_debits", "delta";
 }
 
 message HistoryWindow {
@@ -1520,7 +1466,8 @@ message Submit {
   optional bytes retry_key = 2;
   repeated TypedGuard guards = 3;
   repeated Mutation ops = 4;
-  optional Alternative alternative = 5;
+  reserved 5;
+  reserved "alternative";
   optional HistoryWindow within = 6;
   // The requester's value, which only the request itself carries. A record has at most one part's value, made from it.
   optional bytes blinding = 7;
@@ -1530,7 +1477,8 @@ message Submit {
 message PublicationPart {
   repeated TypedGuard guards = 1;
   repeated Mutation ops = 2;
-  optional Alternative alternative = 3;
+  reserved 3;
+  reserved "alternative";
   reserved 4;
   reserved "reader_scope_token";
   reserved 5;
@@ -1840,20 +1788,16 @@ message GuardedWrite {
 
 // ---- The recorded request.
 
-// One arm of a typed submission. A primary arm has the bounded adds of the condition that selects it. An alternative arm
-// says whether it is the empty denial of a procedure.
 message RequestArm {
   repeated Mutation ops = 1;
-  repeated BoundedAdd condition_adds = 2;
-  reserved 3;
-  reserved "fit";
-  optional bool denies_procedure = 4;
+  reserved 2, 3, 4;
+  reserved "condition_adds", "fit", "denies_procedure";
 }
 
-// A submission's guards and its condition without that condition's bounded adds. A record holds only its commitment.
 message RequestPremises {
   repeated TypedGuard guards = 1;
-  Alternative condition = 2;
+  reserved 2;
+  reserved "condition";
 }
 
 // What a submission's fingerprint is the digest of. Each part enters it through its commitment.
@@ -1864,7 +1808,8 @@ message SubmitCommitments {
   optional string fence_lineage = 4;
   optional bytes premises = 5;
   optional bytes primary = 6;
-  optional bytes alternative = 7;
+  reserved 7;
+  reserved "alternative";
 }
 
 // What a record keeps of a typed submission: the arm its answer applied, and a commitment to every other part. No field
@@ -1880,22 +1825,20 @@ message RecordedSubmission {
   optional FencePremises fences = 7;
   optional bytes publication_manifest = 8;
   optional bytes publication_intent = 9;
-  // Absent for a submission without guards and alternative.
+  // Absent for a submission without guards.
   optional bytes premises = 10;
   // Absent exactly where the arm is kept below.
   optional bytes primary = 11;
-  // Absent where the arm is kept below or the submission has no alternative.
-  optional bytes alternative = 12;
+  reserved 12, 14, 16;
+  reserved "alternative", "applied_alternative", "full_alternative";
   oneof kept {
     RequestArm applied_primary = 13;
-    RequestArm applied_alternative = 14;
     RequestArm full_primary = 15;
-    RequestArm full_alternative = 16;
   }
   // The value that blinds the commitment to the kept arm, made one-way from the requester's. It opens no other commitment.
   // Absent where the request had no blinding value or no arm is kept.
   optional bytes blinding = 17;
-  // Whether either arm names a binding point, the withheld arm included. Absent where neither does.
+  // Whether the submitted operations name a binding point, even when withheld.
   optional bool names_binding = 18;
 }
 
@@ -2063,19 +2006,22 @@ message SubmitFrame {
   reserved 12;
   reserved "staged";
   message Writes {
-    optional Branch branch = 1;
+    reserved 1;
+    reserved "branch";
     repeated Write writes = 2;
     repeated AddResult adds = 3;
     repeated RowDeadlineEdited row_deadlines = 4;
     repeated bytes erasures = 5;
     repeated RowDeadlineCancelled cancelled = 6;
-    repeated AddResult condition_adds = 7;
+    reserved 7;
+    reserved "condition_adds";
     reserved 8;
     reserved "fit_denials";
     enum EmptyOrder {
       EMPTY_ORDER_UNSPECIFIED = 0;
       EMPTY_ORDER_INTEREST = 1;
-      EMPTY_ORDER_PROCEDURE_DENIAL = 2;
+      reserved 2;
+      reserved "EMPTY_ORDER_PROCEDURE_DENIAL";
     }
     reserved 9;
     EmptyOrder empty_order = 10;

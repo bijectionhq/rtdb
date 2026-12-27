@@ -26,7 +26,6 @@
     "proof::standing_w41_step::begin": "rust/crates/cell-records/src/standing/standing_w41_step.rs",
     "proof::principal_w41_step::charged": "rust/crates/trust/src/principal/principal_w41_step.rs",
     "proof::principal_w41_step::reads_footprint": "rust/crates/trust/src/principal/principal_w41_step.rs",
-    "proof::submit_w41_step::selection_guards": "rust/crates/typed/src/submit/submit_w41_step.rs",
     "proof::submit_w41_step::is_unbounded": "rust/crates/typed/src/submit/submit_w41_step.rs",
     "proof::node_heads_w41_step::stands_at": "rust/crates/cell/src/lifecycle/node_heads/node_heads_w41_step.rs",
     "proof::signing_domain_w41_step::can_begin": "rust/crates/crypto/src/signing_domain/signing_domain_w41_step.rs",
@@ -150,23 +149,6 @@
         {
           "file": "rust/crates/trust/src/principal/principal_w41_step.rs",
           "function": "reads_footprint",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41-c07-submit-selection-guards": {
-      "defect": "Loses the guards of the condition where the count is full.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/submit_w41_step.rs",
-          "find": "{ usize::MAX } else { common + conditional }",
-          "replace": "{ 0 } else { common + conditional }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/submit_w41_step.rs",
-          "function": "selection_guards",
           "category": "postcondition not satisfied"
         }
       ]

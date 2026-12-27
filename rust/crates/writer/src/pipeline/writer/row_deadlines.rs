@@ -129,16 +129,16 @@ impl DeadlineEdits {
     fn of_transaction(tx: &rtdb_tx::transact::ResolvedTransact) -> Result<Option<Self>> {
         let removals = tx.row_removals();
         let row_deadlines = match tx.receipt().adapter.as_ref() {
-            Some(rtdb_typed::submit::Evidence::Applied { branch, row_deadlines, .. }) if !row_deadlines.is_empty() => {
-                Some((*branch, row_deadlines.clone()))
+            Some(rtdb_typed::submit::Evidence::Applied { row_deadlines, .. }) if !row_deadlines.is_empty() => {
+                Some(row_deadlines.clone())
             }
             _ => None,
         };
-        let Some((branch, row_deadlines)) = row_deadlines else {
+        let Some(row_deadlines) = row_deadlines else {
             return Ok((!removals.is_empty()).then(|| Self::transaction(removals, Vec::new())));
         };
         let request = tx.recorded_request().ok_or_else(invalid_frame)?.decode()?;
-        let ops = request.submission().and_then(|submission| submission.applied_ops(branch)).ok_or_else(invalid_frame)?;
+        let ops = request.submission().and_then(|submission| submission.applied_ops()).ok_or_else(invalid_frame)?;
         let edits = row_deadlines.iter().map(|receipt| {
             let Some(Mutation::RowDeadline(edit)) = ops.get(receipt.mutation_ordinal as usize) else { return Err(invalid_frame()); };
             Ok((edit.clone(), receipt.clone()))

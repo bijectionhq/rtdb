@@ -11,7 +11,7 @@
 
 use crate::fence::{FenceId, FenceKey, FenceLineage, FenceNamespace, FenceState, FenceValue};
 use crate::submit::{
-    AddResult, Branch, DeadlineMinimumArm, Evidence, Key, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdited,
+    AddResult, DeadlineMinimumArm, Evidence, Key, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdited,
 };
 use rtdb_history::row_deadline::Armed;
 use rtdb_value::{coord::{DatabaseId, Version}, framing::Framing, hash::Digest, hashing::Hashing, id::TableRef};
@@ -75,10 +75,10 @@ pub open spec fn cancelled_layout(ordinal: Seq<u8>, address: Seq<u8>, armed: Seq
 
 // lean-link: decision_encoding = RTDB.Transaction.DecisionEncoding.applied
 pub open spec fn applied_layout(
-    batch: Seq<u8>, adds: Seq<Seq<u8>>, condition_adds: Seq<Seq<u8>>, row_deadlines: Seq<Seq<u8>>, cancelled: Seq<Seq<u8>>,
+    batch: Seq<u8>, adds: Seq<Seq<u8>>, row_deadlines: Seq<Seq<u8>>, cancelled: Seq<Seq<u8>>,
     erasures: Seq<Seq<u8>>, fences: Seq<Seq<u8>>, admission: Option<Seq<u8>>,
 ) -> Seq<u8> {
-    tagged_layout(1u8, batch + many_layout(adds) + many_layout(condition_adds) + many_layout(row_deadlines)
+    tagged_layout(1u8, batch + many_layout(adds) + many_layout(row_deadlines)
         + many_layout(cancelled) + many_layout(erasures) + many_layout(fences)
         + option_layout(admission))
 }
@@ -105,9 +105,6 @@ pub open spec fn class_code(class: RefusalClass) -> u8 {
     }
 }
 
-pub open spec fn branch_code(branch: Branch) -> u8 {
-    match branch { Branch::Primary => 0u8, Branch::Alternative => 1u8 }
-}
 
 pub open spec fn minimum_code(minimum: Option<DeadlineMinimumArm>) -> u8 {
     match minimum {
@@ -170,9 +167,9 @@ pub open spec fn outcome_bytes(outcome: Outcome<'_>) -> Seq<u8> {
     match outcome {
         Outcome::Applied { evidence, admission } => match *evidence {
             Evidence::Applied {
-                head: _, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fences,
+                head: _, batch_digest, adds, row_deadlines, cancelled, erasures, fences,
             } => applied_layout(
-                seq![branch_code(branch)] + batch_digest@, all(adds@, add_bytes()), all(condition_adds@, add_bytes()),
+                batch_digest@, all(adds@, add_bytes()),
                 all(row_deadlines@, edited_bytes()), all(cancelled@, cancelled_bytes()), all(erasures@, erasure_bytes()),
                 all(fences@, fence_bytes()),
                 match admission { None => None, Some(admission) => Some(framed_layout(admission@)) },
@@ -447,31 +444,25 @@ fn encoding(domain: &[u8], binding: &Binding, key: &[u8], outcome: &Outcome<'_>)
     match outcome {
         Outcome::Applied { evidence, admission } => match *evidence {
             Evidence::Applied {
-                head: _, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fences,
+                head: _, batch_digest, adds, row_deadlines, cancelled, erasures, fences,
             } => {
                 to.tag(1);
-                to.tag(match branch { Branch::Primary => 0, Branch::Alternative => 1 });
                 to.fixed(batch_digest);
                 #[cfg(all(verus_keep_ghost, typed_area))]
                 proof_decl! {
                     let ghost tag_prefix = header + seq![1u8];
-                    let ghost mut body = seq![branch_code(*branch)] + batch_digest@;
+                    let ghost mut body = batch_digest@;
                 }
                 #[cfg(all(verus_keep_ghost, typed_area))]
                 proof! {
-                    seq_assoc(tag_prefix, seq![branch_code(*branch)], batch_digest@);
                     assert(to@ == tag_prefix + body);
                 }
                 put_adds(&mut to, adds.as_slice());
-                put_adds(&mut to, condition_adds.as_slice());
                 #[cfg(all(verus_keep_ghost, typed_area))]
                 proof! {
                     let p1 = many_layout(all(adds@, add_bytes()));
                     seq_assoc(tag_prefix, body, p1);
                     body = body + p1;
-                    let p2 = many_layout(all(condition_adds@, add_bytes()));
-                    seq_assoc(tag_prefix, body, p2);
-                    body = body + p2;
                     assert(to@ == tag_prefix + body);
                 }
                 put_deadlines(&mut to, row_deadlines.as_slice());

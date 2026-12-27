@@ -21,10 +21,8 @@
     "proof::family_typed_step::union_selector_verdict": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::stage_owner_len_valid": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::global_key_len_valid": "rust/crates/tx/src/family/typed_step.rs",
-    "proof::family_typed_step::outer_bound_debits_allowed": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::define_mutation_kind": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::prepare_index_coverage_valid": "rust/crates/tx/src/family/typed_step.rs",
-    "proof::family_typed_step::has_request_premises": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::cancelled_deadline_valid": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::staged_indexes_unique": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::kept_group_valid": "rust/crates/tx/src/family/typed_step.rs",
@@ -203,23 +201,6 @@
         }
       ]
     },
-    "family_typed_step_outer_bound_debits_allowed_breaks_postcondition": {
-      "defect": "Outer bound debits are admitted on non-put mutations.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
-          "find": "    bound_debits_empty || is_put\n}",
-          "replace": "    bound_debits_empty || !is_put\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
-          "function": "outer_bound_debits_allowed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "family_typed_step_define_mutation_kind_breaks_postcondition": {
       "defect": "Define mutation ignores visibility when coverage is empty.",
       "mutate": [
@@ -250,23 +231,6 @@
         {
           "file": "rust/crates/tx/src/family/typed_step.rs",
           "function": "prepare_index_coverage_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "family_typed_step_has_request_premises_breaks_postcondition": {
-      "defect": "Request premise check ignores alternative branch.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
-          "find": "    !guards_empty || has_alternative\n}",
-          "replace": "    !guards_empty\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
-          "function": "has_request_premises",
           "category": "postcondition not satisfied"
         }
       ]

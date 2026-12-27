@@ -33,7 +33,6 @@ verus! {
         pub edits: Seq<Edit>,
         /// A client mutation of a table, which declares each of its debits.
         pub client: bool,
-        pub declared: spec_fn(int) -> bool,
         pub at: S,
     }
 
@@ -72,9 +71,9 @@ verus! {
     }
 
     impl<S> Op<S> {
-        /// A growing group refuses past its maximum exactly when its client declared that.
+        /// Client increases must stay within the maximum.
         pub(super) open spec fn refuses(self, group: int) -> bool {
-            net(self.edits, group) > 0 && self.client && (self.declared)(group)
+            net(self.edits, group) > 0 && self.client
         }
 
         pub(super) open spec fn step(self, group: int) -> Step<S> {
@@ -120,7 +119,7 @@ verus! {
         if n <= 0 { exposure } else { level(ops, group, exposure, n - 1) + net(ops[n - 1].edits, group) }
     }
 
-    /// Operation `n` declared a refusable debit that its own writes and those before it take past the group's maximum.
+    /// Operation `n` caused a refusable debit that its own writes and those before it take past the group's maximum.
     pub(super) open spec fn overruns<S>(ops: Seq<Op<S>>, group: int, exposure: int, n: int) -> bool {
         &&& ops[n].refuses(group)
         &&& level(ops, group, exposure, n + 1) > limit(ops[n].edits, group)->0
@@ -430,17 +429,6 @@ impl Changes {
     }
 }
 
-/// Whether an operation's change refuses past the maximum. `None` for a client's rise that it did not declare.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is None == (delta > 0 && client && !declared),
-        out matches Some(refuses) ==> refuses == (delta > 0 && client && declared),
-))]
-pub(super) fn rule(delta: i128, client: bool, declared: bool) -> Option<bool> {
-    if delta <= 0 || !client { return Some(false); }
-    if declared { Some(true) } else { None }
-}
-
 /// How an operation's change of a group is judged.
 pub(super) struct Charge {
     /// It refuses past the maximum.
@@ -452,17 +440,12 @@ pub(super) struct Charge {
 /// A bound that a stage is seeding refuses nothing, and no refusal names what raised it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        seeding ==> (out matches Some(charge) && !charge.refuses && !charge.contributes),
-        !seeding ==> out is None == (delta > 0 && client && !declared),
-        !seeding ==> (out matches Some(charge) ==> charge.refuses == (delta > 0 && client && declared)
-            && charge.contributes == (delta > 0)),
+        out.refuses == (!seeding && delta > 0 && client),
+        out.contributes == (!seeding && delta > 0),
 ))]
-pub(super) fn charge(seeding: bool, delta: i128, client: bool, declared: bool) -> Option<Charge> {
-    if seeding { return Some(Charge { refuses: false, contributes: false }); }
-    match rule(delta, client, declared) {
-        Some(refuses) => Some(Charge { refuses, contributes: delta > 0 }),
-        None => None,
-    }
+pub(super) fn charge(seeding: bool, delta: i128, client: bool) -> Charge {
+    let contributes = !seeding && delta > 0;
+    Charge { refuses: contributes && client, contributes }
 }
 
 /// Every group's history, by group in opening order.
@@ -662,14 +645,10 @@ mod tests {
 
     #[test]
     fn a_seeding_bound_refuses_nothing_and_any_other_rise_contributes() {
-        let judged = |seeding, delta, client, declared| {
-            charge(seeding, delta, client, declared).map(|charge| (charge.refuses, charge.contributes))
-        };
-        assert_eq!(judged(true, 5, true, false), Some((false, false)));
-        assert_eq!(judged(false, 5, true, false), None);
-        assert_eq!(judged(false, 5, true, true), Some((true, true)));
-        assert_eq!(judged(false, 5, false, false), Some((false, true)));
-        assert_eq!(judged(false, -5, true, false), Some((false, false)));
+        assert!(!charge(true, 5, true).contributes);
+        assert!(charge(false, 5, true).refuses);
+        assert!(charge(false, 5, false).contributes);
+        assert!(!charge(false, -5, true).refuses);
     }
 
     #[test]

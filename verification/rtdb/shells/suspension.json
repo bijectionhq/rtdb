@@ -299,7 +299,6 @@
       "require": {
         "transaction admission is the write kind": "pub\\(super\\)\\s+fn\\s+transact_kind\\(request:\\s+&GuardedWrite\\)\\s+->\\s+RequestKind\\s+\\{\\s+let\\s+Some\\(\\(_,\\s+submit\\)\\)\\s+=\\s+request\\.adapter_submit\\(\\)\\s+else\\s+\\{\\s+return\\s+RequestKind::Write\\s+\\};[^}]*?\\s+if\\s+erase_only\\s+\\{\\s+RequestKind::Erasure\\s+\\}\\s+else\\s+\\{\\s+RequestKind::Write\\s+\\}",
         "both commit paths enforce the append backstop": "async\\s+fn\\s+commit_one\\([\\s\\S]*?Ask::Append\\(write\\)\\s+=>\\s+writes\\.land\\(writer_epoch,\\s+vec!\\[write\\]\\)\\.await[\\s\\S]*?async\\s+fn\\s+commit_group\\([^{]*\\{\\s+Box::pin\\(async\\s+move\\s+\\{\\s+self\\.land\\(writer_epoch,\\s+writes\\)\\.await[\\s\\S]*?async\\s+fn\\s+land\\([\\s\\S]*?write_view\\(\\)\\.append_authority\\(writer_epoch\\.epoch\\)\\s+\\{[\\s\\S]*?authority\\.append\\(writes\\)\\.await",
-        "the erasure transaction kind requires erase-only operations": "pub\\(super\\)\\s+fn\\s+transact_kind\\(request:\\s+&GuardedWrite\\)\\s+->\\s+RequestKind\\s+\\{\\s+let\\s+Some\\(\\(_,\\s+submit\\)\\)\\s+=\\s+request\\.adapter_submit\\(\\)\\s+else\\s+\\{\\s+return\\s+RequestKind::Write\\s+\\};\\s+let\\s+erase_only\\s+=\\s+request\\.otherwise\\.is_empty\\(\\)\\s+&&\\s+rtdb_typed::submit::erases_only\\(&submit\\.ops,\\s+submit\\.alternative\\.as_ref\\(\\)\\);\\s+if\\s+erase_only\\s+\\{\\s+RequestKind::Erasure\\s+\\}\\s+else\\s+\\{\\s+RequestKind::Write\\s+\\}",
         "the append admission judges each write of a group": "frames\\.push\\(Frame::new\\([\\s\\S]{0,300}?for\\s+Frame\\s+\\{\\s+write,\\s+\\.\\.\\s+\\}\\s+in\\s+&frames\\s+\\{\\s+crate::pipeline::suspension::require_append_admitted\\(self\\.admission,\\s+&self\\.db_log,\\s+&write\\.entry\\.record,\\s+write\\.sections\\(\\)\\)\\s+\\.map_err\\(AttemptError::BeforeAppend\\)\\?;\\s+\\}\\s+let\\s+lower\\s+="
       }
     },
@@ -310,14 +309,6 @@
       "require": {
         "transaction admission requires erase only operations": "pub\\(in crate::pipeline\\)\\s+fn\\s+admit\\(&self,\\s+request:\\s+&GuardedWrite\\)\\s+->\\s+Result<Admission>\\s+\\{\\s+self\\.database\\.require_admitted\\(transact_kind\\(request\\)\\)\\?;",
         "a write admitted from a prepared decision requires erase only operations too": "pub\\(super\\)\\s+fn\\s+admit_prepared\\((?:(?!\\{)[\\s\\S])*\\)\\s+->\\s+Result<\\(Admission,\\s+bool\\)>\\s+\\{\\s+self\\.database\\.require_admitted\\(transact_kind\\(request\\)\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed/src/submit.rs"
-      ],
-      "require": {
-        "a suspended transaction checks both operation branches": "pub\\s+fn\\s+all_ops\\(&self\\)\\s+->\\s+impl\\s+Iterator<Item\\s+=\\s+&Mutation>\\s+\\{\\s+self\\.ops\\.iter\\(\\)\\.chain\\(self\\.alternative\\.iter\\(\\)\\.flat_map\\(\\|alternative\\|\\s+&alternative\\.on_false\\)\\)\\s+\\}[\\s\\S]*?pub\\s+fn\\s+all_adds\\(&self\\)\\s+->\\s+impl\\s+Iterator<Item\\s+=\\s+&BoundedAdd>\\s+\\{\\s+let\\s+condition\\s+=\\s+match\\s+self\\.alternative\\.as_ref\\(\\)\\.map\\(\\|alternative\\|\\s+&alternative\\.condition\\)\\s+\\{\\s+Some\\(Condition::Adds\\(group\\)\\)\\s+=>\\s+group\\.adds\\(\\),\\s+_\\s+=>\\s+&\\[\\],\\s+\\};\\s+condition\\.iter\\(\\)\\.chain\\(self\\.all_ops\\(\\)"
       }
     },
     {
@@ -490,7 +481,7 @@
         "rust/crates/adapter-server/src/protocol/native.rs"
       ],
       "require": {
-        "the writer lowers a submit's branches as the wake lowers them": "(?s)transaction: decode_transaction\\(request, frame\\.within, append_bytes, memory\\),.*?pub fn required_rights\\(&self\\) -> RightSet \\{\\s*self\\.order\\.as_ref\\(\\)\\s*\\.and_then\\(\\|order\\| order\\.transaction\\.as_ref\\(\\)\\.ok\\(\\)\\)\\s*\\.map_or_else\\(\\|\\| RightSet::only\\(Right::Write\\), SubmitTransaction::required_rights\\).*?writes: !tx::erases_only\\(&self\\.ops, self\\.alternative\\.as_ref\\(\\)\\).*?fn decode_transaction\\(.*?\\{\\s*let rows = bounded_rows\\(request, append_bytes, memory\\)\\?;\\s*let \\(ops, alternative\\) = lower_branches\\(request, &rows\\)\\?;\\s*Ok\\(SubmitTransaction \\{[^}]*?\\s+ops,\\s+alternative,"
+        "the writer lowers a submit's branches as the wake lowers them": "(?s)transaction: decode_transaction\\(request, frame\\.within, append_bytes, memory\\),.*?pub fn required_rights\\(&self\\) -> RightSet \\{\\s*self\\.order\\.as_ref\\(\\)\\s*\\.and_then\\(\\|order\\| order\\.transaction\\.as_ref\\(\\)\\.ok\\(\\)\\)\\s*\\.map_or_else\\(\\|\\| RightSet::only\\(Right::Write\\), SubmitTransaction::required_rights\\).*?writes: !tx::erases_only\\(&self\\.ops\\).*?fn decode_transaction\\(.*?\\{\\s*let rows = bounded_rows\\(request, append_bytes, memory\\)\\?;\\s*let ops = decode_ops\\(request, &rows\\)\\?;\\s*Ok\\(SubmitTransaction \\{[^}]*?\\s+ops,"
       }
     },
     {

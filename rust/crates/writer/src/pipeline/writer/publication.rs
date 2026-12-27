@@ -702,7 +702,7 @@ impl WriterCore {
         let resolved = self.apply_serial_transaction(&request, order, rtdb_tx_contract::premises::FreshPremises::NONE).await.map_err(publish_order_failure)?;
         let again = match &resolved.receipt.adapter {
             Some(rtdb_typed::submit::Evidence::Unrecorded(refusal)) => {
-                let (_, cause) = refusal.site_and_cause();
+                let cause = refusal;
                 publication_flow_step::publish_retry_again(
                     matches!(cause, rtdb_typed::submit::Refusal::DescendantBindingUnread { .. }),
                     matches!(cause, rtdb_typed::submit::Refusal::BindingProbeRetired),

@@ -1,6 +1,6 @@
 //! Laws that hold between the decisions of the five production callers.
 
-use crate::{columnar_step, fields_step, followers_step, plaintext_cache_step, recorded_step};
+use crate::{columnar_step, fields_step, followers_step, plaintext_cache_step};
 use vstd::prelude::*;
 
 verus! {
@@ -87,13 +87,6 @@ proof fn a_feed_name_is_one_component(name: Seq<u8>, i: int)
     ensures name[i] != 47, name[i] != 0,
 {
     assert(fields_step::feed_byte(name[i]));
-}
-
-/// A record that keeps the primary arm and withholds none has no second arm.
-proof fn a_whole_record_has_one_arm(primary: bool, withheld: bool)
-    requires recorded_step::whole(primary, withheld),
-    ensures !recorded_step::second(withheld, !primary),
-{
 }
 
 /// Batches are counted one by one, and the sum is that of all of them.

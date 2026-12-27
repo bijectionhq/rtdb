@@ -13,7 +13,7 @@ use super::{*, closing_step::{Ahead, Closing, closing, is_leg_live, runs_from}};
 /// An answer that records nothing: a replay, a validation or an unrecorded refusal, at the decision's head.
 pub(in crate::transact) fn answer(key: &RetryIdentity, cut: Cut, evidence: Evidence) -> Receipt {
     let outcome = match &evidence {
-        Evidence::Unrecorded(cause) if matches!(cause.site_and_cause().1, Refusal::IndexBuilding { .. }) =>
+        Evidence::Unrecorded(cause) if matches!(cause, Refusal::IndexBuilding { .. }) =>
             Outcome::Refused { error: index_building() },
         _ => Outcome::Then,
     };
@@ -144,9 +144,6 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
         match SubmitJudge::judge_at_with_fences(&predecessor, visibility, admitted, now, fingerprint, assign,
             Some(Version(position)), adapter.work.as_ref(), adapter.generation_lease.as_ref().and_then(|lease| lease.at(census_moment?)),
             || fence_gate.judge(view.meta(), &adapter.fences.claims)) {
-            Err(Refusal::ArmObservationsUnread(branch)) => {
-                predecessor.read_arm(adapter, branch, assigned, answer_replays)?;
-            }
             Err(Refusal::BindingUnread { binding, carrier }) =>
                 predecessor.read_unit_binding(&binding, &carrier, &binding_locator, assigned.ok_or_else(invalid_record)?)?,
             Err(Refusal::BoundUnread { keys }) => {
@@ -175,25 +172,25 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
     };
     let resolution = match resolved {
         Ok(resolution) => resolution,
-        Err(Refusal::DescendantBindingUnread { bindings, branch }) => {
+        Err(Refusal::DescendantBindingUnread { bindings }) => {
             use rtdb_typed::erase::binding::AdoptionRefusal;
 
             let descendant = bindings.first().and_then(|binding| binding.intent.descendant()).ok_or_else(invalid_record)?;
             let evidence = predecessor.binding_adoption().ok_or_else(invalid_record)?;
-            let pending = submit.selected_ops(branch).ok_or_else(invalid_record)?.iter()
+            let pending = submit.ops.iter()
                 .flat_map(adapter::Mutation::binding_refs).filter(|binding| {
                 binding.intent.descendant() == Some(descendant)
                     && visibility.admits_write_label(&binding.place)
                     && matches!(evidence.witness(binding, binding.intent.unit(), descendant), Err(AdoptionRefusal::ProbeRequired))
             }).cloned().collect::<BTreeSet<_>>();
-            let refusal = Refusal::DescendantBindingUnread { bindings: pending.into_iter().collect(), branch };
+            let refusal = Refusal::DescendantBindingUnread { bindings: pending.into_iter().collect() };
             return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
         }
         Err(Refusal::BindingParked) => return Err(crate::errors::binding_replan()),
         Err(Refusal::StoredContradiction { table }) => return Err(super::super::checked::stored_contradiction(view.cut.basis, &table)),
         Err(Refusal::ProtectedRowUnreadable) => return Err(rtdb_domain::scope::ProtectedRowUnreadable.into()),
         Err(refusal) => {
-            if *refusal.site_and_cause().1 == Refusal::EvidenceUnavailable {
+            if *refusal == Refusal::EvidenceUnavailable {
                 if let Some(error) = predecessor.awaited.take() { return Err(error); }
                 if let Some((piece, table)) = predecessor.lacking.take() {
                     return Err(super::super::checked::evidence_not_read(view.cut.basis, piece, &table, &submit.tables()));
@@ -210,11 +207,11 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
     let time = assignment.map_err(crate::system_time::time_refusal)?;
     let mut batch = match resolution {
         Resolution::Replay(_) => return Err(invalid_record()),
-        Resolution::Validated { head, branch } if judgment_step::answer_validation(adapter.publication_settlement.is_some()) => {
-            return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Validated { head, branch, fences: None })));
+        Resolution::Validated { head } if judgment_step::answer_validation(adapter.publication_settlement.is_some()) => {
+            return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Validated { head, fences: None })));
         }
-        Resolution::Validated { head, branch } => SubmitFrame::validated_publication(
-            head, Version(position), time.time(), now, adapter, branch, request.client_admission_digest(),
+        Resolution::Validated { head } => SubmitFrame::validated_publication(
+            head, Version(position), time.time(), now, adapter, request.client_admission_digest(),
         )?,
         Resolution::Append(batch) => {
             let batch = batch.at_log_position(Version(position)).ok_or_else(||
@@ -222,8 +219,8 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
             SubmitFrame::from_batch(batch).with_publication_manifest(adapter.publication_manifest)
         }
     };
-    let fence_edits = if let BatchOutcome::Writes { branch, .. } = batch.outcome() {
-        let selected = submit.selected_ops(*branch).ok_or_else(invalid_record)?;
+    let fence_edits = if let BatchOutcome::Writes { .. } = batch.outcome() {
+        let selected = submit.ops.as_slice();
         let operations = super::super::fences::selected_fence_operations(selected);
         match request.fence_namespace() {
             Some(namespace) => super::super::fences::prepare_fence_edits(view.meta(), namespace, view.meta().fence_incarnation(),
@@ -244,7 +241,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
                 time: Some(committed.system_time),
             };
             return Ok(Decision::Answer(answer(&request.key, committed, Evidence::Validated {
-                head, branch: adapter::Branch::Primary, fences: Some(states),
+                head, fences: Some(states),
             })));
         }
         batch.set_fences(folded.states);
@@ -256,15 +253,15 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
     let placed = |table: &TableRef| view.head.snapshot().placement(table).placed_by_key_place();
     let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: batch.time() };
     let (outcome, Decided { metadata, effects, author }) = match batch.outcome() {
-        BatchOutcome::Writes { branch, writes, bindings, rows_owed, copies_ahead, .. } => {
+        BatchOutcome::Writes { writes, bindings, rows_owed, copies_ahead, .. } => {
             let mut then = Candidate::new(view, cut, None)?;
 
-            let closed = closed_units(submit.selected_ops(*branch).ok_or_else(invalid_record)?);
+            let closed = closed_units(submit.ops.as_slice());
             match then.execute_adapter(lower(writes, &closed, position, cut.system_time, &placed)?, Author::typed(&admitted)) {
                 Ok(()) => {}
                 Err(NotApplied::Definition { table, .. }) => {
                     let refusal = TableName::new(&table.schema, &table.table)
-                        .and_then(|table| submit.incompatible_definition(*branch, &table)).ok_or_else(invalid_record)?;
+                        .and_then(|table| submit.incompatible_definition(&table)).ok_or_else(invalid_record)?;
                     return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
                 }
                 Err(NotApplied::Failed(error)) => {
@@ -279,7 +276,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
             let mut decided = then.into_decided();
             // A hold is ordered by the decision of the owner of its source place at the grant (SHARD-v2 R33). An erase is a
             // global record, which only home decides (V6'), so it holds exactly the copies lying at home's own places.
-            let selected = submit.selected_ops(*branch).ok_or_else(invalid_record)?;
+            let selected = submit.ops.as_slice();
             decided.metadata.set_globals(writes);
             if let Some(decision) = counter_decision(selected, adapter.fence_actor, witnessed_lower)? {
                 use rtdb_fold_persisted::history::OwnerCounterEdit;
@@ -344,7 +341,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
         crate::time_window::erase_stamp(cut.system_time, witnessed_upper)?;
         // The deadline runs from the request where the submit names an earlier one, and may lie before the commit already.
         let requested = match batch.outcome() {
-            BatchOutcome::Writes { branch, .. } => submit.selected_ops(*branch).and_then(rtdb_typed::submit::erase_requested),
+            BatchOutcome::Writes { .. } => rtdb_typed::submit::erase_requested(&submit.ops),
             BatchOutcome::Refused(_) => None,
         };
         let from = runs_from(requested.map(|asked| asked.0), cut.system_time.0);

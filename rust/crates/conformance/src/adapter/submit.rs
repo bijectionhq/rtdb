@@ -2,7 +2,7 @@ use futures::stream;
 use rtdb_adapter_api::{data::v1 as wire, typed};
 use rtdb_typed::{
     model::Defined,
-    submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, DeadlineMinimumArm, Key, Mutation, Refusal, RowDeadlineAddress, RowDeadlineEdited, Submit, SubmitSite, WindowSide},
+    submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, DeadlineMinimumArm, Key, Mutation, Refusal, RowDeadlineAddress, RowDeadlineEdited, Submit, WindowSide},
 };
 use rtdb_value::{
     coord::{DatabaseId, LogCut, LogId, Version},
@@ -54,7 +54,6 @@ impl Adapter {
     ) -> Result<SubmitTerminal> {
         use wire::submit_reply::Outcome;
 
-        let has_alternative = body.alternative.is_some();
         let request = self.request(stream::iter([body]));
         let mut replies = match self.data.submit(request).await {
             Ok(reply) => reply.into_inner(),
@@ -83,11 +82,6 @@ impl Adapter {
                         return Err("invalid Decided progress".into());
                     }
                 }
-                Some(Outcome::Applied(applied)) if applied.took_alternative && !has_alternative => {
-                    return Err(
-                        "submit reported an alternative arm that the request did not supply".into(),
-                    );
-                }
                 _ => break reply,
             }
         };
@@ -111,7 +105,6 @@ impl Adapter {
             retry_key: retry,
             guards: batch.guards.clone(),
             ops: batch.ops.clone(),
-            alternative: batch.alternative.clone(),
             within: batch.within,
         };
         let mut body = typed::submit_to_wire(&submit, database, &self.target.name, self.target.writer_epoch, None)?;
@@ -148,10 +141,7 @@ impl Adapter {
                     {
                         assert_eq!(previous, (cut, original(&seal)), "an exact receipt changed on replay");
                     }
-                    let (branch, ops) = match applied.took_alternative {
-                        true => (rtdb_typed::submit::Branch::Alternative, &batch.alternative.as_ref().ok_or("unexpected alternative arm")?.on_false),
-                        false => (rtdb_typed::submit::Branch::Primary, &batch.ops),
-                    };
+                    let ops = &batch.ops;
                     for op in ops {
                         match op {
                             Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } => {
@@ -168,7 +158,6 @@ impl Adapter {
                         digest: applied.batch_digest.as_ref().try_into()?,
                         time,
                         deadlines: applied.row_deadlines.into_iter().map(deadline_edited).collect::<Result<_>>()?,
-                        branch,
                         adds: applied
                             .adds
                             .into_iter()
@@ -185,13 +174,7 @@ impl Adapter {
                 Outcome::Validated(_) => Decision::Validated,
                 Outcome::Refusal(refusal) => {
                     let reason = refusal.reason.ok_or("submit refusal lacks its reason")?;
-                    let site = reply.refusal_site.map(wire::SubmitSite::try_from).transpose()?.map(|site| match site {
-                        wire::SubmitSite::Condition => Ok(SubmitSite::Condition),
-                        wire::SubmitSite::Primary => Ok(SubmitSite::Primary),
-                        wire::SubmitSite::Alternative => Ok(SubmitSite::Alternative),
-                        wire::SubmitSite::Unspecified => Err("unspecified submit refusal site"),
-                    }).transpose()?;
-                    refused(reason, site)?
+                    refused(reason)?
                 }
             },
         )
@@ -199,12 +182,12 @@ impl Adapter {
 }
 
 /// The refusal that `reason` tells, at its site.
-fn refused(reason: Reason, site: Option<SubmitSite>) -> Result<Decision> {
+fn refused(reason: Reason) -> Result<Decision> {
     use wire::refusal::conflict::Standing;
 
     let Reason::Conflict(conflict) = reason else {
         let refusal = cause(reason)?;
-        return Ok(Decision::Refused(match site { Some(site) => refusal.at(site), None => refusal }));
+        return Ok(Decision::Refused(refusal));
     };
     let mutation = conflict.mutation_index.ok_or("a conflict of a submission names no mutation")? as usize;
     let unit = match conflict.standing.ok_or("a conflict of a submission does not say what stands")? {
@@ -212,13 +195,13 @@ fn refused(reason: Reason, site: Option<SubmitSite>) -> Result<Decision> {
         Standing::Unit(unit) => Some(unit.to_vec()),
         Standing::Owner(owner) => {
             let refusal = Refusal::StageHeld { mutation, owner: owner.to_vec() };
-            return Ok(Decision::Refused(match site { Some(site) => refusal.at(site), None => refusal }));
+            return Ok(Decision::Refused(refusal));
         }
         other @ (Standing::Version(_) | Standing::Lineage(_)) => return Err(format!("unexpected submit conflict {other:?}").into()),
     };
     if conflict.places.is_empty() { return Err("a conflict of a submission names no place".into()); }
     let places = conflict.places.into_iter().map(|place| place as usize).collect();
-    Ok(Decision::Conflicted(Conflict { site, mutation, places, unit }))
+    Ok(Decision::Conflicted(Conflict { mutation, places, unit }))
 }
 
 fn cause(reason: Reason) -> Result<Refusal> {
@@ -346,17 +329,9 @@ fn cause(reason: Reason) -> Result<Refusal> {
                     exact_bound: reason.exact_bound.ok_or("a disclosure does not say whether its bound is exact")?,
                     contributors: BoundContributors {
                         mutations: reason.contributing_mutation_indices.into_iter().collect(),
-                        condition_adds: reason.contributing_condition_add_indices.into_iter().collect(),
                     },
                     first_crossing: reason.first_crossing.map(|crossing| {
-                        let site = match wire::SubmitSite::try_from(crossing.site)? {
-                            wire::SubmitSite::Condition => SubmitSite::Condition,
-                            wire::SubmitSite::Primary => SubmitSite::Primary,
-                            wire::SubmitSite::Alternative => SubmitSite::Alternative,
-                            wire::SubmitSite::Unspecified => return Err("missing crossing site".into()),
-                        };
                         Ok::<_, Box<dyn std::error::Error + Send + Sync>>(BoundCrossing {
-                            site,
                             mutation_index: crossing.mutation_index.ok_or("a crossing lacks its mutation")?,
                             headroom: crossing.headroom.ok_or("a crossing lacks its headroom")?,
                         })
@@ -393,9 +368,9 @@ mod tests {
             (Standing::Nothing(wire::Empty {}), Refusal::BindingClosed { mutation: 2, binding_ref_index: 0, binding_ref: binding_ref.clone() }),
             (Standing::Unit(current.bytes().into()), Refusal::BindingConflict { mutation: 2, current, binding_ref_index: 0, binding_ref }),
         ] {
-            let (reason, site) = typed::submit_refusal_to_wire(DatabaseId([1; 16]), &refusal.clone().at(SubmitSite::Primary));
-            assert_eq!((&reason, site), (&Reason::Conflict(conflict(standing.clone())), Some(wire::SubmitSite::Primary)));
-            assert!(refused(reason, Some(SubmitSite::Primary)).unwrap().refuses(&refusal.at(SubmitSite::Primary)));
+            let reason = typed::submit_refusal_to_wire(DatabaseId([1; 16]), &refusal.clone());
+            assert_eq!(reason, Reason::Conflict(conflict(standing.clone())));
+            assert!(refused(reason).unwrap().refuses(&refusal));
             for incomplete in [
                 wire::refusal::Conflict { mutation_index: None, ..conflict(standing.clone()) },
                 wire::refusal::Conflict { places: Vec::new(), ..conflict(standing.clone()) },
@@ -410,7 +385,7 @@ mod tests {
     fn server_carries_the_refusal_catalogue_and_its_structured_payloads() {
         let database = DatabaseId([1; 16]);
         for (kind, refusal) in refusal_catalogue() {
-            let (reason, site) = typed::submit_refusal_to_wire(database, &refusal);
+            let reason = typed::submit_refusal_to_wire(database, &refusal);
             match kind {
                 RefusalKind::RowDeadline => assert!(matches!(reason, Reason::InvalidRequest(_))),
                 RefusalKind::StoredContradiction => assert!(matches!(reason, Reason::UnrecordableDecision(_))),
@@ -418,16 +393,10 @@ mod tests {
                     assert!(matches!(reason, Reason::IncompleteHistory(_)))
                 }
                 RefusalKind::HoldUnfound => {
-                    assert_eq!(site, None);
-                    assert!(refused(reason, None).unwrap().refuses(&refusal));
-                }
-                RefusalKind::At => {
-                    assert_eq!(site, Some(wire::SubmitSite::Alternative));
-                    assert_eq!(&cause(reason).unwrap(), refusal.site_and_cause().1);
+                    assert!(refused(reason).unwrap().refuses(&refusal));
                 }
                 _ => {
-                    assert_eq!(site, None);
-                    assert_eq!(refused(reason, None).unwrap(), Decision::Refused(refusal), "{kind:?}");
+                    assert_eq!(refused(reason).unwrap(), Decision::Refused(refusal), "{kind:?}");
                 }
             }
         }

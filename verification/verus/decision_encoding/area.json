@@ -193,23 +193,6 @@
         }
       ]
     },
-    "parts_swapped": {
-      "defect": "The add results of the condition are written before those of the arm.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/decision/layout.rs",
-          "find": "put_adds(&mut to, adds.as_slice());\n                put_adds(&mut to, condition_adds.as_slice());",
-          "replace": "put_adds(&mut to, condition_adds.as_slice());\n                put_adds(&mut to, adds.as_slice());"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/decision/layout.rs",
-          "function": "encoding",
-          "category": "assertion failed"
-        }
-      ]
-    },
     "salt_after_request": {
       "defect": "The request digest is written before the salt.",
       "mutate": [

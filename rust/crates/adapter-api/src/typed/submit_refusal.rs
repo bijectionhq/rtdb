@@ -25,14 +25,6 @@ pub fn submit_cut_to_wire(database: DatabaseId, head: tx::Head) -> proto::Cut {
     }
 }
 
-fn wire_site(site: tx::SubmitSite) -> proto::SubmitSite {
-    match site {
-        tx::SubmitSite::Condition => proto::SubmitSite::Condition,
-        tx::SubmitSite::Primary => proto::SubmitSite::Primary,
-        tx::SubmitSite::Alternative => proto::SubmitSite::Alternative,
-    }
-}
-
 /// The refusal of the binding at `reference` in the operation `mutation`, by what stands at its place.
 fn binding_conflict(mutation: usize, reference: usize, standing: Standing) -> Reason {
     let (mutation_index, place) = binding_coordinates(mutation, reference);
@@ -159,11 +151,9 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
                 scope: disclosure.scope.iter().map(typed_wire::value_to_wire).collect(),
                 full: Some(disclosure.full),
                 contributing_mutation_indices: disclosure.contributors.mutations.iter().copied().collect(),
-                contributing_condition_add_indices: disclosure.contributors.condition_adds.iter().copied().collect(),
                 first_crossing: disclosure.first_crossing.map(|crossing| refusal::capacity_exceeded::Crossing {
                     mutation_index: Some(crossing.mutation_index),
                     headroom: Some(crossing.headroom),
-                    site: wire_site(crossing.site) as i32,
                 }),
                 exact_bound: Some(disclosure.exact_bound),
                 ordered_attempt: None,
@@ -196,7 +186,6 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         tx::Refusal::Fence(_) | tx::Refusal::EvidenceUnavailable => unresolved(Gap::MissingEvidence),
         tx::Refusal::BoundUnread { .. } => unresolved(Gap::Bound),
         tx::Refusal::UniqueUnread(_) => unresolved(Gap::Unique),
-        tx::Refusal::ArmObservationsUnread(_) => unresolved(Gap::ArmObservations),
         tx::Refusal::HoldDestinationsUnread(_) => unresolved(Gap::HoldDestinations),
         tx::Refusal::BindingUnread { .. } => unresolved(Gap::Binding),
         tx::Refusal::BindingParked => unresolved(Gap::ParkedBinding),
@@ -205,7 +194,6 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
                 head: Some(submit_cut_to_wire(database, head)),
             })
         }
-        tx::Refusal::At { ref cause, .. } => submit_refusal(database, cause),
     }
 }
 
@@ -233,34 +221,19 @@ fn window_class(side: refusal::outside_window::Side) -> Option<tx::decision::Ref
     }
 }
 
-/// Encode the typed submit refusal and its optional batch site.
-pub fn submit_refusal_to_wire(
-    database: DatabaseId,
-    refusal: &tx::Refusal,
-) -> (proto::refusal::Reason, Option<proto::SubmitSite>) {
-    let (site, cause) = refusal.site_and_cause();
-    (submit_refusal(database, cause), site.map(wire_site))
+/// Encode a typed refusal with its original mutation or guard index.
+pub fn submit_refusal_to_wire(database: DatabaseId, refusal: &tx::Refusal) -> Reason {
+    submit_refusal(database, refusal)
 }
 
 /// Reads what [`submit_refusal_to_wire`] says of a request. `None` for a reason that judges no request, such as missing evidence,
 /// for one that leaves out the operation it is about, and for a conflict that does not name its judgement. [`crate::status::refused`]
 /// reads those. A moved generation comes back as the failed guard that it is, and a proposal minted too long ago as expired.
-pub fn submit_refusal_from_wire(reason: &Reason, site: Option<proto::SubmitSite>) -> Result<Option<tx::Refusal>, Status> {
-    let refusal = submit_refusal_received(reason)?;
-    let site = site.map(site_from_wire).transpose()?;
-    Ok(refusal.map(|refusal| match site { Some(site) => refusal.at(site), None => refusal }))
+pub fn submit_refusal_from_wire(reason: &Reason) -> Result<Option<tx::Refusal>, Status> {
+    submit_refusal_received(reason)
 }
 
 fn malformed() -> Status { invalid_request_status("invalid typed submission refusal") }
-
-fn site_from_wire(site: proto::SubmitSite) -> Result<tx::SubmitSite, Status> {
-    match site {
-        proto::SubmitSite::Condition => Ok(tx::SubmitSite::Condition),
-        proto::SubmitSite::Primary => Ok(tx::SubmitSite::Primary),
-        proto::SubmitSite::Alternative => Ok(tx::SubmitSite::Alternative),
-        proto::SubmitSite::Unspecified => Err(malformed()),
-    }
-}
 
 fn capacity_received(cause: &refusal::CapacityExceeded) -> Result<Option<tx::Refusal>, Status> {
     if submit_refusal_w37_step::is_pin_register(cause.pin_class, cause.pin_account.is_empty()) { return Ok(None); }
@@ -268,7 +241,6 @@ fn capacity_received(cause: &refusal::CapacityExceeded) -> Result<Option<tx::Ref
         return Ok(Some(tx::Refusal::CapacityExceeded(Box::new(tx::Capacity { disclosure: None }))));
     };
     let first_crossing = cause.first_crossing.as_ref().map(|crossing| Ok::<_, Status>(tx::BoundCrossing {
-        site: site_from_wire(crossing.site())?,
         mutation_index: crossing.mutation_index.ok_or_else(malformed)?,
         headroom: crossing.headroom.ok_or_else(malformed)?,
     })).transpose()?;
@@ -279,7 +251,6 @@ fn capacity_received(cause: &refusal::CapacityExceeded) -> Result<Option<tx::Ref
         full,
         contributors: tx::BoundContributors {
             mutations: cause.contributing_mutation_indices.iter().copied().collect(),
-            condition_adds: cause.contributing_condition_add_indices.iter().copied().collect(),
         },
         first_crossing,
         exact_bound: cause.exact_bound.ok_or_else(malformed)?,
@@ -439,16 +410,16 @@ mod tests {
 
     #[test]
     fn a_recorded_refusal_keeps_its_signed_class_on_the_wire() {
-        use tx::{Refusal, SubmitSite, WindowSide, decision::RefusalClass};
+        use tx::{Refusal, WindowSide, decision::RefusalClass};
 
         for refusal in [
             Refusal::OutsideWindow(WindowSide::Early), Refusal::OutsideWindow(WindowSide::Late), Refusal::ClockExhausted,
         ] {
-            let (reason, _) = submit_refusal_to_wire(DatabaseId([1; 16]), &refusal);
+            let reason = submit_refusal_to_wire(DatabaseId([1; 16]), &refusal);
             assert_eq!(recorded_refusal_class(&reason), RefusalClass::of(&refusal));
             assert!(recorded_refusal_class(&reason).is_some());
         }
-        let (reason, _) = submit_refusal_to_wire(DatabaseId([1; 16]), &Refusal::KeyConflict.at(SubmitSite::Primary));
+        let reason = submit_refusal_to_wire(DatabaseId([1; 16]), &Refusal::KeyConflict);
         assert_eq!(recorded_refusal_class(&reason), None);
     }
 
@@ -500,19 +471,18 @@ mod tests {
                 mutation_index, places, standing: Some(Standing::Nothing(Empty {})),
             }));
             let expired = tx::Refusal::BindingProposalExpired { mutation, binding_ref_index: reference };
-            let (reason, site) = submit_refusal_to_wire(DatabaseId([1; 16]), &expired.at(tx::SubmitSite::Alternative));
-            assert_eq!(site, Some(proto::SubmitSite::Alternative));
+            let reason = submit_refusal_to_wire(DatabaseId([1; 16]), &expired);
             assert_eq!(reason, Reason::Expired(refusal::Expired { mutation_index }));
         }
     }
 
     #[test]
     fn a_hold_that_names_nothing_standing_is_a_conflict_at_its_places() {
-        let (reason, _) = submit_refusal_to_wire(DatabaseId([1; 16]), &tx::Refusal::HoldUnfound { mutation: 0, places: vec![0, 2] });
+        let reason = submit_refusal_to_wire(DatabaseId([1; 16]), &tx::Refusal::HoldUnfound { mutation: 0, places: vec![0, 2] });
         assert_eq!(reason, Reason::Conflict(refusal::Conflict {
             mutation_index: Some(0), places: vec![0, 2], standing: Some(Standing::Nothing(Empty {})),
         }));
-        assert_eq!(submit_refusal_from_wire(&reason, None).unwrap(), None);
+        assert_eq!(submit_refusal_from_wire(&reason).unwrap(), None);
     }
 
     #[test]
@@ -572,13 +542,13 @@ mod tests {
 
     #[test]
     fn a_refusal_that_judges_a_request_comes_back_from_the_wire() {
-        use tx::{Refusal, SubmitSite, WindowSide};
+        use tx::{Refusal, WindowSide};
 
         let table = rtdb_typed::model::TableName::new("app", "docs").unwrap();
         let disclosure = tx::CapacityDisclosure {
             table: table.clone(), index: "spend".into(), scope: vec![rtdb_typed::model::Value::Bool(true)], full: true,
-            contributors: tx::BoundContributors { mutations: [1].into(), condition_adds: [0].into() },
-            first_crossing: Some(tx::BoundCrossing { site: SubmitSite::Primary, mutation_index: 1, headroom: 4 }), exact_bound: false,
+            contributors: tx::BoundContributors { mutations: [1].into() },
+            first_crossing: Some(tx::BoundCrossing { mutation_index: 1, headroom: 4 }), exact_bound: false,
         };
         for refusal in [
             Refusal::OutsideWindow(WindowSide::Late), Refusal::NotAfterPredecessor { predecessor: Timestamp(-3) }, Refusal::LeadsTooFar,
@@ -593,9 +563,9 @@ mod tests {
             Refusal::CapacityExceeded(Box::new(tx::Capacity { disclosure: None })),
             Refusal::CapacityExceeded(Box::new(tx::Capacity { disclosure: Some(disclosure) })),
         ] {
-            for refusal in [refusal.clone(), refusal.at(SubmitSite::Alternative)] {
-                let (reason, site) = submit_refusal_to_wire(DatabaseId([1; 16]), &refusal);
-                assert_eq!(submit_refusal_from_wire(&reason, site).unwrap(), Some(refusal));
+            for refusal in [refusal.clone(), refusal] {
+                let reason = submit_refusal_to_wire(DatabaseId([1; 16]), &refusal);
+                assert_eq!(submit_refusal_from_wire(&reason).unwrap(), Some(refusal));
             }
         }
     }
@@ -603,12 +573,12 @@ mod tests {
     #[test]
     fn a_reason_that_judges_no_request_is_no_submit_refusal() {
         for refusal in [tx::Refusal::EvidenceUnavailable, tx::Refusal::BindingProbeRetired, tx::Refusal::RowDeadline { mutation: 0 }] {
-            let (reason, site) = submit_refusal_to_wire(DatabaseId([1; 16]), &refusal);
-            assert_eq!(submit_refusal_from_wire(&reason, site).unwrap(), None);
+            let reason = submit_refusal_to_wire(DatabaseId([1; 16]), &refusal);
+            assert_eq!(submit_refusal_from_wire(&reason).unwrap(), None);
         }
-        assert_eq!(submit_refusal_from_wire(&Reason::AssertFailed(Default::default()), None).unwrap(), None);
-        assert_eq!(submit_refusal_from_wire(&Reason::Fenced(refusal::Fenced { epoch: Some(3) }), None).unwrap(), None);
-        assert_eq!(submit_refusal_from_wire(&Reason::Conflict(Default::default()), None).unwrap(), None);
-        assert!(submit_refusal_from_wire(&Reason::OutsideWindow(Default::default()), None).is_err());
+        assert_eq!(submit_refusal_from_wire(&Reason::AssertFailed(Default::default())).unwrap(), None);
+        assert_eq!(submit_refusal_from_wire(&Reason::Fenced(refusal::Fenced { epoch: Some(3) })).unwrap(), None);
+        assert_eq!(submit_refusal_from_wire(&Reason::Conflict(Default::default())).unwrap(), None);
+        assert!(submit_refusal_from_wire(&Reason::OutsideWindow(Default::default())).is_err());
     }
 }

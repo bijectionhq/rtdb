@@ -1,22 +1,8 @@
 [
   {
-    "name": "unexpired_opening_required_for_live_row",
-    "theorem": "link_allows_step",
-    "file": "rust/crates/typed/src/judge/conditional.rs",
-    "find": "&&& cell.live || cell.unexpired",
-    "replace": "&&& cell.live && cell.unexpired"
-  },
-  {
-    "name": "overwrite_with_unrelated_units",
-    "theorem": "link_base_spec",
-    "file": "rust/crates/typed/src/judge/conditional.rs",
-    "find": "if !live && written == Some(false)",
-    "replace": "if !live && written == Some(true)"
-  },
-  {
     "name": "exclude_the_counter_upper_endpoint",
     "theorem": "link_counter_sum_is_bounded",
-    "file": "rust/crates/typed/src/judge/bounded_add.rs",
+    "file": "rust/crates/typed/src/judge/atomic_add.rs",
     "find": "sum <= maximum as int",
     "replace": "sum < maximum as int"
   }

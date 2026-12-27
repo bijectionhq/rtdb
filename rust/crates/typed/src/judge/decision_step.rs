@@ -8,16 +8,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Admission gate for a submission carrying a procedure invocation.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum ProcedureGate {
-    Admit,
-    EvidenceUnavailable,
-    InvalidMutation,
-}
-
 /// Column type admission verdict for `int64_column`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -25,16 +15,6 @@ pub enum ProcedureGate {
 pub enum ColumnTypeVerdict {
     Ok,
     CounterType,
-    InvalidMutation,
-}
-
-/// Admission verdict for `checked_add` (excluding `int64_column`).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum CheckedAddVerdict {
-    Ok,
-    CounterBound,
     InvalidMutation,
 }
 
@@ -46,35 +26,6 @@ pub enum OverlaySliceSource {
     Overlay,
     FreshEmpty,
     Predecessor,
-}
-
-/// Kind of cell found when reading a counter column (`counter_value`).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum CounterCellKind {
-    MissingOrNull,
-    Int64,
-    Other,
-}
-
-/// Result of decoding a counter column (`counter_value`).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum CounterValueVerdict {
-    Value(i64),
-    WrongType,
-}
-
-/// Uniqueness verdict for schema operations across arms (`unique_schema_ops`).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum SchemaOpVerdict {
-    Admit,
-    RefusePlain,
-    RefuseAtBranch,
 }
 
 /// Write variant tag inspected by `folded_expiry`.
@@ -114,29 +65,6 @@ pub fn overlay_table_slices_source(
         OverlaySliceSource::FreshEmpty
     } else {
         OverlaySliceSource::Predecessor
-    }
-}
-
-/// Admission gate for a submission whose condition carries a procedure invocation.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is EvidenceUnavailable <==> is_recorded,
-        out is InvalidMutation <==> (!is_recorded && (!ops_empty || !guards_empty || !on_false_empty || has_fence_lineage)),
-        out is Admit <==> (!is_recorded && ops_empty && guards_empty && on_false_empty && !has_fence_lineage),
-))]
-pub fn procedure_submit_admitted(
-    is_recorded: bool,
-    ops_empty: bool,
-    guards_empty: bool,
-    on_false_empty: bool,
-    has_fence_lineage: bool,
-) -> ProcedureGate {
-    if is_recorded {
-        ProcedureGate::EvidenceUnavailable
-    } else if !ops_empty || !guards_empty || !on_false_empty || has_fence_lineage {
-        ProcedureGate::InvalidMutation
-    } else {
-        ProcedureGate::Admit
     }
 }
 
@@ -184,43 +112,6 @@ pub fn int64_column_verdict(column_exists: bool, is_int64: bool) -> ColumnTypeVe
     }
 }
 
-/// Validation of a `BoundedAdd` against table capabilities, bound ordering, and creation units.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is CounterBound <==> (!instant_series && min > max),
-        out is InvalidMutation <==> (
-            instant_series
-            || (min <= max && ((has_expires && !table_expires) || units_count > max_units || any_bad_unit))
-        ),
-        out is Ok <==> (
-            !instant_series
-            && min <= max
-            && !(has_expires && !table_expires)
-            && units_count <= max_units
-            && !any_bad_unit
-        ),
-))]
-pub fn checked_add_verdict(
-    instant_series: bool,
-    min: i64,
-    max: i64,
-    has_expires: bool,
-    table_expires: bool,
-    units_count: usize,
-    max_units: usize,
-    any_bad_unit: bool,
-) -> CheckedAddVerdict {
-    if instant_series {
-        CheckedAddVerdict::InvalidMutation
-    } else if min > max {
-        CheckedAddVerdict::CounterBound
-    } else if (has_expires && !table_expires) || units_count > max_units || any_bad_unit {
-        CheckedAddVerdict::InvalidMutation
-    } else {
-        CheckedAddVerdict::Ok
-    }
-}
-
 /// Address validity for a row deadline edit.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -230,21 +121,6 @@ pub fn row_deadline_edit_valid(role_valid: bool, key_len: usize, max_key_len: us
     role_valid && key_len <= max_key_len
 }
 
-/// Decodes a counter cell value: absent or null starts at 0, Int64 keeps its value, any other type fails.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        kind is MissingOrNull ==> (out matches CounterValueVerdict::Value(v) && v == 0i64),
-        kind is Int64 ==> (out matches CounterValueVerdict::Value(v) && v == value),
-        kind is Other ==> out is WrongType,
-))]
-pub fn counter_value_verdict(kind: CounterCellKind, value: i64) -> CounterValueVerdict {
-    match kind {
-        CounterCellKind::MissingOrNull => CounterValueVerdict::Value(0i64),
-        CounterCellKind::Int64 => CounterValueVerdict::Value(value),
-        CounterCellKind::Other => CounterValueVerdict::WrongType,
-    }
-}
-
 /// Whether a unique index tuple's arity and column types are admitted (`admits_tuple`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -252,23 +128,6 @@ pub fn counter_value_verdict(kind: CounterCellKind, value: i64) -> CounterValueV
 ))]
 pub fn unique_tuple_admitted(cols_len: usize, vals_len: usize, all_stored: bool) -> bool {
     cols_len == vals_len && all_stored
-}
-
-/// Duplicate schema-table detection across arms in `unique_schema_ops`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Admit <==> !already_seen,
-        out is RefuseAtBranch <==> (already_seen && has_alternative),
-        out is RefusePlain <==> (already_seen && !has_alternative),
-))]
-pub fn unique_schema_table_fresh(already_seen: bool, has_alternative: bool) -> SchemaOpVerdict {
-    if !already_seen {
-        SchemaOpVerdict::Admit
-    } else if has_alternative {
-        SchemaOpVerdict::RefuseAtBranch
-    } else {
-        SchemaOpVerdict::RefusePlain
-    }
 }
 
 /// Whether a table in `OwnTable::named` is in the engine's own schema.
@@ -330,14 +189,13 @@ pub fn owner_counter_add_valid(add_valid: bool, commit_time: i64, window_end: i6
 /// Admission rule for `Mutation::SettleOwnerCounter`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out <==> (settlement_valid && ops_len == 1 && !has_alternative),
+        out <==> (settlement_valid && ops_len == 1),
 ))]
 pub fn owner_counter_settle_valid(
     settlement_valid: bool,
     ops_len: usize,
-    has_alternative: bool,
 ) -> bool {
-    settlement_valid && ops_len == 1 && !has_alternative
+    settlement_valid && ops_len == 1
 }
 
 /// Key length validation for `Mutation::SetGlobal`.

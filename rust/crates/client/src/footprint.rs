@@ -1,7 +1,7 @@
 //! What a submission depends on and changes, as far as its place in the queue is concerned.
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_typed::{filter::Predicate, submit::{Condition, Guard, Mutation, Submit}};
+use rtdb_typed::{filter::Predicate, submit::{Guard, Mutation, Submit}};
 use {rtdb_value::{id::TableRef, place::row_key}, rtdb_domain::retry_identity::RetryIdentity};
 
 use crate::submission_step;
@@ -59,20 +59,7 @@ impl Footprint {
         }
         for guard in &request.guards { footprint.guard(guard); }
         for op in request.all_ops() { footprint.op(op); }
-        if let Some(alternative) = &request.alternative { footprint.condition(request, &alternative.condition); }
         footprint
-    }
-
-    /// What selects the alternative of `request`.
-    fn condition(&mut self, request: &Submit, condition: &Condition) {
-        match condition {
-            Condition::Guards(group) => for guard in group.guards() { self.guard(guard); },
-            Condition::Adds(group) => for add in group.adds() { self.row(add.table.table_ref(), row_key(&add.place, &add.id)); },
-            // They look for other holders of a value, or at a total, anywhere in the tables that they name.
-            Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) => {
-                for table in request.tables() { self.table(table.table_ref()); }
-            }
-        }
     }
 
     pub fn meets(&self, other: &Self) -> bool {
@@ -124,12 +111,11 @@ impl Footprint {
             Mutation::Delete { table, place, id, .. } | Mutation::Retract { table, place, id, .. } => {
                 self.row(table.table_ref(), row_key(place, id));
             }
-            Mutation::Add(add) => self.row(add.table.table_ref(), row_key(&add.place, &add.id)),
-            Mutation::Delta(delta) => self.row(delta.table.table_ref(), row_key(&delta.place, &delta.id)),
+            Mutation::AtomicAdd(delta) => self.row(delta.table.table_ref(), row_key(&delta.place, &delta.id)),
             Mutation::InstantSeries(edit) => self.row(edit.table.table_ref(), row_key(&edit.place, &edit.series_id)),
             Mutation::RowDeadline(edit) => self.row(edit.address.key.table.clone(), edit.address.key.bytes.to_vec()),
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
-            | Mutation::DropTable { .. } | Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Erase(_) | Mutation::Interest(_)
+            | Mutation::DropTable { .. } | Mutation::RequireUnique(_) | Mutation::Erase(_) | Mutation::Interest(_)
             | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ExpireIndexStage(_)
             | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => self.wide_op(op),
         }
@@ -142,7 +128,6 @@ impl Footprint {
             | Mutation::PrepareIndex { def, .. } => self.table(def.table.table_ref()),
             Mutation::DropTable { table, .. } => self.table(table.table_ref()),
             Mutation::RequireUnique(condition) => self.table(condition.table.table_ref()),
-            Mutation::Observe(guard) => self.guard(guard),
             _ => self.barrier(),
         }
     }
@@ -164,7 +149,7 @@ pub(crate) mod tests {
 
     pub(crate) fn request(guards: Vec<Guard>, ops: Vec<Mutation>) -> Submit {
         Submit {
-            database_id: [1; 32], retry_key: RetryIdentity::perpetual([1; 16]).unwrap(), guards, ops, alternative: None, within: None,
+            database_id: [1; 32], retry_key: RetryIdentity::perpetual([1; 16]).unwrap(), guards, ops, within: None,
             fence_lineage: None, blinding: None,
         }
     }

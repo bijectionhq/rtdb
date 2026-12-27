@@ -37,7 +37,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
-        "replay refuses a placed database and settles the counter at Home": "if meta\\.placed\\(\\) \\{ return Err\\(rtdb_format::log_record::extension_unsupported\\(\\)\\); \\}[\\s\\S]*?submit\\.owner_counter_settlement\\(\\)\\.filter\\(\\|_\\| !adapter\\.has_alternative\\(\\)\\)\\s*\\.map_or\\(HOME_OWNER, \\|settlement\\| settlement\\.serving_owner\\);"
+        "replay refuses a placed database and settles the counter at Home": "if meta\\.placed\\(\\) \\{ return Err\\(rtdb_format::log_record::extension_unsupported\\(\\)\\); \\}[\\s\\S]*?submit\\.owner_counter_settlement\\(\\)\\s*\\.map_or\\(HOME_OWNER, \\|settlement\\| settlement\\.serving_owner\\);"
       },
       "forbid": {
         "base adapter replay never reads the placed register": "shard_placement\\("

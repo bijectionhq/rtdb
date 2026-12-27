@@ -785,13 +785,12 @@ pub(crate) fn stage(
 
 /// The metadata after a folded receipt settled the history pins its transaction arms
 /// ([`rtdb_fold_persisted::history::DbHead::settle_pins`]). The transaction committed when it took its `then` effects
-/// and its adapter, if any, applied the primary arm. A written adapter alternative also has a `then` receipt,
-/// but it did not record the primary arm's placements or releases.
+/// and its adapter submission, if any, applied.
 /// Refuses a commit whose request the pins settled as refused: such a log contradicts itself, and nothing is folded from it.
 fn settled_pins(meta: Arc<DbHead>, receipt: &rtdb_tx_contract::receipt::Receipt) -> Result<Arc<DbHead>> {
     let committed = writer_step::pins_settled_as_committed(
         matches!(receipt.outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then),
-        receipt.adapter.as_ref().is_none_or(rtdb_typed::submit::Evidence::applied_primary),
+        receipt.adapter.as_ref().is_none_or(rtdb_typed::submit::Evidence::applied),
     );
     Ok(Arc::new(meta.settle_pins(receipt.key.as_bytes(), committed)?))
 }

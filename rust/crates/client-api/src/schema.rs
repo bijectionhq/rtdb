@@ -304,7 +304,7 @@ async fn define<D: Database + ?Sized>(
         None => Ok(Step::Again),
         Some(Decision::Applied(_) | Decision::Validated { .. }) => Ok(Step::Stands),
         Some(Decision::Refused { refusal, .. }) => {
-            if !matches!(refusal.site_and_cause().1, Refusal::IndexBuilding { .. }) {
+            if !matches!(refusal, Refusal::IndexBuilding { .. }) {
                 return Err(SchemaError::Refused { table: wanted.def.table.clone(), refusal });
             }
             if schema_step::keeps(held, RENEW_MICROS) { return Ok(Step::Builds); }
@@ -321,7 +321,7 @@ async fn prepare<D: Database + ?Sized>(
         None | Some(Decision::Applied(_) | Decision::Validated { .. }) => Ok(Step::Again),
         Some(Decision::Refused { refusal, .. }) => {
             // Another definition prepares an index of this name. Its lease ends, or its table is defined.
-            if matches!(refusal.site_and_cause().1, Refusal::StageHeld { .. }) { return Ok(Step::Builds); }
+            if matches!(refusal, Refusal::StageHeld { .. }) { return Ok(Step::Builds); }
             Err(SchemaError::Refused { table: wanted.def.table.clone(), refusal })
         }
     }
@@ -335,7 +335,7 @@ async fn submit<D: Database + ?Sized>(
     let request = Submit {
         database_id: LogId::of(database.id()).bytes(),
         retry_key: RetryIdentity::from(BoundedIdentity::minted(Timestamp(schema_step::ends_at(now.0, KEY_MICROS)), host.draw()?)?),
-        guards: Vec::new(), ops: vec![step], alternative: None, within: None, fence_lineage: None, blinding: None,
+        guards: Vec::new(), ops: vec![step], within: None, fence_lineage: None, blinding: None,
     };
     match database.submit(&request).await {
         Ok(decision) => Ok(Some(decision)),

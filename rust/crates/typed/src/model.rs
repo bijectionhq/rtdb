@@ -549,7 +549,7 @@ pub enum IndexKind {
     },
 }
 
-/// A bound on a declared total (SHARD-v2 R59), the escrowed form of R45's capacity condition. Every write, and every `BoundedAdd`, that
+/// A bound on a declared total (SHARD-v2 R59), the escrowed form of R45's capacity condition. Every write that
 /// changes the bounded quantity spends against it; a spend that would take the quantity above `max` refuses `CapacityExceeded`, only
 /// after a reclaim of every block at one cut. Refunds and credits are negative amounts and are never refused. Escrow is invisible to a
 /// caller: at one owner the whole of `max` is the owner's block, so every spend is a local add.

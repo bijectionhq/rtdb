@@ -1,4 +1,4 @@
-//! Submission boundaries. The codec supplies the byte charge. Both arms share
+//! Submission boundaries. The codec supplies the byte charge. A batch has
 //! one guard allowance and one mutation allowance, including erases.
 
 #[path = "envelope_step.rs"]
@@ -58,8 +58,6 @@ impl Submit {
         SubmitRecords { guards, mutations: step::remaining(self.decision_records(), guards) }
     }
 
-    /// The edits of both arms. An observation is charged as a guard.
-    fn edits(&self) -> impl Iterator<Item = &Mutation> { self.all_ops().filter(|op| op.observation().is_none()) }
 
     /// The recipes that the guards carry, unless one guard alone is above its allowance.
     fn charged_recipes(&self) -> Option<Recipes> {
@@ -68,9 +66,9 @@ impl Submit {
         })
     }
 
-    /// The erases of both arms, unless one edit alone is above its allowance.
+    /// The erases in the batch, unless one edit alone is above its allowance.
     fn charged_erases(&self) -> Option<Terminal> {
-        self.edits().try_fold(Terminal { count: 0, bytes: 0 }, |held, op| {
+        self.all_ops().try_fold(Terminal { count: 0, bytes: 0 }, |held, op| {
             step::take_edit(held, matches!(op, Mutation::Erase(_)), size(op), OPERATION_BYTES)
         })
     }
@@ -96,10 +94,8 @@ impl Submit {
     pub fn prepare_local(&self, expects_versions: bool, retained: bool) -> Option<PreparedSubmission<'_>> {
         let plan = (!retained).then(|| self.local_plan(expects_versions));
         let admission = step::admission(plan, expects_versions)?;
-        let alternate = self.alternative.as_ref().map_or(0, |arm| arm.on_false.len());
         u32::try_from(self.ops.len()).ok()?;
-        u32::try_from(alternate).ok()?;
-        let ordinals = SubmissionOrdinals::identity(self.ops.len(), alternate);
+        let ordinals = SubmissionOrdinals::identity(self.ops.len());
         Some(PreparedSubmission { request: self, ordinals, admission })
     }
 }
@@ -107,7 +103,7 @@ impl Submit {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::submit::{Alternative, AssertionGroup, Condition, SUBMIT_BATCH, EraseUnits, Refusal, SubmitSite};
+    use crate::submit::{SUBMIT_BATCH, EraseUnits};
     use rtdb_domain::retry_identity::RetryIdentity;
 
     fn erase(n: u32) -> Mutation {
@@ -119,64 +115,27 @@ mod tests {
     fn batch() -> Submit {
         Submit {
             database_id: [4; 32], retry_key: RetryIdentity::perpetual([1; 16]).unwrap(),
-            ops: Vec::new(), guards: Vec::new(), alternative: None, within: None,
+            ops: Vec::new(), guards: Vec::new(), within: None,
             blinding: None, fence_lineage: None,
         }
     }
 
     #[test]
-    fn erases_share_one_mutation_budget_across_arms() {
+    fn erases_share_one_mutation_budget() {
         let mut request = batch();
         request.ops = (0..SUBMIT_ENVELOPE.max_mutations).map(erase).collect();
         assert_eq!(request.local_plan(false), SubmissionPlan::Inline);
         request.ops.push(erase(SUBMIT_ENVELOPE.max_mutations));
         assert_eq!(request.local_plan(false), SubmissionPlan::Exceeded);
-        let guard = Guard::Witnessed { sealed: vec![3] };
-        request.alternative = Some(Alternative {
-            condition: Condition::Guards(AssertionGroup::new(vec![guard.clone()]).unwrap()),
-            on_false: vec![request.ops.pop().unwrap(), Mutation::Observe(guard)],
-        });
-        assert_eq!(request.local_plan(false), SubmissionPlan::Exceeded);
+        request.guards = vec![Guard::Witnessed { sealed: vec![3] }; 2];
         request.ops.pop();
         assert_eq!(request.records(), SubmitRecords { mutations: SUBMIT_ENVELOPE.max_mutations as usize, guards: 2 });
-        assert_eq!(request.local_plan(false), SubmissionPlan::Inline);
-        assert_eq!(request.local_plan(true), SubmissionPlan::Inline);
-        let prepared = request.prepare_local(false, false).unwrap();
-        let mut cause = Refusal::CounterType { mutation: 0 }.at(SubmitSite::Alternative);
-        prepared.ordinals().refusal(&mut cause).unwrap();
-        assert_eq!(cause, Refusal::CounterType { mutation: 0 }.at(SubmitSite::Alternative));
-    }
-
-    #[test]
-    fn replay_preserves_both_erase_identity_and_the_callers_slots() {
-        let mut request = batch();
-        let op = Mutation::Observe(Guard::Witnessed { sealed: vec![7] });
-        request.ops = vec![erase(1), op.clone(), erase(2)];
-        let fresh = request.prepare_local(false, false).unwrap();
-        assert!(fresh.admits_fresh(false));
-        assert!(!fresh.admits_fresh(true));
-        assert!(request.prepare_local(true, false).unwrap().admits_fresh(true));
-        let mut resent = batch();
-        resent.ops = vec![op, erase(1), erase(2)];
-        let replay = resent.prepare_local(true, true).unwrap();
-        assert!(!replay.admits_fresh(false) && !replay.admits_fresh(true));
-        assert_ne!(fresh.request(), replay.request());
-        assert_eq!(fresh.request(), request.prepare_local(false, true).unwrap().request());
-        let mut reason = Refusal::Erased { mutation: 0, unit: vec![5] };
-        let mut retry_reason = reason.clone();
-        fresh.ordinals().refusal(&mut reason).unwrap();
-        replay.ordinals().refusal(&mut retry_reason).unwrap();
-        assert_eq!(reason, Refusal::Erased { mutation: 0, unit: vec![5] });
-        assert_eq!(retry_reason, Refusal::Erased { mutation: 0, unit: vec![5] });
-        assert!(fresh.ordinals().refusal(&mut Refusal::CounterType { mutation: 3 }).is_none());
-        resent.ops.swap(1, 2);
-        assert_ne!(fresh.request(), resent.prepare_local(false, true).unwrap().request());
     }
 
     #[test]
     fn observations_charge_guards_and_epoch_premises_keep_the_smaller_cap() {
         let mut request = batch();
-        request.ops = vec![Mutation::Observe(Guard::Witnessed { sealed: vec![3] }); SUBMIT_ENVELOPE.max_guards as usize];
+        request.guards = vec![Guard::Witnessed { sealed: vec![3] }; SUBMIT_ENVELOPE.max_guards as usize];
         assert_eq!(request.local_plan(false), SubmissionPlan::Inline);
         request.guards.push(Guard::Witnessed { sealed: vec![4] });
         assert_eq!(request.local_plan(false), SubmissionPlan::Inline);

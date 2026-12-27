@@ -286,7 +286,7 @@ async fn an_erase_retried_past_its_acknowledgement_bound_stands_but_is_not_ackno
     let database_id = writer.writes().adapter_writer().await.unwrap().db_log.bytes();
     let erase = GuardedWrite::adapter([1; 32], rtdb_typed::submit::Submit {
         fence_lineage: None, blinding: None, database_id, retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap(),
-        guards: vec![], alternative: None, within: None,
+        guards: vec![], within: None,
         ops: vec![rtdb_typed::submit::Mutation::Erase(rtdb_typed::submit::EraseUnits {
             units: [b"unit/subject".to_vec()].into(), permit: [7; 32], hold: None,
             requested_at: None,

@@ -12,15 +12,15 @@
 //! - only then, where the spend still does not fit, the batch is refused [`Refusal::CapacityExceeded`], naming the bound and
 //!   carrying the one fit/full bit ([`Capacity`]).
 //!
-//! An operation of a client declares each bound whose exposure it raises, and is refused past the maximum of any of them.
+//! The judge derives exposure from row changes and refuses client increases past any applicable maximum.
 //! An engine write (a sweep, an erase, a stage) is never refused for want of room.
 //! What free headroom cannot cover of an admitted change is the parent's `debt`, against which every later spend is judged
 //! (`max + debt`, as after a lowering).
 //!
 //! A bound over a `Period` table is judged on its timeline ([`crate::bound::timeline`]), the quantity of the stored rows at every
 //! valid instant. A write removes the quantity of each slice it cuts over exactly the part cut and adds its own over its interval.
-//! These are netted by operation, so the parts of a slice a write leaves standing change nothing. An operation that declared the
-//! debit is refused exactly when at some instant where its net change is a rise, what the earlier operations left and the
+//! These are netted by operation, so the parts of a slice a write leaves standing change nothing. A client operation
+//! is refused exactly when at some instant where its net change is a rise, what the earlier operations left and the
 //! rise together pass the maximum. Settlement moves the timeline by the same operations.
 //!
 //! A bound lives as long as the definition declaring it ([`ended`]): a batch that drops its table, or redefines it without the bound
@@ -85,8 +85,8 @@ use crate::{
     bound::{self, exposure::{self, Listed}, timeline::{At, Fault, Timeline, span}, BoundKey, LedgerKey, SeedRow},
     model::{Defined, IndexKind, Row, StagedIndex, TableDef, TableName, TotalBound},
     submit::{
-        BoundContributors, BoundCrossing, BoundDebits, BoundGroup, BoundSeedPage, BoundedAdd, Branch,
-        Capacity, Head, LedgerRow, Lineage, Mutation, Predecessor, Refusal, SubmitSite, Write,
+        BoundContributors, BoundCrossing, BoundSeedPage,
+        Capacity, Head, LedgerRow, Lineage, Mutation, Predecessor, Refusal, Write,
     },
 };
 
@@ -312,8 +312,6 @@ impl Held {
 pub(super) struct OrderedWrites<'a> {
     pub(super) writes: &'a [Write],
     pub(super) mutation_starts: &'a [(&'a Mutation, usize)],
-    pub(super) condition: &'a [BoundedAdd],
-    pub(super) branch: Branch,
     pub(super) position: Version,
     /// The page whose one write advances its seed. It counts the page's rows.
     pub(super) seed: Option<&'a BoundSeedPage>,
@@ -325,7 +323,6 @@ pub(super) struct OrderedWrites<'a> {
 #[derive(Clone, Copy)]
 struct DebitSite {
     order: usize,
-    site: SubmitSite,
     ordinal: u32,
 }
 
@@ -346,7 +343,7 @@ fn rises(changes: &BTreeMap<At, i128>) -> Option<Vec<(At, Option<At>, i128)>> {
 struct GroupPlan {
     key: BoundKey,
     ledger: LedgerKey,
-    group: BoundGroup,
+    scope: Vec<crate::model::Value>,
     /// The batch begins the bound, so no row holds anything of it.
     fresh: bool,
     opening_max: u64,
@@ -354,7 +351,7 @@ struct GroupPlan {
     history: usize,
     /// The operations that change its timeline, in order. `None` for a group whose quantity does not vary over valid time.
     timed: Option<Vec<TimedStep>>,
-    contributors: Vec<(SubmitSite, u32)>,
+    contributors: Vec<u32>,
 }
 
 impl GroupPlan {
@@ -366,7 +363,7 @@ impl GroupPlan {
         let found = histories.first(self.history, exposure).ok_or(Refusal::EvidenceUnavailable)?;
         Ok(found.map(|found| Denial {
             order: found.at.order, full: found.full,
-            crossing: BoundCrossing { site: found.at.site, mutation_index: found.at.ordinal, headroom: found.headroom },
+            crossing: BoundCrossing { mutation_index: found.at.ordinal, headroom: found.headroom },
         }))
     }
 
@@ -408,9 +405,9 @@ impl GroupPlan {
                 }
             }
             if let Some(headroom) = least {
-                let DebitSite { order, site, ordinal } = step.at;
+                let DebitSite { order, ordinal } = step.at;
                 let full = bounds_step::timeline_denial_is_full(headroom);
-                return Ok(Err(Denial { order, full, crossing: BoundCrossing { site, mutation_index: ordinal, headroom } }));
+                return Ok(Err(Denial { order, full, crossing: BoundCrossing { mutation_index: ordinal, headroom } }));
             }
             for (&at, &change) in &step.changes { timeline.shift(at, change).map_err(fault)?; }
         }
@@ -420,10 +417,8 @@ impl GroupPlan {
 
 /// How a submitted operation is judged on the bounds it changes.
 struct Operation {
-    /// A client mutation of a table, which declares each of its debits.
+    /// Whether a client mutation must respect the maximum.
     client: bool,
-    /// The bounds it declares that it charges.
-    declared: BTreeSet<BoundKey>,
     /// The bounds it changes that a stage is seeding.
     seeding: Vec<(TableName, String)>,
     at: DebitSite,
@@ -480,7 +475,7 @@ impl Charges {
         let Generation { number, fresh } = movement::generation(total.seed, begun, stored).ok_or(Refusal::EvidenceUnavailable)?;
         Ok(self.open(key.clone(), |history| GroupPlan {
             ledger: key.clone().begun(number), key,
-            group: BoundGroup { table: of.table.clone(), index: total.index.to_owned(), scope: bound::scope_values(total.bound, row) },
+            scope: bound::scope_values(total.bound, row),
             fresh, opening_max: total.bound.max, history, timed: of.period.then(Vec::new), contributors: Vec::new(),
         }))
     }
@@ -511,7 +506,7 @@ impl Charges {
 
     /// Records changes no maximum refuses, as one operation.
     fn admit(&mut self, moves: Moves) -> Result<(), Refusal> {
-        let at = DebitSite { order: 0, site: SubmitSite::Primary, ordinal: 0 };
+        let at = DebitSite { order: 0, ordinal: 0 };
         let debits = moves.flat.debits();
         self.histories.record(&debits, &vec![false; debits.len()], at).ok_or(Refusal::EvidenceUnavailable)?;
         for (group, Shifts { max, mut changes }) in moves.timed {
@@ -615,26 +610,6 @@ impl<'v, V: Predecessor> Plan<'v, V> {
             }
         }
         self.charges.admit(moves)
-    }
-
-    fn validate_debit_group(&self, table: Option<&TableName>, group: &BoundGroup, invalid: impl Fn() -> Refusal) -> Result<(), Refusal> {
-        if table != Some(&group.table) { return Err(invalid()); }
-        let def = self.overlay.defined(&group.table).map_err(|_| invalid())?;
-        if !bound::valid_group(&def, group)
-            && !self.staged(&group.table)?.iter().any(|stage| bound::valid_seeded_group(&def, stage, group))
-        { return Err(invalid()); }
-        Ok(())
-    }
-
-    fn declared_debits(
-        &self, table: Option<&TableName>, debits: &BoundDebits, invalid: &impl Fn() -> Refusal,
-    ) -> Result<BTreeSet<BoundKey>, Refusal> {
-        let mut declared = BTreeSet::new();
-        for group in debits.groups() {
-            self.validate_debit_group(table, group, invalid)?;
-            declared.insert(group.bound_key().ok_or_else(invalid)?);
-        }
-        Ok(declared)
     }
 
     fn record_ddl_write(&mut self, write: &Write) -> Result<bool, Refusal> {
@@ -790,19 +765,17 @@ impl<'v, V: Predecessor> Plan<'v, V> {
     }
 
     fn record(
-        &mut self, writes: &[Write], table: Option<&TableName>, debits: &BoundDebits,
-        site: SubmitSite, ordinal: usize, order: usize,
+        &mut self, writes: &[Write], client: bool, ordinal: usize,
     ) -> Result<(), Refusal> {
-        let invalid = || Refusal::InvalidMutation { mutation: ordinal }.at(site);
-        let declared = self.declared_debits(table, debits, &invalid)?;
+        let invalid = || Refusal::InvalidMutation { mutation: ordinal };
         let mut moves = Moves::new();
         let mut seeded: Vec<(TableName, String)> = Vec::new();
         for write in writes {
             moves = self.record_one_write(write, moves, &mut seeded, &invalid)?;
         }
         let Moves { flat: changes, timed } = moves;
-        let at = DebitSite { order, site, ordinal: u32::try_from(ordinal).map_err(|_| invalid())? };
-        let op = Operation { client: table.is_some(), declared, seeding: seeded, at };
+        let at = DebitSite { order: ordinal, ordinal: u32::try_from(ordinal).map_err(|_| invalid())? };
+        let op = Operation { client, seeding: seeded, at };
         self.record_timed_steps(timed, &op, at, &invalid)?;
         let debits = changes.debits();
         // Removing a negative cell increases exposure even without a Put or Add.
@@ -813,12 +786,11 @@ impl<'v, V: Predecessor> Plan<'v, V> {
 
     /// Whether `op` refuses past the maximum of `group`, which it raises by `delta`.
     fn charge(&mut self, op: &Operation, group: usize, delta: i128) -> Result<bool, Refusal> {
-        let Operation { client, declared, seeding, at: DebitSite { site, ordinal, .. } } = op;
+        let Operation { client, seeding, at: DebitSite { ordinal, .. } } = op;
         let group = self.charges.groups.get_mut(group).ok_or(Refusal::EvidenceUnavailable)?;
         let seeding = seeding.iter().any(|(table, index)| *table == group.key.table && *index == group.key.index);
-        let Charge { refuses, contributes } = debits::charge(seeding, delta, *client, declared.contains(&group.key))
-            .ok_or_else(|| Refusal::InvalidMutation { mutation: *ordinal as usize }.at(*site))?;
-        if contributes { group.contributors.push((*site, *ordinal)); }
+        let Charge { refuses, contributes } = debits::charge(seeding, delta, *client);
+        if contributes { group.contributors.push(*ordinal); }
         Ok(refuses)
     }
 
@@ -864,15 +836,6 @@ impl<'v, V: Predecessor> Plan<'v, V> {
     }
 }
 
-fn mutation_client<'a>(op: &'a Mutation, empty: &'a BoundDebits) -> (Option<&'a TableName>, &'a BoundDebits) {
-    match op {
-        Mutation::Put { table, row } | Mutation::PutBound { table, row, .. } => (Some(table), &row.bound_debits),
-        Mutation::Delta(d) => (Some(&d.table), empty),
-        Mutation::Add(add) => (Some(&add.table), &add.bound_debits),
-        _ => (None, empty),
-    }
-}
-
 impl OrderedWrites<'_> {
     fn seed_if_nonempty<V: Predecessor>(&self, plan: &mut Plan<'_, V>, initial: &[Write]) -> Result<(), Refusal> {
         if let Some(page) = self.seed.filter(|_| !initial.is_empty()) { plan.seed(page)?; }
@@ -880,24 +843,16 @@ impl OrderedWrites<'_> {
     }
 
     fn plan<'v, V: Predecessor>(&self, view: &'v AtCommit<'v, V>) -> Result<Plan<'v, V>, Refusal> {
-        let empty = BoundDebits::default();
         let mut plan = Plan::new(view, self.position.0);
         let first = self.mutation_starts.first().map_or(self.writes.len(), |entry| entry.1);
         let initial = self.writes.get(..first).ok_or(Refusal::EvidenceUnavailable)?;
-        if self.condition.is_empty() {
-            plan.record(initial, None, &empty, SubmitSite::Primary, 0, 0)?;
-            self.seed_if_nonempty(&mut plan, initial)?;
-        } else {
-            if initial.len() != self.condition.len() { return Err(Refusal::EvidenceUnavailable); }
-            for (i, (write, add)) in initial.iter().zip(self.condition).enumerate() {
-                plan.record(std::slice::from_ref(write), Some(&add.table), &add.bound_debits, SubmitSite::Condition, i, i)?;
-            }
-        }
+        plan.record(initial, false, 0)?;
+        self.seed_if_nonempty(&mut plan, initial)?;
         for (i, &(op, start)) in self.mutation_starts.iter().enumerate() {
             let end = self.mutation_starts.get(i + 1).map_or(self.writes.len(), |entry| entry.1);
-            let (table, debits) = mutation_client(op, &empty);
+            let client = matches!(op, Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::AtomicAdd(_) | Mutation::Delete { .. } | Mutation::Retract { .. });
             let writes = self.writes.get(start..end).ok_or(Refusal::EvidenceUnavailable)?;
-            plan.record(writes, table, debits, self.branch.into(), i, self.condition.len() + i)?;
+            plan.record(writes, client, i)?;
         }
         Ok(plan)
     }
@@ -910,7 +865,7 @@ struct Denial {
     crossing: BoundCrossing,
 }
 
-/// Escrow maintenance at the predecessor, independent of any proposed arm's changes.
+/// Escrow maintenance at the predecessor, independent of the proposed changes.
 #[derive(Default)]
 pub(super) struct Reclaims(BTreeMap<LedgerKey, ExactReclaim>);
 
@@ -981,14 +936,7 @@ fn collect_moved_writes(reclaims: &Reclaims, settled: Vec<Write>) -> Result<Vec<
 }
 
 fn collect_denial_contributors(group: &GroupPlan) -> BoundContributors {
-    let mut contributors = BoundContributors::default();
-    for &(site, ordinal) in &group.contributors {
-        match site {
-            SubmitSite::Condition => { contributors.condition_adds.insert(ordinal); }
-            SubmitSite::Primary | SubmitSite::Alternative => { contributors.mutations.insert(ordinal); }
-        }
-    }
-    contributors
+    BoundContributors { mutations: group.contributors.iter().copied().collect() }
 }
 
 /// The bound rows the batch moves, judged at the commit's time: the writes to append, or the refusal.
@@ -1007,7 +955,7 @@ pub(super) fn spend<V: Predecessor>(
         let contributors = collect_denial_contributors(group);
         let exact = reclaims.close(view, group).map_err(refusal)?;
         return Ok(Spend::Refused(Capacity::with_contributors(
-            group.group.table.clone(), group.group.index.clone(), group.group.scope.clone(),
+            group.key.table.clone(), group.key.index.clone(), group.scope.clone(),
             denial.full, contributors, Some(denial.crossing), exact,
         )));
     }

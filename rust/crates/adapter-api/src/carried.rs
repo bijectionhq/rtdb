@@ -23,7 +23,7 @@ use crate::{
         RegionLoss, RestoreRequest, SealTerminalRequest},
     data::v1::{
         changes_open, erase_units::Spared, history_window::{End, Start}, index_def::{total::{Bound as BoundOfTotal, Limit}, Total}, instant_series_edit::{span, Span}, sealed_range, valid_time_bound::Bound,
-        BoundedAdd, ChangesOpen, ChangesRestored, Cut, Empty, EraseUnits, FieldDelta, HistoryWindow, Hold, NamedCut, PinFeedRequest,
+        ChangesOpen, ChangesRestored, Cut, Empty, EraseUnits, AtomicAdd, HistoryWindow, Hold, NamedCut, PinFeedRequest,
         RaiseFloorRequest, ReadFootprint, Retract, SealedRange, UnitBindingRef, ValidTimeBound,
         read_footprint::Dependency, ChangeColumns, Filter, Predicate, Selection, Table, ValidSelect,
     },
@@ -152,19 +152,11 @@ pub struct BindingFlags {
     pub attach_only: Option<bool>,
 }
 
-/// What an add moves and the bounds that it keeps to.
-#[derive(Clone, Copy)]
-pub struct AddForm {
-    pub delta: Option<i64>,
-    pub min: Option<i64>,
-    pub max: Option<i64>,
-}
-
 #[derive(Clone, Copy)]
 pub struct DeltaForm {
     pub delta: Option<i64>,
-    pub min_bound: Option<i64>,
-    pub max_bound: Option<i64>,
+    pub min: Option<i64>,
+    pub max: Option<i64>,
 }
 
 /// A lost region: the Cell that is fenced, and the one that takes its place.
@@ -557,20 +549,9 @@ pub fn binding_flags(wire: &UnitBindingRef) -> BindingFlags {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.delta == wire.delta, out.min == wire.min, out.max == wire.max,
 ))]
-pub fn add(wire: &BoundedAdd) -> AddForm {
-    let BoundedAdd {
-        table: _, place: _, id: _, column: _, delta, min, max, overflow: _, expires_at_micros: _, units_on_create: _,
-        bound_debits: _, bindings: _,
-    } = wire;
-    AddForm { delta: *delta, min: *min, max: *max }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out.delta == wire.delta, out.min_bound == wire.min_bound, out.max_bound == wire.max_bound,
-))]
-pub fn delta(wire: &FieldDelta) -> DeltaForm {
-    let FieldDelta { table: _, place: _, id: _, column: _, delta, min_bound, max_bound } = wire;
-    DeltaForm { delta: *delta, min_bound: *min_bound, max_bound: *max_bound }
+pub fn delta(wire: &AtomicAdd) -> DeltaForm {
+    let AtomicAdd { table: _, place: _, id: _, column: _, delta, min, max } = wire;
+    DeltaForm { delta: *delta, min: *min, max: *max }
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures

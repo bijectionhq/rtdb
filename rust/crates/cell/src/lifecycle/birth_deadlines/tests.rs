@@ -154,7 +154,7 @@ async fn arm_role(writer: &WriterHandle, db: Uuid, key: u8, role: &str, at_micro
             indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
         }));
         ops.push(Mutation::Put { table: table(), row: PutRow {
-            bound_debits: Default::default(), id: b"seat".to_vec(), place: b"home".to_vec(), units: Default::default(),
+            id: b"seat".to_vec(), place: b"home".to_vec(), units: Default::default(),
             valid_from: None, valid_to: None, expires: None,
             columns: [("value".into(), Term::Value(Value::Binary(b"standing".to_vec())))].into(),
         } });
@@ -176,7 +176,7 @@ async fn submit_ops(writer: &WriterHandle, db: Uuid, key: u8, ops: Vec<Mutation>
         fence_lineage: None, blinding: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*db.as_bytes())).bytes(),
         within: None, retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(), guards: vec![],
-        alternative: None, ops,
+        ops,
     }, None, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap();
     let applied = receipt.adapter.clone().expect("a submission has evidence");
     assert!(matches!(applied, Evidence::Applied { .. }), "the edit applies: {applied:?}");
@@ -241,7 +241,7 @@ async fn the_successor_of_a_lost_database_is_woken_for_its_expiring_rows_and_end
     let mut indexed = table.clone();
     indexed.indexes.push(IndexDef { name: "by_value".into(), kind: IndexKind::Ordered { columns: vec!["value".into()] } });
     submit_ops(&writer, SOURCE, 1, vec![Mutation::Define(table.clone()), Mutation::Put { table: table.table.clone(), row: PutRow {
-        bound_debits: Default::default(), id: b"seat".to_vec(), place: b"home".to_vec(), units: Default::default(),
+        id: b"seat".to_vec(), place: b"home".to_vec(), units: Default::default(),
         valid_from: None, valid_to: None, expires: Some(adapter::Instant::At(20_000)),
         columns: [("value".into(), Term::Value(Value::Binary(b"standing".to_vec())))].into(),
     } }]).await;

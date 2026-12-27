@@ -59,19 +59,19 @@ fn a_covered_lease_cannot_hide_a_new_head(stored: u64, fresh: u64, scoped: bool,
 
 /// Two puts of a shared row cost two copies on top of the original frame.
 fn repeated_row_charge(
-    prior: usize, primary: usize, alternative: usize, row: usize, per_op: u32, limit: u32,
+    prior: usize, primary: usize, second: usize, row: usize, per_op: u32, limit: u32,
 ) -> (out: Option<usize>)
     requires per_op < usize::MAX, limit < usize::MAX,
     ensures
         out is Some <==> (
-            primary as int + row <= per_op && alternative as int + row <= per_op
+            primary as int + row <= per_op && second as int + row <= per_op
             && prior as int + row + row <= limit
         ),
         out matches Some(total) ==> total as int == prior as int + row + row,
 {
     match append_step::charge_row(prior, primary, row, per_op, limit) {
         None => None,
-        Some(next) => append_step::charge_row(next, alternative, row, per_op, limit),
+        Some(next) => append_step::charge_row(next, second, row, per_op, limit),
     }
 }
 

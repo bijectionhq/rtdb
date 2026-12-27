@@ -1658,7 +1658,7 @@ impl Node {
         let writes = rows.iter().map(|&(place, id, text)| Mutation::Put {
             table: table.clone(),
             row: PutRow {
-                bound_debits: Default::default(), id: id.to_vec(), place: place.to_vec(), units: Default::default(),
+                id: id.to_vec(), place: place.to_vec(), units: Default::default(),
                 valid_from: None, valid_to: None, expires: expires.map(Instant::At),
                 columns: [("v".into(), Term::Value(Value::Utf8(text.into())))].into(),
             },
@@ -1667,7 +1667,7 @@ impl Node {
             fence_lineage: None, blinding: None,
             database_id: rtdb_value::coord::LogId::of(db_id).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(uuid::Uuid::new_v4().into_bytes()).unwrap(), guards: vec![],
-            ops: declaration.into_iter().chain(writes).collect(), alternative: None, within: None,
+            ops: declaration.into_iter().chain(writes).collect(), within: None,
         }, None, rtdb_domain::scope::DecisionScope::unrestricted()).await?.0;
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "the fork fixture rows apply: {:?}", receipt.adapter);
         Ok(())
@@ -1688,7 +1688,7 @@ impl Node {
             ops: vec![Mutation::AddOwnerCounter(Add {
                 key: Key { window_end_micros: 1 << 60, scope: b"meter".to_vec() }, close_at_micros: (1 << 60) + 1, amount: 7,
             })],
-            alternative: None, within: None,
+            within: None,
         };
         let options = rtdb_tx_contract::adapter::AdapterSubmitOptions { fence_actor: Some(FenceActor::new([7; 32])), ..Default::default() };
         let receipt = handle.adapter_submit_ordered(
@@ -1732,7 +1732,7 @@ impl Node {
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(uuid::Uuid::new_v4().into_bytes()).unwrap(),
             guards: vec![],
             ops: vec![Mutation::Erase(EraseUnits { units: [unit].into(), permit: [8; 32], hold: None, requested_at: None })],
-            alternative: None,
+
             within: None,
         }, None, rtdb_domain::scope::DecisionScope::unrestricted(),
         &CancellationToken::new()).await?;

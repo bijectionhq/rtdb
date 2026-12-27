@@ -43,7 +43,6 @@ verification/verus/decision_encoding/proof.rs	fence::FenceValue	model	crate	The 
 verification/verus/decision_encoding/proof.rs	id::TableRef	model	crate	The real type has the same shape, with the types of the standard library and of other crates that `leaf` stands for
 verification/verus/decision_encoding/proof.rs	model::TableName	model	crate	The real type has the same shape, with the types of the standard library and of other crates that `leaf` stands for
 verification/verus/decision_encoding/proof.rs	row_deadline::Armed	model	crate	The real type has the same shape, with the types of the standard library and of other crates that `leaf` stands for
-verification/verus/decision_encoding/proof.rs	submit::BoundGroup	model	crate	The real type has the same fields, with `String` for its bytes
 verification/verus/decision_encoding/proof.rs	submit::Head	blank	crate	The area says nothing of this value. That the code passes on the right one is not shown
 verification/verus/decision_encoding/proof.rs	submit::Key	model	crate	The real type has the same shape, with the types of the standard library and of other crates that `leaf` stands for
 verification/verus/decision_encoding/proof.rs	submit::Refusal	blank	crate	The area says nothing of this value. That the code passes on the right one is not shown

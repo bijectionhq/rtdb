@@ -6,10 +6,10 @@ fn bound_put_checks_its_exact_payload_and_that_it_is_carried_once() -> Result<()
     use rtdb_typed::bound;
 
     let table = bound::bounds_table().table;
-    let group = adapter::BoundGroup {
+    let group = bound::BoundKey {
         table: TableName::new("app", "accounts").unwrap(), index: "total".into(), scope: Vec::new(),
     };
-    let row = bound::parent_row(&group.bound_key().unwrap().begun(3), &rtdb_typed::bound::ledger::BoundRow::new(2)).unwrap().into_row();
+    let row = bound::parent_row(&group.begun(3), &rtdb_typed::bound::ledger::BoundRow::new(2)).unwrap().into_row();
     let cut = Cut { basis: Basis::new([1; 16], 7), system_time: Timestamp(100) };
     let cells = cells::cells(&row)?;
     let mut stored = cells.clone();
@@ -32,7 +32,7 @@ fn bound_put_checks_its_exact_payload_and_that_it_is_carried_once() -> Result<()
 fn an_old_and_a_new_end_of_a_ledger_row_replay_side_by_side() -> Result<()> {
     use rtdb_typed::bound::{self, ledger::{BoundRow, Mode}};
 
-    let group = adapter::BoundGroup { table: table(), index: "total".into(), scope: Vec::new() }.bound_key().unwrap().begun(3);
+    let group = bound::BoundKey { table: table(), index: "total".into(), scope: Vec::new() }.begun(3);
     let cut = Cut { basis: Basis::new([1; 16], 7), system_time: Timestamp(100) };
     let parent = bound::parent_row(&group, &BoundRow { mode: Mode::Exact, ..BoundRow::new(2) }).unwrap();
     let from_commit = rtdb_value::time::Interval::new(cut.system_time, Timestamp::MAX)?;
@@ -580,7 +580,7 @@ fn a_guard_reads_only_its_places_and_never_a_whole_table() {
     };
     let submit = adapter::Submit {
         fence_lineage: None, blinding: None,
-        database_id: [0; 32], retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), ops: Vec::new(), alternative: None, within: None,
+        database_id: [0; 32], retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), ops: Vec::new(), within: None,
         guards: vec![adapter::Guard::Absent { predicate: predicate.clone() }, adapter::Guard::Unchanged { predicate, since: 3 }],
     };
     let mut keys = BTreeSet::new();
@@ -604,44 +604,12 @@ fn every_place(filter: Option<rtdb_typed::filter::Filter>) -> Predicate {
 }
 
 fn guarded(guards: Vec<adapter::Guard>) -> BTreeSet<ReadKey> {
-    let submit = adapter::Submit { fence_lineage: None, blinding: None, database_id: [0; 32], retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), ops: Vec::new(), alternative: None, within: None, guards };
+    let submit = adapter::Submit { fence_lineage: None, blinding: None, database_id: [0; 32], retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), ops: Vec::new(), within: None, guards };
     let mut keys = BTreeSet::new();
     let request = GuardedWrite::adapter([1; 32], submit);
     read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_value::id::PlacementClass::Home,
         request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), &mut keys);
     keys
-}
-
-#[test]
-fn arm_observations_are_absent_from_the_initial_read_set() {
-    use adapter::{Alternative, AssertionGroup, Condition, Guard, Mutation};
-
-    let unchanged = |place: &[u8], since| Guard::Unchanged {
-        predicate: Predicate { places: [place.to_vec()].into(), ..every_place(None) },
-        since,
-    };
-    let selection = unchanged(b"select", 1);
-    let primary = unchanged(b"primary", 2);
-    let fallback = unchanged(b"fallback", 3);
-    let submit = adapter::Submit {
-        fence_lineage: None, blinding: None,
-        database_id: [0; 32], retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), guards: vec![], within: None,
-        ops: vec![Mutation::Observe(primary.clone())],
-        alternative: Some(Alternative {
-            condition: Condition::Guards(AssertionGroup::new(vec![selection.clone()]).unwrap()),
-            on_false: vec![Mutation::Observe(fallback.clone())],
-        }),
-    };
-    let request = GuardedWrite::adapter([1; 32], submit);
-    let mut keys = BTreeSet::new();
-    read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_value::id::PlacementClass::Home,
-        request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), &mut keys);
-    assert!(keys.contains(&ReadKey::BatchTime { pos: 1 }));
-    assert!(change_keys(selection.predicate().unwrap(), 1).iter().all(|key| keys.contains(key)));
-    for (observation, since) in [(&primary, 2), (&fallback, 3)] {
-        assert!(!keys.contains(&ReadKey::BatchTime { pos: since }));
-        assert!(change_keys(observation.predicate().unwrap(), since).iter().all(|key| !keys.contains(key)));
-    }
 }
 
 #[test]
@@ -653,7 +621,7 @@ fn a_staged_guard_prefetches_only_the_change_suffix_and_keeps_its_original_basis
         table: table(), places: [b"solo".to_vec()].into(), families: BTreeSet::new(),
         valid: rtdb_typed::filter::ValidSelect::All, filter: None,
     };
-    let part = Part::new(vec![adapter::Guard::Unchanged { predicate: predicate.clone(), since: 3 }], vec![], None).unwrap();
+    let part = Part::new(vec![adapter::Guard::Unchanged { predicate: predicate.clone(), since: 3 }], vec![]).unwrap();
     let submit = publication::join(LogId::from_bytes([1; 32]), rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, [&part]).unwrap();
     let prefix = StagedUnchangedPrefix { through: 7, mask: [3; 32], guards: [0].into(), absent_guards: Default::default() };
     let request = GuardedWrite::publication_admitted([1; 32], submit, [2; 32], None, DecisionScope::unrestricted())
@@ -675,7 +643,7 @@ fn a_staged_absence_prefetches_changes_instead_of_rescanning_its_places() {
         table: table(), places: [b"solo".to_vec()].into(), families: BTreeSet::new(),
         valid: rtdb_typed::filter::ValidSelect::All, filter: None,
     };
-    let part = Part::new(vec![adapter::Guard::Absent { predicate: predicate.clone() }], vec![], None).unwrap();
+    let part = Part::new(vec![adapter::Guard::Absent { predicate: predicate.clone() }], vec![]).unwrap();
     let submit = publication::join(LogId::from_bytes([1; 32]), rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, [&part]).unwrap();
     let prefix = StagedUnchangedPrefix { through: 7, mask: [3; 32], guards: Default::default(), absent_guards: [0].into() };
     let request = GuardedWrite::publication_admitted([1; 32], submit, [2; 32], None, DecisionScope::unrestricted())
@@ -699,7 +667,7 @@ fn mixed_present_guards_retain_the_receipt_seek_in_either_order() {
     let unchanged = adapter::Guard::Unchanged { predicate: predicate.clone(), since: 3 };
     let lineage = rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap();
     for (guards, absence_index) in [(vec![absent.clone(), unchanged.clone()], 0), (vec![unchanged, absent], 1)] {
-        let part = Part::new(guards, vec![], None).unwrap();
+        let part = Part::new(guards, vec![]).unwrap();
         for (absence, history) in [(true, true), (true, false), (false, true)] {
             let key = rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap();
             let submit = publication::join(LogId::from_bytes([1; 32]), key, None, [&part]).unwrap();
@@ -945,7 +913,7 @@ async fn a_mask_that_the_ledger_does_not_explain_retires_the_basis() -> Result<(
     let mut state = TransactState::new(head, Arc::clone(&memory));
     let put = |from, to| Mutation::Put { table: table(), row: PutRow {
         id: vec![1], place: b"here".to_vec(), units: Default::default(), columns: Default::default(),
-        valid_from: Some(Instant::At(from)), valid_to: Some(Instant::At(to)), expires: None, bound_debits: Default::default(),
+        valid_from: Some(Instant::At(from)), valid_to: Some(Instant::At(to)), expires: None,
     } };
     let define = Mutation::Define(TableDef {
         table: table(), columns: vec![], indexes: vec![], valid_mode: true.into(), expires: false, place_by: None,
@@ -953,7 +921,7 @@ async fn a_mask_that_the_ledger_does_not_explain_retires_the_basis() -> Result<(
     for (at, op) in [(1, define), (2, put(10, 40)), (3, put(50, 60))] {
         let request = GuardedWrite::adapter_admitted([8; 32], adapter::Submit {
             database_id: LogId::of(DATABASE).bytes(), retry_key: RetryIdentity::perpetual([at as u8; 16]).unwrap(),
-            guards: vec![], ops: vec![op], alternative: None, fence_lineage: None, blinding: None, within: None,
+            guards: vec![], ops: vec![op], fence_lineage: None, blinding: None, within: None,
         }, DecisionScope::unrestricted());
         let append = crate::transact::tests::prepare_typed(&state, &buffers, &request, at, None).await?;
         assert_eq!(state.adopt_prepared(&append)?.outcome, Outcome::Then);
@@ -1037,7 +1005,7 @@ async fn an_unchanged_guard_reads_only_the_rows_that_ended_since_its_basis() -> 
     let mut state = TransactState::new(head, Arc::clone(&memory));
     let put = |place: &[u8], id: u8, expires| Mutation::Put { table: table(), row: PutRow {
         id: vec![id], place: place.to_vec(), units: Default::default(), columns: Default::default(),
-        valid_from: None, valid_to: None, expires: Some(Instant::At(expires)), bound_debits: Default::default(),
+        valid_from: None, valid_to: None, expires: Some(Instant::At(expires)),
     } };
     let define = Mutation::Define(TableDef {
         table: table(), columns: vec![], indexes: vec![], valid_mode: false.into(), expires: true, place_by: None,
@@ -1051,7 +1019,7 @@ async fn an_unchanged_guard_reads_only_the_rows_that_ended_since_its_basis() -> 
     for (at, ops) in [(1, vec![define]), (2, rows), (3, vec![put(b"away", 2, LATER)])] {
         let request = GuardedWrite::adapter_admitted([8; 32], adapter::Submit {
             database_id: LogId::of(DATABASE).bytes(), retry_key: RetryIdentity::perpetual([at as u8; 16]).unwrap(),
-            guards: vec![], ops, alternative: None, fence_lineage: None, blinding: None, within: None,
+            guards: vec![], ops, fence_lineage: None, blinding: None, within: None,
         }, DecisionScope::unrestricted());
         let append = crate::transact::tests::prepare_typed(&state, &buffers, &request, at, None).await?;
         assert_eq!(state.adopt_prepared(&append)?.outcome, Outcome::Then);
@@ -1092,268 +1060,6 @@ async fn an_unchanged_guard_reads_only_the_rows_that_ended_since_its_basis() -> 
     Ok(())
 }
 
-#[tokio::test]
-async fn staged_present_keeps_guard_answers_and_receipt_coverage_in_both_orders() -> Result<()> {
-    use crate::publication::{self, Part};
-    use adapter::{Alternative, AssertionGroup, Branch, Condition, Guard, Instant, Mutation, PutRow};
-    use rtdb_fold_persisted::history::{StagingRoot, StagingRootEdit};
-    use rtdb_fold_persisted::persisted::read_admission;
-    use rtdb_typed::filter::ValidSelect;
-    use rtdb_unit_store::cache::BufferPool;
-    use rtdb_value::coord::{DatabaseId, SpaceId};
-
-    const DATABASE: DatabaseId = DatabaseId(*uuid::Uuid::from_u128(0x00000000000040008000000000000007).as_bytes());
-    const PRINCIPAL: [u8; 32] = [8; 32];
-
-    async fn commit(state: &mut TransactState, buffers: &Arc<BufferPool>, at: u64, ops: Vec<Mutation>) -> Result<()> {
-        let request = GuardedWrite::adapter_admitted(PRINCIPAL, adapter::Submit {
-            database_id: LogId::of(DATABASE).bytes(), retry_key: RetryIdentity::perpetual([at as u8; 16]).unwrap(),
-            guards: vec![], ops, alternative: None, fence_lineage: None, blinding: None, within: None,
-        }, DecisionScope::unrestricted());
-        let append = crate::transact::tests::prepare_typed(state, buffers, &request, at, None).await?;
-        let receipt = state.adopt_prepared(&append)?;
-        assert_eq!(receipt.outcome, Outcome::Then);
-        Ok(())
-    }
-
-    fn put(place: &[u8], id: u8, from: i64, to: i64) -> Mutation {
-        Mutation::Put { table: table(), row: PutRow {
-            id: vec![id], place: place.to_vec(), units: Default::default(), columns: Default::default(),
-            valid_from: Some(Instant::At(from)), valid_to: Some(Instant::At(to)), expires: None,
-            bound_debits: Default::default(),
-        } }
-    }
-
-    let store = rtdb_unit_store::memory::writer();
-    let memory = rtdb_budget::memory::MemoryBudget::new(4 << 20);
-    let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
-    let head = HeadState::empty(SpaceId([3; 32]), DbHead::genesis(DATABASE.0), &store,
-        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
-    let mut state = TransactState::new(head, Arc::clone(&memory));
-    let mut def = TableDef {
-        table: table(), columns: vec![], indexes: vec![], valid_mode: true.into(),
-        expires: false, place_by: None,
-    };
-    commit(&mut state, &buffers, 1, vec![Mutation::Define(def.clone())]).await?;
-    commit(&mut state, &buffers, 2, vec![put(b"here", 1, 10, 40), put(b"away", 2, 70, 90), put(b"chosen", 4, 10, 40)]).await?;
-
-    let predicate = Predicate { places: [b"here".to_vec()].into(), valid: ValidSelect::Present(40), ..every_place(None) };
-    let part = |since, reverse, observe_change| {
-        let absent = Guard::Absent { predicate: predicate.clone() };
-        let unchanged = Guard::Unchanged { predicate: predicate.clone(), since };
-        let mut guards = vec![absent.clone(), unchanged.clone()];
-        if reverse { guards.reverse(); }
-        Part::new(vec![], vec![Mutation::Observe(unchanged.clone())], Some(Alternative {
-            condition: Condition::Guards(AssertionGroup::new(guards).unwrap()),
-            on_false: vec![Mutation::Observe(if observe_change { unchanged } else { absent })],
-        })).unwrap()
-    };
-    let stage = async |state: &TransactState, part: &Part| -> Result<GuardedWrite> {
-        let (prefix, _) = read_until(state.head(), &buffers, &mut read_admission(4 << 20)?,
-            TransactState::staged_guard_reads(), |reads| state.check_staged_guards(reads, part)).await?;
-        let prefix = prefix.expect("at least one certified guard");
-        let submit = publication::join(LogId::of(DATABASE), RetryIdentity::perpetual([9; 16]).unwrap(), None, [part]).unwrap();
-        let address = publication::PartKey { cell: publication::PartCell::HOME, name: b"guards".to_vec() };
-        let digest = rtdb_fold_persisted::history::StagingPartRef::commit_body(&[6; 32], &part.encode());
-        let manifest = publication::manifest_digest([(&address, &digest)]);
-        GuardedWrite::publication_admitted(PRINCIPAL, submit, manifest, None, DecisionScope::unrestricted())
-            .with_publication_premises([part])?
-            .reuse_staged_guards([(part, &prefix)])
-    };
-    let judge = async |head: &HeadState, request: &GuardedWrite, time: i64, since: u64| {
-        let adapter = request.adapter.as_ref().unwrap();
-        let mut first = BTreeSet::new();
-        read_keys(head.snapshot().lineage_keys(), &|_| rtdb_value::id::PlacementClass::Home, adapter, &head.meta, &mut first);
-        let seek = predecessor::sought_keys(&predicate, None).pop().unwrap();
-        let mut retried = false;
-        let (result, reads) = read_until(head, &buffers, &mut read_admission(4 << 20)?, first, |reads| {
-            let lookup = receipts::lookup_view(reads, head, |view| {
-                let assigned = Timestamp(time);
-                let mut pred = ViewPredecessor::read(view, request.key.clone(), adapter, Some(assigned),
-                    crate::typed::placer::declared_place, None, None)?;
-                let decide = |pred: &ViewPredecessor<'_, '_>| SubmitJudge::judge_at(
-                    pred, &adapter.visibility, PRINCIPAL, &adapter.submit, assigned,
-                    |submit| crate::adapter::ordered_fingerprint(adapter, submit, None), |_| Ok(assigned),
-                );
-                let Err(Refusal::ArmObservationsUnread(branch)) = decide(&pred) else { panic!("expected arm read") };
-                pred.read_arm(adapter, branch, Some(assigned), None)?;
-                let rows = pred.visible(&predicate.table, &predicate).unwrap();
-                let ids = rows.iter().filter(|row| predicate.matches(row)).map(|row| row.id[0]).collect::<BTreeSet<_>>();
-                if retried {
-                    assert!(rows.iter().any(|row| row.id == [1]));
-                }
-                let changes = pred.changes(&predicate, Version(since)).unwrap();
-                let images = changes.images.iter().filter(|(_, row)| predicate.matches(row))
-                    .map(|(at, row)| (at.0, row.id[0])).collect::<Vec<_>>();
-                let verdict = decide(&pred).map(|result| {
-                    let Resolution::Validated { branch: selected, .. } = result else { panic!("guard-only decision") };
-                    assert_eq!(selected, branch);
-                    selected
-                });
-                Ok((ids, images, changes.wholesale, verdict))
-            })?;
-            if let Lookup::NeedReads(missing) = &lookup { retried |= missing.contains(&seek); }
-            Ok(lookup)
-        }).await?;
-        let table = predicate.table.table_ref();
-        let iid = crate::typed::placer::row_iid(head.snapshot().lineage_keys(), &rtdb_value::id::PlacementClass::Home,
-            &table, &rtdb_value::place::row_key(b"here", &[1]))?;
-        let subject = rtdb_fold_core::erasure::dependency::subject_digest(&table, iid);
-        let covered = reads.dependencies().iter().any(|entry| rtdb_value::key_id::KeyId::of(entry).0 == subject);
-        assert_eq!(covered, reads.contains(&seek));
-        let mixed = adapter.submit.selection_guards().any(|guard| matches!(guard, Guard::Unchanged { .. }));
-        assert_eq!(covered, mixed || retried, "the ended row contributes only when its place was read");
-        Ok::<_, Anomaly>((result, retried))
-    };
-
-    let mut masks = rtdb_fold_core::erasure::LineageErasures::default();
-    masks.close_units([rtdb_value::key_id::KeyId::of(b"other").0], Timestamp(50));
-    let masked = state.head().with_lineage_erasures(Arc::new(masks));
-    let restored = state.head().meta.restored(rtdb_fold_persisted::history::RestoreRecord {
-        position: 2, cap: Timestamp(40), at: 4, through: 3, marker_commit: Some(Timestamp(70)),
-        root: [0; 32], kept: None, scope_change: None, previous_marker: None,
-    })?;
-    let restored = state.head().clone().with_meta(Arc::new(restored)).with_applied_version(Version(4));
-
-    // Only Absent participates in selection. An invalid prefix must fetch the place
-    // before the chosen arm can reuse it, even with no change postings at all.
-    let split = Part::new(vec![Guard::Absent { predicate: predicate.clone() }],
-        vec![Mutation::Observe(Guard::Unchanged { predicate: predicate.clone(), since: 2 })], None).unwrap();
-    let split = stage(&state, &split).await?;
-    assert_eq!(judge(state.head(), &split, 80, 2).await?,
-        ((BTreeSet::new(), vec![], None, Ok(Branch::Primary)), false));
-    assert_eq!(judge(&masked, &split, 80, 2).await?,
-        ((BTreeSet::new(), vec![], None, Ok(Branch::Primary)), true));
-    assert_eq!(judge(&restored, &split, 80, 2).await?,
-        ((BTreeSet::new(), vec![], Some(Version(4)), Err(Refusal::AssertFailed { guard: 1, competitor: Some(4) })), true));
-
-    let mut chain = DbHead::clone(&restored.meta);
-    let last = 4 + rtdb_fold_persisted::history::MAX_RESTORES as u64;
-    for at in 5..=last {
-        chain = chain.restored(rtdb_fold_persisted::history::RestoreRecord {
-            position: 2, cap: Timestamp(40), at, through: at - 1, marker_commit: Some(Timestamp(66 + at as i64)),
-            root: [0; 32], kept: None, scope_change: None, previous_marker: Some(at - 1),
-        })?;
-    }
-    assert!(chain.restores().iter().all(|restore| restore.at != 4), "the head keeps the first restore as a link only");
-    let chained = restored.clone().with_meta(Arc::new(chain)).with_applied_version(Version(last));
-    assert_eq!(judge(&chained, &split, 200, 2).await?,
-        ((BTreeSet::new(), vec![], Some(Version(4)), Err(Refusal::AssertFailed { guard: 1, competitor: Some(4) })), true));
-
-    let mut staged = Vec::new();
-    for reverse in [false, true] {
-        let request = stage(&state, &part(1, reverse, false)).await?;
-        let adapter = request.adapter.as_ref().unwrap();
-        assert_eq!(adapter.staged_absent[&predicate].0, 2);
-        assert_eq!(adapter.staged_unchanged[&(predicate.clone(), 1)].0, 2);
-        assert_eq!(judge(state.head(), &request, 80, 1).await?,
-            ((BTreeSet::new(), vec![], None, Ok(Branch::Primary)), false));
-
-        assert_eq!(judge(&masked, &request, 80, 1).await?,
-            ((BTreeSet::new(), vec![], None, Ok(Branch::Primary)), false));
-        staged.push(request);
-    }
-
-    // Stage controls advance the applied log position while leaving the transaction cut at two.
-    let directory = rtdb_cow_tree::cow_page::RootRef::try_from(rtdb_cow_tree::cow_page::RootParts {
-        address: rtdb_value::object::PhysicalObjectName {
-            database_id: uuid::Uuid::from_bytes(DATABASE.0), sequence: 3,
-        },
-        digest: rtdb_cow_tree::cow_page::PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
-    }).unwrap();
-    let held = StagingRoot::new(Some(directory), 2048, None, None)?;
-    let open = StagingRootEdit::new(StagingRoot::EMPTY, held.clone());
-    let meta = state.head().meta.fold_control(&rtdb_value::schema::Framed::encode(&open)?, 3)?;
-    let opened = state.head().clone().with_meta(Arc::new(meta)).with_applied_version(Version(3));
-    for reverse in [false, true] {
-        let mut publication = part(1, reverse, false);
-        let observe = |place: &[u8]| Mutation::Observe(Guard::Absent {
-            predicate: Predicate { places: [place.to_vec()].into(), ..predicate.clone() },
-        });
-        publication.primary.push(observe(b"chosen"));
-        publication.on_false.push(observe(b"away"));
-        let request = stage(&state, &publication).await?
-            .settle_publication(StagingRootEdit::new(held.clone(), StagingRoot::EMPTY))?;
-        let intent = request.retained_publication_intent().unwrap();
-        let mut writer = TransactState::new(opened.clone(), Arc::clone(&memory));
-        let claims = rtdb_token_issuer::VerifiedClaims::default();
-        let (append, _) = read_until(writer.head(), &buffers, &mut read_admission(4 << 20)?,
-            writer.read_keys(&request, None), |reads| {
-                Ok(match writer.resolve(&request, reads, 4, Timestamp(80), &[], &claims)? {
-                    Resolved::NeedReads(keys) => Lookup::NeedReads(keys),
-                    Resolved::Decided(append) => Lookup::Found(append),
-                    Resolved::Answered(_) | Resolved::NotYet { .. } => panic!("expected publication"),
-                })
-            }).await?;
-        let original = writer.adopt_prepared(&append)?;
-        assert_eq!(original.outcome, Outcome::Then);
-        assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);
-        let retry = async |reader: &TransactState, requested| -> Result<Receipt> {
-            let first = BTreeSet::from([TransactState::receipt_read_key(&request.key, None)]);
-            let (answer, _) = read_until(reader.head(), &buffers, &mut read_admission(4 << 20)?, first,
-                |reads| reader.retry_publication(reads, &request.key, requested)).await?;
-            Ok(answer.expect("occupied publication key"))
-        };
-        let replayed = retry(&writer, intent).await?;
-        assert!(replayed.replayed);
-        assert!(replayed.same_recorded_decision(&original));
-        let mut changed = intent;
-        changed[0] ^= 1;
-        assert!(matches!(retry(&writer, changed).await?.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict))));
-        for (place, id, redacts) in [(b"here".as_slice(), 1, true), (b"chosen".as_slice(), 4, true), (b"away".as_slice(), 2, false)] {
-            let table = predicate.table.table_ref();
-            let iid = crate::typed::placer::row_iid(writer.head().snapshot().lineage_keys(),
-                &rtdb_value::id::PlacementClass::Home, &table, &rtdb_value::place::row_key(place, &[id]))?;
-            let mut masks = rtdb_fold_core::erasure::LineageErasures::default();
-            masks.erase_through(&table, iid, EraseMark { time: Timestamp(100), version: 5, ordinal: 0 });
-            let reader = TransactState::new(writer.head().with_lineage_erasures(Arc::new(masks)), Arc::clone(&memory));
-            if redacts {
-                for requested in [intent, changed] {
-                    assert!(matches!(retry(&reader, requested).await?.adapter,
-                        Some(Evidence::Unrecorded(Refusal::RetryUnverifiable { position: Version(4) }))));
-                }
-            } else {
-                assert_eq!(retry(&reader, intent).await?, replayed);
-            }
-        }
-    }
-
-    commit(&mut state, &buffers, 3, vec![put(b"here", 3, 70, 80)]).await?;
-    for request in &staged {
-        assert_eq!(judge(state.head(), request, 80, 1).await?,
-            (([3].into(), vec![(3, 3)], None, Ok(Branch::Alternative)), false));
-    }
-    for reverse in [false, true] {
-        let future = stage(&state, &part(3, reverse, true)).await?;
-        assert!(future.adapter.as_ref().unwrap().staged_absent.is_empty());
-        assert_eq!(judge(state.head(), &future, 70, 3).await?,
-            (([3].into(), vec![], None, Err(Refusal::AssertFailed { guard: 3, competitor: Some(3) })), false));
-    }
-
-    commit(&mut state, &buffers, 4, vec![Mutation::Retract {
-        table: table(), place: b"here".to_vec(), id: vec![3], from: Some(Instant::At(70)),
-        to: Some(Instant::At(80)), units: Default::default(),
-    }]).await?;
-    for reverse in [false, true] {
-        let deleted = stage(&state, &part(3, reverse, false)).await?;
-        assert!(deleted.adapter.as_ref().unwrap().staged_unchanged.is_empty());
-        assert_eq!(judge(state.head(), &deleted, 100, 3).await?,
-            ((BTreeSet::new(), vec![(4, 3)], None, Ok(Branch::Alternative)), false));
-    }
-
-    def.columns.push(typed::ColumnDef { name: "note".into(), ty: typed::ColumnType::Int64, nullable: true, backfill: None });
-    commit(&mut state, &buffers, 5, vec![Mutation::Define(def)]).await?;
-    assert_eq!(judge(state.head(), &split, 120, 2).await?,
-        ((BTreeSet::new(), vec![(3, 3)], Some(Version(5)), Err(Refusal::AssertFailed { guard: 1, competitor: Some(3) })), true));
-    for request in &staged {
-        assert_eq!(judge(state.head(), request, 120, 1).await?,
-            ((BTreeSet::new(), vec![(3, 3)], Some(Version(5)), Ok(Branch::Alternative)), false));
-    }
-    Ok(())
-}
-
-/// A read at an older cut takes the keys of a range and each row since that cut, and a seek at the head takes what stands there.
-/// Both show what the whole histories show, over puts at many valid times, deletes, erases and a new definition of the table.
 #[tokio::test]
 async fn rows_since_a_cut_and_a_seek_at_the_head_show_what_their_whole_histories_show() -> Result<()> {
     use adapter::{EraseUnits, Instant, Mutation, PutRow};
@@ -1404,13 +1110,13 @@ async fn rows_since_a_cut_and_a_seek_at_the_head_show_what_their_whole_histories
                     id: vec![id], place: b"here".to_vec(), units: [unit(at)].into(), columns: Default::default(),
                     valid_from: (last || kind != 2).then_some(Instant::At(from)),
                     valid_to: (kind > 4).then_some(Instant::At(from + 1 + any(50) as i64)),
-                    expires: None, bound_debits: Default::default(),
+                    expires: None,
                 } }
             }
         };
         let request = GuardedWrite::adapter_admitted([8; 32], adapter::Submit {
             database_id: LogId::of(DATABASE).bytes(), retry_key: RetryIdentity::perpetual([at as u8; 16]).unwrap(),
-            guards: vec![], ops: vec![op], alternative: None, fence_lineage: None, blinding: None, within: None,
+            guards: vec![], ops: vec![op], fence_lineage: None, blinding: None, within: None,
         }, DecisionScope::unrestricted());
         let append = crate::transact::tests::prepare_typed(&state, &buffers, &request, at, None).await?;
         let TransactionRecord::Tx(tx) = append.record();

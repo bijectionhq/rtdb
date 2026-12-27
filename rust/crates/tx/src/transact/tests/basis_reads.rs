@@ -8,7 +8,7 @@ use rtdb_typed::{
     query::{Answer, Query, Shape},
     read::TypedAnswer,
     recorded_answer::RecordedAnswer,
-    submit::{BoundedAdd, EraseUnits, Evidence, Guard, Instant, Mutation, PutRow, Refusal, Submit, Term},
+    submit::{AtomicAdd, EraseUnits, Evidence, Guard, Instant, Mutation, PutRow, Refusal, Submit, Term},
     summary_witness::SummaryWitness,
 };
 use rtdb_index_witness::witness::WitnessEvidence;
@@ -23,15 +23,14 @@ fn put(note: i64, expires: Option<i64>) -> Mutation {
     Mutation::Put { table: table(), row: PutRow {
         id: ID.to_vec(), place: b"home".to_vec(), units: Default::default(), valid_from: None, valid_to: None,
         columns: [("note".into(), Term::Value(Typed::Int64(note)))].into(), expires: expires.map(Instant::At),
-        bound_debits: Default::default(),
+
     } }
 }
 
 fn add() -> Mutation {
-    Mutation::Add(BoundedAdd {
-        table: table(), place: b"home".to_vec(), id: ID.to_vec(), column: "note".into(), delta: 1, min: 0, max: i64::MAX,
-        overflow: rtdb_index::total::Overflow::Refuse, expires: None, units_on_create: Default::default(), bindings: Vec::new(),
-        bound_debits: Default::default(),
+    Mutation::AtomicAdd(AtomicAdd {
+        table: table(), place: b"home".to_vec(), id: ID.to_vec(), column: "note".into(), delta: 1, min: Some(0), max: None,
+
     })
 }
 
@@ -43,7 +42,7 @@ fn delete() -> Mutation {
 fn put_beside() -> Mutation {
     Mutation::Put { table: table(), row: PutRow {
         id: vec![2], place: b"home".to_vec(), units: Default::default(), valid_from: None, valid_to: None,
-        columns: Default::default(), expires: None, bound_debits: Default::default(),
+        columns: Default::default(), expires: None,
     } }
 }
 
@@ -105,7 +104,7 @@ fn unchanged(since: u64) -> Guard {
 fn request(key: u8, guards: Vec<Guard>, ops: Vec<Mutation>) -> GuardedWrite {
     GuardedWrite::adapter_admitted([8; 32], Submit {
         fence_lineage: None, blinding: None, database_id: rtdb_value::coord::LogId::of(BoundedSeats::DATABASE).bytes(),
-        retry_key: test_key(&[key; 16]), guards, ops, alternative: None, within: None,
+        retry_key: test_key(&[key; 16]), guards, ops, within: None,
     }, DecisionScope::unrestricted())
 }
 

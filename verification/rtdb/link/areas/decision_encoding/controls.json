@@ -1,9 +1,9 @@
 [
   {
-    "name": "adds_and_condition_adds_swapped",
+    "name": "adds_and_deadlines_swapped",
     "file": "rust/crates/typed/src/submit/decision/layout.rs",
-    "find": "many_layout(adds) + many_layout(condition_adds)",
-    "replace": "many_layout(condition_adds) + many_layout(adds)",
+    "find": "many_layout(adds) + many_layout(row_deadlines)",
+    "replace": "many_layout(row_deadlines) + many_layout(adds)",
     "theorem": "link_applied_layout"
   },
   {

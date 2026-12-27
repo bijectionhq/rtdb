@@ -6,7 +6,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use super::{Alternative, Condition, Mutation};
+use super::Mutation;
 
 #[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
@@ -14,37 +14,11 @@ use vstd::prelude::*;
 #[cfg(all(verus_keep_ghost, typed_area))]
 verus! {
 
-/// A submit is an erasure where its condition adds nothing, it `names` an operation in either branch and every operation
-/// it names `erases`. Lean `RTDB.Writer.SuspensionKind.erasesOnly`.
 // lean-link: erase_only = RTDB.Writer.SuspensionKind.erasesOnly
-pub open spec fn erasure(adds: bool, names: bool, erases: bool) -> bool { !adds && names && erases }
-
-pub open spec fn condition_adds(alternative: Option<&Alternative>) -> bool {
-    match alternative { Some(held) => held.condition is Adds, None => false }
-}
-
-/// The operations of both branches.
-pub open spec fn all_ops(ops: Seq<Mutation>, alternative: Option<&Alternative>) -> Seq<Mutation> {
-    match alternative { Some(held) => ops + held.on_false@, None => ops }
-}
+pub open spec fn erasure(names: bool, erases: bool) -> bool { names && erases }
 
 pub open spec fn every_erases(ops: Seq<Mutation>) -> bool {
     forall|i: int| 0 <= i < ops.len() ==> (#[trigger] ops[i]) is Erase
-}
-
-/// Every operation of two lists erases exactly when every one of each does.
-proof fn both_erase(first: Seq<Mutation>, second: Seq<Mutation>)
-    ensures every_erases(first + second) == (every_erases(first) && every_erases(second)),
-{
-    let both = first + second;
-    if every_erases(both) {
-        assert forall|i: int| 0 <= i < first.len() implies (#[trigger] first[i]) is Erase by {
-            assert(both[i] is Erase);
-        }
-        assert forall|i: int| 0 <= i < second.len() implies (#[trigger] second[i]) is Erase by {
-            assert(both[first.len() + i] is Erase);
-        }
-    }
 }
 
 }
@@ -69,23 +43,9 @@ fn every(ops: &[Mutation]) -> bool {
     true
 }
 
-/// Whether a submit of these branches asks only erasure: it has an operation, every operation of either branch is an
-/// erase, and its condition adds nothing.
 #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
-    ensures out == erasure(
-        condition_adds(alternative),
-        all_ops(ops@, alternative).len() > 0,
-        every_erases(all_ops(ops@, alternative)),
-    ),
+    ensures out == erasure(ops@.len() > 0, every_erases(ops@)),
 ))]
-pub fn erases_only(ops: &[Mutation], alternative: Option<&Alternative>) -> bool {
-    match alternative {
-        None => !ops.is_empty() && every(ops),
-        Some(held) => {
-            let on_false = held.on_false.as_slice();
-            #[cfg(all(verus_keep_ghost, typed_area))]
-            proof! { both_erase(ops@, on_false@); }
-            !matches!(held.condition, Condition::Adds(_)) && !(ops.is_empty() && on_false.is_empty()) && every(ops) && every(on_false)
-        }
-    }
+pub fn erases_only(ops: &[Mutation]) -> bool {
+    !ops.is_empty() && every(ops)
 }

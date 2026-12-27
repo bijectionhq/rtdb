@@ -1314,12 +1314,12 @@
       ]
     },
     "pins_settled_as_committed_ignores_adapter": {
-      "defect": "Alternative adapter arm settles pins as committed.",
+      "defect": "Refused adapter submission settles pins as committed.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
-          "find": "{\n    outcome_is_then && adapter_applied_primary\n}",
-          "replace": "{\n    let _ = adapter_applied_primary; outcome_is_then\n}"
+          "find": "{\n    outcome_is_then && adapter_applied\n}",
+          "replace": "{\n    let _ = adapter_applied; outcome_is_then\n}"
         }
       ],
       "expect": [

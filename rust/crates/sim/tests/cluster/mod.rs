@@ -343,7 +343,7 @@ fn create_typed_shadow(seed: u64) -> MemoryDatabase {
         database_id: LogId::of(DatabaseId(id)).bytes(),
         retry_key: shadow_retry_key(1),
         guards: Vec::new(),
-        alternative: None,
+
         within: None,
         ops: vec![Mutation::Define(TableDef {
             table: shadow_table().clone(),
@@ -374,7 +374,7 @@ fn shadow_put(db: &mut MemoryDatabase, seq: u64, key: i64, val: &str, unit_tag: 
         database_id: LogId::of(DatabaseId(db_id)).bytes(),
         retry_key: shadow_retry_key(seq),
         guards: Vec::new(),
-        alternative: None,
+
         within: None,
         ops: vec![Mutation::Put {
             table: shadow_table().clone(),
@@ -386,7 +386,7 @@ fn shadow_put(db: &mut MemoryDatabase, seq: u64, key: i64, val: &str, unit_tag: 
                 valid_to: None,
                 expires: None,
                 columns: BTreeMap::from([("val".to_owned(), Term::Value(TypedValue::Utf8(val.to_owned())))]),
-                bound_debits: Default::default(),
+
             },
         }],
     };
@@ -409,7 +409,7 @@ fn shadow_erase(db: &mut MemoryDatabase, seq: u64, unit_tag: &str, ts: i64) {
         database_id: LogId::of(DatabaseId(db_id)).bytes(),
         retry_key: shadow_retry_key(seq),
         guards: Vec::new(),
-        alternative: None,
+
         within: None,
         ops: vec![Mutation::Erase(EraseUnits {
             units: BTreeSet::from([unit_tag.as_bytes().to_vec()]),

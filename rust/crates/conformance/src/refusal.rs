@@ -1,7 +1,7 @@
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed::{
     model::{TableName, Value},
-    submit::{Capacity, Head, Refusal, SubmitSite, WindowSide},
+    submit::{Capacity, Head, Refusal, WindowSide},
 };
 use rtdb_value::{
     coord::{DatabaseId, LogCut, LogId, Version},
@@ -59,7 +59,6 @@ pub enum RefusalKind {
     BindingProposalExpired,
     BindingProbeRetired,
     Interest,
-    At,
 }
 
 impl From<&Refusal> for RefusalKind {
@@ -94,7 +93,7 @@ impl From<&Refusal> for RefusalKind {
             Refusal::GenerationBelowFloor { .. } => Self::GenerationBelowFloor,
             Refusal::HistoryRegressed { .. } => Self::HistoryRegressed,
             Refusal::EvidenceUnavailable | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_)
-            | Refusal::ArmObservationsUnread(_) | Refusal::HoldDestinationsUnread(_) | Refusal::BindingUnread { .. } | Refusal::BindingParked => Self::EvidenceUnavailable,
+            | Refusal::HoldDestinationsUnread(_) | Refusal::BindingUnread { .. } | Refusal::BindingParked => Self::EvidenceUnavailable,
             Refusal::StoredContradiction { .. } => Self::StoredContradiction,
             Refusal::ReservationDeferred { .. } => Self::ReservationDeferred,
             Refusal::CapacityExceeded(_) => Self::CapacityExceeded,
@@ -118,7 +117,6 @@ impl From<&Refusal> for RefusalKind {
             Refusal::BindingProbeRetired => Self::BindingProbeRetired,
             Refusal::DescendantBindingUnread { .. } => Self::EvidenceUnavailable,
             Refusal::IncarnationChanged => Self::IncarnationChanged,
-            Refusal::At { .. } => Self::At,
         }
     }
 }
@@ -254,10 +252,6 @@ pub fn refusal_catalogue() -> Vec<(RefusalKind, Refusal)> {
         (
             Kind::CapacityExceeded,
             Capacity::refused(table.clone(), "seats".to_owned(), vec![Value::Utf8("l".to_owned())], true),
-        ),
-        (
-            Kind::At,
-            Refusal::UnknownTable { table }.at(SubmitSite::Alternative),
         ),
     ]
 }

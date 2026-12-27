@@ -182,7 +182,7 @@ impl Adapter {
                     },
                 }],
                 ops: vec![Mutation::Put { table: table.clone(), row: Self::work_row(&table, 3) }],
-                alternative: None, within: None,
+                within: None,
             };
             let mut body = typed::submit_to_wire(&submit, database, &self.target.name, self.target.writer_epoch, None)?;
             body.report_work = report_work;
@@ -218,7 +218,7 @@ impl Adapter {
             indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
         };
         let batch = Batch {
-            at: super::now(), retry: 1, guards: Vec::new(), alternative: None, within: None, generation_lease: None,
+            at: super::now(), retry: 1, guards: Vec::new(), within: None, generation_lease: None,
             ops: vec![
                 Mutation::Define(def),
                 Mutation::Put { table: table.clone(), row: Self::work_row(&table, 1) },
@@ -236,7 +236,7 @@ impl Adapter {
         unit.extend_from_slice(table.name.as_bytes());
         PutRow {
             id: vec![id], place: PLACE.to_vec(), units: [unit].into(), valid_from: None, valid_to: None, expires: None,
-            columns: [("body".into(), Term::Value(Value::Utf8("work".into())))].into(), bound_debits: Default::default(),
+            columns: [("body".into(), Term::Value(Value::Utf8("work".into())))].into(),
         }
     }
 }

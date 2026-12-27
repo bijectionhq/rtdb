@@ -4,7 +4,7 @@ use super::*;
 use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinSettling, PinTerms, SettlesOn, settling_key};
 use rtdb_history::row_deadline::Edit;
 use rtdb_typed::submit::{
-    Alternative, AssertionGroup, Blinding, BoundDebits, BoundGroup, Condition, HistoryWindow, Key,
+    Blinding, HistoryWindow, Key,
     RowDeadlineAddress, RowDeadlineEdit, interest::{ChangeInterest, InterestEdit}, receipt_key,
 };
 
@@ -13,13 +13,8 @@ const KEY: [u8; 32] = [9; 32];
 /// Where a record names the version of its form.
 const FORM_VERSION: usize = b"rtdb.memory/decided-submit/v".len();
 
-fn group(scope: &str) -> BoundGroup {
-    BoundGroup { table: table(), index: "charges".into(), scope: vec![Value::Utf8(scope.into())] }
-}
-
 fn seat(id: u8, scope: &str, unit: &[u8]) -> Mutation {
     let Mutation::Put { table, mut row } = put(id, scope, unit) else { panic!("a put") };
-    row.bound_debits = BoundDebits::new(vec![group(scope)]).unwrap();
     Mutation::Put { table, row }
 }
 
@@ -41,7 +36,7 @@ fn seated_by(unit: &[u8]) -> MemoryDatabase {
 fn submission(ops: Vec<Mutation>) -> Submit {
     Submit {
         fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId([1; 16])).bytes(), retry_key: perpetual_key(3),
-        guards: Vec::new(), alternative: None, within: None, ops,
+        guards: Vec::new(), within: None, ops,
     }
 }
 
@@ -69,10 +64,7 @@ fn denied_by_capacity() -> Submit { submission(vec![seat(3, "alice", b"unit/deni
 
 fn denied_by_guard() -> Submit {
     Submit {
-        alternative: Some(Alternative {
-            condition: Condition::Guards(AssertionGroup::new(vec![Guard::Absent { predicate: filtered_at(b"one", "alice") }]).unwrap()),
-            on_false: vec![seat(4, "bob", b"unit/other")],
-        }),
+        guards: vec![Guard::Absent { predicate: filtered_at(b"one", "alice") }],
         ..denied_by_capacity()
     }
 }
@@ -113,7 +105,6 @@ fn decisions() -> Vec<(&'static str, Submit)> {
         ("interest", declares_an_interest()),
         ("definition", submission(vec![other])),
         ("global", submission(vec![Mutation::SetGlobal { key: b"named".to_vec(), value_digest: [2; 32] }])),
-        ("guard denied", denied_by_guard()),
         ("bound full", denied_by_capacity()),
         ("window closed", too_late()),
         ("erase", submission(vec![erase_unit(b"unit/kept")])),
@@ -286,7 +277,7 @@ fn an_erase_of_a_unit_only_the_denied_arm_had_redacts_the_receipt() {
     apply(&mut db, 5, vec![erase_unit(b"unit/denied")]);
     let (answer, _) = decide(&mut db, &request);
     assert!(matches!(&answer, SubmitOrder::Refused(cause)
-        if matches!(cause.site_and_cause().1, Refusal::RetryUnverifiable { position: Version(3) })), "{answer:?}");
+        if matches!(cause, Refusal::RetryUnverifiable { position: Version(3) })), "{answer:?}");
 }
 
 #[test]
@@ -295,9 +286,9 @@ fn a_record_holds_no_content_of_a_part_its_answer_left_out() {
     let base = seated();
     let refused = record(&mut base.fork_snapshot(), &too_late()).encode().unwrap();
     assert!(!holds(&refused, "late-word") && !holds(&refused, "unit/new"));
-    let denied = record(&mut base.fork_snapshot(), &denied_by_guard()).encode().unwrap();
-    assert!(holds(&denied, "unit/other"), "the applied arm's row keeps its unit");
-    assert!(!holds(&denied, "unit/denied"));
+    let (answer, record) = decide(&mut base.fork_snapshot(), &denied_by_guard());
+    assert!(matches!(answer, SubmitOrder::Refused(Refusal::AssertFailed { guard: 0, .. })));
+    assert!(record.is_none());
     let blinding = Blinding::new([0xB7; 32]);
     let blinded = record(&mut base.fork_snapshot(), &Submit { blinding: Some(blinding), ..too_late() }).encode().unwrap();
     assert!(!blinded.windows(32).any(|window| window == blinding.expose()));
@@ -327,7 +318,7 @@ fn a_resend_needs_the_blinding_on_the_live_engine_and_on_one_restored_from_its_j
 #[test]
 fn a_damaged_record_opens_nothing_and_a_foreign_one_installs_nothing() {
     let base = seated();
-    let decided = record(&mut base.fork_snapshot(), &denied_by_guard());
+    let decided = record(&mut base.fork_snapshot(), &denied_by_capacity());
     let bytes = decided.encode().unwrap();
     for cut in 0..bytes.len() { assert!(DecidedSubmit::decode(&bytes[..cut]).is_err(), "cut at {cut}"); }
     assert!(DecidedSubmit::decode(&[bytes.as_slice(), &[0]].concat()).is_err());
@@ -438,7 +429,7 @@ fn an_erase_of_the_family_between_decision_and_install_leaves_the_key_free() {
 #[test]
 fn a_fenced_engine_answers_nothing() {
     let mut db = seated();
-    let decided = record(&mut db, &denied_by_guard());
+    let decided = record(&mut db, &denied_by_capacity());
     db.fence();
     assert!(matches!(decide(&mut db, &denied_by_guard()).0, SubmitOrder::Refused(Refusal::EvidenceUnavailable)));
     assert_eq!(db.install_decided(&decided).unwrap_err(), Refusal::EvidenceUnavailable);

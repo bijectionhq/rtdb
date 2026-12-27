@@ -103,7 +103,7 @@ pub(in crate::transact) fn read_keys(
         keys.insert(point(lineage_keys, &erased_units::marker_table(), &erased_units::marker_id(&unit)));
     }
     add_binding_and_removable_keys(lineage_keys, class, submit, meta.head().system_time, keys);
-    for guard in submit.selection_guards() {
+    for guard in submit.all_guards() {
         add_guard_read_keys(lineage_keys, class, request, guard, meta, keys);
     }
 }
@@ -206,7 +206,6 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     view: &'view View<'reads>,
     generation_floors: rtdb_typed::generation_floor::GenerationFloors,
     pub(super) global_through: Version,
-    observed_arm: Option<adapter::Branch>,
     family_erasures: std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>,
     head: Head,
     key: RetryIdentity,
@@ -310,7 +309,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         Self {
             view,
             generation_floors: view.meta().generation_floors().clone(),
-            global_through: head.cut.through, observed_arm: None,
+            global_through: head.cut.through,
             family_erasures: view.head.snapshot().lineage_erasures().clone(),
             head, key,
             definitions: std::sync::Arc::new(BTreeMap::new()), label_columns: BTreeMap::new(), rows: BTreeMap::new(), unread_cells: BTreeMap::new(), expiry_versions: BTreeMap::new(),
@@ -432,22 +431,13 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             Some((table.clone(), visibility.column.clone()))
         }).collect();
         predecessor.coverage = definition_coverage(view, &predecessor.definitions, submit)?;
-        predecessor.read_guards(request, submit.selection_guards(), assigned, answer_replays, submit.rows())?;
+        predecessor.read_guards(request, submit.all_guards(), assigned, answer_replays, submit.rows())?;
         predecessor.read_erasure_and_deadlines(submit, assigned)?;
         Self::read_asked_and_closed_units(predecessor, submit, assigned)?;
         if let Some(time) = assigned {
             let locator = crate::typed::placer::Locator::new(view.head, typed_places);
             predecessor.preload_unit_bindings(submit, &locator, time)?;
         }
-        Ok(())
-    }
-
-    pub(super) fn read_arm(
-        &mut self, request: &super::super::AdapterSubmission, branch: adapter::Branch,
-        assigned: Option<Timestamp>, answer_replays: Option<&super::super::answer_replay::AnswerReplays>,
-    ) -> Result<()> {
-        self.read_guards(request, request.submit.arm_observations(branch), assigned, answer_replays, BTreeSet::new())?;
-        self.observed_arm = Some(branch);
         Ok(())
     }
 
@@ -919,7 +909,6 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         Ok(())
     }
 
-    fn arm_observations_loaded(&self, branch: adapter::Branch) -> bool { self.observed_arm == Some(branch) }
 
     fn binding_time(&self) -> rtdb_typed::erase::binding::BindingTime { self.binding_time }
     fn binding_adoption(&self) -> Option<&rtdb_typed::erase::binding::AdoptionEvidence> { self.binding_adoption.as_deref() }
@@ -1108,7 +1097,7 @@ fn collect_unique_condition_coverage_keys<'a>(
         adapter::Mutation::RequireUnique(condition) => Some(condition),
         _ => None,
     });
-    for condition in direct.chain(submit.alternative.iter().flat_map(|alt| alt.condition.unique_conditions())) {
+    for condition in direct {
         collect_one_unique_condition_keys(view, definitions, condition, keys);
     }
 }

@@ -5,7 +5,7 @@
 -- Client erasure requires the independent Erase right, a proved actor and whole-target label coverage.
 -- Neither aggregate database grants nor the default assignment ceiling include Erase.
 -- An assigned capability must carry both the Erase right and the signed ERASE access bit.
--- Typed Submit checks the effects of both branches before selecting erasure-only wake, and checks them again at bound dispatch.
+-- Typed Submit checks all submitted effects before selecting erasure-only wake, and checks them again at bound dispatch.
 -- An erase-only Submit carries no ordinary write authority, and a mixed Submit requires both Erase and Write.
 -- EraseStatus uses Erase, and RaiseFloor requires a serving writer and either a proved configured control grant or an assigned RaiseFloor bit with unrestricted Read and Write on exactly the named database birth.
 -- Native Transact admits erasure independently in both branches, and a session checks SQL and document erasure before staging and commitment.
@@ -242,9 +242,9 @@ entity EraseStatusAnswer {
 -- An erase by unit names rows through that index. A row that carried a unit without a posting would be hidden by the erase, and no ledger entry and no feed would tell of it.
 -- Typed definitions reserve it through their application column identifier grammar.
 -- A receipt row keeps entries beside raw units, under the prefix rtdb.receipt-dependency.v1 (ReceiptsRedactWhatErasureCovers).
--- No request names a unit with that prefix, in a put, a removal, a counter creation, an instant series edit or an erase.
+-- No request names a unit with that prefix, in a put, a removal, an instant series edit or an erase.
 -- A typed submission is refused InvalidMutation, and an untyped put as a write outside its scope.
--- One decision covers the tables and units of every client write, and it reads both arms of a condition, whichever is selected.
+-- One decision covers the tables and units of every client write in the batch.
 
 rule EraseByUnit {
     -- An erase by unit is issued only by a database with no open fork ancestor.
@@ -306,10 +306,10 @@ entity RecordedRequest {
         -- The record keeps the operations of the arm that was applied, whose closed units were read at its own position.
         -- It keeps a SHA-256 commitment, bound to the retry key, to every other part: the guards, the condition and each other arm. A refused request keeps no arm.
         -- The one exception is an arm a bound had no room for, which a follower checks the named bound against. The judge reads that arm's closed units before it settles the bounds, at the same position.
-        -- Every unit and write label of an arm is judged before the arm is denied, those of its bindings included. So a closed unit wins over a full bound, over a fit that fails and over a taken unique tuple, whether the unit is written on a row or named by a binding.
+        -- Every unit and write label of a batch is judged before the batch is denied, those of its bindings included. So a closed unit wins over a full bound, over a fit that fails and over a taken unique tuple, whether the unit is written on a row or named by a binding.
         -- After a closure is retired, the date of a proposal and the evidence of a descendant are what tells the unit from an open one, so an expired proposal and an unproven adoption are refused first as well.
-        -- An existing unit has neither. It is open only while it is the live unit at its point, so any other live unit there refuses it first, one that the same arm creates included. For a proposal, an adoption or an attachment such a conflict says nothing of the unit, and the alternative is not delayed.
-        -- A binding refusal leaves no receipt, so the next attempt under the retry key is judged afresh. The denial by the alternative that it replaces did use the key.
+        -- An existing unit has neither. It is open only while it is the live unit at its point, so any other live unit there refuses it first, including one created by the batch.
+        -- A binding refusal leaves no receipt, so the next attempt under the retry key is judged afresh.
         -- A request that armed a history pin is the exception: its refusal settles the pin, and where that frees a live placement it fences the key until the placement would have expired, so an attempt before then is a key conflict (history.allium HistoryPinRequestRefused). The hosted log and the register keep a digest of the receipt key for it, and nothing else of the request.
         -- A unit erased later is covered too, because the frame then lies below that erase's bound.
         -- A native write keeps only its commitment, whatever its answer: its frame holds the effects it had.
@@ -333,8 +333,7 @@ entity RecordedRequest {
     -- The writer's own pages name rows too: an expiry sweep, a reclaim of bound rows and a seed of a bound. Such a page carries no blinding value, and its retry key is drawn and not derived from the page.
     -- What is left of a page after an erase of its rows is the fingerprint, a plain digest, and each copy of it ends. The receipt's ends at the redaction, or with the row: 60 seconds after the page no retry reads it, and the next compaction past the retry floor drops it.
     -- The log frame's ends when its segment is dropped, and the frame of a page ordered before the erase lies below that erase's bound. A checkpoint's ends with the checkpoint, and a backup's with the backup.
-    -- Three things can still name a closed unit without its content: an erase that names it again, the detail of a native Erased refusal, and an add to a live counter whose units for a counter it would create were never needed.
-    -- An applied arm also keeps the predicates of its Observe operations, and a request whose alternative is chosen by a bound's fit keeps the scopes of its groups. An erase reaches neither by its unit. A scope of an arm whose own units were open is kept like the arm itself, below the bound of a later erase, but a scope can hold content of a unit that the request names nowhere.
+    -- A repeated erase and a native Erased refusal can still name a closed unit without retaining its content.
 }
 
 -- R97 derives the logical anchor cell at the decision cut from the first eight unit bytes in big-endian R57 cell order.
@@ -344,7 +343,7 @@ entity RecordedRequest {
     -- The decoded UnitAnchorKey cell is a logical coordinate at the decision cut.
     -- The key carries both the cell and the full closure digest.
     -- The writer closes by digest in the transaction and obtains the keys from the committed typed selectors when publishing the ledger.
-    -- Submit and Stage refuse UnitIdTooShort before recording any decision if a put, erase selector, or counter creation in either arm or in the condition names fewer than eight bytes.
+    -- Submit and Stage refuse UnitIdTooShort before recording any decision if a put, removal or erase selector names fewer than eight bytes.
     -- A put may attach up to 64 exact wrapping generations in addition to its 64 ordinary units.
     -- A row names at most one generation of each wrapping protection.
     -- Its exact unit is the fixed tag, 32-byte protection identity and big-endian generation concatenated, so two generations of one protection identity have unequal unit bytes.
@@ -507,7 +506,7 @@ rule ImageDigestHidesItsObject {
 -- Keeper upper bounds need not increase, so right at the bound a retry can still certify what an earlier reply could not. It then answers Applied, for the same decision.
 -- While the recorded decision cannot be read back the Submit is unsettled, MAY_HAVE_APPLIED, and a retry asks again. If the erase withheld its own answer (ReceiptOfAnErase), or another erase removed it, the reply is AnswerErased at that position, late or retried.
 -- SQL, native and in-process callers receive the refusal itself.
--- Any native Erase or ErasePlaced or typed Erase in either arm excludes burst admission before branch selection.
+-- Any native Erase or ErasePlaced in either branch or typed Erase in the batch excludes burst admission.
 -- Only the applied effect can create a notice, including when a mixed request has Write admission.
 -- A stopped writer recovers its notice from the committed fold even before entry creation.
 -- A ledger-only observer cannot distinguish this stop from a history with no erase.
@@ -1202,8 +1201,7 @@ invariant ReplacedRegionIsOutstanding {
 
 -- The writer can reuse an authenticated binding premise and a matching carrier marker at the ordered predecessor.
 -- The same rule judges each binding of a composite carrier, and all its effects commit at one version.
--- A bounded add is a carrier like a put: its bindings are judged on every add, and its counter row is always written.
--- A live counter that lacks a bound unit refuses the add, so no count survives the erasure of a unit it was added under.
+-- AtomicAdd preserves the live row's units and checks their closure before changing the counter.
 -- The premise is keyed by the exact cell and a digest of the complete binding key.
 -- The committed carrier records the point, unit and create or existing verdict alongside the attachment.
 -- Folding or adopting a closure deletes the unit's premise in the same transition.
@@ -1242,7 +1240,7 @@ invariant ReplacedRegionIsOutstanding {
 -- The adapter tells a refused binding as a Conflict with the mutation index, the zero-based place of the reference in PutBound.bindings and what stands there.
 -- BindingClosed says that nothing usable stands, which does not claim an erasure, and BindingConflict gives the current unit.
 
--- A staged carrier's sealed proposal participates in Stage closure admission and staged-payload custody in either arm.
+-- A staged carrier's sealed proposal participates in Stage closure admission and staged-payload custody in the batch.
 -- Local Stage checks the exact proposed units for an undecided anchor freeze both before allocation and before installing its root.
 -- A frozen staged proposal parks under the same bound as Submit without publishing a part, a receipt or a binding refusal.
 -- The install shares the order point with its anchor checks and the custodian receives the only directory edit.

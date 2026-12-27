@@ -2009,7 +2009,7 @@ impl DataService {
                 let submitted = run_until(&admitted, service.0.monotonic.as_ref(), deadline, submitted, relay_effect(Verb::Submit));
                 tokio::pin!(submitted);
                 let progress_reply = |decided: rtdb_typed::submit::Decided| proto::SubmitReply {
-                    database_id: database_id.clone(), refusal_site: None, refusal_evidence: None,
+                    database_id: database_id.clone(), refusal_evidence: None,
                     outcome: Some(proto::submit_reply::Outcome::Decided(proto::Decided {
                         position: decided.position,
                         generation: Some(rtdb_adapter_api::typed::speculative_generation_to_wire(decided.generation)),
@@ -2852,7 +2852,7 @@ mod tests {
             database_id: to_wire(rtdb_value::coord::DatabaseId([9; 16])),
             retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(bytes::Bytes::from_static(&[5; 16]))) }),
             mutations: vec![proto::Mutation {
-                bound_debits: Vec::new(),
+
                 op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
                     generation_units: vec![], units: vec![bytes::Bytes::from_static(b"subject-unit")],
                     permit_digest: bytes::Bytes::from_static(&[7; 32]),
@@ -2875,7 +2875,7 @@ mod tests {
     fn a_suspended_submit_session_wakes_for_erasure_only_on_an_erase_only_first_submit() {
         assert!(erases_only(&erase()));
         let mut mixed = erase();
-        mixed.mutations.push(proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::DeleteRow(proto::Delete { row: Some(proto::RowId {
+        mixed.mutations.push(proto::Mutation { op: Some(proto::mutation::Op::DeleteRow(proto::Delete { row: Some(proto::RowId {
             table: Some(proto::Table { schema: "app".into(), name: "notes".into() }),
             id: bytes::Bytes::from_static(b"a"), place: bytes::Bytes::from_static(b"tenant"),
         }), units: Vec::new() })) });
@@ -2885,30 +2885,6 @@ mod tests {
         assert!(!erases_only(&SubmitRequest { mutations: Vec::new(), ..erase() }), "a submit with no mutation erases nothing");
     }
 
-    /// The defect 8638548935 left: a submit with no primary mutation whose alternative erases only is the erasure kind
-    /// at the writer (`transact_kind`), so pool ingress must wake a parked suspended database for it, or the suspension
-    /// refuses an erasure it would record.
-    #[test]
-    fn an_erase_only_alternative_with_no_primary_mutation_wakes_a_suspended_database_for_erasure() {
-        let table = proto::Table { schema: "app".into(), name: "notes".into() };
-        let absent = proto::Guard { guard: Some(proto::guard::Guard::Absent(proto::Predicate {
-            table: Some(table.clone()), places: vec![bytes::Bytes::from_static(b"tenant")], ..Default::default()
-        })), answer_recipe: Default::default() };
-        let alternative = |on_false| SubmitRequest {
-            mutations: Vec::new(),
-            alternative: Some(proto::Alternative {
-                condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup { guards: vec![absent.clone()] })),
-                on_false,
-            }),
-            ..erase()
-        };
-        assert!(erases_only(&alternative(erase().mutations)));
-        let delete = proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::DeleteRow(proto::Delete { row: Some(proto::RowId {
-            table: Some(table), id: bytes::Bytes::from_static(b"a"), place: bytes::Bytes::from_static(b"tenant"),
-        }), units: Vec::new() })) };
-        assert!(!erases_only(&alternative(vec![delete])), "an alternative that writes never wakes it");
-        assert!(!erases_only(&alternative(Vec::new())), "a submit with no mutation erases nothing");
-    }
 
     #[tokio::test]
     async fn table_versions_at_read_and_submit_cuts() {
@@ -3088,7 +3064,7 @@ mod tests {
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
             guards: vec![],
             ops,
-            alternative: None,
+
             within: None,
         };
         let put = |id: &[u8], holder: &str| Mutation::Put {
@@ -3096,7 +3072,7 @@ mod tests {
             row: PutRow {
                 id: id.to_vec(), place: PLACE.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
                 columns: BTreeMap::from([("holder".to_owned(), rtdb_typed::submit::Term::Value(rtdb_typed::model::Value::Utf8(holder.into())))]),
-                bound_debits: Default::default(),
+
             },
         };
         let body = |submit: &Submit| {
@@ -3355,7 +3331,7 @@ mod tests {
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
             guards: vec![],
             ops,
-            alternative: None,
+
             within: None,
         };
         let body = |submit: &Submit| {
@@ -3386,7 +3362,7 @@ mod tests {
             row: PutRow {
                 id: b"g1".to_vec(), place: PLACE.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
                 columns: BTreeMap::from([("holder".to_owned(), rtdb_typed::submit::Term::Value(rtdb_typed::model::Value::Utf8("alice".into())))]),
-                bound_debits: Default::default(),
+
             },
         };
         let applied = submitted(&mut client, body(&submit(1, vec![definition, put]))).await;
@@ -3634,7 +3610,7 @@ mod tests {
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
             guards: vec![],
             ops,
-            alternative: None,
+
             within: None,
         };
         let body = |submit: &Submit| {
@@ -3652,7 +3628,7 @@ mod tests {
                 row: PutRow {
                     id: b"k1".to_vec(), place: PLACE.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
                     columns: BTreeMap::from([("holder".to_owned(), rtdb_typed::submit::Term::Value(TV::Utf8("alice".into())))]),
-                    bound_debits: Default::default(),
+
                 },
             },
             Mutation::Put {
@@ -3660,7 +3636,7 @@ mod tests {
                 row: PutRow {
                     id: b"k2".to_vec(), place: PLACE.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
                     columns: BTreeMap::from([("holder".to_owned(), rtdb_typed::submit::Term::Value(TV::Utf8("bob".into())))]),
-                    bound_debits: Default::default(),
+
                 },
             },
         ];

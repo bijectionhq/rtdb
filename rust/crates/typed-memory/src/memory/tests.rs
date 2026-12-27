@@ -6,7 +6,7 @@ use rtdb_typed::{
     interest::ChangeProjection,
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, Value},
     query::{AggregateFragment, Answer, Projection, Shape},
-    submit::{Branch, EraseUnits, Instant, PutRow, SWEEP_PRINCIPAL, Term},
+    submit::{EraseUnits, Instant, PutRow, SWEEP_PRINCIPAL, Term},
 };
 use rtdb_index::total::TotalFrame;
 use {rtdb_domain::scope::ScopeGrant, rtdb_value::key_id::GenerationUnit};
@@ -113,7 +113,7 @@ mod managed_writers {
         assert!(stale.write_permit(&db, writer).is_err());
         let request = Submit {
             fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(id)).bytes(),
-            retry_key: perpetual_key(1), guards: Vec::new(), alternative: None, within: None, ops: vec![definition()],
+            retry_key: perpetual_key(1), guards: Vec::new(), within: None, ops: vec![definition()],
         };
         let visibility = DecisionScope::unrestricted();
         assert!(db.submit(&request, [4; 32], &visibility, Timestamp(1)).is_err());
@@ -498,7 +498,6 @@ fn perpetual_key(tag: u8) -> rtdb_domain::retry_identity::RetryIdentity {
 
 fn put(id: u8, text: &str, unit: &[u8]) -> Mutation {
     Mutation::Put { table: table(), row: PutRow {
-        bound_debits: Default::default(),
         id: vec![id], place: b"one".to_vec(), units: BTreeSet::from([unit.to_vec()]),
         valid_from: None, valid_to: None, expires: None,
         columns: BTreeMap::from([("body".into(), Term::Value(Value::Utf8(text.into())))]),
@@ -509,7 +508,7 @@ fn apply(db: &mut MemoryDatabase, time: u8, ops: Vec<Mutation>) -> Evidence {
     let request = Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-        guards: Vec::new(), alternative: None, within: None, ops,
+        guards: Vec::new(), within: None, ops,
     };
     db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time))).unwrap()
 }
@@ -520,7 +519,7 @@ fn apply_with_generations(
     let request = Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-        guards: Vec::new(), alternative: None, within: None, ops,
+        guards: Vec::new(), within: None, ops,
     };
     let lease = GenerationLease::new(db.id, u64::from(time), Timestamp(1000), observations).unwrap();
     let SubmitOrder::Settled(evidence) = db.submit_ordered_with_erasure(
@@ -545,7 +544,7 @@ fn stamped_submits_bind_receipts_and_reads_to_the_erasure_dependency() {
     let mut request = Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(2),
-        guards: Vec::new(), alternative: None, within: None, ops: vec![put(1, "body", b"unit/subject")],
+        guards: Vec::new(), within: None, ops: vec![put(1, "body", b"unit/subject")],
     };
     let read = |db: &MemoryDatabase, at| complete(db.read(
         &[Query { shape: Shape::Count, ..text() }], Some(at), &ScopeFilter::Unrestricted,
@@ -614,7 +613,7 @@ fn retained_custody_follows_ancestor_masks_without_importing_sibling_decisions()
         let request = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-            guards: vec![], alternative: None, within: None, ops: vec![erase_unit(b"unit/subject")],
+            guards: vec![], within: None, ops: vec![erase_unit(b"unit/subject")],
         };
         assert!(matches!(db.submit_ordered_with_erasure(
             &request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)),
@@ -639,7 +638,7 @@ fn r97_a_short_unit_leaves_the_embedded_retry_key_available() {
     let mut request = Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(),
-        retry_key: perpetual_key(2), guards: vec![], alternative: None, within: None,
+        retry_key: perpetual_key(2), guards: vec![], within: None,
         ops: vec![put(1, "body", &[0; 7])],
     };
     let visibility = DecisionScope::unrestricted();
@@ -673,7 +672,7 @@ fn embedded_ordered_binding_uses_the_caller_unit_and_refuses_a_closed_proposal()
         let request = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-            guards: vec![], alternative: None, within: None,
+            guards: vec![], within: None,
             ops: vec![Mutation::PutBound { table, row, bindings: vec![binding] }],
         };
         db.submit(&request, [4; 32], &scope, Timestamp(i64::from(time)))
@@ -713,7 +712,7 @@ fn embedded_binding_enforces_the_inherited_proposal_horizon_and_witnessed_lower_
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId([2; 16])).bytes(),
             retry_key: perpetual_key(2),
-            guards: vec![], alternative: None, within: None,
+            guards: vec![], within: None,
             ops: vec![Mutation::PutBound {
                 table, row, bindings: vec![BindingRef {
                     place: place.clone(), subject,
@@ -764,7 +763,7 @@ fn lineage_attach_journals_child_units_and_adoption_replaces_only_its_attachment
         let request = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-            guards: vec![], alternative: None, within: None, ops,
+            guards: vec![], within: None, ops,
         };
         db.submit(&request, [4; 32], visibility, Timestamp(i64::from(time)))
     };
@@ -820,7 +819,7 @@ fn named_global_generation_mismatch_refuses_before_advancing_the_head() {
             record: GlobalRef::Named(key.clone()), generation,
         }).collect(),
         ops: vec![Mutation::SetGlobal { key: key.clone(), value_digest: [retry; 32] }],
-        alternative: None,
+
         within: None,
     };
     let mut request_without_expectation = request(1, None::<Version>);
@@ -847,7 +846,7 @@ fn a_lost_window_refusal_replays_at_its_original_cut_after_another_commit() {
     let scope = DecisionScope::unrestricted();
     let request = Submit {
         fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(),
-        retry_key: perpetual_key(1), guards: Vec::new(), alternative: None,
+        retry_key: perpetual_key(1), guards: Vec::new(),
         ops: vec![Mutation::SetGlobal { key: b"refused".to_vec(), value_digest: [1; 32] }],
         within: Some(HistoryWindow::Before(Timestamp(10))),
     };
@@ -888,7 +887,7 @@ fn a_bounded_key_replays_until_the_witnessed_bound_reaches_its_horizon_and_is_re
         retry_key: rtdb_domain::retry_identity::RetryIdentity::bounded(Timestamp(horizon), [7; 16]).unwrap(),
         guards: vec![],
         ops: vec![Mutation::SetGlobal { key: b"installed-program".to_vec(), value_digest: [value; 32] }],
-        alternative: None,
+
         within: None,
     };
     assert_eq!(database.submit(&request(10, 1), principal, &scope, Timestamp(10)), Err(Refusal::KeyExpired), "a horizon already reached admits nothing");
@@ -946,7 +945,7 @@ fn reclamation_and_expiry_are_irreversible_across_restore_and_historical_fork_wh
         retry_key,
         guards: vec![],
         ops: vec![Mutation::SetGlobal { key: b"k".to_vec(), value_digest: [value; 32] }],
-        alternative: None,
+
         within: None,
     };
 
@@ -991,7 +990,7 @@ fn a_fork_inherits_each_recorded_answer_at_its_cut_and_a_filtered_fork_inherits_
         let request = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(key),
-            guards: Vec::new(), alternative: None, within: None, ops: vec![put(3, "twice", b"unit/one")],
+            guards: Vec::new(), within: None, ops: vec![put(3, "twice", b"unit/one")],
         };
         let before = db.head;
         (db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(time)), db.head > before)
@@ -1081,7 +1080,7 @@ fn held_global_generations_follow_the_retained_cut_and_its_incarnation() {
         database_id: LogId::of(DatabaseId([1; 16])).bytes(),
         retry_key: perpetual_key(retry), guards: vec![],
         ops: vec![Mutation::SetGlobal { key: register.clone(), value_digest: [retry; 32] }],
-        alternative: None, within: None,
+        within: None,
     };
     let genesis = database.cut();
     let keys = BTreeSet::from([register.clone()]);
@@ -1144,7 +1143,7 @@ fn a_wide_predicate_guard_checks_the_last_selected_place() {
     let request = |retry| Submit {
         fence_lineage: None, blinding: None,
         database_id, retry_key: perpetual_key(retry), guards: vec![Guard::Absent { predicate: predicate.clone() }],
-        ops: Vec::new(), alternative: None, within: None,
+        ops: Vec::new(), within: None,
     };
     let scope = DecisionScope::unrestricted();
     assert!(matches!(db.submit(&request(2), [4; 32], &scope, Timestamp(2)), Ok(Evidence::Validated { .. })));
@@ -1202,7 +1201,7 @@ fn an_exact_destination_union_guards_only_its_named_places() {
     let database_id = LogId::of(DatabaseId(db.id)).bytes();
     let request = |retry, guard| Submit {
         fence_lineage: None, blinding: None,
-        database_id, retry_key: perpetual_key(retry), guards: vec![guard], ops: Vec::new(), alternative: None, within: None,
+        database_id, retry_key: perpetual_key(retry), guards: vec![guard], ops: Vec::new(), within: None,
     };
     let scope = DecisionScope::unrestricted();
     apply(&mut db, 2, vec![census_put(b"tenant\0excluded", 1, b"unrelated")]);
@@ -1218,7 +1217,7 @@ fn unchanged_guard(db: &mut MemoryDatabase, time: u8, predicate: &Predicate, sin
     let request = Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-        guards: vec![Guard::Unchanged { predicate: predicate.clone(), since }], ops: Vec::new(), alternative: None, within: None,
+        guards: vec![Guard::Unchanged { predicate: predicate.clone(), since }], ops: Vec::new(), within: None,
     };
     db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))
 }
@@ -1317,7 +1316,7 @@ fn shared_history_keeps_guard_ordinals_bases_and_missing_positions() {
     let guard = |body, since| Guard::Unchanged { predicate: filtered_at(b"one", body), since };
     let request = |retry, guards| Submit {
         fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId([1; 16])).bytes(),
-        retry_key: perpetual_key(retry), guards, ops: Vec::new(), alternative: None, within: None,
+        retry_key: perpetual_key(retry), guards, ops: Vec::new(), within: None,
     };
     let guards = vec![guard("owl", empty), guard("fox", first), guard("fox", empty), guard("fox", empty)];
     let scope = DecisionScope::unrestricted();
@@ -1454,7 +1453,7 @@ fn assert_failed_reports_exact_competitor_version_for_unchanged_erasure_and_witn
         retry_key: perpetual_key(6),
         guards: vec![Guard::Witnessed { sealed: witness }],
         ops: Vec::new(),
-        alternative: None,
+
         within: None,
     };
     assert_eq!(
@@ -1536,7 +1535,7 @@ fn a_member_settling_an_ancestor_erase_retires_the_basis_only_at_the_erased_plac
     let database_id = LogId::of(DatabaseId(child.id)).bytes();
     let request = |retry, guards| Submit {
         fence_lineage: None, blinding: None, database_id, retry_key: perpetual_key(retry), guards,
-        ops: Vec::new(), alternative: None, within: None,
+        ops: Vec::new(), within: None,
     };
     let scope = DecisionScope::unrestricted();
     let expected = rtdb_domain::table_versions::VersionExpectation::new(None, Some(local), vec![]).unwrap();
@@ -1601,7 +1600,7 @@ fn a_write_settles_a_pending_ancestor_erase_before_it_judges_its_guards() {
 /// a row it inherited, which the erase masks rather than ends here.
 #[test]
 fn a_member_purge_refunds_the_bound_of_its_own_rows_alone() {
-    use rtdb_typed::{model::{IndexDef, IndexKind, TotalBound}, submit::{BoundDebits, BoundGroup}};
+    use rtdb_typed::{model::{IndexDef, IndexKind, TotalBound}};
 
     let bounded = || {
         let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
@@ -1613,13 +1612,12 @@ fn a_member_purge_refunds_the_bound_of_its_own_rows_alone() {
     };
     let seat = |id, unit: &[u8]| {
         let Mutation::Put { table, mut row } = put(id, "l", unit) else { panic!("a put") };
-        row.bound_debits = BoundDebits::new(vec![BoundGroup { table: table.clone(), index: "charges".into(), scope: vec![Value::Utf8("l".into())] }]).unwrap();
         Mutation::Put { table, row }
     };
     let take = |db: &mut MemoryDatabase, time: u8, id| {
         let request = Submit {
             fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-            guards: Vec::new(), alternative: None, within: None, ops: vec![seat(id, b"unit/other")],
+            guards: Vec::new(), within: None, ops: vec![seat(id, b"unit/other")],
         };
         // A full bound is recorded, so its refusal is evidence too.
         matches!(db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time))), Ok(Evidence::Applied { .. }))
@@ -1650,9 +1648,9 @@ fn a_member_purge_refunds_the_bound_of_its_own_rows_alone() {
 /// A write planned under a unit, the unit's erase, a bound that then fills, and the write ordered after both: the closed unit
 /// wins over the full bound and over a taken tuple, whatever chooses the alternative, and nothing is recorded.
 #[test]
-fn a_closed_binding_wins_over_a_full_bound_whatever_chooses_the_alternative() {
+fn a_closed_binding_wins_over_a_full_bound_before_uniqueness() {
     use rtdb_typed::erase::binding::{self, BindingIntent, BindingRef, BoundUnit};
-    use rtdb_typed::submit::{Alternative, BoundDebits, BoundGroup, Condition, UniqueCondition};
+    use rtdb_typed::submit::{UniqueCondition};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     db.witness_time(Timestamp(0));
@@ -1670,10 +1668,8 @@ fn a_closed_binding_wins_over_a_full_bound_whatever_chooses_the_alternative() {
     let place = b"one".to_vec();
     let subject = [7; 32];
     let unit = BoundUnit::new_dated(db.binding_cell(&place, &subject), 0, [1; 10]).unwrap();
-    let group = |scope: &str| BoundGroup { table: table(), index: "charges".into(), scope: vec![Value::Utf8(scope.into())] };
     let seat = |id, scope: &str, unit: &[u8]| {
         let Mutation::Put { table, mut row } = put(id, scope, unit) else { panic!("a put") };
-        row.bound_debits = BoundDebits::new(vec![group(scope)]).unwrap();
         Mutation::Put { table, row }
     };
     let bound = |id| {
@@ -1682,34 +1678,32 @@ fn a_closed_binding_wins_over_a_full_bound_whatever_chooses_the_alternative() {
         Mutation::PutBound { table, row, bindings: vec![BindingRef { place: place.clone(), subject, intent: BindingIntent::Propose(unit) }] }
     };
     let database_id = LogId::of(DatabaseId(db.id)).bytes();
-    let planned = |time: u8, condition: &Condition| Submit {
-        fence_lineage: None, blinding: None, database_id, retry_key: perpetual_key(time), guards: Vec::new(), within: None, ops: vec![bound(3)],
-        alternative: Some(Alternative { condition: condition.clone(), on_false: vec![seat(4, "denied", b"unit/other")] }),
+    let planned = |time: u8, condition: &UniqueCondition| Submit {
+        fence_lineage: None, blinding: None, database_id, retry_key: perpetual_key(time), guards: Vec::new(), within: None, ops: vec![bound(3), Mutation::RequireUnique(condition.clone())],
     };
     let order = |db: &mut MemoryDatabase, time: u8, condition| {
         db.submit(&planned(time, condition), [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))
     };
-    let unused = Condition::RequireUnique(UniqueCondition {
+    let unused = UniqueCondition {
         table: table(), index: "by_body".into(), place: place.clone(), values: vec![Value::Utf8("unused".into())],
-    });
+    };
 
     // While the unit is open the full bound answers.
     let mut open = db.fork_snapshot();
     let fill = seat(2, "alice", b"unit/other");
     apply(&mut open, 2, vec![fill.clone()]);
     let full = order(&mut open, 3, &unused);
-    assert!(matches!(&full, Ok(Evidence::Refused(cause)) if matches!(cause.site_and_cause().1, Refusal::CapacityExceeded(_))), "{full:?}");
+    assert!(matches!(&full, Ok(Evidence::Refused(cause)) if matches!(cause, Refusal::CapacityExceeded(_))), "{full:?}");
 
     apply(&mut db, 2, vec![erase_unit(&unit.bytes())]);
     apply(&mut db, 3, vec![fill]);
     let head = db.head;
-    // A duplicate tuple would choose the alternative too.
-    let taken = Condition::RequireUnique(UniqueCondition {
+    let taken = UniqueCondition {
         table: table(), index: "by_body".into(), place: place.clone(), values: vec![Value::Utf8("alice".into())],
-    });
+    };
     for (time, condition) in (4..).zip([&unused, &taken]) {
         let refused = order(&mut db, time, condition).unwrap_err();
-        assert!(matches!(refused.site_and_cause().1, Refusal::BindingClosed { mutation: 0, binding_ref_index: 0, .. }), "{refused:?}");
+        assert!(matches!(refused, Refusal::BindingClosed { mutation: 0, binding_ref_index: 0, .. }), "{refused:?}");
         assert_eq!(db.head, head, "no frame names the closed unit's scope");
         assert!(!db.receipts.contains_key(&rtdb_typed::submit::receipt_key(&[4; 32], &perpetual_key(time))), "the retry key stays unused");
     }
@@ -1978,7 +1972,7 @@ fn a_visibility_is_declared_before_the_first_row_and_outlives_a_drop() {
     let submit = |db: &mut MemoryDatabase, time: u8, ops| {
         let request = Submit {
             fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-            guards: Vec::new(), alternative: None, within: None, ops,
+            guards: Vec::new(), within: None, ops,
         };
         db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))
     };
@@ -2018,7 +2012,7 @@ fn a_placement_outlives_a_drop() {
     let submit = |db: &mut MemoryDatabase, time: u8, ops| {
         let request = Submit {
             fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-            guards: Vec::new(), alternative: None, within: None, ops,
+            guards: Vec::new(), within: None, ops,
         };
         db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))
     };
@@ -2121,7 +2115,7 @@ fn census_guard(db: &mut MemoryDatabase, time: u8, sealed: Vec<u8>) -> Result<Ev
     let submit = Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-        guards: vec![Guard::Witnessed { sealed }], ops: Vec::new(), alternative: None, within: None,
+        guards: vec![Guard::Witnessed { sealed }], ops: Vec::new(), within: None,
     };
     db.submit(&submit, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))
 }
@@ -2234,7 +2228,7 @@ fn held_census_reserves_its_passed_range_after_one_conflict_on_a_growing_table()
     let guarded = |retry, sealed| Submit {
         fence_lineage: None, blinding: None,
         database_id, retry_key: perpetual_key(retry), guards: vec![Guard::Witnessed { sealed }],
-        ops: vec![census_put(b"b", 10, b"publication")], alternative: None, within: None,
+        ops: vec![census_put(b"b", 10, b"publication")], within: None,
     };
     let visibility = DecisionScope::unrestricted();
     let holder = [4; 32];
@@ -2256,7 +2250,7 @@ fn held_census_reserves_its_passed_range_after_one_conflict_on_a_growing_table()
     let competitor = Submit {
         fence_lineage: None, blinding: None,
         database_id, retry_key: perpetual_key(10), guards: Vec::new(),
-        ops: vec![census_put(b"aa", 8, b"inside the prefix")], alternative: None, within: None,
+        ops: vec![census_put(b"aa", 8, b"inside the prefix")], within: None,
     };
     let before = db.cut();
     assert_eq!(db.submit(&competitor, [6; 32], &visibility, Timestamp(10)), Err(Refusal::ReservationDeferred { until: grant.lapse }));
@@ -2404,7 +2398,6 @@ fn a_read_charges_a_row_by_what_it_holds_and_not_by_its_envelope() {
         indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
     })]);
     apply(&mut db, 2, vec![Mutation::Put { table: table.clone(), row: PutRow {
-        bound_debits: Default::default(),
         id: vec![1], place: b"one".to_vec(), units: BTreeSet::new(), valid_from: None, valid_to: None, expires: None,
         columns: names.iter().map(|name| (name.clone(), Term::Value(Value::Int64(1)))).collect(),
     } }]);
@@ -2491,7 +2484,7 @@ fn protected_writes_need_a_live_generation_lease_but_retries_replay() {
     let request = Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(2),
-        guards: Vec::new(), alternative: None, within: None,
+        guards: Vec::new(), within: None,
         ops: vec![put(1, "protected", &unit.to_unit())],
     };
     let visibility = DecisionScope::unrestricted();
@@ -2862,7 +2855,7 @@ fn a_held_erase_checks_a_fork_versions_source_label_before_closing_the_unit() {
         database_id: LogId::of(DatabaseId(issuer.id)).bytes(),
         retry_key: perpetual_key(2),
         guards: Vec::new(),
-        alternative: None,
+
         within: None,
         ops: vec![Mutation::Erase(EraseUnits {
             units: [b"unit/subject".to_vec()].into(),
@@ -2891,7 +2884,7 @@ fn generation_purge_exhausts_protection_in_a_live_fork() {
     let last = GenerationUnit { protection: [5; 32], generation: u64::MAX };
     apply(&mut db, 2, vec![Mutation::Erase(EraseUnits { units: [last.to_unit()].into(), permit: [1; 32], hold: None, requested_at: None })]);
     let request = Submit { fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(child.id)).bytes(), retry_key: perpetual_key(3), guards: vec![],
-        ops: vec![put(1, "stale", &last.to_unit())], alternative: None, within: None };
+        ops: vec![put(1, "stale", &last.to_unit())], within: None };
     assert_eq!(child.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(3)),
         Err(Refusal::GenerationBelowFloor { mutation: 0, protection: last.protection, generation: u64::MAX, floor: GenerationFloor::Exhausted }));
 }
@@ -2921,7 +2914,6 @@ fn generation_floor_joins_exact_purges_and_spares_held_images() {
     let held = &db.state.tables[&retention_hold_definition().table];
     let stored = held.rows.values().flatten().find_map(|event| event.stored_row(&held.def)).unwrap();
     let explicit = Mutation::Put { table: retention_hold_definition().table, row: PutRow {
-        bound_debits: Default::default(),
         id: vec![2], place: stored.place, units: stored.units, valid_from: None, valid_to: None, expires: None,
         columns: stored.columns.into_iter().map(|(column, value)| (column, Term::Value(value))).collect(),
     } };
@@ -2935,7 +2927,7 @@ fn generation_floor_joins_exact_purges_and_spares_held_images() {
     let request = Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(child.id)).bytes(), retry_key: perpetual_key(7), guards: vec![],
-        ops: vec![put(2, "stale", &below.to_unit())], alternative: None, within: None,
+        ops: vec![put(2, "stale", &below.to_unit())], within: None,
     };
     assert_eq!(child.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(7)),
         Err(Refusal::GenerationBelowFloor { mutation: 0, protection: old.protection, generation: 6, floor: GenerationFloor::AtLeast(7) }));
@@ -3492,7 +3484,7 @@ fn the_recorded_answer_of_an_early_page_guards_the_ids_up_to_its_cursor() {
         let request = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-            guards: vec![sealed.clone().guard()], ops: Vec::new(), alternative: None, within: None,
+            guards: vec![sealed.clone().guard()], ops: Vec::new(), within: None,
         };
         db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))
     };
@@ -3774,227 +3766,6 @@ fn unindexed_rows_refuse_an_order_that_needs_a_full_sort() {
 }
 
 #[test]
-fn arm_observations_preserve_the_condition_in_the_reservation_footprint() {
-    use rtdb_typed::{filter::{Column, Compare, Filter}, submit::{Alternative, AssertionGroup, Branch, Condition}};
-
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    apply(&mut db, 1, vec![definition()]);
-    apply(&mut db, 2, vec![put(2, "taken", b"fixture/selected")]);
-    let absent = |id| Guard::Absent {
-        predicate: Predicate {
-            table: table(), places: [b"one".to_vec()].into(), families: BTreeSet::new(), valid: ValidSelect::All,
-            filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(vec![id]) }),
-        }
-    };
-    let condition = absent(1);
-    let occupied = absent(2);
-    let request = |retry, primary: Guard, fallback: Guard| Submit {
-        fence_lineage: None, blinding: None,
-        database_id: LogId::of(DatabaseId([1; 16])).bytes(),
-        retry_key: perpetual_key(retry),
-        guards: vec![],
-        ops: vec![Mutation::Observe(primary), put(5, "primary", b"fixture/primary")],
-        alternative: Some(Alternative {
-            condition: Condition::Guards(AssertionGroup::new(vec![condition.clone()]).unwrap()),
-            on_false: vec![Mutation::Observe(fallback), put(6, "fallback", b"fixture/fallback")],
-        }),
-        within: None,
-    };
-    let visibility = DecisionScope::unrestricted();
-    assert!(matches!(
-        db.submit(&request(3, absent(3), occupied.clone()), [4; 32], &visibility, Timestamp(3)),
-        Ok(Evidence::Applied { branch: Branch::Primary, .. }),
-    ));
-
-    apply(&mut db, 4, vec![put(1, "choose fallback", b"fixture/condition")]);
-    let candidate = request(5, Guard::Witnessed { sealed: vec![0] }, occupied.clone());
-    let order = reservation::Order::default();
-    let SubmitOrder::Conflict { refusal, previous } = db.submit_ordered(&candidate, [4; 32], &visibility, Timestamp(5), &order)
-        else { panic!("the selected observation conflicts") };
-    assert!(matches!(refusal, Refusal::AssertFailed { guard: 2, competitor: Some(_) }));
-    assert_eq!(
-        previous.footprint().unwrap().iter().map(reservation::Footprint::predicate).collect::<Vec<_>>(),
-        vec![condition.predicate().unwrap(), occupied.predicate().unwrap()],
-    );
-    assert!(matches!(
-        db.submit(&request(6, Guard::Witnessed { sealed: vec![0] }, absent(3)), [4; 32], &visibility, Timestamp(6)),
-        Ok(Evidence::Applied { branch: Branch::Alternative, .. }),
-    ));
-}
-
-#[test]
-fn a_conflicted_batch_above_one_part_keeps_its_reservation_footprint() {
-    use rtdb_typed::{filter::{Column, Compare, Filter}, submit::SUBMIT_ENVELOPE};
-
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    apply(&mut db, 1, vec![definition()]);
-    apply(&mut db, 2, vec![put(2, "taken", b"fixture/selected")]);
-    let absent = |id| Guard::Absent {
-        predicate: Predicate {
-            table: table(), places: [b"one".to_vec()].into(), families: BTreeSet::new(), valid: ValidSelect::All,
-            filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(vec![id]) }),
-        }
-    };
-    let mut guards = vec![absent(1); SUBMIT_ENVELOPE.max_guards as usize];
-    guards.push(absent(2));
-    let request = Submit {
-        fence_lineage: None, blinding: None,
-        database_id: LogId::of(DatabaseId([1; 16])).bytes(),
-        retry_key: perpetual_key(3),
-        guards,
-        ops: vec![put(5, "wide", b"fixture/primary")],
-        alternative: None,
-        within: None,
-    };
-    let order = reservation::Order::default();
-    let SubmitOrder::Conflict { previous, .. } =
-        db.submit_ordered(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(3), &order)
-        else { panic!("the last guard conflicts") };
-    assert!(previous.footprint().is_ok());
-}
-
-#[test]
-fn arm_observations_follow_the_late_unique_selection() {
-    use rtdb_typed::submit::{Alternative, Branch, Condition, UniqueCondition};
-
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let Mutation::Define(mut def) = definition() else { unreachable!() };
-    def.indexes = vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }];
-    apply(&mut db, 1, vec![Mutation::Define(def)]);
-    apply(&mut db, 2, vec![put(1, "taken", b"fixture/holder")]);
-
-    let request = Submit {
-        fence_lineage: None, blinding: None,
-        database_id: LogId::of(DatabaseId([1; 16])).bytes(),
-        retry_key: perpetual_key(3), guards: vec![], within: None,
-        ops: vec![Mutation::Observe(Guard::Witnessed { sealed: vec![0] }), put(2, "taken", b"fixture/unused")],
-        alternative: Some(Alternative {
-            condition: Condition::RequireUnique(UniqueCondition {
-                table: table(), index: "by_body".into(), place: b"one".to_vec(),
-                values: vec![Value::Utf8("taken".into())],
-            }),
-            on_false: vec![put(3, "fallback", b"fixture/selected")],
-        }),
-    };
-    assert!(matches!(
-        db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(3)),
-        Ok(Evidence::Applied { branch: Branch::Alternative, .. }),
-    ));
-}
-
-#[test]
-fn late_unique_selection_records_only_the_winning_interest() {
-    use rtdb_typed::submit::{Alternative, Branch, Condition, Key, RowDeadlineAddress, UniqueCondition, interest::{ChangeInterest, InterestEdit}};
-
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let Mutation::Define(mut def) = definition() else { unreachable!() };
-    def.indexes = vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }];
-    apply(&mut db, 1, vec![Mutation::Define(def)]);
-    apply(&mut db, 2, vec![put(1, "taken", b"fixture/holder")]);
-    let key = Key { table: table().table_ref(), bytes: rtdb_value::place::row_key(b"one", &[1]).into() };
-    let deadline = RowDeadlineAddress { key, role: "changed".into() };
-    let declare = Mutation::Interest(InterestEdit::Declare(ChangeInterest { deadline, table: table(), places: None }));
-    let mut request = Submit {
-        fence_lineage: None, blinding: None,
-        database_id: LogId::of(DatabaseId([1; 16])).bytes(),
-        retry_key: perpetual_key(3), guards: vec![], within: None,
-        ops: vec![put(2, "taken", b"fixture/loser"), declare.clone()],
-        alternative: Some(Alternative {
-            condition: Condition::RequireUnique(UniqueCondition {
-                table: table(), index: "by_body".into(), place: b"one".to_vec(),
-                values: vec![Value::Utf8("taken".into())],
-            }),
-            on_false: vec![],
-        }),
-    };
-    let scope = DecisionScope::unrestricted();
-    assert!(matches!(db.submit(&request, [4; 32], &scope, Timestamp(3)),
-        Ok(Evidence::Validated { branch: Branch::Alternative, .. })));
-    assert_eq!(db.cut().basis.position(), 2);
-    assert!(db.state.interests.is_empty());
-
-    request.ops.pop();
-    let fallback = &mut request.alternative.as_mut().unwrap().on_false;
-    fallback.push(declare);
-    fallback.push(Mutation::Observe(Guard::Absent { predicate: filtered_at(b"one", "taken") }));
-    assert!(matches!(db.submit(&request, [4; 32], &scope, Timestamp(4)),
-        Err(Refusal::AssertFailed { guard: 0, .. })));
-    assert_eq!(db.cut().basis.position(), 2);
-    assert!(db.state.interests.is_empty());
-
-    request.alternative.as_mut().unwrap().on_false.pop();
-    let receipt = db.submit(&request, [4; 32], &scope, Timestamp(5)).unwrap();
-    assert!(matches!(&receipt, Evidence::Applied { branch: Branch::Alternative, condition_adds, .. } if condition_adds.is_empty()));
-    assert!(!db.state.interests.is_empty());
-    assert_eq!(db.submit(&request, [4; 32], &scope, Timestamp(6)), Ok(receipt));
-    assert_eq!(db.cut().basis.position(), 3);
-}
-
-#[test]
-fn an_alternative_zero_delta_records_its_own_ordinal_and_no_condition_results() {
-    use rtdb_index::total::Overflow;
-    use rtdb_typed::submit::{AddResult, Alternative, BoundedAdd, BoundedAddGroup, Condition};
-
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let Mutation::Define(mut def) = definition() else { unreachable!() };
-    def.columns = vec![ColumnDef { name: "n".into(), ty: ColumnType::Int64, nullable: false, backfill: None }];
-    def.indexes.clear();
-    apply(&mut db, 1, vec![Mutation::Define(def)]);
-    let add = BoundedAdd {
-        table: table(), place: b"one".to_vec(), id: vec![1], column: "n".into(),
-        delta: 1, min: 0, max: 1, overflow: Overflow::Refuse, expires: None,
-        units_on_create: BTreeSet::from([b"unit/counter".to_vec()]), bindings: Vec::new(), bound_debits: Default::default(),
-    };
-    let mut request = Submit {
-        fence_lineage: None, blinding: None,
-        database_id: LogId::of(DatabaseId([1; 16])).bytes(),
-        retry_key: perpetual_key(2), guards: vec![], within: None, ops: vec![],
-        alternative: Some(Alternative {
-            condition: Condition::Adds(BoundedAddGroup::new(vec![add.clone()]).unwrap()),
-            on_false: vec![Mutation::Add(BoundedAdd { overflow: Overflow::Clamp, ..add })],
-        }),
-    };
-    let scope = DecisionScope::unrestricted();
-    let first = db.submit(&request, [4; 32], &scope, Timestamp(2)).unwrap();
-    assert!(matches!(first, Evidence::Applied { branch: Branch::Primary, adds, condition_adds, .. }
-        if adds.is_empty() && condition_adds == [AddResult { mutation_ordinal: 0, effective_delta: 1 }]));
-    request.retry_key = perpetual_key(3);
-    let second = db.submit(&request, [4; 32], &scope, Timestamp(3)).unwrap();
-    assert!(matches!(&second, Evidence::Applied { branch: Branch::Alternative, adds, condition_adds, .. }
-        if condition_adds.is_empty() && adds.as_slice() == [AddResult { mutation_ordinal: 0, effective_delta: 0 }]));
-    assert_eq!(db.submit(&request, [4; 32], &scope, Timestamp(4)), Ok(second));
-    assert_eq!(db.cut().basis.position(), 3);
-}
-
-#[test]
-fn identical_empty_arms_disclose_absence_only_with_decision_authority() {
-    use rtdb_typed::submit::{Alternative, AssertionGroup, Branch, Condition};
-
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let Mutation::Define(def) = definition() else { unreachable!() };
-    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed::model::PLACE.into() } }]);
-    let absent = Guard::Absent { predicate: filtered_at(b"one", "taken") };
-    let request = Submit {
-        fence_lineage: None, blinding: None,
-        database_id: LogId::of(DatabaseId([1; 16])).bytes(),
-        retry_key: perpetual_key(2), guards: vec![], within: None, ops: vec![],
-        alternative: Some(Alternative {
-            condition: Condition::Guards(AssertionGroup::new(vec![absent]).unwrap()), on_false: vec![],
-        }),
-    };
-    let hidden = ScopeFilter::PublicOnly.for_decision();
-    let visible = DecisionScope::unrestricted();
-    assert_eq!(db.submit(&request, [4; 32], &hidden, Timestamp(2)), Err(Refusal::ProtectedRowUnreadable));
-    assert!(matches!(db.submit(&request, [4; 32], &visible, Timestamp(2)),
-        Ok(Evidence::Validated { branch: Branch::Primary, .. })));
-    apply(&mut db, 3, vec![put(1, "taken", b"fixture/holder")]);
-    assert_eq!(db.submit(&request, [4; 32], &hidden, Timestamp(4)), Err(Refusal::ProtectedRowUnreadable));
-    assert!(matches!(db.submit(&request, [4; 32], &visible, Timestamp(4)),
-        Ok(Evidence::Validated { branch: Branch::Alternative, .. })));
-    assert_eq!(db.cut().basis.position(), 2);
-}
-
-#[test]
 fn uniqueness_uses_the_final_overlay_and_checks_its_domain() {
     use rtdb_typed::submit::UniqueCondition;
 
@@ -4009,7 +3780,7 @@ fn uniqueness_uses_the_final_overlay_and_checks_its_domain() {
         let request = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-            guards: Vec::new(), alternative: None, within: None, ops,
+            guards: Vec::new(), within: None, ops,
         };
         db.submit(&request, [4; 32], visibility, Timestamp(i64::from(time)))
     };
@@ -4045,7 +3816,7 @@ fn many_unique_conditions_of_one_batch_each_count_the_rows_that_it_moved() {
         let request = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-            guards: Vec::new(), alternative: None, within: None, ops,
+            guards: Vec::new(), within: None, ops,
         };
         db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))
     };
@@ -4079,7 +3850,7 @@ fn uniqueness_enforces_covered_live_staged_ordered_index_and_checks_visibility()
         let request = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-            guards: Vec::new(), alternative: None, within: None, ops,
+            guards: Vec::new(), within: None, ops,
         };
         db.submit(&request, [4; 32], visibility, Timestamp(i64::from(time)))
     };
@@ -4127,127 +3898,6 @@ fn uniqueness_enforces_covered_live_staged_ordered_index_and_checks_visibility()
         submit(&mut db, 10, vec![unique_of("fox")], &writer),
         Err(Refusal::InvalidMutation { mutation: 0 }),
     );
-}
-
-#[test]
-fn uniqueness_selects_and_replays_the_receipt_arm_at_ordering() {
-    use rtdb_typed::submit::{Alternative, Branch, Condition, SubmitSite, UniqueCondition};
-
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let Mutation::Define(mut def) = definition() else { unreachable!() };
-    def.indexes = vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }];
-    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed::model::PLACE.into() } }]);
-    let unique = UniqueCondition {
-        table: table(), index: "by_body".into(), place: b"one".to_vec(), values: vec![Value::Utf8("fox".into())],
-    };
-    let request = |retry, id| Submit {
-        fence_lineage: None, blinding: None,
-        database_id: LogId::of(DatabaseId([1; 16])).bytes(),
-        retry_key: perpetual_key(retry),
-        guards: vec![],
-        ops: vec![put(id, "fox", b"registration")],
-        alternative: Some(Alternative {
-            condition: Condition::RequireUnique(unique.clone()),
-            on_false: vec![put(9, "registered", b"unit/receipt")],
-        }),
-        within: None,
-    };
-    let writer = DecisionScope::unrestricted();
-    let first = request(2, 1);
-    assert!(matches!(db.submit(&first, [4; 32], &writer, Timestamp(2)),
-        Ok(Evidence::Applied { branch: Branch::Primary, .. })));
-    let duplicate = request(3, 2);
-    let receipt = db.submit(&duplicate, [4; 32], &writer, Timestamp(3)).unwrap();
-    assert!(matches!(receipt, Evidence::Applied { branch: Branch::Alternative, .. }));
-    let probe = |id| Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![id], units: Default::default() };
-    assert!(matches!(apply(&mut db, 4, vec![probe(2)]), Evidence::Validated { .. }));
-    assert!(matches!(apply(&mut db, 5, vec![probe(9)]), Evidence::Applied { .. }));
-    apply(&mut db, 6, vec![probe(1)]);
-    assert_eq!(db.submit(&duplicate, [4; 32], &writer, Timestamp(7)), Ok(receipt));
-    let blind = ScopeFilter::PublicOnly.for_decision();
-    assert_eq!(db.submit(&request(8, 3), [4; 32], &blind, Timestamp(8)), Err(Refusal::ProtectedRowUnreadable));
-    let blind = blind.with_write_labels(rtdb_domain::scope::WriteLabels::Only([b"one".to_vec()].into()));
-    assert_eq!(db.submit(&request(8, 3), [4; 32], &blind, Timestamp(8)),
-        Err(Refusal::ConstraintAboveWriter.at(SubmitSite::Condition)));
-}
-
-#[test]
-fn a_uniqueness_group_checks_every_tuple_before_selecting_and_recording_an_arm() {
-    use rtdb_typed::submit::{Alternative, Branch, Condition, SubmitSite, UniqueCondition, UniqueGroup};
-    use rtdb_domain::scope::ScopeGrant;
-
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let Mutation::Define(mut def) = definition() else { unreachable!() };
-    def.indexes = vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }];
-    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed::model::PLACE.into() } }]);
-    apply(&mut db, 2, vec![put(1, "fox", b"fixture/u1")]);
-    let tuple = |place: &[u8], body: &str| UniqueCondition {
-        table: table(), index: "by_body".into(), place: place.to_vec(), values: vec![Value::Utf8(body.into())],
-    };
-    let remove = Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() };
-    let request = |retry, tuples, ops| Submit {
-        fence_lineage: None, blinding: None,
-        database_id: LogId::of(DatabaseId([1; 16])).bytes(), retry_key: perpetual_key(retry), guards: vec![], ops,
-        alternative: Some(Alternative {
-            condition: Condition::RequireUniqueAll(UniqueGroup::new(tuples).unwrap()),
-            on_false: vec![put(9, "registered", b"unit/receipt")],
-        }),
-        within: None,
-    };
-    let writer = DecisionScope::unrestricted();
-    let request_denied = request(3, vec![tuple(b"one", "fox"), tuple(b"other", "fox")], vec![put(2, "fox", b"fixture/u2")]);
-    let scope = ScopeFilter::scoped(ScopeGrant { read: [b"one".to_vec()].into(), write: [b"one".to_vec()].into() });
-    assert_eq!(db.submit(&request_denied, [4; 32], &scope.for_decision(), Timestamp(3)),
-        Err(Refusal::ConstraintAboveWriter.at(SubmitSite::Condition)));
-    assert_eq!(db.cut().basis.position(), 2);
-
-    let tuples = vec![tuple(b"one", "owl"), tuple(b"one", "fox")];
-    let duplicate = request(4, tuples.clone(), vec![put(2, "fox", b"fixture/u2")]);
-    let recorded = db.submit(&duplicate, [4; 32], &writer, Timestamp(4)).unwrap();
-    assert!(matches!(recorded, Evidence::Applied { branch: Branch::Alternative, .. }));
-    let replacement = request(5, tuples, vec![put(2, "fox", b"fixture/u2"), remove]);
-    assert!(matches!(db.submit(&replacement, [4; 32], &writer, Timestamp(5)),
-        Ok(Evidence::Applied { branch: Branch::Primary, .. })));
-    assert_eq!(db.submit(&duplicate, [4; 32], &writer, Timestamp(6)), Ok(recorded));
-}
-
-#[test]
-fn mandatory_duplicate_precedes_selectable_uniqueness_and_arm_observations() {
-    use rtdb_typed::submit::{Alternative, Condition, SubmitSite, UniqueCondition};
-
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let Mutation::Define(mut def) = definition() else { unreachable!() };
-    def.indexes = vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }];
-    let tuple = |body: &str| UniqueCondition {
-        table: table(), index: "by_body".into(), place: b"one".to_vec(),
-        values: vec![Value::Utf8(body.into())],
-    };
-    apply(&mut db, 1, vec![Mutation::Define(def), put(1, "local", b"fixture/local"), put(2, "shared", b"fixture/shared")]);
-
-    for (time, selected) in [(2, "shared"), (3, "free")] {
-        let request = Submit {
-            fence_lineage: None, blinding: None,
-            database_id: LogId::of(DatabaseId(db.id)).bytes(),
-            retry_key: perpetual_key(time), guards: vec![], within: None,
-            ops: vec![
-                put(3, selected, b"fixture/candidate-shared"),
-                Mutation::RequireUnique(tuple("local")),
-                put(4, "local", b"fixture/candidate-local"),
-            ],
-            alternative: Some(Alternative {
-                condition: Condition::RequireUnique(tuple(selected)),
-                on_false: vec![
-                    Mutation::Observe(Guard::Witnessed { sealed: vec![0] }),
-                    put(5, "receipt", b"fixture/receipt"),
-                ],
-            }),
-        };
-        assert_eq!(
-            db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time))),
-            Err(Refusal::Duplicate { table: table(), index: "by_body".into(), mutation: Some(1) }.at(SubmitSite::Primary)),
-        );
-        assert_eq!(db.cut().basis.position(), 1);
-    }
 }
 
 #[test]
@@ -4358,7 +4008,6 @@ fn report_work_counts_distinct_admitted_place_set_roots_without_matching_rows() 
     let grant = |member: &[u8], label: &[u8], unit: &[u8], rank, from| Mutation::Put {
         table: registry.clone(),
         row: PutRow {
-            bound_debits: Default::default(),
             id: format!("grant-{rank}").into_bytes(), place: b"registry".to_vec(), units: BTreeSet::from([unit.to_vec()]),
             valid_from: Some(Instant::At(from)), valid_to: Some(Instant::At(from + 10)), expires: None,
             columns: BTreeMap::from([
@@ -4495,7 +4144,7 @@ fn held_answer_handles_stay_fixed_width_and_lapse_at_the_floor() {
         let request = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(),
-            retry_key: perpetual_key(retry), ops: Vec::new(), alternative: None, within: None,
+            retry_key: perpetual_key(retry), ops: Vec::new(), within: None,
             guards: vec![observation.guard()],
         };
         db.submit(&request, [4; 32], &visibility, Timestamp(i64::from(retry)))
@@ -4533,7 +4182,7 @@ fn a_wide_read_recipe_round_trips_into_an_ordered_memory_guard() {
     let request = Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(),
-        retry_key: perpetual_key(2), guards: vec![answer.guard()], ops: Vec::new(), alternative: None, within: None,
+        retry_key: perpetual_key(2), guards: vec![answer.guard()], ops: Vec::new(), within: None,
     };
     assert!(matches!(db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(2)),
         Ok(Evidence::Validated { .. })));
@@ -4559,7 +4208,7 @@ fn a_held_answer_lapses_only_when_erasure_reaches_its_admitted_units() {
         let request = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-            guards: vec![guard.clone()], ops: Vec::new(), alternative: None, within: None,
+            guards: vec![guard.clone()], ops: Vec::new(), within: None,
         };
         db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))
     };
@@ -4567,39 +4216,6 @@ fn a_held_answer_lapses_only_when_erasure_reaches_its_admitted_units() {
     assert!(matches!(submit(&mut db, 4), Ok(Evidence::Validated { .. })));
     apply(&mut db, 5, vec![erase(b"selected")]);
     assert_eq!(submit(&mut db, 6), Err(Refusal::InvalidReadWitness { guard: 0, answer_floor: None }));
-}
-
-#[test]
-fn a_counter_recreated_after_expiry_restores_the_count_but_changes_the_contributor() {
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let Mutation::Define(mut def) = definition() else { unreachable!() };
-    def.expires = true;
-    def.columns = vec![ColumnDef { name: "n".into(), ty: ColumnType::Int64, nullable: false, backfill: None }];
-    def.indexes = vec![IndexDef { name: "by_n".into(), kind: IndexKind::Ordered { columns: vec!["n".into()] } }];
-    apply(&mut db, 1, vec![Mutation::Define(def)]);
-    let add = |delta, expires| Mutation::Add(rtdb_typed::submit::BoundedAdd {
-        table: table(), place: b"one".to_vec(), id: vec![1], column: "n".into(),
-        delta, min: 0, max: i64::MAX, overflow: rtdb_index::total::Overflow::Clamp, expires,
-        units_on_create: BTreeSet::from([b"unit/counter".to_vec()]), bindings: Vec::new(), bound_debits: Default::default(),
-    });
-    apply(&mut db, 2, vec![add(i64::MAX, Some(6))]);
-    let query = Query { shape: Shape::Count, ..text() };
-    let read = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(2), None)).unwrap();
-    assert_eq!(read.result.answers[0].answer, Answer::Count(1));
-    let count = read.recorded_answers[0].clone().unwrap().guard();
-    let contributor = Guard::Witnessed { sealed: read.witnesses[0].clone().unwrap() };
-    let judge = |db: &mut MemoryDatabase, time: u8, guards| db.submit(&Submit {
-        fence_lineage: None, blinding: None,
-        database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-        guards, ops: Vec::new(), alternative: None, within: None,
-    }, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)));
-
-    apply(&mut db, 3, vec![add(1, Some(6))]);
-    assert!(matches!(judge(&mut db, 4, vec![count.clone(), contributor.clone()]), Ok(Evidence::Validated { .. })));
-    assert!(matches!(judge(&mut db, 6, vec![count.clone()]), Err(Refusal::AssertFailed { guard: 0, .. })));
-    apply(&mut db, 7, vec![add(1, None)]);
-    assert!(matches!(judge(&mut db, 8, vec![count.clone()]), Ok(Evidence::Validated { .. })));
-    assert!(matches!(judge(&mut db, 9, vec![count, contributor]), Err(Refusal::AssertFailed { guard: 1, .. })));
 }
 
 #[test]
@@ -4641,7 +4257,7 @@ fn empty_ordered_guards_retain_their_bounds_and_replay_short_projected_pages() {
     let judge = |db: &mut MemoryDatabase, time, answer: &AnswerObservation, reader: &ScopeFilter, ops| {
         db.submit(&Submit {
             fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-            guards: vec![answer.clone().guard()], ops, alternative: None, within: None,
+            guards: vec![answer.clone().guard()], ops, within: None,
         }, [4; 32], &reader.clone().for_decision(), Timestamp(i64::from(time)))
     };
     let (ten, a, wide) = capture(&db, 10, &[]);
@@ -4691,7 +4307,7 @@ fn answer_guard_compares_the_count_after_a_matching_write() {
         let request = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-            guards: vec![sealed.guard()], ops: Vec::new(), alternative: None, within: None,
+            guards: vec![sealed.guard()], ops: Vec::new(), within: None,
         };
         db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))
     };
@@ -4707,7 +4323,7 @@ fn answer_guard_compares_the_count_after_a_matching_write() {
     let second = Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(8),
-        guards: vec![Guard::Absent { predicate: nowhere }, invalid.guard()], ops: Vec::new(), alternative: None, within: None,
+        guards: vec![Guard::Absent { predicate: nowhere }, invalid.guard()], ops: Vec::new(), within: None,
     };
     let refused = db.submit(&second, [4; 32], &DecisionScope::unrestricted(), Timestamp(8));
     assert_eq!(refused, Err(Refusal::InvalidReadWitness { guard: 1, answer_floor: None }), "the refusal names the guard");
@@ -4755,7 +4371,7 @@ fn a_spatial_answer_guard_replays_the_scored_page_after_its_logical_cursor() {
         let request = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-            guards: vec![seal.clone().guard()], ops: Vec::new(), alternative: None, within: None,
+            guards: vec![seal.clone().guard()], ops: Vec::new(), within: None,
         };
         db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))
     };
@@ -5613,7 +5229,7 @@ fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_i
     assert!(historical(&db, stale.clone()).is_ok());
     let erase = Submit {
         fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(4),
-        guards: Vec::new(), alternative: None, within: None,
+        guards: Vec::new(), within: None,
         ops: vec![Mutation::Erase(EraseUnits { units: [b"unit/right".to_vec()].into(), permit: [1; 32], hold: None, requested_at: None })],
     };
     assert!(matches!(db.submit_ordered_with_erasure(
@@ -5957,7 +5573,7 @@ fn an_embedded_ranked_guard_resumes_between_valid_slices_in_a_family() {
         let submit = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-            guards: vec![guard.clone()], ops: Vec::new(), alternative: None, within: None,
+            guards: vec![guard.clone()], ops: Vec::new(), within: None,
         };
         db.submit(&submit, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))
     };
@@ -6038,7 +5654,7 @@ fn vector_answer_guard(mode: rtdb_typed::query::Nearness, scope: ScopeFilter) {
         let request = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-            guards: vec![seal.clone().guard()], ops: Vec::new(), alternative: None, within: None,
+            guards: vec![seal.clone().guard()], ops: Vec::new(), within: None,
         };
         db.submit(&request, [4; 32], &visibility, Timestamp(i64::from(time)))
     };
@@ -6048,7 +5664,7 @@ fn vector_answer_guard(mode: rtdb_typed::query::Nearness, scope: ScopeFilter) {
     apply(&mut db, 5, vec![vector(3, 0.0, 1.0)]);
     let request = Submit {
         fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(6),
-        guards: vec![first_guard], ops: Vec::new(), alternative: None, within: None,
+        guards: vec![first_guard], ops: Vec::new(), within: None,
     };
     assert!(matches!(db.submit(&request, [4; 32], &visibility, Timestamp(6)),
         Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
@@ -6087,7 +5703,6 @@ fn scoped_vector(place: &[u8], id: u8, (x, y): (f32, f32), kind: &str, label: &[
 
 fn put_scoped_vector(row: rtdb_typed::model::Row) -> Mutation {
     Mutation::Put { table: table(), row: PutRow {
-        bound_debits: Default::default(),
         id: row.id, place: row.place, units: row.units,
         valid_from: None, valid_to: None, expires: None,
         columns: row.columns.into_iter().map(|(name, value)| (name, Term::Value(value))).collect(),
@@ -6149,7 +5764,7 @@ fn an_unreturned_contender_can_replace_the_winner_without_editing_it() {
     let guard = first.recorded_answers[0].clone().unwrap().guard();
     let check = |db: &mut MemoryDatabase, time: u8, visibility: &DecisionScope| db.submit(&Submit {
         fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-        guards: vec![guard.clone()], ops: Vec::new(), alternative: None, within: None,
+        guards: vec![guard.clone()], ops: Vec::new(), within: None,
     }, [4; 32], visibility, Timestamp(i64::from(time)));
     let visibility = scope.clone().for_decision();
     assert_eq!(check(&mut db, 3, &DecisionScope::unrestricted()), Err(Refusal::InvalidReadWitness { guard: 0, answer_floor: None }));
@@ -6193,7 +5808,7 @@ fn a_delayed_vector_refill_expires_the_staged_winner_without_unmasking_its_base(
     let visibility = scope.clone().for_decision();
     let check = |db: &mut MemoryDatabase, time: u8| db.submit(&Submit {
         fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-        guards: vec![guard.clone()], ops: Vec::new(), alternative: None, within: None,
+        guards: vec![guard.clone()], ops: Vec::new(), within: None,
     }, [4; 32], &visibility, Timestamp(i64::from(time)));
     assert!(matches!(check(&mut db, 4), Ok(Evidence::Validated { .. })));
     assert!(matches!(check(&mut db, 5), Err(Refusal::AssertFailed { guard: 0, .. })));
@@ -6570,7 +6185,6 @@ fn an_unindexed_count_costs_ranges_and_candidates_at_the_cut() {
         valid_mode: false.into(), expires: false, place_by: None,
     };
     let row = |id: u8, a: &str, b: &str| Mutation::Put { table: table(), row: PutRow {
-        bound_debits: Default::default(),
         id: vec![id], place: b"one".to_vec(), units: BTreeSet::from([b"unit/subject".to_vec()]),
         valid_from: None, valid_to: None, expires: None,
         columns: BTreeMap::from([("a".into(), Term::Value(Value::Utf8(a.into()))), ("b".into(), Term::Value(Value::Utf8(b.into())))]),
@@ -6728,7 +6342,6 @@ fn a_column_label_count_holds_only_its_admitted_label_ranges() {
     };
     let governed = Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "label".into() } };
     let row = |label: &[u8], id: u8| Mutation::Put { table: table(), row: PutRow {
-        bound_debits: Default::default(),
         id: vec![id], place: b"one".to_vec(), units: BTreeSet::from([b"unit/subject".to_vec()]),
         valid_from: None, valid_to: None, expires: None,
         columns: BTreeMap::from([
@@ -6807,7 +6420,7 @@ fn ordered_section_guards_track_each_page_at_its_captured_cursor() {
         let request = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-            guards: vec![sealed.guard()], ops: Vec::new(), alternative: None, within: None,
+            guards: vec![sealed.guard()], ops: Vec::new(), within: None,
         };
         db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))
     };
@@ -7238,7 +6851,7 @@ fn aggregate_answer_guards_replay_signed_prefix_pages_and_their_continuations() 
         db.submit(&Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-            guards: vec![observed.clone().guard()], ops: Vec::new(), alternative: None, within: None,
+            guards: vec![observed.clone().guard()], ops: Vec::new(), within: None,
         }, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))
     };
     apply(&mut db, 91, vec![indexed(1, "replacement"), indexed(stop + 1, "replacement")]);
@@ -7290,7 +6903,7 @@ fn an_aggregate_page_depends_on_the_entry_it_leaves_behind_a_bound() {
     let judged = db.submit(&Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(92),
-        guards: vec![first.guard()], ops: Vec::new(), alternative: None, within: None,
+        guards: vec![first.guard()], ops: Vec::new(), within: None,
     }, [4; 32], &DecisionScope::unrestricted(), Timestamp(92));
     assert!(matches!(judged, Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
 }
@@ -7323,7 +6936,7 @@ fn an_off_page_document_displaces_the_shared_fusion_winner() {
     assert_eq!(winner(&db).0, vec![1]);
     let request = Submit {
         fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(4),
-        guards: vec![held.guard()], ops: Vec::new(), alternative: None, within: None,
+        guards: vec![held.guard()], ops: Vec::new(), within: None,
     };
     assert!(matches!(db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(4)),
         Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
@@ -7352,7 +6965,7 @@ fn an_excluded_document_moves_a_ranked_guard_without_entering_the_page() {
     assert_ne!(left.rows[0].1, right.rows[0].1);
     let request = Submit {
         fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(4),
-        guards: vec![held.guard()], ops: Vec::new(), alternative: None, within: None,
+        guards: vec![held.guard()], ops: Vec::new(), within: None,
     };
     assert!(matches!(db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(4)),
         Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
@@ -7409,7 +7022,7 @@ fn answer_guard_replays_the_staged_overlay_and_its_expiry() {
         let request = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-            guards: vec![sealed.guard()], ops: Vec::new(), alternative: None, within: None,
+            guards: vec![sealed.guard()], ops: Vec::new(), within: None,
         };
         db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))
     };
@@ -7434,7 +7047,7 @@ fn reservation_waits_are_fifo_and_lapse_without_applying() {
         let request = Submit {
             fence_lineage: None, blinding: None,
             database_id, retry_key: perpetual_key(time), guards: vec![Guard::Absent { predicate: predicate.clone() }],
-            ops: Vec::new(), alternative: None, within: None,
+            ops: Vec::new(), within: None,
         };
         let SubmitOrder::Conflict { previous, .. } = db.submit_ordered(
             &request, writer, &visibility, Timestamp(i64::from(time)), &reservation::Order::default(),
@@ -7450,7 +7063,7 @@ fn reservation_waits_are_fifo_and_lapse_without_applying() {
     let write = |key| Submit {
         fence_lineage: None, blinding: None,
         database_id, retry_key: perpetual_key(key), guards: Vec::new(),
-        ops: vec![put(1, "changed", b"unit/subject")], alternative: None, within: None,
+        ops: vec![put(1, "changed", b"unit/subject")], within: None,
     };
     let early_yield = reservation::Order { attempt: Some(&second.ticket) };
     let later_yield = reservation::Order { attempt: Some(&first.ticket) };
@@ -7546,7 +7159,7 @@ fn a_reservation_uses_the_signed_group_of_the_conflicting_answer() {
     let database_id = LogId::of(DatabaseId(db.id)).bytes();
     let request = Submit {
         fence_lineage: None, blinding: None,
-        database_id, retry_key: perpetual_key(4), guards: vec![sealed.guard()], ops: Vec::new(), alternative: None, within: None,
+        database_id, retry_key: perpetual_key(4), guards: vec![sealed.guard()], ops: Vec::new(), within: None,
     };
     let visibility = DecisionScope::unrestricted();
     let SubmitOrder::Conflict { previous, .. } = db.submit_ordered(
@@ -7557,7 +7170,7 @@ fn a_reservation_uses_the_signed_group_of_the_conflicting_answer() {
     let write = |id, body| Submit {
         fence_lineage: None, blinding: None,
         database_id, retry_key: perpetual_key(id), guards: Vec::new(), ops: vec![put(id, body, b"unit/subject")],
-        alternative: None, within: None,
+        within: None,
     };
     assert!(matches!(db.submit_ordered(&write(5, "other"), [6; 32], &visibility, Timestamp(5), &order), SubmitOrder::Settled(_)));
     assert!(matches!(db.submit_ordered(&write(6, "kept"), [6; 32], &visibility, Timestamp(6), &order),
@@ -7666,7 +7279,7 @@ fn answer_guard_compares_complete_groups_with_or_without_a_section() {
             let request = Submit {
                 fence_lineage: None, blinding: None,
                 database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-                guards: vec![sealed.clone().guard()], ops: Vec::new(), alternative: None, within: None,
+                guards: vec![sealed.clone().guard()], ops: Vec::new(), within: None,
             };
             db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))
         };
@@ -7740,7 +7353,7 @@ fn memory_fired_deadlines_keep_their_id_until_acknowledged_and_rekey_on_restore(
     let stale_ack = Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(8),
-        guards: Vec::new(), alternative: None, within: None,
+        guards: Vec::new(), within: None,
         ops: vec![edit(1, Edit::Cancel { event_id: event })],
     };
     assert_eq!(db.submit(&stale_ack, [4; 32], &DecisionScope::unrestricted(), Timestamp(8)),
@@ -7911,7 +7524,7 @@ fn memory_selective_fork_materializes_rows_and_sections_with_their_origins() {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(child.id)).bytes(), retry_key: perpetual_key(4),
         guards: vec![Guard::Absent { predicate }],
-        alternative: None, within: None, ops: vec![put(3, "new", b"unit/three")],
+        within: None, ops: vec![put(3, "new", b"unit/three")],
     };
     assert!(matches!(child.submit(&submit, [4; 32], &ctx, Timestamp(4)).unwrap(), Evidence::Applied { .. }));
 }
@@ -7975,7 +7588,7 @@ fn memory_replayed_applied_receipt_preserves_the_original_head_bytes() {
     let request = Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(1),
-        guards: Vec::new(), alternative: None, within: None, ops: vec![definition()],
+        guards: Vec::new(), within: None, ops: vec![definition()],
     };
     let principal = [4; 32];
     let scope = DecisionScope::unrestricted();
@@ -8802,7 +8415,7 @@ fn a_standalone_clock_decision_retires_bounded_receipts_and_lapsed_pins_without_
     let submit = Submit {
         fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::bounded(Timestamp(50), [4; 24]).unwrap(),
-        guards: Vec::new(), alternative: None, within: None, ops: vec![put(1, "once", b"unit/one")],
+        guards: Vec::new(), within: None, ops: vec![put(1, "once", b"unit/one")],
     };
     db.submit(&submit, [4; 32], &DecisionScope::unrestricted(), Timestamp(2)).unwrap();
     db.enroll_cursor(ChangeCursor::Commit(Version(1)), 4, b"reader", Timestamp(3), None).unwrap();
@@ -9015,7 +8628,7 @@ fn memory_fork_can_erase_after_its_last_open_ancestor_ends() {
     let request = Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(promoted.id)).bytes(), retry_key: perpetual_key(3),
-        guards: Vec::new(), alternative: None, within: None, ops: vec![erase.clone()],
+        guards: Vec::new(), within: None, ops: vec![erase.clone()],
     };
     let visibility = DecisionScope::unrestricted();
     assert_eq!(promoted.submit(&request, [4; 32], &visibility, Timestamp(3)), Err(Refusal::InvalidMutation { mutation: 0 }));
@@ -9128,7 +8741,7 @@ fn an_erasure_asked_for_before_its_commit_is_due_from_then_and_one_asked_for_lat
     let foreseen = Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(2),
-        guards: Vec::new(), alternative: None, within: None, ops: vec![erase(3)],
+        guards: Vec::new(), within: None, ops: vec![erase(3)],
     };
     assert_eq!(db.submit(&foreseen, [4; 32], &DecisionScope::unrestricted(), Timestamp(2)), Err(Refusal::InvalidMutation { mutation: 0 }));
     assert_eq!(db.cut(), before, "nothing is erased");
@@ -9254,7 +8867,7 @@ fn a_moving_total_witness_and_answer_guard_net_handoffs() {
     let check = |db: &mut MemoryDatabase, observation: usize, time: u8, key: u8| {
         let request = Submit { fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(key),
             guards: vec![before.recorded_answers[observation].as_ref().unwrap().clone().guard()],
-            ops: Vec::new(), alternative: None, within: None };
+            ops: Vec::new(), within: None };
         db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))
     };
     assert_eq!(db.witness_changes(&registration, &scope, Timestamp(10)).unwrap(), Some(before.cut.basis.version()));
@@ -9303,7 +8916,7 @@ fn empty_registry_does_not_discharge_the_read_clock_or_hide_the_guard_ordinal() 
         let request = Submit {
             fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(key),
             guards: vec![Guard::Absent { predicate: Predicate { valid: ValidSelect::Present(9), ..selected.clone() } }, guard],
-            ops: Vec::new(), alternative: None, within: None,
+            ops: Vec::new(), within: None,
         };
         assert!(matches!(db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(9)),
             Err(Refusal::AssertFailed { guard: 1, .. })));
@@ -9336,7 +8949,6 @@ fn one_indexed_place_set_reads_and_watches_more_than_sixty_four_members() {
         Mutation::Put { table, row }
     };
     let grant = |number, group: &str| Mutation::Put { table: grants.clone(), row: PutRow {
-        bound_debits: Default::default(),
         id: format!("grant-{number}").into_bytes(), place: b"grant-index".to_vec(), units: BTreeSet::from([b"unit/grants".to_vec()]),
         expires: None, valid_from: None, valid_to: None,
         columns: BTreeMap::from([
@@ -9368,7 +8980,7 @@ fn one_indexed_place_set_reads_and_watches_more_than_sixty_four_members() {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(retry_key),
             guards: vec![read.recorded_answers[0].as_ref().unwrap().clone().guard()],
-            alternative: None, within: None, ops: Vec::new(),
+            within: None, ops: Vec::new(),
         };
         db.submit(&submit, [4; 32], &DecisionScope::unrestricted(), Timestamp(time))
     };
@@ -9385,7 +8997,7 @@ fn one_indexed_place_set_reads_and_watches_more_than_sixty_four_members() {
     let submit = Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(5),
-        guards: vec![Guard::Witnessed { sealed: sealed.clone() }], alternative: None, within: None, ops: Vec::new(),
+        guards: vec![Guard::Witnessed { sealed: sealed.clone() }], within: None, ops: Vec::new(),
     };
     assert!(matches!(db.submit(&submit, [4; 32], &DecisionScope::unrestricted(), Timestamp(5)), Err(Refusal::AssertFailed { guard: 0, .. })));
     assert!(matches!(check_answer(&mut db, &initial, 95, 5), Err(Refusal::AssertFailed { guard: 0, .. })));
@@ -9417,7 +9029,6 @@ fn indexed_place_set_range_uses_one_retained_cut_and_fixed_valid_window() {
     };
     apply(&mut db, 1, vec![Mutation::Define(data), Mutation::Define(definition)]);
     let grant = |id: &[u8], rank, from, to| Mutation::Put { table: registry.clone(), row: PutRow {
-        bound_debits: Default::default(),
         id: [b"grant-".as_slice(), id].concat(), place: b"registry".to_vec(), units: BTreeSet::from([b"authority".to_vec()]),
         valid_from: Some(Instant::At(from)), valid_to: Some(Instant::At(to)), expires: None,
         columns: BTreeMap::from([
@@ -9464,7 +9075,7 @@ fn indexed_place_set_range_uses_one_retained_cut_and_fixed_valid_window() {
     let check = |db: &mut MemoryDatabase, retry, guard| db.submit(&Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(retry), guards: vec![guard],
-        alternative: None, within: None, ops: Vec::new(),
+        within: None, ops: Vec::new(),
     }, [4; 32], &DecisionScope::unrestricted(), Timestamp(5));
     assert!(matches!(check(&mut db, 5, Guard::Witnessed { sealed: seal.clone() }), Err(Refusal::AssertFailed { guard: 0, .. })));
     let recorded = initial.recorded_answers[0].as_ref().unwrap().clone();
@@ -9504,7 +9115,7 @@ fn indexed_place_set_range_uses_one_retained_cut_and_fixed_valid_window() {
     let observed = page.recorded_answers[0].as_ref().unwrap();
     let judge = |db: &mut MemoryDatabase, time| db.submit(&Submit {
         fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-        guards: vec![observed.clone().guard()], alternative: None, within: None, ops: Vec::new(),
+        guards: vec![observed.clone().guard()], within: None, ops: Vec::new(),
     }, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)));
     apply(&mut db, 91, vec![grant(b, 20, 20, 30)]);
     assert!(matches!(judge(&mut db, 92), Ok(Evidence::Validated { .. })));
@@ -9531,7 +9142,6 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
         valid_mode: true.into(), expires: false, place_by: None,
     })]);
     let grant = |id, member: &[u8], rank, from| Mutation::Put { table: registry.clone(), row: PutRow {
-        bound_debits: Default::default(),
         id: vec![id], place: b"registry".to_vec(), units: BTreeSet::from([b"authority".to_vec()]),
         valid_from: Some(Instant::At(from)), valid_to: Some(Instant::At(from + 10)), expires: None,
         columns: BTreeMap::from([
@@ -9647,7 +9257,7 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
     let predicate_guard = |db: &mut MemoryDatabase, time: u8, guard: Guard| db.submit(&Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-        guards: vec![guard], alternative: None, within: None, ops: Vec::new(),
+        guards: vec![guard], within: None, ops: Vec::new(),
     }, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)));
     let unchanged = Guard::Unchanged { predicate: query.predicate.clone(), since: 2 };
     let absent = Guard::Absent { predicate: query.predicate.clone() };
@@ -9681,7 +9291,7 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
         let database_id = LogId::of(DatabaseId(db.id)).bytes();
         assert!(matches!(db.submit(&Submit {
             fence_lineage: None, blinding: None,
-            database_id, retry_key: perpetual_key(retry), guards: vec![guard], alternative: None, within: None, ops: Vec::new(),
+            database_id, retry_key: perpetual_key(retry), guards: vec![guard], within: None, ops: Vec::new(),
         }, [4; 32], &DecisionScope::unrestricted(), Timestamp(5)), Err(Refusal::AssertFailed { guard: 0, .. })));
     }
     let before = read(&db);
@@ -9753,7 +9363,6 @@ fn answer_guard_total_uses_current_membership_for_payload_free_carries() {
         valid_mode: false.into(), expires: false, place_by: None,
     })]);
     let grant = |place: &[u8], group: &str| Mutation::Put { table: grants.clone(), row: PutRow {
-        bound_debits: Default::default(),
         id: [b"grant-".as_slice(), place].concat(), place: b"grant-index".to_vec(), units: BTreeSet::from([b"unit/grants".to_vec()]),
         expires: None, valid_from: None, valid_to: None,
         columns: BTreeMap::from([
@@ -9795,7 +9404,7 @@ fn answer_guard_total_uses_current_membership_for_payload_free_carries() {
     let sealed = initial.recorded_answers.into_iter().next().flatten().unwrap();
     let check = |db: &mut MemoryDatabase, time: u8| {
         let request = Submit { fence_lineage: None, blinding: None, database_id, retry_key: perpetual_key(time), guards: vec![sealed.clone().guard()],
-            ops: Vec::new(), alternative: None, within: None };
+            ops: Vec::new(), within: None };
         db.submit(&request, [4; 32], &visibility, Timestamp(i64::from(time)))
     };
 
@@ -9934,7 +9543,7 @@ fn answer_guard_compares_a_total_after_replacements_and_elapsed_expiry() {
         let submit = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time), ops: Vec::new(),
-            guards: vec![sealed.guard()], alternative: None, within: None,
+            guards: vec![sealed.guard()], within: None,
         };
         db.submit(&submit, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))
     };
@@ -9993,7 +9602,7 @@ fn a_folding_total_is_constant_through_expiry_sweep_and_retry() {
     let submit = Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(43), ops: Vec::new(),
-        guards: vec![sealed.guard()], alternative: None, within: None,
+        guards: vec![sealed.guard()], within: None,
     };
     assert!(matches!(db.submit(&submit, [4; 32], &visibility, Timestamp(11)), Ok(Evidence::Validated { .. })));
     let rows = Query { shape: Shape::Count, ..text() };
@@ -10035,7 +9644,7 @@ fn a_folding_total_reads_and_replays_alike_for_a_reader_of_labels() {
     let check = |db: &mut MemoryDatabase, time: u8, sealed: AnswerObservation| db.submit(&Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time), ops: Vec::new(),
-        guards: vec![sealed.guard()], alternative: None, within: None,
+        guards: vec![sealed.guard()], within: None,
     }, [4; 32], &scope.clone().for_decision(), Timestamp(i64::from(time)));
     let sealed = read(&db, 2, 2);
     apply(&mut db, 3, vec![event(4, b"two")]);
@@ -10201,7 +9810,7 @@ fn inherited_grouped_carries_use_the_ancestor_clock_and_survive_purge() {
     let request = Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(member.id)).bytes(), retry_key: perpetual_key(12),
-        guards: vec![guard], ops: Vec::new(), alternative: None, within: None,
+        guards: vec![guard], ops: Vec::new(), within: None,
     };
     assert!(matches!(member.submit(&request, [4; 32], &scope.for_decision(), Timestamp(12)), Ok(Evidence::Validated { .. })));
     let early_fork = member.fork([3; 16], older, [7; 32], ForkShare::Branch(None)).unwrap();
@@ -10299,7 +9908,7 @@ fn grouped_expiry_uses_birth_coverage_and_keeps_each_group_through_sweep() {
         let request = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-            guards: Vec::new(), alternative: None, within: None, ops,
+            guards: Vec::new(), within: None, ops,
         };
         db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))
     };
@@ -10341,7 +9950,7 @@ fn grouped_expiry_uses_birth_coverage_and_keeps_each_group_through_sweep() {
     let check = Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(12),
-        guards: vec![guard], ops: Vec::new(), alternative: None, within: None,
+        guards: vec![guard], ops: Vec::new(), within: None,
     };
     assert!(matches!(db.submit(&check, [4; 32], &visibility, Timestamp(12)), Ok(Evidence::Validated { .. })));
 }
@@ -10424,7 +10033,7 @@ fn a_witness_ends_when_a_row_of_its_answer_expires_without_a_sweep() {
         let guarded = |db: &mut MemoryDatabase, time: u8| db.submit(&Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time), ops: Vec::new(),
-            guards: vec![Guard::Witnessed { sealed: sealed.clone() }], alternative: None, within: None,
+            guards: vec![Guard::Witnessed { sealed: sealed.clone() }], within: None,
         }, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)));
 
         assert_eq!(db.witness_verdict(&watch, &scope, Timestamp(49)).unwrap(),
@@ -10458,7 +10067,7 @@ fn a_text_guard_sees_the_expiry_of_a_document_put_again_since_the_read() {
         let mut guarded = |time: i64, key: usize| db.submit(&Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(100 + key as u8), ops: Vec::new(),
-            guards: vec![guard.clone()], alternative: None, within: None,
+            guards: vec![guard.clone()], within: None,
         }, [4; 32], &DecisionScope::unrestricted(), Timestamp(time));
         assert!(matches!(guarded(45, 2 * key), Ok(Evidence::Validated { .. })), "{key}");
         assert!(matches!(guarded(60, 2 * key + 1), Err(Refusal::AssertFailed { guard: 0, .. })), "{key}");
@@ -10701,7 +10310,7 @@ fn retained_snapshots_share_untouched_rows_across_sequential_commits_and_erasure
             database_id: LogId::of(DatabaseId(db.id)).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(retry_key).unwrap(),
             guards: Vec::new(),
-            alternative: None,
+
             within: None,
             ops,
         };
@@ -10713,7 +10322,6 @@ fn retained_snapshots_share_untouched_rows_across_sequential_commits_and_erasure
     let put_row = |place: &[u8], id: u32, body: &str, unit: &[u8]| Mutation::Put {
         table: table(),
         row: PutRow {
-            bound_debits: Default::default(),
             id: id.to_be_bytes().to_vec(),
             place: place.to_vec(),
             units: BTreeSet::from([unit.to_vec()]),
@@ -10869,7 +10477,7 @@ mod table_versions {
         let request = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(retry),
-            guards: Vec::new(), alternative: None, within: None, ops,
+            guards: Vec::new(), within: None, ops,
         };
         db.submit_ordered_with_versions(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)),
             &reservation::Order::default(), None, None, Some(expected))
@@ -10979,7 +10587,7 @@ mod table_versions {
             guards: vec![Guard::Unchanged { since, predicate: Predicate {
                 table, places: BTreeSet::from([b"one".to_vec()]), families: BTreeSet::new(), valid: ValidSelect::All, filter: None,
             } }],
-            alternative: None, within: None, ops: vec![put_in("notes", 1, "guarded")],
+            within: None, ops: vec![put_in("notes", 1, "guarded")],
         };
         let refused = db.submit(&guarded, [4; 32], &DecisionScope::unrestricted(), Timestamp(100));
         assert!(matches!(refused, Err(Refusal::AssertFailed { guard: 0, .. })), "the row of the basis ended: {refused:?}");
@@ -11132,10 +10740,10 @@ fn an_undone_receipt_answers_as_a_redacted_one() {
     db.restore(cap.0, Timestamp(5)).unwrap();
     let retry = |db: &mut MemoryDatabase, key: u8, ops: Vec<Mutation>, time: i64| db.submit(&Submit {
         fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(key),
-        guards: Vec::new(), alternative: None, within: None, ops,
+        guards: Vec::new(), within: None, ops,
     }, [4; 32], &DecisionScope::unrestricted(), Timestamp(time));
     let unverifiable = |result: Result<Evidence, Refusal>| match result {
-        Err(refusal) => match refusal.site_and_cause().1 {
+        Err(refusal) => match refusal {
             Refusal::RetryUnverifiable { position } => Some(*position),
             _ => None,
         },
@@ -11152,7 +10760,7 @@ fn an_undone_receipt_answers_as_a_redacted_one() {
 /// leaves the bounded table's receipts whole.
 #[test]
 fn an_erase_redacts_every_earlier_receipt_over_a_bounded_total_of_its_table() {
-    use rtdb_typed::{model::TotalBound, submit::{BoundDebits, BoundGroup}};
+    use rtdb_typed::{model::TotalBound};
 
     for (bounded, reached) in [(true, true), (false, true), (true, false)] {
         let Mutation::Define(mut def) = definition() else { unreachable!() };
@@ -11168,9 +10776,6 @@ fn an_erase_redacts_every_earlier_receipt_over_a_bounded_total_of_its_table() {
         let elsewhere = Mutation::Put { table: other.table.clone(), row };
         let seat = |id, text: &str, unit: &[u8]| {
             let Mutation::Put { table, mut row } = put(id, text, unit) else { unreachable!() };
-            if bounded {
-                row.bound_debits = BoundDebits::new(vec![BoundGroup { table: table.clone(), index: "seats".into(), scope: Vec::new() }]).unwrap();
-            }
             Mutation::Put { table, row }
         };
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -11185,10 +10790,10 @@ fn an_erase_redacts_every_earlier_receipt_over_a_bounded_total_of_its_table() {
         let head = db.cut().basis.version();
         let mut retry = |key: u8, ops: Vec<Mutation>| match db.submit(&Submit {
             fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(key),
-            guards: Vec::new(), alternative: None, within: None, ops,
+            guards: Vec::new(), within: None, ops,
         }, [4; 32], &DecisionScope::unrestricted(), Timestamp(7)) {
             Ok(_) => None,
-            Err(refusal) => match refusal.site_and_cause().1 {
+            Err(refusal) => match refusal {
                 Refusal::RetryUnverifiable { position } => Some(*position),
                 refusal => panic!("unexpected refusal {refusal:?}"),
             },
@@ -11208,46 +10813,38 @@ fn an_erase_redacts_every_earlier_receipt_over_a_bounded_total_of_its_table() {
 /// and another request under its key conflicts.
 #[test]
 fn an_erase_withholds_an_answer_that_tells_of_the_rows_it_erased() {
-    use rtdb_typed::submit::{Alternative, AssertionGroup, Condition};
 
     #[derive(Clone, Copy, PartialEq)]
-    enum Beside { Nothing, ErasingArm, WritingArm, Guard, Delete }
+    enum Beside { Nothing, Guard, Delete }
 
-    for beside in [Beside::Nothing, Beside::ErasingArm, Beside::WritingArm, Beside::Guard, Beside::Delete] {
+    for beside in [Beside::Nothing, Beside::Guard, Beside::Delete] {
         let withheld = beside != Beside::Nothing;
-        let conditional = matches!(beside, Beside::ErasingArm | Beside::WritingArm);
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
         apply(&mut db, 2, vec![put(1, "gone", b"unit/one")]);
         let delete = Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: BTreeSet::new() };
-        let absent = Guard::Absent { predicate: filtered_at(b"one", "gone") };
         let request = Submit {
             fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(3),
             guards: if beside == Beside::Guard { vec![Guard::Absent { predicate: filtered_at(b"one", "other") }] } else { Vec::new() },
             within: None,
             ops: match beside {
-                Beside::WritingArm => vec![put(2, "other", b"unit/two")],
                 Beside::Delete => vec![delete, erase_unit(b"unit/one")],
-                Beside::Nothing | Beside::ErasingArm | Beside::Guard => vec![erase_unit(b"unit/one")],
+                Beside::Nothing | Beside::Guard => vec![erase_unit(b"unit/one")],
             },
-            alternative: conditional.then(|| Alternative {
-                condition: Condition::Guards(AssertionGroup::new(vec![absent]).unwrap()), on_false: vec![erase_unit(b"unit/one")],
-            }),
         };
         let mut submit = |time: i64| db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(time));
-        let Evidence::Applied { head, branch, .. } = submit(3).unwrap() else { panic!("expected an applied erase") };
-        assert_eq!(branch, if conditional { Branch::Alternative } else { Branch::Primary }, "the first answer is whole");
+        let Evidence::Applied { head, .. } = submit(3).unwrap() else { panic!("expected an applied erase") };
         match submit(4) {
             Ok(Evidence::Applied { head: replayed, .. }) => assert!(!withheld && replayed == head),
-            Err(refusal) => assert!(withheld && matches!(refusal.site_and_cause().1,
+            Err(refusal) => assert!(withheld && matches!(refusal,
                 Refusal::RetryUnverifiable { position } if *position == head.cut.through)),
             other => panic!("unexpected retry answer {other:?}"),
         }
         assert_eq!(matches!(db.receipts[&rtdb_typed::submit::receipt_key(&[4; 32], &perpetual_key(3))], MemoryReceipt::Redacted { .. }), withheld,
             "a withheld receipt keeps no digest beside its key");
-        let another = Submit { ops: vec![erase_unit(b"unit/two")], guards: Vec::new(), alternative: None, ..request.clone() };
+        let another = Submit { ops: vec![erase_unit(b"unit/two")], guards: Vec::new(), ..request.clone() };
         let refusal = db.submit(&another, [4; 32], &DecisionScope::unrestricted(), Timestamp(5)).unwrap_err();
-        assert_eq!(matches!(refusal.site_and_cause().1, Refusal::KeyConflict), !withheld, "{refusal:?}");
+        assert_eq!(matches!(refusal, Refusal::KeyConflict), !withheld, "{refusal:?}");
     }
 }
 
@@ -11320,12 +10917,12 @@ fn read_guards_match_across_unchanged_modified_erased_and_expiring_tables() {
     apply(&mut db, 2, vec![
         put(1, "alpha", b"unit/alpha"),
         Mutation::Put { table: timed.clone(), row: PutRow {
-            bound_debits: Default::default(), id: vec![1], place: b"one".to_vec(), units: BTreeSet::new(),
+            id: vec![1], place: b"one".to_vec(), units: BTreeSet::new(),
             valid_from: None, valid_to: None, expires: Some(Instant::At(50)),
             columns: BTreeMap::from([("tag".into(), Term::Value(Value::Utf8("soon".into())))]),
         } },
         Mutation::Put { table: timed.clone(), row: PutRow {
-            bound_debits: Default::default(), id: vec![2], place: b"one".to_vec(), units: BTreeSet::new(),
+            id: vec![2], place: b"one".to_vec(), units: BTreeSet::new(),
             valid_from: None, valid_to: None, expires: Some(Instant::At(200)),
             columns: BTreeMap::from([("tag".into(), Term::Value(Value::Utf8("later".into())))]),
         } },
@@ -11339,13 +10936,13 @@ fn read_guards_match_across_unchanged_modified_erased_and_expiring_tables() {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(seq.to_be_bytes().repeat(2)).unwrap(),
-            guards, alternative: None, within: None, ops,
+            guards, within: None, ops,
         };
         db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(time))
     };
 
     let put_other = |id: u8| Mutation::Put { table: other.clone(), row: PutRow {
-        bound_debits: Default::default(), id: vec![id], place: b"other".to_vec(), units: BTreeSet::new(),
+        id: vec![id], place: b"other".to_vec(), units: BTreeSet::new(),
         valid_from: None, valid_to: None, expires: None,
         columns: BTreeMap::from([("body".into(), Term::Value(Value::Utf8("noise".into())))]),
     } };
@@ -11374,7 +10971,7 @@ fn read_guards_match_across_unchanged_modified_erased_and_expiring_tables() {
                 Guard::Unchanged { predicate: watch_notes.clone(), since },
                 Guard::Unchanged { predicate: watch_timed.clone(), since },
             ],
-            alternative: None, within: None, ops: vec![put_other(2)],
+            within: None, ops: vec![put_other(2)],
         };
         assert!(matches!(db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(20)), Ok(Evidence::Applied { .. })));
         (request, db.cut().basis.version())
@@ -11382,7 +10979,7 @@ fn read_guards_match_across_unchanged_modified_erased_and_expiring_tables() {
 
     // Non-conflicting write to another place in the watched table keeps the place-scoped guard satisfied.
     submit_guarded(&mut db, 25, Vec::new(), vec![Mutation::Put { table: table(), row: PutRow {
-        bound_debits: Default::default(), id: vec![9], place: b"two".to_vec(), units: BTreeSet::from([b"unit/two".to_vec()]),
+        id: vec![9], place: b"two".to_vec(), units: BTreeSet::from([b"unit/two".to_vec()]),
         valid_from: None, valid_to: None, expires: None,
         columns: BTreeMap::from([("body".into(), Term::Value(Value::Utf8("other-place".into())))]),
     } }]).unwrap();
@@ -11429,7 +11026,7 @@ fn read_guards_match_across_unchanged_modified_erased_and_expiring_tables() {
         database_id: LogId::of(DatabaseId(child.id)).bytes(),
         retry_key: perpetual_key(99),
         guards: vec![Guard::Unchanged { predicate: watch_notes.clone(), since: child_since }],
-        alternative: None, within: None, ops: vec![put_other(9)],
+        within: None, ops: vec![put_other(9)],
     };
     assert_eq!(
         child.submit(&child_guard_req, [4; 32], &DecisionScope::unrestricted(), Timestamp(220)),
@@ -11460,7 +11057,7 @@ fn primary_rows_resolves_over_1500_sequential_overwrites_within_window_allowance
             database_id: LogId::of(DatabaseId(db.id)).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(payload).unwrap(),
             guards: Vec::new(),
-            alternative: None,
+
             within: None,
             ops,
         };
@@ -11480,7 +11077,6 @@ fn primary_rows_resolves_over_1500_sequential_overwrites_within_window_allowance
         submit_step(&mut db, seq + 1, vec![Mutation::Put {
             table: frontiers.clone(),
             row: PutRow {
-                bound_debits: Default::default(),
                 id: b"frontier".to_vec(),
                 place: b"sys".to_vec(),
                 units: BTreeSet::new(),
@@ -11569,7 +11165,7 @@ fn a_long_hourly_timeline_is_read_and_written_by_valid_time() {
             database_id: LogId::of(DatabaseId(db.id)).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(payload).unwrap(),
             guards: Vec::new(),
-            alternative: None,
+
             within: None,
             ops,
         };
@@ -11586,7 +11182,6 @@ fn a_long_hourly_timeline_is_read_and_written_by_valid_time() {
     let hourly = |hour: i64| Mutation::Put {
         table: timeline.clone(),
         row: PutRow {
-            bound_debits: Default::default(),
             id: b"k".to_vec(),
             place: b"p".to_vec(),
             units: BTreeSet::new(),
@@ -11660,7 +11255,7 @@ fn primary_rows_still_refuses_unbounded_valid_time_slices_and_resolves_after_set
             database_id: LogId::of(DatabaseId(db.id)).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(payload).unwrap(),
             guards: Vec::new(),
-            alternative: None,
+
             within: None,
             ops,
         };
@@ -11682,7 +11277,6 @@ fn primary_rows_still_refuses_unbounded_valid_time_slices_and_resolves_after_set
         Mutation::Put {
             table: timeline.clone(),
             row: PutRow {
-                bound_debits: Default::default(),
                 id: b"k".to_vec(),
                 place: b"p".to_vec(),
                 units: BTreeSet::new(),
@@ -11736,7 +11330,6 @@ fn primary_rows_still_refuses_unbounded_valid_time_slices_and_resolves_after_set
     submit_step(&mut db, 2_000, vec![Mutation::Put {
         table: timeline.clone(),
         row: PutRow {
-            bound_debits: Default::default(),
             id: b"k".to_vec(),
             place: b"p".to_vec(),
             units: BTreeSet::new(),
@@ -11749,7 +11342,6 @@ fn primary_rows_still_refuses_unbounded_valid_time_slices_and_resolves_after_set
     submit_step(&mut db, 2_001, vec![Mutation::Put {
         table: timeline,
         row: PutRow {
-            bound_debits: Default::default(),
             id: b"k".to_vec(),
             place: b"p".to_vec(),
             units: BTreeSet::new(),
@@ -11820,7 +11412,6 @@ mod costed_join_plan_stats {
         Mutation::Put {
             table: TableName::new("app", table).unwrap(),
             row: PutRow {
-                bound_debits: Default::default(),
                 id: id.to_be_bytes().to_vec(),
                 place: b"p".to_vec(),
                 units: unit.map_or_else(BTreeSet::new, |u| BTreeSet::from([u.to_vec()])),
@@ -11990,7 +11581,7 @@ mod costed_join_plan_stats {
         let before_mask = db.cut().basis.position();
         let erase = Submit {
             fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(),
-            retry_key: perpetual_key(3), guards: Vec::new(), alternative: None, within: None,
+            retry_key: perpetual_key(3), guards: Vec::new(), within: None,
             ops: vec![erase_unit(b"unit/skew")],
         };
         assert!(matches!(db.submit_ordered_with_erasure(
@@ -12046,7 +11637,7 @@ fn a_present_guard_is_judged_at_the_commits_instant() {
     let judged = |db: &mut MemoryDatabase, guard: Guard| {
         let request = Submit {
             fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(9),
-            guards: vec![guard], ops: vec![put(9, "decided", b"unit/decided")], alternative: None, within: None,
+            guards: vec![guard], ops: vec![put(9, "decided", b"unit/decided")], within: None,
         };
         matches!(db.submit(&request, [4; 32], &visibility, Timestamp(9)), Ok(Evidence::Applied { .. }))
     };
@@ -12077,7 +11668,7 @@ fn a_present_guard_is_judged_at_the_commits_instant() {
 #[test]
 fn embedded_pins_settle_from_their_submissions_answer_and_a_definite_refusal_fences_the_key() {
     use rtdb_history::history_pin::{PinAccount, PinAccountAsked, refused_account, FeedPinRequest, PinClass, PinSettling, PinTerms, SettlesOn, feed_pin_name, settling_key};
-    use rtdb_typed::submit::{Alternative, AssertionGroup, Condition};
+
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
@@ -12097,7 +11688,7 @@ fn embedded_pins_settle_from_their_submissions_answer_and_a_definite_refusal_fen
 
     let unbounded = Submit {
         fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(2),
-        guards: Vec::new(), alternative: None, within: None, ops: vec![put(1, "ada", b"unit/ada")],
+        guards: Vec::new(), within: None, ops: vec![put(1, "ada", b"unit/ada")],
     };
     let bounded = Submit { within: Some(rtdb_typed::submit::HistoryWindow::Before(Timestamp(50))), ..unbounded.clone() };
     assert!(db.within_arm_fence(&[4; 32], &perpetual_key(2), Some(Timestamp(50))));
@@ -12117,26 +11708,20 @@ fn embedded_pins_settle_from_their_submissions_answer_and_a_definite_refusal_fen
     assert!(db.pin_feed(hold(1), b"holder", competing, Timestamp(8)).is_err());
     db.pin_feed(hold(1), b"holder", release, Timestamp(9)).unwrap();
     db.pin_feed(hold(3), b"holder", armed(4), Timestamp(10)).unwrap();
-    let absent = Guard::Absent { predicate: Predicate {
-        table: table(), places: [b"one".to_vec()].into(), families: BTreeSet::new(), valid: ValidSelect::All, filter: None,
-    } };
-    let conditional = Submit {
-        retry_key: perpetual_key(4), ops: vec![put(2, "primary", b"unit/primary")],
-        alternative: Some(Alternative {
-            condition: Condition::Guards(AssertionGroup::new(vec![absent]).unwrap()),
-            on_false: vec![put(3, "fallback", b"unit/fallback")],
-        }),
+    let refused = Submit {
+        retry_key: perpetual_key(4), ops: vec![put(2, "blocked", b"unit/blocked")],
+        within: Some(rtdb_typed::submit::HistoryWindow::Before(Timestamp(11))),
         ..bounded
     };
-    assert!(matches!(db.submit(&conditional, [4; 32], &DecisionScope::unrestricted(), Timestamp(11)),
-        Ok(Evidence::Applied { branch: Branch::Alternative, .. })));
+    assert!(matches!(db.submit(&refused, [4; 32], &DecisionScope::unrestricted(), Timestamp(11)),
+        Ok(Evidence::Refused(Refusal::OutsideWindow(_)))));
     assert!(db.retention.live_pin(&feed_pin_name(b"holder", 1)).is_some_and(|pin| pin.settling.is_none()),
-        "the fallback keeps the predecessor");
-    assert!(db.retention.live_pin(&feed_pin_name(b"holder", 3)).is_none(), "the fallback frees the primary placement");
+        "the refusal keeps the predecessor");
+    assert!(db.retention.live_pin(&feed_pin_name(b"holder", 3)).is_none(), "the refusal frees the primary placement");
 
     assert_eq!(charged(&db), 1);
-    assert!(matches!(db.submit(&conditional, [4; 32], &DecisionScope::unrestricted(), Timestamp(12)),
-        Ok(Evidence::Applied { branch: Branch::Alternative, .. })));
+    assert!(matches!(db.submit(&refused, [4; 32], &DecisionScope::unrestricted(), Timestamp(12)),
+        Ok(Evidence::Refused(Refusal::OutsideWindow(_)))));
     let ordinary = PinTerms { account: Some(account), settling: None };
     assert_eq!(refused_account(&db.pin_feed(hold(8), b"holder", ordinary, Timestamp(13)).unwrap_err()), Some(account.id));
 
@@ -12144,7 +11729,7 @@ fn embedded_pins_settle_from_their_submissions_answer_and_a_definite_refusal_fen
     assert!(db.retention.live_pin(&feed_pin_name(b"holder", 2)).is_none(), "a definite refusal frees its placement");
     let retry = Submit {
         fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(3),
-        guards: Vec::new(), alternative: None, within: None, ops: vec![put(2, "bob", b"unit/bob")],
+        guards: Vec::new(), within: None, ops: vec![put(2, "bob", b"unit/bob")],
     };
     assert_eq!(db.submit(&retry, [4; 32], &DecisionScope::unrestricted(), Timestamp(14)), Err(Refusal::KeyConflict),
         "no later attempt under the fenced key applies");
@@ -12165,7 +11750,7 @@ fn embedded_pins_settle_from_their_submissions_answer_and_a_definite_refusal_fen
     };
     for time in [53, 54] {
         assert!(matches!(db.submit(&primary, [4; 32], &DecisionScope::unrestricted(), Timestamp(time)),
-            Ok(Evidence::Applied { branch: Branch::Primary, .. })));
+            Ok(Evidence::Applied { .. })));
         assert!(db.live_feed_pin(b"holder", 1).is_none());
         assert!(db.live_feed_pin(b"holder", 5).is_some_and(|pin| pin.settling.is_none()));
         assert_eq!(charged(&db), 1);
@@ -12295,7 +11880,7 @@ fn mixed_series_refusal_leaves_the_previous_memory_cut_intact() {
     let before = Arc::clone(&db.state);
     let request = Submit {
         fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(3),
-        guards: Vec::new(), alternative: None, within: None,
+        guards: Vec::new(), within: None,
         ops: vec![sample(5, None), put(2, "never", b"unit/subject"), sample(6, Some(77))],
     };
     let result = db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(3));
@@ -12303,7 +11888,7 @@ fn mixed_series_refusal_leaves_the_previous_memory_cut_intact() {
         Err(cause) | Ok(Evidence::Refused(cause)) => cause,
         _ => panic!("a caller cannot stamp a sample"),
     };
-    assert!(matches!(cause.site_and_cause().1, Refusal::InvalidMutation { mutation: 2 }));
+    assert!(matches!(cause, Refusal::InvalidMutation { mutation: 2 }));
     assert_eq!(db.state.instant_series, before.instant_series);
     assert_eq!(db.state.tables[&table()].rows.len(), before.tables[&table()].rows.len());
 }
@@ -12342,7 +11927,7 @@ fn series_answer_guards(every_place: bool) {
     let check = |db: &mut MemoryDatabase, time, held: AnswerObservation| {
         let request = Submit {
             fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-            guards: vec![held.guard()], ops: Vec::new(), alternative: None, within: None,
+            guards: vec![held.guard()], ops: Vec::new(), within: None,
         };
         db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))
     };
@@ -12413,7 +11998,7 @@ fn a_series_answer_for_a_later_instant_commits_on_a_quiet_database() {
     let check = |db: &mut MemoryDatabase, time, held: &AnswerObservation| {
         let request = Submit {
             fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-            guards: vec![held.clone().guard()], ops: Vec::new(), alternative: None, within: None,
+            guards: vec![held.clone().guard()], ops: Vec::new(), within: None,
         };
         db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))
     };
@@ -12756,7 +12341,7 @@ fn series_label_change_requires_a_removal_visible_to_the_old_subscriber() {
     let refuse = |db: &mut MemoryDatabase, time, ops| {
         let request = Submit {
             fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-            guards: vec![], ops, alternative: None, within: None,
+            guards: vec![], ops, within: None,
         };
         match db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time))) {
             Err(cause) | Ok(Evidence::Refused(cause)) => cause,
@@ -12768,9 +12353,9 @@ fn series_label_change_requires_a_removal_visible_to_the_old_subscriber() {
         (3, vec![edit(2, Op::Span { from: 1, to: Some(3) })]),
         (4, vec![put(1, 5), edit(2, Op::Point(5))]),
     ] {
-        assert!(matches!(refuse(&mut db, time, ops).site_and_cause().1, Refusal::ProtectedRowUnreadable));
+        assert!(matches!(refuse(&mut db, time, ops), Refusal::ProtectedRowUnreadable));
     }
-    assert!(matches!(refuse(&mut db, 5, vec![governed("_place")]).site_and_cause().1, Refusal::IncompatibleDefinition { .. }));
+    assert!(matches!(refuse(&mut db, 5, vec![governed("_place")]), Refusal::IncompatibleDefinition { .. }));
 
     let before = db.cut().basis.version();
     assert!(matches!(apply(&mut db, 6, vec![edit(1, Op::Span { from: 2, to: Some(3) }), put(2, 2)]), Evidence::Applied { .. }));
@@ -12850,116 +12435,6 @@ fn a_spatial_timeline_crosses_the_posting_batch_and_reopens_at_a_new_cut() {
             }
         }
     }
-}
-
-#[test]
-fn registered_last_unit_follows_order_and_replays_both_branches() {
-    use rtdb_typed::{procedure::{ExecProcedure, Limits, Registry, Refusal as Rejected}, submit::{BoundedAdd, Branch}};
-
-    for (first, second) in [(3_u8, 4_u8), (4, 3)] {
-        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-        let Mutation::Define(mut def) = definition() else { unreachable!() };
-        def.columns = vec![ColumnDef { name: "n".into(), ty: ColumnType::Int64, nullable: false, backfill: None }];
-        def.indexes.clear();
-        apply(&mut db, 1, vec![Mutation::Define(def)]);
-        let cell = |delta| BoundedAdd {
-            table: table(), place: b"one".to_vec(), id: vec![1], column: "n".into(),
-            delta, min: 1, max: i64::MAX, overflow: rtdb_index::total::Overflow::Refuse, expires: None,
-            units_on_create: BTreeSet::from([b"unit/counter".to_vec()]), bindings: Vec::new(), bound_debits: Default::default(),
-        };
-        apply(&mut db, 2, vec![Mutation::Add(cell(2))]);
-        let mut registry = Registry::default();
-        let limits = Limits { fuel: 4, memory_bytes: 4096, reads: 1, writes: 1 };
-        let digest = registry.register(vec![cell(-1)], limits, None).unwrap();
-        let epoch = db.procedure_epoch();
-        let database_id = LogId::of(DatabaseId(db.id)).bytes();
-        let execute = |db: &mut MemoryDatabase, tag: u8, amount: i64, time| db.exec_procedure(&registry, ExecProcedure {
-            digest, canonical_args: amount.to_be_bytes(), database_id, retry_key: perpetual_key(tag), epoch, within: None,
-        }, [tag; 32], &DecisionScope::unrestricted(), Timestamp(time));
-
-        assert_eq!(execute(&mut db, first, 0, 3), Err(Rejected::InvalidArgs));
-        let winner = execute(&mut db, first, 1, 4).unwrap().unwrap();
-        assert!(matches!(&winner, Evidence::Applied { branch: Branch::Primary, condition_adds, .. }
-            if condition_adds.len() == 1 && condition_adds[0].effective_delta == -1));
-        let empty = execute(&mut db, second, 1, 5).unwrap().unwrap();
-        assert!(matches!(&empty, Evidence::Applied { branch: Branch::Alternative, condition_adds, .. }
-            if condition_adds.is_empty()));
-        assert_eq!(execute(&mut db, first, 2, 6), Ok(Err(Refusal::KeyConflict)));
-        assert_eq!(execute(&mut db, first, 1, 7), Ok(Ok(winner)));
-        apply(&mut db, 8, vec![Mutation::Add(cell(1))]);
-        assert_eq!(execute(&mut db, second, 1, 9), Ok(Ok(empty)));
-        assert!(execute(&mut db, 10, 1, 10).unwrap().unwrap().applied_primary());
-    }
-}
-
-#[test]
-fn shard_procedure_hot_pair_refuses_atomically_and_replays() {
-    use rtdb_typed::{procedure::{ExecProcedure, Limits, Registry, Refusal as Rejected}, submit::{BoundedAdd, Branch}};
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let Mutation::Define(mut def) = definition() else { unreachable!() };
-    def.columns = vec![ColumnDef { name: "n".into(), ty: ColumnType::Int64, nullable: false, backfill: None }];
-    def.indexes.clear();
-    apply(&mut db, 1, vec![Mutation::Define(def)]);
-    let cell = |id, delta, max| BoundedAdd {
-        table: table(), place: b"one".to_vec(), id: vec![id], column: "n".into(),
-        delta, min: 0, max, overflow: rtdb_index::total::Overflow::Refuse, expires: None,
-        units_on_create: BTreeSet::from([b"unit/counter".to_vec()]), bindings: Vec::new(), bound_debits: Default::default(),
-    };
-    apply(&mut db, 2, vec![Mutation::Add(cell(1, 201, 201))]);
-    let mut registry = Registry::default();
-    let limits = Limits { fuel: 7, memory_bytes: 4096, reads: 2, writes: 2 };
-    let pair = vec![cell(1, -1, 201), cell(2, 1, 200)];
-    for (budget, error) in [
-        (Limits { fuel: 6, ..limits }, Rejected::Fuel),
-        (Limits { reads: 1, ..limits }, Rejected::Reads),
-        (Limits { writes: 1, ..limits }, Rejected::Writes),
-        (Limits { memory_bytes: 1, ..limits }, Rejected::Memory),
-    ] {
-        assert_eq!(registry.register(pair.clone(), budget, None), Err(error));
-    }
-    let transfer = registry.register(pair, limits, None).unwrap();
-    let drain = registry.register(vec![cell(1, -1, 201)], limits, None).unwrap();
-    let double = registry.register(vec![cell(1, -2, 201)], limits, None).unwrap();
-    let epoch = db.procedure_epoch();
-    let database_id = LogId::of(DatabaseId(db.id)).bytes();
-    let mut execute = |digest, tag: u8| db.exec_procedure(&registry, ExecProcedure {
-        digest, canonical_args: 1_i64.to_be_bytes(), database_id, retry_key: perpetual_key(tag), epoch, within: None,
-    }, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(tag))).unwrap().unwrap();
-    let first = execute(transfer, 3);
-    assert_eq!(execute(transfer, 3), first);
-    for tag in 4..=202 {
-        assert!(matches!(execute(transfer, tag), Evidence::Applied { branch: Branch::Primary, .. }));
-    }
-    let denied = execute(transfer, 203);
-    assert!(matches!(&denied, Evidence::Applied { branch: Branch::Alternative, condition_adds, .. } if condition_adds.is_empty()));
-    assert!(matches!(execute(drain, 204), Evidence::Applied { branch: Branch::Primary, .. }));
-    let empty = execute(drain, 205);
-    assert!(matches!(&empty, Evidence::Applied { branch: Branch::Alternative, .. }));
-    apply(&mut db, 206, vec![Mutation::Add(cell(1, 2, 201))]);
-    let retry = |db: &mut MemoryDatabase, digest, epoch| db.exec_procedure(&registry, ExecProcedure {
-        digest, canonical_args: 1_i64.to_be_bytes(), database_id, retry_key: perpetual_key(205), epoch, within: None,
-    }, [4; 32], &DecisionScope::unrestricted(), Timestamp(207));
-    let after_restock = db.cut();
-    assert_eq!(db.exec_procedure(&Registry::default(), ExecProcedure {
-        digest: drain, canonical_args: 1_i64.to_be_bytes(), database_id, retry_key: perpetual_key(205), epoch, within: None,
-    }, [4; 32], &DecisionScope::unrestricted(), Timestamp(207)), Err(Rejected::UnknownProcedure));
-    assert_eq!(retry(&mut db, drain, epoch.wrapping_add(1)), Err(Rejected::Epoch));
-    assert_eq!(retry(&mut db, transfer, epoch), Ok(Err(Refusal::KeyConflict)));
-    assert_eq!(retry(&mut db, drain, epoch), Ok(Ok(empty.clone())));
-    assert_eq!(db.cut(), after_restock);
-    let scoped = |db: &mut MemoryDatabase, digest, amount: i64, principal| db.exec_procedure(&registry, ExecProcedure {
-        digest, canonical_args: amount.to_be_bytes(), database_id, retry_key: perpetual_key(205), epoch, within: None,
-    }, principal, &DecisionScope::unrestricted(), Timestamp(208)).unwrap();
-    let head = db.head;
-    assert_eq!(scoped(&mut db, drain, 2, [4; 32]), Err(Refusal::KeyConflict));
-    assert_eq!(db.head, head);
-    let sold = scoped(&mut db, double, 1, [5; 32]).unwrap();
-    assert!(matches!(&sold, Evidence::Applied { branch: Branch::Primary, .. }));
-    let head = db.head;
-    assert_eq!(scoped(&mut db, drain, 2, [5; 32]), Err(Refusal::KeyConflict));
-    assert_eq!(scoped(&mut db, double, 1, [5; 32]), Ok(sold));
-    assert_eq!(scoped(&mut db, drain, 1, [4; 32]), Ok(empty));
-    assert_eq!(db.head, head);
 }
 
 #[test]
@@ -13063,10 +12538,10 @@ fn hot_delta_history_matches_serial_balance_and_never_resurrects_a_row() {
     let initial = db.head;
     let debit = |db: &mut MemoryDatabase, time: u8| db.submit(&Submit {
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-        fence_lineage: None, blinding: None, alternative: None, within: None, guards: vec![],
-        ops: vec![Mutation::Delta(rtdb_typed::submit::FieldDelta {
+        fence_lineage: None, blinding: None, within: None, guards: vec![],
+        ops: vec![Mutation::AtomicAdd(rtdb_typed::submit::AtomicAdd {
             table: table(), place: b"one".to_vec(), id: vec![1], column: "n".into(),
-            delta: -1, min_bound: Some(0), max_bound: None,
+            delta: -1, min: Some(0), max: None,
         })],
     }, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)));
     let mut cuts = vec![(initial, 48)];
@@ -13141,11 +12616,11 @@ fn materialized_snapshot_freezes_indexes_versions_and_retry_outcomes_across_eras
     assert_eq!(scan(&restored), scan(&db));
     let retry = |db: &mut MemoryDatabase, tag, op| db.submit(&Submit {
         fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(tag),
-        guards: Vec::new(), alternative: None, within: None, ops: vec![op],
+        guards: Vec::new(), within: None, ops: vec![op],
     }, [4; 32], &DecisionScope::unrestricted(), Timestamp(5));
     assert_eq!(retry(&mut restored, 2, put(1, "fox", b"unit/one")), Ok(original));
     let refusal = retry(&mut restored, 3, put(2, "fox secret", b"unit/two")).unwrap_err();
-    assert!(matches!(refusal.site_and_cause().1, Refusal::RetryUnverifiable { position: Version(3) }));
+    assert!(matches!(refusal, Refusal::RetryUnverifiable { position: Version(3) }));
     assert_eq!(retry(&mut restored, 5, put(2, "again", b"unit/two")), retry(&mut db, 5, put(2, "again", b"unit/two")));
     assert_eq!(scan(&restored), scan(&db));
 }
@@ -13187,7 +12662,7 @@ fn materialized_snapshot_size_excludes_superseded_rows_and_expired_receipts() {
             let request = Submit {
                 fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(),
                 retry_key: rtdb_domain::retry_identity::RetryIdentity::bounded(Timestamp(1000), i128::from(i + 1).to_be_bytes()).unwrap(),
-                guards: Vec::new(), alternative: None, within: None,
+                guards: Vec::new(), within: None,
                 ops: vec![put((i % 10) as u8, "fox", b"unit/one")],
             };
             db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i + 2)).unwrap();
@@ -13239,7 +12714,6 @@ fn materialized_snapshot_preserves_restored_receipts_and_live_reservation_sequen
     db.reservations.resume_above(9);
     let restored = MemoryDatabase::from_snapshot_bytes([9; 32], &db.export_snapshot_bytes().unwrap()).unwrap();
     assert_eq!(restored.binding_cell(b"one", &[3; 32]), db.binding_cell(b"one", &[3; 32]));
-    assert_eq!(restored.procedure_epoch(), db.procedure_epoch());
     assert_eq!(restored.reservation_limits, Some(limits));
     assert_eq!(restored.reservations.sequence(), 9);
     let turn = restored.reservations.get(7).unwrap();
@@ -13267,7 +12741,6 @@ fn fork_snapshot_isolates_writes_erasures_unpinned_history_and_branches() {
     let put_ledger = |id: u8, text: &str, unit: &[u8], from: i64, to: Option<i64>| Mutation::Put {
         table: ledger.clone(),
         row: PutRow {
-            bound_debits: Default::default(),
             id: vec![id],
             place: b"one".to_vec(),
             units: BTreeSet::from([unit.to_vec()]),
@@ -13472,7 +12945,7 @@ fn fork_snapshot_1000_forks_is_sub_millisecond_per_fork() {
             database_id: LogId::of(DatabaseId(db.id)).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(u128::from(seq).to_be_bytes()).unwrap(),
             guards: Vec::new(),
-            alternative: None,
+
             within: None,
             ops,
         };
@@ -13488,7 +12961,6 @@ fn fork_snapshot_1000_forks_is_sub_millisecond_per_fork() {
             ops.push(Mutation::Put {
                 table: table(),
                 row: PutRow {
-                    bound_debits: Default::default(),
                     id: row_id.to_be_bytes().to_vec(),
                     place: b"one".to_vec(),
                     units: BTreeSet::from([unit.clone()]),
@@ -13501,7 +12973,6 @@ fn fork_snapshot_1000_forks_is_sub_millisecond_per_fork() {
             ops.push(Mutation::Put {
                 table: items.clone(),
                 row: PutRow {
-                    bound_debits: Default::default(),
                     id: row_id.to_be_bytes().to_vec(),
                     place: b"one".to_vec(),
                     units: BTreeSet::from([unit]),
@@ -13551,25 +13022,20 @@ fn fork_snapshot_1000_forks_is_sub_millisecond_per_fork() {
 
 #[test]
 fn a_fingerprint_binds_every_part_the_key_the_cover_and_the_blinding() {
-    use rtdb_typed::submit::{Alternative, AssertionGroup, Blinding, Condition, GlobalRef};
+    use rtdb_typed::submit::{Blinding, GlobalRef};
 
     let global = |name: &[u8]| Guard::Global { record: GlobalRef::Named(name.to_vec()), generation: Version(1) };
     let request = Submit {
         fence_lineage: None, blinding: None, database_id: [1; 32], retry_key: perpetual_key(1), guards: vec![global(b"guard")], within: None,
         ops: vec![definition(), put(1, &"x".repeat(1200), b"unit/one")],
-        alternative: Some(Alternative {
-            condition: Condition::Guards(AssertionGroup::new(vec![global(b"condition")]).unwrap()), on_false: vec![put(2, "y", b"unit/two")],
-        }),
     };
-    let edits: [fn(&mut Submit); 9] = [
+    let edits: [fn(&mut Submit); 7] = [
         |_| {},
         |submit| submit.database_id = [2; 32],
         |submit| submit.retry_key = perpetual_key(2),
         |submit| submit.within = Some(rtdb_typed::submit::HistoryWindow::Before(Timestamp(9))),
         |submit| submit.guards.clear(),
         |submit| { submit.ops.pop(); },
-        |submit| submit.alternative.as_mut().unwrap().on_false.clear(),
-        |submit| submit.alternative = None,
         |submit| submit.blinding = Some(Blinding::new([0; 32])),
     ];
     let mut seen = BTreeSet::new();
@@ -13656,7 +13122,6 @@ fn full_snapshot_matches_fork_snapshot_across_unpinned_history_events_pins_and_c
     let put_ledger = |id: u8, text: &str, unit: &[u8], from: i64, to: Option<i64>| Mutation::Put {
         table: ledger.clone(),
         row: PutRow {
-            bound_debits: Default::default(),
             id: vec![id],
             place: b"one".to_vec(),
             units: BTreeSet::from([unit.to_vec()]),
@@ -13782,7 +13247,6 @@ fn full_snapshot_matches_fork_snapshot_across_unpinned_history_events_pins_and_c
     assert_eq!(restored.retention.floor, forked.retention.floor);
     assert_eq!(restored.history.len(), forked.history.len());
     assert_eq!(restored.table_versions(), forked.table_versions());
-    assert_eq!(restored.procedure_epoch(), forked.procedure_epoch());
     assert_eq!(restored.binding_proposal_window, forked.binding_proposal_window);
     assert_eq!(restored.reservation_limits, forked.reservation_limits);
     assert_eq!(restored.reservations.sequence(), forked.reservations.sequence());
@@ -13868,7 +13332,7 @@ fn full_snapshot_matches_fork_snapshot_across_unpinned_history_events_pins_and_c
         database_id: LogId::of(DatabaseId(db.id)).bytes(),
         retry_key: perpetual_key(2),
         guards: Vec::new(),
-        alternative: None,
+
         within: None,
         ops: vec![
             put(1, "fox v2", b"unit/alpha"),
@@ -14021,12 +13485,12 @@ fn a_zero_vector_stands_only_where_no_index_searches_by_its_direction() {
         let request = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-            guards: Vec::new(), alternative: None, within: None, ops,
+            guards: Vec::new(), within: None, ops,
         };
         db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))
     };
     let refused = |outcome: Result<Evidence, Refusal>| match outcome {
-        Err(cause) | Ok(Evidence::Refused(cause)) => cause.site_and_cause().1.clone(),
+        Err(cause) | Ok(Evidence::Refused(cause)) => cause.clone(),
         Ok(other) => panic!("not refused: {other:?}"),
     };
     let vector = |id: u8, components: [f32; 2]| {
@@ -14485,7 +13949,7 @@ fn family_retry_compares_receipts_and_expiry_at_the_last_epoch() {
     let request = Submit {
         database_id: LogId::of(DatabaseId(id)).bytes(),
         retry_key: RetryIdentity::bounded(Timestamp(100), [5; 16]).unwrap(),
-        fence_lineage: None, blinding: None, guards: vec![], alternative: None, within: None,
+        fence_lineage: None, blinding: None, guards: vec![], within: None,
         ops: vec![definition()],
     };
     let submit = |directory: &mut Families, members: &mut BTreeMap<_, _>, request: &Submit, time| {
@@ -14574,7 +14038,7 @@ fn family_admission_binds_the_body_before_lending_the_issuer() {
     let mut members = BTreeMap::from([(id, db)]);
     let request = Submit {
         database_id: LogId::of(DatabaseId(id)).bytes(), retry_key: perpetual_key(1),
-        fence_lineage: None, blinding: None, guards: vec![], alternative: None, within: None,
+        fence_lineage: None, blinding: None, guards: vec![], within: None,
         ops: vec![definition()],
     };
     let attempt = || Attempt {

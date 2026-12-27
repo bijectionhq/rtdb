@@ -136,12 +136,12 @@ abbrev deadline := (fixed 4).pair (address.pair (armed.opt.pair (fixed 1)))
 
 abbrev cancelled := (fixed 4).pair (address.pair armed)
 
-/-- An applied outcome: the arm with the batch digest, the add results of the arm and of the condition (ordinal and delta),
+/-- An applied outcome: the batch digest, the add results (ordinal and delta),
 the edited and the cancelled deadlines, the erasure ids, the fences (namespace, key, value and the
 version that raised it) and the write admission. -/
 abbrev applied :=
-  (fixed 33).pair ((fixed 12).many.pair ((fixed 12).many.pair (deadline.many.pair (cancelled.many.pair
-    ((fixed 16).many.pair ((fixed 80).many.pair framed.opt))))))
+  (fixed 32).pair ((fixed 12).many.pair (deadline.many.pair (cancelled.many.pair
+    ((fixed 16).many.pair ((fixed 80).many.pair framed.opt)))))
 
 /-- Applied under tag 1, or refused under tag 2 with the class. -/
 abbrev outcome := Code.either 1 2 (by decide) applied (fixed 1)

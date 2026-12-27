@@ -18,7 +18,7 @@ use {rtdb_value::{hash::Digest, timestamp::Timestamp, key_id::KeyId}, rtdb_domai
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
-use super::{Branch, Mutation, Refusal, RowDeadlineEdit, RowDeadlineEdited, Submit, new_units, interest::InterestEdit};
+use super::{ Mutation, Refusal, RowDeadlineEdit, RowDeadlineEdited, Submit, new_units, interest::InterestEdit};
 use crate::{generation_floor::{GenerationFloor, GenerationFloors}, judge::BatchOutcome};
 
 /// A requester's value, one for each retry key, that nobody can compute from what the log and the receipts hold. It is random,
@@ -74,7 +74,6 @@ pub enum Part {
     /// The guards and the condition.
     Premises,
     Primary,
-    Alternative,
 }
 
 impl Part {
@@ -82,7 +81,6 @@ impl Part {
         match self {
             Self::Premises => b"premises\0",
             Self::Primary => b"primary\0",
-            Self::Alternative => b"alternative\0",
         }
     }
 
@@ -100,23 +98,13 @@ impl Part {
     }
 }
 
-impl From<Branch> for Part {
-    fn from(branch: Branch) -> Self {
-        match branch {
-            Branch::Primary => Self::Primary,
-            Branch::Alternative => Self::Alternative,
-        }
-    }
-}
-
 /// The commitment to each part of a submission. Its fingerprint covers a part only through them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Commitments {
     /// `None` where the submission has neither a guard nor a condition.
     pub premises: Option<Digest>,
     pub primary: Digest,
-    /// `None` where the submission has no alternative.
-    pub alternative: Option<Digest>,
+
 }
 
 /// What an applied arm did that the writes it became do not show. A record that holds these and the writes needs no
@@ -177,9 +165,9 @@ impl Submit {
     /// had found none of them closed: it reads an arm's units before it settles the bounds the arm spends from.
     pub fn denied_units(&self, outcome: &BatchOutcome) -> BTreeSet<Vec<u8>> {
         let BatchOutcome::Refused(cause) = outcome else { return BTreeSet::new() };
-        let Some((branch, _)) = cause.bound_denial() else { return BTreeSet::new() };
-        let ops = self.selected_ops(branch).unwrap_or_default();
-        let mut units = new_units(ops, self.selected_adds(branch));
+        if cause.bound_denial().is_none() { return BTreeSet::new(); }
+        let ops = &self.ops;
+        let mut units = new_units(ops);
         units.extend(ops.iter().flat_map(Mutation::binding_refs).map(|binding| binding.intent.unit().bytes()));
         units
     }
@@ -189,10 +177,9 @@ impl Submit {
 mod tests {
     use super::*;
     use crate::model::TableName;
-    use super::super::{Capacity, CapacityDisclosure, HeldUnit, Hold, HoldAt, EraseUnits, Alternative, AssertionGroup, Condition, GlobalRef, Guard};
-    use rtdb_value::coord::Version;
+    use super::super::{HeldUnit, Hold, HoldAt, EraseUnits};
 
-    const PARTS: [Part; 3] = [Part::Premises, Part::Primary, Part::Alternative];
+    const PARTS: [Part; 2] = [Part::Premises, Part::Primary];
 
     fn key(byte: u8) -> RetryIdentity { RetryIdentity::perpetual([byte; 16]).unwrap() }
 
@@ -226,7 +213,7 @@ mod tests {
 
     #[test]
     fn a_blinding_is_neither_printed_nor_serialized_with_its_submission() {
-        let mut submit = submit(Vec::new(), Vec::new());
+        let mut submit = submit(Vec::new());
         let plain = bincode::serialize(&submit).unwrap();
         submit.blinding = Some(Blinding::new([7; 32]));
         assert_eq!(bincode::serialize(&submit).unwrap(), plain);
@@ -234,37 +221,10 @@ mod tests {
         assert_eq!(format!("{:?}", Blinding::new([7; 32]).of_part(Part::Primary)), "PartBlinding");
     }
 
-    fn submit(ops: Vec<Mutation>, on_false: Vec<Mutation>) -> Submit {
-        let condition = Condition::Guards(AssertionGroup::new(vec![Guard::Global {
-            record: GlobalRef::Named(b"condition".to_vec()), generation: Version(1),
-        }]).unwrap());
+    fn submit(ops: Vec<Mutation>) -> Submit {
         Submit {
-            fence_lineage: None, blinding: None, database_id: [1; 32], retry_key: key(1), guards: Vec::new(), ops,
-            alternative: Some(Alternative { condition, on_false }), within: None,
+            fence_lineage: None, blinding: None, database_id: [1; 32], retry_key: key(1), guards: Vec::new(), ops, within: None,
         }
-    }
-
-    fn delete(unit: &[u8]) -> Mutation {
-        Mutation::Delete { table: TableName::new("app", "notes").unwrap(), place: b"p".to_vec(), id: b"a".to_vec(), units: [unit.to_vec()].into() }
-    }
-
-    #[test]
-    fn an_answer_that_names_a_denied_scope_depends_on_the_denied_arm_alone() {
-        let submit = submit(vec![delete(b"unit/primary")], vec![delete(b"unit/alternative")]);
-        let full = |branch: Branch| BatchOutcome::Refused(Refusal::CapacityExceeded(Box::new(Capacity { disclosure: Some(CapacityDisclosure {
-            table: TableName::new("app", "notes").unwrap(), index: "total".into(), scope: Vec::new(), full: true,
-            contributors: Default::default(), first_crossing: None, exact_bound: false,
-        }) })).at(branch.into()));
-        let applied = BatchOutcome::Writes {
-            branch: Branch::Alternative, writes: Vec::new(), bindings: Vec::new(), adds: Vec::new(), condition_adds: Vec::new(),
-            row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(), retained_copies: 0, rows_owed: 0, copies_ahead: 0,
-        };
-        let only = |unit: &[u8]| BTreeSet::from([unit.to_vec()]);
-        assert_eq!(submit.denied_units(&full(Branch::Primary)), only(b"unit/primary"));
-        assert_eq!(submit.denied_units(&full(Branch::Alternative)), only(b"unit/alternative"));
-        // An answer that names no scope depends on no arm that wrote nothing.
-        assert!(submit.denied_units(&applied).is_empty());
-        assert!(submit.denied_units(&BatchOutcome::Refused(Refusal::ClockExhausted)).is_empty());
     }
 
     #[test]

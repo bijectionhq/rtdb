@@ -233,8 +233,7 @@ enum Root {
 
 impl Root {
     fn after(request: &Submit, decision: &Submission) -> Self {
-        // Both arms: which one the judge chose does not matter to a limit.
-        let mut operations = request.ops.iter().chain(request.alternative.iter().flat_map(|alternative| &alternative.on_false));
+        let mut operations = request.ops.iter();
         let removes = operations.all(|operation| matches!(operation,
             Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)
             | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_)));

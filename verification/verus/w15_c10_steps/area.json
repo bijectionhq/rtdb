@@ -1098,8 +1098,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
-          "find": "pub(super) fn progress_header(already_decided: bool, refusal_site: bool) -> bool {\n    !already_decided && !refusal_site",
-          "replace": "pub(super) fn progress_header(already_decided: bool, refusal_site: bool) -> bool {\n    !refusal_site"
+          "find": "pub(super) fn progress_header(already_decided: bool, has_refusal_fields: bool) -> bool {\n    !already_decided && !has_refusal_fields",
+          "replace": "pub(super) fn progress_header(already_decided: bool, has_refusal_fields: bool) -> bool {\n    !has_refusal_fields"
         }
       ],
       "expect": [
@@ -1166,8 +1166,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
-          "find": "progress_header(previous.is_some(), refusal_site),",
-          "replace": "progress_header(previous.is_none(), refusal_site),"
+          "find": "progress_header(previous.is_some(), has_refusal_fields),",
+          "replace": "progress_header(previous.is_none(), has_refusal_fields),"
         }
       ],
       "expect": [

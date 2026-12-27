@@ -966,11 +966,10 @@ pub(crate) fn row_groups<K: Ord>(keys: Vec<K>)
     }
 }
 
-/// One submitted operation as `Plan::record` reads it. `declared` is by group.
+/// One submitted operation as `Plan::record` reads it.
 pub(crate) struct Submitted {
     pub writes: Vec<(u64, Option<crate::debits::Share>, Option<crate::debits::Share>)>,
     pub client: bool,
-    pub declared: Vec<bool>,
 }
 
 pub(crate) open spec fn operation(op: Submitted, n: int) -> crate::debits::Op<usize> {
@@ -978,7 +977,6 @@ pub(crate) open spec fn operation(op: Submitted, n: int) -> crate::debits::Op<us
         edits: op.writes@.map_values(|write: (u64, Option<crate::debits::Share>, Option<crate::debits::Share>)|
             crate::debits::Edit { max: write.0, before: write.1, after: write.2 }),
         client: op.client,
-        declared: |group: int| 0 <= group < op.declared@.len() && op.declared@[group],
         at: n as usize,
     }
 }
@@ -1024,11 +1022,7 @@ fn record_operation(histories: &mut crate::debits::Histories<usize>, op: &Submit
     {
         let debit = &debits[k];
         assert(crate::debits::listed(debits@[k as int], edits));
-        let declared = debit.group < op.declared.len() && op.declared[debit.group];
-        match crate::debits::rule(debit.delta, op.client, declared) {
-            Some(refused) => refuses.push(refused),
-            None => return None,
-        }
+        refuses.push(crate::debits::charge(false, debit.delta, op.client).refuses);
         k += 1;
     }
     assert forall|group: int| i128::MIN <= #[trigger] crate::debits::net(edits, group) <= i128::MAX by {
@@ -1087,7 +1081,7 @@ pub(crate) fn settled_change(submitted: &Vec<Submitted>, count: usize, group: us
     assert(exposure + delta == crate::debits::level(ops, group as int, exposure, ops.len() as int));
 }
 
-/// Whether some operation's own writes take the group past its maximum by a debit it declared.
+/// Whether some operation's own writes take the group past its maximum by increasing exposure.
 pub(crate) open spec fn overrun(ops: Seq<crate::debits::Op<usize>>, group: int, exposure: int) -> bool {
     exists|n: int| 0 <= n < ops.len() && #[trigger] crate::debits::overruns(ops, group, exposure, n)
 }

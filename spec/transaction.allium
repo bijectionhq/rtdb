@@ -9,64 +9,18 @@
 -- Unknown limit classes and partial delivery coordinates cannot authorize a retry decision.
 -- An analytical page admits only ordinary limits and may retry with a smaller page only for a page or message byte limit.
 -- Even a complete feed item coordinate is invalid on PrimaryRows.
--- ExecProcedure binds a registered single-place vector of distinct bounded counter cells and a positive signed big-endian multiplier.
--- The scaled delta must itself fit signed 64 bits before any addition to a predecessor.
--- The writer epoch or embedded incarnation guards fresh execution and the history window constrains assigned time.
--- Each cell consumes one read and one write slot, three fuel units and eight bytes of input scratch beyond the argument, plan and dispatch cost.
--- At the ordered predecessor only visible live values reach the predicate, with absent counters starting at zero.
--- A failed bound or false predicate selects the empty alternative without changing any cell.
--- A successful primary returns the ordered effective deltas and records the concrete writes and procedure-bound fingerprint.
--- Recovery and receipt replay never invoke a procedure.
--- With one live nonexpiring counter at two, a registered Bounds decrement of one with minimum one and maximum Int64.maxValue has one sellable unit.
--- Either caller may obtain the first fresh turn and record a primary with delta minus one.
--- Until a refill, every later admitted fresh unit reserve selects the recorded empty alternative, including after reply loss.
--- An unavailable lookup does not establish a miss, and replay of either retained decision spends nothing further.
--- An admission refusal is distinct from the empty alternative.
--- Registry.bind supplies no range guards, so an indexed absence challenge belongs to a separate guarded submission.
--- A two-cell conditional group can encode one claim by adding ten to an absent counter capped at ten alongside a stock decrement from two with floor one.
--- For two fresh requests at one live point with no intervening edits, sharing either stock or claim selects the empty alternative on the second turn.
--- A free stock row cannot justify a partial debit when the claim is taken, and a free claim cannot be taken when stock is exhausted.
--- With both addresses disjoint the turns exchange their positions while preserving selected writes per request and final rows.
--- A stale common guard on the inserted claim refuses before alternative selection.
--- Exchanging two primaries requires each guard list to pass both at the seed and after the other complete batch.
--- A disjoint debit and claim can still touch a declared read of the other request.
--- At a cut before an original, its anchored slot contributes no arm.
--- At a cut including it, that slot contributes one whole ordered arm, even if the arm is empty.
--- Matching final rows and winner keys cannot identify which claim accompanied which debit.
--- For these two successful counter reads the relative debit fits exactly at stock at least two.
--- The joint primary additionally requires a claim opening from minus ten through zero, counting absence as zero.
--- Reusing concrete puts requires stock one above the proposed balance and claim ten below the proposed charge, with both results in bounds.
--- At stock three two different free claims can both win in either order, but the first balance is two and the second is one.
--- Sequencing ordinary adds agrees on the positive writes and refuses on a bound miss instead of selecting the keyed empty arm.
--- Refilling stock cannot turn a live recorded loss into a win or clear a payload conflict.
--- Lapse ends retry disclosure without reversing either put.
--- A finite transition fixes one nonzero signed delta on one bounded counter and accepts only multiplier one.
--- The inclusive signed predecessor interval contains 1 through 4096 points.
--- The installer authenticates the target and supplies a nonempty opaque artifact identity and one boolean per predecessor.
--- After charging the plan, registration enumerates the interval in ascending order.
--- Every enabled predecessor plus its delta must be representable and remain inside the interval.
--- A missing answer, invalid enabled step or interrupted installation publishes no partial plan.
--- The writer indexes the installed table by the ordered predecessor minus the lower bound.
--- A missing point refuses the request, while a disabled point records the empty alternative.
--- For example an interval spanning two enabled points may also contain a disabled point.
--- A bound invocation retains its immutable plan across registry loss, while a new bind requires the named registration.
--- Registration reserves one read and write, five fuel, the complete image and encoded plan, and sixteen bytes for amount and input.
--- The image consists of the four-byte artifact length, artifact bytes and one byte per predecessor.
--- Clear the support of an absent observation too, and check later evidence after a failed bound.
--- A registered alternative occupies the key with no writes or condition results.
--- For the same birth, principal and full key, equal scaled adds alone do not identify a retry.
--- The registered digest commits to the unscaled plan, limits and evaluator including the finite transition image.
--- A nonzero registered delta and checked scaling distinguish positive multipliers within a plan.
--- A conflicting comparison leaves the original response, including the selected arm, available to an authorized matching retry.
--- A caught-up replacement reads that response through the retained prefix unless a covering erase or restore removed its body or expiry intervened.
+-- Submit judges every guard at the ordered predecessor before applying its single list of mutations.
+-- A guard failure reports the guard ordinal and a typed refusal and leaves every requested mutation unapplied.
+-- To store a separate audit row after a refusal a caller submits a new request under its own retry key.
+-- AtomicAdd checks each intermediate signed sum against its inclusive bounds on the live row.
+-- Each accepted step reports the exact signed delta and its submitted ordinal, including zero.
+-- A caught-up replacement reads the retained receipt through the retained prefix unless a covering erase or restore removed its body or expiry intervened.
 -- An absent row excludes a decision only through the inspected cut.
 -- In a serialized history from birth retaining every occupied slot, the greatest occupied version and its recorded time identify the last transaction.
 -- Erase and restore can hide the body without removing these coordinates.
 -- At every legal extension the complete directory and the same ordered turn determine the verdict, including pending joins before expiry and readiness checks.
 -- Equal application writes and equal predecessor coordinates alone do not identify the owner of a keyed empty application.
 -- This inference does not apply after collection of the greatest marker or to the physical stream cursor.
--- A decoded procedure identity can compare a receipt but cannot execute a fresh request.
--- Neither the live nor the decoded form may enter a staged publication fragment.
 -- Before evaluation each governed counter needs decision clearance and an admitted nonempty write label.
 -- Replay checks each selected signed delta and corresponding row in order, preserving read dependencies even for a denial.
 -- Witness invalidation tests for any unpaid family key without copying the unit sets.
@@ -81,7 +35,7 @@
 -- The admission sample and census moment retain their separate meanings.
 -- A staged write must carry the transaction key of the receipt cut, and its metadata must name that cut.
 -- Failure leaves the previous head and owed notice installed and releases no new receipt from that fold.
--- Replay exposes the checked record's effects in order, even when the selected arm has no row effects.
+-- Replay exposes the checked record's effects in order, even when the batch has no row effects.
 -- A later original grant on the same line strictly exceeds the installed version, including across erase, restore and floor events.
 -- Withdrawal invalidates speculative candidates even at an unchanged cut and makes no claim of remote absence.
 -- A retained reply may be read repeatedly without installing its transaction again.
@@ -135,7 +89,7 @@
 -- No request of the wire names a fence lineage, writes a fence or claims one, and no reply tells of one: a submit that holds one has no wire form.
 -- A caller of a hosted database keeps its fence as a row and guards that row in the batch. The fence ledger of this section serves the core alone.
 -- A fence issuer is ordered by store epoch and then by lineage generation.
--- A submit names a fence lineage exactly when either branch carries a fence write, and every fence write in it acts in the authenticated actor's lineage of that name.
+-- A submit names a fence lineage exactly when its mutations include a fence write, and every fence write in it acts in the authenticated actor's lineage of that name.
 -- A fence holds back the writes of others under every label, so every fence write needs Write over every label of its database.
 -- A caller without it is refused Unauthorized before any fence, enrollment or register is read, so the refusal tells nothing of a fence.
 -- Only the decision asks this, so a retained receipt answers its retry and a recorded fence write replays.
@@ -194,7 +148,7 @@
 -- Submit and Publish require the same live named hold enrollment and evaluate first surviving puts in that range at the ordered predecessor.
 -- New occupancy in an unpassed range is outside that witness's premise, and new occupancy in its passed range after the page cut fails the assertion.
 -- The caller may use the existing reservation on a conflicting range before re-reading and publishing its changes.
--- R84 tenure claims in either arm use the ordered predecessor's register before any mutation in the batch.
+-- R84 tenure claims in the batch use the ordered predecessor's register before any mutation in the batch.
 -- A claim requires enrollment for this writer open, a confirmation in this incarnation, and the exact nonzero value it names.
 -- A raise joins at the greater value and a sealed range dominates every slot of each lineage it contains.
 -- A repeated raise or seal keeps the recorded change position.
@@ -214,7 +168,7 @@
 -- Covering acknowledgements carry neither the frame nor the Xact opening.
 -- A Submit's claims and expected database incarnation enter its retry fingerprint.
 -- Its optional blinding value enters through the commitment to each part, so a retry carries the same value, and another, a dropped or an added one is a KeyConflict (erasure RecordedRequest).
--- The record of a typed submission tells its kind by its own fields: a caller's applied append, an applied order of the writer's own by its principal, the publication of staged parts by its manifest, an arm that a bound had no room for, or a refusal (RTDB.System.KeptOutcome.kindOf).
+-- The record of a typed submission tells its kind by its own fields: a caller's applied append, an applied order of the writer's own by its principal, the publication of staged parts by its manifest, a batch refused for lack of capacity, or a refusal (RTDB.System.KeptOutcome.kindOf).
 -- A requester that lost the value cannot read the first answer by its key. It can still learn whether the key was used, by a request without content whose window has passed.
 -- Every continuing application receipt names the frame database and the stream version of its physical position.
 -- Fast encoding and authenticated reopening enforce this even for a refusal or a decision without dated units.
@@ -234,7 +188,7 @@
 -- R123 binds an optional custody dependency to the same decision fingerprint.
 -- When a successful decision writes rows, each participating owner records the stamp beside the batch that reached it.
 -- Replay requires the associated section precisely where the authenticated request and the owner's effects call for it.
--- Each part's claims enter the authenticated part body and apply to both arms of the assembled publication.
+-- Each part's claims enter the authenticated part body and apply to the whole batch of the assembled publication.
 -- The ordered owner compares a keyed Submit's retained receipt before checking its current fence incarnation or enrollment.
 -- The retained slot gives replay, conflict, expiration or unverifiability under the existing canonical comparison and witnessed retention rule.
 -- On a miss, an obsolete incarnation or an enrollment that cannot admit the attempt leaves prior use of the key indeterminate.
@@ -246,7 +200,7 @@
 -- An owner without the current open's enrollment confirmation returns a retryable refusal without allocating a receipt.
 -- The fence edit section folds an admitted mutation batch atomically at its ordered version.
 -- A successful Submit can order interest edits without changing rows.
--- Its frame records them and replay checks it against the selected request arm.
+-- Its frame records them and replay checks it against the request.
 -- Owners fold the same tenure fence edit at the home's version before later grants.
 -- A fence edit cannot install a generation below the local stamp floor, even if its authorization read preceded a lineage swap.
 -- A fence-only batch that changes nothing reads back its answer from the committed register and allocates no position.
@@ -496,8 +450,6 @@ rule BufferWriteOperation {
 }
 
 rule AttachClaimGuard {
-    -- In ClaimPair's one-rival family, guarding the two exact seed keys preserves the observed stock, missing claim and selected writes exactly.
-    -- Widening the stock range can refuse a disjoint pair before either alternative is recorded.
     -- A transaction attaches an Unchanged guard carrying a QueryClaim issued by read.
     -- For SQL, a later version in the claimed footprint invalidates the claim even when the version has the claimed cut's system time.
     -- A database-wide SQL claim covers tables introduced by writes as well as declared tables.
@@ -633,7 +585,7 @@ rule CommitTransaction {
 -- Ordering checks the caller's authority over each affected constraint before exposing a fit or full result.
 -- A range covering a governed table needs clearance over the whole table, and a grouped bound can prove a narrower domain by fixing its scope label.
 -- Missing clearance produces ConstraintAboveWriter without reporting occupancy.
--- RequireUnique names an ordered index tuple at one logical place in the selected arm.
+-- RequireUnique names an ordered index tuple at one logical place in the batch.
 -- The tuple's key encodes its logical place and indexed values in order, as in an equality seek, before the posting's row identity and any valid-time suffix.
 -- Two values are one in a tuple exactly where their index keys are one: every NaN is one value, the two zeros are two, a null is a value, and text compares by its bytes with no normalization.
 -- Its signed predecessor count loses the old holders ended or replaced in the batch and gains matching live rows from the final overlay.
@@ -641,19 +593,12 @@ rule CommitTransaction {
 -- A writer takeover still judges against the signed predecessor of the current placement.
 -- More than one final holder produces Duplicate with the table and index supplied by the submission and no holder details.
 -- An uncleared tuple domain produces ConstraintAboveWriter before reading holders.
--- The completed primary overlay is checked against its mandatory local RequireUnique mutations before the judge asks for any selectable uniqueness evidence.
--- A mandatory duplicate refuses at the primary site and identifies the original mutation ordinal.
--- This refusal makes no selected-arm observation and commits no mutation of either arm.
--- Alternative.require_unique tests the same signed count adjusted by the proposed primary overlay at the assigned instant.
--- Alternative.require_unique_all judges every tuple in its nonempty list using that same overlay and ordered instant.
--- A duplicate cannot select an arm while any listed tuple lacks admissible evidence or clearance.
--- A duplicate selects the false arm and discards the entire proposed primary overlay.
--- A clear unique verdict selects the primary arm.
--- Unavailable evidence or an invalid condition provides no verdict and refuses the submission.
--- The resulting receipt identifies the arm that commits, and a refusal of the condition identifies the condition site.
+-- RequireUnique checks the completed overlay against the signed holder count.
+-- A duplicate refuses the whole submission and identifies the original mutation ordinal.
+-- Unavailable evidence or clearance cannot establish uniqueness.
 -- A declared total's bound uses signed per-operation changes at the deciding predecessor.
--- Every actual positive client debit names its exact group, and a client that raises a group it did not name is refused as InvalidMutation.
--- A named debit refuses past the maximum, whoever submits it, and no submission can choose to owe debt.
+-- The judge derives the charged groups from the table declaration and the rows before and after each mutation.
+-- A client cannot declare a charge against another table or omit a charge for the actual exposure.
 -- A declared maximum is an integer from zero through Int64 maximum, inclusive.
 -- At a zero maximum, a positive debit crosses and a refund reduces exposure.
 -- Signed credits and debits accumulate per declaration generation in actual operation order.
@@ -690,7 +635,7 @@ rule CommitTransaction {
 -- Restoring the committed prefix and replaying the same intake preserves the first movement across intervening admissions.
 -- The first named debit whose positive change takes the signed prefix plus initial exposure above the maximum crosses.
 -- Each selected operation starts at the current write count, before any skip, and ends where the next operation or maintenance suffix starts.
--- Successful condition adds own one initial write each, and an empty operation retains its ordinal.
+-- Each successful atomic add writes one row, and an empty operation retains its ordinal.
 -- A touched group whose changes are all zero still requires a representable opening and contributes no debit.
 -- Each such debit sets an opening ceiling equal to its own maximum less the cumulative signed change.
 -- Only a strict decrease of that ceiling can supply a new first crossing.
@@ -699,19 +644,16 @@ rule CommitTransaction {
 -- A capacity denial uses complete committed exposure, and its reported initial headroom is clamped at zero.
 -- A later refund or overwrite preserves any earlier crossing, and intermediate groups participate even when the final net change is zero.
 -- When several groups cross, the earliest actual operation wins and canonical bound-key order resolves ties.
--- The crossing identifies the condition, primary or alternative site and its zero-based ordinal.
--- Attribution lists the positive contributing operations separately for the selected arm and the successful condition's adds.
--- Retained crossing evidence must name a submitted debit for the same group at the recorded site and ordinal.
--- No condition tests whether a bound has room, so a crossing refuses the submission and never selects the alternative.
--- The primary's units and write labels, those of its bindings included, are judged before the alternative is chosen by uniqueness (erasure.allium RecordKeepsWhatItsAnswerJudged). A conflicting binding does not delay the alternative, unless it names a unit that must exist.
--- A selected alternative is judged against the ordinary bounds on its own writes.
--- The canonical retry request binds the groups that each operation declares.
+-- The crossing identifies a zero-based mutation ordinal.
+-- Attribution lists the positive contributing mutations in the submitted order.
+-- Retained crossing evidence must address a submitted mutation of the bounded table.
+-- A crossing refuses the entire submission after unit and label checks.
 -- A denied Publish retains its staged parts for Abandon, and an exact retry returns the recorded denial even after those parts are released.
 -- A bound row the judge has not read re-plans the batch at the same view, so a commit-time refusal is the serial one.
 -- The bound rows (rtdb.bounds, rtdb.bound_blocks, rtdb.bound_times, rtdb.bound_ends, rtdb.bound_seeds) are written by the commit judge alone.
 -- The judge derives these rows from the submitted operation and its predecessor.
 -- The retired transaction arm for standalone runtime bound movement is reserved and cannot supply a mutation kind.
--- R95 orders any independently permitted native Exact transition with the refusal or selected alternative.
+-- R95 orders any independently permitted native Exact transition with the refusal.
 -- That transition keeps committed spend, returns leased headroom and sets the parent to Exact.
 -- Adoption and follower replay hold a refusal to ARefusalCarriesOnlyItsFramesExactTransitions.
 -- Receipt-time Exact transitions on a refusal carry no application write admission, even when the refused request carried a client tag.
@@ -789,8 +731,7 @@ rule CommitTransaction {
 -- Embedded ordering checks the folded retry floor before admitting a reservation ticket, even for an absent or reclaimed row.
 -- Only a live vacant slot admits a turn and settles fresh placements.
 -- At a decoded prefix the retained slot and the live counter reflect the same ordered decisions.
--- For a unit decrement with minimum one and maximum i64::MAX, stock two selects a put of one and stock one selects the keyed empty arm.
--- Both arms occupy their slots, while a refusal without a record contributes neither a slot nor a write.
+-- With minimum one, decrementing two writes one and a later decrement from one refuses CounterBound.
 -- A receipt-only erasure removes the covered answer from lookup without undoing a write to an independently live counter.
 -- A replayed put carries its selected value and cannot by itself justify the original condition at its predecessor.
 -- A retained slot still requires the native receipt comparison under the current family erase mask.
@@ -945,7 +886,7 @@ invariant ARefusalCarriesOnlyItsFramesExactTransitions {
 }
 
 entity ExactTransition {
-    -- The R95 transition a refusal or selected alternative orders for a lending bound at its commit.
+    -- The R95 transition a refusal orders for a lending bound at its commit.
     spent_before: Integer
     spent_after: Integer
     leased_headroom_after: Integer
@@ -974,8 +915,8 @@ entity TypedRecord {
     -- The v6 decided submission carries the native changes once. A host schema directory is never a second source of events.
     -- A record holds no predicate of a guard, only a commitment to it, so a predicate that admission refuses since changes no replay, and its retry key still answers.
     -- The canonical fingerprint is the ordered submission fingerprint of what the record keeps of its request: the submit, manifest and intent, fence premises, custody dependency and client admission commitment.
-    -- The submit enters it through one commitment for its guards and condition and one for each arm, so a record that keeps one arm and commits to the rest yields the fingerprint of the whole request.
-    -- Replay takes the recorded verdict of a guard and a condition, and refuses a record that keeps another arm than its frame answered.
+    -- Separate commitments bind the guards and the ordered mutations.
+    -- Replay uses the recorded verdict without judging guards at a later predecessor.
     -- The decision's read scope and write labels are request-local and enter neither the canonical request, its record nor the fingerprint.
     recorded_fingerprint: Bytes
     canonical_fingerprint: Bytes
@@ -1046,7 +987,6 @@ rule ReplayRetainedReceiptBeforeFreshAdmission {
     -- Retained.judge_append_iff requires a ready unjoined miss, valid window and recorded result for a new receipt.
     -- An empty application patch alone establishes neither a new receipt nor replay.
     -- The comparison selects the original commit image, including its branch, ordered results, frame commitment and cut.
-    -- The live procedure ingress requires current registration and routing authority even when a caller lost its reply.
     -- A decoded ordered request needs no executable plan to compare against that image.
     -- Embedded and hosted retries compare an occupied slot before preparing a fresh predecessor or validating schema edits.
     -- Database identity, principal partition and erasure visibility still govern access to that receipt.
@@ -1086,17 +1026,15 @@ invariant ReplayRequiresTheRetainedCommitment {
 -- The transaction record carries the admission sample as the ordering lower input, separate from the assigned transaction time.
 -- Different samples can yield byte-identical native receipt rows at the same assigned time.
 -- A validation or an unrecorded refusal creates no directory entry.
--- Native guard-only validation requires both original arms to be empty.
--- For one fresh literal arm without procedure, ancillary effects or publication settlement, count every effective write, including metadata.
+-- A native request with no mutations validates its guards at the confirmed cut.
 -- At a drained predecessor, Resolve.literal_publication_iff requires exactly a nonempty vector, admitted ranges and effective read-back at the next position with the staged digest.
 -- With no writes, the same admitted guards return the predecessor cut even with a retry key.
--- An ordinary keyed write that selects an empty arm still records its decision at the assigned cut.
 -- Resolve.keyed_ordered_effect recovers the key, time and complete selected vector from that preparation before confirmation.
 -- Missing confirmation supplies neither a published cut nor evidence of absence.
 -- Resolve.Retained.ordered_receipt_replay uses the confirmed position and batch time for the original decision, even if a retry proposes different effects.
 -- A missed internal session resolution instead answers at the predecessor without deciding the logical key.
 -- Application consumes the selected mutations of the authenticated transaction in their original order, once per decided slot.
--- A recorded refusal occupies that slot without applying either arm, even if it carries retirement bookkeeping.
+-- A recorded refusal occupies that slot without applying the batch, even if it carries retirement bookkeeping.
 -- Replay never manufactures an admission sample from the checkpoint clock or repeats a historical receipt search.
 invariant OccupiedOrLapsedNeverOrdersAgain {
     for attempt in KeyedAttempt:
@@ -1150,7 +1088,7 @@ invariant AReplayedAttemptSpendsNothing {
 ---- Fences
 
 entity FenceOnlyBatch {
-    -- An admitted batch whose selected arm holds only fence operations, under no claims and no publication.
+    -- An admitted batch whose batch holds only fence operations, under no claims and no publication.
     changes_register: Boolean
     staged_edit_pending: Boolean
     position_allocated: Boolean
@@ -1266,7 +1204,7 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- No bound on a pending writer call, repeated client calls or retained receipts follows from this admission rule.
 -- Wall time advancing during the same wait does not charge it twice.
 -- UnitErasedSinceDecision requires re-planning, ErasureBehind leaves write backoff to the caller, and EraseStagingHeld is retried by reading receipt status.
--- A bound put resolves its points only in the selected arm and appends the carrier with any create-only live bindings in one decision.
+-- A bound put resolves its points only in the batch and appends the carrier with any create-only live bindings in one decision.
 -- An existing carrier premise and its registration let the carrier owner decide the attachment from its own fold.
 -- A binding verdict records the binding point on the carrier share when installing positive fold state.
 -- Cancellation before constructing the writer future preserves the prior standing, even after successful admission.
@@ -1462,9 +1400,7 @@ rule FailSessionTransaction {
 -- columns, with native valid time when declared; its definition is a row of the registry rtdb._tables.
 -- A row is its place and its id: it is stored at the key of both, so the same id at two places names two rows.
 -- A submission that cannot be lowered is told why: InvalidRequest, unless its reader named a closer reason, and never as a loss of history.
--- A bounded add that names an unknown overflow policy is refused InvalidRequest.
--- A typed submission is one ordered batch: guards over predicates, then define, drop, put, delete, bounded add, erase
--- by unit and row-deadline operations, with an optional alternative selected by a guard group or an add group.
+-- A typed submission is one ordered batch of predicate guards followed by mutations.
 -- A caller defines typed tables in any schema with a lowercase identifier for a name, except the reserved ones.
 -- The schema rtdb holds the typed tables that RTDB keeps for itself, such as rtdb.held, and the registry of definitions. No other name in it is a typed table.
 -- The schema public holds the tables of SQL that have no typed definition.
@@ -1491,7 +1427,7 @@ rule FailSessionTransaction {
 -- through the erase ledger.
 -- A leader derives them from the histories its decision read, and a follower or a replay from the same histories read
 -- at its head before it applies the record, so every replica holds the same entries.
--- For a put, a delete or a bounded add the leader and the replay read the versions of the row that stand from the least valid time of the write on, or from the head's time where that is earlier, back to those that settle it, through one key function (RowRead).
+-- For a put, a delete or an atomic add the leader and the replay read the versions of the row that stand from the least valid time of the write on, or from the head's time where that is earlier, back to those that settle it, through one key function (RowRead).
 -- So a write of a row whose versions hold from their commits on, as those of an SQL table without a stated valid time and of a bound do, reads the newest one, and a write into the past reads the versions that it ends.
 -- A row of a typed table other than a bound is read over all of valid time, because its lifetime may compare slices that the write leaves alone.
 -- Such a row whose table keeps valid time is read whole at each write, unless one version settles it over all of valid time.
@@ -1529,13 +1465,13 @@ rule FailSessionTransaction {
 -- because its grants are entries by name and an id would select its default grant.
 -- A Submit call is one session: its first request binds the session's database and writer epoch, and a later request
 -- naming another database or epoch is refused InvalidRequest and never reaches the writer.
--- A typed submit encodes both mutation arms with one Arrow stream per table and gives every put an ordinal in that stream.
+-- A typed submit encodes the mutation list with one Arrow stream per table and gives every put an ordinal in that stream.
 -- A put's unresolved commit terms accompany its ordinal and take their values at ordering.
 -- Checked RPC messages refuse every reserved field declared for the message or its nested message fields before protobuf decoding.
 -- Critical dependency evidence in a reply is admitted by its owning verifier before the reply is delivered.
 -- A put carries all exact generation attachments in one repeated wire field at every cardinality.
 -- Submit and publication ingress refuse the retired singular field as InvalidRequest before decoding can discard it.
--- The refusal applies to both mutation arms and to a bound put's carrier.
+-- The refusal applies to the mutation list and to a bound put's carrier.
 -- An absent lower valid-time bound is resolved by the judge, while an explicit minimum timestamp is a literal bound.
 -- A row of a native Put that names an end of valid time and no start is refused as an invalid argument, since SQL gives such a row the time of its statement and the least instant would give it all of the past. One that names neither holds from the time of its transaction.
 -- A put on an application typed table without valid time covers every valid instant of its row at the put's system-time cut.
@@ -1547,11 +1483,6 @@ rule FailSessionTransaction {
 -- The earliest remaining end is read after the turn, including an end still due in a later page.
 -- The hosted and local writers bind fresh entropy to a horizon at most sixty seconds after the lower bound.
 -- A hosted writer also caps this lifetime by the history window.
-
-enum Overflow {
-    refuse
-    clamp
-}
 
 value TypedPredicate {
     -- A family selects every place whose bytes up to the member separator are the family.
@@ -1592,15 +1523,12 @@ entity TypedSubmit {
     names_undefined_table: Boolean
     absent_match: Boolean
     unchanged_conflict: Boolean
-    -- Only a selected mutation can refuse this way. A condition miss selects its alternative.
-    add_out_of_bounds: Boolean
-    selected_delta_refused: Boolean
-    overflow: Overflow
-    -- A put or a bounded add of the selected arm writes a row already expired at the batch's commit time.
+    atomic_add_refused: Boolean
+    -- A put writes a row already expired at the batch's commit time.
     writes_expired_row: Boolean
     -- The judge's rows, at the batch's commit time: those a guard matched, an add started from, or a condition read.
     judged_expired_rows: Integer
-    -- A row-deadline edit of the selected arm arms a deadline (a set or a move) on a row absent at the batch's commit.
+    -- A row-deadline edit of the batch arms a deadline (a set or a move) on a row absent at the batch's commit.
     arms_deadline_on_absent_row: Boolean
     deadlines_on_removed_rows: List<Bytes>
     cancelled_deadlines: List<Bytes>
@@ -1616,13 +1544,10 @@ entity TypedSubmit {
 -- The client folds acknowledged entries in directory order. An absent address or empty range cannot advance that prefix.
 -- A longer manifest returned to an earlier Stage retry does not establish authority to abandon the unseen suffix.
 -- Protected parts charge their direct page references to staging stock and authenticate every page and the complete body before judging a publication.
--- The joint publication checks each body's row addresses under the declarations of the corresponding arm.
+-- The joint publication checks each body's row addresses under the declarations of the batch.
 -- The placement owner at the order point determines who takes part in the decision.
--- Its condition members and selected mutations compose across parts under one assigned version and history time.
--- A part may supply its local condition adds alongside its false-arm mutations.
--- A part with a nonempty false arm may omit the condition contribution.
--- A publication with false-arm mutations requires a joint condition from at least one of its parts.
--- A unit closed by any selected part is closed against every write of the selected arm.
+-- Publish concatenates guards and mutations in manifest order before judging them together.
+-- A unit closed by any part is closed against every write of the submission.
 -- A staged part has no separate time window or receipt.
 -- Stage stores only bytes that decode to the part that it was given, apart from the lease, which the directory leaf keeps (rtdb_tx::publication::StoredPartBody).
 -- A part that its bytes do not answer is refused at its Stage, before a page is allocated.
@@ -1656,22 +1581,15 @@ entity TypedSubmit {
 -- A TxStatus by key alone never discloses the recorded outcome of a row without comparable body: erasure that removed the body also removed what the outcome disclosed.
 -- An exact comparable retry returns the original receipt and cut after the staged bodies are released, including after Abandon releases a refused manifest.
 -- A changed terminal request under that key conflicts.
--- Typed and hosted append plans count both arms and their condition together.
--- Each Observe consumes a guard slot and no mutation slot.
--- A Submit carries erases and repartitions beside its other edits. The erases of both arms together fit the envelope of one undivided request.
--- An epoch premise cannot be dropped to admit an oversized request. Replays retain the first order of both arms.
+-- Typed and hosted append plans count the guards and mutations once, including erases.
+-- An epoch premise cannot be dropped to admit an oversized request. Replays retain the first order of the whole batch.
 -- A replay-only preparation has no authority over a vacant receipt slot, even if the request fits.
--- The local physical order of each arm is the ordinary edits followed by the erases, stable within each group.
--- Moving an erase past an ordinary edit preserves the compared body. Swapping different erases does not.
--- A comparable retry projects the original physical outcome onto the retrying arm's submitted slots.
--- The inverse map never rewrites guard or condition slots, erasure identifiers or the persisted body.
--- An absent submitted slot fails projection. It cannot be reported as a physical ordinal.
+-- The physical order is the submitted order and every mutation ordinal addresses that same list.
 -- The local profile charges the typed encoding and realizes staged work in one decision without a transport.
 -- The hosted adapter measures encoded framing and decoded rows under a separate memory allowance.
 -- Exhausting that allowance is a resource refusal and cannot select another route.
 -- Submit is the one batch call of the Data service. A client sends the whole batch as one request of its Submit stream.
 -- No RPC stages, publishes or abandons. The rules on parts below bind the ordered writer alone, which still holds its staging directory.
--- A Submit whose false arm has no condition is refused.
 -- The acknowledgement of a part carries its durable digest and the exact manifest.
 -- PublicationMoved is a definite unrecorded refusal with one cause: a changed part or manifest, changed prepared root, moved placement, or inadmissible lease.
 -- Exceeding staging stock has its own definite refusal.
@@ -1744,7 +1662,6 @@ entity TypedSubmitSession {
 -- The guard stays for a predicate that can select a row with an expiry, because that row can end without a record (RTDB.Read.EpochSlice.Controls.expiry_is_not_covered).
 -- The guard stays for a present selection, because the answer at the commit's time can differ from the one at the read's instant without a record.
 -- The guard stays in a database with ancestors, where an erasure expectation is Unsupported and the version of a table alone does not tell an ancestor's erase.
--- The guard stays where its failure is to select the alternative arm, because a mismatch refuses the whole Submit and selects no arm.
 -- A Submit can carry both, and each is checked: the expectation before the decision takes a position, and the guard inside it.
 -- Between the last check of an expectation and the staging of its decision the writer records nothing, so the decision is made over the head that was checked.
 -- A Submit may carry `expect_versions` (spec/writer.allium `TableVersions`), which travels in the request body through every relay to the serving writer.
@@ -1806,11 +1723,11 @@ rule RefuseSubmitOverItsEnvelope {
     -- Counts: at most 8192 guards and 8192 mutations.
     -- A staged part, the erases of one batch and a batch under an epoch premise are never divided, so each has the smaller part envelope.
     -- It is 2048 guards, 2048 mutations and 4 MiB. Hosted transaction binding checks that its combined count equals the log append limit.
-    -- Both mutation arms count, and every member of an alternative condition group: an asserting condition is a guard and an add a mutation.
-    -- The encoded submit, excluding the contents of sealed answer recipes, plus the key and value bytes of the typed row each put of either arm names is at most 8 MiB.
+    -- Count all guards and mutations in the request.
+    -- The encoded submit, excluding the contents of sealed answer recipes, plus the key and value bytes of the typed row each put of the batch names is at most 8 MiB.
     -- Each put is charged for its row every time it names it (Row::charged_bytes).
     -- One sealed guard, mutation or other non-predicate condition member, with the row a put names, is at most 2 MiB after the same deduction.
-    -- Predicate guards in either arm draw entirely from the whole append byte budget.
+    -- Predicate guards in the batch draw entirely from the whole append byte budget.
     -- Sealed answer recipes across ordinary and conditional guards share the 4 MiB Read budget.
     -- Their handles and protobuf field framing count toward the append.
     -- So one submit carries at most about 4 MiB of typed rows each named once, and a row named by many puts costs each of them its bytes.
@@ -1880,8 +1797,7 @@ invariant TheJudgeSeesNoExpiredRow {
 }
 
 rule RefuseWriteExpiredAtItsCommit {
-    -- A put whose _expires, or a bounded add whose resulting expiry, is at or before the batch's commit time refuses the
-    -- batch Expired naming the operation; inside an add condition the same case is false and selects the alternative.
+    -- A put whose expiry is at or before commit time refuses the batch with Expired naming the mutation.
     -- Commit time only rises, so the same write is refused again; Submit.within bounds a late write to its window.
     when: TypedSubmitJudged(submit)
     requires: submit.writes_expired_row
@@ -1895,7 +1811,7 @@ rule RefuseDeadlineOnAbsentRow {
     -- in any order, or one expired at the commit does not.
     -- Otherwise the batch is refused RowAbsent naming the edit (rtdb.data.v1 Refusal.row_absent = 71, rtdb.error.v1
     -- ERROR_KIND_CONFLICT_ROW_ABSENT = 120): nothing is applied, and the same batch is refused again.
-    -- That refusal tells whether the row is there, so a set on a row that its arm does not write requires Read (trust.allium).
+    -- That refusal tells whether the row is there, so a set on a row that its batch does not write requires Read (trust.allium).
     when: TypedSubmitJudged(submit)
     requires: submit.arms_deadline_on_absent_row
     ensures:
@@ -1904,7 +1820,7 @@ rule RefuseDeadlineOnAbsentRow {
 
 -- A set or move can name its deadline as the assigned commit time plus a signed microsecond offset, saturating as for a put's commit term.
 -- The canonical request, including a staged part, carries the offset to ordering.
--- The shared Submit judge resolves it only for the selected arm, after the append time is assigned.
+-- The shared Submit judge resolves it only for the batch, after the append time is assigned.
 -- A negative resulting instant is refused as an invalid row deadline.
 -- A relative move guards the same existing event as an absolute move.
 -- The receipt records the absolute arming, which each owner uses when settling its slots.
@@ -1930,22 +1846,10 @@ rule RecordDeadlinesCancelledByRowRemoval {
         submit.cancelled_deadlines == submit.deadlines_on_removed_rows
 }
 
--- Arm-scoped observations are predecessor guards carried in the primary or false operation list.
--- Common guards and every read that determines the selected arm remain dependencies of the decision.
--- The judge checks the selected arm's observations at the same predecessor and assigned time, including when a uniqueness condition selected that arm from an overlay.
--- The guarded request supplies both the principal and the submission for selection and for the selected arm.
--- The predecessor marks that arm loaded only after materializing its observations.
--- A shared current-row seek cannot discharge a change interval, whose original basis and before-images remain necessary even after a matching insertion disappears.
--- A stale or unavailable selected observation refuses the decision without falling through to another arm.
--- The unused arm's observations add no guard reads, claim or reservation footprint, or witness dependencies to the decision.
--- The final arm alone determines whether metadata requires an append, including a change interest with no row writes.
--- Discarded candidate metadata never occupies a retry key.
--- In direct Submit an ordinary arm with no effects or results validates with its selected branch at the predecessor and leaves the key free.
--- Publish still records its settlement for a validated arm.
--- A registered denial records the alternative even without row writes.
--- Only successful primary condition adds contribute condition deltas, in group order.
--- Unreadable condition support refuses before either branch can reveal presence or absence.
--- Stage preserves which arm supplied an observation, and Publish judges it only when the joined condition selects that arm.
+-- Guard and reservation reads use the same predecessor for the entire mutation list.
+-- A stale or unavailable guard refuses the request without installing any writes.
+-- Direct Submit may validate a request without effects at the predecessor.
+-- Publish records its settlement even when the judge validates without effects.
 rule JudgeTypedGuards {
     -- Absent fails when a row version visible at the predecessor and live at the commit's time satisfies the predicate.
     -- Absent seeks the unit's entries of the units index where its filter requires _units to contain a unit, the
@@ -1981,7 +1885,6 @@ rule JudgeTypedGuards {
     -- The two internal escrow tables have no change postings and reject predicate guards.
     -- For required guards at one predecessor, the combined pass verdict is the conjunction of the group verdicts.
     -- The first immediate error overrides earlier conflicts, otherwise minimize (competitor position, guard ordinal).
-    -- Conditional assertions select a branch separately and only the selected arm contributes its observations.
     -- A row the change index names is judged from its images or retires the guard's basis, never passed over.
     -- A version of that row under a mask that no known erase explains retires the basis too: what it showed at the basis cannot be told.
     -- A refusal for history that is gone names a newer basis, the predecessor judged, so no unchanged request is retried for ever.
@@ -2008,11 +1911,11 @@ rule JudgeTypedGuards {
     -- Stage certifies absence over the entire present selection, including future starts.
     -- An absence may therefore fill the shared current rows from changed keys for the same resolved predicate.
     -- Present Unchanged retains its ordinary selection seek even on a cache hit because nonmatching rows also bind receipt erasure dependencies.
-    -- Within a chosen arm only absence can request the staged suffix when filling an empty slot.
+    -- Within the batch only absence can request the staged suffix when filling an empty slot.
     -- Publish revalidates the prefix before use and seeks ordinary candidates on invalidation, even after suffix prefetch.
     -- An empty changed-key result fills the slot without another seek.
     -- A missing read suspends the round before a slot is filled.
-    -- In either selection order the publication binds the full prefetched seek as well as reads made by the chosen arm.
+    -- The publication binds the full prefetched seek and every read made by the batch.
     -- Closing the sole subject of an ended nonmatching row in that seek hides even a guard-only publication's body.
     -- While retained, the occupied key then answers AnswerErased at the original position even for a changed intent.
     -- Only a separate Unchanged certificate may narrow history, retaining the original since for basis and image checks.
@@ -2036,7 +1939,7 @@ entity ExpirySweep {
     -- One sweep of a database's expired typed rows: an ordered batch the writer submits under its own principal, decided
     -- at its commit time against the predecessor like any other.
     from_writer: Boolean
-    -- Its one operation is the sweep: no guard, no alternative, no window and no other mutation.
+    -- Its one operation is the sweep: no guard, no window and no other mutation.
     -- Its retry key is drawn for one order and ends 60 seconds later, as those of BoundReclaim and BoundSeed do. A page ordered again has another key and is decided from what is stored then, so it needs no memory of the first:
     -- a sweep removes only a row that is expired at its own time, a reclaim only a stored row of an ended generation, and a seed counts only from where the seed row stands.
     -- A generation is the log position of the define or the stage that began it, so none begins twice.
@@ -2133,7 +2036,7 @@ rule SeedBound {
 }
 
 rule RefuseBoundSeedOutsideTheWriter {
-    -- A seeding page from any principal but the writer's, or beside any guard, alternative, window or other mutation, refuses the batch InvalidMutation naming it and records nothing.
+    -- A seeding page from any principal but the writer's, or beside any guard, window or other mutation, refuses the batch InvalidMutation naming it and records nothing.
     when: BoundSeedJudged(page)
     requires: not page.from_writer or not page.alone
     ensures:
@@ -2141,7 +2044,7 @@ rule RefuseBoundSeedOutsideTheWriter {
 }
 
 rule RefuseBoundReclaimOutsideTheWriter {
-    -- A reclamation from any principal but the writer's, or beside any guard, alternative, window or other mutation, refuses the batch InvalidMutation naming it and records nothing.
+    -- A reclamation from any principal but the writer's, or beside any guard, window or other mutation, refuses the batch InvalidMutation naming it and records nothing.
     when: BoundReclaimJudged(page)
     requires: not page.from_writer or not page.alone
     ensures:
@@ -2149,7 +2052,7 @@ rule RefuseBoundReclaimOutsideTheWriter {
 }
 
 rule RefuseSweepOutsideTheWriter {
-    -- A sweep from any principal but the writer's, or beside any guard, alternative, window or other mutation, refuses
+    -- A sweep from any principal but the writer's, or beside any guard, window or other mutation, refuses
     -- the batch InvalidMutation naming it and records nothing.
     when: ExpirySweepJudged(sweep)
     requires: not sweep.from_writer or not sweep.alone
@@ -2164,8 +2067,8 @@ invariant ASweepNeverChangesAnAnswer {
         sweep.removed_live_rows == 0
 }
 
-rule ApplyFieldDelta {
-    -- A FieldDelta requires a readable, live row and an existing non-null Int64 column at the ordered predecessor including earlier operations of this submission.
+rule ApplyAtomicAdd {
+    -- An AtomicAdd requires a readable, live row and an existing non-null Int64 column at the ordered predecessor including earlier operations of this submission.
     -- It never creates a row or changes its expiry, erasure units, validity or other fields.
     -- Missing rows, arithmetic overflow and results outside either inclusive endpoint refuse this submission with CounterBound.
     -- An absent, null or non-Int64 field on a live row refuses with CounterType for a declared Int64 column.
@@ -2177,101 +2080,9 @@ rule ApplyFieldDelta {
     -- Every accepted delta, including zero, writes the full resulting row at its own cut under ordinary put checks.
     -- Admission requires read and write authority before testing the bounds.
     when: TypedSubmitJudged(submit)
-    requires: submit.selected_delta_refused
+    requires: submit.atomic_add_refused
     ensures:
         submit.applied = false
-}
-
-rule ApplyBoundedAdd {
-    -- In the registered one-cell bounds plan the definition and addressed row belong to the final read round.
-    -- Their read keys are distinct, and the point identifies the condition's own table and row.
-    -- A changed predecessor requires revalidation or a fresh opening, including when a disjoint put leaves the same answer.
-    -- For delta -1, amount 1 and minimum 1, an opening of 2 selects the put of 1, while 1 selects a retained empty alternative.
-    -- A failed protected opening supplies neither branch.
-    -- The recorded branch and selected puts come from the same evaluation (System/Multi/Record.Valid.reserve_step).
-    -- Separate indexed answer guards cannot be added to the registered procedure by its caller.
-    -- A refusing add out of [min, max] refuses the batch CounterBound; a clamping add applies the largest part of its
-    -- delta inside the bounds and reports the effective delta.
-    -- An add reads its row live at the commit's time: a row expired then reads as absent, so the add starts from zero.
-    -- An add to a live row writes the whole slice that holds the commit's time, also its part before that time.
-    -- In a table with valid time the row that an add creates fills the gap around the commit's time between the live slices of the row on both sides, as the mutations before the add leave them.
-    -- So an add ends no live slice, and an expired slice in the gap is replaced.
-    -- A record of an earlier build gives such a row all of valid time, and it replays as it was written.
-    -- An add's expires is absolute and admitted only in a table with a lifetime: a row the add creates takes it, and a
-    -- live row's expiry becomes the later of its own and the add's, so an expiry only ever rises and a row with no
-    -- expiry keeps none.
-    -- A row created by an add carries the add's creation units through the ordinary unit-closure check.
-    -- One add can mint a counter with both creation units and the absolute expiry supplied for those units.
-    -- An add to a live row preserves its existing units.
-    -- A bound unit is never a creation unit. A bound add orders it as a bound put does and always writes its row:
-    -- a created row carries the bound units with its creation units, and a live row must already carry them.
-    -- An add condition member binds nothing.
-    -- All members of an add condition use one predecessor, and successful deltas to distinct cells of a row compose.
-    -- Read each address on first demand, including absence, within this condition only.
-    -- Check each member against the opening row before combining its expiry with earlier successful writes.
-    -- An opening live at assignment already satisfies the expiry check because a counter update cannot shorten its lifetime.
-    -- For an absent opening each requested finite deadline must strictly exceed the assigned time.
-    -- A later member cannot borrow an earlier extension to pass its own expiry check.
-    -- Preserve every intermediate write for signed bound crossings, even when the final exposure is unchanged.
-    -- Add condition members that create one row agree on the new row's units.
-    -- A successful condition records each effective delta by group index, including zero.
-    -- Replay requires the complete result sequence and a leading put at each selected condition address in order.
-    -- Each put carries a live in-range counter with a representable opening after reversing its requested delta.
-    -- This structural check does not recover the predecessor or repeat the condition.
-    -- The selected arm records its own effective deltas by mutation index, including zero.
-    -- A missing or null counter value starts at zero.
-    -- Omit the selected counter put exactly when its row exists, its value and expiry do not move and it has no bindings.
-    -- The next selected operation sees every earlier staged put, including condition puts.
-    -- A false condition contributes no add result, and replay returns the original results.
-    -- A conditional submission identifies whether the add condition, primary mutations or alternative mutations refused.
-    -- Refusals to read protected rows disclose no branch information.
-    -- A recorded index stage reports the same branch on retry.
-    when: TypedSubmitJudged(submit)
-    requires: submit.add_out_of_bounds and submit.overflow == refuse
-    ensures:
-        submit.applied = false
-}
-
--- For original unit reservations alone on one live cell starting at two with floor one,
--- the first writes one and every later original records the empty alternative.
--- Count earlier transactions even when their receipts cease to be readable.
--- A refill starts a different comparison interval and does not renew an old request.
--- At a covered nonnegative opening where the installed byte equals (stock > 1),
--- the unit decrement has the same ordered writes as a conditional decrement with minimum result one,
--- the same capacity and empty arms, given the same authorized live row and valid expiry.
--- A standalone failed bound refuses, whereas a false condition selects the alternative.
--- For a keyed reserve at the same predecessor, Retained.ordinary_reserve_projection changes only a fresh empty append to an unrecorded outcome.
--- On an occupied key the earlier receipt still controls both turns, even when it records the empty arm.
--- Equality of writes preserves the row overlay for a suffix, but cannot select the original arm,
--- determine its charge or supply the original invocation and position for retry.
--- A missing field refuses Delta even when Add can create a counter from zero.
--- On a live Int64 with unchanged expiry and no bindings, zero Delta emits a put while zero Add records a result without a put.
-entity InventoryDecision {
-    -- An admitted live call whose cell evidence is available at the assigned instant.
-    submit: TypedSubmit
-    capacity: Integer
-    stock: Integer
-    -- The installed canonical byte at stock, absent outside the image.
-    accepted: Boolean?
-    alternative: Boolean
-    recorded: Boolean
-    condition_deltas: List<Integer>
-}
-
-invariant InventoryLookupDomain {
-    for decision in InventoryDecision:
-        decision.capacity >= 1 and decision.capacity <= 4095
-        and ((decision.accepted != null) == (decision.stock >= 0 and decision.stock <= decision.capacity))
-        and (decision.stock == 0 implies decision.accepted == false)
-}
-
-invariant InventoryDenialOccupiesItsSlot {
-    for decision in InventoryDecision:
-        decision.submit.applied implies
-            decision.recorded and decision.accepted != null
-            and (decision.alternative == (decision.accepted == false))
-            and (decision.alternative implies decision.condition_deltas == [])
-            and (not decision.alternative implies decision.condition_deltas == [-1])
 }
 
 entity BoundedRetraction {
@@ -2284,10 +2095,10 @@ entity BoundedRetraction {
 
 rule ApplyBoundedRetract {
     -- Resolve the half-open valid-time interval at the assigned commit time.
-    -- Read the row's slices from the ordered predecessor with earlier writes of the selected arm overlaid.
+    -- Read the row's slices from the ordered predecessor with earlier writes of the batch overlaid.
     -- Write a tombstone for each intersection with an authorized slice live at commit.
     -- Gaps and expired slices receive no tombstone.
-    -- If the selected arm has no writes or operation results, the request validates at the predecessor.
+    -- If the batch has no writes or operation results, the request validates at the predecessor.
     -- The tombstone preserves the surviving slices and earlier system cuts.
     -- A tombstone covering the commit instant ends the removed row's predecessor deadlines.
     -- A deadline edit in the batch sees the resulting row at the commit instant.
@@ -2356,10 +2167,10 @@ rule RefuseIncompatibleDefinition {
 -- An erase that takes the position between the decision and the install leaves the record without one. Nothing was answered from it, its key is free, and the owner removes it from its journal.
 
 
--- R73: Data Submit carries the declaration and the withdrawal of change interests as edits of an arm, beside its rows and row deadlines.
+-- R73: Data Submit carries the declaration and the withdrawal of change interests as batch edits, beside its rows and row deadlines.
 -- Part admission holds interest edits as bytes, and Publish joins them into the same decision as inline Submit.
 -- A change interest names the row deadline that a matching commit arms, a source table and the places of it that count. An interest without places counts every place.
--- The deciding owner takes the edits of the selected arm before it matches the changes of the arm, so a declaration hears the changes of its own commit.
+-- The deciding owner takes the edits of the batch before it matches the submitted changes, so a declaration hears the changes of its own commit.
 -- The embedded engine takes the same decision through the same registry and publishes it with its rows and its receipt.
 -- An interest runs no code in the database and has no rights of its own.
 -- What a handler writes is an ordinary Submit, judged under the rights that its principal has at that time. RTDB does not judge again who wrote what the handler read.
@@ -2368,10 +2179,10 @@ rule RefuseIncompatibleDefinition {
 -- Only the principal that declared an interest can declare it again or withdraw it, and another one is refused Forbidden.
 -- That principal is a stable actor or account and not a credential, so a rotated key or another grant keeps its interests.
 -- One principal has at most 32 interests in a database, and a database has at most 256. One more is refused Busy.
--- An arm edits one interest at most once, and a database that is placed over several owners refuses every interest edit.
+-- A batch edits one interest at most once, and a database that is placed over several owners refuses every interest edit.
 -- A handler ends its event with the ordinary cancel of the deadline, in the submission that records its effects. A stale event refuses that submission as a whole.
 -- An ordinary set or move of the deadline of an interest is refused, because its time belongs to the changes.
--- Every row change of a selected place counts: a put, a delete, a bounded add, an expiry, a purge and an edit of an instant series.
+-- Every row change of a selected place counts: a put, a delete, an atomic add, an expiry, a purge and an edit of an instant series.
 -- An erase counts as a change of each place that it takes a version from. Where only the table is known, every interest on the table is told.
 -- An erase that a fork inherits counts in the fork, for the rows that it wrote and for those that it took over.
 -- A put, a delete or an erase that ends the row of the interest ends the interest, and the same commit arms nothing for it.
@@ -2388,20 +2199,20 @@ rule RefuseIncompatibleDefinition {
 -- The PostgreSQL wire protocol reports GlobalChanged as SQLSTATE 55000, object_not_in_prerequisite_state.
 -- A selected SetGlobal on Home installs the decision version as the key's generation.
 -- A refused or unselected SetGlobal installs no generation.
--- A SetGlobal in either arm needs unrestricted read authority and Write over every label, because a global has no label and the guards of every writer can name it.
+-- A SetGlobal in the batch needs unrestricted read authority and Write over every label, because a global has no label and the guards of every writer can name it.
 -- A caller without them is refused Unauthorized before any row is read.
 -- Only a fresh decision asks this, so a retained receipt answers its retry under a narrower grant.
--- For an applied adapter arm replay derives per-protection maxima from that arm's exact erase units.
+-- Replay derives per-protection maxima from the applied batch's exact erase units.
 -- Neither the application entry nor its owner share stores this map.
 -- A checkpoint generation section in an ordered entry is invalid, even if it matches the selected raises.
--- The recorded frame supplies the applied branch and erase ordinals, and its fingerprint binds the whole request, of which the record keeps the applied arm.
+-- The recorded frame supplies erase ordinals and binds the whole request by fingerprint.
 -- Replay checks the entire derived map before folding, even when the predecessor already dominates every raise.
 -- Replay recognizes a global or fence edit only with its transaction batch.
 -- A local marker requires an adapter frame and an inherited closure requires its own issuer, position and unit-bound resolution ticket.
 -- A family resolution carries no series edit even when it closes units.
 -- A staged SetGlobal must belong to a Home part and Stage does not install it.
 -- Publish installs selected Home globals, selected rows, and its receipt at the same version under the ordinary SetGlobal authority.
--- Global expectations on the staged parts, the terminal part, and Publish apply to both arms of the same decision.
+-- Global expectations on the staged parts, the terminal part, and Publish apply to the whole batch of the same decision.
 -- Each request carrying an expectation names the incarnation of the observed database cut.
 -- The staged part digest and the terminal intent bind the expectation and incarnation.
 -- All named incarnations must agree and the deciding owner checks that incarnation before using its folded predecessor.
@@ -2410,7 +2221,7 @@ rule RefuseIncompatibleDefinition {
 -- === R126 deciding-owner counters ===
 --
 -- No request of the wire adds, settles or reads a counter, and no page of the pool feed names one.
--- The selected arm's valid blind adds fold in the same ordered record as its row effects and retry receipt.
+-- The batch's valid blind adds fold in the same ordered record as its row effects and retry receipt.
 -- The counter address is the logical database, deciding owner, writer tenure, stable actor, window end and opaque metering scope.
 -- The caller chooses the scope, and no erase reaches it. It must therefore hold no row key, no name and nothing else about a person, and no unkeyed hash of one. Nothing refuses such a scope.
 -- The actor is the authenticated stable actor that also owns fence lineages, so it survives a rotated key and a narrower grant.
@@ -2422,7 +2233,7 @@ rule RefuseIncompatibleDefinition {
 -- A stored counter without an actor belongs to a superseded schema identity.
 -- The batch identity covers that of the counters, so a build refuses the whole database that admitted the other identity as BehindSchema, whether or not it holds a counter.
 -- A distributed decision assigns its counter effects only to the coordinator and adds no participant.
--- Staging, unselected arms, unrecorded refusals and retained retries contribute no add.
+-- Staging, unbatchs, unrecorded refusals and retained retries contribute no add.
 -- Every replay of the record claims its counter section with the batch, and refuses that section without one.
 -- Adds must order before the window end and agree on the counter's closure time.
 --
@@ -2618,9 +2429,9 @@ invariant SeriesRemovalVisibleToPriorSubscribers {
 -- Armed row deadlines identify each edit by the event UUID throughout receipts,
 -- fired pages and cancellation, independently of storage and transport.
 
--- One Submit preserves the supplied order of both mutation arms in every host.
+-- One Submit preserves the supplied order of the mutation list in every host.
 -- An erase keeps its original ordinal even beside ordinary edits and deadlines.
--- A reorder changes the compared body. Each response names only slots of its selected arm.
+-- A reorder changes the compared body. Each response names only slots of its batch.
 -- Both codecs charge all erases against one aggregate erase allowance.
 -- An epoch premise selects the smaller profile for the whole request.
 

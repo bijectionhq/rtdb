@@ -822,12 +822,10 @@ private def stockPort : ProgramPort (Except ProgramRefusal (Option Int64)) Int64
 def selectReserve (cell : CounterCell) (encode : Int64 → V)
     (opening : Except ProgramRefusal (Option Int64)) :
     Except ProgramRefusal (Option Int64 × List (Core.Op V)) :=
-  match runProgram stockPort opening
-      (.assertElse (.boundedAdd cell ⟨-1, 1, Int64.maxValue⟩) .empty .empty) with
-  | .error cause => .error cause
-  | .ok [] => .ok (none, [])
-  | .ok [.put table iid span value] => .ok (some value, [.put table iid span (encode value)])
-  | .ok _ => .error (.counterUnavailable cell)
+  opening.map fun current =>
+    let reserved := Retained.reserve (current.getD 0)
+    (reserved, (reserved.map fun next =>
+      Core.Op.put cell.table cell.iid cell.valid (encode next)).toList)
 
 def reserveOps (cell : CounterCell) (encode : Int64 → V) (stock : Int64) : List (Core.Op V) :=
   ((Retained.reserve stock).map fun next =>
@@ -836,15 +834,10 @@ def reserveOps (cell : CounterCell) (encode : Int64 → V) (stock : Int64) : Lis
 theorem select_opening (cell : CounterCell) (encode : Int64 → V) (current : Option Int64) :
     selectReserve cell encode (.ok current) =
       .ok (Retained.reserve (current.getD 0), reserveOps cell encode (current.getD 0)) := by
-  unfold selectReserve reserveOps
-  rw [run_single_add_condition _ _ _ ⟨-1, 1, Int64.maxValue⟩ (by decide)]
-  simp only [stockPort, Except.map, Retained.reserve]
-  cases BoundedAdd.apply ⟨-1, 1, Int64.maxValue⟩ (current.getD 0) <;> rfl
+  rfl
 
 theorem select_refusal (cell : CounterCell) (encode : Int64 → V) (cause : ProgramRefusal) :
     selectReserve cell encode (.error cause) = .error cause := by
-  unfold selectReserve
-  rw [run_single_add_condition _ _ _ ⟨-1, 1, Int64.maxValue⟩ (by decide)]
   rfl
 
 /-- Only the final round may feed selection. The definition and row are
@@ -1211,7 +1204,7 @@ theorem reserve_restock (cell : CounterCell) (reverse : Bool) :
     let first := both.take 1
     let floor := machine.run first
     let ordinary := runProgram stockPort (.ok (some floor.2))
-      (.boundedAdd cell ⟨-1, 1, Int64.maxValue⟩)
+      (.atomicAdd cell ⟨-1, 1, Int64.maxValue⟩)
     let retry := raceTurn other ⟨1, 3, 3⟩ 4 4 none
     let refill : Tx (Option Int64) := ⟨raceRequest 5, 5, 5, .applied (some 2), [], 5⟩
     let restocked := machine.run (both ++ [.tx refill])
@@ -1224,7 +1217,7 @@ theorem reserve_restock (cell : CounterCell) (reverse : Bool) :
     observe floor.1 (.retry retry.request) 10 true true = .miss ∧
     judge floor.1 (raceTurn 5 ⟨1, 3, 3⟩ 4 4 (some 2)) = .append earlier ∧
     vacant.2 = 2 ∧
-    runProgram stockPort (.ok (some vacant.2)) (.boundedAdd cell ⟨-1, 1, Int64.maxValue⟩) =
+    runProgram stockPort (.ok (some vacant.2)) (.atomicAdd cell ⟨-1, 1, Int64.maxValue⟩) =
       .ok [.put cell.table cell.iid cell.valid 1] ∧
     judge vacant.1 (raceTurn other ⟨1, 4, 4⟩ 5 5 (some 1)) =
       .append ⟨raceRequest other, 5, 5, .applied (some 1), [], 5⟩ ∧

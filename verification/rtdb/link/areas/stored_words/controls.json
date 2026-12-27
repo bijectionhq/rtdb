@@ -28,13 +28,6 @@
     "theorem": "link_expiry_tag"
   },
   {
-    "name": "alias_branch_tags",
-    "file": "rust/crates/tx/src/family/words.rs",
-    "find": "(is_alternative <==> code == 2)",
-    "replace": "(is_alternative <==> code == 1)",
-    "theorem": "link_branch_tag"
-  },
-  {
     "name": "alias_minimum_arm_tags",
     "file": "rust/crates/tx/src/family/words.rs",
     "find": "(is_commit_relative <==> code == 2)",

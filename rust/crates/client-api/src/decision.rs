@@ -2,7 +2,7 @@
 use rtdb_typed::{
     fence::FenceState,
     submit::{
-        AddResult, Branch, Evidence, Head, HistoryWindow, Refusal, RowDeadlineCancelled, RowDeadlineEdited, Submit,
+        AddResult, Evidence, Head, HistoryWindow, Refusal, RowDeadlineCancelled, RowDeadlineEdited, Submit,
         WindowSide,
     },
 };
@@ -23,10 +23,8 @@ use crate::CommitReceipt;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Applied {
     pub head: Head,
-    pub branch: Branch,
     pub batch_digest: Digest,
     pub adds: Vec<AddResult>,
-    pub condition_adds: Vec<AddResult>,
     pub row_deadlines: Vec<RowDeadlineEdited>,
     pub cancelled: Vec<RowDeadlineCancelled>,
     pub erasures: Vec<[u8; 16]>,
@@ -42,8 +40,8 @@ pub struct Applied {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Decision {
     Applied(Applied),
-    /// The selected arm writes nothing. The key stays free, so the same request is decided afresh.
-    Validated { head: Head, branch: Branch },
+    /// The batch writes nothing. The key stays free, so the same request is decided afresh.
+    Validated { head: Head },
     /// Nothing was applied. A `recorded` refusal is durable and answers every later send. Another one speaks of this send only,
     /// so an earlier send whose answer was lost can still be applied. Only a recorded one can have a `receipt`.
     Refused { refusal: Refusal, recorded: bool, receipt: Option<CommitReceipt> },
@@ -95,12 +93,12 @@ impl Decision {
     pub fn of(outcome: Result<Evidence, Refusal>) -> Result<Self, SubmitError> {
         Ok(match outcome {
             Ok(Evidence::Applied {
-                head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fences,
+                head, batch_digest, adds, row_deadlines, cancelled, erasures, fences,
             }) => Self::Applied(Applied {
-                head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fences, late: false,
+                head, batch_digest, adds, row_deadlines, cancelled, erasures, fences, late: false,
                 receipt: None,
             }),
-            Ok(Evidence::Validated { head, branch, .. }) => Self::Validated { head, branch },
+            Ok(Evidence::Validated { head, .. }) => Self::Validated { head },
             Ok(Evidence::Refused(refusal)) => Self::Refused { refusal, recorded: true, receipt: None },
             Ok(Evidence::Unrecorded(refusal)) | Err(refusal) => match undecided(&refusal) {
                 Some(error) => return Err(error),
@@ -147,7 +145,7 @@ impl Decision {
 
     fn cause(&self) -> Option<&Refusal> {
         match self {
-            Self::Refused { refusal, .. } => Some(refusal.site_and_cause().1),
+            Self::Refused { refusal, .. } => Some(refusal),
             Self::Applied(_) | Self::Validated { .. } => None,
         }
     }
@@ -159,7 +157,7 @@ fn not_applied(kind: Kind, message: &str) -> Option<SubmitError> { Some(SubmitEr
 
 /// The error in the place of a refusal that judges nothing: the judge lacked what it needed, or the key has no answer any more.
 fn undecided(refusal: &Refusal) -> Option<SubmitError> {
-    match refusal.site_and_cause().1 {
+    match refusal {
         Refusal::KeyExpired => Some(SubmitError::Forgotten(told(Kind::NotFound(NotFoundKind::KeyExpired), "The retry key has expired"))),
         Refusal::RetryUnverifiable { position } => Some(SubmitError::Forgotten(told(
             Kind::Conflict(ConflictKind::RetryUnverifiable { position: position.0 }), "The request cannot be compared with the decided one",
@@ -179,7 +177,7 @@ fn passing(cause: &Refusal) -> Option<SubmitError> {
             not_applied(Kind::Busy(BusyKind::Busy), "Another decision came between")
         }
         Refusal::EvidenceUnavailable | Refusal::BindingUnread { .. } | Refusal::DescendantBindingUnread { .. } | Refusal::BoundUnread { .. }
-        | Refusal::HoldDestinationsUnread(_) | Refusal::UniqueUnread(_) | Refusal::ArmObservationsUnread(_) =>
+        | Refusal::HoldDestinationsUnread(_) | Refusal::UniqueUnread(_) =>
             not_applied(Kind::Unavailable(UnavailableKind::Unavailable), "The evidence of the decision could not be read"),
         // `undecided` has answered these.
         Refusal::KeyExpired | Refusal::RetryUnverifiable { .. } | Refusal::InvalidKey | Refusal::StoredContradiction { .. }
@@ -193,7 +191,7 @@ fn passing(cause: &Refusal) -> Option<SubmitError> {
         | Refusal::IncompatibleDefinition { .. } | Refusal::KeyConflict | Refusal::Erased { .. } | Refusal::BindingClosed { .. }
         | Refusal::BindingConflict { .. } | Refusal::BindingProposalExpired { .. } | Refusal::GenerationBelowFloor { .. }
         | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness { .. } | Refusal::ErasedAggregateField
-        | Refusal::InvalidPredicate { .. } | Refusal::At { .. } | Refusal::CapacityExceeded(_) | Refusal::Unauthorized
+        | Refusal::InvalidPredicate { .. } | Refusal::CapacityExceeded(_) | Refusal::Unauthorized
         | Refusal::Unsupported { .. } | Refusal::Duplicate { .. } | Refusal::ConstraintAboveWriter | Refusal::Interest(_)
         | Refusal::Fence(_) | Refusal::IncarnationChanged | Refusal::UnitIdTooShort | Refusal::HoldUnfound { .. } => None,
     }
@@ -202,7 +200,7 @@ fn passing(cause: &Refusal) -> Option<SubmitError> {
 /// The request that closes the key of `request`. It keeps the key, the operations and what the key is compared by.
 pub fn closing_request(request: &Submit) -> Submit {
     Submit {
-        guards: Vec::new(), alternative: None, within: Some(HistoryWindow::Before(Timestamp(0))), ..request.clone()
+        guards: Vec::new(), within: Some(HistoryWindow::Before(Timestamp(0))), ..request.clone()
     }
 }
 

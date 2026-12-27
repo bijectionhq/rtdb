@@ -98,7 +98,7 @@ pub enum UnrecordedAnswer {
     /// RTDB does not say whether the request was applied. Only an exact retry or a closing request settles it.
     MayHaveApplied,
     /// Every guard held at this position and the request had nothing to write there.
-    RtdbSaysValidatedAt { position: u64, took_alternative: bool },
+    RtdbSaysValidatedAt { position: u64 },
 }
 
 /// The scope a caller verifies replies for.
@@ -273,7 +273,7 @@ impl<'a> ReplyVerifier<'a> {
                 Refusal::Malformed => Err(malformed()),
             },
             Wire::Validated(validated) => Ok(UnrecordedAnswer::RtdbSaysValidatedAt {
-                position: position(&validated.cut)?, took_alternative: validated.took_alternative.ok_or_else(malformed)?,
+                position: position(&validated.cut)?,
             }),
             // An applied batch always carries its digest and its proof.
             Wire::Applied(_) | Wire::Decided(_) | Wire::AnswerErased(_) | Wire::ErasedLate(_) => Err(malformed()),

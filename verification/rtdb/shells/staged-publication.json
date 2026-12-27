@@ -58,7 +58,9 @@
       }
     },
     {
-      "paths": ["rust/crates/domain/src/publication.rs"],
+      "paths": [
+        "rust/crates/domain/src/publication.rs"
+      ],
       "require": {
         "the cell manifest starts in its own domain and returns the completed digest": "fn default\\(\\) -> Self \\{\\s*Self\\(Sha256::new_with_prefix\\(b\"rtdb\\.tx/staged-publication/cell-manifest\\\\0\"\\)\\)\\s*\\}[\\s\\S]*?pub fn finish\\(self\\) -> Digest \\{\\s*self\\.0\\.finalize\\(\\)\\.into\\(\\)\\s*\\}",
         "Home and inclusive endpoints precede the length, exact name and part": "pub fn append\\(&mut self, endpoints: Option<\\(u64, u64\\)>, name: &\\[u8\\], part: &Digest\\) \\{\\s*let \\(scope, length\\) = header::frame\\(endpoints, name\\.len\\(\\)\\);\\s*match scope \\{\\s*Scope::Home\\(tag\\) => self\\.0\\.update\\(tag\\),\\s*Scope::Cell\\(tag, start, last\\) => \\{\\s*self\\.0\\.update\\(tag\\);\\s*self\\.0\\.update\\(start\\);\\s*self\\.0\\.update\\(last\\);\\s*\\}\\s*\\}\\s*self\\.0\\.update\\(length\\);\\s*self\\.0\\.update\\(name\\);\\s*self\\.0\\.update\\(part\\);\\s*\\}"
@@ -247,20 +249,9 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/publication.rs"
-      ],
-      "require": {
-        "every part contributes guards, mutations and conditional effects to one decision": "let shares: Vec<Option<Share>> = parts\\.iter\\(\\)\\.map\\(\\|part\\| part\\.condition\\.as_ref\\(\\)\\.map\\(share\\)\\)\\.collect\\(\\);\\s*let joint = condition_kind::joint\\(&shares\\);\\s*for \\(at, part\\) in parts\\.iter\\(\\)\\.enumerate\\(\\) \\{\\s*part\\.require_expected_incarnation\\(\\)\\?;\\s*if joint == \\(Joint::Mixed \\{ at \\}\\) \\{ return Err\\(PartError::MixedConditions\\); \\}\\s*\\}\\s*let on_false = gather\\(&parts, \\|part\\| part\\.on_false\\.as_slice\\(\\)\\);(?:(?!\\n\\})[\\s\\S])*?Condition::Guards\\(group\\)\\) => group\\.guards\\(\\)(?:(?!\\n\\})[\\s\\S])*?Condition::Adds\\(group\\)\\) => group\\.adds\\(\\)(?:(?!\\n\\})[\\s\\S])*?guards: gather\\(&parts, \\|part\\| part\\.guards\\.as_slice\\(\\)\\),\\s*ops: gather\\(&parts, \\|part\\| part\\.primary\\.as_slice\\(\\)\\), alternative, within,[\\s\\S]*?gathered::gathered\\(&lists\\)\\.into_iter\\(\\)\\.cloned\\(\\)\\.collect\\(\\)",
-        "the staging directory includes every sealed proposal in its protected unit set": "(?s)pub fn new_units\\(&self\\) -> BTreeSet<Vec<u8>> \\{\\s*let mut units = rtdb_typed::submit::new_units\\(self\\.ops\\(\\), self\\.condition_adds\\(\\)\\);\\s*units\\.extend\\(self\\.stage_binding_refs\\(\\)\\.map\\(\\|\\(_, binding\\)\\| binding\\.intent\\.unit\\(\\)\\.bytes\\(\\)\\)\\);\\s*units\\s*\\}.*?pub fn stage_binding_refs\\(.*?self\\.ops\\(\\)\\.enumerate\\(\\)\\.flat_map\\(\\|\\(ordinal, op\\)\\| \\{\\s*op\\.binding_refs\\(\\)\\.iter\\(\\)\\.enumerate\\(\\)\\.map\\(move \\|\\(index, binding\\)\\| \\{\\s*\\(StageBindingLocation \\{ mutation_ordinal: ordinal as u32, binding_ref_index: index as u32 \\}, binding\\)",
-        "Stage registers newly carried units in both arms and condition creates": "fn\\s*ops\\(&self\\)\\s*->\\s*impl\\s*Iterator<Item\\s*=\\s*&Mutation>\\s*\\{\\s*self\\.primary\\.iter\\(\\)\\.chain\\(&self\\.on_false\\)[\\s\\S]*?self\\.ops\\(\\)\\.any\\(\\|op\\|\\s*matches!\\(op,\\s*Mutation::Erase\\(_\\)\\)\\)[\\s\\S]*?pub\\s*fn\\s*validate_stage\\([\\s\\S]*?if\\s*self\\.carries_erasure\\(\\)\\s*\\{\\s*return\\s*Err\\(PartError::WriterControl\\);\\s*\\}[\\s\\S]*?let mut units = BTreeSet::new\\(\\);\\s*for op in self\\.ops\\(\\) \\{\\s*match op \\{\\s*Mutation::Put \\{ row, \\.\\. \\} => units\\.extend\\(row\\.units\\.iter\\(\\)\\.cloned\\(\\)\\),\\s*Mutation::Delete \\{ units: carried, \\.\\. \\} \\| Mutation::Retract \\{ units: carried, \\.\\. \\} => units\\.extend\\(carried\\.iter\\(\\)\\.cloned\\(\\)\\),\\s*Mutation::PutBound \\{ row, \\.\\. \\} => \\{\\s*units\\.extend\\(row\\.units\\.iter\\(\\)\\.cloned\\(\\)\\);\\s*units\\.extend\\(op\\.binding_refs\\(\\)\\.iter\\(\\)\\.map\\(\\|binding\\| binding\\.intent\\.unit\\(\\)\\.bytes\\(\\)\\)\\);\\s*\\}\\s*Mutation::Add\\(add\\) => \\{\\s*units\\.extend\\(add\\.units_on_create\\.iter\\(\\)\\.cloned\\(\\)\\);\\s*units\\.extend\\(add\\.bindings\\.iter\\(\\)\\.map\\(\\|binding\\| binding\\.intent\\.unit\\(\\)\\.bytes\\(\\)\\)\\);\\s*\\}\\s*_ => \\{\\}\\s*\\}\\s*\\}\\s*for add in self\\.condition_adds\\(\\) \\{\\s*units\\.extend\\(add\\.units_on_create\\.iter\\(\\)\\.cloned\\(\\)\\);\\s*\\}[\\s\\S]*?Ok\\(StageUnits \\{ units, bound, looked_up: None \\}\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/typed/src/submit.rs"
       ],
       "require": {
-        "each carrier supplies all its original references to Submit and Stage": "(?s)pub fn binding_refs\\(&self\\) -> &\\[crate::erase::binding::BindingRef\\] \\{\\s*match self \\{\\s*Self::PutBound \\{ bindings, \\.\\. \\} \\|\\s*Self::Add\\(BoundedAdd\\s*\\{\\s*bindings,\\s*\\.\\.\\s*\\}\\)\\s*=> bindings,\\s*_ => &\\[\\],\\s*\\}\\s*\\}.*?pub fn binding_points\\(&self\\) -> impl Iterator<Item = &crate::erase::binding::BindingRef> \\{\\s*self\\.all_ops\\(\\)\\.flat_map\\(Mutation::binding_refs\\)",
         "a condition's adds carry no unit binding for Stage to miss": "\\&\\&\\s+adds\\.iter\\(\\)\\.all\\(\\|add\\|\\s+add\\.overflow\\s+==\\s+Overflow::Refuse\\s+\\&\\&\\s+add\\.bindings\\.is_empty\\(\\)\\)\\)\\.then_some\\("
       }
     },
@@ -383,9 +374,8 @@
         "rust/crates/adapter-api/src/typed/append.rs"
       ],
       "require": {
-        "the append charge includes every kind of choice": "let charge = match alternative\\.and_then\\(\\|alt\\| alt\\.condition\\.as_ref\\(\\)\\) \\{\\s*Some\\(Condition::Guards\\(group\\)\\) => ConditionCharge::Guards\\(group\\.guards\\.len\\(\\)\\),\\s*Some\\(Condition::Adds\\(group\\)\\) => ConditionCharge::Mutations\\(group\\.adds\\.len\\(\\)\\),\\s*Some\\(Condition::RequireUnique\\(_\\)\\) => ConditionCharge::Mutations\\(1\\),\\s*Some\\(Condition::RequireUniqueAll\\(group\\)\\) => ConditionCharge::Mutations\\(group\\.tuples\\.len\\(\\)\\),\\s*None => ConditionCharge::Absent,\\s*\\};",
-        "ordinary counter mutations validate their own ordered bindings and conditions reject bindings": "(?s)Some\\(Op::PutBound\\(bound\\)\\) => \\{\\s*table\\(bound\\.carrier\\.as_ref\\(\\)\\.and_then\\(\\|put\\| put\\.table\\.as_ref\\(\\)\\)\\)\\?;\\s*ordered_bindings\\(&bound\\.bindings, mutation_index\\)\\?;.*?Some\\(Op::Add\\(add\\)\\) => \\{\\s*bounded_add\\(add\\)\\?;\\s*if let Some\\(bindings\\) = append_step::counter_bindings\\(&add\\.bindings\\) \\{\\s*ordered_bindings\\(bindings, mutation_index\\)\\?;\\s*\\}\\s*\\}.*?for add in &group\\.adds \\{\\s*bounded_add\\(add\\)\\?;\\s*if let Some\\(fault\\) = append_step::condition_counter\\(\\s*proto::Overflow::try_from\\(add\\.overflow\\) == Ok\\(proto::Overflow::Refuse\\), add\\.bindings\\.len\\(\\),\\s*\\) \\{\\s*return Err\\(invalid_request_status\\(match fault",
-        "a false arm states its condition and draws its mutations from the same envelope": "(?s)pub fn framing\\(.*?let \\(guard_count, mutation_count\\) = append_step::record_counts\\(\\s*request\\.guards\\.len\\(\\), charge, arm_observations\\(request\\)\\.count\\(\\),\\s*request\\.mutations\\.len\\(\\), alternative\\.map_or\\(0, \\|alt\\| alt\\.on_false\\.len\\(\\)\\),\\s*\\);\\s*let records = SubmitRecords \\{ guards: guard_count, mutations: mutation_count \\};\\s*let envelope = limits\\(request\\.expect_versions\\.is_some\\(\\)\\);\\s*if !records\\.within\\(envelope\\) \\{\\s*return Err\\(AppendEnvelopeError::EnvelopeExceeded\\);.*?None => \\{\\s*return Err\\(invalid_request_status\\(\"missing adapter alternative condition\"\\)\\.into\\(\\)\\);\\s*\\}\\s*\\}\\s*mutations\\(&alternative\\.on_false\\)\\?;"
+        "the append charge counts guards and mutations": "let \\(guard_count, mutation_count\\) = \\(request\\.guards\\.len\\(\\), request\\.mutations\\.len\\(\\)\\);",
+        "atomic adds require a table": "Some\\(Op::AtomicAdd\\(d\\)\\) => table\\(d\\.table\\.as_ref\\(\\)\\)\\?"
       }
     },
     {
@@ -394,14 +384,6 @@
       ],
       "require": {
         "Submit ingress selects the submission envelope": "match append::framing\\(request, wire_bytes\\) \\{\\s*Ok\\(usage\\) => Some\\(usage\\.bytes\\),\\s*Err\\(AppendEnvelopeError::EnvelopeExceeded\\) => None,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/publication.rs"
-      ],
-      "require": {
-        "a publication with any false-arm mutations must have a joint condition": "(?s)Joint::Absent if on_false\\.is_empty\\(\\) => None,\\s*Joint::Absent => return Err\\(PartError::MissingCondition\\),.*?let alternative = condition\\.map\\(\\|condition\\| Alternative \\{ condition, on_false \\}\\);"
       }
     },
     {

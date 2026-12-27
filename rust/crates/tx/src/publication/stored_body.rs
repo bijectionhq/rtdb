@@ -67,7 +67,7 @@ mod tests {
 
     #[test]
     fn a_body_decodes_to_its_part_and_keeps_the_lease_beside_the_bytes() {
-        let part = Part::new(Vec::new(), vec![Mutation::Observe(Guard::Witnessed { sealed: vec![1; 32] })], None).unwrap();
+        let part = Part::new(vec![Guard::Witnessed { sealed: vec![1; 32] }], Vec::new()).unwrap();
         let lease = StageLease::Requested { until: Timestamp(9) };
         let sealed = StoredPartBody::seal(part.clone().with_stage_lease(Some(lease))).unwrap();
         assert_eq!(Part::decode(sealed.bytes()), Ok(part.clone()));
@@ -85,10 +85,10 @@ mod tests {
             table: TableName::new("app", "notes").unwrap(), columns: Vec::new(), indexes: Vec::new(), valid_mode: ValidMode::None,
             expires: false, place_by: None,
         };
-        let define = Part::new(Vec::new(), vec![Mutation::Define(def.clone())], None).unwrap();
+        let define = Part::new(Vec::new(), vec![Mutation::Define(def.clone())]).unwrap();
         let covered = Part::new(Vec::new(), vec![Mutation::DefineWithCoverage {
             def, visibility: None, uncovered_fields: BTreeSet::new(),
-        }], None).unwrap();
+        }]).unwrap();
         assert_eq!(covered.encode(), define.encode());
         assert_eq!(StoredPartBody::seal(covered).err(), Some(PartError::InvalidEncoding));
         assert!(StoredPartBody::seal(define).is_ok());

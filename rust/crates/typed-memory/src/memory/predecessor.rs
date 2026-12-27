@@ -58,7 +58,6 @@ pub(super) struct PredecessorView<'a> {
     changes: BTreeMap<Version, BTreeMap<Cow<'a, Predicate>, Result<TableChanges, ChangeError>>>,
     indexed_guards: BTreeMap<Option<Version>, BTreeMap<&'a Predicate, Result<IndexedGuardSelection, IndexedGuardError>>>,
     units: Vec<UnitVersion>,
-    observed_arm: Option<rtdb_typed::submit::Branch>,
     adoption: AdoptionEvidence,
     binding_time: BindingTime,
     /// The units of every row version this view handed the judge, its guard selections included: what the decision's
@@ -197,15 +196,10 @@ impl<'a> PredecessorView<'a> {
         let scope = visibility.read_scope();
         let mut view = Self {
             db, reflected, family, erased, scope, principal, retry_key: &submit.retry_key, commit_time, changes: BTreeMap::new(), indexed_guards: BTreeMap::new(),
-            units, observed_arm: None, adoption, binding_time, read_units: Default::default(), folded: Default::default(),
+            units, adoption, binding_time, read_units: Default::default(), folded: Default::default(),
         };
-        view.read_guards(submit.selection_guards());
+        view.read_guards(submit.all_guards());
         Ok(view)
-    }
-
-    pub(super) fn observe_arm(&mut self, submit: &'a Submit, branch: rtdb_typed::submit::Branch) {
-        self.read_guards(submit.arm_observations(branch));
-        self.observed_arm = Some(branch);
     }
 
     pub(super) fn prove_bindings(
@@ -555,7 +549,6 @@ impl Predecessor for PredecessorView<'_> {
         Ok(())
     }
 
-    fn arm_observations_loaded(&self, branch: rtdb_typed::submit::Branch) -> bool { self.observed_arm == Some(branch) }
 
     fn binding_time(&self) -> BindingTime { self.binding_time }
 

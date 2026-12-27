@@ -2189,7 +2189,7 @@ async fn erase_unit_as(cell: &Cell, writer: &mut WriterHandle, database: Uuid, u
             hold: None,
             requested_at: None,
         })],
-        alternative: None,
+
         within: None,
         fence_lineage: None, blinding: None,
     };

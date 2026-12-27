@@ -53,7 +53,6 @@ pub fn submit_digest(request: &proto::SubmitRequest) -> Digest {
         database_id: request.database_id.clone(),
         guards: request.guards.clone(),
         mutations: request.mutations.clone(),
-        alternative: request.alternative.clone(),
         within: request.within,
         rows: request.rows.clone(),
         incarnation: request.incarnation.clone(),
@@ -100,11 +99,10 @@ mod tests {
             attempt(&mut retried);
             assert_eq!(submit_digest(&retried), digest);
         }
-        let writes: [fn(&mut proto::SubmitRequest); 11] = [
+        let writes: [fn(&mut proto::SubmitRequest); 10] = [
             |request| request.database_id = Bytes::from_static(&[2; 16]),
             |request| request.guards.push(Default::default()),
             |request| request.mutations.push(Default::default()),
-            |request| request.alternative = Some(Default::default()),
             |request| request.within = Some(Default::default()),
             |request| request.rows.push(Default::default()),
             |request| request.incarnation = Some(proto::submit_request::Incarnation::of(Some(Bytes::from_static(&[5; 16])))),

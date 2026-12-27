@@ -15,7 +15,7 @@ use rtdb_typed::{
     model::{ColumnDef, ColumnType, Defined, Row, TableDef, TableName, ValidTime, Value},
     query::{Answer, Projection, Query, Shape},
     read::AdapterRow,
-    submit::{Alternative, Evidence, Guard, Instant, Mutation, PutRow, Refusal, Submit, Term},
+    submit::{Evidence, Guard, Instant, Mutation, PutRow, Refusal, Submit, Term},
     summary_witness::SummaryWitness,
 };
 use rtdb_unit_store::unit_store::UnitStore;
@@ -228,7 +228,7 @@ fn a_read_of_the_held_copies_between_two_of_them_shows_none_and_is_not_refused()
             pair.wall.store(time, Ordering::SeqCst);
             let request = Submit {
                 database_id: seat.db_log.bytes(), retry_key: RetryIdentity::perpetual([pair.serial; 16]).unwrap(),
-                ops, guards: vec![], alternative: None, within: None, fence_lineage: None, blinding: None,
+                ops, guards: vec![], within: None, fence_lineage: None, blinding: None,
             };
             let (receipt, _) = pair.hosted.handle().adapter_submit(
                 seat.epoch, [4; 32], request, None, DecisionScope::unrestricted(),
@@ -250,7 +250,7 @@ fn a_read_of_the_held_copies_between_two_of_them_shows_none_and_is_not_refused()
             }).collect();
             before = submit(vec![Mutation::Put { table: table(), row: PutRow {
                 id: vec![id], place: PLACE.to_vec(), units: [UNIT.to_vec()].into(), valid_from: None, valid_to: None,
-                expires: None, bound_debits: Default::default(), columns: BTreeMap::from([("body".into(), Term::Value(Value::Binary(body)))]),
+                expires: None, columns: BTreeMap::from([("body".into(), Term::Value(Value::Binary(body)))]),
             } }]).await;
         }
         let closed = submit(vec![Mutation::Erase(EraseUnits {
@@ -287,19 +287,19 @@ fn a_read_of_the_held_copies_between_two_of_them_shows_none_and_is_not_refused()
 
 impl<R: Reference> InMemoryHostedHarness<R> {
     async fn submit(&mut self, ops: Vec<Mutation>, guards: Vec<Guard>) -> Evidence {
-        self.submit_as(&DecisionScope::unrestricted(), ops, guards, None).await
+        self.submit_as(&DecisionScope::unrestricted(), ops, guards).await
     }
 
     async fn submit_as(
-        &mut self, visibility: &DecisionScope, ops: Vec<Mutation>, guards: Vec<Guard>, alternative: Option<Alternative>,
+        &mut self, visibility: &DecisionScope, ops: Vec<Mutation>, guards: Vec<Guard>,
     ) -> Evidence {
-        self.decide(visibility, ops, guards.clone(), guards, alternative).await
+        self.decide(visibility, ops, guards.clone(), guards).await
     }
 
     /// Whether the answer that `scope` holds still stands at the head.
     async fn stands(&mut self, scope: &ScopeFilter, held: &HeldAnswer) -> bool {
         let decided = self.decide(
-            &scope.clone().for_decision(), vec![], vec![held.hosted.clone()], vec![held.embedded.clone()], None,
+            &scope.clone().for_decision(), vec![], vec![held.hosted.clone()], vec![held.embedded.clone()],
         ).await;
         match decided {
             Evidence::Validated { .. } => true,
@@ -319,7 +319,6 @@ impl<R: Reference> InMemoryHostedHarness<R> {
     /// Decides one submission of one caller on both engines, which must answer alike.
     async fn decide(
         &mut self, visibility: &DecisionScope, ops: Vec<Mutation>, guards: Vec<Guard>, embedded: Vec<Guard>,
-        alternative: Option<Alternative>,
     ) -> Evidence {
         let Timestamp(time) = self.tick();
         let seat = self.hosted.handle().adapter_writer().await.unwrap();
@@ -327,7 +326,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
         key[0] = 1;
         let request = Submit {
             database_id: seat.db_log.bytes(), retry_key: RetryIdentity::perpetual(key).unwrap(),
-            ops, guards, alternative, within: None, fence_lineage: None, blinding: None,
+            ops, guards, within: None, fence_lineage: None, blinding: None,
         };
         let submitted = self.hosted.handle().adapter_submit(
             seat.epoch, [4; 32], request.clone(), None, visibility.clone(),
@@ -362,7 +361,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
     }
 
     async fn apply(&mut self, ops: Vec<Mutation>) -> u64 {
-        assert!(self.submit(ops, vec![]).await.applied_primary());
+        assert!(self.submit(ops, vec![]).await.applied());
         self.embedded.cut().basis.position()
     }
 
@@ -830,7 +829,7 @@ fn put(id: u32, seq: i64, valid: Option<(i64, i64)>) -> Mutation {
     Mutation::Put { table: table(), row: PutRow {
         id: id.to_be_bytes().to_vec(), place: PLACE.to_vec(), units: BTreeSet::new(),
         valid_from: valid.map(|(from, _)| Instant::At(from)), valid_to: valid.map(|(_, to)| Instant::At(to)),
-        expires: None, bound_debits: Default::default(),
+        expires: None,
         columns: BTreeMap::from([("seq".into(), Term::Value(Value::Int64(seq)))]),
     }}
 }
@@ -1197,7 +1196,7 @@ pub fn unchanged_guards_distinguish_disjoint_writes_from_conflicts<R: Reference>
         let since = pair.apply(vec![define(false)]).await;
         let guard = Guard::Unchanged { predicate: point(1).predicate, since };
         pair.apply(vec![put(2, 2, None)]).await;
-        assert!(pair.submit(vec![put(1, 1, None)], vec![guard.clone()]).await.applied_primary());
+        assert!(pair.submit(vec![put(1, 1, None)], vec![guard.clone()]).await.applied());
         let refused = pair.submit(vec![put(3, 3, None)], vec![guard]).await;
         assert!(matches!(refused, Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
         let after_conflict = pair.embedded.cut().basis.position();
@@ -1275,16 +1274,16 @@ pub fn callers_limited_to_labels_get_one_decision<R: Reference>() {
             (&one, vec![edit(PLACE, Op::Point(10))], Some(protected())),
         ];
         for (at, (caller, ops, refusal)) in steps.into_iter().enumerate() {
-            let answer = pair.submit_as(caller, ops, vec![], None).await;
+            let answer = pair.submit_as(caller, ops, vec![]).await;
             match refusal {
                 Some(refusal) => assert_eq!(answer, Evidence::Unrecorded(refusal), "step {at}"),
-                None => assert!(answer.applied_primary(), "step {at}: {answer:?}"),
+                None => assert!(answer.applied(), "step {at}: {answer:?}"),
             }
         }
 
         let since = pair.embedded.cut().basis.position();
         let guard = Guard::Unchanged { predicate: scan(1, None, false).predicate, since };
-        assert_eq!(pair.submit_as(&two, vec![sample(OTHER, 30)], vec![guard], None).await, Evidence::Unrecorded(protected()));
+        assert_eq!(pair.submit_as(&two, vec![sample(OTHER, 30)], vec![guard]).await, Evidence::Unrecorded(protected()));
     });
 }
 
@@ -1347,14 +1346,14 @@ pub fn a_guard_tells_a_reader_of_labels_nothing_of_a_hidden_row<R: Reference>() 
         let protected = || Evidence::Unrecorded(Refusal::ProtectedRowUnreadable);
         for id in [HIDDEN, MISSING] {
             for guard in [absent(id), Guard::Unchanged { predicate: point(id).predicate, since }] {
-                assert_eq!(pair.submit_as(&caller, vec![], vec![guard.clone()], None).await, protected(), "row {id}: {guard:?}");
+                assert_eq!(pair.submit_as(&caller, vec![], vec![guard.clone()]).await, protected(), "row {id}: {guard:?}");
             }
         }
         for guards in [vec![], vec![absent(HIDDEN)]] {
-            assert_eq!(pair.submit_as(&caller, vec![put_labelled(HIDDEN, 11, PLACE)], guards, None).await, protected());
+            assert_eq!(pair.submit_as(&caller, vec![put_labelled(HIDDEN, 11, PLACE)], guards).await, protected());
         }
-        let written = pair.submit_as(&caller, vec![put_labelled(MISSING, 90, PLACE)], vec![absent(MISSING)], None).await;
-        assert!(written.applied_primary(), "{written:?}");
+        let written = pair.submit_as(&caller, vec![put_labelled(MISSING, 90, PLACE)], vec![absent(MISSING)]).await;
+        assert!(written.applied(), "{written:?}");
 
         let page = scan(10, None, false);
         let ids = |answer: Answer<AdapterRow>| {
@@ -1579,14 +1578,14 @@ pub fn a_unique_claim_tells_nothing_of_a_hidden_holder<R: Reference>() {
         for (index, values) in [
             ("by_seq", seq(10)), ("by_seq", seq(20)), ("by_seq", seq(99)), ("by_label", label(OTHER, 10)), ("by_label", label(OTHER, 99)),
         ] {
-            let answer = pair.submit_as(&caller, vec![unique(index, values.clone())], vec![], None).await;
+            let answer = pair.submit_as(&caller, vec![unique(index, values.clone())], vec![]).await;
             assert_eq!(answer, Evidence::Unrecorded(Refusal::ConstraintAboveWriter), "{index} {values:?}");
         }
         let claim = |value| vec![unique("by_label", label(PLACE, value)), put_labelled(3, value, PLACE)];
-        assert_eq!(pair.submit_as(&caller, claim(20), vec![], None).await,
+        assert_eq!(pair.submit_as(&caller, claim(20), vec![]).await,
             Evidence::Unrecorded(Refusal::Duplicate { table: table(), index: "by_label".into(), mutation: Some(0) }));
-        let claimed = pair.submit_as(&caller, claim(10), vec![], None).await;
-        assert!(claimed.applied_primary(), "{claimed:?}");
+        let claimed = pair.submit_as(&caller, claim(10), vec![]).await;
+        assert!(claimed.applied(), "{claimed:?}");
     });
 }
 
@@ -2135,12 +2134,12 @@ fn instant_series_writer_cuts_and_compacted_blocks_agree() {
             let seat = pair.hosted.handle().adapter_writer().await.unwrap();
             let request = Submit {
                 database_id: seat.db_log.bytes(), retry_key: RetryIdentity::perpetual([i as u8 + 1; 16]).unwrap(),
-                ops, guards: vec![], alternative: None, within: None, fence_lineage: None, blinding: None,
+                ops, guards: vec![], within: None, fence_lineage: None, blinding: None,
             };
             let (receipt, _) = pair.hosted.handle().adapter_submit(
                 seat.epoch, [4; 32], request, None, DecisionScope::unrestricted(),
             ).await.unwrap();
-            assert!(receipt.adapter.as_ref().unwrap().applied_primary(), "{:?}", receipt.adapter);
+            assert!(receipt.adapter.as_ref().unwrap().applied(), "{:?}", receipt.adapter);
             cuts.push(receipt.basis.version());
         }
         pair.writer.flush().await.unwrap();
@@ -2213,9 +2212,9 @@ pub fn hot_delta_ordered_cuts<R: Reference>() {
     run(R::create(*ID.as_bytes()), async |mut pair| {
         pair.apply(vec![define(false)]).await;
         let seed = pair.apply(vec![put(1, 48, None)]).await;
-        let delta = |amount| Mutation::Delta(rtdb_typed::submit::FieldDelta {
+        let delta = |amount| Mutation::AtomicAdd(rtdb_typed::submit::AtomicAdd {
             table: table(), place: PLACE.to_vec(), id: 1u32.to_be_bytes().to_vec(), column: "seq".into(),
-            delta: amount, min_bound: Some(0), max_bound: None,
+            delta: amount, min: Some(0), max: None,
         });
         assert_eq!(pair.submit(vec![delta(-1), delta(-48)], vec![]).await,
             Evidence::Unrecorded(Refusal::CounterBound { mutation: 1 }));

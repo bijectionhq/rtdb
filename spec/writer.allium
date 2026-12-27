@@ -393,19 +393,19 @@ rule ReleaseAbandonedPublication {
 
 -- A directory leaf binds one cell range and part name to its bounded body pages, digest and charge.
 -- Home is an explicit unsplit cell, and a row with a logical place is checked against its full cell coordinate.
--- Both mutation arms and the condition's adds contribute row addresses to the check.
+-- The check covers every row address in the mutations.
 -- The charge includes the canonical cell address, part name and body.
 -- The charge includes each unit digest in the part descriptor and its unit-prefixed key in the custody tree.
 -- A reverse key consists of the 32-byte unit digest, one zero separator and the full directory address.
 -- Together with the descriptor digest this costs 99 bytes plus the cell and name for a perpetual receipt, or 106 bytes plus the cell and name for a bounded receipt.
 -- Stage, replacement, ordered release, scoped erasure and restore compute the same charge from the encoded key. Overflow refuses the edit.
--- Stage indexes the protected units of row data contributed by either arm and by the condition's counter creations.
+-- Stage indexes the protected units of the submitted row data.
 -- A bound put contributes every sealed proposal as well as its explicit attachments, at its carrier's writing cell.
--- Stage checks closure and registers custody for those bytes without judging or creating the binding; Publish judges the selected arm at its predecessor.
+-- Stage checks closure and registers custody for those bytes without judging or creating the binding; Publish judges the batch at its predecessor.
 -- Stage supplies the protected unit digests and their exact writing cells to the registration coordinator.
 -- A protected unit occurring in two cells of one place can require a marker at each cell's owner.
 -- Only Publish can carry an erase alongside staged writes.
--- Publish accepts one terminal part whose guards and selected mutations join the exact staged manifest at the ordered predecessor.
+-- Publish accepts one terminal part whose guards and mutations join the exact staged manifest at the ordered predecessor.
 -- The original publication intent binds the terminal part, and a retry with a different terminal part conflicts before released parts are opened.
 -- Stage checks folded closures and freshly reads lineage masks before allocating a protected part body.
 -- Before installing the protected Stage after page I/O, it repeats the closure check and refuses an intervening closure.

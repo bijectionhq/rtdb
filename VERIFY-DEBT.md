@@ -11476,3 +11476,13 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Reviewed by reading only.
   Every area in `contracts/verification.json` is `unproved`.
   Owes `python3 -I -B dev/lint-verification-contract.py --selftest` and `python3 -I -B dev/lint-verification-contract.py` in `dev/lint-vocabulary.sh`.
+- **refactor(submit): retire fallback batches and unify atomic adds (unverified)** — Cut #54a, 2026-12-27, source review only.
+  No generators, builds, tests, static checks or proofs ran.
+  From `rust`, run `cargo test --locked -p rtdb-tx atomic_add`, `cargo test --locked -p rtdb-typed hot_delta`, `cargo test --locked -p rtdb-adapter-server typed_submit_round_trips` and `cargo test --locked -p rtdb-typed-memory a_closed_binding`.
+  Run `cargo test --locked -p <crate> <filter>` for submit, refusal, replay, erasure, publication, counter and receipt cases in rtdb-typed, rtdb-typed-memory, rtdb-tx, rtdb-fold-persisted, rtdb-adapter-api, rtdb-adapter-server, rtdb-client-api, rtdb-client, rtdb-database, rtdb-embedded, rtdb-cell, rtdb-writer, rtdb-host, rtdb-conformance, rtdb-sim and rtdb-ffi.
+  Regenerate wire and persisted bindings, refresh the persisted-name inventory, qualify capability and conformance changes, compile affected targets and run `dev/check-static.sh`.
+  From the root run `python3 verification/rtdb/check_verus_bindings.py`, `python3 verification/in_place.py <crate>` and `python3 verification/rtdb/run_area.py <area>` for all affected entries including adapter_submit_judge, typed_engine_steps, typed_fold_core_steps, decision_encoding, sql_resolution_candidate, submit_order, kept_arm, erase_only and the adapter, record and replay step areas.
+  In `verification/rtdb` run `lake build RTDB` and qualify the affected link areas.
+  Refresh the census, inventory and trace counts and reconcile mutation controls with the new contracts.
+  Run `python3 verification/rtdb/shell_gate.py` and `python3 verification/rtdb/shell_gate.py --selftest` including atomic-add, recorded-request, staged-publication, suspension, receipt, erasure and bound checks.
+  Confirm failed guards write nothing, key and ordinal attribution survive replay, each add checks its own signed prefix including zero and overflow, missing and expired rows refuse, live rows preserve units and expiry, and declared table totals charge actual row changes.

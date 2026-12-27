@@ -159,7 +159,7 @@ async fn full_evidence_admits_an_erase_until_erasures_spend_their_reserve() {
     let mut writer = cell.writer(DATABASE, 1).await;
     let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
     let erase = |key: u8, more: Option<Mutation>| rtdb_tx::transact::GuardedWrite::adapter([4; 32], Submit {
-        fence_lineage: None, blinding: None, database_id, guards: vec![], alternative: None, within: None,
+        fence_lineage: None, blinding: None, database_id, guards: vec![], within: None,
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(),
         ops: [Mutation::Erase(EraseUnits { units: [vec![key; 8]].into(), permit: [7; 32], hold: None, requested_at: None })].into_iter().chain(more).collect(),
     });
@@ -174,13 +174,13 @@ async fn full_evidence_admits_an_erase_until_erasures_spend_their_reserve() {
     let row = |id: &[u8], unit: u8| Mutation::Put {
         table: table.clone(),
         row: rtdb_typed::submit::PutRow {
-            bound_debits: Default::default(), id: id.to_vec(), place: b"tenant".to_vec(), units: [vec![unit; 8]].into(),
+            id: id.to_vec(), place: b"tenant".to_vec(), units: [vec![unit; 8]].into(),
             valid_from: None, valid_to: None, expires: None,
             columns: [("value".to_owned(), rtdb_typed::submit::Term::Value(rtdb_typed::model::Value::Binary(vec![unit])))].into(),
         },
     };
     writer.apply_transaction(&rtdb_tx::transact::GuardedWrite::adapter([4; 32], Submit {
-        fence_lineage: None, blinding: None, database_id, guards: vec![], alternative: None, within: None,
+        fence_lineage: None, blinding: None, database_id, guards: vec![], within: None,
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(),
         ops: vec![Mutation::Define(def), row(b"a", 5)],
     })).await.unwrap();

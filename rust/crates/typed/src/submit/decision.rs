@@ -39,10 +39,9 @@ impl RefusalClass {
             | Refusal::BindingParked | Refusal::GenerationBelowFloor { .. } | Refusal::HistoryRegressed { .. }
             | Refusal::EvidenceUnavailable | Refusal::StoredContradiction { .. } | Refusal::ProtectedRowUnreadable
             | Refusal::InvalidReadWitness { .. } | Refusal::ErasedAggregateField | Refusal::InvalidPredicate { .. }
-            | Refusal::At { .. } | Refusal::ReservationDeferred { .. } | Refusal::CapacityExceeded(_) | Refusal::Unauthorized
+            | Refusal::ReservationDeferred { .. } | Refusal::CapacityExceeded(_) | Refusal::Unauthorized
             | Refusal::Unsupported { .. } | Refusal::BoundUnread { .. } | Refusal::HoldDestinationsUnread(_)
             | Refusal::Duplicate { .. } | Refusal::ConstraintAboveWriter | Refusal::UniqueUnread(_)
-            | Refusal::ArmObservationsUnread(_)
             | Refusal::IncarnationChanged | Refusal::UnitIdTooShort
             | Refusal::HoldUnfound { .. } => refusal.bound_denial().is_some().then_some(Self::Capacity),
         }
@@ -72,7 +71,7 @@ pub fn commitment(binding: &Binding, key: &RetryIdentity, outcome: &Outcome<'_>)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::{AddResult, Branch, Evidence};
+    use super::super::{AddResult, Evidence};
     use rtdb_value::{coord::{LogCut, LogId, DatabaseId, Version}, timestamp::Timestamp};
 
     fn applied() -> Evidence {
@@ -80,8 +79,8 @@ mod tests {
             head: super::super::Head {
                 cut: LogCut { log: LogId::of(DatabaseId([1; 16])), through: Version(3) }, time: Some(Timestamp(9)),
             },
-            branch: Branch::Primary, batch_digest: [2; 32],
-            adds: vec![AddResult { mutation_ordinal: 0, effective_delta: 5 }], condition_adds: Vec::new(),
+            batch_digest: [2; 32],
+            adds: vec![AddResult { mutation_ordinal: 0, effective_delta: 5 }],
             row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: vec![[4; 16]], fences: Vec::new(),
         }
     }
@@ -101,10 +100,8 @@ mod tests {
             change(&mut evidence);
             of(&evidence, None)
         };
-        seen.push(edit(|evidence| if let Evidence::Applied { branch, .. } = evidence { *branch = Branch::Alternative; }));
         seen.push(edit(|evidence| if let Evidence::Applied { batch_digest, .. } = evidence { batch_digest[0] ^= 1; }));
         seen.push(edit(|evidence| if let Evidence::Applied { adds, .. } = evidence { adds[0].effective_delta = 6; }));
-        seen.push(edit(|evidence| if let Evidence::Applied { adds, condition_adds, .. } = evidence { std::mem::swap(adds, condition_adds); }));
         seen.push(edit(|evidence| if let Evidence::Applied { erasures, .. } = evidence { erasures.clear(); }));
         seen.push(commitment(&binding(6, 2), &key, &Outcome::Applied { evidence: &base, admission: None }).unwrap());
         assert_eq!(Binding::from_bytes(&binding(6, 2).to_bytes()), binding(6, 2));

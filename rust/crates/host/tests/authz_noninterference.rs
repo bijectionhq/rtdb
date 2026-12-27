@@ -287,7 +287,7 @@ impl World {
             database: database.into(),
             database_id: database_id(database).to_vec().into(),
             retry_identity: Some(data::RetryKey { kind: Some(data::retry_key::Kind::Perpetual(vec![retry_key; 16].into())) }),
-            mutations: ops.map(|op| data::Mutation { op: Some(op), bound_debits: Vec::new() }).collect(),
+            mutations: ops.map(|op| data::Mutation { op: Some(op) }).collect(),
             rows: vec![data::TableRows {
                 table: Some(table(name)),
                 arrow_ipc: typed::rows::encode(&definition, &rows, None).unwrap(),
@@ -320,7 +320,7 @@ impl World {
                 op: Some(data::mutation::Op::Put(data::Put {
                     table: Some(table(TYPED_GOVERNED)), row: Some(0), ..Default::default()
                 })),
-                bound_debits: Vec::new(),
+
             }],
             rows: vec![data::TableRows {
                 table: Some(table(TYPED_GOVERNED)),

@@ -4,7 +4,7 @@ use rtdb_value::{coord::{DatabaseId, HOME_OWNER}, id::{Iid, PlacementClass}};
 use rtdb_fold_persisted::history::held_copies_step::HeldCopiesStep;
 use rtdb_domain::retry_identity::same_slot;
 use super::*;
-use rtdb_typed::{erase::binding::{self, BindingDecision, BindingIntent, BindingPoint, BindingRef, BoundUnit}, judge::bounded_add};
+use rtdb_typed::{erase::binding::{self, BindingDecision, BindingIntent, BindingPoint, BindingRef, BoundUnit}};
 use super::licence::{Asks, By, Change, Occasion, Ruling, licensed, names, ruling};
 
 use crate::transact::erasure_ids as erasures;
@@ -77,9 +77,9 @@ struct Asked<'a> {
 }
 
 impl<'a> Asked<'a> {
-    fn by(ops: &'a [adapter::Mutation], adds: &[adapter::BoundedAdd]) -> Self {
+    fn by(ops: &'a [adapter::Mutation]) -> Self {
         Self {
-            rows: adapter::row_addresses(ops, adds), removals: removals_of(ops), erases: erases_of(ops),
+            rows: adapter::row_addresses(ops), removals: removals_of(ops), erases: erases_of(ops),
             dropped: ops.iter().filter_map(|op| match op { adapter::Mutation::DropTable { table, .. } => Some(table), _ => None }).collect(),
             holds: ops.iter().any(|op| matches!(op, adapter::Mutation::Erase(erase) if erase.hold.is_some())),
         }
@@ -186,18 +186,18 @@ pub(in crate::transact) fn check_record(
     }
     if submit.names_sweep().is_some() && (
         !adapter.maintenance().and_then(adapter::Submit::sweep_entries).is_some_and(|entries| entries.iter().all(|entry| entry.expires <= receipt.system_time.0))
-        || !matches!(frame.outcome(), BatchOutcome::Writes { branch: adapter::Branch::Primary, .. })
+        || !matches!(frame.outcome(), BatchOutcome::Writes { .. })
     ) {
         return Err(invalid_record());
     }
     if submit.names_bound_reclaim().is_some() && (
         adapter.maintenance().and_then(adapter::Submit::bound_reclaim).is_none()
-        || !matches!(frame.outcome(), BatchOutcome::Writes { branch: adapter::Branch::Primary, .. })
+        || !matches!(frame.outcome(), BatchOutcome::Writes { .. })
     ) {
         return Err(invalid_record());
     }
     if submit.names_bound_seed().is_some() && (
-        !matches!((adapter.maintenance().and_then(adapter::Submit::bound_seed), frame.outcome()), (Some(page), BatchOutcome::Writes { branch: adapter::Branch::Primary, writes, .. })
+        !matches!((adapter.maintenance().and_then(adapter::Submit::bound_seed), frame.outcome()), (Some(page), BatchOutcome::Writes { writes, .. })
             if seeds_only(page, writes))
     ) {
         return Err(invalid_record());
@@ -206,7 +206,7 @@ pub(in crate::transact) fn check_record(
         !adapter.maintenance().and_then(adapter::Submit::index_stage_expiry).is_some_and(|expiry| {
             !rtdb_index::lifecycle::stage_live_at(receipt.system_time.0, expiry.expires_at_micros)
         })
-        || !matches!(frame.outcome(), BatchOutcome::Writes { branch: adapter::Branch::Primary, writes, .. }
+        || !matches!(frame.outcome(), BatchOutcome::Writes { writes, .. }
             if matches!(writes.as_slice(), [adapter::Write::Define {
                 def, lineage: adapter::Lineage::Evolves { adds, staged, .. }, visibility: None, ..
             }, ends @ ..] if adds.is_empty() && ends.iter().all(|write| matches!(write, adapter::Write::Put { table, .. }
@@ -216,12 +216,12 @@ pub(in crate::transact) fn check_record(
         return Err(invalid_record());
     }
     match frame.outcome() {
-        BatchOutcome::Writes { branch, writes, adds: added, condition_adds, row_deadlines, cancelled, erasures, .. } => {
+        BatchOutcome::Writes { writes, adds: added, row_deadlines, cancelled, erasures, .. } => {
             let cut = receipt.timed_cut();
             if manifest.is_some() && tx.staging_settlement().is_none() {
                 return Err(invalid_record());
             }
-            let ops = adapter.applied_ops(*branch).ok_or_else(invalid_record)?;
+            let ops = adapter.applied_ops().ok_or_else(invalid_record)?;
             frame.check_empty_order(adapter)?;
             check_binding_writes(ops, writes, &tx.effects, receipt.basis.version(), view)?;
             let operations = super::super::fences::selected_fence_operations(ops);
@@ -245,17 +245,16 @@ pub(in crate::transact) fn check_record(
             }
             tx.metadata.check_generation_floors(ops)?;
             let unexplained = check_changes(
-                adapter.sole(), ops, adapter.condition_adds(), condition_adds, writes, receipt.system_time, occasion,
+                adapter.sole(), ops, writes, receipt.system_time, occasion,
             )?;
             let mut adds = added.iter();
             let mut erased = erasures.as_slice();
             let mut deadlines = row_deadlines.iter();
             for (ordinal, op) in ops.iter().enumerate() {
-                if let adapter::Mutation::Add(spec) = op {
+                if let adapter::Mutation::AtomicAdd(spec) = op {
                     let add = adds.next().ok_or_else(invalid_record)?;
-                    let refuses = spec.overflow == rtdb_index::total::Overflow::Refuse;
                     if !record_step::answers_operation(add.mutation_ordinal, ordinal)
-                        || !bounded_add::may_apply(refuses, spec.delta, add.effective_delta)
+                        || spec.delta != add.effective_delta
                     {
                         return Err(invalid_record());
                     }
@@ -277,7 +276,7 @@ pub(in crate::transact) fn check_record(
                 return Err(invalid_record());
             }
             use rtdb_fold_persisted::history::CounterDecision;
-            let owner = submit.owner_counter_settlement().filter(|_| !adapter.has_alternative())
+            let owner = submit.owner_counter_settlement()
                 .map_or(HOME_OWNER, |settlement| settlement.serving_owner);
             let edit = tx.metadata.owner_counter_edit();
             if owner == HOME_OWNER {
@@ -557,8 +556,8 @@ pub(in crate::transact) fn check_record(
             {
                 return Err(invalid_record());
             }
-            if let Some((branch, disclosure)) = cause.bound_denial() {
-                check_bound_crossing(adapter.kept_ops(), adapter.condition_adds(), branch, disclosure)?;
+            if let Some(disclosure) = cause.bound_denial() {
+                check_bound_crossing(adapter.kept_ops(), disclosure)?;
             }
         }
 
@@ -677,25 +676,51 @@ impl<'w> Rulings<'w> {
     }
 }
 
-/// Checks each write of an applied arm against the operations of the arm and the rows that a page names, which needs no prior
-/// row. `sole` is the submission where nothing of it was withheld, and `condition` the adds of its condition with their
-/// `results`. It answers the changes that no operation names, which a replay reports.
+/// Check writes against the submitted mutations and report unexplained changes.
 fn check_changes<'w>(
-    sole: Option<&adapter::Submit>, ops: &[adapter::Mutation], condition: &[adapter::BoundedAdd], results: &[adapter::AddResult],
+    sole: Option<&adapter::Submit>, ops: &[adapter::Mutation],
     writes: &'w [adapter::Write], time: Timestamp, occasion: Occasion,
 ) -> Result<BTreeSet<(&'w TableName, Change)>> {
     let page = sole.and_then(adapter::Submit::sweep_entries);
     if let Some(entries) = page { check_sweep(entries, writes)?; }
     let reclaimed = sole.and_then(adapter::Submit::bound_reclaim);
     if let Some(rows) = reclaimed { check_bound_reclaim(rows, writes)?; }
+    if ops.iter().any(|op| matches!(op, adapter::Mutation::AtomicAdd(_))) {
+        check_atomic_adds(ops, writes, time)?;
+    }
     let ended = Ended::by(writes);
-    let asked = Asked::by(ops, condition);
+    let asked = Asked::by(ops);
     let mut rulings = Rulings { by: decided_by(page.is_some(), reclaimed.is_some()), occasion, unexplained: BTreeSet::new() };
     for write in writes {
         if !rulings.allow(write, &asked, &ended, time) { return Err(invalid_record()); }
     }
-    check_condition_adds(condition, results, writes, time)?;
     Ok(rulings.unexplained)
+}
+
+/// Consume row images in mutation order so an earlier put cannot stand in for an add on the same key.
+fn check_atomic_adds(ops: &[adapter::Mutation], writes: &[adapter::Write], time: Timestamp) -> Result<()> {
+    let mut puts = writes.iter().filter_map(|write| match write {
+        adapter::Write::Put { table, row } => Some((table, row)),
+        _ => None,
+    });
+    for op in ops {
+        let (table, place, id) = match op {
+            adapter::Mutation::Put { table, row } | adapter::Mutation::PutBound { table, row, .. } =>
+                (table, &row.place, &row.id),
+            adapter::Mutation::AtomicAdd(add) => (&add.table, &add.place, &add.id),
+            _ => continue,
+        };
+        let (_, row) = puts.find(|(target, row)| *target == table && &row.place == place && &row.id == id)
+            .ok_or_else(invalid_record)?;
+        let adapter::Mutation::AtomicAdd(add) = op else { continue; };
+        let Some(typed::Value::Int64(next)) = row.columns.get(&add.column) else { return Err(invalid_record()); };
+        if !row.valid.contains(time.0) || !row.live_at(time.0)
+            || !rtdb_typed::judge::atomic_add::may_reach(add.delta, *next, add.min.unwrap_or(i64::MIN), add.max.unwrap_or(i64::MAX))
+        {
+            return Err(invalid_record());
+        }
+    }
+    Ok(())
 }
 
 /// Whether `op` changes a row that one of `writes` names, an index of a written table, or the definition of one. The check
@@ -732,48 +757,22 @@ fn lowers_a_write(writes: &[adapter::Write], op: &LoweredOp) -> bool {
 /// judge over a predecessor of its own holds no head that a whole record could follow.
 #[cfg(test)]
 pub(crate) fn check_decision(submit: &adapter::Submit, batch: &rtdb_typed::judge::PreparedBatch) -> Result<()> {
-    let kept = |branch| Ok::<_, Anomaly>((submit.selected_ops(branch).ok_or_else(invalid_record)?, submit.selected_adds(branch)));
     match batch.outcome() {
-        BatchOutcome::Writes { branch, writes, condition_adds, .. } => {
-            let (ops, condition) = kept(*branch)?;
-            let sole = (submit.guards.is_empty() && submit.alternative.is_none()).then_some(submit);
+        BatchOutcome::Writes { writes, .. } => {
+            let ops = submit.ops.as_slice();
+            let sole = submit.guards.is_empty().then_some(submit);
             if let Some(page) = sole.and_then(adapter::Submit::bound_seed) && !seeds_only(page, writes) { return Err(invalid_record()); }
-            check_changes(sole, ops, condition, condition_adds, writes, batch.time(), Occasion::BeforeAppend)?;
+            check_changes(sole, ops, writes, batch.time(), Occasion::BeforeAppend)?;
             let lowered = lower(writes, &closed_units(ops), batch.position().0, batch.time(), &|_| false)?;
             if lowered.iter().all(|op| lowers_a_write(writes, op)) { Ok(()) } else { Err(invalid_record()) }
         }
         BatchOutcome::Refused(cause) => {
             let basis = Basis::new([0; 16], batch.position().0);
             reclaim_effects(batch.reclaimed_bounds(), Cut { basis, system_time: batch.time() })?;
-            let Some((branch, disclosure)) = cause.bound_denial() else { return Ok(()) };
-            let (ops, condition) = kept(branch)?;
-            check_bound_crossing(ops, condition, branch, disclosure)
+            let Some(disclosure) = cause.bound_denial() else { return Ok(()) };
+            check_bound_crossing(&submit.ops, disclosure)
         }
     }
-}
-
-/// Frame decoding checks the contiguous result ordinals. Bind every one to
-/// the selected request and the corresponding put before any arm edits.
-/// A follower has no opening row with which to rejudge the condition.
-fn check_condition_adds(
-    condition: &[adapter::BoundedAdd], results: &[adapter::AddResult], writes: &[adapter::Write], time: Timestamp,
-) -> Result<()> {
-    if condition.len() != results.len() || writes.len() < condition.len() { return Err(invalid_record()); }
-    for ((add, result), write) in condition.iter().zip(results).zip(writes) {
-        check_condition_add(add, result, write, time)?;
-    }
-    Ok(())
-}
-
-fn check_condition_add(add: &adapter::BoundedAdd, result: &adapter::AddResult, write: &adapter::Write, time: Timestamp) -> Result<()> {
-    let adapter::Write::Put { table, row } = write else { return Err(invalid_record()) };
-    let Some(typed::Value::Int64(next)) = row.columns.get(&add.column) else { return Err(invalid_record()) };
-    if result.effective_delta != add.delta || table != &add.table || row.place != add.place || row.id != add.id
-        || !row.live_at(time.0) || !bounded_add::may_reach(add.delta, *next, add.min, add.max)
-    {
-        return Err(invalid_record());
-    }
-    Ok(())
 }
 
 /// A stale page may skip a row or end a subset of its expiry postings. After its rows come the folds of what expired and the
@@ -852,43 +851,23 @@ fn seed_advances(seed: &rtdb_typed::bound::SeedRow, page: &adapter::BoundSeedPag
 }
 
 fn check_bound_crossing(
-    ops: &[adapter::Mutation], adds: &[adapter::BoundedAdd], branch: adapter::Branch, disclosure: &adapter::CapacityDisclosure,
+    ops: &[adapter::Mutation], disclosure: &adapter::CapacityDisclosure,
 ) -> Result<()> {
-    use adapter::{Mutation, SubmitSite};
-    let group = adapter::BoundGroup {
-        table: disclosure.table.clone(),
-        index: disclosure.index.clone(),
-        scope: disclosure.scope.clone(),
-    };
+    use adapter::Mutation;
     let crossing = disclosure.first_crossing.ok_or_else(invalid_record)?;
-    let index = crossing.mutation_index as usize;
-    let (debits, contributes) = match crossing.site {
-        SubmitSite::Condition => (
-            adds.get(index).map(|add| &add.bound_debits),
-            disclosure.contributors.condition_adds.contains(&crossing.mutation_index),
-        ),
-        site if site == SubmitSite::from(branch) => (
-            ops.get(index).and_then(Mutation::bound_debits),
-            disclosure.contributors.mutations.contains(&crossing.mutation_index),
-        ),
-        _ => return Err(invalid_record()),
-    };
-    if !contributes
-        || !debits.is_some_and(|debits| debits.groups().contains(&group))
+    if !record_step::tells_room(disclosure.full, crossing.headroom)
+        || !disclosure.contributors.mutations.contains(&crossing.mutation_index)
     {
         return Err(invalid_record());
     }
-    check_disclosed(disclosure, crossing.headroom, ops.len(), adds.len())
-}
-
-/// A disclosure tells the room of its bound, and names only contributors among `ops` operations and `adds` adds.
-fn check_disclosed(disclosure: &adapter::CapacityDisclosure, headroom: u64, ops: usize, adds: usize) -> Result<()> {
-    if !replay_w32_step::discloses(
-        record_step::tells_room(disclosure.full, headroom),
-        record_step::ordinals_fit(disclosure.contributors.mutations.last().copied(), ops),
-        record_step::ordinals_fit(disclosure.contributors.condition_adds.last().copied(), adds),
-    ) {
-        return Err(invalid_record());
+    for &ordinal in &disclosure.contributors.mutations {
+        let table = match ops.get(ordinal as usize).ok_or_else(invalid_record)? {
+            Mutation::Put { table, .. } | Mutation::PutBound { table, .. }
+            | Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => table,
+            Mutation::AtomicAdd(add) => &add.table,
+            _ => return Err(invalid_record()),
+        };
+        if *table != disclosure.table { return Err(invalid_record()); }
     }
     Ok(())
 }
@@ -897,59 +876,29 @@ fn check_disclosed(disclosure: &adapter::CapacityDisclosure, headroom: u64, ops:
 mod tests {
     use super::*;
     use super::super::licence::Licence;
-    use adapter::{Alternative, BoundContributors, BoundCrossing, BoundDebits,
-        BoundedAdd, BoundedAddGroup, Branch, CapacityDisclosure, Condition, Mutation, SubmitSite};
+    use adapter::Mutation;
 
     #[test]
-    fn replay_needs_each_condition_occurrence_even_when_the_net_is_zero() {
+    fn replay_needs_a_live_in_bounds_image_for_each_atomic_add() {
         let table = TableName::new("app", "stock").unwrap();
-        let add = |id, delta| BoundedAdd {
-            table: table.clone(), place: vec![1], id: vec![id], column: "units".into(), delta,
-            min: 0, max: 10, overflow: rtdb_index::total::Overflow::Refuse, expires: Some(12),
-            units_on_create: BTreeSet::new(), bound_debits: BoundDebits::default(), bindings: Vec::new(),
-        };
-        let put = |id| adapter::Write::Put { table: table.clone(), row: typed::Row {
-            place: vec![1], id: vec![id], units: BTreeSet::new(), valid: typed::ValidTime::ALWAYS,
-            expires: Some(12), columns: [("units".into(), typed::Value::Int64(2))].into(),
-        }};
-        let condition = [add(1, 1), add(2, 0), add(3, -1)];
-        let results = [
-            adapter::AddResult { mutation_ordinal: 0, effective_delta: 1 },
-            adapter::AddResult { mutation_ordinal: 1, effective_delta: 0 },
-            adapter::AddResult { mutation_ordinal: 2, effective_delta: -1 },
-        ];
-        let writes = [put(1), put(2), put(3)];
-        assert!(check_condition_adds(&condition, &results, &writes, Timestamp(11)).is_ok());
-        assert!(check_condition_adds(&condition, &[], &writes, Timestamp(11)).is_err());
-        assert!(check_condition_adds(&condition, &results, &writes[..2], Timestamp(11)).is_err());
-        assert!(check_condition_adds(&condition, &results, &[put(1), put(3), put(2)], Timestamp(11)).is_err());
-        assert!(check_condition_adds(&condition, &results, &writes, Timestamp(12)).is_err());
-        assert!(check_condition_adds(&[], &[], &[], Timestamp(11)).is_ok());
-        assert!(check_condition_adds(&[], &results, &writes, Timestamp(11)).is_err());
-    }
-
-    /// An older build gave the row that an add creates all of valid time, whatever slices the row had beside it.
-    #[test]
-    fn a_created_counter_replays_over_all_of_valid_time_and_over_a_gap() {
-        let table = TableName::new("app", "stock").unwrap();
-        let add = BoundedAdd {
-            table: table.clone(), place: vec![1], id: vec![2], column: "units".into(), delta: 1,
-            min: 0, max: 10, overflow: rtdb_index::total::Overflow::Refuse, expires: None,
-            units_on_create: BTreeSet::new(), bound_debits: BoundDebits::default(), bindings: Vec::new(),
-        };
-        let result = adapter::AddResult { mutation_ordinal: 0, effective_delta: 1 };
-        for valid in [typed::ValidTime::ALWAYS, typed::ValidTime { from: 5, to: Some(20) }] {
-            let writes = [adapter::Write::Put { table: table.clone(), row: typed::Row {
-                place: vec![1], id: vec![2], units: BTreeSet::new(), valid, expires: None,
-                columns: [("units".into(), typed::Value::Int64(1))].into(),
-            } }];
-            for occasion in [Occasion::BeforeAppend, Occasion::Recorded] {
-                let ops = [Mutation::Add(add.clone())];
-                assert!(check_changes(None, &ops, &[], &[], &writes, Timestamp(11), occasion).unwrap().is_empty());
-                assert!(check_changes(None, &[], std::slice::from_ref(&add), std::slice::from_ref(&result), &writes, Timestamp(11), occasion)
-                    .unwrap().is_empty());
-            }
-        }
+        let add = Mutation::AtomicAdd(rtdb_typed::submit::AtomicAdd {
+            table: table.clone(), place: vec![1], id: vec![2], column: "count".into(),
+            delta: 1, min: Some(0), max: Some(5),
+        });
+        let put = Mutation::Put { table: table.clone(), row: rtdb_typed::submit::PutRow {
+            place: vec![1], id: vec![2], units: BTreeSet::new(), valid_from: None, valid_to: None,
+            expires: None, columns: Default::default(),
+        } };
+        let ops = [put, add];
+        let image = |value, expires| adapter::Write::Put { table: table.clone(), row: typed::Row {
+            place: vec![1], id: vec![2], units: BTreeSet::new(), valid: typed::ValidTime::ALWAYS, expires,
+            columns: [("count".into(), typed::Value::Int64(value))].into(),
+        } };
+        let at = Timestamp(10);
+        assert!(check_atomic_adds(&ops, &[image(4, None), image(5, None)], at).is_ok());
+        assert!(check_atomic_adds(&ops, &[image(4, None)], at).is_err());
+        assert!(check_atomic_adds(&ops, &[image(4, None), image(6, None)], at).is_err());
+        assert!(check_atomic_adds(&ops, &[image(4, None), image(5, Some(10))], at).is_err());
     }
 
     #[test]
@@ -967,7 +916,7 @@ mod tests {
             Mutation::DropTable { table: other.clone(), permit: [7; 32] },
             erase(None),
         ];
-        let asked = Asked::by(&ops, &[]);
+        let asked = Asked::by(&ops);
         let unasked = Asks::default();
         assert_eq!(asked.puts(&table, key(b"one")), Asks { row: true, ..unasked });
         assert_eq!(asked.puts(&table, key(b"two")), unasked);
@@ -979,7 +928,7 @@ mod tests {
         assert!(asked.erases(&[7; 32], &[b"unit".to_vec()].into()));
         assert!(!asked.erases(&[8; 32], &[b"unit".to_vec()].into()) && !asked.erases(&[7; 32], &[b"else".to_vec()].into()));
         let holds = [erase(Some(adapter::Hold { id: vec![1; 16], at: adapter::HoldAt::Source, on: [(b"unit".to_vec(), adapter::HeldUnit::MayBeGone)].into(), rows: [].into() }))];
-        assert_eq!(Asked::by(&holds, &[]).puts(&held, key(b"two")), Asks { copies: true, ..unasked });
+        assert_eq!(Asked::by(&holds).puts(&held, key(b"two")), Asks { copies: true, ..unasked });
 
         let bounds = rtdb_typed::bound::bounds_table().table;
         for change in [Change::Put, Change::Erase, Change::Drop, Change::RemoveFromCommit] {
@@ -1058,47 +1007,6 @@ mod tests {
         assert!(check_delete(Some(&ordinary), &table, &id, Some(iid), Interval::ALL, &units).is_err());
     }
 
-    #[test]
-    fn a_crossing_requires_a_refusable_group_at_its_exact_site() {
-        let group = adapter::BoundGroup {
-            table: TableName::new("app", "stock").unwrap(), index: "item_count".into(), scope: Vec::new(),
-        };
-        let add = |group: adapter::BoundGroup, debits: Vec<adapter::BoundGroup>| BoundedAdd {
-            table: group.table.clone(), place: vec![1], id: vec![2], column: "units".into(), delta: 1,
-            min: 0, max: 10, overflow: rtdb_index::total::Overflow::Refuse,
-            expires: None, units_on_create: BTreeSet::new(),
-            bound_debits: BoundDebits::new(debits).unwrap(),
-            bindings: Vec::new(),
-        };
-        let submit = adapter::Submit {
-            fence_lineage: None, blinding: None,
-            database_id: [1; 32], retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap(), guards: Vec::new(),
-            ops: vec![Mutation::Add(add(group.clone(), Vec::new()))],
-            alternative: Some(Alternative {
-                condition: Condition::Adds(BoundedAddGroup::new(vec![add(group.clone(), vec![group.clone()])]).unwrap()),
-                on_false: Vec::new(),
-            }),
-            within: None,
-        };
-        let disclosure = CapacityDisclosure {
-            table: group.table, index: group.index, scope: group.scope, full: true,
-            contributors: BoundContributors { mutations: BTreeSet::from([0]), condition_adds: BTreeSet::from([0]) },
-            first_crossing: Some(BoundCrossing { site: SubmitSite::Condition, mutation_index: 0, headroom: 0 }),
-            exact_bound: false,
-        };
-        assert!(check_bound_crossing(&submit.ops, submit.selected_adds(Branch::Primary), Branch::Primary, &disclosure).is_ok());
-        for site in [SubmitSite::Primary, SubmitSite::Alternative] {
-            let mut changed = disclosure.clone();
-            changed.first_crossing.as_mut().unwrap().site = site;
-            assert!(check_bound_crossing(&submit.ops, submit.selected_adds(Branch::Primary), Branch::Primary, &changed).is_err());
-        }
-        let mut missing = disclosure.clone();
-        missing.contributors.condition_adds.clear();
-        assert!(check_bound_crossing(&submit.ops, submit.selected_adds(Branch::Primary), Branch::Primary, &missing).is_err());
-        let mut wrong = disclosure;
-        wrong.index = "another_total".into();
-        assert!(check_bound_crossing(&submit.ops, submit.selected_adds(Branch::Primary), Branch::Primary, &wrong).is_err());
-    }
 }
 
 fn check_delete(
@@ -1155,7 +1063,7 @@ impl<'a> Bindings<'a> {
 }
 
 /// A write that carries bindings: its table, the key of its row, the bindings, and the units that it names itself.
-type Carrier<'a> = (&'a TableName, Vec<u8>, &'a Vec<BindingRef>, Option<&'a BTreeSet<Vec<u8>>>);
+type Carrier<'a> = (&'a TableName, Vec<u8>, &'a Vec<BindingRef>, &'a BTreeSet<Vec<u8>>);
 
 /// The first stored put of each row, and every put of the frame. A batch without a carrier has a use for neither: any write of
 /// a binding in it is refused.
@@ -1185,13 +1093,9 @@ fn check_binding_writes(
     head: &rtdb_fold_persisted::head::HeadState,
 ) -> Result<()> {
     let bindings = Bindings::of(ops);
-    // Each carrier of bindings: a bound put names its exact units, and a bound add only the units it binds, since a
-    // live counter keeps its own.
     let carriers: Vec<_> = ops.iter().filter_map(|op| match op {
         adapter::Mutation::PutBound { table, row, bindings } =>
-            Some((table, rtdb_value::place::row_key(&row.place, &row.id), bindings, Some(&row.units))),
-        adapter::Mutation::Add(add) if !add.bindings.is_empty() =>
-            Some((&add.table, rtdb_value::place::row_key(&add.place, &add.id), &add.bindings, None)),
+            Some((table, rtdb_value::place::row_key(&row.place, &row.id), bindings, &row.units)),
         _ => None,
     }).collect();
     let puts = if carriers.is_empty() { Puts::default() } else { Puts::of(effects, writes) };
@@ -1331,11 +1235,8 @@ fn premises_of(
 fn check_carrier(carrier: &Carrier<'_>, puts: &BTreeMap<(&TableName, Vec<u8>), Vec<&typed::Row>>) -> Result<()> {
     let (table, key, bindings, units) = carrier;
     let bound: BTreeSet<_> = bindings.iter().map(|binding| binding.intent.unit().bytes()).collect();
-    let exact = units.map(|units| units.union(&bound).cloned().collect::<BTreeSet<_>>());
-    if bindings.is_empty() || !puts.get(&(*table, key.clone())).into_iter().flatten().any(|applied| match &exact {
-        Some(exact) => applied.units == *exact,
-        None => bound.is_subset(&applied.units),
-    }) {
+    let exact: BTreeSet<_> = units.union(&bound).cloned().collect();
+    if bindings.is_empty() || !puts.get(&(*table, key.clone())).into_iter().flatten().any(|applied| applied.units == exact) {
         return Err(invalid_record());
     }
     Ok(())

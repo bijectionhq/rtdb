@@ -32,7 +32,7 @@ async fn a_suspended_writer_refuses_every_commit_with_its_scope() {
                 place: b"tenant".to_vec(), id: b"a".to_vec(), units: Default::default(),
             },
         ],
-        alternative: None,
+
         within: None,
     };
     let refused = writer.writes().adapter_submit(epoch, [4; 32], mixed, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap_err();
@@ -55,7 +55,7 @@ async fn a_granted_erasure_passes_the_suspended_scope_only_under_erase_rights() 
     let typed = |ops: Vec<Mutation>| rtdb_tx::transact::GuardedWrite::adapter([4; 32], Submit {
         fence_lineage: None, blinding: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
-        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([6; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None,
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([6; 16]).unwrap(), guards: vec![], ops, within: None,
     });
     let erase = || Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None });
     let delete = || Mutation::Delete {
@@ -193,7 +193,7 @@ async fn a_suspended_writer_finds_erasure_past_its_fence_and_names_the_first_rec
             units: [b"unit/subject".to_vec()].into(), permit: [7; 32], hold: None,
             requested_at: None,
         })],
-        alternative: None,
+
         within: None,
     }, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap();
     let head = writer.require_prefix().unwrap().head;

@@ -607,7 +607,7 @@ impl Universe {
             database_id: LogId::of(DatabaseId(id)).bytes(),
             retry_key: retry_key(1, 1),
             guards: Vec::new(),
-            alternative: None,
+
             within: None,
             ops: define_tables(),
         };
@@ -1449,7 +1449,6 @@ impl Universe {
         let op = Mutation::Put {
             table: notes_table().clone(),
             row: PutRow {
-                bound_debits: Default::default(),
                 id: vec![entity],
                 place: PLACES[place as usize].to_vec(),
                 units: BTreeSet::from([UNITS[unit as usize].to_vec()]),
@@ -1466,7 +1465,7 @@ impl Universe {
             database_id: LogId::of(DatabaseId(slot.oracle.id)).bytes(),
             retry_key: retry_key(slot.oracle.tag, slot.oracle.retry_seq),
             guards: Vec::new(),
-            alternative: None,
+
             within: None,
             ops: vec![op],
         };
@@ -1528,7 +1527,7 @@ impl Universe {
             database_id: LogId::of(DatabaseId(slot.oracle.id)).bytes(),
             retry_key: retry_key(slot.oracle.tag, slot.oracle.retry_seq),
             guards: Vec::new(),
-            alternative: None,
+
             within: None,
             ops: vec![op],
         };
@@ -1585,7 +1584,6 @@ impl Universe {
         let op = Mutation::Put {
             table: ledger_table().clone(),
             row: PutRow {
-                bound_debits: Default::default(),
                 id: vec![entity],
                 place: PLACES[place as usize].to_vec(),
                 units: BTreeSet::from([UNITS[unit as usize].to_vec()]),
@@ -1602,7 +1600,7 @@ impl Universe {
             database_id: LogId::of(DatabaseId(slot.oracle.id)).bytes(),
             retry_key: retry_key(slot.oracle.tag, slot.oracle.retry_seq),
             guards: Vec::new(),
-            alternative: None,
+
             within: None,
             ops: vec![op],
         };
@@ -1670,12 +1668,11 @@ impl Universe {
                     database_id: LogId::of(DatabaseId(slot.oracle.id)).bytes(),
                     retry_key: retry_key(slot.oracle.tag, slot.oracle.retry_seq + 1),
                     guards: Vec::new(),
-                    alternative: None,
+
                     within: None,
                     ops: vec![Mutation::Put {
                         table: ledger_table().clone(),
                         row: PutRow {
-                            bound_debits: Default::default(),
                             id: vec![entity],
                             place: PLACES[place as usize].to_vec(),
                             units: BTreeSet::from([UNITS[old_unit as usize].to_vec()]),
@@ -1738,7 +1735,7 @@ impl Universe {
             database_id: LogId::of(DatabaseId(slot.oracle.id)).bytes(),
             retry_key: retry_key(slot.oracle.tag, slot.oracle.retry_seq),
             guards: Vec::new(),
-            alternative: None,
+
             within: None,
             ops: vec![op],
         };
@@ -1999,7 +1996,7 @@ impl Universe {
                 database_id: LogId::of(DatabaseId(slot.oracle.id)).bytes(),
                 retry_key: retry_key(slot.oracle.tag, slot.oracle.retry_seq),
                 guards: Vec::new(),
-                alternative: None,
+
                 within: None,
                 ops: vec![Mutation::Erase(EraseUnits {
                     units: BTreeSet::from([UNITS[unit as usize].to_vec()]),

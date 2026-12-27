@@ -127,7 +127,7 @@ pub trait Database: Send + Sync {
     async fn retire_scope(&self, retry_key: RetryIdentity, scope: EraseUnits) -> Result<Decision, SubmitError> {
         self.submit(&Submit {
             database_id: LogId::of(self.id()).bytes(), retry_key, guards: Vec::new(), ops: vec![Mutation::Erase(scope)],
-            alternative: None, within: None, fence_lineage: None, blinding: None,
+            within: None, fence_lineage: None, blinding: None,
         }).await
     }
 }

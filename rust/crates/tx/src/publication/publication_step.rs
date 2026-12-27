@@ -20,38 +20,10 @@ pub(crate) fn single_cell(number: Option<u64>) -> Option<(u64, u64)> {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        arm is None ==> out.0 is None && out.1@.len() == 0,
-        arm matches Some(pair) ==> out == (Some(pair.0), pair.1),
-))]
-pub(crate) fn split_arm<C, M>(arm: Option<(C, Vec<M>)>) -> (Option<C>, Vec<M>) {
-    match arm {
-        Some((condition, ops)) => (Some(condition), ops),
-        None => (None, Vec::new()),
-    }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> (adds_procedure != Some(true)),
-))]
-pub(crate) fn fragment_allowed(adds_procedure: Option<bool>) -> bool {
-    !matches!(adds_procedure, Some(true))
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
         out <==> (sweep || reclaim || seed || expire || fence),
 ))]
 pub(crate) fn writer_control(sweep: bool, reclaim: bool, seed: bool, expire: bool, fence: bool) -> bool {
     sweep || reclaim || seed || expire || fence
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> (guards != 0 || condition),
-))]
-pub(crate) fn reads_condition(guards: usize, condition: bool) -> bool {
-    guards != 0 || condition
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -74,24 +46,3 @@ pub(crate) fn placement<'a, T>(declared: Option<&'a T>, catalog: &'a T) -> &'a T
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires !primary ==> call_requires(fallback, ()),
-    ensures
-        primary ==> out,
-        !primary ==> call_ensures(fallback, (), out),
-))]
-pub(crate) fn reads_arms<F: FnOnce() -> bool>(primary: bool, fallback: F) -> bool {
-    if primary { true } else { fallback() }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        group matches Some(guards) ==> out == guards,
-        group is None ==> out@.len() == 0,
-))]
-pub(crate) fn stage_guards<T>(group: Option<&[T]>) -> &[T] {
-    match group {
-        Some(guards) => guards,
-        None => &[],
-    }
-}

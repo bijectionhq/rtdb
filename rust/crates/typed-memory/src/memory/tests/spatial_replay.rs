@@ -65,7 +65,7 @@ fn judge(db: &mut MemoryDatabase, time: u8, guard: Guard) -> Result<Evidence, Re
     let submit = Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-        guards: vec![guard], ops: Vec::new(), alternative: None, within: None,
+        guards: vec![guard], ops: Vec::new(), within: None,
     };
     db.submit(&submit, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))
 }

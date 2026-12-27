@@ -6,7 +6,7 @@
 //! live decision installs the same record, so both leave one state.
 
 use super::{*, ancestry::{Ancestry, Step}, decided_step};
-use rtdb_typed::submit::{ArmEffects, Branch, Commitments, HistoryWindow, Part, WindowSide};
+use rtdb_typed::submit::{ArmEffects, Commitments, HistoryWindow, Part, WindowSide};
 use rtdb_domain::{retry_identity::RetryIdentity, table_versions::VersionMask};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -37,20 +37,16 @@ impl Identity {
             content(&mut writer).map_err(|_| Refusal::EvidenceUnavailable)?;
             Ok::<Digest, Refusal>(writer.finalize())
         };
-        let condition = submit.alternative.as_ref().map(|alternative| &alternative.condition);
         Ok(Self {
             database_id: submit.database_id,
             retry_key: submit.retry_key.clone(),
             within: submit.within,
             fence_lineage: submit.fence_lineage.clone(),
             parts: Commitments {
-                premises: (!submit.guards.is_empty() || condition.is_some()).then(|| commit(Part::Premises, &|into| {
-                    bincode::serialize_into(into, &(&submit.guards, condition, submit.procedure_digest()))
+                premises: (!submit.guards.is_empty()).then(|| commit(Part::Premises, &|into| {
+                    bincode::serialize_into(into, &submit.guards)
                 })).transpose()?,
                 primary: commit(Part::Primary, &|into| bincode::serialize_into(into, &submit.ops))?,
-                alternative: submit.alternative.as_ref().map(|alternative| commit(Part::Alternative, &|into| {
-                    bincode::serialize_into(into, &alternative.on_false)
-                })).transpose()?,
             },
         })
     }
@@ -99,11 +95,11 @@ impl DecidedSubmit {
         let fingerprint = *prepared.fingerprint();
         let reclaimed = prepared.reclaimed_bounds().to_vec();
         let (recorded, writes, arm) = match prepared.into_outcome() {
-            BatchOutcome::Writes { branch, writes, adds, condition_adds, row_deadlines, cancelled, erasures, .. } => {
-                let ops = request.selected_ops(branch).ok_or(Refusal::EvidenceUnavailable)?;
+            BatchOutcome::Writes { writes, adds, row_deadlines, cancelled, erasures, .. } => {
+                let ops = request.ops.as_slice();
                 let arm = ArmEffects::of(ops, &row_deadlines)?;
                 (Recorded::Applied {
-                    head, branch, batch_digest: fingerprint, adds, condition_adds, row_deadlines, cancelled, erasures,
+                    head, batch_digest: fingerprint, adds, row_deadlines, cancelled, erasures,
                     fences: Vec::new(),
                 }, writes, arm)
             }
@@ -133,7 +129,7 @@ impl DecidedSubmit {
     /// though it publishes no data dependency. The host need only retain
     /// this residual alongside its own lifecycle records.
     pub fn receipt_only_cover(&self) -> Option<u64> {
-        decided_w29_step::residual_cover(self.branch().is_some(), self.stamps_state(), self.cover)
+        decided_w29_step::residual_cover(self.applied(), self.stamps_state(), self.cover)
     }
 
     fn stamps_state(&self) -> bool {
@@ -155,11 +151,8 @@ impl DecidedSubmit {
         }
     }
 
-    pub(super) fn branch(&self) -> Option<Branch> {
-        match &self.recorded {
-            Recorded::Applied { branch, .. } => Some(*branch),
-            Recorded::Refused { .. } => None,
-        }
+    pub(super) fn applied(&self) -> bool {
+        matches!(self.recorded, Recorded::Applied { .. })
     }
 
     pub(super) fn erases(&self) -> bool { matches!(&self.recorded, Recorded::Applied { erasures, .. } if !erasures.is_empty()) }
@@ -181,7 +174,7 @@ impl DecidedSubmit {
     }
 
     /// What an applied arm wrote, without the bounds a refusal reclaimed.
-    pub(super) fn applied_writes(&self) -> &[Write] { if self.branch().is_some() { &self.writes } else { &[] } }
+    pub(super) fn applied_writes(&self) -> &[Write] { if self.applied() { &self.writes } else { &[] } }
 
     /// The one form a journal keeps. It holds content of the rows written, and of a denied scope that the answer names.
     pub fn encode(&self) -> Result<Vec<u8>> {
@@ -275,7 +268,7 @@ impl MemoryDatabase {
         let advance = version_change(decided.applied_writes(), decided.erases());
         let (state, effects) = self.stage(decided, &advance, carries, &erased)?;
         self.commit(decided, state, effects, &mut family, &erased)?;
-        self.settle_pins(&decided.principal, &decided.request.retry_key, decided.branch() == Some(Branch::Primary));
+        self.settle_pins(&decided.principal, &decided.request.retry_key, decided.applied());
         Ok(decided.answer())
     }
 
@@ -368,7 +361,7 @@ impl MemoryDatabase {
         let time = head.time.ok_or(Refusal::EvidenceUnavailable)?;
         state.generation_floors.join(&decided.arm.raised());
         state.custody_edep = decided_step::custody_edep_next(state.custody_edep, decided.cover, decided.stamps_state());
-        if decided_step::decides_interests(decided.branch().is_some(), decided.arm.interests.is_empty(), state.interests.is_empty()) {
+        if decided_step::decides_interests(decided.applied(), decided.arm.interests.is_empty(), state.interests.is_empty()) {
             self.react(decided, &mut state, &effects).map_err(|error| Refusal::Interest(Box::new(error)))?;
         }
         let erasures = decided.own_erasures();
@@ -377,7 +370,7 @@ impl MemoryDatabase {
             None => BTreeSet::new(),
         };
         self.publish(position.0, state, effects, &Step::Decided {
-            receipt: &decided.receipt_key(), fingerprint: &decided.fingerprint, branch: decided.branch(),
+            receipt: &decided.receipt_key(), fingerprint: &decided.fingerprint, applied: decided.applied(),
         });
         let receipt = if decided.withheld {
             MemoryReceipt::Redacted { position }

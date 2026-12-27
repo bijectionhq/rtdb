@@ -1,6 +1,6 @@
 use std::{collections::VecDeque, future::Future, pin::pin, sync::Mutex, task::{Context, Poll, Waker}};
 
-use rtdb_typed::submit::{Branch, Evidence, Head, HistoryWindow, SubmitSite, WindowSide};
+use rtdb_typed::submit::{Evidence, Head, HistoryWindow, WindowSide};
 use rtdb_value::{coord::LogCut, error::{NotFoundKind, OutcomeEffect, UnavailableKind}};
 
 use super::*;
@@ -56,14 +56,14 @@ fn units() -> EraseUnits {
 fn request() -> Submit {
     Submit {
         database_id: LogId::of(ID).bytes(), retry_key: RetryIdentity::perpetual([3; 16]).unwrap(), guards: Vec::new(),
-        ops: vec![Mutation::Erase(units())], alternative: None, within: None, fence_lineage: None, blinding: None,
+        ops: vec![Mutation::Erase(units())], within: None, fence_lineage: None, blinding: None,
     }
 }
 
 pub(crate) fn applied() -> Evidence {
     Evidence::Applied {
-        head: Head { cut: LogCut { log: LogId::of(ID), through: Version(4) }, time: Some(Timestamp(9)) }, branch: Branch::Primary,
-        batch_digest: [2; 32], adds: vec![], condition_adds: vec![], row_deadlines: vec![], cancelled: vec![], erasures: vec![],
+        head: Head { cut: LogCut { log: LogId::of(ID), through: Version(4) }, time: Some(Timestamp(9)) },
+        batch_digest: [2; 32], adds: vec![], row_deadlines: vec![], cancelled: vec![], erasures: vec![],
         fences: vec![],
     }
 }
@@ -127,7 +127,7 @@ fn a_scope_is_retired_by_one_erase_under_the_callers_key() {
 #[test]
 fn a_refusal_that_judges_nothing_is_no_decision() {
     assert!(matches!(Decision::of(Err(Refusal::EvidenceUnavailable)), Err(SubmitError::NotApplied(_))));
-    assert!(matches!(Decision::of(Ok(Evidence::Unrecorded(Refusal::BindingParked.at(SubmitSite::Primary)))), Err(SubmitError::NotApplied(_))));
+    assert!(matches!(Decision::of(Ok(Evidence::Unrecorded(Refusal::BindingParked))), Err(SubmitError::NotApplied(_))));
     assert!(matches!(Decision::of(Err(Refusal::KeyExpired)), Err(SubmitError::Forgotten(_))));
     assert!(matches!(Decision::of(Err(Refusal::RetryUnverifiable { position: Version(3) })), Err(SubmitError::Forgotten(_))));
 }

@@ -148,7 +148,7 @@ pub const WIDER: &[Workload] = &[
     Workload {
         name: "typed-rows",
         writes: &[
-            Write::Submit(&[Typed::Define, put("a", "one"), held("b", "two", "unit/two")]), Write::Submit(&[Typed::Add("n", 4)]), Write::Flush,
+            Write::Submit(&[Typed::Define, put("n", "counter"), put("a", "one"), held("b", "two", "unit/two")]), Write::Submit(&[Typed::Add("n", 4)]), Write::Flush,
             Write::Submit(&[Typed::Put { id: "a", value: "one for a while", unit: None, valid: Some((10, 20)) }, Typed::Add("n", -1)]),
             Write::Submit(&[Typed::Delete("b"), Typed::Global("release")]), Write::Flush, Write::Submit(&[put("c", "tail")]),
         ],
@@ -176,9 +176,8 @@ pub fn at(index: usize) -> i64 {
 
 /// The typed submission of `ops` at step `index`.
 fn submission(ops: &[Typed], index: usize) -> rtdb_typed::submit::Submit {
-    use rtdb_index::total::Overflow;
     use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value as CellValue};
-    use rtdb_typed::submit::{BoundedAdd, EraseUnits, Instant, Mutation, PutRow, Submit, Term};
+    use rtdb_typed::submit::{AtomicAdd, EraseUnits, Instant, Mutation, PutRow, Submit, Term};
 
     const PLACE: &[u8] = b"home";
     let table = TableName::new("app", "rows").unwrap();
@@ -192,15 +191,15 @@ fn submission(ops: &[Typed], index: usize) -> rtdb_typed::submit::Submit {
         Typed::Put { id, value, unit, valid } => Mutation::Put {
             table: table.clone(),
             row: PutRow {
-                bound_debits: Default::default(), id: id.as_bytes().to_vec(), place: PLACE.to_vec(),
+                id: id.as_bytes().to_vec(), place: PLACE.to_vec(),
                 units: unit.iter().map(|unit| unit.as_bytes().to_vec()).collect(),
                 valid_from: valid.map(|(from, _)| Instant::At(from)), valid_to: valid.map(|(_, to)| Instant::At(to)), expires: None,
-                columns: [("value".to_owned(), Term::Value(CellValue::Utf8(value.into())))].into(),
+                columns: [("value".to_owned(), Term::Value(CellValue::Utf8(value.into()))), ("count".to_owned(), Term::Value(CellValue::Int64(0)))].into(),
             },
         },
-        Typed::Add(id, delta) => Mutation::Add(BoundedAdd {
-            bound_debits: Default::default(), table: table.clone(), place: PLACE.to_vec(), id: id.as_bytes().to_vec(), column: "count".into(),
-            delta, min: 0, max: 100, overflow: Overflow::Refuse, expires: None, units_on_create: Default::default(), bindings: Vec::new(),
+        Typed::Add(id, delta) => Mutation::AtomicAdd(AtomicAdd {
+            table: table.clone(), place: PLACE.to_vec(), id: id.as_bytes().to_vec(), column: "count".into(),
+            delta, min: Some(0), max: Some(100),
         }),
         Typed::Delete(id) => Mutation::Delete { table: table.clone(), place: PLACE.to_vec(), id: id.as_bytes().to_vec(), units: Default::default() },
         Typed::Erase(unit) => Mutation::Erase(EraseUnits { units: [unit.as_bytes().to_vec()].into(), permit: [7; 32], hold: None, requested_at: None }),
@@ -210,7 +209,7 @@ fn submission(ops: &[Typed], index: usize) -> rtdb_typed::submit::Submit {
         fence_lineage: None, blinding: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(DATABASE.into_bytes())).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([(index as u8).wrapping_add(1).max(1); 16]).unwrap(),
-        guards: Vec::new(), ops, alternative: None, within: None,
+        guards: Vec::new(), ops, within: None,
     }
 }
 

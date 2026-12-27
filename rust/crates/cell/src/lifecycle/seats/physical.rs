@@ -33,7 +33,7 @@ async fn submit(seat: &Seat, retry: u8, ops: Vec<Mutation>) -> Result<(u64, i64)
     let binding = writer.adapter_writer().await?;
     let request = Submit {
         fence_lineage: None, blinding: None, database_id: binding.db_log.bytes(),
-        retry_key: RetryIdentity::perpetual([retry; 16])?, guards: vec![], ops, alternative: None, within: None,
+        retry_key: RetryIdentity::perpetual([retry; 16])?, guards: vec![], ops, within: None,
     };
     let (receipt, _) = writer.adapter_submit(binding.epoch, [14; 32], request,
         None, DecisionScope::unrestricted()).await?;
@@ -246,7 +246,7 @@ impl Seats {
             let request = Submit {
                 fence_lineage: None, blinding: None, database_id: binding.db_log.bytes(),
                 retry_key: RetryIdentity::perpetual([retry; 16])?, guards: vec![],
-                ops: starts.map(|at| put(id, at)).into(), alternative: None, within: None,
+                ops: starts.map(|at| put(id, at)).into(), within: None,
             };
             let (receipt, frame) = writer.adapter_submit(binding.epoch, [14; 32], request.clone(),
                 None, DecisionScope::unrestricted()).await?;

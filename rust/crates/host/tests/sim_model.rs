@@ -1959,19 +1959,19 @@ async fn verify_cold_parquet_corruption_controls(
 async fn typed_batches(world: &World) {
     use rtdb_tx::transact::batches::{ACTOR, Batch, Batches, FENCE, Feature, possible};
     use rtdb_index::projection::OtherBuild;
-    use rtdb_typed::{erase::binding, submit::{Alternative, Evidence, Mutation, Submit}};
+    use rtdb_typed::{erase::binding, submit::{Evidence, Mutation, Submit}};
     use {rtdb_value::coord::{DatabaseId, LogId}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}};
 
     const QUARTER: i64 = 5_000;
     const ROWS: &str = "SELECT _id, amount, note FROM app.pairs FOR SYSTEM_TIME AS OF $1 FOR VALID_TIME ALL";
 
     /// Submits `ops` under one retry key until the writer answers, and says when they applied.
-    async fn submit(world: &World, key: u64, ops: Vec<Mutation>, alternative: Option<Alternative>) -> Option<i64> {
+    async fn submit(world: &World, key: u64, ops: Vec<Mutation>) -> Option<i64> {
         let submit = Submit {
             fence_lineage: Batches::fence_lineage(&ops), blinding: None,
             database_id: LogId::of(DatabaseId::from(world.placed.database_id(DB))).bytes(),
             retry_key: RetryIdentity::perpetual(key.to_be_bytes().repeat(2)).unwrap(),
-            guards: Vec::new(), ops, alternative, within: None,
+            guards: Vec::new(), ops, within: None,
         };
         let mut last = None;
         for attempt in 0..WRITER_RETRIES {
@@ -2070,7 +2070,7 @@ async fn typed_batches(world: &World) {
     }
     let mut key = 0x7E1D_0000;
     let mut next_key = || { key += 1; key };
-    let mut at = submit(world, next_key(), Batches::define_shared(), None).await.expect("the bindings and the series have their tables");
+    let mut at = submit(world, next_key(), Batches::define_shared()).await.expect("the bindings and the series have their tables");
     let head = world.placed.seat(DB).maintenance().applied_head().await.unwrap();
     let subject = rtdb_tx::typed::placer::place_row(&head, &binding::table(), &Batches::subject_key()).unwrap();
     let rtdb_domain::cell::Cell::At(cell) = subject else { panic!("a binding has a cell") };
@@ -2097,19 +2097,18 @@ async fn typed_batches(world: &World) {
         }
         if !batches.defined {
             batches.now = at;
-            at = submit(world, next_key(), batches.define(), None).await.expect("the features make a table");
+            at = submit(world, next_key(), batches.define()).await.expect("the features make a table");
             batches.defined = true;
             batches.now = at;
             let rows = batches.refill();
-            at = submit(world, next_key(), rows, None).await.unwrap_or(at);
+            at = submit(world, next_key(), rows).await.unwrap_or(at);
         }
         tokio::time::sleep(Duration::from_micros(rng.below(8 * QUARTER as u64))).await;
         world.sync_keeper_clock();
         batches.now = i64::try_from(world.started.elapsed().as_micros()).unwrap_or(i64::MAX).max(at);
         if batches.applies(batch) {
             let ops = batches.ops(batch);
-            let alternative = batches.alternative(batch);
-            if let Some(applied) = submit(world, next_key(), ops, alternative).await {
+            if let Some(applied) = submit(world, next_key(), ops).await {
                 at = applied;
                 batches.applied(batch);
                 replayable.insert(batch);
@@ -2149,7 +2148,7 @@ async fn typed_batches(world: &World) {
     replayed(world, &batches, &replayable).await;
     batches.now = i64::try_from(world.started.elapsed().as_micros()).unwrap_or(i64::MAX).max(at);
     let ops = batches.ops(Batch::Put);
-    at = submit(world, next_key(), ops, None).await.unwrap_or(at);
+    at = submit(world, next_key(), ops).await.unwrap_or(at);
     let before = rows(world, at).await;
     world.flush_checked("typed-final").await;
     world.restart().await;
@@ -3361,7 +3360,7 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
                     retry_key: retry,
                     guards,
                     ops,
-                    alternative: None,
+
                     within: None,
                 };
                 handle
@@ -3386,7 +3385,6 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
                 let put = adapter::Mutation::Put {
                     table: table.clone(),
                     row: adapter::PutRow {
-                        bound_debits: Default::default(),
                         id: place.clone(),
                         place: place.clone(),
                         units: Default::default(),
@@ -3419,7 +3417,6 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
                 let put = adapter::Mutation::Put {
                     table: table.clone(),
                     row: adapter::PutRow {
-                        bound_debits: Default::default(),
                         id: mutated_place.clone(),
                         place: mutated_place.clone(),
                         units: Default::default(),

@@ -24,7 +24,7 @@ fn main() -> io::Result<()> {
         indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
     });
     let put = Mutation::Put { table: table.clone(), row: PutRow {
-        bound_debits: Default::default(), id: vec![1], place: b"one".to_vec(),
+        id: vec![1], place: b"one".to_vec(),
         units: Default::default(), valid_from: None, valid_to: None, expires: None,
         columns: BTreeMap::from([("body".into(), Term::Value(Value::Utf8("hello".into())))]),
     } };
@@ -33,7 +33,7 @@ fn main() -> io::Result<()> {
         token[1] = time;
         let request = Submit {
             database_id: LogId::of(DatabaseId(id)).bytes(), retry_key: RetryIdentity::perpetual(token).unwrap(),
-            guards: vec![], alternative: None, within: None, ops: vec![op], fence_lineage: None, blinding: None,
+            guards: vec![], within: None, ops: vec![op], fence_lineage: None, blinding: None,
         };
         let decision = db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))?;
         if !matches!(decision, Ok(Evidence::Applied { .. })) {

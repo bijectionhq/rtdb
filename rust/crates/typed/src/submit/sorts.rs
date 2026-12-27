@@ -1,6 +1,6 @@
 //! What each operation of a submission asks of its decision, told by its sort alone.
 //!
-//! A submission asks for whatever one of its operations asks for, in either arm.
+//! A submission asks for whatever one of its operations asks for.
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]

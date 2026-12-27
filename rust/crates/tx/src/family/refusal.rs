@@ -3,7 +3,7 @@
 use rtdb_index::lifecycle::{SectionCoverage, StageLease};
 use rtdb_typed::generation_floor::GenerationFloor;
 use rtdb_typed::submit::{
-    BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, Refusal, SubmitSite, WindowSide,
+    BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, Refusal, WindowSide,
 };
 use rtdb_value::{
     coord::Version as LogVersion,
@@ -21,28 +21,8 @@ mod refusal_step;
 
 use refusal_step::{Disclosure, disclosure, indices_rise, optional_ordinal, ordinal, owner_fits};
 
-fn submit_site(site: SubmitSite) -> i32 {
-    (match site {
-        SubmitSite::Condition => proto::SubmitSite::Condition,
-        SubmitSite::Primary => proto::SubmitSite::Primary,
-        SubmitSite::Alternative => proto::SubmitSite::Alternative,
-    }) as i32
-}
-
-fn submit_site_of(site: i32) -> Result<SubmitSite> {
-    match proto::SubmitSite::try_from(site) {
-        Ok(proto::SubmitSite::Condition) => Ok(SubmitSite::Condition),
-        Ok(proto::SubmitSite::Primary) => Ok(SubmitSite::Primary),
-        Ok(proto::SubmitSite::Alternative) => Ok(SubmitSite::Alternative),
-        _ => Err(invalid("A refusal names an invalid submission site")),
-    }
-}
-
 pub(crate) fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal> {
-    let (site, cause) = refusal.site_and_cause();
-    let kind = cause_kind(cause)?;
-    let site = site.map(submit_site);
-    Ok(proto::AdapterRefusal { kind: Some(kind), site })
+    Ok(proto::AdapterRefusal { kind: Some(cause_kind(refusal)?) })
 }
 
 /// The stored form of a cause. This match names every cause, so a new one has to say which of them records it, or that none does.
@@ -59,12 +39,11 @@ fn cause_kind(cause: &Refusal) -> Result<Kind> {
         | Refusal::IncompatibleDefinition { .. } => table_kind(cause),
         Refusal::Duplicate { .. } | Refusal::CapacityExceeded(_) => index_kind(cause),
         Refusal::HistoryRegressed { .. } | Refusal::StoredContradiction { .. } | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness { .. } | Refusal::ErasedAggregateField
-        | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_) | Refusal::ArmObservationsUnread(_) | Refusal::HoldDestinationsUnread(_)
+        | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_) | Refusal::HoldDestinationsUnread(_)
         | Refusal::ConstraintAboveWriter | Refusal::Interest(_) | Refusal::IncarnationChanged | Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. }
         | Refusal::Unauthorized | Refusal::Unsupported { .. } | Refusal::BindingClosed { .. } | Refusal::BindingConflict { .. } | Refusal::BindingProposalExpired { .. }
         | Refusal::BindingUnread { .. } | Refusal::BindingParked | Refusal::DescendantBindingUnread { .. } | Refusal::BindingProbeRetired
         | Refusal::InvalidPredicate { .. } | Refusal::UnitIdTooShort | Refusal::HoldUnfound { .. } => Err(unrecorded()),
-        Refusal::At { .. } => Err(invalid("A refusal has more than one submission site")),
     }
 }
 
@@ -170,11 +149,9 @@ fn index_kind(cause: &Refusal) -> Result<Kind> {
                 scope: disclosure.scope.iter().map(typed::value).collect(),
                 full: Some(disclosure.full),
                 contributing_mutation_indices: disclosure.contributors.mutations.iter().copied().collect(),
-                contributing_condition_add_indices: disclosure.contributors.condition_adds.iter().copied().collect(),
                 first_crossing: disclosure.first_crossing.map(|crossing| proto::adapter_refusal::capacity_exceeded::Crossing {
                     mutation_index: Some(crossing.mutation_index),
                     headroom: Some(crossing.headroom),
-                    site: submit_site(crossing.site),
                 }),
                 exact_bound: Some(disclosure.exact_bound),
             }),
@@ -185,8 +162,7 @@ fn index_kind(cause: &Refusal) -> Result<Kind> {
 
 pub(crate) fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refusal> {
     let cause = cause_of(required(refusal.kind, "a refusal's kind")?)?;
-    let site = refusal.site.map(submit_site_of).transpose()?;
-    Ok(if let Some(site) = site { cause.at(site) } else { cause })
+    Ok(cause)
 }
 
 /// The cause that a stored refusal names. This match names every stored kind, so a new one has to say which of them reads it.
@@ -318,7 +294,7 @@ fn stage_held_of(held: proto::adapter_refusal::StageHeld) -> Result<Refusal> {
 }
 
 fn capacity_disclosure_of(capacity: proto::adapter_refusal::CapacityExceeded) -> Result<Option<CapacityDisclosure>> {
-    let ordered = indices_rise(&capacity.contributing_mutation_indices) && indices_rise(&capacity.contributing_condition_add_indices);
+    let ordered = indices_rise(&capacity.contributing_mutation_indices);
     match disclosure(capacity.full, ordered, capacity == proto::adapter_refusal::CapacityExceeded::default()) {
         Disclosure::Stated { full } => stated_bound_of(capacity, full).map(Some),
         Disclosure::Withheld => Ok(None),
@@ -335,7 +311,6 @@ fn stated_bound_of(capacity: proto::adapter_refusal::CapacityExceeded, full: boo
         exact_bound: required(capacity.exact_bound, "whether a refused bound is exact")?,
         contributors: BoundContributors {
             mutations: capacity.contributing_mutation_indices.into_iter().collect(),
-            condition_adds: capacity.contributing_condition_add_indices.into_iter().collect(),
         },
         first_crossing: capacity.first_crossing.map(bound_crossing_of).transpose()?,
     })
@@ -343,7 +318,6 @@ fn stated_bound_of(capacity: proto::adapter_refusal::CapacityExceeded, full: boo
 
 fn bound_crossing_of(crossing: proto::adapter_refusal::capacity_exceeded::Crossing) -> Result<BoundCrossing> {
     Ok(BoundCrossing {
-        site: submit_site_of(crossing.site)?,
         mutation_index: required(crossing.mutation_index, "the crossing mutation of a bound")?,
         headroom: required(crossing.headroom, "the headroom of a bound")?,
     })

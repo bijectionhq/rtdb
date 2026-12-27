@@ -909,7 +909,7 @@ The census keys the totals by the keyed id of the table, so it stores no name an
 A caller that wants totals by place reads `PlaceCensus` or its own rows, because RTDB keeps no declared grouping.
 The census holds what is there at a cut: live keys and the logical bytes of keys, values and index entries.
 It keeps no sum over time and no counter of its own, because metering and billing are a caller's concern: a caller reads the census when it wants to and adds up what it reads.
-A `BoundedAdd` column is an ordinary typed value, which a caller reads as it reads any row.
+An `AtomicAdd` column is an ordinary typed value, which a caller reads as it reads any row.
 
 `TableStorageTotals` answers the live rows and the logical bytes of each table at a cut and a moment `as_of`, and it answers `HeadChanged` without totals where the caller expected another head version.
 No batch after the cut is timed below `as_of`, neither by its census moment nor by its commit time.

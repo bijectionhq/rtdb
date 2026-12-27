@@ -18,7 +18,7 @@ use crate::transact::batches::{self, ACTOR, Batch, Batches, DESCENDANT, FENCE, F
 use rtdb_typed::{
     erase::binding::{self, AdoptionBirth, AdoptionEvidence, BindingIntent, BindingRef, BoundUnit, DescendantBindingProbe},
     fence::FenceRegister,
-    submit::{Alternative, BoundSeedPage, Evidence, ExpiryEntry, LedgerRow, Lineage, Mutation, Refusal, SWEEP_PRINCIPAL, Submit, Write},
+    submit::{BoundSeedPage, Evidence, ExpiryEntry, LedgerRow, Lineage, Mutation, Refusal, SWEEP_PRINCIPAL, Submit, Write},
 };
 use rtdb_fold_persisted::sections::{TextEraseCorrections, TextWriteUpdates};
 use rtdb_history::admission::SchemaAdmitted;
@@ -42,7 +42,7 @@ fn descendant_evidence(ops: &[Mutation]) -> AdoptionEvidence {
 /// What a test runs after `batch`, over the state that only `batch` makes.
 fn followers(batch: Batch) -> &'static [Batch] {
     match batch {
-        Batch::Bind | Batch::BindAdd => &[Batch::Rebind, Batch::Unbind],
+        Batch::Bind => &[Batch::Rebind, Batch::Unbind],
         Batch::Attach => &[Batch::Adopt, Batch::Unbind],
         Batch::Hold => &[Batch::Lift],
         Batch::Samples => &[Batch::Samples, Batch::EraseSamples, Batch::Samples],
@@ -99,15 +99,13 @@ impl Pairs {
         &mut self.batches
     }
 
-    fn submission(&mut self, ops: Vec<Mutation>) -> GuardedWrite { self.conditional(ops, None) }
-
-    fn conditional(&mut self, ops: Vec<Mutation>, alternative: Option<Alternative>) -> GuardedWrite {
+    fn submission(&mut self, ops: Vec<Mutation>) -> GuardedWrite {
         self.requests += 1;
         let holds = ops.iter().any(|op| matches!(op, Mutation::Erase(erase) if erase.hold.is_some()));
         let submit = Submit {
             fence_lineage: Batches::fence_lineage(&ops), blinding: None,
             database_id: rtdb_value::coord::LogId::of(BoundedSeats::DATABASE).bytes(), retry_key: test_key(&[self.requests; 16]),
-            guards: Vec::new(), ops, alternative, within: None,
+            guards: Vec::new(), ops, within: None,
         };
         let request = GuardedWrite::adapter_admitted([8; 32], submit, DecisionScope::unrestricted()).with_fence_actor(Some(ACTOR));
         // The writer captures the versions of the whole family, and this family has one member.
@@ -123,7 +121,7 @@ impl Pairs {
     /// The cause of the last refusal, where the last request that wrote nothing was refused.
     fn refusal(&self) -> Option<&Refusal> {
         match self.answered.as_ref()? {
-            Evidence::Refused(refusal) | Evidence::Unrecorded(refusal) => Some(refusal.site_and_cause().1),
+            Evidence::Refused(refusal) | Evidence::Unrecorded(refusal) => Some(refusal),
             Evidence::Applied { .. } | Evidence::Validated { .. } => None,
         }
     }
@@ -371,8 +369,7 @@ impl Pairs {
     async fn run(&mut self, batch: Batch) -> Result<bool> {
         let ops = self.next().ops(batch);
         let evidence = batch.needs_descendant().then(|| descendant_evidence(&ops));
-        let alternative = self.batches.alternative(batch);
-        let mut request = self.conditional(ops, alternative);
+        let mut request = self.submission(ops);
         if let Some(evidence) = evidence { request = request.with_binding_adoption(Arc::new(evidence)); }
         let Some(writes) = self.decide(&request).await? else { return Ok(false) };
         self.batches.applied(batch);
@@ -496,8 +493,7 @@ async fn a_log_of_a_build_with_another_analyzer_replays_and_the_next_writer_goes
         &[Batch::Put, Batch::Bind, Batch::Unbind],
         &[Batch::Erase, Batch::Put, Batch::Delete],
         &[Batch::Erase, Batch::Bind, Batch::Unbind, Batch::Put],
-        &[Batch::BindAdd, Batch::Erase, Batch::Unbind, Batch::Put],
-        &[Batch::StageText, Batch::BindAdd, Batch::Erase, Batch::Put, Batch::Unbind],
+        &[Batch::StageText, Batch::Bind, Batch::Erase, Batch::Put, Batch::Unbind],
     ] {
         let mut pairs = Pairs::opened(format!("a log of another build, {log:?},"), on.clone()).await?;
         for &batch in log { assert!(pairs.run(batch).await?, "{batch:?} applies in {log:?}"); }

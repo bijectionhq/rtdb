@@ -18,8 +18,8 @@ use rtdb_wire::told::reach::{reach, Reach};
 #[cfg(all(verus_keep_ghost, tx_area))]
 use crate::contract as rtdb_tx_contract;
 use rtdb_tx_contract::proto::{
-    self, erase_units::Spared, hold_step::Command as HoldCommand, mutation::{BindingRef, Retract}, retract_bound, typed_index_def::{total::{Bound, Limit}, Total}, typed_valid_time, AdapterSubmission, BoundedAdd, CountRange, Cut, Effects,
-    Empty, EntityId, EraseUnits, FieldDelta, Guard, GuardedWrite, HoldRelease, HoldRetain, HoldStep, LegalHold, PutRow, RetractBound,
+    self, erase_units::Spared, hold_step::Command as HoldCommand, mutation::{BindingRef, Retract}, retract_bound, typed_index_def::{total::{Bound, Limit}, Total}, typed_valid_time, AdapterSubmission, CountRange, Cut, Effects,
+    Empty, EntityId, EraseUnits, AtomicAdd, Guard, GuardedWrite, HoldRelease, HoldRetain, HoldStep, LegalHold, PutRow, RetractBound,
     TableRef, TypedValidTime, Window, Filter, Predicate, TypedTable, ValidSelect,
 };
 
@@ -55,18 +55,10 @@ pub(crate) struct PutTimes {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct AddFields {
+pub(crate) struct DeltaFields {
     pub(crate) delta: Option<i64>,
     pub(crate) min: Option<i64>,
     pub(crate) max: Option<i64>,
-    pub(crate) expires: Option<i64>,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct DeltaFields {
-    pub(crate) delta: Option<i64>,
-    pub(crate) min_bound: Option<i64>,
-    pub(crate) max_bound: Option<i64>,
 }
 
 #[derive(Clone, Copy)]
@@ -198,22 +190,11 @@ pub(crate) fn put_times(wire: &PutRow) -> PutTimes {
 }
 
 #[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out => ensures
-    out.delta == wire.delta, out.min == wire.min, out.max == wire.max, out.expires == wire.expires,
+    out.delta == wire.delta, out.min == wire.min, out.max == wire.max,
 ))]
-pub(crate) fn add(wire: &BoundedAdd) -> AddFields {
-    let BoundedAdd {
-        table: _, place: _, id: _, column: _, delta, min, max, overflow: _, expires, units_on_create: _, bindings: _,
-        bound_debits: _,
-    } = wire;
-    AddFields { delta: *delta, min: *min, max: *max, expires: *expires }
-}
-
-#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out => ensures
-    out.delta == wire.delta, out.min_bound == wire.min_bound, out.max_bound == wire.max_bound,
-))]
-pub(crate) fn delta(wire: &FieldDelta) -> DeltaFields {
-    let FieldDelta { table: _, place: _, id: _, column: _, delta, min_bound, max_bound } = wire;
-    DeltaFields { delta: *delta, min_bound: *min_bound, max_bound: *max_bound }
+pub(crate) fn delta(wire: &AtomicAdd) -> DeltaFields {
+    let AtomicAdd { table: _, place: _, id: _, column: _, delta, min, max } = wire;
+    DeltaFields { delta: *delta, min: *min, max: *max }
 }
 
 #[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out => ensures out.must_exist == wire.must_exist, out.attach_only == wire.attach_only))]

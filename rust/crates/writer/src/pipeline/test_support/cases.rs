@@ -182,7 +182,6 @@ macro_rules! writer_case_helpers {
             adapter::Mutation::Put {
                 table: adapter_table(),
                 row: adapter::PutRow {
-                    bound_debits: Default::default(),
                     id: id.to_vec(),
                     place: ADAPTER_PLACE.to_vec(),
                     units: units.iter().map(|unit| unit.to_vec()).collect(),
@@ -209,7 +208,7 @@ macro_rules! writer_case_helpers {
                 retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([(retry).max(1); 16]).unwrap(),
                 guards: vec![],
                 ops: vec![adapter::Mutation::Define(adapter_definition()), adapter_put(key, b"kept", &[])],
-                alternative: None,
+
                 within: None,
             };
             let receipt = writer.writes().adapter_submit(epoch, [4; 32], submit, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap();
@@ -278,7 +277,7 @@ macro_rules! typed_submission_fixture {
                 retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([(retry).max(1); 16]).unwrap(),
                 guards,
                 ops,
-                alternative: None,
+
                 within: None,
             }
         }
@@ -301,20 +300,15 @@ macro_rules! typed_submission_fixture {
         }
 
         /// A bounded add of `delta` to the counter column of the adapter row `id`.
-        fn add(id: &[u8], delta: i64, min: i64, max: i64, overflow: rtdb_index::total::Overflow) -> adapter::Mutation {
-            adapter::Mutation::Add(adapter::BoundedAdd {
-                bound_debits: Default::default(),
+        fn add(id: &[u8], delta: i64, min: i64, max: i64) -> adapter::Mutation {
+            adapter::Mutation::AtomicAdd(adapter::AtomicAdd {
                 table: adapter_table(),
                 place: ADAPTER_PLACE.to_vec(),
                 id: id.to_vec(),
                 column: rtdb_typed::model::COUNT.to_owned(),
                 delta,
-                min,
-                max,
-                overflow,
-                expires: None,
-                units_on_create: Default::default(),
-                bindings: Vec::new(),
+                min: Some(min),
+                max: Some(max),
             })
         }
 

@@ -2017,7 +2017,6 @@ fn note_write(id: &[u8], text: Option<&str>) -> rtdb_typed::submit::Mutation {
         Some(text) => Mutation::Put {
             table: notes(),
             row: PutRow {
-                bound_debits: Default::default(),
                 id: id.to_vec(),
                 place: b"public".to_vec(),
                 units: BTreeSet::new(),
@@ -2038,7 +2037,7 @@ fn typed_submit(database_id: [u8; 16], retry: u8, ops: Vec<rtdb_typed::submit::M
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
         guards: vec![],
         ops,
-        alternative: None,
+
         within: None,
     }
 }
@@ -4136,7 +4135,6 @@ async fn a_typed_read_hides_a_row_expired_at_its_cut_time_and_an_earlier_cut_sho
     let put = |id: &[u8], expires: Option<Instant>| Mutation::Put {
         table: notes(),
         row: PutRow {
-            bound_debits: Default::default(),
             id: id.to_vec(),
             place: b"public".to_vec(),
             units: BTreeSet::new(),
@@ -6673,7 +6671,6 @@ async fn a_long_hourly_timeline_is_read_and_written_by_valid_time_across_flushes
     let hourly = |hour: i64| Mutation::Put {
         table: notes(),
         row: PutRow {
-            bound_debits: Default::default(),
             id: b"price".to_vec(),
             place: b"public".to_vec(),
             units: BTreeSet::new(),

@@ -6,7 +6,6 @@ use crate::memory_step::{
 };
 use crate::ranked_state_step::{ClearRowVerdict, KeyColumnKind, PageGate, PartnerCapacity};
 use crate::read_step::{FailureSeverity, JoinProbeStep, MembershipTableCheck};
-use crate::submit_step::{ArmKind, SiteKind};
 use vstd::prelude::*;
 
 verus! {
@@ -71,17 +70,6 @@ pub fn drop_preserves_declarations(placed: bool, put: bool) {
     assert(!move_table);
     assert(relabel is Refuse);
     assert(first is Refuse);
-}
-
-/// A condition-site refusal never attributes a bound denial to either mutation branch.
-pub proof fn condition_site_attributes_no_branch(site: SiteKind, arm: Option<ArmKind>)
-    requires
-        site is Condition ==> arm is None,
-        site is Primary ==> arm == Some(ArmKind::Primary),
-        site is Alternative ==> arm == Some(ArmKind::Alternative),
-    ensures
-        arm is Some ==> !(site is Condition),
-{
 }
 
 /// In ranked-state page stepping, a poisoned state always takes priority over a restore.

@@ -107,7 +107,7 @@ private def counterWrite (value : Int64) : Op Int64 :=
 
 theorem inventory_suffix_and_budget (later : Resolve.ProposedOp Int64) (plan image : Nat) :
     let sell := Resolve.ProposedOp.inventory (V := Int64) counterCell [false, false, true] 2
-    let bounded : Resolve.ProposedOp Int64 := .assertElse (.boundedAdd counterCell ⟨-1, 1, 2⟩) .empty .empty
+    let bounded : Resolve.ProposedOp Int64 := .atomicAdd counterCell ⟨-1, 1, 2⟩
     Resolve.runProgram counterPort 2 (.sequence sell later) =
       Resolve.runProgram counterPort 2 (.sequence bounded later) ∧
     Resolve.singleCellBudget 5 (plan + image + 16) plan = some (1, image) ∧
@@ -115,12 +115,7 @@ theorem inventory_suffix_and_budget (later : Resolve.ProposedOp Int64) (plan ima
     Resolve.inventoryBudget 4 (plan + image + 16) plan image = none := by
   intro sell bounded
   refine ⟨Resolve.same_writes_same_suffix counterPort 2 sell bounded later ?_, ?_, ?_, ?_⟩
-  · apply Resolve.inventory_as_condition
-    · decide
-    · intro current read
-      change (.ok (some 2) : Except Resolve.ProgramRefusal (Option Int64)) = .ok current at read
-      cases read
-      exact ⟨by decide, rfl⟩
+  · rfl
   · unfold Resolve.singleCellBudget
     split <;> simp <;> omega
   · rw [Resolve.inventory_budget_exact]
@@ -129,7 +124,7 @@ theorem inventory_suffix_and_budget (later : Resolve.ProposedOp Int64) (plan ima
 
 theorem inventory_is_not_an_arbitrary_interval :
     let sell : Resolve.ProposedOp Int64 := .inventory counterCell [false, true, false, true] 3
-    let bounded : Resolve.ProposedOp Int64 := .assertElse (.boundedAdd counterCell ⟨-1, 0, 3⟩) .empty .empty
+    let bounded : Resolve.ProposedOp Int64 := .atomicAdd counterCell ⟨-1, 0, 3⟩
     Resolve.runProgram counterPort 2 sell = .ok [] ∧
     Resolve.runProgram counterPort 2 bounded = .ok [counterWrite 1] ∧
     Resolve.runProgram counterPort 4 sell = .error (.counterOutOfBounds counterCell) ∧
@@ -147,7 +142,7 @@ theorem inventory_reserve_at_the_ordered_predecessor :
     Resolve.runProgram counterPort 1 sell = .ok [] ∧
     Resolve.runProgram counterPort 2 (.sequence sell sell) = .ok [counterWrite 1] ∧
     Resolve.runProgram counterPort 3 sell = .error (.counterOutOfBounds counterCell) ∧
-    Resolve.runProgram counterPort 1 (.boundedAdd counterCell ⟨-1, 1, 1⟩) =
+    Resolve.runProgram counterPort 1 (.atomicAdd counterCell ⟨-1, 1, 1⟩) =
       .error (.counterOutOfBounds counterCell) := by
   exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
@@ -158,143 +153,12 @@ theorem inventory_missing_and_unavailable_differ :
       .error (.counterUnavailable counterCell) := by
   exact ⟨rfl, rfl⟩
 
-theorem bounded_add_uses_the_overlay_and_refuses_overflow :
-    let add : Resolve.ProposedOp Int64 := .boundedAdd counterCell ⟨1, 0, 2⟩
-    let overflow : Resolve.BoundedAdd := ⟨1, Int64.minValue, Int64.maxValue⟩
+theorem atomic_add_uses_the_overlay_and_refuses_overflow :
+    let add : Resolve.ProposedOp Int64 := .atomicAdd counterCell ⟨1, 0, 2⟩
+    let overflow : Resolve.AtomicAdd := ⟨1, Int64.minValue, Int64.maxValue⟩
     Resolve.runProgram counterPort 0 (.sequence add add) = .ok [counterWrite 1, counterWrite 2] ∧
       overflow.apply Int64.maxValue = none := by
   exact ⟨rfl, rfl⟩
-
-theorem failing_assertion_selects_only_the_fallback :
-    let primary : Resolve.ProposedOp Int64 := .write (counterWrite 9)
-    let fallback : Resolve.ProposedOp Int64 := .boundedAdd counterCell ⟨1, 0, 3⟩
-    Resolve.runProgram counterPort 1 (.assertElse (.assertion stagedDigest) primary fallback) =
-      .ok [counterWrite 2] := rfl
-
-theorem unavailable_assertion_refuses_the_whole_program :
-    let port := { counterPort with holds := fun _ predicate => .error (.assertionUnavailable predicate) }
-    let fallback : Resolve.ProposedOp Int64 := .write (counterWrite 2)
-    Resolve.runProgram port 1 (.assertElse (.assertion stagedDigest) .empty fallback) =
-      .error (.assertionUnavailable stagedDigest) := rfl
-
-theorem bounded_condition_applies_its_delta_only_on_the_primary_branch :
-    let condition : Resolve.AlternativeCondition := .boundedAdd counterCell ⟨1, 0, 2⟩
-    let primary : Resolve.ProposedOp Int64 := .boundedAdd counterCell ⟨1, 0, 3⟩
-    let fallback : Resolve.ProposedOp Int64 := .write (counterWrite 9)
-    let program := Resolve.ProposedOp.assertElse condition primary fallback
-    Resolve.runProgram counterPort 1 program = .ok [counterWrite 2, counterWrite 3] ∧
-      Resolve.runProgram counterPort 2 program = .ok [counterWrite 9] := by
-  exact ⟨rfl, rfl⟩
-
-theorem inverted_bounds_refuse_a_bounded_alternative :
-    let condition : Resolve.AlternativeCondition := .boundedAdd counterCell ⟨1, 2, 0⟩
-    let fallback : Resolve.ProposedOp Int64 := .write (counterWrite 9)
-    Resolve.runProgram counterPort 1 (.assertElse condition .empty fallback) =
-      .error (.counterOutOfBounds counterCell) := rfl
-
-private def secondCounterCell : Resolve.CounterCell :=
-  { counterCell with iid := Vector.replicate 16 8 }
-
-private def pairedCounters : Resolve.ProgramPort (Int64 × Int64) Int64 where
-  holds := fun _ _ => .ok false
-  counter := fun (first, second) cell =>
-    .ok (some (if cell.iid = counterCell.iid then first else second))
-  counterValue := fun _ _ value => value
-  apply := fun current op => match op with
-    | .put _ iid _ value =>
-      if iid = counterCell.iid then (value, current.2) else (current.1, value)
-    | _ => current
-
-private def counterGroup : Resolve.BoundedAddGroup where
-  adds := [(counterCell, ⟨1, 0, 9⟩), (secondCounterCell, ⟨2, 0, 3⟩)]
-  nonempty := by simp
-  distinct := by decide
-
-theorem a_counter_group_prepends_every_write_or_only_runs_the_fallback :
-    let primary : Resolve.ProposedOp Int64 := .boundedAdd counterCell ⟨1, 0, 9⟩
-    let fallback : Resolve.ProposedOp Int64 := .boundedAdd counterCell ⟨7, 0, 9⟩
-    let program := Resolve.ProposedOp.assertElse (.boundedAddGroup counterGroup) primary fallback
-    let second : Op Int64 := .put secondCounterCell.table secondCounterCell.iid secondCounterCell.valid 3
-    Resolve.runProgram pairedCounters (1, 1) program = .ok [counterWrite 2, second, counterWrite 3] ∧
-      Resolve.runProgram pairedCounters (1, 2) program = .ok [counterWrite 8] := by
-  exact ⟨rfl, rfl⟩
-
-theorem a_counter_group_checks_later_evidence_after_a_bound_miss :
-    let port : Resolve.ProgramPort (Int64 × Int64) Int64 :=
-      { pairedCounters with
-        counter := fun state cell =>
-          if cell.iid = secondCounterCell.iid then
-            .error (.counterUnavailable cell)
-          else
-            pairedCounters.counter state cell }
-    let fallback : Resolve.ProposedOp Int64 := .write (counterWrite 9)
-    Resolve.runProgram port (9, 0) (.assertElse (.boundedAddGroup counterGroup) .empty fallback) =
-      .error (.counterUnavailable secondCounterCell) := rfl
-
-theorem an_assertion_group_checks_later_evidence_after_a_false_predicate :
-    let unavailable : Digest := Vector.replicate 32 1
-    let group : Resolve.AssertionGroup := ⟨[stagedDigest, unavailable], by simp⟩
-    let port := { counterPort with holds := fun _ predicate =>
-      if predicate = unavailable then .error (.assertionUnavailable predicate) else .ok false }
-    let fallback : Resolve.ProposedOp Int64 := .write (counterWrite 9)
-    Resolve.runProgram port 0 (.assertElse (.assertAll group) .empty fallback) =
-      .error (.assertionUnavailable unavailable) := rfl
-
-/-! Bounded-add controls. Retired with 2507734570; BoundedAdd has no floor or crossing:
-`eligibility_from_the_evolving_state_changes_the_result` (eligibility read from the evolving state) and, in
-`RTDB.Core.Resolve`, `the_downward_crossing_mutant_emits_a_put` (a direction-blind crossing). -/
-
-private def clampAdd : Resolve.CounterAdd := ⟨counterCell, 1, 0, 5, .clamp⟩
-
-private def refuseAdd : Resolve.CounterAdd := ⟨counterCell, 1, 0, 5, .refuse⟩
-
-theorem field_prefix_determines_charges_and_counter_output :
-    let step := Resolve.fieldThenAdd counterPort 4 counterCell ⟨1, 0, 5⟩
-    let absent := { counterPort with counter := fun _ _ => .ok none }
-    Resolve.fieldThenAdd absent 4 counterCell ⟨1, 0, 5⟩ clampAdd = (1, .error (.counterOutOfBounds counterCell)) ∧
-    step refuseAdd = (2, .error (.counterOutOfBounds counterCell)) ∧
-    step clampAdd = (2, .ok ⟨[counterWrite 5], [⟨1, 0⟩]⟩) ∧
-    Resolve.fieldThenAdd counterPort 5 counterCell ⟨0, 0, 5⟩ clampAdd =
-      (2, .ok ⟨[counterWrite 5], [⟨1, 0⟩]⟩) := by
-  exact ⟨rfl, rfl, rfl, rfl⟩
-
-/-- Two clamping adds of 1 from 4 under the maximum 5: the second reads the first's write and records 0; the
-mutant that judges headroom on the predecessor 4 (`view.row` for `overlay.row`) records 1 again. -/
-theorem headroom_on_the_predecessor_changes_the_result :
-    (Resolve.runProgramWithResults counterPort 4
-        (.sequence (.boundedAdd 0 clampAdd) (.boundedAdd 1 clampAdd))).map Resolve.Run.results =
-      .ok [⟨0, 1⟩, ⟨1, 0⟩] ∧
-      (Resolve.addStep counterPort 4 1 clampAdd).map Resolve.Run.results = .ok [⟨1, 1⟩] := by
-  exact ⟨rfl, rfl⟩
-
-/-- Two refusing adds of 1 from 4 under the maximum 5: the second overflows the evolving 5 and refuses the
-batch; judged on the predecessor 4 it would apply and write 5 again. -/
-theorem refusal_on_the_predecessor_admits_an_overflow :
-    Resolve.runProgramWithResults counterPort 4
-        (.sequence (.boundedAdd 0 refuseAdd) (.boundedAdd 1 refuseAdd)) =
-      .error (.counterOutOfBounds counterCell) ∧
-      Resolve.addStep counterPort 4 1 refuseAdd = .ok ⟨[counterWrite 5], [⟨1, 1⟩]⟩ := by
-  exact ⟨rfl, rfl⟩
-
-/-- A clamping add at its maximum on a present row records a zero result and writes nothing; the mutant that
-records only nonzero deltas (`if delta != 0 { adds.push(..) }`) records no result. -/
-theorem a_zero_delta_is_recorded_without_a_write :
-    Resolve.addStep counterPort 5 0 clampAdd = .ok ⟨[], [⟨0, 0⟩]⟩ := rfl
-
-/-- Inverted bounds refuse; without the check a clamping add with `min = 5 > max = 0` at 0 records a zero
-result. -/
-theorem inverted_bounds_without_the_check_are_admitted :
-    Resolve.addStep counterPort 0 0 ⟨counterCell, 1, 5, 0, .clamp⟩ = .error (.counterOutOfBounds counterCell) ∧
-      Resolve.saturatingDelta 0 1 5 0 = 0 := by
-  exact ⟨rfl, rfl⟩
-
-/-- The committed frame ran at 4 and recorded a delta of 1; recomputing at the retry head 5 gives 0, so replay
-must return the recorded results. -/
-theorem recomputing_results_at_the_retry_head_differs :
-    let frame : Resolve.CommittedFrame Int64 Int64 := ⟨4, .boundedAdd 0 clampAdd, ⟨[counterWrite 5], [⟨0, 1⟩]⟩⟩
-    frame.Recorded counterPort ∧ Resolve.replayOutcomes frame = [⟨0, 1⟩] ∧
-      (Resolve.runProgramWithResults counterPort 5 frame.program).map Resolve.Run.results = .ok [⟨0, 0⟩] := by
-  exact ⟨rfl, rfl, rfl⟩
 
 private def counterMachine : Machine Int64 (Batch Int64) :=
   ⟨0, fun current batch => batch.ops.foldl counterStep current⟩
@@ -306,35 +170,6 @@ theorem validation_only_returns_the_confirmed_cut_without_a_batch :
       (some ⟨"principal", "validate"⟩) (.guardsOnly [pointGuard 7 1])
     candidate = .ok (.validated ⟨2, some 41, 42⟩) ∧
       candidate.map Resolve.PreparedSubmission.batch? = .ok none := by
-  exact ⟨rfl, rfl⟩
-
-theorem write_free_fallback_preserves_the_unassigned_time :
-    let program := Resolve.ProposedOp.assertElse (.assertion stagedDigest) (.write (counterWrite 9)) .empty
-    Resolve.prepareSubmissionWithEraseRanges counterPort counterMachine touches [none] 0 42 none (.guardedWrite [] program) =
-      .ok (.validated ⟨1, none, 42⟩) := rfl
-
-theorem keyed_empty_fallback_records_the_decision :
-    let program := Resolve.ProposedOp.assertElse (.assertion stagedDigest) (.write (counterWrite 9)) .empty
-    let ticket : RetryKey := ⟨"principal", "fallback"⟩
-    let selected := Resolve.prepareSubmissionWithEraseRanges counterPort counterMachine touches [none] 0 42
-      (some ticket) (.guardedWrite [] program)
-    selected.map Resolve.PreparedSubmission.batch? = .ok (some ⟨42, [], some ticket, none⟩) := rfl
-
-theorem empty_writes_do_not_determine_receipt_results :
-    let empty := Resolve.runProgramWithResults counterPort 5 (.proposed .empty)
-    let clamped := Resolve.runProgramWithResults counterPort 5 (.boundedAdd 0 clampAdd)
-    empty.map Resolve.Run.writes = clamped.map Resolve.Run.writes ∧
-      empty.map Resolve.Run.results ≠ clamped.map Resolve.Run.results := by
-  exact ⟨rfl, by intro same; cases same⟩
-
-theorem selected_refusal_precedes_even_an_empty_keyed_receipt :
-    let ticket : RetryKey := ⟨"principal", "conditional"⟩
-    let prepare := fun (program : Resolve.ProposedOp Int64) =>
-      Resolve.prepareSubmissionWithEraseRanges counterPort counterMachine touches [none] 0 42
-        (some ticket) (.guardedWrite [] program)
-    prepare (.assertElse (.assertion stagedDigest) .empty .reject) = .error (.program .assertionFailed) ∧
-      (prepare (.assertElse (.assertion stagedDigest) .reject .empty)).map Resolve.PreparedSubmission.batch? =
-        .ok (some ⟨42, [], some ticket, none⟩) := by
   exact ⟨rfl, rfl⟩
 
 theorem validation_resend_checks_the_new_confirmed_prefix :

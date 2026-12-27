@@ -37,7 +37,6 @@ class TransactionShellTests(ShellCase):
         stage = "a held stage checks the stored owner against the lease limit before returning the refusal"
         for law, original, mutant in (
             (bound, "indices_rise(&capacity.contributing_mutation_indices)", "true"),
-            (bound, "indices_rise(&capacity.contributing_condition_add_indices)", "true"),
             (bound, "ordered, capacity == proto::adapter_refusal::CapacityExceeded::default()", "ordered, true"),
             (bound, 'Disclosure::Malformed => Err(invalid("Invalid capacity disclosure"))', "Disclosure::Malformed => Ok(None)"),
             (stage, "owner_fits(owner.len(), StageLease::MAX_OWNER_BYTES)", "owner_fits(owner.len(), usize::MAX)"),
@@ -213,7 +212,7 @@ class TransactionShellTests(ShellCase):
     def test_ordered_erasure_replay_mutants(self):
         law = "ordered replay consumes one erasure at each original erase ordinal"
         for original, mutant in (
-            ("let ops = adapter.applied_ops(*branch)", "let ops = adapter.applied_ops(adapter::Branch::Primary)"),
+            ("let ops = adapter.applied_ops()", "let ops = None"),
             ("erased = erasures::take(erased, applied.cut.through, ordinal)", "erased = erasures::take(erased, applied.cut.through, 0)"),
             ("|| !erased.is_empty() ||", "||"),
         ):
@@ -568,54 +567,6 @@ class TransactionShellTests(ShellCase):
              ('match Settlement::Pending {\n            Settlement::Purged(settled) => settled,',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
-
-    def test_arm_observations_only_join_the_selected_read_set(self):
-        for law, original, mutants in (
-            ("the shared judge requires the selected observations before settling its outcome",
-             "require_arm_observations(&judged, head, submit, &outcome)?;",
-             ("let _ = &outcome;",)),
-            ("only the selected arm contributes observation dependencies",
-             "let mut observations = submit.arm_observations(selected).peekable();",
-             ("let mut observations = submit.all_guards().peekable();",
-              "let mut observations = submit.arm_observations(Branch::Primary).peekable();")),
-            ("hosted first-round guard reads contain only common and selection premises",
-             "for guard in submit.selection_guards() {",
-             ("for guard in submit.all_guards() {",)),
-            ("hosted resolution loads only the arm whose observations the judge requests",
-             "predecessor.read_arm(adapter, branch, assigned, answer_replays)?;",
-             ("predecessor.read_arm(adapter, adapter::Branch::Primary, assigned, answer_replays)?;",)),
-            ("the predecessor marks the requested arm only after materialization",
-             "self.read_guards(request, request.submit.arm_observations(branch), assigned, answer_replays, BTreeSet::new())?;",
-             ("self.read_guards(request, request.submit.all_guards(), assigned, answer_replays, BTreeSet::new())?;",
-              "self.observed_arm = Some(branch);")),
-            ("the judge takes authority and selection from the guarded request",
-             "let submit = &adapter.submit;",
-             ("let submit = input.submit;",)),
-            ("a decision keeps the condition reads along with only its selected observations",
-             "self.selection_guards().chain(self.arm_observations(branch))",
-             ("self.guards.iter().chain(self.arm_observations(branch))",
-              "self.selection_guards().chain(self.all_ops().filter_map(Mutation::observation))")),
-            ("embedded conflict overlap uses the deciding guard scope",
-             "submit.conflict_guards(failed).map(|guard| match guard",
-             ("submit.all_guards().map(|guard| match guard",)),
-        ):
-            self.check_rejected_replacements("arm-observations", law, original, mutants)
-
-    def test_shard_arm_observations_only_collect_the_requested_owner_evidence(self):
-        for law, original, mutants in (
-            ("selection and arm rounds enumerate disjoint guard scopes (SHARD-v2 R43)",
-             "submit.selection_guards().filter(move |_| arm.is_none())",
-             ("submit.all_guards().filter(move |_| arm.is_none())",)),
-            ("lazy opening of a round does not redeem a seal from either unused guard scope (SHARD-v2 R42)",
-             ".filter(|branch| round.is_none_or(|round| round == GuardRound::Arm(*branch)))",
-             (".filter(|_| true)",)),
-            ("the judge waits for the selected arm's ordered evidence round (SHARD-v2 X2, R43)",
-             "comparison::answer(read).ok_or_else(super::db_writer::need_reads)",
-             ("Ok(comparison::answer(read).unwrap_or(true))", "Ok(true)")),
-            ("the judge waits for the selected arm's ordered evidence round (SHARD-v2 X2, R43)",
-             "self.reads().values().any(|read| comparison::answer(read).is_none())", ("false",)),
-        ):
-            self.check_rejected_replacements("shard-arm-observations", law, original, mutants)
 
     def test_ordered_write_admission_mutants(self):
         for law, original, mutant in (
@@ -1985,8 +1936,6 @@ class TransactionShellTests(ShellCase):
              "{ [DOMAIN, &[kind]].concat() }", "{ vec![kind] }"),
             ("no typed operation names an entry of a receipt as a unit",
              "table && supplied_units(op).into_iter().flatten().all(|unit| may_name(used, unit_name(unit)))", "table"),
-            ("no counter of a condition is created under an entry of a receipt",
-             "|| !add.units_on_create.iter().all(|unit| may_name(UnitUse::Attach, unit_name(unit)))", ""),
             ("an untyped put names no erasure unit, since no index would hold it",
              "UntypedPut::Unit => return Err(untyped_row_keeps_units()),", "UntypedPut::Unit => {}"),
             ("an untyped put names no erasure unit, since no index would hold it",
@@ -2010,8 +1959,8 @@ class TransactionShellTests(ShellCase):
         self.check_rejected_replacements(
             "erased-units",
             "R97 admission checks attachments and erase selectors in both arms and counter creations in the condition",
-            "validate_unit_ids(self.all_ops(), self.selected_adds(Branch::Primary))",
-            ("validate_unit_ids(&self.ops, &[])",),
+            "validate_unit_ids(self.all_ops())",
+            ("validate_unit_ids([])",),
         )
         for law, original, mutant in (
             ("R97 binds the raw prefix to the complete closure digest of the same unit",
@@ -2172,9 +2121,6 @@ class TransactionShellTests(ShellCase):
             ("a typed submit reads the marker of every unit it puts in its first round",
              "    for unit in submit.put_units() {\n        keys.insert(",
              "    for unit in Vec::<Vec<u8>>::new() {\n        keys.insert("),
-            ("the typed judge refuses a put carrying a unit its batch or an earlier erase closed, initial writes included",
-             "        unerased(view, &closing, &write, mutation).map_err(|cause| {\n            if condition.is_empty() { cause } else { cause.at(SubmitSite::Condition) }\n        })?;\n",
-             ""),
             ("the typed judge refuses a put carrying a unit its batch or an earlier erase closed, every emitted write included",
              "            unerased(view, &closing, &write, mutation)?;\n            cancellations.removes(view, ordinal, &write)?;\n            append(&mut overlay, &mut writes, write)?;",
              "            cancellations.removes(view, ordinal, &write)?;\n            append(&mut overlay, &mut writes, write)?;"),
@@ -2581,8 +2527,8 @@ class TransactionShellTests(ShellCase):
             ("staging appends the mandatory receipt before finalizing the buffer",
              "receipt.clone().append(cut, &mut buffer)?;", "if false { receipt.clone().append(cut, &mut buffer)?; }"),
             ("a kept erase receipt belongs to a request of erases by unit alone",
-             "submit.guards.len(), submit.alternative.is_some(), cancelled.len(),",
-             "0, submit.alternative.is_some(), cancelled.len(),"),
+             "submit.guards.len(), cancelled.len(),",
+             "0, cancelled.len(),"),
             ("a kept erase receipt belongs to a request of erases by unit alone",
              "submit.ops.iter().all(|op| op.answers(Ask::Erase))",
              "submit.ops.iter().any(|op| op.answers(Ask::Erase))"),
@@ -2853,7 +2799,6 @@ class TransactionShellTests(ShellCase):
         sql = "the SQL fingerprint includes client binding fields and every supplied argument row"
         for law, original, mutant in (
             (fields, "&submit.database_id, submit.retry_key.as_bytes()", "submit.retry_key.as_bytes(), &submit.database_id"),
-            (fields, "parts.premises, parts.primary, parts.alternative", "parts.alternative, parts.primary, parts.premises"),
             (fields, "within: submit.within.map(typed::history_window)", "within: None"),
             (recovery, "&submission.commitments()?", "&commitments(submit)"),
             (recovery, "bind_publication(base, submission.publication_manifest, submission.publication_intent)",
@@ -2870,101 +2815,6 @@ class TransactionShellTests(ShellCase):
         ):
             with self.subTest(law=law, original=original):
                 self.check_rejected_replacements("recorded-request", law, original, (mutant,))
-
-    def test_a_record_keeps_only_the_arm_its_answer_judged(self):
-        shell = "recorded-request"
-        for law, original, mutants in (
-            ("only an applied arm, or the arm a bound had no room for, is kept",
-             "cause.bound_denial().map_or(Self::Refused, |(branch, _)| Self::Full(branch))",
-             # A refusal by the window or a fence would keep an arm nobody judged.
-             ("Self::Full(cause.bound_denial().map_or(Branch::Primary, |(branch, _)| branch))",)),
-            ("only an applied arm reads as applied",
-             "kept_arm::applied(self.answered, &self.submit.ops, branch)", ("Some(self.submit.ops.as_slice())",)),
-            ("the principal, the manifest and the answer of a record tell what kind it is",
-             "self.principal == SWEEP_PRINCIPAL, self.publication_manifest.is_some())",
-             ("false, self.publication_manifest.is_some())", "self.principal == SWEEP_PRINCIPAL, false)")),
-            ("only an applied order of the writer's own reads as maintenance",
-             "matches!(self.kind(), SubmissionKind::Maintenance(_)).then(|| self.sole()).flatten()", ("self.sole()",)),
-            ("a record takes its operations from the kept arm alone and withholds every guard and the other arm",
-             "KeptArm::Nothing => Vec::new(),", ("KeptArm::Nothing => submit.ops.clone(),",)),
-            ("a record takes its operations from the kept arm alone and withholds every guard and the other arm",
-             "guards: Vec::new(),\n                        ops,\n                        alternative: None,",
-             ("guards: submit.guards.clone(),\n                        ops,\n                        alternative: None,",
-              "guards: Vec::new(),\n                        ops,\n                        alternative: submit.alternative.clone(),")),
-            # The record would open the commitment to a part it withholds.
-            ("a record takes its operations from the kept arm alone and withholds every guard and the other arm",
-             "blinding: submit.blinding.zip(kept).map(|(blinding, branch)| blinding.of_part(branch.into())),",
-             ("blinding: submit.blinding.map(|blinding| blinding.of_part(Part::Premises)),",)),
-            ("a record says whether the whole request names a binding point, and a kept arm cannot contradict it",
-             "names_binding: submit.binding_points().next().is_some(),", ("names_binding: ops.iter().any(|op| !op.binding_refs().is_empty()),",)),
-            ("a record says whether the whole request names a binding point, and a kept arm cannot contradict it",
-             "            || (kept_names_binding && !submission.names_binding)\n", ("",)),
-            ("a record that keeps no arm has no blinding",
-             "            || (submission.blinding.is_some() && answered == Answered::Refused)\n", ("",)),
-            ("a commitment binds its part, its key and whether and with what it is blinded",
-             'None => digest.chain_update(b"plain\\0"),', ("None => digest,",)),
-            ("a commitment binds its part, its key and whether and with what it is blinded",
-             'digest.chain_update(b"blinded\\0").chain_update(blinding.0)', ('digest.chain_update(b"blinded\\0")',)),
-            # One value for all parts: the record of a kept arm would open the other two.
-            ("each part has a value of its own, made one-way from the requester's",
-             ".chain_update(self.0).chain_update(part.tag())", (".chain_update(self.0)",)),
-            ("the requester's value is not printed and has no serial form",
-             "#[derive(Clone, Copy, Eq)]\npub struct Blinding(", ("#[derive(Clone, Copy, Debug, Eq)]\npub struct Blinding(", "#[derive(Clone, Copy, Eq, Serialize)]\npub struct Blinding(")),
-            ("the units of an arm a bound denied are those it writes and those it binds",
-             "        units.extend(ops.iter().flat_map(Mutation::binding_refs).map(|binding| binding.intent.unit().bytes()));\n", ("",)),
-            ("the units of an arm a bound denied are those it writes and those it binds",
-             "let Some((branch, _)) = cause.bound_denial() else { return BTreeSet::new() };", ("None,",)),
-            ("every commitment of a request is taken under the blinding of its own part",
-             "blinding(Part::Premises).as_ref(), &premises)", ("None, &premises)",)),
-            ("a blinding value of another length is refused before it is ordered",
-             '.map_err(|_| invalid_request_status("A blinding value has 32 bytes"))).transpose()', (".ok()).flatten().map(Ok).transpose()",)),
-            ("a hosted receipt depends on the units of the arm its bound denied",
-             "let receipt_units = submit.denied_units(batch.outcome());", ("let receipt_units = BTreeSet::new();",)),
-            ("the units a decision left on its receipt are bound with those it read",
-             "        entries.append(&mut self.receipt_units);\n", ("",)),
-            ("an ordinary request leaves its commitment alone",
-             ".chain_update(canonical.as_bytes()).finalize().into()),", (".chain_update(request.key.as_bytes()).finalize().into()),",)),
-            ("an arm is kept or committed to, never both and never neither",
-             "|| submission.primary.is_some() == primary || (submission.alternative.is_some() && alternative)",
-             ("", "|| submission.primary.is_some() == primary")),
-            ("a recorded request that says more than its message has fields for does not open",
-             "|| recorded.encode().as_bytes() != bytes {", ("{",)),
-            ("a recorded submission has no field for a guard, a condition or an arm that was not answered",
-             "  optional FencePremises fences = 7;", ("  optional FencePremises fences = 7;\n  repeated TypedGuard guards = 19;",)),
-            ("a recorded submission has no field for a guard, a condition or an arm that was not answered",
-             "  optional bool names_binding = 18;\n", ("  optional bool names_binding = 18;\n  optional RequestPremises kept_premises = 19;\n",)),
-            ("a transaction record carries no request",
-             '  reserved 8;\n  reserved "request";', ("  optional bytes request = 8;",)),
-            ("a decision's record is formed from its request and its own outcome",
-             "Answered::of(batch.outcome()))?;", ("Answered::Applied(adapter::Branch::Primary))?;",)),
-            ("a native decision's record keeps no part of its request",
-             "request: Some(RecordedRequest::of_canonical(request, &canonical_request, Answered::Refused)?),",
-             ("request: Some(RecordedRequest::from_log(canonical_request.as_bytes().to_vec())),",)),
-            ("replay refuses a record that keeps another arm than its frame answered",
-             "if adapter.answered != Answered::of(frame.outcome()) {", ("if false {",)),
-            # The deferred pass of 55247c0be591, which asked a full bound with the arm's bindings unread, then the same pass with
-            # one of its exits left out: a bound's refusal and a duplicate tuple.
-            ("no arm is kept, named, disclosed or passed over before all its units and labels are judged",
-             "    if defer_bindings { require_open_bindings(judged, ops, &closing)?; }\n", ("", "    if defer_bindings && !submit.unique_conditions().is_empty() { require_open_bindings(judged, ops, &closing)?; }\n", "    if defer_bindings && submit.unique_conditions().is_empty() { require_open_bindings(judged, ops, &closing)?; }\n",)),
-            ("no arm is kept, named, disclosed or passed over before all its units and labels are judged",
-             "                Opened::Closed => return Err(closed()),\n", ("                Opened::Closed => {}\n",)),
-            # The pass of 843dc6de5e, which passed over the conflict of an existing unit whose closure is retired.
-            ("no arm is kept, named, disclosed or passed over before all its units and labels are judged",
-             "                Opened::Conflict { current } =>\n                    return Err(Refusal::BindingConflict { mutation, current, binding_ref_index, binding_ref: binding.clone() }),\n", ("                Opened::Conflict { .. } => {}\n",)),
-            ("no arm is kept, named, disclosed or passed over before all its units and labels are judged",
-             "                Opened::Parked => return Err(Refusal::BindingParked),\n", ("                Opened::Parked => {}\n",)),
-            # A retired closure is known by the proposal's date alone.
-            ("no arm is kept, named, disclosed or passed over before all its units and labels are judged",
-             "            if matches!(binding.intent, BindingIntent::Propose(_)) && !view.binding_time().admits_proposal(unit) {", ("            if false {",)),
-            ("no arm is kept, named, disclosed or passed over before all its units and labels are judged",
-             "            if closing.contains(&unit.bytes()) { return Err(closed()); }\n", ("",)),
-            ("no arm is kept, named, disclosed or passed over before all its units and labels are judged",
-             "    if ops.iter().flat_map(Mutation::binding_refs)\n", ("    if !defer_bindings && ops.iter().flat_map(Mutation::binding_refs)\n",)),
-            ("an arm's closed units are judged before the bounds it spends from",
-             "            unerased(view, &closing, &write, mutation)?;\n", ("",)),
-        ):
-            with self.subTest(law=law, original=original):
-                self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_adapter_retries_use_the_recorded_receipt_anchor(self):
         for law, original, mutants in (
@@ -3208,12 +3058,6 @@ class TransactionShellTests(ShellCase):
              "part_charge(address, key, part.body_bytes", "part_charge(address, &[], part.body_bytes"),
             ("publish binds the exact manifest before assembling the joint decision",
              "let entries = self.require_manifest(root, id, expected).await?;", "let entries = self.entries(root, id).await?;"),
-            ("every part contributes guards, mutations and conditional effects to one decision",
-             "if joint == (Joint::Mixed { at }) { return Err(PartError::MixedConditions); }", ""),
-            ("every part contributes guards, mutations and conditional effects to one decision",
-             "let on_false = gather(&parts, |part| part.on_false.as_slice());", "let on_false = Vec::new();"),
-            ("a publication with any false-arm mutations must have a joint condition",
-             "Joint::Absent => return Err(PartError::MissingCondition),", "Joint::Absent => None,"),
             ("open publications share the staging stock",
              "revise(root.charged_bytes(), old_charge, charge, limit)", "revise(root.charged_bytes(), old_charge, charge, u64::MAX)"),
             ("open publications share the staging stock",
@@ -3387,20 +3231,6 @@ class TransactionShellTests(ShellCase):
              "self.scope_at(scope_epoch).await?;\n        let writer = writer.map_err", "let writer = writer.map_err"),
             ("Submit ingress selects the submission envelope",
              "append::framing(request, wire_bytes)", "append::framing(request, 0)"),
-            ("a false arm states its condition and draws its mutations from the same envelope",
-             "alternative.map_or(0, |alt| alt.on_false.len()),", "0,"),
-            ("a false arm states its condition and draws its mutations from the same envelope",
-             "return Err(invalid_request_status(\"missing adapter alternative condition\").into());", ""),
-            ("a false arm states its condition and draws its mutations from the same envelope",
-             "arm_observations(request).count(),", "0,"),
-            ("the append charge includes every kind of choice",
-             "ConditionCharge::Mutations(group.tuples.len())", "ConditionCharge::Mutations(1)"),
-            ("ordinary counter mutations validate their own ordered bindings and conditions reject bindings",
-             "ordered_bindings(bindings, mutation_index)?;", "ordered_bindings(bindings, 0)?;"),
-            ("ordinary counter mutations validate their own ordered bindings and conditions reject bindings",
-             "Ok(proto::Overflow::Refuse), add.bindings.len(),", "Ok(proto::Overflow::Refuse), 0,"),
-            ("a false arm states its condition and draws its mutations from the same envelope",
-             "mutations(&alternative.on_false)?;", ""),
             ("a cancelled write of the adapter keeps its outcome open",
              "ok_or_else(|| interrupted().with_prior_use_unknown())?", "ok_or_else(interrupted)?"),
             ("the retained Publish intent distinguishes an absent terminal part and commits the exact body",
@@ -3634,9 +3464,6 @@ class TransactionShellTests(ShellCase):
         shell = "staged-publication"
         for law, original, replacement in (
             ("Stage registers newly carried units in both arms and condition creates",
-             "fn ops(&self) -> impl Iterator<Item = &Mutation> {\n        self.primary.iter().chain(&self.on_false)",
-             "fn ops(&self) -> impl Iterator<Item = &Mutation> {\n        self.primary.iter()"),
-            ("Stage registers newly carried units in both arms and condition creates",
              "Mutation::Put { row, .. } => units.extend(row.units.iter().cloned()),",
              "Mutation::Put { .. } => {},"),
             ("Stage registers newly carried units in both arms and condition creates",
@@ -3648,87 +3475,8 @@ class TransactionShellTests(ShellCase):
             ("the staging directory includes every sealed proposal in its protected unit set",
              "op.binding_refs().iter().enumerate().map(move |(index, binding)|",
              "op.binding_refs().iter().take(1).enumerate().map(move |(index, binding)|"),
-            ("each carrier supplies all its original references to Submit and Stage",
-             "Self::PutBound { bindings, .. } | Self::Add(BoundedAdd { bindings, .. }) => bindings,", "Self::PutBound { bindings, .. } | Self::Add(BoundedAdd { bindings, .. }) => & bindings[..1],"),
-            ("Stage registers newly carried units in both arms and condition creates",
-             "        for add in self.condition_adds() {\n            units.extend(add.units_on_create.iter().cloned());\n        }\n", ""),
             ("Stage registers newly carried units in both arms and condition creates",
              "if self.carries_erasure() {", "if false {"),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
-
-    def test_saturating_adds_read_the_right_state_and_record_every_result(self):
-        shell = "saturating-adds"
-        select = "a bounded add's headroom and refusal read the evolving state"
-        record = "every selected bounded add records its result, including a zero delta, before its write"
-        for law, original, replacement in (
-            (select, "let current = with_row_key(&add.place, &add.id, |key| overlay.row(&add.table, key))?;\n",
-             "let current = with_row_key(&add.place, &add.id, |key| view.row(&add.table, key))?;\n"),
-            (select, "Overflow::Clamp => bounded_add::clamped(before, add.delta, add.min, add.max),",
-             "Overflow::Clamp => bounded_add::clamped(0, add.delta, add.min, add.max),"),
-            (record, "                adds.push(AddResult { mutation_ordinal: ordinal, effective_delta: delta });",
-             "                if delta != 0 { adds.push(AddResult { mutation_ordinal: ordinal, effective_delta: delta }); }"),
-            ("inverted bounds are refused",
-             "    if add.min > add.max { return Err(Refusal::CounterBound { mutation }); }\n    if add.expires",
-             "    if add.expires"),
-            ("inverted bounds are refused",
-             "checked_add(&def, add, mutation)?;\n                let column = overlay.label_column(&add.table);",
-             "\n                let column = overlay.label_column(&add.table);"),
-            ("a decoded frame keeps ordered results",
-             "\n                    || !adds.is_sorted_by(|left, right| left.mutation_ordinal < right.mutation_ordinal)", ""),
-            ("replay returns the committed frame's recorded results",
-             "adds: adds.clone(), row_deadlines: row_deadlines.clone(),",
-             "adds: Vec::new(), row_deadlines: row_deadlines.clone(),"),
-            ("replay returns the committed frame's recorded results",
-             "condition_adds: condition_adds.clone(),", "condition_adds: Vec::new(),"),
-            ("the selected successful condition records every delta by group ordinal",
-             "condition_adds.push(AddResult { mutation_ordinal: ordinal, effective_delta: add.delta });",
-             "condition_adds.push(AddResult { mutation_ordinal: ordinal, effective_delta: 0 });"),
-            ("only the primary branch runs the add condition",
-             "(Branch::Primary, Some(Condition::Adds(group))) => group.adds(),",
-             "(_, Some(Condition::Adds(group))) => group.adds(),"),
-            ("recorded condition deltas agree with every member of the authenticated condition",
-             ".len() != results.len() || writes.len() < condition.len()", ".len() > results.len() || writes.len() < condition.len()"),
-            ("recorded condition deltas agree with every member of the authenticated condition",
-             "result.effective_delta != add.delta", "result.effective_delta > add.delta"),
-            ("a condition refusal addresses the group and keeps that site when the selected arm is attached",
-             "conditional_adds(view, group).map_err(|cause| cause.at(SubmitSite::Condition))?",
-             "conditional_adds(view, group)?"),
-            ("a condition refusal addresses the group and keeps that site when the selected arm is attached",
-             "            if condition.is_empty() { cause } else { cause.at(SubmitSite::Condition) }\n",
-             "            cause\n"),
-            ("an already located or protected-row refusal keeps its original disclosure",
-             "Self::At { .. } | Self::ProtectedRowUnreadable | Self::StoredContradiction { .. } | Self::BoundUnread { .. } => self,",
-             "Self::At { .. } | Self::BoundUnread { .. } => self,"),
-            ("the public submission reply carries the refusal site alongside the existing reason",
-             "refusal_site = site.map(|site| site as i32);", "refusal_site = None;"),
-            ("the public submission reply carries the refusal site alongside the existing reason",
-             "refusal_evidence = evidence;", "refusal_evidence = None;"),
-            ("the public submission reply carries the refusal site alongside the existing reason",
-             "verdict, recorded_at, (effect, appended_nothing),", "verdict, recorded_at, (effect, false),"),
-            ("the public submission reply carries the refusal site alongside the existing reason",
-             "data::recorded_refusal(&cut, &database)?;", ""),
-            ("the public submission reply carries the refusal site alongside the existing reason",
-             "refusal_answer(recorded_at)", "Answer::Refused"),
-            ("a counter created from zero starts with its supplied erasure units",
-             "units: add.units_on_create.clone(),", "units: Default::default(),"),
-            ("counter creation units are included in unit closure prefetch for either arm and the condition",
-             "condition_adds.iter().flat_map(|add| add.units_on_create.iter().cloned()).collect()",
-             "BTreeSet::new()"),
-            ("counter creation units are included in unit closure prefetch for either arm and the condition",
-             "Mutation::Add(add) => units.extend(add.units_on_create.iter().cloned()),",
-             "Mutation::Add(_) => {}"),
-            ("counter creation units are included in unit closure prefetch for either arm and the condition",
-             "new_units(self.all_ops(), self.selected_adds(Branch::Primary))",
-             "new_units(self.ops.iter(), &[])"),
-            ("condition bounds read the predecessor and the resulting writes compose within each row",
-             "match edited {", "match live {"),
-            ("the row that an add creates fills the gap between the live slices of the row, as the mutations before the add leave them",
-             ".iter().filter(|row| row.live_at(self.time)).map(|row| row.valid)", ".iter().map(|row| row.valid)"),
-            ("the row that an add creates fills the gap between the live slices of the row, as the mutations before the add leave them",
-             "judged.free_span(&def, || overlay.slices(&add.table,", "judged.free_span(&def, || view.versions(&add.table,"),
-            ("condition bounds read the predecessor and the resulting writes compose within each row",
-             "let opening = view.row(def, &entry.key().1)?;", "let opening = overlay.row(def, &entry.key().1)?;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -4209,7 +3957,7 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "decisions-refuse", law,
-            "if !submits(writes, rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref())) {",
+            "if !submits(writes, rtdb_typed::submit::erases_only(&submit.ops)) {",
             ("if false {",),
         )
         self.check_rejected_replacements(
@@ -4315,18 +4063,11 @@ class TransactionShellTests(ShellCase):
              'Touch::Put { now: row.valid.contains(view.time) }', ('Touch::Put { now: true }',)),
             ('intermediate groups contribute judged steps independently of final net effects (P11)',
              'moves.flat.replace(max, lost, gained)', ('moves.flat.replace(max, gained, lost)',)),
-            ('retained crossing evidence binds its site and ordinal to a declared group (P11)',
-             'site if site == SubmitSite::from(branch) => (', ('_ => (',)),
-            ('retained crossing evidence binds its site and ordinal to a declared group (P11)',
-             'debits.groups().contains(&group)', ('!debits.is_empty()',)),
             ('capacity denials round trip through the ordered submit frame',
              'Outcome::CapacityRefused(crate::family::refusal::adapter_refusal(cause)?)', ('return Err(invalid_frame())',)),
             ('a denied Publish retry preserves the exact recorded terminal outcome',
              'ReceiptStep::Replay(original) => return Ok(Some(original.into_replay())),',
              ('ReceiptStep::Replay(original) => return Ok(None),',)),
-            ('the public refusal renders both source lists and the qualified crossing only within a disclosure',
-             'contributing_condition_add_indices: disclosure.contributors.condition_adds.iter().copied().collect(),',
-             ('contributing_condition_add_indices: Vec::new(),',)),
             ('the public refusal renders both source lists and the qualified crossing only within a disclosure',
              'first_crossing: disclosure.first_crossing.map(|crossing| refusal::capacity_exceeded::Crossing {',
              ('first_crossing: None, /*',)),
@@ -4376,7 +4117,7 @@ class TransactionShellTests(ShellCase):
 
     def test_declared_debits_and_debt_settlement_preserve_exact_arithmetic(self):
         shell = "bound-judge"
-        declared = "the exact positive operation debit refuses past the maximum, and a client declares every group it raises (P11)"
+        declared = "the judge charges the exact signed change of each group (P11)"
         commits = "a spend owed as debt commits: its rows move as a reclaim's do (SHARD-v2 R59, R45)"
         disclosed = "a capacity refusal names the bound and carries the fit/full bit to every writer (SHARD-v2 R59, R45)"
         debt = "the debt-permitted ledger branch settles and lapses headroom after the reclaim (P11, R59)"
@@ -4384,9 +4125,8 @@ class TransactionShellTests(ShellCase):
         owed = "an owed spend takes what is free and owes the rest as debt, all spent at its block, so the account stays conserved (SHARD-v2 R59, R45)"
         bit = "the fit/full bit says whether the bound has room for any spend, nothing of the total (SHARD-v2 R59, R45)"
         for law, original, mutants in (
-            (declared, "debits::charge(seeding, delta, *client, declared.contains(&group.key))",
-             ("debits::charge(seeding, delta, *client, true)", "debits::charge(true, delta, *client, declared.contains(&group.key))",
-              "debits::charge(seeding, delta, false, declared.contains(&group.key))")),
+            (declared, "debits::charge(seeding, delta, *client)",
+             ("debits::charge(true, delta, *client)", "debits::charge(seeding, delta, false)")),
             (commits, "| Judged::Owed { bound: lent, block, others: folded } => {", (" => {",)),
             (disclosed, "disclosure: Some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing, exact_bound }),",
              ("disclosure: None,",)),
@@ -4515,8 +4255,6 @@ class TransactionShellTests(ShellCase):
              "answer::Adapter::Refused(body.encode_to_vec())", "answer::Adapter::Refused(Vec::new())"),
             ("replay refuses a placed database and settles the counter at Home",
              "if meta.placed() { return Err(rtdb_format::log_record::extension_unsupported()); }", ""),
-            ("replay refuses a placed database and settles the counter at Home",
-             "!adapter.has_alternative())\n                .map_or(HOME_OWNER,", "true)\n                .map_or(HOME_OWNER,"),
             ("a record opens at its first byte and states its fingerprint and receipt once",
              "recorded::split_record(bytes)", "recorded::split_record(&bytes[1..])"),
             ("both callers open one receipt at the origin that its bytes state",
@@ -4975,14 +4713,6 @@ class TransactionShellTests(ShellCase):
              "        if let judge_step::WindowDecision::Outside(side) = judge_step::judge_within(\n            submit\n                .within\n                .map(crate::submit::HistoryWindow::bounds),\n            observed.0,\n        ) {"),
             (appended, "            time.0,\n        ) {\n            return Ok(Resolution::Append(PreparedBatch {",
              "            time.0,\n        ) {\n            return Err(Refusal::OutsideWindow(side));\n            #[allow(unreachable_code)]\n            return Ok(Resolution::Append(PreparedBatch {"),
-            ("a selected arm attributes its materialization refusal",
-             "_ if submit.alternative.is_some() => cause.at(branch.into()),", "_ if submit.alternative.is_some() => cause,"),
-            ("a selected arm attributes its materialization refusal",
-             "        Refusal::BindingUnread { .. } | Refusal::BindingParked | Refusal::AssertFailed { .. }\n        | Refusal::BasisAfterPredecessor { .. } | Refusal::BasisRetired { .. } => cause,\n        _ if submit.alternative.is_some() => cause.at(branch.into()),",
-             "        _ if submit.alternative.is_some() => cause.at(branch.into()),"),
-            ("a selected arm attributes its materialization refusal",
-             "Refusal::DescendantBindingUnread { bindings, .. } => Refusal::DescendantBindingUnread { bindings, branch },",
-             "Refusal::DescendantBindingUnread { bindings, branch } => Refusal::DescendantBindingUnread { bindings, branch },"),
             (recorded, "position), system_time: batch.time() };", "position), system_time: now };"),
             (recorded, "let effects = reclaim_effects(batch.reclaimed_bounds(), cut)?;",
              "let effects = Vec::new();"),
@@ -5570,12 +5300,6 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("primary-row-page", law, original, (replacement,))
 
-    def test_a_condition_add_has_no_binding_for_stage_to_miss(self):
-        self.check_rejected_replacements(
-            "staged-publication", "a condition's adds carry no unit binding for Stage to miss",
-            "add.overflow == Overflow::Refuse && add.bindings.is_empty()", ("add.overflow == Overflow::Refuse",),
-        )
-
     def test_primary_row_page_stops_after_the_window_in_both_sources(self):
         for law, original, replacement in (
             ("primary Rows seek a bounded window after the storage key",
@@ -5881,18 +5605,6 @@ class TransactionShellTests(ShellCase):
              "if !coverage?.complete() {\n                        return Err(rtdb_fold_persisted::index::section_missing(&table));", "if false { unreachable!();"),
             ("unique conditions run on the selected arm after materializing its overlay",
              "check_unique(changed, condition, mutation)", "Ok::<(), Refusal>(())"),
-            ("only a duplicate of the primary overlay selects the alternative before either arm spends",
-             "match arm::chosen(&unique.checks) {", "match arm::chosen(&[]) {"),
-            ("only a duplicate of the primary overlay selects the alternative before either arm spends",
-             "Together::Duplicate => return judge_arm(judged, submit, Candidate::Alternative, identity, reclaims),",
-             "Together::Duplicate => return judge_arm(judged, submit, Candidate::Primary, identity, reclaims),"),
-            ("only a duplicate of the primary overlay selects the alternative before either arm spends",
-             "unique.cause.unwrap_or(Refusal::EvidenceUnavailable).at(SubmitSite::Condition)", "unique.cause.unwrap_or(Refusal::EvidenceUnavailable)"),
-            ("only a duplicate of the primary overlay selects the alternative before either arm spends",
-             "condition.unique_conditions().iter().map(", "condition.unique_conditions().iter().take(1).map("),
-            ("only a duplicate of the primary overlay selects the alternative before either arm spends",
-             "Together::Unread => return Err(Refusal::UniqueUnread(unique.unread)),\n            Together::Duplicate =>",
-             "Together::Unread | Together::Duplicate =>"),
             ("unique conditions clear the whole tuple domain before reading its signed count",
              "overlay.view.visibility.require(label_column.is_some(), label).map_err(|_| Refusal::ConstraintAboveWriter)?;", ""),
             ("a unique verdict subtracts ended holders and adds matching rows of the final overlay",
@@ -6057,14 +5769,14 @@ class TransactionShellTests(ShellCase):
             self.check_rejected_replacements(shell, sorted_as, sort, (sort.split(" => ")[0] + " => Sort::Plain,",))
         self.check_rejected_replacements(
             shell, append,
-            "&& cancelled.is_empty() && erasures.is_empty()\n            && submit.selected_ops(*branch).ok_or(Refusal::EvidenceUnavailable)?.iter().all(|op| !op.answers(Ask::Append))",
-            ("&& ! cancelled.is_empty() && erasures.is_empty()\n            && submit.selected_ops(*branch).ok_or(Refusal::EvidenceUnavailable)?.iter().any(|op| matches!(op, Mutation::Interest(_)))",
-             "&& cancelled.is_empty() && erasures.is_empty()\n            && submit.selected_ops(*branch).ok_or(Refusal::EvidenceUnavailable)?.iter().all(|_| true)"),
+            "&& cancelled.is_empty() && erasures.is_empty()\n            && submit.ops.iter().all(|op| !op.answers(Ask::Append))",
+            ("&& ! cancelled.is_empty() && erasures.is_empty()\n            && submit.ops.iter().any(|op| matches!(op, Mutation::Interest(_)))",
+             "&& cancelled.is_empty() && erasures.is_empty()\n            && submit.ops.iter().all(|_| true)"),
         )
         self.check_rejected_replacements(
             shell, append,
             ("\n"
-             "            && submit.selected_ops(*branch).ok_or(Refusal::EvidenceUnavailable)?.iter().all(|op| !op.answers(Ask::Append))"),
+             "            && submit.ops.iter().all(|op| !op.answers(Ask::Append))"),
             ("", ("\n"
               "            && true"),),
         )
@@ -6541,22 +6253,22 @@ class TransactionShellTests(ShellCase):
             ("a put carries the basis of the commit that decides it",
              "Value::Binary(self.cut.basis.to_bytes().to_vec())",
              ("Value::Binary(Basis::new(self.cut.basis.database_id(), 0).to_bytes().to_vec())",)),
-            ("each reached selected field or add is charged before evaluation and its puts enter the overlay",
+            ("each atomic add checks closure and type before emitting a put",
              ("unclosed(view, &closing, &row.units, mutation)?;\n"
               "                let Some(Value::Int64(value))"),
              ("let Some(Value::Int64(value))",)),
-            ("each reached selected field or add is charged before evaluation and its puts enter the overlay",
+            ("each atomic add checks closure and type before emitting a put",
              ("return Err(Refusal::CounterType { mutation });\n"
               "                };\n"
               "                *value"),
              (("continue;\n"
                "                };\n"
                "                *value"),)),
-            ("each reached selected field or add is charged before evaluation and its puts enter the overlay",
+            ("each atomic add checks closure and type before emitting a put",
              "emitted.push(Write::Put { table: d.table.clone(), row });",
              ("",)),
         ):
-            self.check_rejected_replacements("saturating-adds", law, original, mutants)
+            self.check_rejected_replacements("atomic-add", law, original, mutants)
 
     def test_a_row_read_in_several_versions_is_still_live_at_its_time(self):
         for law, original, mutants in (

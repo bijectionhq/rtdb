@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use rtdb_tx::{request::{HeldCopies, HeldCopiesWork}, transact::{GuardedWrite, HeldCopiesAhead}};
 use rtdb_typed::{
     erase::{binding::is_system_table, parts::ERASE_PART_BYTES}, judge::held_copy, model::{Row, Value},
-    submit::{Branch, EraseUnits, FamilyHoldVersion, Mutation},
+    submit::{EraseUnits, FamilyHoldVersion, Mutation},
 };
 use rtdb_domain::typed_tables::HELD_IMAGE;
 use rtdb_value::{error::{Anomaly, Result}, key_id::{KeyId, held_preparation, is_held_unit}};
@@ -40,9 +40,9 @@ impl<'a> Copies<'a> {
     fn of(request: &'a GuardedWrite, mark: Vec<u8>) -> Option<Self> {
         let (_, submit) = request.adapter_submit()?;
         if !erasure_step::may_prepare_copies(
-            request.validates_only(), request.guards_held_copies(), submit.selected_ops(Branch::Alternative).is_some(),
+            request.validates_only(), request.guards_held_copies(),
         ) { return None; }
-        let erases: Vec<_> = submit.selected_ops(Branch::Primary)?.iter()
+        let erases: Vec<_> = submit.ops.iter()
             .filter_map(|op| match op { Mutation::Erase(erase) => Some(erase), _ => None }).collect();
         let closing = erases.iter().flat_map(|erase| erase.units.iter().cloned()).collect();
         Some(Self { erases: erases.into_iter().filter(|erase| erase.hold.is_some()).collect(), closing, mark })

@@ -99,7 +99,7 @@ fn check_address(address: &RowDeadlineAddress) -> Result<()> {
     Ok(())
 }
 
-/// Checks the interest edits of both arms before a mutation is ordered or stored.
+/// Checks the interest edits of the batch before a mutation is ordered or stored.
 pub fn require_admission<'a>(ops: impl IntoIterator<Item = &'a Mutation>) -> Result<()> {
     edits(ops).try_for_each(InterestEdit::check)
 }

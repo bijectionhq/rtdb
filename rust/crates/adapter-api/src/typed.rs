@@ -206,7 +206,7 @@ pub fn prepare_index(wire: &proto::PrepareIndex) -> Result<Mutation, Status> {
 
 pub fn prepare_index_to_wire(def: &TableDef, lease: &StageLease) -> proto::Mutation {
     proto::Mutation {
-        bound_debits: Vec::new(),
+
         op: Some(proto::mutation::Op::PrepareIndex(proto::PrepareIndex {
             def: Some(definition_to_wire(def, None)),
             owner: Bytes::copy_from_slice(&lease.owner),
@@ -333,22 +333,6 @@ pub fn value(wire: Option<&proto::TypedValue>) -> Result<Value, Status> {
         Wire::Utf8(v) => Value::Utf8(v.clone()),
         Wire::Binary(v) => Value::Binary(v.to_vec()),
         other => decode_composite_value(other)?,
-    })
-}
-
-pub fn bound_group_to_wire(group: &rtdb_typed::submit::BoundGroup) -> proto::BoundGroup {
-    proto::BoundGroup {
-        table: Some(table_to_wire(&group.table)),
-        index: group.index.clone(),
-        scope: group.scope.iter().map(value_to_wire).collect(),
-    }
-}
-
-pub fn bound_group(wire: &proto::BoundGroup) -> Result<rtdb_typed::submit::BoundGroup, Status> {
-    Ok(rtdb_typed::submit::BoundGroup {
-        table: table(wire.table.as_ref())?,
-        index: wire.index.clone(),
-        scope: wire.scope.iter().map(|item| value(Some(item))).collect::<Result<_, _>>()?,
     })
 }
 

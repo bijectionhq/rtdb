@@ -335,7 +335,7 @@ fn an_absence_guard_cannot_treat_unreadable_geometry_as_a_miss() {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(3),
         guards: vec![Guard::Absent { predicate: query(inside(), Shape::Count).predicate }],
-        ops: Vec::new(), alternative: None, within: None,
+        ops: Vec::new(), within: None,
     };
     let refused = db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(3)).unwrap_err();
     assert_eq!(refused, Refusal::StoredContradiction { table: table() });

@@ -74,16 +74,12 @@
     "proof::relational_step::tree_sources_contiguous": "rust/crates/typed/src/maintained/relational/relational_step.rs",
     "proof::decision_step::log_position_advance_ok": "rust/crates/typed/src/judge/decision_step.rs",
     "proof::decision_step::overlay_table_slices_source": "rust/crates/typed/src/judge/decision_step.rs",
-    "proof::decision_step::procedure_submit_admitted": "rust/crates/typed/src/judge/decision_step.rs",
     "proof::decision_step::overlay_define_clears_rows": "rust/crates/typed/src/judge/decision_step.rs",
     "proof::decision_step::overlay_searchable_refuses": "rust/crates/typed/src/judge/decision_step.rs",
     "proof::decision_step::guard_table_admitted": "rust/crates/typed/src/judge/decision_step.rs",
     "proof::decision_step::int64_column_verdict": "rust/crates/typed/src/judge/decision_step.rs",
-    "proof::decision_step::checked_add_verdict": "rust/crates/typed/src/judge/decision_step.rs",
     "proof::decision_step::row_deadline_edit_valid": "rust/crates/typed/src/judge/decision_step.rs",
-    "proof::decision_step::counter_value_verdict": "rust/crates/typed/src/judge/decision_step.rs",
     "proof::decision_step::unique_tuple_admitted": "rust/crates/typed/src/judge/decision_step.rs",
-    "proof::decision_step::unique_schema_table_fresh": "rust/crates/typed/src/judge/decision_step.rs",
     "proof::decision_step::own_table_of_name": "rust/crates/typed/src/judge/decision_step.rs",
     "proof::decision_step::overlay_replace_reads_prior": "rust/crates/typed/src/judge/decision_step.rs",
     "proof::decision_step::removal_units_valid": "rust/crates/typed/src/judge/decision_step.rs",
@@ -1191,23 +1187,6 @@
         }
       ]
     },
-    "procedure_submit_admitted_allows_recorded": {
-      "defect": "Admits a recorded procedure invocation as valid.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/judge/decision_step.rs",
-          "find": "if is_recorded {\n        ProcedureGate::EvidenceUnavailable",
-          "replace": "if is_recorded {\n        ProcedureGate::Admit"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/judge/decision_step.rs",
-          "function": "procedure_submit_admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "overlay_define_clears_rows_on_evolve": {
       "defect": "Clears buffered overlay rows on an evolving table definition.",
       "mutate": [
@@ -1276,23 +1255,6 @@
         }
       ]
     },
-    "checked_add_verdict_accepts_inverted_bounds": {
-      "defect": "Accepts inverted counter bounds min > max.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/judge/decision_step.rs",
-          "find": "} else if min > max {\n        CheckedAddVerdict::CounterBound",
-          "replace": "} else if min > max {\n        CheckedAddVerdict::Ok"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/judge/decision_step.rs",
-          "function": "checked_add_verdict",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "row_deadline_edit_valid_ignores_role": {
       "defect": "Admits an invalid row deadline role.",
       "mutate": [
@@ -1310,23 +1272,6 @@
         }
       ]
     },
-    "counter_value_verdict_defaults_other_to_zero": {
-      "defect": "Treats non-Int64 counter cell as 0 instead of WrongType.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/judge/decision_step.rs",
-          "find": "CounterCellKind::Other => CounterValueVerdict::WrongType,",
-          "replace": "CounterCellKind::Other => CounterValueVerdict::Value(0i64),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/judge/decision_step.rs",
-          "function": "counter_value_verdict",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "unique_tuple_admitted_ignores_len": {
       "defect": "Admits tuple with mismatched column and value counts.",
       "mutate": [
@@ -1340,23 +1285,6 @@
         {
           "file": "rust/crates/typed/src/judge/decision_step.rs",
           "function": "unique_tuple_admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "unique_schema_table_fresh_drops_branch_site": {
-      "defect": "Refuses duplicate schema op without branch site when alternative exists.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/judge/decision_step.rs",
-          "find": "} else if has_alternative {\n        SchemaOpVerdict::RefuseAtBranch",
-          "replace": "} else if has_alternative {\n        SchemaOpVerdict::RefusePlain"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/judge/decision_step.rs",
-          "function": "unique_schema_table_fresh",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1442,23 +1370,6 @@
         {
           "file": "rust/crates/typed/src/judge/decision_step.rs",
           "function": "owner_counter_add_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "owner_counter_settle_allows_alternative": {
-      "defect": "Admits owner counter settlement with an alternative arm.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/judge/decision_step.rs",
-          "find": "    settlement_valid && ops_len == 1 && !has_alternative\n}",
-          "replace": "    settlement_valid && ops_len == 1\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/judge/decision_step.rs",
-          "function": "owner_counter_settle_valid",
           "category": "postcondition not satisfied"
         }
       ]

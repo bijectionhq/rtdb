@@ -1,5 +1,5 @@
 {
-  "summary": "Pass A passive submission judge: counter lifetimes at the opening, the history window before guards, one receipt rule, guard folding against one predecessor, and readable-window basis retirement with the head as reset anchor. Erasure ids preserve position and ordinal. Decoding requires a positive position and all four reserved bytes zero. Kept totals require uncovered field names across declarations and projections, including expiry folds. A client raises a group past nothing it did not declare, and the groups that a commit overruns are exactly those that a submitted operation takes past their maximum. A Period bound's timeline is the sum of the stored slices' steps, its change points depend only on that sum, and a refused write names an instant where the sum would pass the maximum. A commit's bounds answer together: a batch is applied only when no bound is crossed, and a refusal names a crossing that no other precedes. A bound's net change moves its spent amount less its credit by exactly that change. Every movement between a bound's parent and its blocks keeps the account conserved, so what the blocks hold above the maximum is exactly the debt. A key of a batch moves the count of the holders of a unique tuple by what its stored row held and what its final row holds. An account is deleted only when no block has spent, no owner has a credit and no lease counts on its headroom, and an absent account then answers as the deleted one under every later maximum. A window that a submission carries states the bounds it was built from and admits at least its first time.",
+  "summary": "Pass A passive submission judge: counter lifetimes at the opening, the history window before guards, one receipt rule, guard folding against one predecessor, and readable-window basis retirement with the head as reset anchor. Erasure ids preserve position and ordinal. Decoding requires a positive position and all four reserved bytes zero. Kept totals require uncovered field names across declarations and projections, including expiry folds. The groups that a commit overruns are exactly those that a submitted operation takes past their maximum. A Period bound's timeline is the sum of the stored slices' steps, its change points depend only on that sum, and a refused write names an instant where the sum would pass the maximum. A commit's bounds answer together: a batch is applied only when no bound is crossed, and a refusal names a crossing that no other precedes. A bound's net change moves its spent amount less its credit by exactly that change. Every movement between a bound's parent and its blocks keeps the account conserved, so what the blocks hold above the maximum is exactly the debt. A key of a batch moves the count of the holders of a unique tuple by what its stored row held and what its final row holds. An account is deleted only when no block has spent, no owner has a credit and no lease counts on its headroom, and an absent account then answers as the deleted one under every later maximum. A window that a submission carries states the bounds it was built from and admits at least its first time.",
   "caller_sources": [
     "rust/crates/typed/src/filter.rs",
     "rust/crates/typed/src/model.rs",
@@ -121,7 +121,6 @@
     "proof::debits::Changes::replace": "rust/crates/typed/src/judge/bounds/debits.rs",
     "proof::debits::Changes::add": "rust/crates/typed/src/judge/bounds/debits.rs",
     "proof::debits::Changes::debits": "rust/crates/typed/src/judge/bounds/debits.rs",
-    "proof::debits::rule": "rust/crates/typed/src/judge/bounds/debits.rs",
     "proof::debits::charge": "rust/crates/typed/src/judge/bounds/debits.rs",
     "proof::debits::Histories::new": "rust/crates/typed/src/judge/bounds/debits.rs",
     "proof::debits::Histories::open": "rust/crates/typed/src/judge/bounds/debits.rs",
@@ -545,7 +544,7 @@
       ]
     },
     "outside_falls_through": {
-      "defect": "A submission whose assigned time is outside its history window falls through to guard evaluation and an alternative arm.",
+      "defect": "A submission whose assigned time is outside its history window falls through to guard evaluation.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/judge/judge_step.rs",
@@ -562,7 +561,7 @@
       ]
     },
     "outside_falls_through_and_contract": {
-      "defect": "A submission whose assigned time is outside its history window falls through to guard evaluation and an alternative arm.",
+      "defect": "A submission whose assigned time is outside its history window falls through to guard evaluation.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/judge/judge_step.rs",
@@ -1585,23 +1584,6 @@
         }
       ]
     },
-    "debit_undeclared_owes": {
-      "defect": "Let a client raise exposure without declaring the debit.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
-          "find": "if declared { Some(true) } else { None }",
-          "replace": "Some(declared)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
-          "function": "rule",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "debit_disposition_inverted": {
       "defect": "Record the opposite ruling.",
       "mutate": [
@@ -2258,8 +2240,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/judge/bounds/debits.rs",
-          "find": "    if seeding { return Some(Charge { refuses: false, contributes: false }); }\n",
-          "replace": ""
+          "find": "let contributes = !seeding && delta > 0;",
+          "replace": "let contributes = delta > 0;"
         }
       ],
       "expect": [

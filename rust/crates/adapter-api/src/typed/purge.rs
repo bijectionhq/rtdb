@@ -527,7 +527,7 @@ mod tests {
             let request = Submit {
                 fence_lineage: None, blinding: None,
                 database_id: LogId::of(root).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([time.max(1); 16]).unwrap(),
-                guards: Vec::new(), alternative: None, within: None, ops,
+                guards: Vec::new(), within: None, ops,
             };
             db.submit(&request, [9; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time))).unwrap()
         };

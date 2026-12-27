@@ -168,7 +168,6 @@ pub(crate) fn told(status: Status, anomaly: &Anomaly, detail: crate::fault::Deta
         code: anomaly.code.name.to_owned(),
         error: Some(rtdb_wire::error_codec::encode_anomaly(anomaly)),
         refusal: detail.refusal,
-        refusal_site: detail.site.map(i32::from),
         settlement_key: detail.settlement_key,
     }
 }

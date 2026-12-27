@@ -14,7 +14,7 @@ fn embedded_replays_a_typed_submit_receipt_at_its_original_cut() {
         database_id: LogId::of(id).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(),
         guards: Vec::new(),
-        alternative: None,
+
         within: None,
         ops: vec![Mutation::Define(TableDef {
             table: TableName::new("app", "records").unwrap(),

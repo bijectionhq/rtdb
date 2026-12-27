@@ -203,7 +203,6 @@ impl ColumnarSubmitBatch {
         let columns = self.put_columns(batch, row)?;
 
         Ok(PutRow {
-            bound_debits: Default::default(),
             id,
             place,
             units,

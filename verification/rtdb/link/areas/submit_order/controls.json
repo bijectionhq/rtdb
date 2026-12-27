@@ -16,8 +16,8 @@
   {
     "name": "progress_repeats_a_decision",
     "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
-    "find": "if previous.is_none() && !refusal_site && progress_floor_spec(floor) < position",
-    "replace": "if !refusal_site && progress_floor_spec(floor) < position",
+    "find": "if previous.is_none() && !has_refusal_fields && progress_floor_spec(floor) < position",
+    "replace": "if !has_refusal_fields && progress_floor_spec(floor) < position",
     "theorem": "link_progress_decision_spec"
   },
   {
@@ -112,13 +112,6 @@
     "theorem": "link_operation_fits"
   },
   {
-    "name": "binding_waits_without_an_alternative",
-    "file": "rust/crates/typed/src/judge/arm.rs",
-    "find": "out == (primary && alternative && conditional && binds)",
-    "replace": "out == (primary && conditional && binds)",
-    "theorem": "link_binds_later"
-  },
-  {
     "name": "another_operation_on_the_page",
     "file": "rust/crates/typed/src/submit/page.rs",
     "find": "out == (operations == 1 && guards == 0",
@@ -135,8 +128,8 @@
   {
     "name": "cancelled_row_escapes",
     "file": "rust/crates/typed/src/submit/page.rs",
-    "find": "out == (guards == 0 && !alternative && cancelled == 0 && only_erases)",
-    "replace": "out == (guards == 0 && !alternative && only_erases)",
+    "find": "out == (guards == 0 && cancelled == 0 && only_erases)",
+    "replace": "out == (guards == 0 && only_erases)",
     "theorem": "link_tells_only_its_cut"
   }
 ]

@@ -8,20 +8,16 @@ namespace RTDB.Link.kept_arm
 
 open RTDB.System
 
-def branchOf : KeptOutcome.Arm → Branch
-  | .primary => .Primary
-  | .alternative => .Alternative
-
 def answeredOf : KeptOutcome.Reply → Answered
-  | .applied arm => .Applied (branchOf arm)
-  | .full arm => .Full (branchOf arm)
+  | .applied => .Applied
+  | .full => .Full
   | .refused => .Refused
 
 def submissionKindOf : KeptOutcome.Kind → SubmissionKind
-  | .append arm => .Append (branchOf arm)
-  | .maintenance arm => .Maintenance (branchOf arm)
-  | .publication arm => .Publication (branchOf arm)
-  | .full arm => .Full (branchOf arm)
+  | .append => .Append
+  | .maintenance => .Maintenance
+  | .publication => .Publication
+  | .full => .Full
   | .refusal => .Refusal
 
 theorem link_kind (answered : KeptOutcome.Reply) (maintains publishes : Bool) :

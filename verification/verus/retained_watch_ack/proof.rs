@@ -26,11 +26,9 @@ mod error { pub type Anomaly = crate::Payload<11>; }
 mod submit {
     pub use crate::submission_evidence::Evidence;
     pub type Head = crate::Payload<2>;
-    pub type Branch = crate::Payload<3>;
     pub type AddResult = crate::Payload<4>;
     pub type RowDeadlineEdited = crate::Payload<5>;
     pub type RowDeadlineCancelled = crate::Payload<6>;
-    pub type BoundGroup = crate::Payload<7>;
     pub type Refusal = crate::Payload<8>;
     pub type Guard = crate::Payload<9>;
     pub type CancelledDeadline = crate::Payload<10>;

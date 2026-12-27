@@ -21,8 +21,8 @@ message Error {
   rtdb.error.v1.Error error = 3;
   // Why the database refused a write, where it judged one.
   rtdb.data.v1.Refusal refusal = 4;
-  // Which list of the submission the refusal speaks of.
-  optional rtdb.data.v1.SubmitSite refusal_site = 5;
+  reserved 5;
+  reserved "refusal_site";
   // After an unknown commit: the retry key to settle it under, once the database is open again.
   rtdb.data.v1.RetryKey settlement_key = 6;
 }

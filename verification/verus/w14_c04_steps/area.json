@@ -18,9 +18,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::append_step::record_counts": "rust/crates/adapter-api/src/typed/append/append_step.rs",
-    "proof::append_step::condition_counter": "rust/crates/adapter-api/src/typed/append/append_step.rs",
-    "proof::append_step::counter_bindings": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::laws::observations_move_between_both_arms_without_changing_the_charge": "verification/verus/w14_c04_steps/laws.rs",
     "proof::generator_step::zone_valid": "rust/crates/geometry/src/generator/generator_step.rs",
     "proof::generator_step::face_valid": "rust/crates/geometry/src/generator/generator_step.rs",
@@ -100,93 +97,73 @@
     "proof::generator_step::right_side": "rust/crates/geometry/src/generator/generator_step.rs"
   },
   "controls": {
-    "w14_c04_append_observations": {
-      "defect": "Double charge observations as ordinary mutations.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
-          "find": "(guards, writes.saturating_sub(observed))",
-          "replace": "(guards, writes)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
-          "function": "record_counts",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c04_append_fallback_records": {
-      "defect": "Omit the fallback mutation arm.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
-          "find": "primary.saturating_add(edits).saturating_add(fallback)",
-          "replace": "primary.saturating_add(edits)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
-          "function": "record_counts",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c04_append_condition_binding": {
-      "defect": "Permit a condition counter to introduce a binding.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
-          "find": "if bindings == 0 { None } else { Some(CounterFault::Binding) }",
-          "replace": "if bindings <= 1 { None } else { Some(CounterFault::Binding) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
-          "function": "condition_counter",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c04_append_ordinary_binding": {
-      "defect": "Treat an empty add as a mandatory binding list.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
-          "find": "if bindings.is_empty() { None } else { Some(bindings) }",
-          "replace": "Some(bindings)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
-          "function": "counter_bindings",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "hold_capture_pending_edit_is_stable": {
       "defect": "The walk can proceed while a child edit is still pending.",
-      "mutate": [{"file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs", "find": "Some(false) | None => None,", "replace": "Some(false) => None, None => Some(indexed),"}],
-      "expect": [{"file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs", "function": "capture_children", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "find": "Some(false) | None => None,",
+          "replace": "Some(false) => None, None => Some(indexed),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "function": "capture_children",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "hold_capture_probe_same_issuer": {
       "defect": "An issuer tries to settle its own pending hold as a foreign one.",
-      "mutate": [{"file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs", "find": "    foreign && first", "replace": "    first"}],
-      "expect": [{"file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs", "function": "probe_issuer", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "find": "    foreign && first",
+          "replace": "    first"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "function": "probe_issuer",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "hold_capture_errors_are_retries": {
       "defect": "A store failure waits in the restore queue as though it were contention.",
-      "mutate": [{"file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs", "find": "if !contended { Some(refusal) } else { None }", "replace": "None"}],
-      "expect": [{"file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs", "function": "restore_failure", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "find": "if !contended { Some(refusal) } else { None }",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "function": "restore_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "hold_capture_same_epoch_is_successor": {
       "defect": "A scoped lease in Opening settles in its own tenure.",
-      "mutate": [{"file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs", "find": "Some(held) => scoped && held < epoch,", "replace": "Some(held) => scoped && held <= epoch,"}],
-      "expect": [{"file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs", "function": "stream_settles", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "find": "Some(held) => scoped && held < epoch,",
+          "replace": "Some(held) => scoped && held <= epoch,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "function": "stream_settles",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w14_c04_append_charge_row": {
       "defect": "Forgets the frame and earlier rows on each put.",
@@ -198,7 +175,11 @@
         }
       ],
       "expect": [
-        {"file": "rust/crates/adapter-api/src/typed/append/append_step.rs", "function": "charge_row", "category": "postcondition not satisfied"}
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "function": "charge_row",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "w14_c04_append_submission_bytes": {
@@ -211,7 +192,11 @@
         }
       ],
       "expect": [
-        {"file": "rust/crates/adapter-api/src/typed/append/append_step.rs", "function": "submission_bytes", "category": "postcondition not satisfied"}
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "function": "submission_bytes",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "w14_c04_append_per_operation": {
@@ -224,20 +209,28 @@
         }
       ],
       "expect": [
-        {"file": "rust/crates/adapter-api/src/typed/append/append_step.rs", "function": "charge_row", "category": "postcondition not satisfied"}
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "function": "charge_row",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "w14_c04_append_shared_row": {
-      "defect": "A reference from the alternative arm reuses the primary arm's charge.",
+      "defect": "A reference from the second arm reuses the primary arm's charge.",
       "mutate": [
         {
           "file": "verification/verus/w14_c04_steps/laws.rs",
-          "find": "charge_row(next, alternative, row, per_op, limit)",
-          "replace": "charge_row(next, alternative, 0, per_op, limit)"
+          "find": "charge_row(next, second, row, per_op, limit)",
+          "replace": "charge_row(next, second, 0, per_op, limit)"
         }
       ],
       "expect": [
-        {"file": "verification/verus/w14_c04_steps/laws.rs", "function": "repeated_row_charge", "category": "postcondition not satisfied"}
+        {
+          "file": "verification/verus/w14_c04_steps/laws.rs",
+          "function": "repeated_row_charge",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "w14_c04_append_recipe_partition": {
@@ -250,7 +243,11 @@
         }
       ],
       "expect": [
-        {"file": "verification/verus/w14_c04_steps/laws.rs", "function": "recipes_leave_all_framing", "category": "postcondition not satisfied"}
+        {
+          "file": "verification/verus/w14_c04_steps/laws.rs",
+          "function": "recipes_leave_all_framing",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "w14_c04_append_lease_fits": {
@@ -263,7 +260,11 @@
         }
       ],
       "expect": [
-        {"file": "rust/crates/adapter-api/src/typed/append/append_step.rs", "function": "lease_fits", "category": "postcondition not satisfied"}
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "function": "lease_fits",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "w14_c04_append_inline_bytes": {
@@ -276,7 +277,11 @@
         }
       ],
       "expect": [
-        {"file": "rust/crates/adapter-api/src/typed/append/append_step.rs", "function": "inline_bytes", "category": "postcondition not satisfied"}
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "function": "inline_bytes",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "w14_c04_append_inline_attempt": {
@@ -289,7 +294,11 @@
         }
       ],
       "expect": [
-        {"file": "verification/verus/w14_c04_steps/laws.rs", "function": "inline_attempt_is_covered", "category": "postcondition not satisfied"}
+        {
+          "file": "verification/verus/w14_c04_steps/laws.rs",
+          "function": "inline_attempt_is_covered",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "w14_c04_generator_zone_valid": {

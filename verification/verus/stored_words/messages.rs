@@ -148,9 +148,6 @@ pub mod proto {
     pub enum Overflow { Unspecified = 0, Refuse = 1, Clamp = 2 }
     #[derive(Clone, Copy)]
     #[repr(i32)]
-    pub enum Branch { Unspecified = 0, Primary = 1, Alternative = 2 }
-    #[derive(Clone, Copy)]
-    #[repr(i32)]
     pub enum TimeUnit { Unspecified = 0, Second = 1, Millisecond = 2, Microsecond = 3, Nanosecond = 4 }
     pub mod typed_index_def {
         pub mod total {

@@ -2,7 +2,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize};
 
 use bytes::Bytes;
 use rtdb_history::row_deadline::Edit;
-use rtdb_index::total::{Overflow, TotalFrame};
+use rtdb_index::total::TotalFrame;
 use rtdb_typed::{
     erase::binding,
     filter::{
@@ -18,10 +18,10 @@ use rtdb_typed::{
     },
     query::{Group, Measure, Nearness, Projection, Query, Shape, SpatialArea, Staged, FuseComponent, FuseRank},
     submit::{
-        Alternative, AssertionGroup, BoundContributors, BoundCrossing, BoundDebits, BoundGroup,
-        BoundedAdd, Branch, Capacity, Condition,
-        CapacityDisclosure, DeadlineMinimumArm, EraseUnits, FieldDelta, Guard, HistoryWindow, Instant, Key, Mutation, PutRow, Refusal,
-        RowDeadlineAddress, RowDeadlineEdit, SubmitSite, Term, UniqueCondition, UniqueGroup, WindowSide,
+        BoundContributors, BoundCrossing,
+        Capacity,
+        CapacityDisclosure, DeadlineMinimumArm, EraseUnits, AtomicAdd, Guard, HistoryWindow, Instant, Key, Mutation, PutRow, Refusal,
+        RowDeadlineAddress, RowDeadlineEdit, Term, UniqueCondition, WindowSide,
     },
 };
 use {rtdb_domain::scope::ScopeTagColumn, rtdb_value::{place::{Selector, row_key}, timestamp::Timestamp, key_id::GenerationUnit}};
@@ -57,12 +57,11 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.primary_and_speculative_rows());
     vectors.push(f.primary_rows_empty_window_and_system_from());
     vectors.push(f.ranked_place_closure());
-    vectors.push(f.bounded_add());
+    vectors.push(f.atomic_add());
     vectors.extend(f.bound_prefixes());
     vectors.push(f.bound_exact_after_reclaim());
     vectors.push(f.held_interests());
     vectors.push(f.held_aggregate_witness());
-    vectors.push(f.arm_observations());
     vectors.push(f.answer_guard());
     vectors.push(f.place_census());
     vectors.push(f.complete_summary_witnesses());
@@ -115,7 +114,6 @@ impl Fixture {
             let insert = |id, amount| {
                 let mut row = row(HERE, id, "");
                 row.columns = [("amount".into(), Term::Value(Value::Int64(amount)))].into();
-                row.bound_debits = BoundDebits::new(vec![BoundGroup { table: def.table.clone(), index: "exposure".into(), scope: vec![] }]).unwrap();
                 put(&def, row)
             };
             let denied = self.batch(2, vec![insert(1, first), insert(2, debit), insert(2, fitting)]);
@@ -124,11 +122,11 @@ impl Fixture {
                     table: def.table.clone(), index: "exposure".into(), scope: vec![], full: maximum == 0,
                     exact_bound: true, contributors: BoundContributors {
                         mutations: if first > 0 { [0, 1].into() } else { [1].into() },
-                        condition_adds: Default::default(),
+
                     },
-                    first_crossing: Some(BoundCrossing { site: SubmitSite::Primary, mutation_index: 1, headroom: maximum }),
+                    first_crossing: Some(BoundCrossing { mutation_index: 1, headroom: maximum }),
                 }),
-            })).at(SubmitSite::Primary));
+            })));
             let selection = shape(&def, Shape::Count);
             Vector {
                 name,
@@ -263,17 +261,16 @@ impl Fixture {
         let insert = |id, amount| {
             let mut row = row(HERE, id, "");
             row.columns = [("amount".into(), Term::Value(Value::Int64(amount)))].into();
-            row.bound_debits = BoundDebits::new(vec![BoundGroup { table: def.table.clone(), index: "total".into(), scope: vec![] }]).unwrap();
             put(&def, row)
         };
         let denied = |headroom| Expected::Refused(Refusal::CapacityExceeded(Box::new(Capacity {
             disclosure: Some(CapacityDisclosure {
                 table: def.table.clone(), index: "total".into(), scope: vec![], full: headroom == 0,
                 exact_bound: true,
-                contributors: BoundContributors { mutations: [0].into(), condition_adds: Default::default() },
-                first_crossing: Some(BoundCrossing { site: SubmitSite::Primary, mutation_index: 0, headroom }),
+                contributors: BoundContributors { mutations: [0].into() },
+                first_crossing: Some(BoundCrossing { mutation_index: 0, headroom }),
             }),
-        })).at(SubmitSite::Primary));
+        })));
         let summed = |count, sum| Expected::Read(ReadAnswer::Total { count, sums: vec![i128::from(sum)] });
         Vector {
             name: "a capacity denial leaves the bound exact until a credit reopens it",
@@ -289,38 +286,6 @@ impl Fixture {
                 applied(self.batch(6, vec![Mutation::Delete { table: def.table.clone(), place: HERE.to_vec(), id: vec![1], units: Default::default() }]), "credit"),
                 applied(self.batch(7, vec![insert(3, 3)]), "refilled"),
                 read(Some("refilled"), total(&def, None), summed(2, 5)),
-            ],
-        }
-    }
-
-    fn arm_observations(&self) -> Vector {
-        let def = self.def("arm_observations");
-        let absent = |id| Guard::Absent {
-            predicate: Predicate {
-                filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(vec![id]) }),
-                ..predicate(&def, HERE)
-            },
-        };
-        let conditional = |retry, primary, alternative| Batch {
-            alternative: Some(Alternative {
-                condition: Condition::Guards(AssertionGroup::new(vec![absent(1)]).unwrap()),
-                on_false: vec![Mutation::Observe(absent(alternative)), put(&def, row(HERE, 6, "alternative"))],
-            }),
-            ..self.batch(retry, vec![Mutation::Observe(absent(primary)), put(&def, row(HERE, 5, "primary"))])
-        };
-        let fallback = conditional(5, 2, 3);
-        Vector {
-            name: "only the selected arm contributes observations and their ordinals",
-            features: &["typed.arm-observations"],
-            setup: vec![self.batch(1, vec![define(&def), put(&def, row(HERE, 2, "occupied"))])],
-            operation: vec![
-                submit(conditional(2, 3, 2), Expected::SelectedArm { mark: "primary", branch: Branch::Primary }),
-                applied(self.batch(3, vec![put(&def, row(HERE, 1, "condition"))]), "condition"),
-                submit(conditional(4, 3, 2), Expected::Refused(Refusal::AssertFailed { guard: 2, competitor: None })),
-                read(Some("condition"), shape(&def, Shape::Count), Expected::Read(ReadAnswer::Count(3))),
-                submit(fallback.clone(), Expected::SelectedArm { mark: "alternative", branch: Branch::Alternative }),
-                submit(fallback, Expected::Replay("alternative")),
-                read(Some("alternative"), shape(&def, Shape::Count), Expected::Read(ReadAnswer::Count(4))),
             ],
         }
     }
@@ -382,7 +347,7 @@ impl Fixture {
             retry,
             ops,
             guards: vec![],
-            alternative: None,
+
             within: None,
             generation_lease: None,
         }
@@ -1399,14 +1364,19 @@ impl Fixture {
         }
     }
 
-    fn bounded_add(&self) -> Vector {
+    fn atomic_add(&self) -> Vector {
         let mut def = self.def("counter");
         def.columns = vec![column("n", ColumnType::Int64, false, None)];
-        let counter = |place, delta| Mutation::Add(add(&def, place, "n", delta, Overflow::Clamp));
+        let counter = |place, delta| Mutation::AtomicAdd(add(&def, place, "n", delta));
+        let initial = |place| {
+            let mut opening = row(place, 1, "");
+            opening.columns = [("n".into(), Term::Value(Value::Int64(0)))].into();
+            put(&def, opening)
+        };
         Vector {
-            name: "C4 bounded add keeps counters of the same id distinct by place",
-            features: &["typed.place-keyed-bounded-add"],
-            setup: vec![self.batch(1, vec![define(&def)])],
+            name: "C4 atomic additions are place-keyed and refuse the entire batch on overflow",
+            features: &["typed.atomic-add"],
+            setup: vec![self.batch(1, vec![define(&def), initial(HERE), initial(THERE)])],
             operation: vec![
                 submit(
                     self.batch(2, vec![counter(HERE, 9), counter(THERE, 2)]),
@@ -1416,19 +1386,17 @@ impl Fixture {
                     },
                 ),
                 submit(
-                    self.batch(3, vec![counter(HERE, 4)]),
-                    Expected::Applied {
-                        mark: "clamped",
-                        adds: vec![1],
-                    },
+                    self.batch(3, vec![counter(THERE, 1), counter(HERE, 4)]),
+                    Expected::Refused(Refusal::CounterBound { mutation: 1 }),
                 ),
+                submit(self.batch(4, vec![counter(HERE, 1)]), Expected::Applied { mark: "limit", adds: vec![1] }),
                 read(
-                    Some("clamped"),
+                    Some("limit"),
                     rows(&def),
                     cells(HERE, 1, [("n", Value::Int64(10))]),
                 ),
                 read(
-                    Some("clamped"),
+                    Some("limit"),
                     Query {
                         predicate: predicate(&def, THERE),
                         ..rows(&def)
@@ -1824,19 +1792,18 @@ impl Fixture {
                 submit(
                     self.batch(
                         4,
-                        vec![Mutation::Add(add(&def, HERE, "body", 1, Overflow::Refuse))],
+                        vec![Mutation::AtomicAdd(add(&def, HERE, "body", 1))],
                     ),
                     Expected::Refused(Refusal::CounterType { mutation: 0 }),
                 ),
                 submit(
                     self.batch(
                         5,
-                        vec![Mutation::Add(add(
+                        vec![Mutation::AtomicAdd(add(
                             &counter,
                             HERE,
                             "n",
                             11,
-                            Overflow::Refuse,
                         ))],
                     ),
                     Expected::Refused(Refusal::CounterBound { mutation: 0 }),
@@ -2130,8 +2097,8 @@ impl Fixture {
                 submit(self.batch(5, vec![written(4, Some(Value::Null))]), invalid(0)),
                 submit(self.batch(6, vec![written(4, Some(Value::Binary(vec![])))]), invalid(0)),
                 submit(
-                    self.batch(7, vec![Mutation::Add(add(&def, HERE, "n", 1, Overflow::Refuse))]),
-                    invalid(0),
+                    self.batch(7, vec![Mutation::AtomicAdd(add(&def, HERE, "n", 1))]),
+                    Expected::Refused(Refusal::CounterBound { mutation: 0 }),
                 ),
                 submit(
                     self.batch(8, vec![put(&open, row(HERE, 2, "open")), governed(&open, "label")]),
@@ -2160,20 +2127,12 @@ impl Fixture {
                 submit(self.batch(15, vec![governed(&def, place)]), incompatible(0, &def)),
                 applied(self.batch(16, vec![define(&def), labelled(4)]), "again"),
                 submit(self.batch(17, vec![written(5, None)]), invalid(0)),
-                applied(
-                    self.batch(
-                        18,
-                        vec![Mutation::Delta(FieldDelta {
-                            table: def.table.clone(),
-                            place: HERE.to_vec(),
-                            id: vec![4],
-                            column: "n".into(),
-                            delta: 1,
-                            min_bound: None,
-                            max_bound: None,
-                        })],
-                    ),
-                    "edited",
+                submit(
+                    self.batch(18, vec![Mutation::AtomicAdd(AtomicAdd {
+                        table: def.table.clone(), place: HERE.to_vec(), id: vec![4],
+                        column: "n".into(), delta: 1, min: None, max: None,
+                    })]),
+                    Expected::Applied { mark: "edited", adds: vec![1] },
                 ),
                 read(
                     Some("edited"),
@@ -2262,13 +2221,6 @@ impl Fixture {
         };
         let write = |id, body| put(&def, row(HERE, id, body));
         let invalid = || Expected::Refused(Refusal::InvalidMutation { mutation: 0 });
-        let either = |retry, condition, id, body, fallback| Batch {
-            alternative: Some(Alternative { condition, on_false: vec![write(fallback, "kept")] }),
-            ..self.batch(retry, vec![write(id, body)])
-        };
-        let arm = |mark, branch| Expected::SelectedArm { mark, branch };
-        let taken = either(7, Condition::RequireUnique(tuple("fox")), 3, "fox", 5);
-        let either_taken = Condition::RequireUniqueAll(UniqueGroup::new(vec![tuple("owl"), tuple("fox")]).unwrap());
         let at = |id, body: &str| (HERE.to_vec(), vec![id], BTreeMap::from([("body".into(), Value::Utf8(body.into()))]));
         Vector {
             name: "uniqueness judges the live holders of one place after the writes of the arm",
@@ -2288,11 +2240,8 @@ impl Fixture {
                 ]), "swapped"),
                 submit(self.batch(5, vec![Mutation::RequireUnique(UniqueCondition { index: "absent".into(), ..tuple("fox") })]), invalid()),
                 submit(self.batch(6, vec![Mutation::RequireUnique(UniqueCondition { values: vec![Value::Int64(1)], ..tuple("fox") })]), invalid()),
-                submit(taken.clone(), arm("taken", Branch::Alternative)),
-                submit(either(8, either_taken, 3, "fox", 6), arm("group", Branch::Alternative)),
-                submit(either(9, Condition::RequireUnique(tuple("owl")), 4, "owl", 7), arm("free", Branch::Primary)),
-                submit(taken, Expected::Replay("taken")),
-                read(Some("free"), rows(&def), Expected::Rows { cells: vec![at(2, "fox"), at(4, "owl"), at(5, "kept"), at(6, "kept")] }),
+                applied(self.batch(7, vec![Mutation::RequireUnique(tuple("owl")), write(4, "owl")]), "free"),
+                read(Some("free"), rows(&def), Expected::Rows { cells: vec![at(2, "fox"), at(4, "owl")] }),
             ],
         }
     }
@@ -2939,7 +2888,6 @@ impl Fixture {
 
 pub(crate) fn row(place: &[u8], id: u8, body: &str) -> PutRow {
     PutRow {
-        bound_debits: Default::default(),
         id: vec![id],
         place: place.to_vec(),
         units: BTreeSet::new(),
@@ -2977,20 +2925,14 @@ fn deadline(def: &TableDef, place: &[u8], id: u8, role: &str, at: Timestamp) -> 
     })
 }
 
-fn add(def: &TableDef, place: &[u8], column: &str, delta: i64, overflow: Overflow) -> BoundedAdd {
-    BoundedAdd {
-        bound_debits: Default::default(),
+fn add(def: &TableDef, place: &[u8], column: &str, delta: i64) -> AtomicAdd {
+    AtomicAdd {
         table: def.table.clone(),
         place: place.to_vec(),
         id: vec![1],
         column: column.into(),
         delta,
-        min: 0,
-        max: 10,
-        overflow,
-        expires: None,
-        units_on_create: BTreeSet::new(),
-        bindings: Vec::new(),
+        min: Some(0), max: Some(10),
     }
 }
 

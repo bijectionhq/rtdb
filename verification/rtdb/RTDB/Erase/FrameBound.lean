@@ -22,12 +22,8 @@ A fork that trained a learned model before it knew of the erase takes it with an
 `a_root_from_before_the_mask_leaves_a_model` shows why an earlier root does not.
 
 The premise `Root.Refuses` is about what a frame carries, so refusing the write alone does not give it.
-`recorded_requests_refuse` takes it from the form of the record, which keeps the arm its answer judged and no other part.
-`a_whole_request_leaves_a_covered_frame` shows that a record of the whole request breaks it, for a request refused unread
-and for the arm that was not selected. `an_unread_binding_leaves_a_covered_frame` shows that the premise `Judged` is needed for
-both answers of a full bound: the refusal that keeps the denied arm, and the alternative whose frame names the denied scopes.
-`a_kept_denied_arm_is_destroyed` covers the arm that a full bound keeps: an erase resolved after it bounds its frame, though no
-stored row has the unit. `a_bound_from_stored_rows_misses_a_denied_arm` shows that a bound taken from the rows does not.
+A refusal before the bound check keeps no mutations.
+A capacity refusal retains the judged mutations so a later erase bounds their frame even if no stored row has the unit.
 `an_admitted_existing_unit_is_open` gives `Judged` for a unit that must exist, and `a_passed_conflict_leaves_a_covered_frame`
 shows that a closure marker alone does not.
 -/
@@ -221,40 +217,16 @@ theorem closed_log_bounds {erased : Int} {log : List Frame} {ends : Nat}
   | inl early => omega
   | inr carries => rw [hclean] at carries; exact Bool.noConfusion carries
 
-/-- The two arms of a request. -/
-inductive Arm where
-  | primary
-  | alternative
-
-/-- A request, by the units each arm writes content under. An erase only names the units it closes, so it is not here. -/
 structure Request where
-  primary : List Nat
-  alternative : List Nat
+  units : List Nat
 
-def Request.units (q : Request) : Arm → List Nat
-  | .primary => q.primary
-  | .alternative => q.alternative
-
-/-- `recorded::Answered`: the arm that was applied, the arm a bound had no room for, or a refusal that keeps none. An
-alternative chosen because the primary did not fit is apart, since its frame names the scopes the primary had no room in. -/
 inductive Answered where
-  | applied (arm : Arm)
-  | full (arm : Arm)
-  | unfit
+  | applied
+  | full
   | refused
 
-/-- The arms an answer says something of. -/
-def Answered.names : Answered → Arm → Prop
-  | .applied arm, other | .full arm, other => other = arm
-  | .unfit, _ => True
-  | .refused, _ => False
-
-/-- `recorded::Recorded::of` with the outcome of its frame: the units under which a frame holds content. A commitment holds
-none, and a scope of the primary counts as content under each of its units. -/
 def Request.kept (q : Request) : Answered → List Nat
-  | .applied arm => q.units arm
-  | .full arm => q.units arm
-  | .unfit => q.primary ++ q.alternative
+  | .applied | .full => q.units
   | .refused => []
 
 /-- A recorded decision. -/
@@ -269,15 +241,10 @@ structure Decision where
 def Decision.frame (unit : Nat) (d : Decision) : Frame :=
   ⟨d.position, d.version, d.time, decide (unit ∈ d.request.kept d.answered)⟩
 
-/-- The frame of a decision whose record keeps the whole request. -/
-def Decision.wholeFrame (unit : Nat) (d : Decision) : Frame :=
-  ⟨d.position, d.version, d.time, decide (unit ∈ d.request.primary ++ d.request.alternative)⟩
-
-/-- `judge::materialize`: an arm that is applied, or that reaches the bounds, had its closed units read first, at the same
-version, those its bindings name included. It says nothing of a refusal that read no arm, nor of an arm that was not
-selected for another reason than its fit. -/
+/-- The judge checks the units of every applied or capacity-denied submission before settlement. -/
 def Judged (unit resolved : Nat) (d : Decision) : Prop :=
-  ∀ arm, d.answered.names arm → resolved < d.version → unit ∉ d.request.units arm
+  d.answered ≠ .refused → resolved < d.version → unit ∉ d.request.units
+
 
 /-- **The form of the record gives the premise.** -/
 theorem recorded_requests_refuse {r : Root} {unit : Nat} {log : List Decision}
@@ -289,48 +256,9 @@ theorem recorded_requests_refuse {r : Root} {unit : Nat} {log : List Decision}
   have held : unit ∈ d.request.kept d.answered := of_decide_eq_true carries
   refine Nat.le_of_not_lt fun later => ?_
   cases answer : d.answered with
-  | applied arm => rw [answer] at held; exact unread arm (by rw [answer]; rfl) later held
-  | full arm => rw [answer] at held; exact unread arm (by rw [answer]; rfl) later held
-  | unfit =>
-    rw [answer] at held
-    rcases List.mem_append.mp held with first | second
-    · exact unread .primary (by rw [answer]; trivial) later first
-    · exact unread .alternative (by rw [answer]; trivial) later second
+  | applied => rw [answer] at held; exact unread (by simp [answer]) later held
+  | full => rw [answer] at held; exact unread (by simp [answer]) later held
   | refused => rw [answer] at held; simp [Request.kept] at held
-
-/-- **A record of the whole request breaks the premise.** The member resolves the erase of time 10 at version 12 and
-publishes a root there. At 20 it refuses a late request for the unit without reading an arm, or applies the primary arm of
-a request whose alternative names the unit. Each decision is judged as production judges it, and each whole frame lies
-above the bound. -/
-theorem a_whole_request_leaves_a_covered_frame :
-    let root : Root := ⟨12, 20, 12, some 12⟩
-    let refused : Decision := ⟨20, 20, 30, ⟨[7], []⟩, .refused⟩
-    let unselected : Decision := ⟨20, 20, 30, ⟨[1], [7]⟩, .applied .primary⟩
-    root.Bounds 10
-      ∧ (Judged 7 12 refused ∧ Covered 10 (refused.wholeFrame 7) ∧ ¬ (refused.wholeFrame 7).position ≤ root.through)
-      ∧ (Judged 7 12 unselected ∧ Covered 10 (unselected.wholeFrame 7) ∧ ¬ (unselected.wholeFrame 7).position ≤ root.through) := by
-  refine ⟨⟨by decide, 12, rfl, by decide⟩, ⟨?_, Or.inr (by decide), by decide⟩, ⟨?_, Or.inr (by decide), by decide⟩⟩
-  · intro arm answer _
-    exact answer.elim
-  · intro arm answer _
-    obtain rfl : arm = .primary := answer
-    simp [Request.units]
-
-/-- **A full bound asked before the bindings are read breaks the premise.** A write is planned under unit 7, the member
-resolves the erase of the unit at version 12, the bound fills, and the write is ordered at version 20. The pass that read no
-binding answers for the bound. The refusal keeps the arm, and the alternative's frame names the scope, above the bound. -/
-theorem an_unread_binding_leaves_a_covered_frame :
-    let root : Root := ⟨12, 20, 12, some 12⟩
-    let full : Decision := ⟨20, 20, 30, ⟨[7], [1]⟩, .full .primary⟩
-    let unfit : Decision := ⟨20, 20, 30, ⟨[7], [1]⟩, .unfit⟩
-    root.Bounds 10
-      ∧ (¬ Judged 7 12 full ∧ Covered 10 (full.frame 7) ∧ ¬ (full.frame 7).position ≤ root.through)
-      ∧ (¬ Judged 7 12 unfit ∧ Covered 10 (unfit.frame 7) ∧ ¬ (unfit.frame 7).position ≤ root.through) := by
-  refine ⟨⟨by decide, 12, rfl, by decide⟩, ⟨?_, Or.inr (by decide), by decide⟩, ⟨?_, Or.inr (by decide), by decide⟩⟩
-  · intro judged
-    exact judged .primary rfl (by decide) (by decide)
-  · intro judged
-    exact judged .primary trivial (by decide) (by decide)
 
 /-- **An erase reaches the arm a full bound kept.** The frame of the refusal carries every unit of the arm, and any root that
 bounds a later erase of one of them lies at or above it, so the frames destroyed for that erase include it. No row is asked. -/
@@ -338,7 +266,7 @@ theorem a_kept_denied_arm_is_destroyed {erased : Int} {r : Root} {unit first : N
     {destroyed : Frame → Prop} (hr : r.Bounds erased) (order : r.Precedes (log.map (Decision.frame unit)))
     (judged : ∀ d ∈ log, ∀ resolved, r.ordered = some resolved → Judged unit resolved d)
     (dropped : ∀ f ∈ log.map (Decision.frame unit), f.position ≤ max r.through first → destroyed f)
-    {d : Decision} (hd : d ∈ log) {arm : Arm} (answer : d.answered = .full arm) (held : unit ∈ d.request.units arm) :
+    {d : Decision} (hd : d ∈ log) (answer : d.answered = .full) (held : unit ∈ d.request.units) :
     destroyed (d.frame unit) :=
   destroyed_below_bound hr order (recorded_requests_refuse judged) dropped _ (List.mem_map.mpr ⟨d, hd, rfl⟩)
     (Or.inr (decide_eq_true (by rw [answer]; exact held)))
@@ -346,18 +274,18 @@ theorem a_kept_denied_arm_is_destroyed {erased : Int} {r : Root} {unit first : N
 /-- A bound taken from stored rows: the last position that wrote a row under the unit. A refusal writes none. -/
 def storedRowBound (unit : Nat) (log : List Decision) : Nat :=
   log.foldl (fun bound d => match d.answered with
-    | .applied arm => if unit ∈ d.request.units arm then max bound d.position else bound
+    | .applied => if unit ∈ d.request.units then max bound d.position else bound
     | _ => bound) 0
 
 /-- **A bound from stored rows misses the denied arm.** A full bound keeps an arm under unit 7 at version 8, while the unit is
 open. The member resolves its erase at version 12 and publishes a root there. The root covers the frame, and no row does. -/
 theorem a_bound_from_stored_rows_misses_a_denied_arm :
     let root : Root := ⟨12, 20, 12, some 12⟩
-    let full : Decision := ⟨8, 8, 15, ⟨[7], [1]⟩, .full .primary⟩
+    let full : Decision := ⟨8, 8, 15, ⟨[7]⟩, .full⟩
     root.Bounds 10 ∧ Judged 7 12 full ∧ Covered 10 (full.frame 7)
       ∧ (full.frame 7).position ≤ root.through ∧ ¬ (full.frame 7).position ≤ storedRowBound 7 [full] := by
   refine ⟨⟨by decide, 12, rfl, by decide⟩, ?_, Or.inr (by decide), by decide, by decide⟩
-  intro _ _ later
+  intro _ later
   exact absurd later (by decide)
 
 /-- What the decision reads of a binding point: the live unit, and whether the closure marker of the named unit is there. A
@@ -385,7 +313,7 @@ full. The pass that leaves the conflict alone lets the bound answer, and the fra
 theorem a_passed_conflict_leaves_a_covered_frame :
     let point : Point := ⟨some 8, false⟩
     let root : Root := ⟨12, 20, 12, some 12⟩
-    let full : Decision := ⟨20, 20, 30, ⟨[7], [1]⟩, .full .primary⟩
+    let full : Decision := ⟨20, 20, 30, ⟨[7]⟩, .full⟩
     point.passesConflict = true ∧ point.admitsExisting 7 = false
       ∧ root.Bounds 10 ∧ Covered 10 (full.frame 7) ∧ ¬ (full.frame 7).position ≤ root.through :=
   ⟨by decide, by decide, ⟨by decide, 12, rfl, by decide⟩, Or.inr (by decide), by decide⟩

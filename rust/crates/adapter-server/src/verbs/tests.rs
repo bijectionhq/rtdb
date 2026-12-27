@@ -184,7 +184,6 @@ impl TestBackend {
             return Ok(SubmitResult::Refused {
                 recorded_at: Some(cut.clone()),
                 reason: reason.clone(),
-                site: None,
                 effect: RefusalEffect::NotApplied,
                 evidence: None,
                 appended_nothing: false,
@@ -192,7 +191,6 @@ impl TestBackend {
         }
         Ok(SubmitResult::Validated(proto::Validated {
             cut: Some(cut(time as u64)),
-            took_alternative: Some(false),
         }))
     }
 }
@@ -366,13 +364,12 @@ impl SealedSubmits {
         Ok(SubmitResult::Applied(proto::Applied {
             fences: Vec::new(),
             cut: Some(proto::Cut { database_id: Bytes::from_static(&DATABASE), position: Some(last), time_micros: Some(time) }),
-            took_alternative: false,
             batch_digest: Bytes::from_static(&[9; 32]),
             sealed: Some(sealed),
             decision: frame.as_ref().map(|_| crate::protocol::seal_evidence::tests::opening()),
             frame,
             adds: vec![],
-            condition_adds: vec![],
+
             row_deadlines: vec![],
             erasures: vec![],
             cancelled_deadlines: vec![],
@@ -424,13 +421,12 @@ fn an_applied_exact_seal_carries_the_inclusion_proof_of_the_submits_own_frame() 
     let applied = |cut: proto::Cut, (sealed, frame): (proto::SealEvidence, proto::FrameEvidence)| proto::Applied {
         fences: Vec::new(),
         cut: Some(cut),
-        took_alternative: false,
         batch_digest: Bytes::from_static(&[9; 32]),
         sealed: Some(sealed),
         frame: Some(frame),
         decision: Some(crate::protocol::seal_evidence::tests::opening()),
         adds: vec![],
-        condition_adds: vec![],
+
         row_deadlines: vec![],
         erasures: vec![],
         cancelled_deadlines: vec![],
@@ -647,7 +643,7 @@ async fn adapter_submit_for_a_database_whose_name_was_rebound_is_gone_with_a_res
 async fn adapter_contract_invalid_operation_never_reaches_resolver() {
     let backend = TestBackend::new();
     let mut request = submit(51);
-    request.mutations.push(proto::Mutation { op: None, bound_debits: Vec::new() });
+    request.mutations.push(proto::Mutation { op: None });
     let mut output = backend.clone().submit_session([request]);
     assert_eq!(
         output.next().await.unwrap().unwrap_err().code(),
@@ -753,23 +749,19 @@ fn unchanged(place: &'static [u8], since: u64) -> proto::Guard {
 
 fn items_put(row: u32) -> proto::Mutation {
     proto::Mutation {
-        bound_debits: Vec::new(),
+
         op: Some(proto::mutation::Op::Put(proto::Put { table: Some(items()), row: Some(row), terms: vec![], generation_units: vec![] })),
     }
 }
 
 #[tokio::test]
-async fn adapter_contract_guards_and_fallback_stay_in_the_single_submit() {
+async fn adapter_contract_guards_stay_in_the_single_submit() {
     let backend = TestBackend::new();
     let mut request = submit(52);
     let guard = unchanged(b"public", 27);
     request.guards = vec![guard.clone()];
     request.conditions = 1;
     request.mutations = vec![items_put(0)];
-    request.alternative = Some(proto::Alternative {
-        condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup { guards: vec![guard] })),
-        on_false: vec![],
-    });
     let mut output = backend.clone().submit_session([request.clone()]);
     assert!(output.next().await.unwrap().is_ok());
     assert!(output.next().await.is_none());
@@ -887,38 +879,6 @@ async fn adapter_native_submit_returns_the_recorded_refusal_cut_in_flight() {
     assert!(output.next().await.is_none());
 }
 
-#[tokio::test]
-async fn adapter_submit_reply_carries_the_refusal_site_with_its_original_reason() {
-    use rtdb_typed::submit::{AdapterReceipt, Evidence, Refusal, SubmitSite};
-    use rtdb_value::{coord::Cut, timestamp::Timestamp};
-
-    let writer = WriterBinding {
-        database: BOUND, db_log: LogId::of(BOUND), epoch: WriterEpoch(1),
-    };
-    for (site, wire) in [
-        (SubmitSite::Condition, proto::SubmitSite::Condition),
-        (SubmitSite::Primary, proto::SubmitSite::Primary),
-        (SubmitSite::Alternative, proto::SubmitSite::Alternative),
-    ] {
-        let receipt = AdapterReceipt {
-            basis: Cut::new(BOUND.0, 7),
-            system_time: Timestamp(10),
-            adapter: Some(Evidence::Unrecorded(Refusal::CounterBound { mutation: 0 }.at(site))),
-            reservation_guard: None, admission: None, decision: None, replayed: false,
-        };
-        let request = submit(52);
-        let decoded = crate::protocol::DecodedSubmit::decode(&request, 128, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
-        let submitted = SubmitSession::new(writer).submit(decoded, |_, _|
-            std::future::ready(SubmitAnswer {
-                outcome: crate::protocol::receipt_submit(BOUND, &receipt).map_err(WriteRefused::open), work: None,
-            })).await.unwrap();
-        assert_eq!(submitted.reply.refusal_site, Some(wire as i32));
-        assert_eq!(refusal_of(match submitted.reply.outcome {
-            Some(proto::submit_reply::Outcome::Refusal(refusal)) => Some(refusal),
-            _ => panic!("a refusal"),
-        }), proto::refusal::Reason::CounterBound(proto::refusal::CounterBound { mutation_index: 0 }));
-    }
-}
 
 #[test]
 fn adapter_contract_applied_receipt_requires_time_and_frame_digest() {
@@ -928,13 +888,12 @@ fn adapter_contract_applied_receipt_requires_time_and_frame_digest() {
     let mut applied = proto::Applied {
         fences: Vec::new(),
         cut: Some(proto::Cut { time_micros: Some(1), ..cut(1) }),
-        took_alternative: false,
         batch_digest: Bytes::from_static(&[9; 32]),
         sealed: Some(sealed),
         frame: Some(frame),
         decision: Some(crate::protocol::seal_evidence::tests::opening()),
         adds: vec![],
-        condition_adds: vec![],
+
         row_deadlines: vec![],
         erasures: vec![],
         cancelled_deadlines: vec![],
@@ -2103,112 +2062,12 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
     }
 }
 
-#[test]
-fn adapter_grouped_fallback_rejects_empty_and_duplicate_counter_cells() {
-    let add = |id: &'static [u8]| proto::BoundedAdd {
-        bound_debits: Default::default(),
-        table: Some(items()),
-        place: Bytes::from_static(b"public"),
-        id: Bytes::from_static(id),
-        column: "count".into(),
-        delta: Some(1),
-        min: Some(0),
-        max: Some(10),
-        overflow: proto::Overflow::Refuse.into(),
-        expires_at_micros: None,
-        units_on_create: Vec::new(),
-        bindings: Vec::new(),
-    };
-    let valid = |adds| {
-        let mut request = submit(52);
-        request.alternative = Some(proto::Alternative {
-            condition: Some(proto::alternative::Condition::Adds(
-                proto::BoundedAddGroup { adds },
-            )),
-            on_false: vec![],
-        });
-        crate::protocol::submit(&request, 0).is_ok()
-    };
-    assert!(valid(vec![add(b"same"), add(b"else")]));
-    assert!(valid(vec![add(b"same"), proto::BoundedAdd {
-        place: Bytes::from_static(b"elsewhere"), ..add(b"same")
-    }]));
-    assert!(!valid(vec![add(b"same"), add(b"same")]));
-    assert!(!valid(vec![]));
-}
-
-#[tokio::test]
-async fn adapter_grouped_fallback_carries_all_assertions_in_one_submit() {
-    let backend = TestBackend::new();
-    let mut request = submit(52);
-    request.alternative = Some(proto::Alternative {
-        condition: Some(proto::alternative::Condition::Guards(
-            proto::AssertionGroup {
-                guards: vec![unchanged(b"a", 27), unchanged(b"c", 30)],
-            },
-        )),
-        on_false: vec![items_put(0)],
-    });
-    request.mutations = vec![items_put(1)];
-    let mut output = backend.clone().submit_session([request.clone()]);
-    assert!(output.next().await.unwrap().is_ok());
-    assert!(output.next().await.is_none());
-    assert_eq!(*backend.started.lock().unwrap(), vec![request]);
-}
-
-#[test]
-fn adapter_grouped_fallback_rejects_empty_assertions() {
-    let mut request = submit(52);
-    request.alternative = Some(proto::Alternative {
-        condition: Some(proto::alternative::Condition::Guards(
-            proto::AssertionGroup { guards: vec![] },
-        )),
-        on_false: vec![],
-    });
-    assert!(matches!(crate::protocol::submit(&request, 0), Err(status) if status.code() == tonic::Code::InvalidArgument));
-}
-
 fn append_envelope_guard() -> proto::Guard {
     unchanged(b"public", 0)
 }
 
-fn append_envelope_put() -> proto::Mutation {
-    items_put(0)
-}
-
 #[test]
-fn append_envelope_counts_group_members_and_both_mutation_arms() {
-    use proto::alternative::Condition;
-
-    let guards = APPEND_ENVELOPE.max_guards as usize;
-    let mutations = APPEND_ENVELOPE.max_mutations as usize;
-    let mut request = submit(52);
-    request.guards = vec![append_envelope_guard(); guards - 1];
-    request.conditions = guards as u64 - 1;
-    request.mutations = vec![append_envelope_put(); mutations - 1];
-    request.alternative = Some(proto::Alternative {
-        condition: Some(Condition::Guards(proto::AssertionGroup { guards: vec![append_envelope_guard()] })),
-        on_false: vec![append_envelope_put()],
-    });
-    assert!(crate::protocol::submit(&request, 0).unwrap().append_bytes.is_some());
-
-    request.guards.push(append_envelope_guard());
-    assert!(crate::protocol::submit(&request, 0).unwrap().append_bytes.is_none());
-    request.guards.pop();
-    request.mutations.push(append_envelope_put());
-    assert!(crate::protocol::submit(&request, 0).unwrap().append_bytes.is_none());
-    request.mutations.pop();
-    let add = proto::BoundedAdd {
-        table: Some(items()), delta: Some(0), min: Some(0), max: Some(0), overflow: proto::Overflow::Refuse.into(),
-        ..Default::default()
-    };
-    request.alternative.as_mut().unwrap().condition =
-        Some(Condition::Adds(proto::BoundedAddGroup { adds: vec![add] }));
-    assert!(crate::protocol::submit(&request, 0).unwrap().append_bytes.is_none());
-}
-
-#[test]
-fn append_envelope_bounds_wide_predicate_guards_across_both_arms() {
+fn append_envelope_bounds_wide_predicate_guards() {
     let guard = |count: u32| proto::Guard {
         guard: Some(proto::guard::Guard::Absent(proto::Predicate {
             table: Some(items()),
@@ -2228,10 +2087,8 @@ fn append_envelope_bounds_wide_predicate_guards_across_both_arms() {
     request.conditions = 1;
     let writer = TestBackend::new().bind_writer();
     assert!(crate::protocol::lower_data_submit(&writer, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_ok());
-    request.alternative = Some(proto::Alternative {
-        condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup { guards: vec![wide; 3] })),
-        on_false: Vec::new(),
-    });
+    request.guards = vec![wide; 4];
+    request.conditions = 4;
     assert!(crate::protocol::submit(&request, request.encoded_len()).unwrap().append_bytes.is_none());
 }
 
@@ -2259,12 +2116,8 @@ fn submit_answer_recipes_use_the_read_envelope_at_the_sealed_boundary() {
     let writer = TestBackend::new().bind_writer();
     assert!(crate::protocol::lower_data_submit(&writer, &request, wire, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_ok());
 
-    request.alternative = Some(proto::Alternative {
-        condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup {
-            guards: vec![answer(Bytes::from_static(&[0]))],
-        })),
-        on_false: Vec::new(),
-    });
+    request.guards.push(answer(Bytes::from_static(&[0])));
+    request.conditions = 2;
     assert!(crate::protocol::submit(&request, request.encoded_len()).unwrap().append_bytes.is_none());
 }
 
@@ -2308,7 +2161,7 @@ fn submit_with_rows(bodies: &[usize]) -> proto::SubmitRequest {
 
 fn app_items_put(row: u32) -> proto::Mutation {
     proto::Mutation {
-        bound_debits: Vec::new(),
+
         op: Some(proto::mutation::Op::Put(proto::Put {
             table: Some(proto::Table { schema: "app".into(), name: "items".into() }), row: Some(row), terms: vec![], generation_units: vec![],
         })),
@@ -2338,16 +2191,6 @@ fn append_envelope_charges_a_typed_row_each_time_a_put_names_it() {
         lower_data_submit(&binding, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)),
         Err(DataSubmitError::EnvelopeExceeded)
     ), "a row named again is charged again");
-
-    request.mutations = vec![app_items_put(0)];
-    request.alternative = Some(proto::Alternative {
-        condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup { guards: vec![append_envelope_guard()] })),
-        on_false: vec![app_items_put(0); 6],
-    });
-    assert!(matches!(
-        lower_data_submit(&binding, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)),
-        Err(DataSubmitError::EnvelopeExceeded)
-    ), "both arms are charged");
 }
 
 #[test]
@@ -3781,12 +3624,12 @@ fn the_feed_of_a_sealed_range_ends_at_its_version_or_at_a_page_that_does_not_adv
 }
 
 /// Pool ingress wakes a parked suspended database for erasure on the branches this lowering gives, classified by the
-/// one function the writer admits by: a submit asks only erasure iff it has a mutation, every mutation of either branch
-/// erases, and its condition adds nothing; a submit that does not lower asks more.
+/// one function the writer admits by: a submit asks only erasure iff it has a mutation, every mutation of the batch
+/// erases. A submit that does not lower asks more.
 #[test]
-fn a_submit_erases_only_iff_its_lowered_branches_have_a_mutation_every_one_an_erase_and_its_condition_adds_nothing() {
+fn a_submit_erases_only_when_nonempty_and_every_mutation_erases() {
     let erase = || proto::Mutation {
-        bound_debits: Vec::new(),
+
         op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
             generation_units: vec![], units: vec![Bytes::from_static(b"subject-unit")], permit_digest: Bytes::from_static(&[7; 32]),
             spared: Some(proto::erase_units::Spared::NoHold(proto::Empty {})),
@@ -3794,42 +3637,22 @@ fn a_submit_erases_only_iff_its_lowered_branches_have_a_mutation_every_one_an_er
         })),
     };
     let delete = || proto::Mutation {
-        bound_debits: Vec::new(),
+
         op: Some(proto::mutation::Op::DeleteRow(proto::Delete { row: Some(proto::RowId {
             table: Some(items()), id: Bytes::from_static(b"a"), place: Bytes::from_static(b"public"),
         }), units: Vec::new() })),
     };
-    let asks = |mutations: Vec<proto::Mutation>, alternative: Option<proto::Alternative>| {
-        let request = proto::SubmitRequest { mutations, alternative, ..submit(1) };
-        crate::protocol::lower_submit_branches(&request, &rtdb_budget::memory::MemoryBudget::new(1 << 26))
-            .is_ok_and(|(ops, alternative)| rtdb_typed::submit::erases_only(&ops, alternative.as_ref()))
+    let asks = |mutations: Vec<proto::Mutation>| {
+        let request = proto::SubmitRequest { mutations, ..submit(1) };
+        crate::protocol::lower_submit_ops(&request, &rtdb_budget::memory::MemoryBudget::new(1 << 26))
+            .is_ok_and(|ops| rtdb_typed::submit::erases_only(&ops))
     };
-    assert!(asks(vec![erase()], None), "an erase-only submit");
-    assert!(asks(vec![erase(), erase()], None), "several erases");
-    assert!(!asks(vec![erase(), delete()], None), "an erase beside a delete");
-    assert!(!asks(vec![delete()], None), "a delete");
-    assert!(!asks(vec![items_put(0)], None), "a put");
-    assert!(!asks(Vec::new(), None), "no mutation");
-    let guarded = |on_false| Some(proto::Alternative {
-        condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup { guards: vec![unchanged(b"public", 0)] })),
-        on_false,
-    });
-    assert!(asks(vec![erase()], guarded(vec![erase()])), "both branches erase");
-    assert!(asks(Vec::new(), guarded(vec![erase()])), "an erase-only alternative with no primary mutation");
-    assert!(!asks(Vec::new(), guarded(Vec::new())), "no mutation in either branch");
-    assert!(!asks(vec![erase()], guarded(vec![delete()])), "the alternative deletes");
-    assert!(!asks(Vec::new(), guarded(vec![delete()])), "an alternative that deletes, with no primary mutation");
-    let add = proto::BoundedAdd {
-        bound_debits: Default::default(),
-        table: Some(items()), place: Bytes::from_static(b"public"), id: Bytes::from_static(b"a"), column: "count".into(),
-        delta: Some(1), min: Some(0), max: Some(10), overflow: proto::Overflow::Refuse.into(), expires_at_micros: None,
-        units_on_create: Vec::new(),
-        bindings: Vec::new(),
-    };
-    let adds = Some(proto::Alternative {
-        condition: Some(proto::alternative::Condition::Adds(proto::BoundedAddGroup { adds: vec![add] })), on_false: vec![erase()],
-    });
-    assert!(!asks(vec![erase()], adds), "a condition that adds");
+    assert!(asks(vec![erase()]), "an erase-only submit");
+    assert!(asks(vec![erase(), erase()]), "several erases");
+    assert!(!asks(vec![erase(), delete()]), "an erase beside a delete");
+    assert!(!asks(vec![delete()]), "a delete");
+    assert!(!asks(vec![items_put(0)]), "a put");
+    assert!(!asks(Vec::new()), "no mutation");
 }
 
 #[test]
@@ -4125,25 +3948,6 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
     assert_eq!(decode_status_refusal(&status).unwrap(), proto::Refusal::new(undone, RefusalEffect::NotApplied));
 }
 
-#[test]
-fn arm_observations_round_trip_on_both_wire_arms() {
-    let database = DatabaseId([6; 16]);
-    let log = LogId::of(database);
-    let observed = |byte| tx::Guard::Witnessed { sealed: vec![byte; 32] };
-    let request = tx::Submit {
-        fence_lineage: None, blinding: None,
-        database_id: log.bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([7; 16]).unwrap(), guards: vec![observed(1)], within: None,
-        ops: vec![tx::Mutation::Observe(observed(2))],
-        alternative: Some(tx::Alternative {
-            condition: tx::Condition::Guards(tx::AssertionGroup::new(vec![observed(3)]).unwrap()),
-            on_false: vec![tx::Mutation::Observe(observed(4))],
-        }),
-    };
-    let wire = typed_wire::submit_to_wire(&request, database, "ledger-data", None, None).unwrap();
-    let lower = DecodedSubmit::decode(&wire, wire.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap().order.unwrap().transaction.unwrap();
-    assert_eq!(lower.bind(log), request);
-    assert!(super::data_features().iter().any(|name| name == "typed.arm-observations"));
-}
 
 #[test]
 fn a_submit_carries_the_incarnation_that_its_caller_observed() {
@@ -4154,7 +3958,7 @@ fn a_submit_carries_the_incarnation_that_its_caller_observed() {
     let submit = tx::Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(database).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([7; 16]).unwrap(),
-        guards: vec![], ops: vec![tx::Mutation::Observe(tx::Guard::Witnessed { sealed: vec![1; 32] })], alternative: None, within: None,
+        guards: vec![tx::Guard::Witnessed { sealed: vec![1; 32] }], ops: vec![], within: None,
     };
     let incarnation = FenceIncarnation { database, marker: Version(2) };
     let wire = typed_wire::submit_to_wire(&submit, database, "ledger-data", None, None).unwrap();
@@ -4175,7 +3979,7 @@ fn a_write_of_a_fence_has_no_form_on_the_wire() {
     let submit = |fence_lineage, ops| tx::Submit {
         fence_lineage, blinding: None,
         database_id: LogId::of(database).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([7; 16]).unwrap(),
-        guards: vec![], ops, alternative: None, within: None,
+        guards: vec![], ops, within: None,
     };
     let encoded = |submit: &tx::Submit| typed_wire::submit_to_wire(submit, database, "ledger-data", None, None);
     assert!(encoded(&submit(None, vec![tx::Mutation::Fence(raise)])).is_err());

@@ -55,7 +55,7 @@ fn commit(db: &mut MemoryDatabase, time: u8, ops: Vec<Mutation>) {
 fn refused(db: &mut MemoryDatabase, time: u8, principal: Digest, scope: &DecisionScope, ops: Vec<Mutation>) -> Refusal {
     let request = Submit {
         fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-        guards: Vec::new(), alternative: None, within: None, ops,
+        guards: Vec::new(), within: None, ops,
     };
     match db.submit(&request, principal, scope, Timestamp(i64::from(time))) {
         Err(refusal) | Ok(Evidence::Refused(refusal)) => refusal,
@@ -125,7 +125,7 @@ fn a_cancel_arms_the_deadline_again_for_a_change_after_the_firing_or_beside_the_
     let third = event(&mut db);
     assert!(![first, second].contains(&third));
     let stale = refused(&mut db, 7, PRINCIPAL, &DecisionScope::unrestricted(), vec![cancel(1, second)]);
-    assert!(matches!(stale.site_and_cause().1, Refusal::RowDeadline { .. }), "{stale:?}");
+    assert!(matches!(stale, Refusal::RowDeadline { .. }), "{stale:?}");
     assert_eq!(event(&mut db), third);
 
     commit(&mut db, 8, vec![cancel(1, third)]);
@@ -279,7 +279,7 @@ fn a_journal_and_a_snapshot_keep_the_events_of_the_live_decisions() {
     let mut step = |live: &mut MemoryDatabase, time: u8, ops: Vec<Mutation>| {
         let request = Submit {
             fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(live.id)).bytes(), retry_key: perpetual_key(time),
-            guards: Vec::new(), alternative: None, within: None, ops,
+            guards: Vec::new(), within: None, ops,
         };
         let prepared = request.prepare_local(false, false).unwrap();
         let at = live.submission_time(Timestamp(i64::from(time)), None);

@@ -133,7 +133,7 @@ fn shared_fusion_replays_the_spatial_window_against_signed_sections() {
     let judge = |db: &mut MemoryDatabase, time| {
         let request = Submit {
             fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(),
-            retry_key: perpetual_key(time), guards: vec![held.clone().guard()], ops: Vec::new(), alternative: None, within: None,
+            retry_key: perpetual_key(time), guards: vec![held.clone().guard()], ops: Vec::new(), within: None,
         };
         db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))
     };

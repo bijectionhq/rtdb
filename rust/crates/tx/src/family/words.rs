@@ -13,7 +13,7 @@
 use rtdb_index::total::Overflow;
 use rtdb_typed::filter::{Column, Compare, KeysetSide, ValidSelect};
 use rtdb_typed::model::{OnExpire, TableName, ValidTime};
-use rtdb_typed::submit::{Branch, DeadlineMinimumArm, HistoryWindow, Instant, VersionAt};
+use rtdb_typed::submit::{DeadlineMinimumArm, HistoryWindow, Instant, VersionAt};
 use rtdb_value::id::{PlacementClass, TableRef};
 use rtdb_value::logical::TimeUnit;
 use rtdb_value::timestamp::Timestamp;
@@ -55,12 +55,6 @@ pub open spec fn overflow_tag(code: int, is_refuse: bool, is_clamp: bool) -> boo
 pub open spec fn expiry_tag(code: int, is_drop: bool, is_fold: bool) -> bool {
     &&& (is_drop <==> code == 0)
     &&& (is_fold <==> code == 1)
-}
-
-// lean-link: stored_words = RTDB.Transaction.StoredWords.branchTag
-pub open spec fn branch_tag(code: int, is_primary: bool, is_alternative: bool) -> bool {
-    &&& (is_primary <==> code == 1)
-    &&& (is_alternative <==> code == 2)
 }
 
 // lean-link: stored_words = RTDB.Transaction.StoredWords.minimumArmTag
@@ -119,12 +113,6 @@ pub open spec fn overflow_says(code: i32) -> Option<Overflow> {
 pub open spec fn expiry_says(code: i32) -> Option<OnExpire> {
     if code == ExpiryWord::Drop as i32 { Some(OnExpire::Drop) }
     else if code == ExpiryWord::Fold as i32 { Some(OnExpire::Fold) }
-    else { None }
-}
-
-pub open spec fn branch_says(code: i32) -> Option<Branch> {
-    if code == proto::Branch::Primary as i32 { Some(Branch::Primary) }
-    else if code == proto::Branch::Alternative as i32 { Some(Branch::Alternative) }
     else { None }
 }
 
@@ -295,25 +283,6 @@ pub(super) fn on_expire(policy: OnExpire) -> i32 {
 pub(super) fn on_expire_said(code: i32) -> Option<OnExpire> {
     if code == ExpiryWord::Drop as i32 { return Some(OnExpire::Drop); }
     if code == ExpiryWord::Fold as i32 { return Some(OnExpire::Fold); }
-    None
-}
-
-#[cfg_attr(all(verus_keep_ghost, stored_words_model), verus_spec(out => ensures branch_says(out) == Some(of),
-    branch_tag(out as int, of is Primary, of is Alternative),
-))]
-pub(crate) fn branch(of: Branch) -> i32 {
-    match of {
-        Branch::Primary => proto::Branch::Primary as i32,
-        Branch::Alternative => proto::Branch::Alternative as i32,
-    }
-}
-
-#[cfg_attr(all(verus_keep_ghost, stored_words_model), verus_spec(out => ensures out == branch_says(code),
-    branch_tag(code as int, out == Some(Branch::Primary), out == Some(Branch::Alternative)),
-))]
-pub(super) fn branch_said(code: i32) -> Option<Branch> {
-    if code == proto::Branch::Primary as i32 { return Some(Branch::Primary); }
-    if code == proto::Branch::Alternative as i32 { return Some(Branch::Alternative); }
     None
 }
 

@@ -67,17 +67,11 @@ fn valid_edit(edit: &proto::row_deadline_edit::Edit) -> Result<bool, Status> {
     })
 }
 
-/// The guards, mutations and condition members a submission counts against the envelope: an asserting condition is a
-/// guard, an add condition a mutation, and both arms count.
 fn mutations(
     mutations: &[proto::Mutation],
 ) -> Result<(), AppendEnvelopeError> {
     let mut mutation_index = 0;
     for mutation in mutations {
-        if let Some(proto::mutation::Op::Observe(observation)) = &mutation.op {
-            guard(observation)?;
-            continue;
-        }
         well_formed(mutation, mutation_index)?;
         operation(mutation)?;
         mutation_index = append_w41_step::following(mutation_index);
@@ -108,8 +102,8 @@ fn schema_shape(mutation: &proto::Mutation) -> Result<(), Status> {
             permit(&drop.permit_digest)?;
         }
         None | Some(
-            Op::Observe(_) | Op::Put(_) | Op::PutBound(_) | Op::DeleteRow(_) | Op::Retract(_) | Op::InstantSeries(_)
-            | Op::Delta(_) | Op::Add(_) | Op::Erase(_) | Op::Floor(_) | Op::RowDeadline(_) | Op::Interest(_)
+            Op::Put(_) | Op::PutBound(_) | Op::DeleteRow(_) | Op::Retract(_) | Op::InstantSeries(_)
+            | Op::AtomicAdd(_) | Op::Erase(_) | Op::Floor(_) | Op::RowDeadline(_) | Op::Interest(_)
         ) => {}
     }
     Ok(())
@@ -126,27 +120,21 @@ fn row_shape(mutation: &proto::Mutation, mutation_index: u32) -> Result<(), Stat
         Some(Op::DeleteRow(delete)) => table(delete.row.as_ref().and_then(|row| row.table.as_ref()))?,
         Some(Op::Retract(retract)) => table(retract.row.as_ref().and_then(|row| row.table.as_ref()))?,
         None | Some(
-            Op::Observe(_) | Op::Define(_) | Op::PrepareIndex(_) | Op::RequireUnique(_) | Op::DropTable(_) | Op::InstantSeries(_)
-            | Op::Delta(_) | Op::Add(_) | Op::Erase(_) | Op::Floor(_) | Op::RowDeadline(_) | Op::Interest(_)
+            Op::Define(_) | Op::PrepareIndex(_) | Op::RequireUnique(_) | Op::DropTable(_) | Op::InstantSeries(_)
+            | Op::AtomicAdd(_) | Op::Erase(_) | Op::Floor(_) | Op::RowDeadline(_) | Op::Interest(_)
         ) => {}
     }
     Ok(())
 }
 
 /// An edit of what a row already holds.
-fn change_shape(mutation: &proto::Mutation, mutation_index: u32) -> Result<(), Status> {
+fn change_shape(mutation: &proto::Mutation, _mutation_index: u32) -> Result<(), Status> {
     use proto::mutation::Op;
     match &mutation.op {
         Some(Op::InstantSeries(edit)) => { super::instant_edit(edit)?; }
-        Some(Op::Delta(d)) => table(d.table.as_ref())?,
-        Some(Op::Add(add)) => {
-            bounded_add(add)?;
-            if let Some(bindings) = append_step::counter_bindings(&add.bindings) {
-                ordered_bindings(bindings, mutation_index)?;
-            }
-        }
+        Some(Op::AtomicAdd(d)) => table(d.table.as_ref())?,
         None | Some(
-            Op::Observe(_) | Op::Define(_) | Op::PrepareIndex(_) | Op::RequireUnique(_) | Op::DropTable(_) | Op::Put(_)
+            Op::Define(_) | Op::PrepareIndex(_) | Op::RequireUnique(_) | Op::DropTable(_) | Op::Put(_)
             | Op::PutBound(_) | Op::DeleteRow(_) | Op::Retract(_) | Op::Erase(_) | Op::Floor(_) | Op::RowDeadline(_)
             | Op::Interest(_)
         ) => {}
@@ -172,8 +160,8 @@ fn upkeep_shape(mutation: &proto::Mutation) -> Result<(), Status> {
         Some(Op::RowDeadline(edit)) => row_deadline(edit)?,
         Some(Op::Interest(edit)) => { super::interest_from_wire(edit)?; }
         None | Some(
-            Op::Observe(_) | Op::Define(_) | Op::PrepareIndex(_) | Op::RequireUnique(_) | Op::DropTable(_) | Op::Put(_)
-            | Op::PutBound(_) | Op::DeleteRow(_) | Op::Retract(_) | Op::InstantSeries(_) | Op::Delta(_) | Op::Add(_)
+            Op::Define(_) | Op::PrepareIndex(_) | Op::RequireUnique(_) | Op::DropTable(_) | Op::Put(_)
+            | Op::PutBound(_) | Op::DeleteRow(_) | Op::Retract(_) | Op::InstantSeries(_) | Op::AtomicAdd(_)
         ) => {}
     }
     Ok(())
@@ -190,19 +178,6 @@ fn ordered_bindings(bindings: &[proto::UnitBindingRef], mutation_index: u32) -> 
             refusal.encode_to_vec().into()));
     }
     binding_refs(bindings).map(drop)
-}
-
-fn bounded_add(add: &proto::BoundedAdd) -> Result<(), Status> {
-    use rtdb_typed::model::{MAX_KEY_BYTES, MAX_ROW_UNITS};
-    table(add.table.as_ref())?;
-    let min = present("add.min", add.min).map_err(field_refused)?;
-    let max = present("add.max", add.max).map_err(field_refused)?;
-    require(min <= max, "adapter counter bounds are reversed")?;
-    require(
-        append_step::units_fit(add.units_on_create.len(), MAX_ROW_UNITS)
-            && add.units_on_create.iter().all(|unit| append_step::counted_within(unit.len(), MAX_KEY_BYTES)),
-        "invalid adapter counter creation units",
-    )
 }
 
 fn guard(guard: &proto::Guard) -> Result<(), AppendEnvelopeError> {
@@ -272,7 +247,7 @@ pub fn limits(expects_versions: bool) -> SubmitEnvelope {
     SubmitEnvelope::limits(expects_versions)
 }
 
-/// Whether the erases of both arms fit the one piece that they share, as [`rtdb_typed::submit::Submit::local_plan`] has it.
+/// Whether the submitted erases fit the one piece that they share, as [`rtdb_typed::submit::Submit::local_plan`] has it.
 fn erases_fit(request: &proto::SubmitRequest) -> bool {
     let (mutations, bytes) = arm_erases(request)
         .fold((0, 0), |held, erase| append_w38_step::with_erase(held, erase.encoded_len()));
@@ -281,8 +256,7 @@ fn erases_fit(request: &proto::SubmitRequest) -> bool {
 }
 
 fn arm_erases(request: &proto::SubmitRequest) -> impl Iterator<Item = &proto::Mutation> {
-    let on_false = request.alternative.iter().flat_map(|arm| &arm.on_false);
-    request.mutations.iter().chain(on_false)
+    request.mutations.iter()
         .filter(|mutation| matches!(mutation.op, Some(proto::mutation::Op::Erase(_))))
 }
 
@@ -294,40 +268,14 @@ fn answer_recipe_bytes(guard: &proto::Guard) -> usize {
     }
 }
 
-fn arm_observations(request: &proto::SubmitRequest) -> impl Iterator<Item = &proto::Guard> {
-    let on_false = request
-        .alternative
-        .as_ref()
-        .into_iter()
-        .flat_map(|alt| &alt.on_false);
-    request
-        .mutations
-        .iter()
-        .chain(on_false)
-        .filter_map(|mutation| match &mutation.op {
-            Some(proto::mutation::Op::Observe(guard)) => Some(guard),
-            _ => None,
-        })
-}
-
 /// Submit funds answer recipe bytes under the read envelope and all framing under the append envelope.
 fn submit_append_bytes(
     request: &proto::SubmitRequest,
     wire_bytes: usize,
 ) -> Result<usize, AppendEnvelopeError> {
-    let condition_guards = match request
-        .alternative
-        .as_ref()
-        .and_then(|alternative| alternative.condition.as_ref())
-    {
-        Some(proto::alternative::Condition::Guards(group)) => group.guards.as_slice(),
-        _ => &[],
-    };
     let recipe_bytes = request
         .guards
         .iter()
-        .chain(condition_guards)
-        .chain(arm_observations(request))
         .fold(0usize, |bytes, guard| {
             bytes.saturating_add(answer_recipe_bytes(guard))
         });
@@ -353,27 +301,11 @@ pub fn framing(
         guard(predicate)?;
     }
     mutations(&request.mutations)?;
-    if let Some(alternative) = &request.alternative {
-        choice(alternative)?;
-    }
     Ok(AppendUsage { guards, mutations: writes, bytes })
 }
 
-/// The guards and the mutations of both arms, which the envelope has to admit.
 fn admitted_records(request: &proto::SubmitRequest) -> Result<(usize, usize), AppendEnvelopeError> {
-    use {append_step::ConditionCharge, proto::alternative::Condition};
-    let alternative = request.alternative.as_ref();
-    let charge = match alternative.and_then(|alt| alt.condition.as_ref()) {
-        Some(Condition::Guards(group)) => ConditionCharge::Guards(group.guards.len()),
-        Some(Condition::Adds(group)) => ConditionCharge::Mutations(group.adds.len()),
-        Some(Condition::RequireUnique(_)) => ConditionCharge::Mutations(1),
-        Some(Condition::RequireUniqueAll(group)) => ConditionCharge::Mutations(group.tuples.len()),
-        None => ConditionCharge::Absent,
-    };
-    let (guard_count, mutation_count) = append_step::record_counts(
-        request.guards.len(), charge, arm_observations(request).count(),
-        request.mutations.len(), alternative.map_or(0, |alt| alt.on_false.len()),
-    );
+    let (guard_count, mutation_count) = (request.guards.len(), request.mutations.len());
     let records = SubmitRecords { guards: guard_count, mutations: mutation_count };
     let envelope = limits(request.expect_versions.is_some());
     if !records.within(envelope) {
@@ -406,66 +338,6 @@ fn named_rows(rows: &[proto::TableRows]) -> Result<(), Status> {
 }
 
 /// A choice states its condition, and its other arm is an append like the first.
-fn choice(alternative: &proto::Alternative) -> Result<(), AppendEnvelopeError> {
-    use proto::alternative::Condition;
-    match &alternative.condition {
-        Some(Condition::Guards(group)) => assertions(group)?,
-        Some(Condition::Adds(group)) => counters(group)?,
-        Some(Condition::RequireUnique(condition)) => unique_tuple(condition)?,
-        Some(Condition::RequireUniqueAll(group)) => unique_tuples(group)?,
-        None => {
-            return Err(invalid_request_status("missing adapter alternative condition").into());
-        }
-    }
-    mutations(&alternative.on_false)?;
-    Ok(())
-}
-
-fn assertions(group: &proto::AssertionGroup) -> Result<(), AppendEnvelopeError> {
-    require(append_w41_step::states_any(group.guards.len()), "adapter assertion group must be nonempty")?;
-    for predicate in &group.guards {
-        guard(predicate)?;
-    }
-    Ok(())
-}
-
-fn counters(group: &proto::BoundedAddGroup) -> Result<(), AppendEnvelopeError> {
-    use append_step::CounterFault;
-    require(append_w41_step::states_any(group.adds.len()), "adapter counter group must be nonempty")?;
-    let mut cells = BTreeSet::new();
-    for add in &group.adds {
-        bounded_add(add)?;
-        if let Some(fault) = append_step::condition_counter(
-            proto::Overflow::try_from(add.overflow) == Ok(proto::Overflow::Refuse), add.bindings.len(),
-        ) {
-            return Err(invalid_request_status(match fault {
-                CounterFault::Overflow => "a condition add refuses overflow",
-                CounterFault::Binding => "a condition add binds no unit",
-            }).into());
-        }
-        let named = add.table.as_ref().map(|table| (&table.schema, &table.name));
-        require(
-            cells.insert((named, &add.place, &add.id, &add.column)),
-            "adapter counter group contains a duplicate cell",
-        )?;
-        operation(add)?;
-    }
-    Ok(())
-}
-
-fn unique_tuple(condition: &proto::UniqueCondition) -> Result<(), AppendEnvelopeError> {
-    unique(condition)?;
-    operation(condition)
-}
-
-fn unique_tuples(group: &proto::UniqueGroup) -> Result<(), AppendEnvelopeError> {
-    require(append_w41_step::states_any(group.tuples.len()), "a uniqueness group must be nonempty")?;
-    for condition in &group.tuples {
-        unique_tuple(condition)?;
-    }
-    Ok(())
-}
-
 /// Counts and byte use against the portable append envelope.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AppendUsage {
@@ -554,7 +426,7 @@ fn table(table: Option<&proto::Table>) -> Result<(), Status> {
 }
 
 /// Charges a typed submission's envelope (`AppendEnvelope`) with the key and value bytes of the typed row each put of
-/// either arm names, each time it names it ([`rtdb_typed::model::Row::charged_bytes`]): a put with its row is one operation, and the
+/// the batch names, each time it names it ([`rtdb_typed::model::Row::charged_bytes`]): a put with its row is one operation, and the
 /// append bytes and every charged row are the whole. A row a thousand puts name costs a thousand times its
 /// bytes, so a submission can materialise no more than its envelope however its puts share rows.
 /// Over either bound it refuses `AppendEnvelopeExceeded`, before anything is lowered; [`framing`] bounds the wire size before row decoding.
@@ -591,12 +463,7 @@ fn charge_named_rows_with(
 ) -> Result<usize, AppendEnvelopeError> {
     use proto::mutation::Op;
 
-    let arms = request.mutations.iter().chain(
-        request
-            .alternative
-            .iter()
-            .flat_map(|alternative| alternative.on_false.iter()),
-    );
+    let arms = request.mutations.iter();
     let mut charged = append_bytes;
     for mutation in arms {
         let put = match &mutation.op {
@@ -660,60 +527,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn both_arms_charge_observations_once_and_need_a_condition() {
-        let observed = || proto::Mutation {
-            op: Some(proto::mutation::Op::Observe(proto::Guard {
-                guard: Some(proto::guard::Guard::Answer(Bytes::from_static(&[1]))),
-                ..Default::default()
-            })),
-            ..Default::default()
-        };
-        let mut request = proto::SubmitRequest {
-            mutations: vec![observed()],
-            alternative: Some(proto::Alternative {
-                condition: Some(proto::alternative::Condition::RequireUnique(proto::UniqueCondition {
-                    table: Some(proto::Table { schema: "app".into(), name: "items".into() }),
-                    index: "by_name".into(), place: Bytes::from_static(b"home"), values: vec![proto::TypedValue::default()],
-                })),
-                on_false: vec![observed()],
-            }),
-            incarnation: Some(proto::submit_request::Incarnation::of(None)),
-            ..Default::default()
-        };
-        let usage = framing(&request, 0).unwrap();
-        assert_eq!((usage.guards, usage.mutations), (2, 1));
-        request.alternative.as_mut().unwrap().condition = None;
-        assert!(matches!(framing(&request, 0), Err(AppendEnvelopeError::Malformed(_))));
-    }
-
-    #[test]
-    fn both_arms_pay_for_the_same_row_against_both_caps() {
-        use proto::mutation::Op;
-        let put = proto::Put {
-            table: Some(proto::Table { schema: "app".into(), name: "items".into() }),
-            row: Some(0),
-            ..Default::default()
-        };
-        let bound = proto::Mutation {
-            op: Some(Op::PutBound(proto::PutBound { carrier: Some(put.clone()), bindings: vec![] })),
-            ..Default::default()
-        };
-        let row = SUBMIT_ENVELOPE.max_bytes_per_operation as usize - bound.encoded_len();
-        let request = proto::SubmitRequest {
-            mutations: vec![proto::Mutation { op: Some(Op::Put(put)), ..Default::default() }],
-            alternative: Some(proto::Alternative { on_false: vec![bound], ..Default::default() }),
-            ..Default::default()
-        };
-        let limit = SUBMIT_ENVELOPE.max_bytes as usize;
-        let framing = limit - row * 2;
-        let total = |base, bytes| charge_named_rows_with(&request, base, SUBMIT_ENVELOPE, |_, ordinal| (ordinal == 0).then_some(bytes));
-        assert_eq!(total(framing, row).unwrap(), limit);
-        assert!(matches!(total(framing + 1, row), Err(AppendEnvelopeError::EnvelopeExceeded)));
-        assert!(matches!(total(0, row + 1), Err(AppendEnvelopeError::EnvelopeExceeded)));
-        assert!(matches!(total(0, usize::MAX), Err(AppendEnvelopeError::EnvelopeExceeded)));
-    }
-
-    #[test]
     fn a_batch_is_whole_unless_it_expects_versions() {
         let request = proto::SubmitRequest {
             incarnation: Some(proto::submit_request::Incarnation::of(None)),
@@ -757,7 +570,7 @@ mod tests {
             database_id: LogId::of(database).bytes(),
             retry_key: RetryIdentity::perpetual([1; 16]).unwrap(),
             ops: (0..SUBMIT_ENVELOPE.max_mutations).map(erase).collect(),
-            guards: vec![], alternative: None, within: None, blinding: None, fence_lineage: None,
+            guards: vec![], within: None, blinding: None, fence_lineage: None,
         };
         let meter = AppendMeter::new(0);
         let wire = |submit: &Submit| crate::typed::submit_to_wire(submit, database, "test", Some(7), None).unwrap();

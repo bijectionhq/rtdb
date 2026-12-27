@@ -28,7 +28,6 @@ Every section after this one records what became of an earlier law at the commit
 | [`append-witness`](shells/append-witness.json) | 14 | 0 | - | `log`, `writer` |
 | [`appended-nothing`](shells/appended-nothing.json) | 6 | 0 | - | `adapter-server`, `tx-contract`, `tx`, `writer` |
 | [`archive-floor-coordinates`](shells/archive-floor-coordinates.json) | 19 | 0 | - | `cell-bridge`, `erasure`, `log`, `reclaim-ledger` |
-| [`arm-observations`](shells/arm-observations.json) | 9 | 0 | - | `tx`, `typed-memory`, `typed` |
 | [`arrow-buffer-layout`](shells/arrow-buffer-layout.json) | 17 | 0 | - | `format`, `grpc`, `ipc`, `pg-codec` |
 | [`authz-admin-work-classes`](shells/authz-admin-work-classes.json) | 5 | 0 | - | `adapter-server`, `host` |
 | [`authz-authority-cut`](shells/authz-authority-cut.json) | 43 | 0 | - | `aws/terraform`, `cell-records`, `cell`, `host`, `iam`, `principal`, `session`, `store`, `trust` |
@@ -364,7 +363,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`row-settle`](shells/row-settle.json) | 2 | 0 | - | `tx`, `writer` |
 | [`rows-only`](shells/rows-only.json) | 35 | 0 | - | `adapter-api`, `columnar`, `cow-tree`, `eval`, `fold-persisted`, `format`, `ipc`, `query-operators`, `query` |
 | [`s3e-typed-refusals`](shells/s3e-typed-refusals.json) | 21 | 0 | - | `attachment`, `cell-due`, `cell`, `fold-persisted`, `rust/proto`, `tx`, `wire`, `writer` |
-| [`saturating-adds`](shells/saturating-adds.json) | 19 | 0 | - | `adapter-server`, `tx`, `typed` |
+| [`atomic-add`](shells/atomic-add.json) | 3 | 0 | - | `adapter-server`, `tx`, `typed` |
 | [`scalar-list-reads`](shells/scalar-list-reads.json) | 12 | 0 | - | `value` |
 | [`scalar-trace`](shells/scalar-trace.json) | 33 | 1 | - | `cell-membership`, `eval`, `geometry`, `host`, `index`, `lang`, `pgwire`, `plan`, `query-operators`, `query-scan`, `query`, `scalar`, `sql-indexes`, `sql`, `text`, `value`, `verification/rtdb` |
 | [`scan-page-window-proof`](shells/scan-page-window-proof.json) | 1 | 0 | - | `frame-evidence` |
@@ -386,7 +385,6 @@ Every section after this one records what became of an earlier law at the commit
 | [`segment-unit-filter`](shells/segment-unit-filter.json) | 23 | 1 | - | `catalog`, `erasure`, `fold-core`, `fold-persisted`, `format`, `maintenance`, `writer` |
 | [`series-slots`](shells/series-slots.json) | 10 | 0 | - | `fold-persisted`, `format` |
 | [`session-state`](shells/session-state.json) | 47 | 0 | - | `session` |
-| [`shard-arm-observations`](shells/shard-arm-observations.json) | 3 | 0 | - | `tx` |
 | [`shard-capacity`](shells/shard-capacity.json) | 1 | 0 | - | `log` |
 | [`shard-clock`](shells/shard-clock.json) | 0 | 1 | - | `writer` |
 | [`shard-completeness`](shells/shard-completeness.json) | 2 | 0 | - | `writer` |

@@ -20,7 +20,7 @@ pub(super) struct Ancestry(pub(super) Digest);
 /// What took a position.
 pub(super) enum Step<'a> {
     /// A decision, by its receipt key, its fingerprint and which arm applied, if one did.
-    Decided { receipt: &'a RetryIdentity, fingerprint: &'a Digest, branch: Option<rtdb_typed::submit::Branch> },
+    Decided { receipt: &'a RetryIdentity, fingerprint: &'a Digest, applied: bool },
     /// The erases another member issued, resolved here.
     Resolved(&'a BTreeSet<KeyId>),
     /// A restore to this cut.
@@ -32,8 +32,7 @@ pub(super) enum Step<'a> {
 impl Step<'_> {
     fn taken(&self) -> Taken {
         match self {
-            Self::Decided { branch, .. } => Taken::Decided {
-                alternative: branch.map(|arm| matches!(arm, rtdb_typed::submit::Branch::Alternative)),
+            Self::Decided { applied, .. } => Taken::Decided { applied,
             },
             Self::Resolved(_) => Taken::Resolved,
             Self::Restored(_) => Taken::Restored,

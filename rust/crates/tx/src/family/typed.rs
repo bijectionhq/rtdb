@@ -13,20 +13,20 @@ use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
 use super::typed_step::{self, DefineMutationKind, IndexOptionsVerdict, UnionSelectorVerdict};
 use rtdb_tx_contract::proto;
-use super::{array, each_once, invalid, known, listed, kept_fields::{self, AddFields, BindingFlags, DeltaFields, Ends, PutTimes, SelectorRow, TotalForm, ValidEnds}, required, unboxed};
+use super::{array, each_once, invalid, known, listed, kept_fields::{self, BindingFlags, DeltaFields, Ends, PutTimes, SelectorRow, TotalForm, ValidEnds}, required, unboxed};
 use super::column_types::{column_type, column_type_said};
 pub(crate) use super::stored_deadlines::{cancelled_deadline, row_deadline, row_deadline_cancelled};
 use super::stored_deadlines::{address_said, cancelled_schedule_said, row_deadline_address, row_deadline_cancelled_said, row_deadline_edit, row_deadline_edit_said, row_deadline_said};
 pub(crate) use super::stored_values::value;
 use super::stored_values::{columns, columns_said, value_said, values_said};
 use super::words::{self, column, compare, instant, on_expire, overflow, table, version_at};
-pub(crate) use super::words::{branch, window as history_window};
+pub(crate) use super::words::window as history_window;
 use rtdb_tx_contract::proto::{LegalHold as StoredHold, legal_hold as stored_hold};
 use rtdb_tx_contract::proto::{erase_units::Spared, typed_index_def::total::Limit, typed_table_def::VisibleBy, write::delete::Valid};
 use rtdb_wire::told::reach::{limit_of, reach, Reach};
 use rtdb_typed::submit::interest::{ChangeInterest, InterestEdit};
-use rtdb_typed::submit::{BoundGroup, ExpiredEvent, UniqueCondition, UniqueGroup};
-use rtdb_typed::submit::{AddResult, Alternative, AssertionGroup, Blinding, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HeldUnit, HistoryWindow, Hold, HoldAt, Instant, Lineage, Mutation, PutRow, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
+use rtdb_typed::submit::{ExpiredEvent, UniqueCondition};
+use rtdb_typed::submit::{AddResult, Blinding, DeleteValidTime, EraseUnits, Guard, HeldUnit, HistoryWindow, Hold, HoldAt, Instant, Lineage, Mutation, PutRow, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use rtdb_typed::filter::{IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion};
 use rtdb_index::lifecycle::StageLease;
 use rtdb_value::place::Selector;
@@ -648,7 +648,6 @@ fn put_row_of(row: Option<proto::PutRow>) -> Result<PutRow> {
         Ok((required(column.name, "a column's name")?, term))
     }, BTreeMap::len, "a put's columns")?;
     Ok(PutRow {
-        bound_debits: Default::default(),
         id: required(row.id, "a put's id")?,
         place: required(row.place, "a put's place")?,
         units: set_of(row.units, "a put's units")?,
@@ -657,23 +656,6 @@ fn put_row_of(row: Option<proto::PutRow>) -> Result<PutRow> {
         expires: expires.map(instant_of).transpose()?,
         columns,
     })
-}
-
-pub(crate) fn bounded_add(add: &BoundedAdd) -> proto::BoundedAdd {
-    proto::BoundedAdd {
-        table: Some(table(&add.table)),
-        place: Some(add.place.clone()),
-        id: Some(add.id.clone()),
-        column: Some(add.column.clone()),
-        delta: Some(add.delta),
-        min: Some(add.min),
-        max: Some(add.max),
-        overflow: Some(overflow(add.overflow)),
-        expires: add.expires,
-        units_on_create: set(&add.units_on_create),
-        bound_debits: bound_debits(&add.bound_debits),
-        bindings: add.bindings.iter().map(binding_ref).collect(),
-    }
 }
 
 fn binding_ref(binding: &rtdb_typed::erase::binding::BindingRef) -> proto::mutation::BindingRef {
@@ -701,24 +683,6 @@ fn binding_refs_of(bindings: Vec<proto::mutation::BindingRef>) -> Result<Vec<rtd
             ).ok_or_else(|| invalid("A binding reference has incompatible intent fields"))?,
         })
     }).collect()
-}
-
-pub(crate) fn bounded_add_of(add: proto::BoundedAdd) -> Result<BoundedAdd> {
-    let AddFields { delta, min, max, expires } = kept_fields::add(&add);
-    Ok(BoundedAdd {
-        table: table_name_of(add.table)?,
-        place: required(add.place, "an add's place")?,
-        id: required(add.id, "an add's id")?,
-        column: required(add.column, "an add's column")?,
-        delta: required(delta, "an add's delta")?,
-        min: required(min, "an add's lower bound")?,
-        max: required(max, "an add's upper bound")?,
-        overflow: known(words::overflow_said(required(add.overflow, "an add's overflow")?), "A tx outcome record names no overflow")?,
-        expires,
-        units_on_create: set_of(add.units_on_create, "a counter's creation units")?,
-        bound_debits: bound_debits_of(add.bound_debits)?,
-        bindings: binding_refs_of(add.bindings)?,
-    })
 }
 
 fn row_deadline_edit_of(edit: proto::RowDeadlineEdit) -> Result<RowDeadlineEdit> { row_deadline_edit_said(edit).map_err(invalid) }
@@ -831,11 +795,10 @@ fn encode_row_mutation(mutation: &Mutation) -> Option<proto::mutation::Kind> {
             table: Some(table(retracted)), place: Some(place.clone()), id: Some(id.clone()),
             from: Some(kept_fields::bound_message(*from)), to: Some(kept_fields::bound_message(*to)), units: set(units),
         }),
-        Mutation::Delta(d) => Kind::Delta(proto::FieldDelta {
+        Mutation::AtomicAdd(d) => Kind::AtomicAdd(proto::AtomicAdd {
             table: Some(table(&d.table)), place: Some(d.place.clone()), id: Some(d.id.clone()),
-            column: Some(d.column.clone()), delta: Some(d.delta), min_bound: d.min_bound, max_bound: d.max_bound,
+            column: Some(d.column.clone()), delta: Some(d.delta), min: d.min, max: d.max,
         }),
-        Mutation::Add(add) => Kind::Add(bounded_add(add)),
         _ => return None,
     })
 }
@@ -849,7 +812,6 @@ fn encode_control_mutation(mutation: &Mutation) -> Option<proto::mutation::Kind>
         Mutation::RowDeadline(edit) => Kind::RowDeadline(row_deadline_edit(edit)),
         Mutation::Interest(edit) => Kind::Interest(interest(edit)),
         Mutation::RequireUnique(condition) => Kind::RequireUnique(unique(condition)),
-        Mutation::Observe(observation) => Kind::Observe(guard(observation)),
         _ => return None,
     })
 }
@@ -884,11 +846,7 @@ pub(crate) fn mutation(mutation: &Mutation) -> proto::Mutation {
         .or_else(|| encode_row_mutation(mutation))
         .or_else(|| encode_control_mutation(mutation))
         .or_else(|| encode_maintenance_mutation(mutation));
-    let bound_debits = match mutation {
-        Mutation::Put { row, .. } | Mutation::PutBound { row, .. } => bound_debits(&row.bound_debits),
-        _ => Vec::new(),
-    };
-    proto::Mutation { kind, bound_debits }
+    proto::Mutation { kind }
 }
 
 fn decode_define_mutation(mut def: proto::TypedTableDef) -> Result<Mutation> {
@@ -948,27 +906,26 @@ fn decode_retract_mutation(retract: proto::mutation::Retract) -> Result<Mutation
     })
 }
 
-fn decode_row_mutation(kind: proto::mutation::Kind, debits: rtdb_typed::submit::BoundDebits) -> Result<Mutation> {
+fn decode_row_mutation(kind: proto::mutation::Kind) -> Result<Mutation> {
     use proto::mutation::Kind;
     Ok(match kind {
-        Kind::Put(put) => Mutation::Put { table: table_name_of(put.table)?, row: PutRow { bound_debits: debits, ..put_row_of(put.row)? } },
+        Kind::Put(put) => Mutation::Put { table: table_name_of(put.table)?, row: put_row_of(put.row)? },
         Kind::PutBound(bound) => {
             let carrier = required(bound.carrier, "a bound put's carrier")?;
-            Mutation::PutBound { table: table_name_of(carrier.table)?, row: PutRow { bound_debits: debits, ..put_row_of(carrier.row)? }, bindings: binding_refs_of(bound.bindings)? }
+            Mutation::PutBound { table: table_name_of(carrier.table)?, row: put_row_of(carrier.row)?, bindings: binding_refs_of(bound.bindings)? }
         }
         Kind::Delete(delete) => Mutation::Delete {
             table: table_name_of(delete.table)?, place: required(delete.place, "a delete's place")?,
             id: required(delete.id, "a delete's id")?, units: removal_units(delete.units)?,
         },
         Kind::Retract(retract) => decode_retract_mutation(retract)?,
-        Kind::Delta(d) => {
-            let DeltaFields { delta, min_bound, max_bound } = kept_fields::delta(&d);
-            Mutation::Delta(rtdb_typed::submit::FieldDelta {
+        Kind::AtomicAdd(d) => {
+            let DeltaFields { delta, min, max } = kept_fields::delta(&d);
+            Mutation::AtomicAdd(rtdb_typed::submit::AtomicAdd {
                 table: table_name_of(d.table)?, place: required(d.place, "delta place")?, id: required(d.id, "delta id")?,
-                column: required(d.column, "delta column")?, delta: required(delta, "delta amount")?, min_bound, max_bound,
+                column: required(d.column, "delta column")?, delta: required(delta, "delta amount")?, min, max,
             })
         }
-        Kind::Add(add) => Mutation::Add(bounded_add_of(add)?),
         other => decode_control_mutation(other)?,
     })
 }
@@ -985,7 +942,6 @@ fn decode_control_mutation(kind: proto::mutation::Kind) -> Result<Mutation> {
         Kind::RowDeadline(edit) => Mutation::RowDeadline(row_deadline_edit_of(edit)?),
         Kind::Interest(edit) => Mutation::Interest(interest_of(edit)?),
         Kind::RequireUnique(condition) => Mutation::RequireUnique(unique_of(condition)?),
-        Kind::Observe(observation) => Mutation::Observe(guard_of(observation)?),
         other => decode_maintenance_mutation(other)?,
     })
 }
@@ -1015,10 +971,6 @@ fn decode_maintenance_mutation(kind: proto::mutation::Kind) -> Result<Mutation> 
 pub(crate) fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
     use proto::mutation::Kind;
     let kind = required(mutation.kind, "a mutation's kind")?;
-    if !typed_step::outer_bound_debits_allowed(mutation.bound_debits.is_empty(), matches!(&kind, Kind::Put(_) | Kind::PutBound(_))) {
-        return Err(invalid("Outer bound debits require a put"));
-    }
-    let debits = bound_debits_of(mutation.bound_debits)?;
     Ok(match kind {
         Kind::Define(def) => decode_define_mutation(def)?,
         Kind::PrepareIndex(stage) => decode_prepare_index_mutation(stage)?,
@@ -1030,7 +982,7 @@ pub(crate) fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
         Kind::DropTable(drop) => Mutation::DropTable {
             table: table_name_of(drop.table)?, permit: array(required(drop.permit, "a drop's permit")?, "drop permit")?,
         },
-        other => decode_row_mutation(other, debits)?,
+        other => decode_row_mutation(other)?,
     })
 }
 
@@ -1062,82 +1014,6 @@ fn unique_of(condition: proto::UniqueCondition) -> Result<UniqueCondition> {
     })
 }
 
-fn alternative(alternative: &Alternative) -> proto::Alternative {
-    proto::Alternative {
-        condition: Some(condition(&alternative.condition)),
-        on_false: alternative.on_false.iter().map(mutation).collect(),
-    }
-}
-
-pub(crate) fn bound_group(group: &BoundGroup) -> proto::BoundGroup {
-    proto::BoundGroup {
-        table: Some(table(&group.table)),
-        index: Some(group.index.clone()),
-        scope: group.scope.iter().map(value).collect(),
-    }
-}
-
-pub(crate) fn bound_group_of(group: proto::BoundGroup) -> Result<BoundGroup> {
-    Ok(BoundGroup {
-        table: table_name_of(group.table)?,
-        index: required(group.index, "a bound group's index")?,
-        scope: values_of(group.scope)?,
-    })
-}
-
-fn bound_debits(debits: &rtdb_typed::submit::BoundDebits) -> Vec<proto::BoundGroup> {
-    debits.groups().iter().map(bound_group).collect()
-}
-
-fn bound_debits_of(raw: Vec<proto::BoundGroup>) -> Result<rtdb_typed::submit::BoundDebits> {
-    rtdb_typed::submit::BoundDebits::new(raw.into_iter().map(bound_group_of).collect::<Result<_>>()?)
-        .ok_or_else(|| invalid("Bound debits must name distinct groups"))
-}
-
-pub(crate) fn condition(condition: &Condition) -> proto::alternative::Condition {
-    use proto::alternative::{Adds, Condition as ProtoCondition, Guards};
-    match condition {
-        Condition::Guards(group) => ProtoCondition::Guards(Guards { guards: group.guards().iter().map(guard).collect() }),
-        Condition::Adds(group) => ProtoCondition::Adds(Adds {
-            adds: group.adds().iter().map(bounded_add).collect(),
-            procedure_digest: group.procedure_digest().map(|digest| digest.to_vec()),
-        }),
-        Condition::RequireUnique(condition) => ProtoCondition::RequireUnique(unique(condition)),
-        Condition::RequireUniqueAll(group) => ProtoCondition::RequireUniqueAll(proto::UniqueGroup {
-            tuples: group.tuples().iter().map(unique).collect(),
-        }),
-    }
-}
-
-pub(crate) fn condition_of(condition: proto::alternative::Condition) -> Result<Condition> {
-    use proto::alternative::Condition as ProtoCondition;
-    Ok(match condition {
-        ProtoCondition::Guards(group) => Condition::Guards(
-            AssertionGroup::new(group.guards.into_iter().map(guard_of).collect::<Result<_>>()?)
-                .ok_or_else(|| invalid("An adapter assertion group is non-empty"))?,
-        ),
-        ProtoCondition::RequireUnique(condition) => Condition::RequireUnique(unique_of(condition)?),
-        ProtoCondition::RequireUniqueAll(group) => Condition::RequireUniqueAll(
-            UniqueGroup::new(group.tuples.into_iter().map(unique_of).collect::<Result<_>>()?)
-                .ok_or_else(|| invalid("An adapter uniqueness group is non-empty"))?,
-        ),
-        ProtoCondition::Adds(group) => {
-            let adds = BoundedAddGroup::new(group.adds.into_iter().map(bounded_add_of).collect::<Result<_>>()?)
-                .ok_or_else(|| invalid("An adapter counter group names distinct cells that refuse overflow"))?;
-            Condition::Adds(match group.procedure_digest {
-                Some(bytes) => adds.recorded(array(bytes, "a registered procedure digest")?),
-                None => adds,
-            })
-        }
-    })
-}
-
-fn alternative_of(alternative: proto::Alternative) -> Result<Alternative> {
-    Ok(Alternative {
-        condition: condition_of(required(alternative.condition, "an alternative's condition")?)?,
-        on_false: alternative.on_false.into_iter().map(mutation_of).collect::<Result<_>>()?,
-    })
-}
 
 pub(crate) fn submit(submit: &Submit) -> proto::Submit {
     proto::Submit {
@@ -1145,7 +1021,6 @@ pub(crate) fn submit(submit: &Submit) -> proto::Submit {
         retry_key: Some(submit.retry_key.as_bytes().to_vec()),
         guards: submit.guards.iter().map(guard).collect(),
         ops: submit.ops.iter().map(mutation).collect(),
-        alternative: submit.alternative.as_ref().map(alternative),
         within: submit.within.map(history_window),
         blinding: submit.blinding.map(|blinding| blinding.expose().to_vec()),
     }
@@ -1162,45 +1037,21 @@ pub(crate) fn submit_of(submit: Option<proto::Submit>) -> Result<Submit> {
             .map_err(|_| invalid("a submission's retry key is not a valid retry identity"))?,
         guards: submit.guards.into_iter().map(guard_of).collect::<Result<_>>()?,
         ops: submit.ops.into_iter().map(mutation_of).collect::<Result<_>>()?,
-        alternative: submit.alternative.map(alternative_of).transpose()?,
         within: submit.within.map(history_window_of).transpose()?,
     })
 }
 
-/// `submit`'s primary arm, with the bounded adds its condition makes when they fit.
 pub(crate) fn primary_arm(submit: &Submit) -> proto::RequestArm {
     proto::RequestArm {
         ops: submit.ops.iter().map(mutation).collect(),
-        condition_adds: submit.selected_adds(Branch::Primary).iter().map(bounded_add).collect(),
-        ..Default::default()
     }
 }
 
-/// `submit`'s alternative arm, with what a follower asks of the condition that selected it.
-pub(crate) fn alternative_arm(submit: &Submit) -> Option<proto::RequestArm> {
-    submit.alternative.as_ref().map(|alternative| proto::RequestArm {
-        ops: alternative.on_false.iter().map(mutation).collect(),
-        denies_procedure: submit.procedure_digest().map(|_| true),
-        ..Default::default()
-    })
-}
-
-/// `submit`'s guards and condition, without the adds [`primary_arm`] has. `None` where it has neither.
 pub(crate) fn request_premises(submit: &Submit) -> Option<proto::RequestPremises> {
-    use proto::alternative::Condition as Wire;
-    if !typed_step::has_request_premises(submit.guards.is_empty(), submit.alternative.is_some()) { return None; }
+    if submit.guards.is_empty() { return None; }
     Some(proto::RequestPremises {
         guards: submit.guards.iter().map(guard).collect(),
-        condition: submit.alternative.as_ref().map(|alternative| {
-            let mut condition = condition(&alternative.condition);
-            if let Wire::Adds(group) = &mut condition { group.adds.clear(); }
-            proto::Alternative { condition: Some(condition), on_false: Vec::new() }
-        }),
     })
-}
-
-pub(crate) fn branch_of(branch: Option<i32>) -> Result<Branch> {
-    known(words::branch_said(required(branch, "an applied branch")?), "A tx outcome record names no branch")
 }
 
 pub(crate) fn add_result(add: &AddResult) -> proto::AddResult {
@@ -1541,7 +1392,7 @@ mod tests {
     #[test]
     fn a_number_that_no_word_has_is_refused() {
         for code in [0, 7, -1, i32::MAX] {
-            assert!(compare_of(Some(code)).is_err() && branch_of(Some(code)).is_err());
+            assert!(compare_of(Some(code)).is_err());
         }
     }
 
@@ -1674,13 +1525,6 @@ mod tests {
             expires: false,
             place_by: Some(rtdb_typed::model::PlaceBy::place()),
         };
-        let add = BoundedAdd {
-            bound_debits: Default::default(),
-            table: notes(), place: b"p".to_vec(), id: b"a".to_vec(), column: "n".into(), delta: -2, min: 0, max: 10, overflow: Overflow::Refuse,
-            expires: Some(90),
-            units_on_create: [b"subject".to_vec()].into(),
-            bindings: Vec::new(),
-        };
         Submit {
             fence_lineage: None, blinding: None,
             database_id: [3; 32],
@@ -1693,12 +1537,10 @@ mod tests {
             ops: vec![
                 Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "_place".into() } },
                 Mutation::Put { table: notes(), row: PutRow {
-                    bound_debits: Default::default(),
                     id: b"a".to_vec(), place: b"p".to_vec(), units: [b"u".to_vec()].into(),
                     valid_from: Some(Instant::CommitTime { plus_micros: 5 }), valid_to: None, expires: Some(Instant::At(7)),
                     columns: [("n".to_owned(), Term::CommitPosition), ("t".to_owned(), Term::Value(Value::Point { lon: F64(1.0), lat: F64(2.0) }))].into(),
                 } },
-                Mutation::Add(BoundedAdd { overflow: Overflow::Clamp, ..add.clone() }),
                 Mutation::Retract { table: notes(), place: b"p".to_vec(), id: b"a".to_vec(), units: BTreeSet::from([b"unit/removal".to_vec()]),
                     from: Some(Instant::At(6)), to: Some(Instant::CommitTime { plus_micros: 10 }) },
                 Mutation::Erase(EraseUnits { units: [b"u".to_vec()].into(), permit: [7; 32], hold: Some(Hold { id: b"h".to_vec(), at: HoldAt::Place(b"p".to_vec()),
@@ -1708,10 +1550,6 @@ mod tests {
                     edit: rtdb_history::row_deadline::Edit::Move { event_id: uuid::Uuid::from_bytes([1; 16]), at_micros: 9 },
                 }),
             ],
-            alternative: Some(Alternative {
-                condition: Condition::Adds(BoundedAddGroup::new(vec![add]).unwrap()),
-                on_false: vec![Mutation::DropTable { table: notes(), permit: [8; 32] }],
-            }),
             within: HistoryWindow::between(Timestamp(1), Timestamp(2)),
         }
     }
@@ -1732,7 +1570,6 @@ mod tests {
             let op = Mutation::PutBound {
                 table: notes(),
                 row: PutRow {
-                    bound_debits: Default::default(),
                     id: b"a".to_vec(), place: b"p".to_vec(), units: Default::default(),
                     valid_from: None, valid_to: None, expires: None, columns: Default::default(),
                 },
@@ -1745,32 +1582,21 @@ mod tests {
                 let mut silent = bound.clone();
                 let flags = &mut silent.bindings[0];
                 if first { flags.must_exist = None } else { flags.attach_only = None }
-                let silent = proto::Mutation { bound_debits: Vec::new(), kind: Some(proto::mutation::Kind::PutBound(silent)) };
+                let silent = proto::Mutation { kind: Some(proto::mutation::Kind::PutBound(silent)) };
                 assert_eq!(mutation_of(silent).unwrap_err().code, invalid("").code, "a lost flag is not read as false");
             }
             bound.bindings[0].proposed_unit.as_mut().unwrap()[8..16].copy_from_slice(b"RTDBIND1");
             assert_eq!(mutation_of(encoded).unwrap_err().code, invalid("").code);
 
-            let add = Mutation::Add(BoundedAdd {
-                table: notes(), place: b"p".to_vec(), id: b"c".to_vec(), column: "n".into(), delta: 1, min: 0, max: 9,
-                overflow: Overflow::Refuse, expires: None, units_on_create: [b"u".to_vec()].into(),
-                bindings: vec![BindingRef { place: b"p".to_vec(), subject: [3; 32], intent }],
-                bound_debits: Default::default(),
-            });
-            let mut encoded = mutation(&add);
-            assert_eq!(mutation_of(encoded.clone()).unwrap(), add);
-            let Some(proto::mutation::Kind::Add(bound)) = encoded.kind.as_mut() else { unreachable!() };
-            bound.bindings[0].proposed_unit.as_mut().unwrap()[8..16].copy_from_slice(b"RTDBIND1");
-            assert_eq!(mutation_of(encoded).unwrap_err().code, invalid("").code);
         }
     }
 
     #[test]
     fn hot_delta_round_trips_present_zero_and_absent_bounds() {
         let mut sent = submit_value();
-        sent.ops = vec![Mutation::Delta(rtdb_typed::submit::FieldDelta {
+        sent.ops = vec![Mutation::AtomicAdd(rtdb_typed::submit::AtomicAdd {
             table: notes(), place: b"p".to_vec(), id: b"a".to_vec(), column: "n".into(),
-            delta: -1, min_bound: Some(0), max_bound: None,
+            delta: -1, min: Some(0), max: None,
         })];
         let bytes = submit(&sent).encode_to_vec();
         let received = submit_of(Some(proto::Submit::decode(bytes.as_slice()).unwrap())).unwrap();
@@ -1949,7 +1775,7 @@ mod tests {
         row.units.push(row.units[0].clone());
         let mut unknown_schema = submit(&submit_value());
         unknown_schema.guards.clear();
-        unknown_schema.ops = vec![proto::Mutation { bound_debits: Vec::new(), kind: Some(proto::mutation::Kind::Delete(proto::mutation::Delete {
+        unknown_schema.ops = vec![proto::Mutation { kind: Some(proto::mutation::Kind::Delete(proto::mutation::Delete {
             table: Some(proto::TypedTable { schema: Some("other".into()), name: Some("notes".into()) }),
             place: Some(b"p".to_vec()), id: Some(b"a".to_vec()), units: Vec::new(),
         })) }];

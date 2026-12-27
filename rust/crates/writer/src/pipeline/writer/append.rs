@@ -1673,9 +1673,9 @@ mod tests {
     /// that the outcome is unknown, and a retry reads the receipt of the log's own record.
     #[tokio::test]
     async fn a_settled_erase_is_never_served_from_its_outdated_receipt_row() {
-        use crate::pipeline::writer::{decisions::{DecisionInput, GroupDecision}, transact_kind_tests::{add, erase}};
+        use crate::pipeline::writer::{decisions::{DecisionInput, GroupDecision}, transact_kind_tests::{erase, staged_row}};
         use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-        use rtdb_typed::submit::{BoundedAdd, Mutation, Submit};
+        use rtdb_typed::submit::Submit;
         use {rtdb_value::error::OutcomeEffect, rtdb_domain::retry_identity::RetryIdentity};
 
         let cell = TestCell::new();
@@ -1685,15 +1685,13 @@ mod tests {
         let admission = PublicationAdmission { writer: binding, grant: None, request: None };
         let id = PublicationId { database: binding.db_log, principal: [1; 32], key: RetryIdentity::perpetual([3; 16]).unwrap() };
         let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
-        let part = Part::new(Vec::new(), vec![Mutation::Add(BoundedAdd {
-            units_on_create: [b"unit/subject".to_vec()].into(), ..add()
-        })], None).unwrap();
+        let part = Part::new(Vec::new(), vec![staged_row([b"unit/subject".to_vec()].into())]).unwrap();
         writer.stage_publication_part(admission, &id, key, None, part, 4096).await.unwrap();
         assert!(writer.head().meta.staging_root().charged_bytes() > 0);
 
         let request = GuardedWrite::adapter([1; 32], Submit {
             fence_lineage: None, blinding: None, database_id: binding.db_log.bytes(), retry_key: RetryIdentity::perpetual([6; 16]).unwrap(),
-            guards: vec![], ops: vec![erase()], alternative: None, within: None,
+            guards: vec![], ops: vec![erase()], within: None,
         });
         let epoch = writer.authority().unwrap();
         let claims = VerifiedClaims::default();

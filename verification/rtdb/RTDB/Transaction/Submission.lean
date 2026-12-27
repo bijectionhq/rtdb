@@ -39,8 +39,8 @@ theorem retry_fits {attached reserved stable limit : Nat}
     withinLimit (stable + attached + 99) limit :=
   Nat.le_trans (covered stable) budget
 
-def isolated (operations guards : Nat) (alternative timed : Bool) : Prop :=
-  operations = 1 ∧ guards = 0 ∧ alternative = false ∧ timed = false
+def isolated (operations guards : Nat) (timed : Bool) : Prop :=
+  operations = 1 ∧ guards = 0 ∧ timed = false
 
 def filled (entries limit : Nat) : Prop :=
   0 < entries ∧ entries ≤ limit
@@ -48,13 +48,13 @@ def filled (entries limit : Nat) : Prop :=
 /-- Every accepted sweep or reclamation page names exactly one operation and a first entry.
 The cap includes this entry. -/
 theorem maintenance_page {Op Entry Guard : Type} {ops : List Op} {guards : List Guard}
-    {entries : List Entry} {alternative timed : Bool} {limit : Nat}
-    (alone : isolated ops.length guards.length alternative timed)
+    {entries : List Entry} {timed : Bool} {limit : Nat}
+    (alone : isolated ops.length guards.length timed)
     (size : filled entries.length limit) :
-    (∃ op, ops = [op]) ∧ guards = [] ∧ alternative = false ∧ timed = false ∧
+    (∃ op, ops = [op]) ∧ guards = [] ∧ timed = false ∧
       ∃ first rest, entries = first :: rest ∧ rest.length < limit := by
-  obtain ⟨single, empty, alt, time⟩ := alone
-  refine ⟨?_, by simpa using empty, alt, time, ?_⟩
+  obtain ⟨single, empty, time⟩ := alone
+  refine ⟨?_, by simpa using empty, time, ?_⟩
   · cases ops with
     | nil => simp at single
     | cons op tail =>
@@ -66,26 +66,14 @@ theorem maintenance_page {Op Entry Guard : Type} {ops : List Op} {guards : List 
       exact ⟨first, rest, rfl, Nat.lt_of_succ_le size.2⟩
 
 /-- A guard or cancellation can identify a row even if the mutations are all erases. -/
-def cutOnly (guards : Nat) (alternative : Bool) (cancelled : Nat) (erases : Bool) : Prop :=
-  guards + cancelled = 0 ∧ alternative = false ∧ erases = true
+def cutOnly (guards : Nat) (cancelled : Nat) (erases : Bool) : Prop :=
+  guards + cancelled = 0 ∧ erases = true
 
 theorem no_disclosed_rows {G D : Type} (guards : List G) (cancelled : List D)
-    (alternative erases : Bool) :
-    cutOnly guards.length alternative cancelled.length erases ↔
-      guards = [] ∧ cancelled = [] ∧ alternative = false ∧ erases = true := by
+    (erases : Bool) :
+    cutOnly guards.length cancelled.length erases ↔
+      guards = [] ∧ cancelled = [] ∧ erases = true := by
   simp [cutOnly, and_assoc]
-
-/-- Binding can be postponed only while the primary arm can lose to an alternative. -/
-def defersBindings (primary alternative conditional binds : Bool) : Prop :=
-  primary = true ∧ alternative = true ∧ conditional = true ∧ binds = true
-
-theorem a_single_arm_never_defers {ops guards cancelled : Nat}
-    {primary alternative timed erases conditional binds : Bool}
-    (single : isolated ops guards alternative timed ∨ cutOnly guards alternative cancelled erases) :
-    ¬ defersBindings primary alternative conditional binds := by
-  intro deferred
-  have absent : alternative = false := single.elim (fun h => h.2.2.1) (fun h => h.2.1)
-  exact Bool.false_ne_true (absent.symm.trans deferred.2.1)
 
 def requiresAdmission (namespaced supplied : Bool) : Prop :=
   namespaced = true ∨ supplied = true
@@ -110,9 +98,9 @@ may carry after those checks. A status has no recorded-cut alternative. -/
 
 def progressFloor (basis : Option Nat) : Nat := basis.getD 0
 
-def progressDecision (previous : Option Nat) (refusalSite : Bool) (position : Nat) (floor : Option Nat)
+def progressDecision (previous : Option Nat) (hasRefusalFields : Bool) (position : Nat) (floor : Option Nat)
     (generation : Nat) (basis : Option (Bool × Nat)) : Option Nat :=
-  if previous = none ∧ refusalSite = false ∧ progressFloor floor < position ∧
+  if previous = none ∧ hasRefusalFields = false ∧ progressFloor floor < position ∧
       (basis = none ∨ basis = some (true, generation)) then some position else none
 
 def recordedAt (position : Nat) (cut : Option Nat) : Prop := cut = some position
@@ -150,10 +138,10 @@ def acceptsTerminal (decided : Option Nat) (reply : Terminal) (extra : Bool) : P
       | none => True
       | some position => recordedRefusal position cut ended withdrawn
 
-theorem announced {previous floor : Option Nat} {refusalSite : Bool} {position generation noted : Nat}
+theorem announced {previous floor : Option Nat} {hasRefusalFields : Bool} {position generation noted : Nat}
     {basis : Option (Bool × Nat)}
-    (accepted : progressDecision previous refusalSite position floor generation basis = some noted) :
-    previous = none ∧ refusalSite = false ∧ progressFloor floor < noted ∧
+    (accepted : progressDecision previous hasRefusalFields position floor generation basis = some noted) :
+    previous = none ∧ hasRefusalFields = false ∧ progressFloor floor < noted ∧
       (basis = none ∨ basis = some (true, generation)) ∧ noted = position := by
   unfold progressDecision at accepted
   split at accepted
@@ -162,9 +150,9 @@ theorem announced {previous floor : Option Nat} {refusalSite : Bool} {position g
     exact ⟨h.1, h.2.1, h.2.2.1, h.2.2.2, rfl⟩
   · contradiction
 
-theorem after_progress {previous floor : Option Nat} {refusalSite extra : Bool} {position generation noted : Nat}
+theorem after_progress {previous floor : Option Nat} {hasRefusalFields extra : Bool} {position generation noted : Nat}
     {basis : Option (Bool × Nat)} {reply : Terminal}
-    (accepted : progressDecision previous refusalSite position floor generation basis = some noted)
+    (accepted : progressDecision previous hasRefusalFields position floor generation basis = some noted)
     (terminal : acceptsTerminal (some noted) reply extra) :
     extra = false ∧ progressFloor floor < position ∧
       (match reply with

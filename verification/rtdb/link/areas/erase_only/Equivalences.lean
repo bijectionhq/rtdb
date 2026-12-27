@@ -11,10 +11,8 @@ namespace RTDB.Link.erase_only
 open RTDB.Writer
 
 theorem link_erasure (s : SuspensionKind.Submit) :
-    erasure s.conditionAdds (decide (s.allOps ≠ [])) (s.allOps.all SuspensionKind.Op.isErase) ↔
-      SuspensionKind.erasesOnly s.ops s.alternative = true := by
-  rw [SuspensionKind.erases_only_of_submit]
-  cases s.conditionAdds <;> cases decide (s.allOps ≠ []) <;>
-    cases s.allOps.all SuspensionKind.Op.isErase <;> simp [erasure]
+    erasure (decide (s.ops ≠ [])) (s.ops.all SuspensionKind.Op.isErase) ↔
+      SuspensionKind.erasesOnly s.ops = true := by
+  simp [erasure, SuspensionKind.erasesOnly]
 
 end RTDB.Link.erase_only

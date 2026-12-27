@@ -6,7 +6,7 @@ mod fingerprint_step;
 use fingerprint_step as step;
 
 use prost::Message;
-use rtdb_typed::submit::{Branch, Commitments, Part, PartBlinding, Refusal, Submit};
+use rtdb_typed::submit::{Commitments, Part, PartBlinding, Refusal, Submit};
 use {rtdb_value::{error::Result as Checked, hash::Digest}, rtdb_domain::retry_identity::RetryIdentity};
 use sha2::{Digest as _, Sha256};
 
@@ -15,22 +15,18 @@ use crate::family::{request::RecordedSubmission, typed};
 use crate::model::{AdapterSubmission, bind_client_admission_fingerprint, bind_custody_edep_fingerprint};
 use rtdb_tx_contract::premises::FencePremises;
 
-/// The commitment to each part of `submit`. The primary arm has the bounded adds of the condition that selects it, and the
-/// premises have the condition without them.
 pub(crate) fn commitments(submit: &Submit) -> Commitments {
     let blinding = |part| submit.blinding.map(|blinding| blinding.of_part(part));
-    let arm = |branch: Branch, arm: &proto::RequestArm| arm_commitment(branch, &submit.retry_key, blinding(branch.into()).as_ref(), arm);
     Commitments {
         premises: typed::request_premises(submit)
             .map(|premises| commitment(Part::Premises, &submit.retry_key, blinding(Part::Premises).as_ref(), &premises)),
-        primary: arm(Branch::Primary, &typed::primary_arm(submit)),
-        alternative: typed::alternative_arm(submit).map(|alternative| arm(Branch::Alternative, &alternative)),
+        primary: arm_commitment(&submit.retry_key, blinding(Part::Primary).as_ref(), &typed::primary_arm(submit)),
     }
 }
 
 /// The commitment to one arm, from a request or from the record that keeps the arm.
-pub(crate) fn arm_commitment(branch: Branch, key: &RetryIdentity, blinding: Option<&PartBlinding>, arm: &proto::RequestArm) -> Digest {
-    commitment(branch.into(), key, blinding, arm)
+pub(crate) fn arm_commitment(key: &RetryIdentity, blinding: Option<&PartBlinding>, arm: &proto::RequestArm) -> Digest {
+    commitment(Part::Primary, key, blinding, arm)
 }
 
 fn commitment(part: Part, key: &RetryIdentity, blinding: Option<&PartBlinding>, content: &impl Message) -> Digest {
@@ -45,7 +41,7 @@ pub(crate) fn fingerprint(submit: &Submit) -> Result<Digest, Refusal> {
 /// Reads only what a record keeps whole of `submit`: its database, retry key, window and fence lineage.
 fn committed(submit: &Submit, parts: &Commitments) -> Digest {
     let (database_id, retry_key) = step::identity_fields(&submit.database_id, submit.retry_key.as_bytes());
-    let (premises, primary, alternative) = step::part_fields(parts.premises, parts.primary, parts.alternative);
+    let (premises, primary) = step::part_fields(parts.premises, parts.primary);
     let message = proto::SubmitCommitments {
         database_id,
         retry_key,
@@ -53,7 +49,6 @@ fn committed(submit: &Submit, parts: &Commitments) -> Digest {
         fence_lineage: submit.fence_lineage.as_ref().map(|name| name.as_str().to_owned()),
         premises,
         primary,
-        alternative,
     };
     Sha256::new_with_prefix(b"rtdb.data.v2/submit\0").chain_update(message.encode_to_vec()).finalize().into()
 }

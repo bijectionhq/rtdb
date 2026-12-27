@@ -1223,7 +1223,7 @@ impl WriteCall {
             let mut submit = transaction.bind(writer.db_log);
             submit.resolve_literal_unions();
             let writes = visibility.row_writes() == rtdb_domain::scope::RowWrites::Given;
-            if !submits(writes, rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref())) {
+            if !submits(writes, rtdb_typed::submit::erases_only(&submit.ops)) {
                 return Err(Reason::Unauthorized(Default::default()));
             }
             let every = submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place());
@@ -1355,9 +1355,9 @@ impl WriteCall {
             }
             // The position is the answer. A frame that cannot be read or shown leaves it as RTDB's word and takes nothing back.
             SubmitResult::AnswerErased(answer) => Ok(Self::erased_receipt(database, answer, exact)),
-            SubmitResult::Refused { recorded_at: Some(cut), reason, site, effect, evidence: _, appended_nothing: _ } => {
+            SubmitResult::Refused { recorded_at: Some(cut), reason, effect, evidence: _, appended_nothing: _ } => {
                 let evidence = Self::recorded_evidence(receipt, &cut, exact)?;
-                Ok(SubmitResult::Refused { recorded_at: Some(cut), reason, site, effect, evidence, appended_nothing: false })
+                Ok(SubmitResult::Refused { recorded_at: Some(cut), reason, effect, evidence, appended_nothing: false })
             }
             answered => Ok(answered),
         }
@@ -2281,7 +2281,7 @@ mod tests {
                 database_id: to_wire(TENANT),
                 retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![3; 16].into())) }),
                 mutations: vec![proto::Mutation {
-                    bound_debits: Vec::new(),
+
                     op: Some(proto::mutation::Op::Define(proto::TableDef {
                         table: Some(table()), valid_mode: Some(proto::ValidMode::None as i32), expires: Some(false),
                         visible_by: Some(proto::table_def::VisibleBy::NoneNamed(proto::Empty {})),
@@ -2341,7 +2341,7 @@ mod tests {
             let submit = typed::Submit {
                 fence_lineage: None, blinding: None,
                 database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(),
-                guards: Vec::new(), alternative: None, within: None, ops: vec![definition("docs"), definition("notes")],
+                guards: Vec::new(), within: None, ops: vec![definition("docs"), definition("notes")],
             };
             writer.adapter_submit(
                 epoch, [7; 32], submit, None,
@@ -2390,8 +2390,6 @@ mod tests {
             }
         }
 
-
-
         #[tokio::test]
         async fn unsharded_held_membership_interest_wakes_and_checks_scoped_erasure() {
             use crate::protocol::{ChangeFeedPort, interests::Target};
@@ -2410,7 +2408,7 @@ mod tests {
             let send = |retry: u8, ops, guards| raw.adapter_submit(
                 epoch, [7; 32],
                 typed::Submit { fence_lineage: None, blinding: None, database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
-                    guards, ops, alternative: None, within: None },
+                    guards, ops, within: None },
                 None, ScopeFilter::Unrestricted.for_decision(),
             );
             let table = TableName::new("app", "rows").unwrap();
@@ -2563,7 +2561,6 @@ mod tests {
             let grant = typed::Mutation::Put {
                 table: registry,
                 row: typed::PutRow {
-                    bound_debits: Default::default(),
                     id: b"grant".to_vec(), place: placed, units: Default::default(),
                     valid_from: None, valid_to: None, expires: None,
                     columns: [("member".into(), typed::Term::Value(Value::Binary(b"team\0empty".to_vec())))].into(),
@@ -2606,7 +2603,6 @@ mod tests {
             let put = |id: u8, place: &[u8]| typed::Mutation::Put {
                 table: table.clone(),
                 row: typed::PutRow {
-                    bound_debits: Default::default(),
                     id: vec![id], place: place.to_vec(), units: [unit_id(id)].into(),
                     valid_from: None, valid_to: None, expires: None,
                     columns: [("category".into(), typed::Term::Value(Value::Utf8("chosen".into())))].into(),
@@ -2682,7 +2678,7 @@ mod tests {
                         fence_lineage: None, blinding: None,
                         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
                         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(), guards: guard.into_iter().collect(), ops: op.into_iter().collect(),
-                        alternative: None, within: None,
+                        within: None,
                     };
                     writer.adapter_submit(
                         epoch, [7; 32], request, None,
@@ -2740,7 +2736,6 @@ mod tests {
             let put = |name: &str| typed::Mutation::Put {
                 table: table.clone(),
                 row: typed::PutRow {
-                    bound_debits: Default::default(),
                     id: name.as_bytes().to_vec(), place: b"home".to_vec(), units: Default::default(),
                     valid_from: None, valid_to: None, expires: None,
                     columns: [("group".into(), typed::Term::Value(Value::Utf8(name.into())))].into(),
@@ -2796,7 +2791,7 @@ mod tests {
                     let request = typed::Submit {
                         fence_lineage: None, blinding: None,
                         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
-                        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(), guards: Vec::new(), ops: vec![op], alternative: None, within: None,
+                        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(), guards: Vec::new(), ops: vec![op], within: None,
                     };
                     writer.adapter_submit(
                         epoch, [7; 32], request, None,
@@ -2852,7 +2847,6 @@ mod tests {
             let put = |name: &str| typed::Mutation::Put {
                 table: table.clone(),
                 row: typed::PutRow {
-                    bound_debits: Default::default(),
                     id: name.as_bytes().to_vec(), place: b"home".to_vec(), units: Default::default(),
                     valid_from: None, valid_to: None, expires: None,
                     columns: [("group".into(), typed::Term::Value(Value::Utf8(name.into())))].into(),
@@ -3145,19 +3139,18 @@ mod tests {
                 ops: vec![typed::Mutation::Put {
                     table: TableName::new("app", "rows").unwrap(),
                     row: typed::PutRow {
-                        bound_debits: Default::default(),
                         id: b"captured".to_vec(), place: b"public".to_vec(), units: Default::default(),
                         valid_from: None, valid_to: None, expires: None, columns: Default::default(),
                     },
                 }],
-                alternative: None,
+
                 within: None,
             };
             let receipt = writer.adapter_submit(
                 epoch, [0; 32], change, None,
                 rtdb_domain::scope::DecisionScope::unrestricted(), &CancellationToken::new(),
             ).await.unwrap().0;
-            assert!(matches!(receipt.adapter, Some(typed::Evidence::Applied { branch: typed::Branch::Primary, .. })));
+            assert!(matches!(receipt.adapter, Some(typed::Evidence::Applied { .. })));
             let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
             let principal = configured_for_orders("reader", rights, writer.memory()).await;
             let call = |epoch| Call::unbound(
@@ -3201,7 +3194,7 @@ mod tests {
                     let change = typed::Submit {
                         fence_lineage: None, blinding: None,
                         database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key.max(1); 16]).unwrap(),
-                        ops, guards: vec![], alternative: None, within: None,
+                        ops, guards: vec![], within: None,
                     };
                     let (receipt, _) = writer.adapter_submit(
                         epoch, [0; 32], change, None,
@@ -3228,7 +3221,6 @@ mod tests {
             let put = |table, place: &[u8]| typed::Mutation::Put {
                 table,
                 row: typed::PutRow {
-                    bound_debits: Default::default(),
                     id: b"one".to_vec(), place: place.to_vec(), units: Default::default(),
                     valid_from: None, valid_to: None, expires: None, columns: Default::default(),
                 },
@@ -3326,7 +3318,7 @@ mod tests {
             let submit = |retry: u8, op| typed::Submit {
                 fence_lineage: None, blinding: None,
                 database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
-                retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(), guards: vec![], ops: vec![op], alternative: None, within: None,
+                retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(), guards: vec![], ops: vec![op], within: None,
             };
             let bound = writer.adapter_writer(&cancellation).await.unwrap();
             let binding = WriterBinding { database: TENANT, db_log: bound.db_log, epoch: WriterEpoch(epoch) };
@@ -3334,7 +3326,7 @@ mod tests {
                 database_id: to_wire(TENANT),
                 retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![21; 16].into())) }),
                 mutations: vec![proto::Mutation {
-                    bound_debits: Vec::new(),
+
                     op: Some(proto::mutation::Op::Define(proto::TableDef {
                         table: Some(typed_wire::table_to_wire(&table)),
                         valid_mode: Some(proto::ValidMode::None as i32),
@@ -3349,11 +3341,10 @@ mod tests {
             let define = lower_data_submit(&binding, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
             let declaration = writer.adapter_submit(epoch, [7; 32], define, None,
                 rtdb_domain::scope::DecisionScope::unrestricted(), &cancellation).await.unwrap().0;
-            assert!(matches!(declaration.adapter, Some(typed::Evidence::Applied { branch: typed::Branch::Primary, .. })));
+            assert!(matches!(declaration.adapter, Some(typed::Evidence::Applied { .. })));
             let put = submit(23, typed::Mutation::Put {
                 table: table.clone(),
                 row: typed::PutRow {
-                    bound_debits: Default::default(),
                     id: b"k".to_vec(), place: b"home".to_vec(), units: Default::default(),
                     valid_from: None, valid_to: None, expires: None,
                     columns: Default::default(),
@@ -3369,7 +3360,7 @@ mod tests {
                     table, places: [b"home".to_vec()].into(), families: Default::default(),
                     valid: rtdb_typed::filter::ValidSelect::All, filter: None,
                 } }],
-                ops: vec![], alternative: None, within: None,
+                ops: vec![], within: None,
             };
             let refused = writer.adapter_submit(
                 epoch, [7; 32], guarded, None,
@@ -3502,13 +3493,13 @@ mod tests {
             let (newer, _) = writer.adapter_submit(epoch, [0; 32], typed::Submit {
                 fence_lineage: None, blinding: None,
                 database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap(),
-                guards: Vec::new(), alternative: None, within: None,
+                guards: Vec::new(), within: None,
                 ops: vec![typed::Mutation::Put {
                     table: TableName::new("app", "rows").unwrap(),
                     row: typed::PutRow {
                         id: b"newer".to_vec(), place: b"public".to_vec(), units: Default::default(),
                         valid_from: None, valid_to: None, expires: None, columns: Default::default(),
-                        bound_debits: Default::default(),
+
                     },
                 }],
             }, None, ScopeFilter::Unrestricted.for_decision(), &CancellationToken::new())

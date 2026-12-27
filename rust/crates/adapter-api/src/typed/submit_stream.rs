@@ -56,7 +56,7 @@ impl Exchange {
         let reply = reply.map_err(|status| interrupted(status, *announced))?.ok_or(Failure::Malformed)?;
         if !self.is_own(&reply.database_id) { return Err(Failure::Malformed); }
         let outcome = reply.outcome.as_ref().ok_or(Failure::Malformed)?;
-        let has_refusal_fields = reply.refusal_site.is_some() || reply.refusal_evidence.is_some();
+        let has_refusal_fields = reply.refusal_evidence.is_some();
         if let Outcome::Decided(decision) = outcome {
             let (position, generation) = self.notice(*announced, has_refusal_fields, decision)?;
             *announced = Some(position);
@@ -168,7 +168,7 @@ fn settled_cut(outcome: &Outcome, announced: Option<u64>) -> Option<&proto::Cut>
     match outcome {
         Outcome::Decided(_) | Outcome::Refusal(_) => None,
         Outcome::Validated(validated) => {
-            validated.took_alternative.filter(|_| step::can_validate(announced)).and(validated.cut.as_ref())
+            validated.cut.as_ref().filter(|_| step::can_validate(announced))
         }
         Outcome::Applied(applied) => {
             fits::applied_fits(!applied.batch_digest.is_empty(), announced.is_some()).then_some(applied.cut.as_ref()).flatten()
@@ -294,7 +294,6 @@ mod tests {
         assert!(read(vec![Ok(late(8))]).1.is_ok());
         let validation = reply(Outcome::Validated(proto::Validated {
             cut: Some(Cut { database_id: DATABASE.to_vec().into(), position: Some(8), time_micros: Some(5) }),
-            took_alternative: Some(false),
         }));
         let missing = SubmitReply { refusal_evidence: None, ..late(8) };
         for stream in [
@@ -328,7 +327,6 @@ mod tests {
         let wrong = proto::SpeculativeGeneration { generation: 10, ..generation() };
         for notice in [
             progress(7), SubmitReply { database_id: vec![9; 16].into(), ..progress(8) },
-            SubmitReply { refusal_site: Some(1), ..progress(8) },
             reply(Outcome::Decided(proto::Decided { position: 8, generation: None })),
             reply(Outcome::Decided(proto::Decided { position: 8, generation: Some(wrong) })),
         ] {

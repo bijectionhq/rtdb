@@ -23,7 +23,7 @@ use rtdb_typed::{
     model::{Row, TableDef, TableName, Value},
     query::{Group, Query},
     read::Described,
-    submit::{Alternative, Branch, DeadlineMinimumArm, EraseUnits, Guard, HistoryWindow, Instant, Mutation, PutRow, Refusal, RowDeadlineAddress, RowDeadlineEdit, RowDeadlineEdited},
+    submit::{DeadlineMinimumArm, EraseUnits, Guard, HistoryWindow, Instant, Mutation, PutRow, Refusal, RowDeadlineAddress, RowDeadlineEdit, RowDeadlineEdited},
 };
 use rtdb_value::{coord::DatabaseId, place::row_key, timestamp::Timestamp, key_id::GenerationUnit};
 
@@ -55,7 +55,6 @@ pub struct Batch {
     pub retry: u8,
     pub ops: Vec<Mutation>,
     pub guards: Vec<Guard>,
-    pub alternative: Option<Alternative>,
     pub within: Option<HistoryWindow>,
     pub generation_lease: Option<Lease>,
 }
@@ -78,7 +77,7 @@ impl Batch {
 
     /// The conformance actor's single lineage, named exactly when the batch carries a fence write.
     pub fn fence_lineage(&self) -> Option<rtdb_typed::fence::FenceLineageName> {
-        self.ops.iter().chain(self.alternative.iter().flat_map(|arm| &arm.on_false)).any(|op| matches!(op, Mutation::Fence(_)))
+        self.ops.iter().any(|op| matches!(op, Mutation::Fence(_)))
             .then(|| rtdb_typed::fence::FenceLineageName::new("conformance").expect("a canonical lineage name"))
     }
 }
@@ -217,7 +216,6 @@ pub struct Receipt {
     pub adds: Vec<i64>,
     pub time: Option<Timestamp>,
     pub deadlines: Vec<RowDeadlineEdited>,
-    pub branch: Branch,
 }
 
 #[derive(Clone, Debug)]
@@ -240,7 +238,6 @@ pub enum Decision {
 /// What the adapter tells of a refusal that has no reason of its own on the wire.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Conflict {
-    pub site: Option<rtdb_typed::submit::SubmitSite>,
     pub mutation: usize,
     pub places: Vec<usize>,
     /// The erasure unit at the place. `None` if nothing usable stands there.
@@ -250,7 +247,7 @@ pub struct Conflict {
 impl Conflict {
     /// What the adapter tells of `refusal`. `None` if the wire has a reason for it.
     pub fn of(refusal: &Refusal) -> Option<Self> {
-        let (site, cause) = refusal.site_and_cause();
+        let cause = refusal;
         let (mutation, places, unit) = match cause {
             Refusal::BindingClosed { mutation, binding_ref_index, .. } => (*mutation, vec![*binding_ref_index], None),
             Refusal::BindingConflict { mutation, current, binding_ref_index, .. } => {
@@ -259,7 +256,7 @@ impl Conflict {
             Refusal::HoldUnfound { mutation, places } => (*mutation, places.iter().map(|place| *place as usize).collect(), None),
             _ => return None,
         };
-        Some(Self { site, mutation, places, unit })
+        Some(Self { mutation, places, unit })
     }
 }
 
@@ -395,7 +392,6 @@ pub enum Expected {
         mark: Mark,
         adds: Vec<i64>,
     },
-    SelectedArm { mark: Mark, branch: Branch },
     Armed { mark: Mark, deadlines: Vec<ExpectedDeadline> },
     Replay(Mark),
     Validated,
@@ -535,11 +531,6 @@ impl Observations {
             (Decision::Applied(receipt), Expected::Applied { mark, adds }) => {
                 assert_ne!(receipt.digest, [0; 32]);
                 assert_eq!(&receipt.adds, adds);
-                assert!(self.receipts.insert(*mark, receipt).is_none());
-            }
-            (Decision::Applied(receipt), Expected::SelectedArm { mark, branch }) => {
-                assert_ne!(receipt.digest, [0; 32]);
-                assert_eq!(&receipt.branch, branch);
                 assert!(self.receipts.insert(*mark, receipt).is_none());
             }
             (Decision::Applied(receipt), Expected::Armed { mark, deadlines }) => {

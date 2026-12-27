@@ -109,14 +109,13 @@ impl ScanFixture {
         };
         let send = |retry: u8, ops| writer.adapter_submit(
             epoch, [7; 32], Submit { fence_lineage: None, blinding: None, database_id: LogId::of(TENANT).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
-                ops, guards: vec![], alternative: None, within: None }, None, DecisionScope::unrestricted(),
+                ops, guards: vec![], within: None }, None, DecisionScope::unrestricted(),
         );
         send(1, vec![Mutation::Define(definition.clone())]).await.unwrap();
         for number in 0..24 {
             send(2 + number, vec![Mutation::Put {
                 table: definition.table.clone(),
                 row: PutRow {
-                    bound_debits: Default::default(),
                     id: vec![number + 1], place: format!("place-{number}").into_bytes(), units: BTreeSet::new(),
                     valid_from: None, valid_to: None, expires: None, columns: Default::default(),
                 },

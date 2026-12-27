@@ -35,10 +35,10 @@ impl Adapter {
         unit.extend_from_slice(table.name.as_bytes());
         let row = PutRow {
             id: vec![1], place: place.clone(), units: [unit].into(), valid_from: None, valid_to: None, expires: None,
-            columns: [("body".into(), Term::Value(Value::Utf8("run".into())))].into(), bound_debits: Default::default(),
+            columns: [("body".into(), Term::Value(Value::Utf8("run".into())))].into(),
         };
         let batch = |retry, ops| Batch {
-            at: super::now(), retry, guards: Vec::new(), ops, alternative: None, within: None, generation_lease: None,
+            at: super::now(), retry, guards: Vec::new(), ops, within: None, generation_lease: None,
         };
         for (retry, ops) in [
             (1, vec![Mutation::Define(def.clone())]),

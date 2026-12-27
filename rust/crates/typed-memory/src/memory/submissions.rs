@@ -58,10 +58,9 @@ struct Verdict {
 
 /// Reads into `view` what the judge names as unread, or gives its answer.
 fn read_unread<'a>(
-    verdict: Result<Resolution, Refusal>, view: &mut PredecessorView<'a>, request: &'a Submit, visibility: &DecisionScope,
+    verdict: Result<Resolution, Refusal>, view: &mut PredecessorView<'a>, visibility: &DecisionScope,
 ) -> Result<Option<Resolution>, Refusal> {
     match verdict {
-        Err(Refusal::ArmObservationsUnread(branch)) => view.observe_arm(request, branch),
         Err(Refusal::DescendantBindingUnread { bindings, .. }) => view.prove_bindings(&bindings, visibility)?,
         verdict => return verdict.map(Some),
     }
@@ -136,7 +135,7 @@ impl MemoryDatabase {
         ) {
             return Err(InvalidFootprint);
         }
-        submit.conflict_guards(failed).map(|guard| match guard {
+        submit.all_guards().map(|guard| match guard {
             Guard::Unchanged { predicate, .. } | Guard::Absent { predicate } => {
                 literal_footprint(predicate).ok_or(InvalidFootprint)
             }
@@ -324,13 +323,13 @@ impl MemoryDatabase {
     }
 
     /// Decides `request` and settles the history pins armed on it from the answer, as the hosted register does
-    /// (RTDB.Core.PinSettlement): the primary arm records its placements and frees the recorded pins it releases.
+    /// (RTDB.Core.PinSettlement): an applied batch records its placements and frees the recorded pins it releases.
     /// An alternative or recorded refusal frees its placements. A definite refusal with no receipt also fences its key, so no later
     /// attempt under it applies while a freed placement would still hold. A fenced key is refused fresh. A deferral, or
     /// an unrecorded refusal that leaves prior use of the key unknown, settles nothing.
     fn classify_pin_settlement(decided: &Result<OrderedDecision, Refusal>) -> submissions_step::PinSettlementAction {
         let is_decided = matches!(decided, Ok(OrderedDecision::Decided(_)));
-        let is_primary = matches!(decided, Ok(OrderedDecision::Decided(d)) if d.branch() == Some(rtdb_typed::submit::Branch::Primary));
+        let is_primary = matches!(decided, Ok(OrderedDecision::Decided(d)) if d.applied());
         let is_deferred = matches!(decided, Ok(OrderedDecision::Deferred { .. }));
         let prior_unknown = matches!(decided, Ok(OrderedDecision::Settled(e)) if e.prior_use_unknown());
         submissions_step::pin_settlement_outcome(is_decided, is_primary, is_deferred, prior_unknown)
@@ -412,7 +411,7 @@ impl MemoryDatabase {
         let prepared = match resolution {
             // Occupied keys returned before the turn. No other task can fill this slot.
             Resolution::Replay(_) => return Err(Refusal::EvidenceUnavailable),
-            Resolution::Validated { head, branch } => return Ok(Fresh::Validated(Evidence::Validated { head, branch, fences: None })),
+            Resolution::Validated { head } => return Ok(Fresh::Validated(Evidence::Validated { head, fences: None })),
             Resolution::Append(prepared) => prepared,
         };
         let head = self.head_at(prepared.position().0, Some(prepared.time()));
@@ -459,7 +458,7 @@ impl MemoryDatabase {
                 },
                 None, None, lease.and_then(|lease| lease.at(time)), || Ok(()),
             );
-            if let Some(resolution) = read_unread(verdict, &mut view, request, visibility)? { break resolution; }
+            if let Some(resolution) = read_unread(verdict, &mut view, visibility)? { break resolution; }
         };
         let (read_units, folded) = view.into_dependencies();
         Ok(Verdict { resolution, identity: identity.into_inner(), read_units, folded })
@@ -470,7 +469,7 @@ impl MemoryDatabase {
         &self, request: &Submit, decided: &DecidedSubmit, erased: &BTreeSet<KeyId>,
     ) -> Result<rtdb_domain::table_versions::VersionMask, Refusal> {
         let incompatible = |table: TableName| {
-            decided.branch().and_then(|branch| request.incompatible_definition(branch, &table)).expect("a refused definition was submitted")
+            request.incompatible_definition(&table).expect("a refused definition was submitted")
         };
         self.state.admit_declarations(decided.applied_writes(), erased).map_err(incompatible)?;
         Ok(version_change(decided.applied_writes(), decided.erases()))
@@ -530,16 +529,4 @@ impl MemoryDatabase {
 }
 
 impl MemoryDatabase {
-    pub fn procedure_epoch(&self) -> u64 { self.state.incarnation }
-
-    pub fn exec_procedure(
-        &mut self, registry: &rtdb_typed::procedure::Registry, call: rtdb_typed::procedure::ExecProcedure,
-        principal: Digest, visibility: &DecisionScope, time: Timestamp,
-    ) -> Result<Result<Evidence, Refusal>, rtdb_typed::procedure::Refusal> {
-        if !submissions_step::procedure_epoch_matches(call.epoch, self.procedure_epoch()) {
-            return Err(rtdb_typed::procedure::Refusal::Epoch);
-        }
-        let submit = registry.bind(call)?;
-        Ok(self.submit(&submit, principal, visibility, time))
-    }
 }

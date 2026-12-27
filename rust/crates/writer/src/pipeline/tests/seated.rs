@@ -5823,7 +5823,7 @@ async fn a_boundary_root_holds_a_table_no_flush_ever_wrote() {
     first.apply_transaction(&GuardedWrite::adapter([4; 32], Submit {
         database_id: LogId::of(DatabaseId::from(DATABASE)).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(),
-        fence_lineage: None, blinding: None, guards: vec![], alternative: None, within: None,
+        fence_lineage: None, blinding: None, guards: vec![], within: None,
         ops: vec![Mutation::Define(TableDef {
             table: defined.clone(),
             columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Binary, nullable: false, backfill: None }],
@@ -8025,7 +8025,7 @@ async fn an_exact_retry_returns_the_whole_reply_after_its_segment_is_dropped_and
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([5; 16]).unwrap(),
         guards: vec![],
         ops: vec![adapter::Mutation::Define(adapter_definition()), adapter_put(b"subject", b"kept", &[])],
-        alternative: None,
+
         within: None,
     };
     let (first, original) = exact(&mut writer, &request).await;
@@ -8065,7 +8065,7 @@ async fn an_exact_retry_below_a_raised_floor_keeps_its_evidence_until_its_horizo
     let request = |retry: u8, ops| adapter::Submit {
         fence_lineage: None, blinding: None, database_id,
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry; 16]).unwrap(),
-        guards: vec![], ops, alternative: None, within: None,
+        guards: vec![], ops, within: None,
     };
     let below = request(5, vec![adapter::Mutation::Define(adapter_definition()), adapter_put(b"subject", b"first", &[])]);
     let at = request(6, vec![adapter_put(b"subject", b"second", &[])]);

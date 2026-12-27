@@ -17,7 +17,7 @@ use {
 use rtdb_schema_vocab::SystemColumn;
 
 pub use crate::model::{AnswerFloor, AdapterSubmission, BindingRetirement, CatalogEffect, Cell, ClientAdmission, Decision, Declaration,
-    Effects, FenceAdmission, FenceEnrollment, FenceGate, Frame, GrantedTime, Guard, GuardRound, GuardedWrite, HeldCopiesAhead,
+    Effects, FenceAdmission, FenceEnrollment, FenceGate, Frame, GrantedTime, Guard, GuardedWrite, HeldCopiesAhead,
     PlacedEntity, Row, RowEffect, SideIndexDeclaration, Version, When, Window, recorded_admission};
 use rtdb_tx_contract::{premises::FencePremises, receipt::Receipt};
 pub(crate) use crate::model::{AssignedTime, Ungranted};
@@ -160,16 +160,13 @@ pub async fn open_adapter_answer(
 /// Open only the guards needed by the ordered round, or every submitted guard for eager admission.
 async fn open_adapter_guards(
     adapter: &mut AdapterSubmission, database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing,
-    answers: &dyn AnswerHolds, round: Option<GuardRound>, is_writer_bound: bool,
+    answers: &dyn AnswerHolds, is_writer_bound: bool,
 ) {
-    use rtdb_typed::submit::{Branch, Guard};
+    use rtdb_typed::submit::{Guard};
     use rtdb_token_issuer as tokens;
 
     let submit = &adapter.submit;
-    let guards = submit.selection_guards().filter(|_| round.is_none_or(|round| round == GuardRound::Selection))
-        .chain([Branch::Primary, Branch::Alternative].into_iter()
-            .filter(|branch| round.is_none_or(|round| round == GuardRound::Arm(*branch)))
-            .flat_map(move |branch| submit.arm_observations(branch)));
+    let guards = submit.all_guards();
     for guard in guards {
         match guard {
             Guard::Witnessed { sealed } if !adapter.witnesses.contains_key(sealed) => {
@@ -315,7 +312,7 @@ impl GuardedWrite {
     ) -> Self {
         if let Some(adapter) = &mut self.adapter {
             adapter.answer_floor = floor.clone();
-            open_adapter_guards(adapter, database, keys, answers, None, is_writer_bound).await;
+            open_adapter_guards(adapter, database, keys, answers, is_writer_bound).await;
         }
         self
     }
@@ -553,8 +550,6 @@ impl ResolvedTransact {
     pub(crate) fn text_erase(&self) -> Option<&rtdb_fold_persisted::sections::TextEraseCorrections> {
         self.appended.as_ref()?.text_erase.as_ref()
     }
-
-
 
     pub(crate) fn text_writes(&self) -> Option<&rtdb_fold_persisted::sections::TextWriteUpdates> {
         self.appended.as_ref()?.text_writes.as_ref()

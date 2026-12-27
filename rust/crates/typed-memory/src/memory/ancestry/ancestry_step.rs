@@ -14,9 +14,7 @@ verus! {
 /// No two takings share a byte, so a value names one of them.
 pub(super) open spec fn told(taken: Taken) -> int {
     match taken {
-        Taken::Decided { alternative: None } => 0,
-        Taken::Decided { alternative: Some(false) } => 1,
-        Taken::Decided { alternative: Some(true) } => 2,
+        Taken::Decided { applied } => if applied { 1 } else { 0 },
         Taken::Resolved => 3,
         Taken::Restored => 4,
         Taken::Control => 5,
@@ -30,8 +28,7 @@ pub(super) open spec fn told(taken: Taken) -> int {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Taken {
-    /// A decision. `alternative` says which arm applied, if one did.
-    Decided { alternative: Option<bool> },
+    Decided { applied: bool },
     Resolved,
     Restored,
     Control,
@@ -40,10 +37,7 @@ pub(super) enum Taken {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out as int == told(taken)))]
 pub(super) fn tag(taken: Taken) -> u8 {
     match taken {
-        Taken::Decided { alternative } => match alternative {
-            None => 0,
-            Some(alternative) => if alternative { 2 } else { 1 },
-        },
+        Taken::Decided { applied } => if applied { 1 } else { 0 },
         Taken::Resolved => 3,
         Taken::Restored => 4,
         Taken::Control => 5,

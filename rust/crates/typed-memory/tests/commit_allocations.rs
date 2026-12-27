@@ -46,7 +46,6 @@ fn guarded_insert_budget() {
     let put = |name, i| Mutation::Put {
         table: table(name),
         row: PutRow {
-            bound_debits: Default::default(),
             id: vec![i],
             place: b"one".to_vec(),
             units: [b"unit/tenant".to_vec()].into(),
@@ -61,7 +60,7 @@ fn guarded_insert_budget() {
         database_id: LogId::of(id).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([tag; 16]).unwrap(),
         guards,
-        alternative: None,
+
         within: None,
         ops,
     };

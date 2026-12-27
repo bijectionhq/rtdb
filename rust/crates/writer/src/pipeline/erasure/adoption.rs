@@ -204,7 +204,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use rtdb_tx_contract::transaction_api::settlement::Outcome;
-    use rtdb_typed::{erase::binding::{BindingIntent, BoundUnit}, submit::Branch};
+    use rtdb_typed::{erase::binding::{BindingIntent, BoundUnit}};
     use rtdb_reclaim_ledger::collection::DisposalEnd;
     use rtdb_value::{coord::Cut, error::{ForbiddenKind, Kind, UnavailableKind, UnsupportedKind}, timestamp::Timestamp};
     use uuid::Uuid;
@@ -245,7 +245,7 @@ mod tests {
             erasure: None,
             adapter: Some(Evidence::Unrecorded(Refusal::DescendantBindingUnread {
                 bindings,
-                branch: Branch::Primary,
+
             })),
             reservation_guard: None,
             admission: None,

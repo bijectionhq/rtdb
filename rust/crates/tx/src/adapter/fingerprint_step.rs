@@ -63,22 +63,12 @@ pub(crate) fn identity_fields(database: &[u8], retry: &[u8]) -> (Option<Vec<u8>>
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures encoded(out.0, primary@), optional(out.1, alternative),
-))]
-pub(crate) fn arm_fields(
-    primary: [u8; 32], alternative: Option<[u8; 32]>,
-) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
-    (digest_field(primary), optional_digest(alternative))
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures optional(out.0, premises), encoded(out.1, primary@), optional(out.2, alternative),
+    ensures optional(out.0, premises), encoded(out.1, primary@),
 ))]
 pub(crate) fn part_fields(
-    premises: Option<[u8; 32]>, primary: [u8; 32], alternative: Option<[u8; 32]>,
-) -> (Option<Vec<u8>>, Option<Vec<u8>>, Option<Vec<u8>>) {
-    let arms = arm_fields(primary, alternative);
-    (optional_digest(premises), arms.0, arms.1)
+    premises: Option<[u8; 32]>, primary: [u8; 32],
+) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
+    (optional_digest(premises), digest_field(primary))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

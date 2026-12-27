@@ -921,7 +921,7 @@ async fn the_due_of_a_typed_erase_is_done_only_once_the_frames_and_images_of_its
             fence_lineage: None, blinding: None,
             database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId::from(db.0)).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
-            guards: vec![], ops, alternative: None, within: None,
+            guards: vec![], ops, within: None,
         }, None, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap();
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "submit {retry} applies");
     };
@@ -934,7 +934,7 @@ async fn the_due_of_a_typed_erase_is_done_only_once_the_frames_and_images_of_its
         Mutation::Put {
             table,
             row: PutRow {
-                bound_debits: Default::default(), id: vec![1], place: b"home".to_vec(), units: [b"unit/private".to_vec()].into(),
+                id: vec![1], place: b"home".to_vec(), units: [b"unit/private".to_vec()].into(),
                 valid_from: None, valid_to: None, expires: None,
                 columns: [("value".into(), Term::Value(Value::Binary(b"personal".to_vec())))].into(),
             },

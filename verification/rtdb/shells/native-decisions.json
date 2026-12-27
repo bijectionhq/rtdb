@@ -112,8 +112,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
-        "selection requests both change evidence and ordinary seeks": "GuardRows::Seek\\(Some\\(&\\(through, _\\)\\)\\) => \\{\\s*keys.extend\\(change_keys\\(predicate, through\\)\\);\\s*keys.insert\\(ReadKey::BatchTime \\{ pos: through \\}\\);\\s*\\}\\s*GuardRows::Seek\\(None\\) => keys\\.extend\\(sought_keys\\(predicate, meta\\.visibility\\(&predicate\\.table\\.table_ref\\(\\)\\)\\)\\)",
-        "selection reads precede arm reads": "(?s)predecessor\\.read_guards\\(request, submit\\.selection_guards\\(\\), assigned, answer_replays, submit\\.rows\\(\\)\\)\\?;.*?fn read_arm\\([^{]+\\{\\s*self\\.read_guards\\(request, request\\.submit\\.arm_observations\\(branch\\), assigned, answer_replays, BTreeSet::new\\(\\)\\)\\?;\\s*self\\.observed_arm = Some\\(branch\\);"
+        "selection requests both change evidence and ordinary seeks": "GuardRows::Seek\\(Some\\(&\\(through, _\\)\\)\\) => \\{\\s*keys.extend\\(change_keys\\(predicate, through\\)\\);\\s*keys.insert\\(ReadKey::BatchTime \\{ pos: through \\}\\);\\s*\\}\\s*GuardRows::Seek\\(None\\) => keys\\.extend\\(sought_keys\\(predicate, meta\\.visibility\\(&predicate\\.table\\.table_ref\\(\\)\\)\\)\\)"
       }
     },
     {

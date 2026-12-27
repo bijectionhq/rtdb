@@ -846,36 +846,36 @@ mod tests {
         let directory = Directory::new(&pages, &memory);
         let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
         let key = PartKey { cell: PartCell::HOME, name: vec![4] };
-        let body = |until| Part::new(Vec::new(), Vec::new(), None).unwrap()
+        let body = |until| Part::new(Vec::new(), Vec::new()).unwrap()
             .with_stage_lease(Some(StageLease::Admitted { until: Timestamp(until), witnessed_upper: Timestamp(10) }));
         let (_, edit) = directory.stage(&StagingRoot::EMPTY, &id, key.clone(), None, body(40), 4096).await.unwrap();
         let held = edit.unwrap().next;
         assert_eq!(directory.stage_lease_cutoff(&StagingRoot::EMPTY, &id, &key, Timestamp(60)).await.unwrap(), Timestamp(60));
         assert_eq!(directory.stage_lease_cutoff(&held, &id, &key, Timestamp(60)).await.unwrap(), Timestamp(40));
         assert_eq!(directory.stage_lease_cutoff(&held, &id, &key, Timestamp(20)).await.unwrap(), Timestamp(20));
-        let unleased = PreparedStagePart::new(StoredPartBody::seal(Part::new(Vec::new(), Vec::new(), None).unwrap()).unwrap(), [6; 32]);
+        let unleased = PreparedStagePart::new(StoredPartBody::seal(Part::new(Vec::new(), Vec::new()).unwrap()).unwrap(), [6; 32]);
         assert!(directory.stage(&held, &id, key, None, unleased, 4096).await.is_err(), "no part is held without an end");
+    }
+
+    fn staged_body(units: std::collections::BTreeSet<Vec<u8>>) -> Part {
+        use rtdb_typed::{model::TableName, submit::{Mutation, PutRow}};
+        Part::new(Vec::new(), vec![Mutation::Put {
+            table: TableName::new("app", "counts").unwrap(),
+            row: PutRow {
+                id: vec![6], place: vec![5], units, valid_from: None, valid_to: None,
+                expires: None, columns: Default::default(),
+            },
+        }]).unwrap()
     }
 
     #[tokio::test]
     async fn staged_unit_custody_follows_acknowledged_replacement_and_release() {
-        use rtdb_index::total::Overflow;
-        use rtdb_typed::{model::TableName, submit::{Alternative, BoundedAdd, BoundedAddGroup, Condition}};
 
         let pages = PackedPageStore::default();
         let memory = MemoryBudget::new(1 << 20);
         let directory = Directory::new(&pages, &memory);
         let key = PartKey { cell: PartCell::HOME, name: vec![4] };
-        let body = |unit: &[u8]| Part::new(Vec::new(), Vec::new(), Some(Alternative {
-            condition: Condition::Adds(BoundedAddGroup::new(vec![BoundedAdd {
-                bound_debits: Default::default(),
-                table: TableName::new("app", "counts").unwrap(), place: vec![5], id: vec![6], column: "count".into(),
-                delta: 1, min: 0, max: 10, overflow: Overflow::Refuse, expires: None,
-                units_on_create: [unit.to_vec()].into(),
-                bindings: Vec::new(),
-            }]).unwrap()),
-            on_false: Vec::new(),
-        })).unwrap();
+        let body = |unit: &[u8]| staged_body([unit.to_vec()].into());
         for retry in [RetryIdentity::perpetual([3; 16]).unwrap(), RetryIdentity::bounded(Timestamp(500), [3; 16]).unwrap()] {
             let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: retry };
             let before = StagingRoot::EMPTY;
@@ -917,24 +917,13 @@ mod tests {
     /// carrying the erase's unit does, until it is replaced or released. (Unrun; fixtures follow the test above.)
     #[tokio::test]
     async fn only_a_staged_part_carrying_the_erases_unit_holds_its_receipt() {
-        use rtdb_index::total::Overflow;
-        use rtdb_typed::{model::TableName, submit::{Alternative, BoundedAdd, BoundedAddGroup, Condition}};
 
         let pages = PackedPageStore::default();
         let memory = MemoryBudget::new(1 << 20);
         let directory = Directory::new(&pages, &memory);
         let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
         let key = PartKey { cell: PartCell::HOME, name: vec![4] };
-        let body = |unit: &[u8]| Part::new(Vec::new(), Vec::new(), Some(Alternative {
-            condition: Condition::Adds(BoundedAddGroup::new(vec![BoundedAdd {
-                bound_debits: Default::default(),
-                table: TableName::new("app", "counts").unwrap(), place: vec![5], id: vec![6], column: "count".into(),
-                delta: 1, min: 0, max: 10, overflow: Overflow::Refuse, expires: None,
-                units_on_create: [unit.to_vec()].into(),
-                bindings: Vec::new(),
-            }]).unwrap()),
-            on_false: Vec::new(),
-        })).unwrap();
+        let body = |unit: &[u8]| staged_body([unit.to_vec()].into());
         let (_, stage) = directory.stage(&StagingRoot::EMPTY, &id, key, None, body(b"carried"), 1024).await.unwrap();
         let held = stage.unwrap().next;
         let carried = BTreeSet::from([KeyId::of(b"carried")]);
@@ -946,8 +935,6 @@ mod tests {
 
     #[tokio::test]
     async fn scoped_erase_retires_each_staged_part_once_without_opening_its_payload() {
-        use rtdb_index::total::Overflow;
-        use rtdb_typed::{model::TableName, submit::{BoundedAdd, Mutation}};
 
         let pages = PackedPageStore::default();
         let memory = MemoryBudget::new(1 << 20);
@@ -955,12 +942,7 @@ mod tests {
         let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
         let target = PartKey { cell: PartCell::HOME, name: vec![4] };
         let unrelated = PartKey { cell: PartCell::HOME, name: vec![5] };
-        let body = |units_on_create| Part::new(Vec::new(), vec![Mutation::Add(BoundedAdd {
-            bound_debits: Default::default(),
-            table: TableName::new("app", "counts").unwrap(), place: vec![6], id: vec![7], column: "count".into(),
-            delta: 1, min: 0, max: 10, overflow: Overflow::Refuse, expires: None, units_on_create,
-            bindings: Vec::new(),
-        })], None).unwrap();
+        let body = staged_body;
         let (_, edit) = directory.stage(&StagingRoot::EMPTY, &id, unrelated.clone(), None, body([b"kept".to_vec()].into()), 4096).await.unwrap();
         let kept = edit.unwrap().next;
         let (staged, edit) = directory.stage(&kept, &id, target.clone(), None, body(
@@ -1007,7 +989,7 @@ mod tests {
         let directory = Directory::new(&pages, &memory);
         let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
         let address = PartKey { cell: PartCell::HOME, name: vec![4] };
-        let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
+        let part = Part::new(Vec::new(), Vec::new()).unwrap();
         let (_, edit) = directory.stage(&StagingRoot::EMPTY, &id, address.clone(), None, part, 4096).await.unwrap();
         let root = edit.unwrap().next;
         let unit = KeyId::of(b"unrelated");
@@ -1028,7 +1010,7 @@ mod tests {
         let directory = Directory::new(&pages, &memory);
         let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
         let key = PartKey { cell: PartCell::HOME, name: vec![5] };
-        let body = |tag| Part::new(Vec::new(), vec![Mutation::SetGlobal { key: vec![tag], value_digest: [tag; 32] }], None).unwrap();
+        let body = |tag| Part::new(Vec::new(), vec![Mutation::SetGlobal { key: vec![tag], value_digest: [tag; 32] }]).unwrap();
         let limit = (body(5).encode().len() + key.cell.encode().len() + key.name.len()) as u64 + LEASE_BYTES;
         let (first, edit) = directory.stage(&StagingRoot::EMPTY, &id, key.clone(), None, body(5), limit).await.unwrap();
         let edit = Framed::encode(&edit.unwrap()).unwrap().decode::<StagingRootEdit>().unwrap();
@@ -1072,18 +1054,18 @@ mod tests {
 
     #[tokio::test]
     async fn rooted_publication_assembles_parts_in_manifest_order_before_the_tail() {
-        use rtdb_typed::submit::{Guard, Mutation};
+        use rtdb_typed::submit::Guard;
 
         let pages = PackedPageStore::default();
         let memory = MemoryBudget::new(1 << 20);
         let directory = Directory::new(&pages, &memory);
         let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
-        let observe = |tag| Mutation::Observe(Guard::Witnessed { sealed: vec![tag; 32] });
+        let observe = |tag| Guard::Witnessed { sealed: vec![tag; 32] };
         let mut root = StagingRoot::EMPTY;
         let mut last_manifest = [0; 32];
         for (cell, name, tag) in [(PartCell::at(Cell::At(1)), 1, 3), (PartCell::HOME, 2, 2), (PartCell::HOME, 1, 1)] {
             let key = PartKey { cell, name: vec![name] };
-            let body = Part::new(Vec::new(), vec![observe(tag)], None).unwrap();
+            let body = Part::new(vec![observe(tag)], Vec::new()).unwrap();
             let (staged, edit) = directory.stage(&root, &id, key, None, body, 8192).await.unwrap();
             root = edit.unwrap().apply(&root).unwrap();
             last_manifest = staged.manifest;
@@ -1094,17 +1076,17 @@ mod tests {
             rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), rtdb_format::trie::TrieConfig::default(),
             rtdb_keys::memory::lineage_keys(),
         );
-        let tail = Part::new(Vec::new(), vec![observe(4)], None).unwrap();
+        let tail = Part::new(vec![observe(4)], Vec::new()).unwrap();
         let write = directory.prepare_publish(&root, &id, last_manifest, Some(&tail), None,
             DecisionScope::unrestricted(), head.snapshot(), 1).await.unwrap();
         let (principal, submit) = write.adapter_submit().unwrap();
         assert_eq!(*principal, id.principal);
-        assert_eq!(submit.ops, [observe(1), observe(2), observe(3), observe(4)]);
+        assert_eq!(submit.guards, [observe(1), observe(2), observe(3), observe(4)]);
     }
 
     #[tokio::test]
     async fn a_publish_needs_read_for_the_parts_that_were_staged_with_it() {
-        use rtdb_typed::submit::{Guard, Mutation};
+        use rtdb_typed::submit::Guard;
 
         let pages = PackedPageStore::default();
         let memory = MemoryBudget::new(1 << 20);
@@ -1117,9 +1099,9 @@ mod tests {
             rtdb_keys::memory::lineage_keys(),
         );
         let write_only = || DecisionScope::unrestricted().with_row_answers(RowAnswers::Refused);
-        let observe = Mutation::Observe(Guard::Witnessed { sealed: vec![4; 32] });
-        for (mutations, reads) in [(Vec::new(), false), (vec![observe], true)] {
-            let part = Part::new(Vec::new(), mutations, None).unwrap();
+        let observe = Guard::Witnessed { sealed: vec![4; 32] };
+        for (guards, reads) in [(Vec::new(), false), (vec![observe], true)] {
+            let part = Part::new(guards, Vec::new()).unwrap();
             let key = PartKey { cell: PartCell::HOME, name: vec![1] };
             let (staged, edit) = directory.stage(&StagingRoot::EMPTY, &id, key, None, part, 8192).await.unwrap();
             let root = edit.unwrap().next;
@@ -1136,7 +1118,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
         let directory = Directory::new(&pages, &memory);
-        let body = Part::new(Vec::new(), Vec::new(), None).unwrap();
+        let body = Part::new(Vec::new(), Vec::new()).unwrap();
         let (first, edit) = directory.stage(&StagingRoot::EMPTY, &id, PartKey { cell: PartCell::at(Cell::At(7)), name: vec![2] }, None, body.clone(), 50).await.unwrap();
         let root = edit.unwrap().next;
         assert_eq!(root.charged_bytes(), 27);

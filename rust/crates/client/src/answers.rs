@@ -12,7 +12,7 @@ use rtdb_adapter_api::{
     typed::{self, SealedSectionCursor, table_versions},
 };
 use rtdb_client_api::{Answered, Applied, Ask, Continuation, Decision, JoinRequest, JoinedPage, ReadAt, ReadPage, ReadRequest, Rebuild, SubmitError};
-use rtdb_typed::{changes::LastRestore, recorded_answer::AnswerObservation, submit::{Branch, Evidence, Head, Refusal}};
+use rtdb_typed::{changes::LastRestore, recorded_answer::AnswerObservation, submit::{Evidence, Head, Refusal}};
 use {rtdb_value::{coord::{DatabaseId, LogCut, LogId, TimedCut, Version}, error::{Anomaly, ConflictKind, FaultKind, IncorrectKind, Kind, OutcomeEffect, UnavailableKind}, timestamp::Timestamp}, rtdb_domain::table_versions::{ObservedVersions, VersionExpectation}};
 use tonic::Status;
 
@@ -178,7 +178,7 @@ pub(crate) fn decision(id: DatabaseId, reply: &proto::SubmitReply) -> Result<Dec
         Outcome::Applied(applied) => applied_at(id, applied, false),
         Outcome::ErasedLate(late) => applied_at(id, late.applied.as_ref().ok_or_else(|| unknown(malformed()))?, true),
         Outcome::Validated(validated) => validated_at(id, validated).map_err(unknown),
-        Outcome::Refusal(refusal) => refused(refusal, reply.refusal_site),
+        Outcome::Refusal(refusal) => refused(refusal),
         Outcome::AnswerErased(_) => Err(SubmitError::Forgotten(Anomaly::from_code(
             Kind::Conflict(ConflictKind::RetryHistoryLost).code(), "The submission was applied, and its answer was erased",
         ))),
@@ -201,15 +201,13 @@ fn validated_at(id: DatabaseId, wire: &proto::Validated) -> Result<Decision, Ano
     let through = Version(named.position.ok_or_else(malformed)?);
     Ok(Decision::Validated {
         head: Head { cut: LogCut { log: LogId::of(id), through }, time: named.time_micros.map(Timestamp) },
-        branch: if wire.took_alternative.ok_or_else(malformed)? { Branch::Alternative } else { Branch::Primary },
     })
 }
 
-fn refused(refusal: &proto::Refusal, site: Option<i32>) -> Result<Decision, SubmitError> {
+fn refused(refusal: &proto::Refusal) -> Result<Decision, SubmitError> {
     let unreadable = || SubmitError::Unknown(malformed());
-    let site = site.map(proto::SubmitSite::try_from).transpose().map_err(|_| unreadable())?;
     let reason = refusal.reason.as_ref().ok_or_else(|| SubmitError::Unknown(status::refused(refusal)))?;
-    let judged = typed::submit_refusal_from_wire(reason, site).map_err(|_| unreadable())?;
+    let judged = typed::submit_refusal_from_wire(reason).map_err(|_| unreadable())?;
     match step::ruling(judged, refusal.recorded_cut.is_some()) {
         Ruling::Recorded(judged) => Decision::of(Ok(Evidence::Refused(judged))),
         Ruling::Unrecorded(judged) => unrecorded(judged, refusal),
@@ -346,7 +344,7 @@ mod tests {
         };
         assert!(matches!(receive(foreign), Err(SubmitError::Unknown(_))));
         for outcome in [
-            Outcome::Applied(proto::Applied::default()), Outcome::Validated(proto::Validated { cut: Some(at(3)), took_alternative: None }),
+            Outcome::Applied(proto::Applied::default()), Outcome::Validated(proto::Validated { cut: None }),
             Outcome::Refusal(proto::Refusal::default()), Outcome::ErasedLate(proto::ErasedLate::default()),
         ] {
             assert!(matches!(told(outcome), Err(SubmitError::Unknown(_))));

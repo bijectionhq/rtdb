@@ -34,28 +34,22 @@ theorem retry_within_reservation {attached reserved stable limit : Nat}
   (link_operation_fits _ _).mpr
     (Submission.retry_fits ((link_lease_fits _ _).mp lease) ((link_operation_fits _ _).mp budget))
 
-theorem link_is_alone (operations guards : Nat) (alternative timed : Bool) :
-    is_alone operations guards alternative timed ↔ Submission.isolated operations guards alternative timed := by
-  cases alternative <;> cases timed <;> simp [is_alone, Submission.isolated]
+theorem link_is_alone (operations guards : Nat) (timed : Bool) :
+    is_alone operations guards timed ↔ Submission.isolated operations guards timed := by
+  cases timed <;> simp [is_alone, Submission.isolated]
 
 theorem link_is_filled (entries limit : Nat) :
     is_filled entries limit ↔ Submission.filled entries limit := by
   simp [is_filled, Submission.filled]
 
-theorem link_tells_only_its_cut (guards : Nat) (alternative : Bool) (cancelled : Nat) (erases : Bool) :
-    tells_only_its_cut guards alternative cancelled erases ↔
-      Submission.cutOnly guards alternative cancelled erases := by
-  cases alternative <;> cases erases <;> simp [tells_only_its_cut, Submission.cutOnly]
-
-theorem link_binds_later (primary alternative conditional binds : Bool) :
-    binds_later primary alternative conditional binds ↔
-      Submission.defersBindings primary alternative conditional binds := by
-  simp [binds_later, Submission.defersBindings, and_assoc]
+theorem link_tells_only_its_cut (guards : Nat) (cancelled : Nat) (erases : Bool) :
+    tells_only_its_cut guards cancelled erases ↔
+      Submission.cutOnly guards cancelled erases := by
+  cases erases <;> simp [tells_only_its_cut, Submission.cutOnly]
 
 #print axioms link_lease_fits
 #print axioms link_operation_fits
 #print axioms retry_within_reservation
-#print axioms link_binds_later
 #print axioms Submission.a_single_arm_never_defers
 #print axioms link_is_alone
 #print axioms link_is_filled
@@ -69,11 +63,11 @@ theorem link_progress_floor_spec (basis : Option Nat) :
     progress_floor_spec basis = progressFloor basis := by
   cases basis <;> rfl
 
-theorem link_progress_decision_spec (previous : Option Nat) (refusalSite : Bool) (position : Nat)
+theorem link_progress_decision_spec (previous : Option Nat) (hasRefusalFields : Bool) (position : Nat)
     (floor : Option Nat) (generation : Nat) (basis : Option (Bool × Nat)) :
-    progress_decision_spec previous refusalSite position floor generation basis =
-      progressDecision previous refusalSite position floor generation basis := by
-  cases previous <;> cases refusalSite <;> cases basis <;>
+    progress_decision_spec previous hasRefusalFields position floor generation basis =
+      progressDecision previous hasRefusalFields position floor generation basis := by
+  cases previous <;> cases hasRefusalFields <;> cases basis <;>
     simp [progress_decision_spec, progressDecision, optionNone, link_progress_floor_spec]
 
 theorem link_position_matches_spec (position : Nat) (cut : Option Nat) :

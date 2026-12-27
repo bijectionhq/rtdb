@@ -12,7 +12,6 @@ use vstd::prelude::*;
 pub(super) enum Admission {
     Open,
     /// The page has a second arm.
-    Conditional,
     /// The page names the table of the position.
     Reserved,
 }
@@ -29,8 +28,8 @@ pub(super) enum Turn {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(super) open spec fn admitted(conditional: bool, reserved: bool) -> Admission {
-    if conditional { Admission::Conditional } else if reserved { Admission::Reserved } else { Admission::Open }
+pub(super) open spec fn admitted(reserved: bool) -> Admission {
+    if reserved { Admission::Reserved } else { Admission::Open }
 }
 
 pub(super) open spec fn turned(same: bool, defined: bool) -> Turn {
@@ -52,11 +51,9 @@ pub(super) open spec fn paired<T>(cut: Option<T>, cursor: Option<T>) -> Option<(
 }
 
 /// A second arm is refused before a reserved table.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == admitted(conditional, reserved)))]
-pub(super) fn admission(conditional: bool, reserved: bool) -> Admission {
-    if conditional {
-        Admission::Conditional
-    } else if reserved {
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == admitted(reserved)))]
+pub(super) fn admission(reserved: bool) -> Admission {
+    if reserved {
         Admission::Reserved
     } else {
         Admission::Open

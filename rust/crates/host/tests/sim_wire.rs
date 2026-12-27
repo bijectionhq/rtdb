@@ -1603,7 +1603,7 @@ fn adapter_submit_body(
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(key).unwrap(),
         guards: vec![],
         ops,
-        alternative: None,
+
         within: None,
     };
     rtdb_adapter_api::typed::submit_to_wire(
@@ -1634,7 +1634,7 @@ fn adapter_put_op(
                 "tag".to_owned(),
                 rtdb_typed::submit::Term::Value(rtdb_typed::model::Value::Utf8(tag.to_owned())),
             )]),
-            bound_debits: Default::default(),
+
         },
     }
 }

@@ -102,7 +102,7 @@ fn build_submit_reply(
     match resolved {
         Ok(result) => submit_reply(database, result).map_err(|error| status_after_handoff(Verb::Submit, error)),
         Err(refusal) => Ok(proto::SubmitReply {
-            database_id: database, outcome: Some(Outcome::Refusal(refusal)), refusal_site: None, refusal_evidence: None,
+            database_id: database, outcome: Some(Outcome::Refusal(refusal)), refusal_evidence: None,
         }),
     }
 }

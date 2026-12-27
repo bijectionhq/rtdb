@@ -312,9 +312,9 @@ Collection judges the witness window, decision lease plus skew and recorded in-f
 It preserves the joined protection-generation floors when retiring exact-generation evidence.
 For each protection, `GenerationFloors::of_arm` takes the maximum successor of the selected erase generations.
 An application entry and an owner share both carry the recorded request and the submit frame.
-The recorded request (`family/request/recorded.rs`) keeps the arm the answer applied, or the arm a bound had no room for, and a commitment to every other part.
-A refusal by the window or a fence, a native write and an arm that was not selected leave only commitments, so a frame after an erase carries no content of the closed unit.
-A full bound keeps the arm it denied while its units are open, and a later erase of one of them bounds that frame by position (`frame_bound::BoundingRoot::judge`), whatever the frame holds.
+The recorded request (`family/request/recorded.rs`) retains the mutations applied or judged against a full bound.
+A window or fence refusal leaves only commitments.
+An erase of a unit named in a capacity denial bounds the frame by position (`frame_bound::BoundingRoot::judge`).
 Its receipt depends on the same units (`Submit::denied_units`), in the hosted and the embedded engine, so that erase redacts it.
 `Submit.blinding` is an optional value of 32 bytes. Each part is committed to under a value derived from it, and only the value of a kept arm is in the record.
 The value must be one that nobody can compute from what the log and the receipts hold: a random one that the requester deletes, or a keyed hash of the retry key under a secret that is never in the log.
@@ -559,7 +559,6 @@ A log or root that cannot be read opens no writer, so it never counts as an answ
 Three limits stay:
 
 - **Memory.** All captured versions are in memory until the erase closes. They are charged to the memory for reads (`rtdb_budget::memory::DEFAULT_EXECUTION_MEMORY_BYTES`, 512 MiB, unless the node sets another). An erase whose versions do not fit is refused as `rtdb/memory-budget-exceeded`. Nothing is copied or closed, and a repeat succeeds only with more free memory.
-- **A second arm.** A batch with an alternative carries its copies in its own record and is refused as `rtdb/log-record-too-large` where they do not fit.
 - **A guard on `rtdb.held`.** Copies ahead of the erase would change what such a guard read. So this batch carries its copies in its own record too, and is refused as `rtdb/log-record-too-large` where they do not fit.
 
 ## Two ways to misuse a hold
@@ -1428,20 +1427,19 @@ An exact-match-only request refuses on vacancy.
 Wrapping-generation attachments retain their separate domain and floor.
 The create verdict requires a create-only live binding in the same decision as the carrier attachment.
 `typed.ordered-unit-binding-proposals` advertises the proposed-unit contract for `Mutation.put_bound`.
-`typed.ordered-unit-binding-adds` extends it to `BoundedAdd.bindings`. A bound add judges its bindings on every add and always writes its counter, so each premise names a put. A created counter carries the bound units. A live counter must already carry them, so its count is erased with the unit.
 Conflict coordinates then index the add's `bindings`.
 The database declares `rtdb.unit_bindings` with binary `unit` and `subject` columns, an integer `issued` column, key-place placement and `_place` visibility before its first bound put.
 The create records the deciding position in `issued`.
 The declaration indexes both `by_unit` and `by_subject_issued_unit`.
 An erase names its units, and RTDB follows each one through every member of the fork family. No call looks for the units of a subject, and `rtdb.unit_bindings` is read only by the ordered judge and by the [descendant probe](#the-descendant-binding-probe).
-Only the selected arm can read or create this point internally, under the write grant for its binding label.
-The ordered judge checks every binding label in that arm before returning an expiry, point or closure judgment for any of its bindings.
+The batch can read or create this point internally, under the write grant for its binding label.
+The ordered judge checks every binding label in that batch before returning an expiry, point or closure judgment for any of its bindings.
 The carrier receives the proposed bytes in its ordinary unit set alongside its exact wrapping generations.
 The live binding row carries its own unit, so the existing R97 anchor registration and erase paths include it.
 Stage checks and indexes the sealed proposal with the carrier's explicit attachments so a closure can refuse or retire those staged bytes.
 The closed refusal reports the mutation ordinal and echoes the exact submitted reference at its zero-based index in the carrier.
 An in-flight R97 freeze at the binding owner parks both intents in the writer, releasing the current ordering attempt.
-A parked binding stays an internal replan even when materialization follows a conditional arm selection.
+A parked binding stays an internal replan.
 Local Stage checks the supplied proposals' anchor freezes before writing their bodies and again before installing the staging root.
 It preserves the existing closed-unit refusal for supplied bytes after closure and leaves the binding-point judgement to Publish.
 Home coordinates the install with the relevant anchor owners and the custodian.
@@ -1557,11 +1555,11 @@ The same control entry rewrites inherited samples even when the child accepts no
 ## Writer admission and recovery
 
 `Work::batchable` and grant timing share `GuardedWrite::uses_erasure`.
-Native Erase and ErasePlaced in either arm and typed Erase in ops or on_false exclude foreground bursts, pre-publication bursts, concurrent intake and fill.
+Native Erase and ErasePlaced in either arm and typed Erase in ops exclude foreground bursts, pre-publication bursts, concurrent intake and fill.
 A mixed request can have Write admission while still requiring serial resolution.
 PutBound and binding references need admission checks but do not issue erases.
 An exact retry must match the retained body, while a redacted key stays occupied and cannot supply an outcome.
-A firing refusal commits no erase and an unselected arm creates no notice.
+A firing refusal commits no erase.
 
 The committed fold supplies the exact owed position even after a stop before entry creation.
 An empty listing at that cut looks identical to one with no erase.

@@ -63,7 +63,7 @@ fn refusal_catalogue_carries_one_example_per_kind_and_names_both_tables() {
     for (expected, example) in refusal_catalogue() {
         assert_eq!(RefusalKind::from(&example), expected);
         assert!(kinds.insert(expected));
-        let (_, cause) = example.site_and_cause();
+        let cause = &example;
         if let Refusal::UnknownTable { table } | Refusal::IncompatibleDefinition { table, .. } =
             cause
         {

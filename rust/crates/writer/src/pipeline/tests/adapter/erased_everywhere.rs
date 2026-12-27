@@ -821,7 +821,7 @@ async fn the_records_where_the_name_of_a_unit_can_be_guessed_are_known() {
     let id = PublicationId {
         database: binding.db_log, principal: PRINCIPAL, key: rtdb_domain::retry_identity::RetryIdentity::perpetual([81; 16]).unwrap(),
     };
-    let part = Part::new(vec![], vec![put_unit(b"staged", b"value", NAME)], None).unwrap();
+    let part = Part::new(vec![], vec![put_unit(b"staged", b"value", NAME)]).unwrap();
     root.stage_publication_part(
         PublicationAdmission { writer: binding, grant: None, request: None }, &id,
         PartKey { cell: PartCell::HOME, name: b"part".to_vec() }, None, part, 8192,

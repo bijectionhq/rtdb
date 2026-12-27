@@ -63,7 +63,7 @@ pub fn define() -> Mutation {
 pub fn row(id: u8, text: &str) -> PutRow {
     PutRow {
         id: vec![id], place: PLACE.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
-        columns: [("text".into(), Term::Value(Value::Utf8(text.into())))].into(), bound_debits: Default::default(),
+        columns: [("text".into(), Term::Value(Value::Utf8(text.into())))].into(),
     }
 }
 
@@ -86,7 +86,7 @@ pub fn request(tag: u8, ops: Vec<Mutation>) -> Submit {
     token[1] = tag;
     Submit {
         database_id: LogId::of(DatabaseId(ID)).bytes(), retry_key: RetryIdentity::perpetual(token).unwrap(),
-        guards: vec![], alternative: None, within: None, ops, fence_lineage: None, blinding: None,
+        guards: vec![], within: None, ops, fence_lineage: None, blinding: None,
     }
 }
 

@@ -153,24 +153,6 @@ pub struct Window {
     pub before: Option<Timestamp>,
 }
 
-/// Guard evidence an ordered reader may open in one round.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum GuardRound {
-    Selection,
-    Arm(rtdb_typed::submit::Branch),
-}
-
-impl GuardRound {
-    pub fn guards(self, submit: &rtdb_typed::submit::Submit) -> impl Iterator<Item = &rtdb_typed::submit::Guard> {
-        let arm = match self {
-            Self::Selection => None,
-            Self::Arm(branch) => Some(branch),
-        };
-        submit.selection_guards().filter(move |_| arm.is_none())
-            .chain(arm.into_iter().flat_map(move |branch| submit.arm_observations(branch)))
-    }
-}
-
 /// The lowest cut whose held answers a writer still judges a guard with. The writer and every request that it opened share it,
 /// so an answer that was opened before the floor passed its cut is refused too. Otherwise a repeat, whose answer is gone,
 /// could be refused while an earlier send of the same request still commits.
@@ -266,7 +248,7 @@ impl GuardedWrite {
         adapter.submit.fence_namespace(adapter.fence_actor?)
     }
 
-    /// Whether deciding this request can record an erasure: an erase in either branch, or a typed submission that erases
+    /// Whether deciding this request can record an erasure: an erase in the batch, or a typed submission that erases
     /// units. Such a request is decided only at a keeper-witnessed grant, where its time is stamped at the witness
     /// ceiling ([`crate::time_window::erase_stamp`]).
     pub fn uses_erasure(&self) -> bool {
@@ -451,10 +433,7 @@ fn adapter_reads_retention_hold(adapter: &AdapterSubmission) -> (bool, bool, boo
 fn adapter_needs_reads(adapter: &AdapterSubmission) -> bool {
     let require_unique_op = adapter.submit.all_ops()
         .any(|op| matches!(op, rtdb_typed::submit::Mutation::RequireUnique(_)));
-    model_step::adapter_reads_for_decision(
-        !adapter.submit.unique_conditions().is_empty(),
-        require_unique_op,
-    )
+    require_unique_op
 }
 
 fn branch_has_if_absent_put(then: &Effects, otherwise: &Effects) -> bool {

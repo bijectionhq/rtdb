@@ -35,7 +35,7 @@ impl Write {
             database_id: LogId::of(durable.id).bytes(),
             retry_key: typed::retry_key_from_wire(request.retry_key.as_ref()).map_err(malformed)?,
             guards: request.guards.iter().map(typed::guard).collect::<Result<_, _>>().map_err(malformed)?,
-            ops: Vec::new(), alternative: None, within: None, fence_lineage: None, blinding: None,
+            ops: Vec::new(), within: None, fence_lineage: None, blinding: None,
         };
         Ok(Arc::new(Self { durable, draft: Mutex::new(Some(Draft { request, sealed: false, charge: vec![charge] })) }))
     }
@@ -142,7 +142,7 @@ fn submit(durable: &Durable, database: &mut EmbeddedDatabase, request: &Submit) 
         }
         Ok(Evidence::Refused(refusal) | Evidence::Unrecorded(refusal)) | Err(refusal) => {
             let fault = Fault::judged(durable.id, &refusal);
-            Err(match refusal.site_and_cause().1 {
+            Err(match refusal {
                 // The stored history is the cause, and not the request.
                 Refusal::StoredContradiction { .. } | Refusal::HistoryRegressed { .. } | Refusal::EvidenceUnavailable => {
                     Fault { status: Status::Failed, ..fault }

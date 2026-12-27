@@ -12,7 +12,7 @@ use stage_rights_step as step;
 use {rtdb_domain::scope::DecisionScope, rtdb_value::{place::row_key, timestamp::Timestamp}};
 
 use super::{replaced::{Edit, Standing, label, may_edit}, write_gate::{Written, may_change}};
-use crate::{model::{PLACE, Row, TableDef, TableName}, submit::{BoundedAdd, DeleteValidTime, Instant, Mutation, PutRow, edit_time::{or_always, written}}};
+use crate::{model::{PLACE, Row, TableDef, TableName}, submit::{DeleteValidTime, Instant, Mutation, PutRow, edit_time::{or_always, written}}};
 
 /// A staged write that names units, and the row that they go with.
 pub struct UnitWrite<'a> {
@@ -26,7 +26,6 @@ enum Change<'a> {
     Put(&'a PutRow),
     Delete,
     Retract(Option<Instant>, Option<Instant>),
-    Add,
 }
 
 impl<'a> UnitWrite<'a> {
@@ -40,14 +39,8 @@ impl<'a> UnitWrite<'a> {
                 step::unit_write(step::names_units(units.len()), Self { table, place, id, change: Change::Delete }),
             Mutation::Retract { table, place, id, from, to, units } =>
                 step::unit_write(step::names_units(units.len()), Self { table, place, id, change: Change::Retract(*from, *to) }),
-            Mutation::Add(add) => Self::of_add(add),
             _ => None,
         }
-    }
-
-    pub fn of_add(add: &'a BoundedAdd) -> Option<Self> {
-        step::unit_write(step::names_bound_units(add.units_on_create.len(), add.bindings.len()),
-            Self { table: &add.table, place: &add.place, id: &add.id, change: Change::Add })
     }
 
     pub fn key(&self) -> Vec<u8> { row_key(self.place, self.id) }
@@ -82,7 +75,6 @@ impl<'a> UnitWrite<'a> {
                 let ended = or_always(Instant::retract_interval(from, to, time));
                 allows(Edit::OverLive(ended), &|label| step::retract_allowed(visibility.require(true, label).is_ok(), || may(label)))
             }
-            Change::Add => may(label(column == PLACE, self.place, standing().and_then(|row| row.scope_label(column)))),
         }
     }
 }
@@ -117,7 +109,7 @@ mod tests {
     fn put(label: &[u8], place: &[u8]) -> Mutation {
         Mutation::Put { table: def().table, row: PutRow {
             id: b"row".to_vec(), place: place.to_vec(), units: [b"unit".to_vec()].into(), valid_from: None, valid_to: None, expires: None,
-            columns: BTreeMap::from([("label".to_owned(), Term::Value(Value::Binary(label.to_vec())))]), bound_debits: Default::default(),
+            columns: BTreeMap::from([("label".to_owned(), Term::Value(Value::Binary(label.to_vec())))]),
         } }
     }
 

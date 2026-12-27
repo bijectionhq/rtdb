@@ -875,7 +875,7 @@ mod tests {
     fn request() -> Submit {
         Submit {
             database_id: LogId::of(DatabaseId(ID)).bytes(), retry_key: retry_key(1),
-            guards: vec![], alternative: None, within: None, fence_lineage: None, blinding: None,
+            guards: vec![], within: None, fence_lineage: None, blinding: None,
             ops: vec![Mutation::Define(TableDef {
                 table: TableName::new("app", "items").unwrap(),
                 columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
@@ -1090,7 +1090,7 @@ mod tests {
             table,
             row: PutRow {
                 id: vec![2], place: b"one".to_vec(), units: std::collections::BTreeSet::from([vec![2]]),
-                bound_debits: Default::default(), valid_from: None, valid_to: None, expires: None,
+                valid_from: None, valid_to: None, expires: None,
                 columns: Default::default(),
             },
         };
@@ -1160,7 +1160,7 @@ mod tests {
             let put = Mutation::Put {
                 table: table.clone(),
                 row: PutRow {
-                    bound_debits: Default::default(), id: vec![tag], place: place.to_vec(),
+                    id: vec![tag], place: place.to_vec(),
                     units: std::collections::BTreeSet::from([vec![tag]]), valid_from: None, valid_to: None,
                     expires: None, columns: Default::default(),
                 },
@@ -1213,7 +1213,7 @@ mod tests {
             let put = Mutation::Put {
                 table: name.clone(),
                 row: PutRow {
-                    bound_debits: Default::default(), id: vec![tag], place: place.to_vec(),
+                    id: vec![tag], place: place.to_vec(),
                     units: std::collections::BTreeSet::from([vec![tag]]), valid_from: None, valid_to: None, expires: None,
                     columns: Default::default(),
                 },
@@ -1311,7 +1311,7 @@ mod tests {
         let put = |id, until| Mutation::Put {
             table: name.clone(),
             row: PutRow {
-                bound_debits: Default::default(), id: vec![id], place: b"one".to_vec(),
+                id: vec![id], place: b"one".to_vec(),
                 units: Default::default(), valid_from: None, valid_to: None, expires: Some(Instant::At(until)),
                 columns: [("text".into(), Term::Value(Value::Utf8("due".into())))].into(),
             },
@@ -1767,7 +1767,7 @@ mod tests {
             let guarded = Submit {
                 retry_key: retry_key(2), guards: vec![answer.guard()],
                 ops: vec![Mutation::Put { table: table.clone(), row: PutRow {
-                    bound_debits: Default::default(), id: vec![1], place: b"one".to_vec(),
+                    id: vec![1], place: b"one".to_vec(),
                     units: Default::default(), valid_from: None, valid_to: None, expires: None,
                     columns: [("text".into(), Term::Value(Value::Utf8("first".into())))].into(),
                 } }],
@@ -1800,7 +1800,7 @@ mod tests {
             retry_key: retry_key(2),
             ops: vec![
                 Mutation::Put { table, row: PutRow {
-                    bound_debits: Default::default(), id: vec![1], place: b"one".to_vec(),
+                    id: vec![1], place: b"one".to_vec(),
                     units: Default::default(), valid_from: None, valid_to: None, expires: None,
                     columns: [("text".into(), Term::Value(Value::Utf8("due".into())))].into(),
                 } },
@@ -1843,7 +1843,7 @@ mod tests {
         let put = Mutation::Put {
             table: TableName::new("app", "items").unwrap(),
             row: PutRow {
-                bound_debits: Default::default(), id: vec![1], place: b"one".to_vec(),
+                id: vec![1], place: b"one".to_vec(),
                 units: units.clone(), valid_from: None, valid_to: None, expires: None,
                 columns: [("text".into(), Term::Value(Value::Utf8("person".into())))].into(),
             },

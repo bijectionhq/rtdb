@@ -120,7 +120,7 @@ impl Docs {
 
     async fn put(&mut self, id: u8, valid: Interval) -> Result<Option<TextWriteUpdates>> {
         let typed = Mutation::Put { table: Self::name(), row: PutRow {
-            bound_debits: Default::default(), id: vec![id], place: b"home".to_vec(), units: Default::default(),
+            id: vec![id], place: b"home".to_vec(), units: Default::default(),
             valid_from: None, valid_to: None, expires: None, columns: [("body".into(), Term::Value(Typed::Utf8(body(id))))].into(),
         } };
         let row = Row {

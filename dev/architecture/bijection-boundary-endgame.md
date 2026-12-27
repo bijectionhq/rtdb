@@ -144,9 +144,21 @@ What is left:
 - **A batch above `SUBMIT_BATCH` has to become two.** Only the staging stock and the log record limited the parts of a publication together.
 - **`rtdb-client` sends a batch as it is** ([client.md](client.md)). The hosted adapter shares the session, queue and reply admission with it. These paths are unverified.
 
-## One kind of unique condition
+## One guarded batch and one counter operation (cut 54a, unverified)
 
-`Alternative` asks for a unique tuple with `require_unique` or `require_unique_all`, and the judge counts the holders itself.
+A Submit checks its guards and applies one ordered list of mutations.
+Guard failure returns a typed refusal.
+An application that needs an audit row after a refusal sends a separate Submit with a new retry key.
+That write has its own commit and can fail independently.
+
+`AtomicAdd` names a table, a row key (place and id), a column, a signed delta and inclusive minimum and maximum values.
+Omitted endpoints extend to the Int64 limits.
+The judge updates an existing live integer in submission order and preserves the row's expiry, validity and units.
+A missing or expired row, overflow or an out-of-range sum refuses the batch with `CounterBound`.
+The receipt identifies each successful add by its mutation ordinal and exact delta.
+The table's declared totals charge actual row changes without any client-supplied debit list.
+
+`Mutation.require_unique` checks a tuple against the completed overlay and refuses a duplicate.
 `ScopedUnique` is gone from the wire, the judge and the record of a transaction (built, unverified).
 Its caller read the holders of a scope at a cut, sent them with a custody commitment for each, and named the holders that had to remain after the batch.
 That was the custody protocol of one application, carried out by the storage.
@@ -230,7 +242,7 @@ Each step is a hard cutover that lands alone, and none leaves an alias.
 ## What crosses the boundary
 
 The hosted adapter sends a single Submit and shares [RTDB client decisions](client.md) for admission, ordering, stream settlement and read replies.
-A retained request keeps both its arms in the original order, including erases.
+A retained applied request keeps its mutations in submission order, including erases.
 The installation controls the credentials and independently checks signed evidence when required.
 
 The adapter uses the database session for ordinary exact reads.

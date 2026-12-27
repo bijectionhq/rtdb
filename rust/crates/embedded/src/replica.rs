@@ -48,7 +48,6 @@ pub enum InstallError {
     /// The replica is elsewhere. Nothing was written.
     Elsewhere { position: Option<Position> },
     /// A page has one outcome, so it cannot have a condition with a second arm.
-    Conditional,
     /// The stored position is not one.
     Malformed,
     Read(Anomaly),
@@ -59,7 +58,6 @@ impl fmt::Display for InstallError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Elsewhere { .. } => formatter.write_str("the page does not go on from the position of the replica"),
-            Self::Conditional => formatter.write_str("a page of a replica has no second arm"),
             Self::Malformed => formatter.write_str("the stored position of the replica is malformed"),
             Self::Read(error) => fmt::Display::fmt(error, formatter),
             Self::Submit(error) => fmt::Display::fmt(error, formatter),
@@ -88,7 +86,7 @@ fn put(position: &Position) -> Mutation {
         row: PutRow {
             id: ROW.to_vec(), place: ROW.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
             columns: BTreeMap::from([(CUT.to_owned(), value(&position.cut)), (CURSOR.to_owned(), value(&position.cursor))]),
-            bound_debits: Default::default(),
+
         },
     }
 }
@@ -140,9 +138,8 @@ impl EmbeddedDatabase {
     /// The position moves exactly if the page is applied ([`Decided::applied`]). A page that the judge refuses moves nothing.
     pub async fn install_page(&mut self, page: Page, principal: Digest) -> Result<Decided, InstallError> {
         let Page { after, position, mut rows } = page;
-        match replica_step::admission(rows.alternative.is_some(), is_named(&rows)) {
+        match replica_step::admission(is_named(&rows)) {
             Admission::Open => {}
-            Admission::Conditional => return Err(InstallError::Conditional),
             Admission::Reserved => return Err(InstallError::Submit(SubmitError::Reserved)),
         }
         let stored = stored(&self.snapshot().map_err(storage)?).await;

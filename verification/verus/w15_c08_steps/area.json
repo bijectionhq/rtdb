@@ -55,16 +55,8 @@
     "proof::fields_step::interval_fits": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
     "proof::fields_step::feed_name": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
     "proof::recorded_step::fences_named": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-    "proof::recorded_step::lineage_stands": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
     "proof::recorded_step::intent_stands": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-    "proof::recorded_step::has_second": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-    "proof::recorded_step::condition_committed": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-    "proof::recorded_step::adds_stand": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-    "proof::recorded_step::denial_stands": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-    "proof::recorded_step::keeps_whole": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-    "proof::recorded_step::applied_alone": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
     "proof::recorded_step::keeps_actor": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-    "proof::recorded_step::denies": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
     "proof::recorded_step::custody_stands": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
     "proof::columnar_step::rows_after": "rust/crates/typed/src/submit/columnar/columnar_step.rs",
     "proof::columnar_step::next_row": "rust/crates/typed/src/submit/columnar/columnar_step.rs",
@@ -82,8 +74,20 @@
   "controls": {
     "a_transition_escapes_its_selection": {
       "defect": "A table interest receives a selection transition without the grant.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/fields/fields_step.rs","find":"of_table && !matches!(transition, Some(false)) && receipt","replace":"of_table && receipt"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/protocol/fields/fields_step.rs","function":"event_disclosed","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "find": "of_table && !matches!(transition, Some(false)) && receipt",
+          "replace": "of_table && receipt"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "function": "event_disclosed",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w15_c08_followers_seats": {
       "defect": "Lets a process follow more databases than there can be permits.",
@@ -546,13 +550,37 @@
     },
     "exact_seal_elides_genesis": {
       "defect": "An exact receipt can depend on a previously seen genesis.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/fields/fields_step.rs","find":"wants_exact && genesis != 0","replace":"wants_exact"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/protocol/fields/fields_step.rs","function":"seal_kind_admitted","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "find": "wants_exact && genesis != 0",
+          "replace": "wants_exact"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "function": "seal_kind_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "absent_seal_satisfies_exact": {
       "defect": "A missing batch seal satisfies an exact evidence request.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/fields/fields_step.rs","find":"SealForm::Absent | SealForm::Covering => !wants_exact,","replace":"SealForm::Absent => true, SealForm::Covering => !wants_exact,"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/protocol/fields/fields_step.rs","function":"seal_kind_admitted","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "find": "SealForm::Absent | SealForm::Covering => !wants_exact,",
+          "replace": "SealForm::Absent => true, SealForm::Covering => !wants_exact,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "function": "seal_kind_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w15_c08_fields_certificate_alone": {
       "defect": "Admits a frame beside a certificate without an anchor.",
@@ -607,8 +635,20 @@
     },
     "erased_address_reveals_id": {
       "defect": "A receipt-bound erased address leaks the row id when the place is empty.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/fields/fields_step.rs","find":"=> place == 0 && id == 0 && !before,\n","replace":"=> place == 0 && !before,\n"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/protocol/fields/fields_step.rs","function":"images_asked","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "find": "=> place == 0 && id == 0 && !before,\n",
+          "replace": "=> place == 0 && !before,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "function": "images_asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w15_c08_fields_images_asked": {
       "defect": "Admits rows from before beside an erase.",
@@ -712,23 +752,6 @@
         }
       ]
     },
-    "w15_c08_recorded_lineage_stands": {
-      "defect": "Refuses the lineage of a withheld arm.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-          "find": "    !primary || withheld || matches_writes\n",
-          "replace": "    !primary || matches_writes\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-          "function": "lineage_stands",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w15_c08_recorded_intent_stands": {
       "defect": "Refuses an intent beside its manifest.",
       "mutate": [
@@ -746,108 +769,6 @@
         }
       ]
     },
-    "w15_c08_recorded_has_second": {
-      "defect": "Forgets an alternative arm that the record keeps.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-          "find": "    committed || kept\n",
-          "replace": "    committed\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-          "function": "has_second",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c08_recorded_condition_committed": {
-      "defect": "Asks premises of a submission without an alternative.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-          "find": "    premises || !alternative\n",
-          "replace": "    premises\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-          "function": "condition_committed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c08_recorded_adds_stand": {
-      "defect": "Admits the adds of a condition without an alternative.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-          "find": "    adds == 0 || (primary && withheld)\n",
-          "replace": "    adds == 0 || primary\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-          "function": "adds_stand",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c08_recorded_denial_stands": {
-      "defect": "Admits a denied procedure beside the primary arm.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-          "find": "    alternative || !denies\n",
-          "replace": "    true\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-          "function": "denial_stands",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c08_recorded_keeps_whole": {
-      "defect": "Calls a record whole that withheld an alternative.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-          "find": "    applied && !premises && !alternative\n",
-          "replace": "    applied && !premises\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-          "function": "keeps_whole",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c08_recorded_applied_alone": {
-      "defect": "Passes over the adds of a condition.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-          "find": "    applied && adds == 0\n",
-          "replace": "    applied\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-          "function": "applied_alone",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w15_c08_recorded_keeps_actor": {
       "defect": "Drops the actor whose counters took an add.",
       "mutate": [
@@ -861,23 +782,6 @@
         {
           "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
           "function": "keeps_actor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c08_recorded_denies": {
-      "defect": "Marks a kept primary arm as a denial.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-          "find": "    alternative && procedure\n",
-          "replace": "    procedure\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-          "function": "denies",
           "category": "postcondition not satisfied"
         }
       ]

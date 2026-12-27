@@ -2055,7 +2055,6 @@ mod tests {
         Mutation::Put {
             table: adapter_items_table(),
             row: PutRow {
-                bound_debits: Default::default(),
                 id: id.to_vec(),
                 place: place.to_vec(),
                 units: Default::default(),
@@ -2076,7 +2075,6 @@ mod tests {
         Mutation::Put {
             table: adapter_other_table(),
             row: PutRow {
-                bound_debits: Default::default(),
                 id: id.to_vec(),
                 place: place.to_vec(),
                 units: Default::default(),
@@ -2092,7 +2090,6 @@ mod tests {
         retry: u8,
         guards: Vec<rtdb_typed::submit::Guard>,
         ops: Vec<rtdb_typed::submit::Mutation>,
-        alternative: Option<rtdb_typed::submit::Alternative>,
         within: Option<rtdb_typed::submit::HistoryWindow>,
     ) -> GuardedWrite {
         let submit = rtdb_typed::submit::Submit {
@@ -2101,7 +2098,6 @@ mod tests {
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
             guards,
             ops,
-            alternative,
             within,
         };
         GuardedWrite::adapter_admitted([7; 32], submit, rtdb_domain::scope::DecisionScope::unrestricted())
@@ -2124,7 +2120,6 @@ mod tests {
                 rtdb_typed::submit::Mutation::Define(adapter_other_def()),
             ],
             None,
-            None,
         );
         decide_at(&mut pipeline, store, Frame::at(Version(1)), &define).await?;
         pipeline.acknowledge(1)?;
@@ -2138,7 +2133,6 @@ mod tests {
                 adapter_put_item(b"p1", b"counter", b"c0", "g1", 100),
                 adapter_put_other(b"p1", b"o0", "seed-other"),
             ],
-            None,
             None,
         );
         decide_at(&mut pipeline, store, Frame::at(Version(2)), &seed).await?;
@@ -2189,7 +2183,6 @@ mod tests {
             3,
             vec![],
             vec![adapter_put_item(b"p1", b"intervening", b"iv", "g1", 1)],
-            None,
             None,
         );
         decide_at(&mut pipeline, &store, Frame::at(Version(3)), &intervening).await?;
@@ -2252,15 +2245,14 @@ mod tests {
 
     #[tokio::test]
     async fn judge_preresolved_matches_fresh_dispatch_for_typed_adapter_submits() -> Result<()> {
-        use rtdb_index::total::Overflow;
         use rtdb_typed::{
             filter::{Column, Compare, Filter, Predicate, ValidSelect},
             model::Value as TypedValue,
-            submit::{Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Condition, Guard, HistoryWindow, Mutation},
+            submit::{AtomicAdd, Guard, HistoryWindow, Mutation},
         };
 
         // 1. Single-row put on an indexed typed table (Ordered + Total), same place as intervening write.
-        compare_adapter_rebound(adapter_write(10, vec![], vec![adapter_put_item(b"p1", b"r1", b"v1", "g1", 7)], None, None)).await?;
+        compare_adapter_rebound(adapter_write(10, vec![], vec![adapter_put_item(b"p1", b"r1", b"v1", "g1", 7)], None)).await?;
 
         // 2. Multi-row put + mixed put & delete in one submit.
         compare_adapter_rebound(adapter_write(
@@ -2273,7 +2265,6 @@ mod tests {
                 Mutation::Delete { table: adapter_items_table(), place: b"p1".to_vec(), id: b"to_del".to_vec(), units: Default::default() },
             ],
             None,
-            None,
         )).await?;
 
         // 3. Delete-only submit.
@@ -2282,28 +2273,21 @@ mod tests {
             vec![],
             vec![Mutation::Delete { table: adapter_items_table(), place: b"p1".to_vec(), id: b"to_del".to_vec(), units: Default::default() }],
             None,
-            None,
         )).await?;
 
-        // 4. BoundedAdd submit.
+        // 4. AtomicAdd submit.
         compare_adapter_rebound(adapter_write(
             13,
             vec![],
-            vec![Mutation::Add(BoundedAdd {
+            vec![Mutation::AtomicAdd(AtomicAdd {
                 table: adapter_items_table(),
                 place: b"p1".to_vec(),
                 id: b"counter".to_vec(),
                 column: "count".into(),
                 delta: 15,
-                min: 0,
-                max: 500,
-                overflow: Overflow::Refuse,
-                expires: None,
-                units_on_create: Default::default(),
-                bound_debits: Default::default(),
-                bindings: Vec::new(),
+                min: Some(0),
+                max: Some(500),
             })],
-            None,
             None,
         )).await?;
 
@@ -2330,46 +2314,7 @@ mod tests {
             ],
             vec![adapter_put_item(b"p1", b"fresh_row", b"guarded", "g2", 4)],
             None,
-            None,
         )).await?;
-
-        // 6. Alternative submit with Condition::Guards (primary arm taken) and Condition::Adds (alternative arm taken).
-        let alt_primary = adapter_write(
-            15,
-            vec![],
-            vec![adapter_put_item(b"p1", b"fresh_row", b"primary", "g1", 3)],
-            Some(Alternative {
-                condition: Condition::Guards(AssertionGroup::new(vec![Guard::Absent { predicate: absent_pred }]).unwrap()),
-                on_false: vec![adapter_put_item(b"p1", b"alt_row", b"fallback", "g1", 9)],
-            }),
-            None,
-        );
-        compare_adapter_rebound(alt_primary).await?;
-
-        let alt_adds_false = adapter_write(
-            16,
-            vec![],
-            vec![adapter_put_item(b"p1", b"primary_skipped", b"p", "g1", 1)],
-            Some(Alternative {
-                condition: Condition::Adds(BoundedAddGroup::new(vec![BoundedAdd {
-                    table: adapter_items_table(),
-                    place: b"p1".to_vec(),
-                    id: b"counter".to_vec(),
-                    column: "count".into(),
-                    delta: 900,
-                    min: 0,
-                    max: 500,
-                    overflow: Overflow::Refuse,
-                    expires: None,
-                    units_on_create: Default::default(),
-                    bound_debits: Default::default(),
-                    bindings: Vec::new(),
-                }]).unwrap()),
-                on_false: vec![adapter_put_item(b"p1", b"alt_taken", b"fb", "g2", 2)],
-            }),
-            None,
-        );
-        compare_adapter_rebound(alt_adds_false).await?;
 
         // 7. Multi-table typed put (app.items + app.other in one submit).
         compare_adapter_rebound(adapter_write(
@@ -2380,7 +2325,6 @@ mod tests {
                 adapter_put_other(b"p1", b"mt2", "multi-table"),
             ],
             None,
-            None,
         )).await?;
 
         // 8. Upper-bounded HistoryWindow::Before(future) within horizon.
@@ -2388,7 +2332,6 @@ mod tests {
             18,
             vec![],
             vec![adapter_put_item(b"p1", b"bounded_ok", b"b", "g1", 6)],
-            None,
             Some(HistoryWindow::Before(Timestamp(1_000_000))),
         )).await?;
 
@@ -2409,7 +2352,7 @@ mod tests {
 
         // Prepare: (a) row put colliding on "hit", (b) Guard::Absent on "hit", (c) Guard::Unchanged on place "p1",
         // (d) HistoryWindow::Before(20_000) which expires when assigned time reaches 20_000.
-        let put_hit = adapter_write(20, vec![], vec![adapter_put_item(b"p1", b"hit", b"v", "g1", 1)], None, None);
+        let put_hit = adapter_write(20, vec![], vec![adapter_put_item(b"p1", b"hit", b"v", "g1", 1)], None);
         let absent_hit = adapter_write(
             21,
             vec![Guard::Absent {
@@ -2422,7 +2365,6 @@ mod tests {
                 },
             }],
             vec![adapter_put_item(b"p1", b"other", b"v", "g1", 1)],
-            None,
             None,
         );
         let unchanged_p1 = adapter_write(
@@ -2439,13 +2381,11 @@ mod tests {
             }],
             vec![adapter_put_item(b"p2", b"other2", b"v", "g1", 1)],
             None,
-            None,
         );
         let expiring_before = adapter_write(
             23,
             vec![],
             vec![adapter_put_item(b"p1", b"disjoint", b"v", "g1", 1)],
-            None,
             Some(HistoryWindow::Before(Timestamp(20_000))),
         );
         let unchanged_p2_retiring = adapter_write(
@@ -2462,7 +2402,6 @@ mod tests {
             }],
             vec![adapter_put_item(b"p2", b"other3", b"v", "g1", 1)],
             None,
-            None,
         );
 
         let mut prepared = Vec::new();
@@ -2472,7 +2411,7 @@ mod tests {
         }
 
         // Intervening put touches row "hit" in place "p1" at position 3.
-        let intervening = adapter_write(3, vec![], vec![adapter_put_item(b"p1", b"hit", b"iv", "g1", 9)], None, None);
+        let intervening = adapter_write(3, vec![], vec![adapter_put_item(b"p1", b"hit", b"iv", "g1", 9)], None);
         decide_at(&mut pipeline, &store, Frame::at(Version(3)), &intervening).await?;
 
         let ctx = adapter_judge_context(4, 1_002, 20_000, 19_000, 21_000, None);
@@ -2484,7 +2423,7 @@ mod tests {
         }
 
         // Advance predecessor beyond readable_window (60_000_000 us) so Guard::Unchanged { since: 2 } retires.
-        let late = adapter_write(4, vec![], vec![adapter_put_item(b"p1", b"late", b"v", "g1", 1)], None, None);
+        let late = adapter_write(4, vec![], vec![adapter_put_item(b"p1", b"late", b"v", "g1", 1)], None);
         let late_frame = Frame::at(Version(4)).granted(rtdb_tx::transact::GrantedTime {
             predecessor: Some(Timestamp(1_002)),
             request: rtdb_tx::system_time::TimeReq::Observed(100_000_000),
@@ -2511,7 +2450,6 @@ mod tests {
         let commit_time_put = Mutation::Put {
             table: adapter_items_table(),
             row: PutRow {
-                bound_debits: Default::default(),
                 id: b"ct".to_vec(),
                 place: b"p1".to_vec(),
                 units: Default::default(),
@@ -2524,7 +2462,6 @@ mod tests {
         let commit_pos_put = Mutation::Put {
             table: adapter_items_table(),
             row: PutRow {
-                bound_debits: Default::default(),
                 id: b"cp".to_vec(),
                 place: b"p1".to_vec(),
                 units: Default::default(),
@@ -2565,12 +2502,12 @@ mod tests {
             issued_under: None,
         });
         let cases = [
-            adapter_write(30, vec![], vec![commit_time_put], None, None),
-            adapter_write(31, vec![], vec![commit_pos_put], None, None),
-            adapter_write(32, vec![], vec![adapter_put_item(b"p1", b"nb", b"v", "g1", 1)], None, Some(HistoryWindow::NotBefore(Timestamp(500)))),
-            adapter_write(33, vec![], vec![adapter_put_item(b"p1", b"bt", b"v", "g1", 1)], None, Some(HistoryWindow::Between { not_before: Timestamp(500), before: Timestamp(1_000_000) })),
-            adapter_write(34, vec![], vec![row_deadline], None, None),
-            adapter_write(36, vec![], vec![erase], None, None),
+            adapter_write(30, vec![], vec![commit_time_put], None),
+            adapter_write(31, vec![], vec![commit_pos_put], None),
+            adapter_write(32, vec![], vec![adapter_put_item(b"p1", b"nb", b"v", "g1", 1)], Some(HistoryWindow::NotBefore(Timestamp(500)))),
+            adapter_write(33, vec![], vec![adapter_put_item(b"p1", b"bt", b"v", "g1", 1)], Some(HistoryWindow::Between { not_before: Timestamp(500), before: Timestamp(1_000_000) })),
+            adapter_write(34, vec![], vec![row_deadline], None),
+            adapter_write(36, vec![], vec![erase], None),
         ];
         for req in cases {
             let (_, resolved) = snapshot.prefetch(&req, &[], &NoClaims, None, None, Some(EPOCH), &buffers, &mut admission, None).await?;
@@ -2578,8 +2515,8 @@ mod tests {
         }
         // Interest edits and fence writes never pre-resolve (even if rejected or decided at prefetch).
         for req in [
-            adapter_write(37, vec![], vec![interest], None, None),
-            adapter_write(38, vec![], vec![fence], None, None).with_fence_actor(Some(rtdb_typed::fence::FenceActor::new([5; 32]))),
+            adapter_write(37, vec![], vec![interest], None),
+            adapter_write(38, vec![], vec![fence], None).with_fence_actor(Some(rtdb_typed::fence::FenceActor::new([5; 32]))),
         ] {
             if let Ok((_, resolved)) = snapshot.prefetch(&req, &[], &NoClaims, None, None, Some(EPOCH), &buffers, &mut admission, None).await {
                 assert!(resolved.is_none(), "interest/fence submit must not pre-resolve");
@@ -2591,7 +2528,7 @@ mod tests {
             let s = rtdb_unit_store::memory::writer();
             let (p, b, mut adm) = setup_adapter_pipeline(&s, valid_time, expires).await?;
             let snap = p.decision_snapshot()?;
-            let req = adapter_write(35, vec![], vec![adapter_put_item(b"p1", b"t1", b"v", "g1", 1)], None, None);
+            let req = adapter_write(35, vec![], vec![adapter_put_item(b"p1", b"t1", b"v", "g1", 1)], None);
             let (_, resolved) = snap.prefetch(&req, &[], &NoClaims, None, None, Some(EPOCH), &b, &mut adm, None).await?;
             assert!(resolved.is_none(), "temporal/expiring typed table must not pre-resolve");
         }

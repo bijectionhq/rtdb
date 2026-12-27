@@ -32,8 +32,6 @@
     "proof::owed_step::is_outside": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
     "proof::frame_step::rises": "rust/crates/tx/src/adapter/frame/frame_step.rs",
     "proof::frame_step::never_falls": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-    "proof::frame_step::counts_up": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-    "proof::frame_step::condition_adds_stand": "rust/crates/tx/src/adapter/frame/frame_step.rs",
     "proof::frame_step::cancelled_stand": "rust/crates/tx/src/adapter/frame/frame_step.rs",
     "proof::frame_step::was_armed": "rust/crates/tx/src/adapter/frame/frame_step.rs",
     "proof::frame_step::is_effectless": "rust/crates/tx/src/adapter/frame/frame_step.rs",
@@ -335,40 +333,6 @@
         }
       ]
     },
-    "w18_c09_frame_counts_up": {
-      "defect": "Takes ordinals with a gap.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-          "find": "        if ordinals[at] as usize != at {\n            return false;",
-          "replace": "        if ordinals[at] as usize != at {\n            return true;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-          "function": "counts_up",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c09_frame_condition_adds_stand": {
-      "defect": "Takes adds of a condition without a write.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-          "find": "    adds == 0 || (primary && writes != 0)\n",
-          "replace": "    adds == 0 || primary\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-          "function": "condition_adds_stand",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w18_c09_frame_cancelled_stand": {
       "defect": "Takes a cancelled deadline without a write.",
       "mutate": [
@@ -455,12 +419,12 @@
       ]
     },
     "w18_c09_frame_order_stands": {
-      "defect": "Takes a denial by the primary branch.",
+      "defect": "Accepts an inconsistent statement.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-          "find": "    needs == stated && (!denies || alternative)\n",
-          "replace": "    needs == stated\n"
+          "find": "    needs == stated\n",
+          "replace": "    needs || stated\n"
         }
       ],
       "expect": [

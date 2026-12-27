@@ -59,7 +59,6 @@ pub enum SubmitResult {
     Refused {
         recorded_at: Option<proto::Cut>,
         reason: proto::refusal::Reason,
-        site: Option<proto::SubmitSite>,
         effect: super::RefusalEffect,
         /// Proves a recorded refusal.
         evidence: Option<proto::RecordedRefusalEvidence>,

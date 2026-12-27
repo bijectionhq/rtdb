@@ -71,7 +71,7 @@ impl Family {
             indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
         });
         let rows = [b"a", b"b"].map(|id| Mutation::Put { table: table(), row: PutRow {
-            id: id.to_vec(), place: b"home".to_vec(), units: [unit(id)].into(), bound_debits: Default::default(),
+            id: id.to_vec(), place: b"home".to_vec(), units: [unit(id)].into(),
             valid_from: None, valid_to: None, expires: None,
             columns: [("text".into(), Term::Value(Value::Utf8("kept".into())))].into(),
         } });
@@ -87,7 +87,7 @@ impl Family {
             fence_lineage: None, blinding: None,
             database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*self.parent.as_bytes())).bytes(),
             within: None, retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(), guards: vec![],
-            alternative: None, ops,
+            ops,
         }, None, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap();
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "submit {key}: {receipt:?}");
     }

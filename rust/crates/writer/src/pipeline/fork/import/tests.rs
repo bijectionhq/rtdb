@@ -477,7 +477,7 @@ async fn imported_boundary_orders_six_files_and_keeps_the_covered_cut() {
     let typed = |database: Uuid, key: u8, ops| GuardedWrite::adapter([4; 32], Submit {
         database_id: LogId::of(DatabaseId::from(database)).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(),
-        fence_lineage: None, blinding: None, guards: vec![], ops, alternative: None, within: None,
+        fence_lineage: None, blinding: None, guards: vec![], ops, within: None,
     });
     let table = TableName::new("sys", "kernel_funded").unwrap();
     let source = Cell::new();
@@ -504,7 +504,7 @@ async fn imported_boundary_orders_six_files_and_keeps_the_covered_cut() {
     let material = |id: &[u8]| Mutation::Put {
         table: table.clone(),
         row: adapter::PutRow {
-            id: id.to_vec(), place: b"public".to_vec(), units: Default::default(), bound_debits: Default::default(),
+            id: id.to_vec(), place: b"public".to_vec(), units: Default::default(),
             valid_from: None, valid_to: None, expires: None,
             columns: [("value".into(), adapter::Term::Value(rtdb_typed::model::Value::Binary(id.to_vec())))].into(),
         },
@@ -1136,7 +1136,7 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
     let receipt = issuer.writes().adapter_submit(epoch, [4; 32], Submit {
         fence_lineage: None, blinding: None, database_id: log.bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: vec![],
         ops: vec![Mutation::Erase(EraseUnits { units: raw_units.into(), permit: [7; 32], hold: None, requested_at: None })],
-        alternative: None, within: None,
+        within: None,
     }, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
     let ledger = issuer.erasure().ledger();
@@ -1233,7 +1233,7 @@ async fn an_image_whose_newest_erase_the_family_head_does_not_hold_bears_no_repl
         fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId::from(DATABASE)).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: vec![],
         ops: vec![Mutation::Erase(EraseUnits { units: raw.into(), permit: [7; 32], hold: None, requested_at: None })],
-        alternative: None, within: None,
+        within: None,
     }, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
     let at = *issuer.erasure().ledger().listed().await.unwrap().last().unwrap();
@@ -1288,7 +1288,7 @@ async fn a_replacement_writes_no_cell_that_an_unpurged_erase_closed() {
     let typed = |key: u8, op| GuardedWrite::adapter([4; 32], Submit {
         database_id: LogId::of(DatabaseId::from(DATABASE)).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(),
-        fence_lineage: None, blinding: None, guards: vec![], ops: vec![op], alternative: None, within: None,
+        fence_lineage: None, blinding: None, guards: vec![], ops: vec![op], within: None,
     });
     let definition = || Mutation::Define(TableDef {
         table: table.clone(),
@@ -1298,7 +1298,7 @@ async fn a_replacement_writes_no_cell_that_an_unpurged_erase_closed() {
     let note = |key: u8, unit: &[u8]| typed(key, Mutation::Put {
         table: table.clone(),
         row: adapter::PutRow {
-            id: vec![key], place: b"notes".to_vec(), units: [unit.to_vec()].into(), bound_debits: Default::default(),
+            id: vec![key], place: b"notes".to_vec(), units: [unit.to_vec()].into(),
             valid_from: None, valid_to: None, expires: None,
             columns: [("text".into(), adapter::Term::Value(rtdb_typed::model::Value::Utf8("secret".into())))].into(),
         },

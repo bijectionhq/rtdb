@@ -28,14 +28,9 @@
     "proof::request_step::admission_total": "rust/crates/tx/src/family/request/request_step.rs",
     "proof::request_step::admission_bytes": "rust/crates/tx/src/family/request/request_step.rs",
     "proof::publication_step::single_cell": "rust/crates/tx/src/publication/publication_step.rs",
-    "proof::publication_step::split_arm": "rust/crates/tx/src/publication/publication_step.rs",
-    "proof::publication_step::fragment_allowed": "rust/crates/tx/src/publication/publication_step.rs",
     "proof::publication_step::writer_control": "rust/crates/tx/src/publication/publication_step.rs",
-    "proof::publication_step::reads_condition": "rust/crates/tx/src/publication/publication_step.rs",
     "proof::publication_step::use_catalog": "rust/crates/tx/src/publication/publication_step.rs",
     "proof::publication_step::placement": "rust/crates/tx/src/publication/publication_step.rs",
-    "proof::publication_step::reads_arms": "rust/crates/tx/src/publication/publication_step.rs",
-    "proof::publication_step::stage_guards": "rust/crates/tx/src/publication/publication_step.rs",
     "proof::receipts_step::disclose": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
     "proof::receipts_step::can_spend": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
     "proof::receipts_step::occupied": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
@@ -279,40 +274,6 @@
         }
       ]
     },
-    "w13_c08_publication_step_split_arm": {
-      "defect": "Drops the condition on a supplied alternative.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/publication/publication_step.rs",
-          "find": "    match arm {\n        Some((condition, ops)) => (Some(condition), ops),\n        None => (None, Vec::new()),\n    }\n}",
-          "replace": "    match arm {\n        Some((condition, ops)) => (None, ops),\n        None => (None, Vec::new()),\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/publication/publication_step.rs",
-          "function": "split_arm",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c08_publication_step_fragment_allowed": {
-      "defect": "Rejects ordinary adds without a procedure.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/publication/publication_step.rs",
-          "find": "    !matches!(adds_procedure, Some(true))\n}",
-          "replace": "    adds_procedure.is_none()\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/publication/publication_step.rs",
-          "function": "fragment_allowed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w13_c08_publication_step_writer_control": {
       "defect": "Lets a staged part install a fence.",
       "mutate": [
@@ -326,23 +287,6 @@
         {
           "file": "rust/crates/tx/src/publication/publication_step.rs",
           "function": "writer_control",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c08_publication_step_reads_condition": {
-      "defect": "Skips a condition without explicit guards.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/publication/publication_step.rs",
-          "find": "    guards != 0 || condition\n}",
-          "replace": "    guards != 0 && condition\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/publication/publication_step.rs",
-          "function": "reads_condition",
           "category": "postcondition not satisfied"
         }
       ]
@@ -377,40 +321,6 @@
         {
           "file": "rust/crates/tx/src/publication/publication_step.rs",
           "function": "placement",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c08_publication_step_reads_arms": {
-      "defect": "Discards a primary-arm read.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/publication/publication_step.rs",
-          "find": "    if primary { true } else { fallback() }\n}",
-          "replace": "    if primary { false } else { fallback() }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/publication/publication_step.rs",
-          "function": "reads_arms",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c08_publication_step_stage_guards": {
-      "defect": "Omits the condition's admission guards.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/publication/publication_step.rs",
-          "find": "    match group {\n        Some(guards) => guards,\n        None => &[],\n    }\n}",
-          "replace": "    match group {\n        Some(_) => &[],\n        None => &[],\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/publication/publication_step.rs",
-          "function": "stage_guards",
           "category": "postcondition not satisfied"
         }
       ]
@@ -757,18 +667,54 @@
     },
     "w13_c08_rows_step_prefix_composition": {
       "defect": "The staged scan substitutes its suffix for the original guard basis.",
-      "mutate": [{"file": "verification/verus/w13_c08_steps/laws.rs", "find": "rows_step::prefix_span(since, through, head, eligible)", "replace": "rows_step::prefix_span(through, through, head, eligible)"}],
-      "expect": [{"file": "verification/verus/w13_c08_steps/laws.rs", "function": "a_reusable_absence_has_a_bounded_scan_but_no_new_guard_basis", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w13_c08_steps/laws.rs",
+          "find": "rows_step::prefix_span(since, through, head, eligible)",
+          "replace": "rows_step::prefix_span(through, through, head, eligible)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w13_c08_steps/laws.rs",
+          "function": "a_reusable_absence_has_a_bounded_scan_but_no_new_guard_basis",
+          "category": "assertion failed"
+        }
+      ]
     },
     "w13_c08_rows_step_absence_prefix": {
       "defect": "A later restore keeps a certificate of absence usable.",
-      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs", "find": "defined && !restored && prefix_span(", "replace": "defined && prefix_span("}],
-      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs", "function": "absence_prefix", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "find": "defined && !restored && prefix_span(",
+          "replace": "defined && prefix_span("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "function": "absence_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w13_c08_rows_step_prefix_span": {
       "defect": "The staged predecessor takes the place of the guard basis.",
-      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs", "find": "else { Some((since, through)) }", "replace": "else { Some((through, through)) }"}],
-      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs", "function": "prefix_span", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "find": "else { Some((since, through)) }",
+          "replace": "else { Some((through, through)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "function": "prefix_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w13_c08_rows_step_definition_visible": {
       "defect": "Uses a definition belonging to another database.",

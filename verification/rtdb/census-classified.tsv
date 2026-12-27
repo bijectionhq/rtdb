@@ -641,12 +641,10 @@ rust/crates/adapter-api/src/typed/append.rs	admitted_bytes	shell	erases_fit and 
 rust/crates/adapter-api/src/typed/append.rs	admitted_records	shell	names the charge of each kind of choice; record_counts adds up and SubmitRecords::within decides
 rust/crates/adapter-api/src/typed/append.rs	answer_recipe_bytes	shell	copies the fields of one form to the other
 rust/crates/adapter-api/src/typed/append.rs	arm_erases	shell	selects the erases of both arms
-rust/crates/adapter-api/src/typed/append.rs	arm_observations	shell	copies the fields of one form to the other
 rust/crates/adapter-api/src/typed/append.rs	assertions	shell	append_w41_step::states_any decides; charges each guard
 rust/crates/adapter-api/src/typed/append.rs	binding_ref_from_wire	shell	copies the fields of one form to the other
 rust/crates/adapter-api/src/typed/append.rs	binding_ref_to_wire	shell	copies the fields of one form to the other
 rust/crates/adapter-api/src/typed/append.rs	binding_refs	shell	refuses by name what append_step does not admit
-rust/crates/adapter-api/src/typed/append.rs	bounded_add	shell	refuses by name what append_step does not admit
 rust/crates/adapter-api/src/typed/append.rs	change_shape	shell	exhaustive table of the edits of what a row holds; each check refuses by name
 rust/crates/adapter-api/src/typed/append.rs	charge_named_rows	shell	charges each mutation or guard under the append budget
 rust/crates/adapter-api/src/typed/append.rs	charge_named_rows_columnar	shell	charges each mutation or guard under the append budget
@@ -950,7 +948,6 @@ rust/crates/adapter-api/src/typed/series.rs	summed	shell	names the wire form of 
 rust/crates/adapter-api/src/typed/series.rs	summed_from	shell	names the measure of each wire form of a sum
 rust/crates/adapter-api/src/typed/submit.rs	add_to_wire	shell	copies a bounded add to the wire
 rust/crates/adapter-api/src/typed/submit.rs	adds_to_wire	shell	refuses a procedure; copies the adds of a group to the wire
-rust/crates/adapter-api/src/typed/submit.rs	bound_debits_to_wire	shell	maps each debit and its disposition to the wire
 rust/crates/adapter-api/src/typed/submit.rs	byte_type	shell	maps each byte, text or shape value to its column type
 rust/crates/adapter-api/src/typed/submit.rs	checked_op	shell	maps each operation to its wire kind; the encoder of its parts decides
 rust/crates/adapter-api/src/typed/submit.rs	column_type_of	shell	certified: vector_dims decides the width; maps the first value to its type
@@ -2272,7 +2269,6 @@ rust/crates/adapter-server/src/protocol/native.rs	expected_incarnation	shell	con
 rust/crates/adapter-server/src/protocol/native.rs	from	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-server/src/protocol/native.rs	generation_unit	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-server/src/protocol/native.rs	lower_add	shell	converts between native submit fields and the typed transaction representation
-rust/crates/adapter-server/src/protocol/native.rs	lower_bound_debits	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-server/src/protocol/native.rs	lower_branches	shell	decodes both mutation arms and validates their shared unit identifiers
 rust/crates/adapter-server/src/protocol/native.rs	lower_common_guards	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-server/src/protocol/native.rs	lower_condition	shell	converts between native submit fields and the typed transaction representation
@@ -34133,17 +34129,10 @@ rust/crates/tx/src/family/request/recorded.rs	submission	shell	gives the typed b
 rust/crates/tx/src/family/request/recorded.rs	withheld_contradicts	shell	recorded_step::lineage_stands decides; compares the binding points of the kept arm with the flag
 rust/crates/tx/src/family/typed.rs	add_result	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	add_result_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
-rust/crates/tx/src/family/typed.rs	alternative	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
-rust/crates/tx/src/family/typed.rs	alternative_arm	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
-rust/crates/tx/src/family/typed.rs	alternative_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	binding_ref	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	binding_refs_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
-rust/crates/tx/src/family/typed.rs	bound_debits	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
-rust/crates/tx/src/family/typed.rs	bound_debits_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	bound_group	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	bound_group_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
-rust/crates/tx/src/family/typed.rs	bounded_add	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
-rust/crates/tx/src/family/typed.rs	bounded_add_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	branch_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	cancelled_deadline_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	check_index_def_options	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
@@ -34769,7 +34758,6 @@ rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	add_guard_read_keys	s
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	add_guard_rows_keys	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	answer_conflict	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	apply_unit_binding	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
-rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	arm_observations_loaded	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	awaits	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	binding_state_evidence	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	change_keys	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
@@ -34854,7 +34842,6 @@ rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_bound_put	shell	find
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_bound_reclaim	shell	page_step::names_in_order decides
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_carrier	shell	compares the units of a carrier with the puts of its row
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_changes	shell	walks the writes of an arm; Rulings::allow answers for each
-rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_condition_add	shell	compares one add with its put; bounded_add::may_reach decides of the value
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_condition_adds	shell	walks the adds beside their results and writes
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_delete	shell	compares one stored delete; change_step::delete_fits decides
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_disclosed	shell	replay_w32_step::discloses decides; projects the ordinals and the room of a disclosure
@@ -36827,7 +36814,6 @@ rust/crates/typed-memory/src/memory/predecessor.rs	answer_conflict	shell	thin pr
 rust/crates/typed-memory/src/memory/predecessor.rs	answer_ordered_or_corpus	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	apply_history_erasures	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	apply_history_to_selections	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
-rust/crates/typed-memory/src/memory/predecessor.rs	arm_observations_loaded	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	changes	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	collect_adoption_evidence	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	collect_erased_unit_versions	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
@@ -38928,17 +38914,6 @@ rust/crates/typed/src/planning.rs	with_rejected	shell	thin planning shell delega
 rust/crates/typed/src/planning.rs	withheld_by_scope	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	withheld_for_temporal_versions	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	workspace_bytes	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
-rust/crates/typed/src/procedure.rs	accepts_state	shell	reads the entry at procedure_step::table_place; procedure_step::is_enabled judges it
-rust/crates/typed/src/procedure.rs	admitted_group	shell	refuses the cells that procedure_step::admission, is_bounded and is_cell do not admit
-rust/crates/typed/src/procedure.rs	after_plan	shell	names the refusal of procedure_step::fuel_after_plan and memory_after_plan
-rust/crates/typed/src/procedure.rs	bind	shell	scales a registered plan; procedure_step::admits_amount decides on the amount
-rust/crates/typed/src/procedure.rs	decisions	shell	asks the installer for each state in order; procedure_step::may_decide refuses a step that leaves the bounds
-rust/crates/typed/src/procedure.rs	digest	shell	hands on the digest that both cases hold
-rust/crates/typed/src/procedure.rs	eq	shell	compares two calls by their digest and amount
-rust/crates/typed/src/procedure.rs	guest	shell	lends the guest and its limits where the plan has one
-rust/crates/typed/src/procedure.rs	install	shell	encodes, hashes and keeps a plan under its digest
-rust/crates/typed/src/procedure.rs	register	shell	hashes the kind of the evaluator and its artifact
-rust/crates/typed/src/procedure.rs	register_transition	shell	charges and hashes a finite table; procedure_step counts its states, bytes and fuel
 rust/crates/typed/src/purge.rs	counted	shell	reads the state of a line for purge_w31_step::counted_time
 rust/crates/typed/src/purge.rs	decode_kept_totals	shell	decodes ordered identities and forwards to kept_totals
 rust/crates/typed/src/purge.rs	decode_shredded_positions	shell	decodes ordered positions and forwards to shredded_positions
@@ -40459,13 +40434,11 @@ rust/crates/typed/src/submit.rs	all_guards	shell	thin forwarding shell delegatin
 rust/crates/typed/src/submit.rs	all_ops	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed/src/submit.rs	answers	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed/src/submit.rs	applied_primary	shell	thin projection, arithmetic or adapter shell within ceiling 8
-rust/crates/typed/src/submit.rs	arm_observations	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed/src/submit.rs	asks	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed/src/submit.rs	at	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed/src/submit.rs	batch_digest	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed/src/submit.rs	binding_points	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed/src/submit.rs	binding_refs	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed/src/submit.rs	bound_debits	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed/src/submit.rs	bound_denial	shell	delegates refusal site attribution to submit_step::denial_branch
 rust/crates/typed/src/submit.rs	bound_reclaim	shell	delegates bound reclaim page validation to submit_step::admits_canonical_page
 rust/crates/typed/src/submit.rs	bound_seed	shell	thin guard or option-projection shell delegating decisions to verified rules
@@ -40543,7 +40516,6 @@ rust/crates/typed/src/submit.rs	rows	shell	thin forwarding shell delegating to i
 rust/crates/typed/src/submit.rs	scaled	shell	thin collection traversal shell over bounded entries
 rust/crates/typed/src/submit.rs	selected_adds	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed/src/submit.rs	selected_ops	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed/src/submit.rs	selection_guards	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed/src/submit.rs	sets_global	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed/src/submit.rs	site_and_cause	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed/src/submit.rs	supplied_units	shell	thin variant projection or dispatch shell over typed enum variants

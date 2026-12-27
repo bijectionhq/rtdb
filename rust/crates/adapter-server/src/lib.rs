@@ -21,17 +21,4 @@ mod status_tests;
 #[cfg(test)]
 mod cell_verb_tests;
 
-/// Immutable per-shard dispatch table shared by authenticated co-located sessions.
-pub struct ShardProc(pub rtdb_typed::procedure::Registry);
-
-impl ShardProc {
-    pub async fn execute(
-        &self, database: &rtdb_database::DatabaseHandle, call: rtdb_adapter_api::ExecProcedure,
-        principal: [u8; 32], visibility: rtdb_domain::scope::DecisionScope,
-        grant: Option<rtdb_typed::submit::SubmitGrant>,
-    ) -> Result<rtdb_value::error::Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)>, rtdb_adapter_api::ProcedureRefusal> {
-        database.exec_procedure(&self.0, call, principal, visibility, grant).await
-    }
-}
-
 pub mod idle_owner;

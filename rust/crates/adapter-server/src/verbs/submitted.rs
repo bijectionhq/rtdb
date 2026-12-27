@@ -18,7 +18,7 @@ fn answer(result: &SubmitResult) -> Answer {
 
 /// The reply to a Submit of the database whose id is `database`. The caller marks an error as one of an unsettled write.
 pub(crate) fn submit_reply(database: Bytes, result: SubmitResult) -> Result<proto::SubmitReply, Status> {
-    let (mut refusal_site, mut refusal_evidence) = (None, None);
+    let mut refusal_evidence = None;
     let inconsistent = || internal_status("The writer gave an answer that contradicts itself", open_effect());
     let outcome = match (told(answer(&result)), result) {
         (Told::Applied, SubmitResult::Applied(applied)) => {
@@ -37,11 +37,10 @@ pub(crate) fn submit_reply(database: Bytes, result: SubmitResult) -> Result<prot
             data::erased_late(&late, &database)?;
             Outcome::ErasedLate(late)
         }
-        (verdict, SubmitResult::Refused { recorded_at, reason, site, effect, evidence, appended_nothing }) => {
-            let (source, (reason, site, evidence)) = refusal_parts(
-                verdict, recorded_at, (effect, appended_nothing), (reason, site, evidence),
+        (verdict, SubmitResult::Refused { recorded_at, reason, effect, evidence, appended_nothing }) => {
+            let (source, (reason, evidence)) = refusal_parts(
+                verdict, recorded_at, (effect, appended_nothing), (reason, evidence),
             ).ok_or_else(inconsistent)?;
-            refusal_site = site.map(|site| site as i32);
             refusal_evidence = evidence;
             Outcome::Refusal(match source {
                 Refusal::Recorded(cut) => {
@@ -53,7 +52,7 @@ pub(crate) fn submit_reply(database: Bytes, result: SubmitResult) -> Result<prot
         }
         _ => return Err(inconsistent()),
     };
-    Ok(proto::SubmitReply { database_id: database, outcome: Some(outcome), refusal_site, refusal_evidence })
+    Ok(proto::SubmitReply { database_id: database, outcome: Some(outcome), refusal_evidence })
 }
 
 #[cfg(test)]
@@ -62,18 +61,16 @@ mod tests {
     use crate::protocol::{RefusalEffect, proto::refusal::{Effect, Reason}};
 
     #[test]
-    fn a_reply_keeps_the_refusal_site_and_only_the_chosen_evidence() {
+    fn a_refusal_reply_has_evidence_only_for_a_recorded_cut() {
         let database = Bytes::from_static(&[5; 16]);
         let cut = proto::Cut { database_id: database.clone(), position: Some(12), time_micros: Some(70) };
         let reason = Reason::Unavailable(proto::Empty {});
-        let site = proto::SubmitSite::Alternative;
         let result = |recorded_at: Option<proto::Cut>| SubmitResult::Refused {
             evidence: recorded_at.as_ref().map(|_| proto::RecordedRefusalEvidence::default()),
-            recorded_at, reason: reason.clone(), site: Some(site), effect: RefusalEffect::MayHaveApplied, appended_nothing: true,
+            recorded_at, reason: reason.clone(), effect: RefusalEffect::MayHaveApplied, appended_nothing: true,
         };
         for at in [None, Some(cut.clone())] {
             let reply = submit_reply(database.clone(), result(at.clone())).unwrap();
-            assert_eq!(reply.refusal_site, Some(site as i32));
             assert_eq!(reply.refusal_evidence.is_some(), at.is_some());
             let Some(Outcome::Refusal(refused)) = reply.outcome else { panic!("expected a refusal") };
             assert_eq!(refused.reason.as_ref(), Some(&reason));

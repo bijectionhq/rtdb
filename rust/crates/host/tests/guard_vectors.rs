@@ -127,7 +127,6 @@ fn step(json: &Json) -> adapter::Mutation {
     adapter::Mutation::Put {
         table: table(),
         row: adapter::PutRow {
-            bound_debits: Default::default(),
             id: bytes(&put["id"]),
             place: bytes(&put["place"]),
             units: units(&put["units"]),
@@ -156,7 +155,7 @@ async fn every_shared_guard_scenario_is_judged_as_the_reference_store_judges_it(
         let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
         let submit = |retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Mutation>| adapter::Submit {
             fence_lineage: None, blinding: None,
-            database_id, retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards, ops, alternative: None, within: None,
+            database_id, retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards, ops, within: None,
         };
 
         let advance = |time: i64| {
@@ -185,7 +184,7 @@ async fn every_shared_guard_scenario_is_judged_as_the_reference_store_judges_it(
         let judged = writer.adapter_submit(epoch, [4; 32], submit(200, vec![guard], Vec::new()), None, DecisionScope::unrestricted())
             .await.unwrap().0;
         let holds = match judged.adapter {
-            Some(Evidence::Validated { branch: adapter::Branch::Primary, fences: None, .. }) => true,
+            Some(Evidence::Validated { fences: None, .. }) => true,
             Some(Evidence::Refused(Refusal::AssertFailed { guard: 0, .. }) | Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, .. })) => false,
             other => panic!("{name}: {other:?}"),
         };
@@ -214,7 +213,7 @@ async fn logical_key_guards_reach_the_writing_branch_at_the_ordered_predecessor(
         let request = adapter::Submit {
             fence_lineage: None, blinding: None, database_id,
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(time.to_be_bytes().to_vec()).unwrap(),
-            guards, ops: vec![op], alternative: None, within: None,
+            guards, ops: vec![op], within: None,
         };
         let receipt = writer.adapter_submit(epoch, [4; 32], request,
             None, DecisionScope::unrestricted()).await.unwrap().0;
@@ -229,22 +228,22 @@ async fn logical_key_guards_reach_the_writing_branch_at_the_ordered_predecessor(
         Evidence::Refused(Refusal::AssertFailed { guard: 0, .. }) |
         Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, .. })), "{evidence:?}");
 
-    assert!(write(1, vec![], adapter::Mutation::Define(definition(None))).await.1.applied_primary());
+    assert!(write(1, vec![], adapter::Mutation::Define(definition(None))).await.1.applied());
     let (basis, initial) = write(10, vec![],
         step(&json!({"put":{"id":"old","place":"t2","s":"short","n":0,"expires":50}}))).await;
-    assert!(initial.applied_primary());
-    assert!(write(20, vec![], step(&json!({"put":{"id":"rival","place":"t2","s":"journey-1","n":0}}))).await.1.applied_primary());
+    assert!(initial.applied());
+    assert!(write(20, vec![], step(&json!({"put":{"id":"rival","place":"t2","s":"journey-1","n":0}}))).await.1.applied());
     let (removed, deletion) = write(30, vec![], step(&json!({"delete":{"id":"rival","place":"t2"}}))).await;
-    assert!(deletion.applied_primary());
+    assert!(deletion.applied());
     refused(write(40, vec![unchanged(basis, key())], proposed()).await.1);
     refused(write(60, vec![unchanged(removed, json!({"eq":["s","short"]}))], proposed()).await.1);
 
     let (other, applied) = write(70, vec![],
         step(&json!({"put":{"id":"other","place":"t1","s":"unrelated","n":0}}))).await;
-    assert!(applied.applied_primary());
+    assert!(applied.applied());
     refused(write(75, vec![unchanged(basis, key())], proposed()).await.1);
     let physical = unchanged(basis, json!({"eq":["_id","new"]}));
-    assert!(write(80, vec![physical, unchanged(removed, key())], proposed()).await.1.applied_primary());
-    assert!(write(90, vec![], adapter::Mutation::Define(definition(Some("extra")))).await.1.applied_primary());
+    assert!(write(80, vec![physical, unchanged(removed, key())], proposed()).await.1.applied());
+    assert!(write(90, vec![], adapter::Mutation::Define(definition(Some("extra")))).await.1.applied());
     refused(write(100, vec![unchanged(other, json!({"eq":["s","missing"]}))], proposed()).await.1);
 }

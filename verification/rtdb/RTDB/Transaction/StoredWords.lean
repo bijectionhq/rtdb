@@ -48,16 +48,6 @@ theorem expiryTag_recognized (code : Int) (isDrop isFold : Bool) (h : expiryTag 
   rw [← h0, ← h1]
   omega
 
-def branchTag (code : Int) (isPrimary isAlternative : Bool) : Prop :=
-  (code = 1 ↔ isPrimary = true) ∧
-  (code = 2 ↔ isAlternative = true)
-
-theorem branchTag_recognized (code : Int) (isPrimary isAlternative : Bool) (h : branchTag code isPrimary isAlternative) :
-    (isPrimary = true ∨ isAlternative = true) ↔ 1 ≤ code ∧ code ≤ 2 := by
-  unfold branchTag at h
-  obtain ⟨h1, h2⟩ := h
-  rw [← h1, ← h2]
-  omega
 
 def minimumArmTag (code : Int) (isAbsolute isCommitRelative : Bool) : Prop :=
   (code = 1 ↔ isAbsolute = true) ∧

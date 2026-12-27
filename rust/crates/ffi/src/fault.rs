@@ -24,7 +24,6 @@ pub(crate) enum Status {
 #[derive(Debug, Default)]
 pub(crate) struct Detail {
     pub refusal: Option<data::Refusal>,
-    pub site: Option<data::SubmitSite>,
     pub settlement_key: Option<data::RetryKey>,
 }
 
@@ -43,13 +42,13 @@ impl Fault {
 
     /// The refusal of a write by the database `id`.
     pub(crate) fn judged(id: DatabaseId, refusal: &Refusal) -> Self {
-        let (reason, site) = typed::submit_refusal_to_wire(id, refusal);
+        let reason = typed::submit_refusal_to_wire(id, refusal);
         // An earlier request under an expired key may have been applied. This one was not.
-        let effect = match refusal.site_and_cause().1 {
+        let effect = match refusal {
             Refusal::KeyExpired => data::RefusalEffect::MayHaveApplied,
             _ => data::RefusalEffect::NotApplied,
         };
-        let detail = Detail { refusal: Some(data::Refusal::new(reason, effect)), site, settlement_key: None };
+        let detail = Detail { refusal: Some(data::Refusal::new(reason, effect)), settlement_key: None };
         Self { detail: Some(Box::new(detail)), ..Self::refused(errors::WRITE_REFUSED, "The database refused the write") }
     }
 

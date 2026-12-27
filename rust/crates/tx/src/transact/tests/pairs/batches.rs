@@ -14,7 +14,7 @@ use rtdb_typed::{
     fence::{FenceActor, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceLineageName, FenceNamespace, FenceValue, FenceWrite}, instant,
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, OnExpire, PlaceBy, TableDef, TableName, TextAnalyzer, TotalBound, ValidMode, Value},
     owner_counter,
-    submit::{Alternative, BoundDebits, BoundGroup, BoundedAdd, BoundedAddGroup, Condition, EraseUnits, FieldDelta, HeldUnit, Hold, HoldAt, Key, Mutation, PutRow, RowDeadlineAddress, RowDeadlineEdit, Term},
+    submit::{EraseUnits, AtomicAdd, HeldUnit, Hold, HoldAt, Key, Mutation, PutRow, RowDeadlineAddress, RowDeadlineEdit, Term},
 };
 use rtdb_domain::typed_tables::hold_unit;
 use {rtdb_value::{coord::{DatabaseId, HOME_OWNER}, place::row_key, timestamp::Timestamp, key_id::GenerationUnit}, rtdb_domain::scope::ScopeTagColumn};
@@ -70,8 +70,7 @@ pub enum Batch {
     Delete,
     DeleteThenPut,
     Retract,
-    Add,
-    Delta,
+    AtomicAdd,
     Erase,
     EraseThenPut,
     Drop,
@@ -84,7 +83,6 @@ pub enum Batch {
     /// A put that binds a new unit to the subject.
     Bind,
     /// The same by a counter that the add creates.
-    BindAdd,
     /// A put that carries the unit that is bound already.
     Rebind,
     /// The erase of the unit that is bound or attached.
@@ -95,9 +93,6 @@ pub enum Batch {
     /// An erase under a hold, which keeps a copy of what it erases, and the erase that lifts the hold.
     Hold,
     Lift,
-    /// Adds that decide which branch runs: they fit, or they do not and the alternative puts a row.
-    AddIf,
-    AddUnless,
     /// A named global, beside a row.
     Global,
     /// Samples of a series and the removal of one, beside a row, and the erase of what stands.
@@ -111,10 +106,10 @@ pub enum Batch {
 }
 
 impl Batch {
-    pub const ALL: [Self; 31] = [
-        Self::Put, Self::PutTwice, Self::Delete, Self::DeleteThenPut, Self::Retract, Self::Add, Self::Delta, Self::Erase,
+    pub const ALL: [Self; 27] = [
+        Self::Put, Self::PutTwice, Self::Delete, Self::DeleteThenPut, Self::Retract, Self::AtomicAdd, Self::Erase,
         Self::EraseThenPut, Self::Drop, Self::DropThenDefine, Self::EndBound, Self::StageBound, Self::StageText, Self::Arm, Self::Bind,
-        Self::BindAdd, Self::Rebind, Self::Unbind, Self::Attach, Self::Adopt, Self::Hold, Self::Lift, Self::AddIf, Self::AddUnless,
+        Self::Rebind, Self::Unbind, Self::Attach, Self::Adopt, Self::Hold, Self::Lift,
         Self::Global, Self::Samples, Self::EraseSamples, Self::CloseGeneration, Self::Fence, Self::Count,
     ];
 
@@ -281,12 +276,6 @@ impl Batches {
         ops
     }
 
-    fn debits(&self) -> BoundDebits {
-        let group = BoundGroup { table: Self::table(), index: "charges".into(), scope: Vec::new() };
-        let debit = self.has(Feature::Bound).then_some(group);
-        BoundDebits::new(debit.into_iter().collect()).unwrap()
-    }
-
     /// When a row of `id` that lives for `quarters` expires, where the table has a lifetime.
     fn expiry(&mut self, id: u8, quarters: i64) -> Option<i64> {
         let expires = self.expires().then(|| self.now + quarters * self.quarter);
@@ -300,7 +289,7 @@ impl Batches {
             [("amount".into(), Term::Value(Value::Int64(amount))), ("note".into(), Term::Value(Value::Int64(1)))].into();
         if self.has(Feature::Text) && !first { columns.insert("body".into(), Term::Value(Value::Utf8(format!("row {id} holds {amount}")))); }
         Mutation::Put { table: Self::table(), row: PutRow {
-            bound_debits: self.debits(), id: vec![id], place: PLACE.to_vec(),
+            id: vec![id], place: PLACE.to_vec(),
             units: if first && !self.closed && self.has(Feature::Units) { [UNIT.to_vec()].into() } else { Default::default() },
             valid_from: None, valid_to: None, expires: expires.map(rtdb_typed::submit::Instant::At),
             columns,
@@ -323,15 +312,6 @@ impl Batches {
         })
     }
 
-    fn add(&mut self, id: u8, bindings: Vec<BindingRef>) -> Mutation {
-        let expires = self.expiry(id, 3);
-        Mutation::Add(BoundedAdd {
-            table: Self::table(), place: PLACE.to_vec(), id: vec![id], column: "amount".into(), delta: 1, min: 0, max: 1_000,
-            overflow: rtdb_index::total::Overflow::Refuse, expires, units_on_create: Default::default(),
-            bound_debits: self.debits(), bindings,
-        })
-    }
-
     fn erase(unit: Vec<u8>, hold: Option<Hold>) -> Mutation {
         Mutation::Erase(EraseUnits { units: [unit].into(), permit: [7; 32], hold, requested_at: None })
     }
@@ -346,27 +326,15 @@ impl Batches {
             Batch::EndBound => self.has(Feature::Bound),
             Batch::StageBound => !self.has(Feature::Bound),
             Batch::StageText => self.has(Feature::Text),
-            Batch::Bind | Batch::BindAdd | Batch::Attach => matches!(self.subject, Subject::Vacant),
+            Batch::Bind | Batch::Attach => matches!(self.subject, Subject::Vacant),
             Batch::Rebind => matches!(self.subject, Subject::Live(_)),
             Batch::Unbind => !matches!(self.subject, Subject::Vacant),
             Batch::Adopt => matches!(self.subject, Subject::Attached(_)),
-            Batch::Put | Batch::PutTwice | Batch::Delete | Batch::DeleteThenPut | Batch::Add | Batch::Delta | Batch::Erase
-            | Batch::EraseThenPut | Batch::Drop | Batch::DropThenDefine | Batch::Arm | Batch::Hold | Batch::Lift | Batch::AddIf
-            | Batch::AddUnless | Batch::Global | Batch::Samples | Batch::EraseSamples | Batch::CloseGeneration | Batch::Fence
+            Batch::Put | Batch::PutTwice | Batch::Delete | Batch::DeleteThenPut | Batch::AtomicAdd | Batch::Erase
+            | Batch::EraseThenPut | Batch::Drop | Batch::DropThenDefine | Batch::Arm | Batch::Hold | Batch::Lift
+            | Batch::Global | Batch::Samples | Batch::EraseSamples | Batch::CloseGeneration | Batch::Fence
             | Batch::Count => true,
         }
-    }
-
-    /// The condition of `batch` and what runs where it is false.
-    pub fn alternative(&mut self, batch: Batch) -> Option<Alternative> {
-        if !matches!(batch, Batch::AddIf | Batch::AddUnless) { return None; }
-        let Mutation::Add(mut add) = self.add(2, Vec::new()) else { unreachable!("an add") };
-        // No batch brings an amount near this one.
-        if batch == Batch::AddUnless { (add.min, add.max) = (1_000_000, 1_000_000); }
-        Some(Alternative {
-            condition: Condition::Adds(BoundedAddGroup::new(vec![add]).expect("one add that refuses an overflow")),
-            on_false: vec![self.put(2, 3, 3, false)],
-        })
     }
 
     pub fn ops(&mut self, batch: Batch) -> Vec<Mutation> {
@@ -387,9 +355,8 @@ impl Batches {
             Batch::Retract => vec![Mutation::Retract {
                 table: table(), place: PLACE.to_vec(), id: vec![2], from: None, to: None, units: Default::default(),
             }],
-            Batch::Add => vec![self.add(1, Vec::new()), self.add(2, Vec::new())],
-            Batch::Delta => vec![Mutation::Delta(FieldDelta {
-                table: table(), place: PLACE.to_vec(), id: vec![2], column: "amount".into(), delta: -1, min_bound: None, max_bound: None,
+            Batch::AtomicAdd => vec![Mutation::AtomicAdd(AtomicAdd {
+                table: table(), place: PLACE.to_vec(), id: vec![2], column: "amount".into(), delta: -1, min: None, max: None,
             })],
             Batch::Erase => vec![erase()],
             Batch::EraseThenPut => vec![erase(), self.put(2, 2, 3, false)],
@@ -406,14 +373,12 @@ impl Batches {
             }],
             Batch::Arm => vec![self.arm(2)],
             Batch::Bind => { let unit = self.offered(); self.put_bound(BindingIntent::Propose(unit)) }
-            Batch::BindAdd => { let unit = self.offered(); vec![self.add(3, vec![Self::binding(BindingIntent::Propose(unit))])] }
             Batch::Rebind => { let unit = bound(); self.put_bound(BindingIntent::Existing(unit)) }
             Batch::Unbind => vec![Self::erase(bound().bytes(), None)],
             Batch::Attach => { let unit = self.offered(); self.put_bound(BindingIntent::Attach { unit, descendant: DESCENDANT }) }
             Batch::Adopt => { let unit = bound(); self.put_bound(BindingIntent::Adopt { unit, descendant: DESCENDANT }) }
             Batch::Hold => vec![Self::erase(UNIT.to_vec(), Some(Hold { id: HOLD.to_vec(), at: HoldAt::Source, on: [(UNIT.to_vec(), HeldUnit::MayBeGone)].into(), rows: [].into() }))],
             Batch::Lift => vec![Self::erase(hold_unit(HOLD), None)],
-            Batch::AddIf | Batch::AddUnless => vec![self.put(1, 2, 3, false)],
             Batch::Global => {
                 let value_digest = [self.drawn.len() as u8; 32];
                 vec![Mutation::SetGlobal { key: b"pairs".to_vec(), value_digest }, self.put(2, 3, 3, false)]
@@ -449,7 +414,7 @@ impl Batches {
         match batch {
             Batch::Drop => self.defined = false,
             Batch::Erase | Batch::EraseThenPut | Batch::Hold => self.closed = true,
-            Batch::Bind | Batch::BindAdd => { self.subject = Subject::Live(self.offered()); self.minted += 1; }
+            Batch::Bind => { self.subject = Subject::Live(self.offered()); self.minted += 1; }
             Batch::Attach => { self.subject = Subject::Attached(self.offered()); self.minted += 1; }
             Batch::Adopt => if let Subject::Attached(unit) = self.subject { self.subject = Subject::Live(unit); },
             Batch::Unbind => self.subject = Subject::Vacant,
@@ -457,9 +422,9 @@ impl Batches {
             Batch::Fence => self.raised += 1,
             Batch::Count => self.counted += COUNTED,
             Batch::CloseGeneration => self.generations += 1,
-            Batch::Put | Batch::PutTwice | Batch::Delete | Batch::DeleteThenPut | Batch::Retract | Batch::Add | Batch::Delta
+            Batch::Put | Batch::PutTwice | Batch::Delete | Batch::DeleteThenPut | Batch::Retract | Batch::AtomicAdd
             | Batch::DropThenDefine | Batch::EndBound | Batch::StageBound | Batch::StageText | Batch::Arm | Batch::Rebind
-            | Batch::Lift | Batch::AddIf | Batch::AddUnless | Batch::Global | Batch::Samples => {}
+            | Batch::Lift | Batch::Global | Batch::Samples => {}
         }
     }
 }

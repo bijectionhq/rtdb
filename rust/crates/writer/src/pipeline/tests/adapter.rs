@@ -6,8 +6,7 @@ use logkeeper_contract::{HeadVersion, Heads, Next, SegmentReads, Sealed};
 use rtdb_fold_persisted::census::Totals;
 use crate::recovery::Won;
 use rtdb_typed::model::COUNT;
-use rtdb_typed::submit::{self as adapter, AddResult, Branch, Evidence, Guard, Key, Refusal};
-use rtdb_index::total::Overflow;
+use rtdb_typed::submit::{self as adapter, AddResult, Evidence, Guard, Key, Refusal};
 use rtdb_tx_contract::receipt::Receipt;
 use rtdb_tx_contract::transaction_api::settlement::Outcome;
 use rtdb_value::error::{ADAPTER_FENCED, ConflictKind, Kind, OutcomeEffect};
@@ -668,7 +667,7 @@ async fn a_recorded_fence_publish_keeps_its_original_refusal_after_abandon() {
     let id = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
     let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
     let lease = rtdb_tx::publication::StageLease::Requested { until: writer.longest_lease().await };
-    let part = Part::new(Vec::new(), Vec::new(), None).unwrap().with_stage_lease(Some(lease));
+    let part = Part::new(Vec::new(), Vec::new()).unwrap().with_stage_lease(Some(lease));
     let incarnation = writer.head().meta.fence_incarnation();
     writer.options.staging_stock_bytes = 8192;
     let writer = crate::pipeline::WriterHandle::new(writer);
@@ -2279,13 +2278,21 @@ async fn a_log_whose_mask_signs_the_census_of_an_earlier_build_opens_and_counts_
     assert_eq!(stored_rows(&reader).await.len(), 1);
 }
 
+fn zero_counter(id: &[u8]) -> adapter::Mutation {
+    let adapter::Mutation::Put { table, mut row } = put_value(id, b"") else { unreachable!() };
+    row.columns.insert(rtdb_typed::model::COUNT.to_owned(), adapter::Term::Value(rtdb_typed::model::Value::Int64(0)));
+    adapter::Mutation::Put { table, row }
+}
+
 #[tokio::test]
-async fn a_bounded_add_changes_its_counter_column_and_dates_the_census_by_its_commit() {
+async fn an_atomic_add_changes_its_counter_column_and_dates_the_census_by_its_commit() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     cell.logs.set_time(1_000);
     let epoch = define_rows(&cell, &mut writer).await;
+    let seed = submission(&cell, &writer, 51, vec![], vec![zero_counter(b"account")]);
+    submit(&mut writer, epoch, seed).await;
     let mut expected = 0i64;
     let mut dated = Timestamp::MIN;
     for (retry, delta, keeper_ts) in [(1, -3, 10_000_i64), (2, 10, 25_000), (3, -1, 40_000)] {
@@ -2293,7 +2300,7 @@ async fn a_bounded_add_changes_its_counter_column_and_dates_the_census_by_its_co
         let upper = keeper_ts + i64::try_from(logkeeper_contract::ClockBounds::DEFAULT.max_behind_us).unwrap();
         let marker = submission_with_current_clocks(&writer, retry + 10, vec![], vec![put_value(&[retry], b"clock")]);
         assert_eq!(submit(&mut writer, epoch, marker).await.system_time, Timestamp(upper));
-        let request = submission_with_current_clocks(&writer, retry, vec![], vec![add(b"account", delta, -10, 10, Overflow::Refuse)]);
+        let request = submission_with_current_clocks(&writer, retry, vec![], vec![add(b"account", delta, -10, 10)]);
         let receipt = submit(&mut writer, epoch, request).await;
         let Some(Evidence::Applied { adds, .. }) = &receipt.adapter else { panic!("expected an applied receipt: {receipt:?}") };
         assert_eq!(adds.as_slice(), &[AddResult { mutation_ordinal: 0, effective_delta: delta }]);
@@ -3131,7 +3138,7 @@ async fn a_submission_applies_reads_back_and_its_retry_returns_the_original_rece
     let before = writer.head().cut().system_time;
     let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
     let applied = submit(&mut writer, epoch, first.clone()).await;
-    assert!(matches!(applied.adapter, Some(Evidence::Applied { branch: Branch::Primary, .. })), "{applied:?}");
+    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "{applied:?}");
     assert!(applied.system_time > before, "the batch advances history time");
 
     assert_eq!(adapter_rows(&writer).await, [(b"k".to_vec(), b"one".to_vec())], "the row reads back");
@@ -3198,40 +3205,6 @@ async fn a_closing_request_settles_an_unrecorded_refusal_and_never_displaces_a_r
     assert_eq!(adapter_rows(&writer).await, [(b"k".to_vec(), b"v".to_vec())]);
 }
 
-#[tokio::test]
-async fn arm_observations_only_read_the_selected_arm_at_the_ordered_cut() {
-    use adapter::{Alternative, AssertionGroup, Condition, Mutation};
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut writer, epoch) = writer_with_history(&cell).await;
-    let alternative = || Alternative {
-        condition: Condition::Guards(AssertionGroup::new(vec![absent(b"choose")]).unwrap()),
-        on_false: vec![Mutation::Observe(absent(b"other")), put_value(b"false", b"v")],
-    };
-    let seed = submission(&cell, &writer, 1, vec![], vec![put_value(b"other", b"v")]);
-    submit(&mut writer, epoch, seed).await;
-
-    let mut request = submission(&cell, &writer, 2, vec![], vec![
-        Mutation::Observe(absent(b"selected")), put_value(b"true", b"v"),
-    ]);
-    request.alternative = Some(alternative());
-    let first = submit(&mut writer, epoch, request.clone()).await;
-    assert!(matches!(first.adapter, Some(Evidence::Applied { branch: Branch::Primary, .. })));
-
-    let choose = submission(&cell, &writer, 3, vec![], vec![put_value(b"choose", b"v")]);
-    submit(&mut writer, epoch, choose).await;
-    request.retry_key = rtdb_domain::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap();
-    let conflict = submit(&mut writer, epoch, request.clone()).await;
-    assert!(matches!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 2, competitor: Some(_) }))));
-    assert_eq!(conflict.reservation_guard, Some(absent(b"other")));
-
-    request.retry_key = rtdb_domain::retry_identity::RetryIdentity::perpetual([5; 16]).unwrap();
-    request.ops[0] = Mutation::Observe(adapter::Guard::Witnessed { sealed: vec![0] });
-    request.alternative.as_mut().unwrap().on_false[0] = Mutation::Observe(absent(b"free"));
-    let fallback = submit(&mut writer, epoch, request).await;
-    assert!(matches!(fallback.adapter, Some(Evidence::Applied { branch: Branch::Alternative, .. })));
-}
 
 #[tokio::test]
 async fn ordered_uniqueness_subtracts_the_holder_ended_at_the_signed_cut() {
@@ -3261,51 +3234,6 @@ async fn ordered_uniqueness_subtracts_the_holder_ended_at_the_signed_cut() {
     assert_eq!(adapter_rows(&writer).await, [(b"second".to_vec(), b"same".to_vec())]);
 }
 
-#[tokio::test]
-async fn ordered_mandatory_duplicate_precedes_selectable_uniqueness() {
-    use rtdb_typed::model::{IndexDef, IndexKind, Value as CellValue};
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-    let mut definition = adapter_definition();
-    definition.indexes.push(IndexDef { name: "by_value".into(), kind: IndexKind::Ordered { columns: vec!["value".into()] } });
-    let tuple = |value: &[u8]| adapter::UniqueCondition {
-        table: definition.table.clone(), index: "by_value".into(), place: ADAPTER_PLACE.to_vec(),
-        values: vec![CellValue::Binary(value.to_vec())],
-    };
-    cell.at(1_000);
-    let initial = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Define(definition.clone())]);
-    assert!(matches!(submit(&mut writer, epoch, initial).await.adapter, Some(Evidence::Applied { .. })));
-
-    for (key, selected) in [(3, b"shared".as_slice()), (4, b"free".as_slice())] {
-        let mut candidate = submission(&cell, &writer, key, vec![], vec![
-            put_value(b"candidate-shared", selected),
-            adapter::Mutation::RequireUnique(tuple(b"local")),
-            put_value(b"candidate-local", b"local"),
-        ]);
-        candidate.alternative = Some(adapter::Alternative {
-            condition: adapter::Condition::RequireUnique(tuple(selected)),
-            on_false: vec![adapter::Mutation::Observe(absent(b"winner")), put_value(b"receipt", b"refused")],
-        });
-        if key == 3 {
-            cell.at(2_000);
-            let winner = submission(&cell, &writer, 2, vec![], vec![put_value(b"winner", b"local"), put_value(b"other", b"shared")]);
-            assert!(matches!(submit(&mut writer, epoch, winner).await.adapter, Some(Evidence::Applied { .. })));
-        }
-        cell.at(i64::from(key) * 1_000);
-        assert_eq!(
-            submit(&mut writer, epoch, candidate).await.adapter,
-            Some(Evidence::Unrecorded(Refusal::Duplicate {
-                table: definition.table.clone(), index: "by_value".into(), mutation: Some(1),
-            }.at(adapter::SubmitSite::Primary))),
-        );
-        let mut rows = adapter_rows(&writer).await;
-        rows.sort();
-        assert_eq!(rows, [(b"other".to_vec(), b"shared".to_vec()), (b"winner".to_vec(), b"local".to_vec())]);
-    }
-}
 
 /// An erase by unit reaches row versions, not rows: a version carrying the unit reads in no cut, while a later version
 /// of the same row that carries none stays visible at the head and in history.
@@ -3387,29 +3315,21 @@ async fn an_erase_of_a_unit_that_trained_a_router_commits_and_opens_again() {
 /// it committed, and commits nothing. Negative control: an erase by unit alone replays its first answer.
 #[tokio::test]
 async fn an_erase_that_names_more_than_its_units_withholds_its_receipt_from_every_retry() {
-    for (conditional, both_erase, guarded, deletes) in [
-        (true, true, false, false), (true, false, false, false), (false, false, true, false), (false, false, false, true),
-        (false, false, false, false),
-    ] {
-        let withheld = conditional || guarded || deletes;
+    for (guarded, deletes) in [(true, false), (false, true), (false, false)] {
+        let withheld = guarded || deletes;
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let (mut writer, epoch) = writer_with_history(&cell).await;
         let write = submission(&cell, &writer, 1, vec![], vec![put_unit(b"row", b"first", UNIT)]);
         submit(&mut writer, epoch, write).await;
-        let primary = if conditional && !both_erase { put_value(b"other", b"v") } else { erase_unit(UNIT) };
+        let primary = erase_unit(UNIT);
         let guards = if guarded { vec![absent(b"missing")] } else { vec![] };
         let adapter::Mutation::Put { table, row } = put_value(b"row", b"first") else { unreachable!() };
         let delete = adapter::Mutation::Delete { table, place: row.place, id: row.id, units: Default::default() };
         let ops = deletes.then_some(delete).into_iter().chain([primary]).collect();
-        let mut erase = submission(&cell, &writer, 2, guards, ops);
-        erase.alternative = conditional.then(|| adapter::Alternative {
-            condition: adapter::Condition::Guards(adapter::AssertionGroup::new(vec![absent(b"row")]).unwrap()),
-            on_false: vec![erase_unit(UNIT)],
-        });
+        let erase = submission(&cell, &writer, 2, guards, ops);
         let first = submit(&mut writer, epoch, erase.clone()).await;
-        let expected = if conditional { Branch::Alternative } else { Branch::Primary };
-        assert!(matches!(&first.adapter, Some(Evidence::Applied { branch, .. }) if *branch == expected), "{first:?}");
+        assert!(matches!(&first.adapter, Some(Evidence::Applied { .. })), "{first:?}");
         let head = writer.head().cut();
         let retried = submit(&mut writer, epoch, erase).await;
         if withheld {
@@ -3454,7 +3374,7 @@ async fn an_enqueued_adapter_submit_finishes_after_its_reply_is_dropped() {
     frame_sealed_exactly(seal, retried.basis.position());
     assert!(retried.replayed, "the dropped reply did not stop the original append");
     assert!(retried.system_time > before);
-    assert!(matches!(retried.adapter, Some(Evidence::Applied { branch: Branch::Primary, .. })));
+    assert!(matches!(retried.adapter, Some(Evidence::Applied { .. })));
 }
 
 #[tokio::test]
@@ -4228,7 +4148,7 @@ async fn publish_judges_generations_at_decision_and_replays_without_a_lease() {
     let id = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_domain::retry_identity::RetryIdentity::perpetual([81; 16]).unwrap() };
     let key = PartKey { cell: PartCell::HOME, name: b"wrapped".to_vec() };
     let unit = GenerationUnit { protection: [8; 32], generation: 1 };
-    let part = Part::new(vec![], vec![put_unit(b"id", b"sealed", &unit.to_unit())], None).unwrap();
+    let part = Part::new(vec![], vec![put_unit(b"id", b"sealed", &unit.to_unit())]).unwrap();
     let staged = writer.stage_publication_part(admission, &id, key, None, part, 8192).await.unwrap();
     let publish = async |writer: &mut WriterCore, lease| {
         writer.publish_publication_ordered(admission, &id, staged.manifest, None, None,
@@ -4260,7 +4180,7 @@ async fn an_erase_that_releases_a_staged_part_signs_the_evidence_it_records() {
     let admission = PublicationAdmission { writer: binding, grant: None, request: None };
     let id = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_domain::retry_identity::RetryIdentity::perpetual([81; 16]).unwrap() };
     let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
-    let part = Part::new(vec![], vec![put_unit(b"id", b"sealed", UNIT)], None).unwrap();
+    let part = Part::new(vec![], vec![put_unit(b"id", b"sealed", UNIT)]).unwrap();
     writer.stage_publication_part(admission, &id, key, None, part, 8192).await.unwrap();
     assert!(writer.head().meta.staging_root().charged_bytes() > 0);
 
@@ -4310,7 +4230,7 @@ async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_ex
     let id = publication(81);
     let key = PartKey { cell: PartCell::HOME, name: b"global".to_vec() };
     let register = b"publish-once";
-    let part = Part::new(vec![], vec![adapter::Mutation::SetGlobal { key: register.to_vec(), value_digest: [8; 32] }], None).unwrap();
+    let part = Part::new(vec![], vec![adapter::Mutation::SetGlobal { key: register.to_vec(), value_digest: [8; 32] }]).unwrap();
     let staged = writer.stage_publication_part(admission, &id, key, None, part, 8192).await.unwrap();
     let publish = async |writer: &mut WriterCore, id: &PublicationId, turn: Turn| {
         writer.publish_publication_ordered(admission, id, staged.manifest, None, None,
@@ -4941,7 +4861,7 @@ async fn a_later_typed_submit_in_a_group_is_judged_after_the_earlier_one_it_conf
     assert_eq!((retry_work.report().guard_checks, retry_work.report().mutation_checks), (0, 0));
     assert!(second_work.report().guard_checks > 0);
     assert_eq!(second_work.report().mutation_checks, 0);
-    assert!(matches!(created.adapter, Some(Evidence::Applied { branch: Branch::Primary, .. })), "the first in arrival order wins: {created:?}");
+    assert!(matches!(created.adapter, Some(Evidence::Applied { .. })), "the first in arrival order wins: {created:?}");
     assert!(matches!(raced.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, competitor: Some(_) }) | Evidence::Refused(Refusal::AssertFailed { guard: 0, competitor: Some(_) }))),
         "the second reads the first's put on the speculative head: {raced:?}");
     assert!(raced.basis.position() >= created.basis.position(), "the refusal is judged at or after the put it saw");
@@ -4996,11 +4916,7 @@ async fn a_sweep_gives_an_expired_row_back_to_its_bound_and_its_record_replays()
         group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(),
         bound: Some(TotalBound::new(String::new(), 1, Vec::new())),
     } });
-    let seat = |id: &[u8], expires| {
-        let adapter::Mutation::Put { table, mut row } = expiring_put(ADAPTER_PLACE, id, expires) else { unreachable!() };
-        row.bound_debits = adapter::BoundDebits::new(vec![adapter::BoundGroup { table: table.clone(), index: "seat_count".into(), scope: Vec::new() }]).unwrap();
-        adapter::Mutation::Put { table, row }
-    };
+    let seat = |id: &[u8], expires| expiring_put(ADAPTER_PLACE, id, expires);
     cell.at(1_000);
     let first = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Define(definition), seat(b"first", 2_000)]);
     assert!(matches!(submit(&mut writer, epoch, first).await.adapter, Some(Evidence::Applied { .. })));
@@ -5046,10 +4962,7 @@ async fn an_ended_bound_is_reclaimed_in_pages_and_a_successor_finishes_the_walk(
     let mut ops = vec![adapter::Mutation::Define(definition)];
     for group in 0..groups {
         let value = format!("group {group}");
-        let adapter::Mutation::Put { table, mut row } = put_value(&(group as u16).to_be_bytes(), value.as_bytes()) else { unreachable!() };
-        let adapter::Term::Value(scope) = row.columns["value"].clone() else { unreachable!() };
-        row.bound_debits = adapter::BoundDebits::new(vec![adapter::BoundGroup { table: table.clone(), index: "seat_count".into(), scope: vec![scope] }]).unwrap();
-        ops.push(adapter::Mutation::Put { table, row });
+        ops.push(put_value(&(group as u16).to_be_bytes(), value.as_bytes()));
     }
     cell.at(1_000);
     let write = submission(&cell, &writer, 1, vec![], ops);
@@ -5093,12 +5006,7 @@ async fn a_bound_begun_on_a_table_with_rows_is_seeded_in_pages_and_a_successor_f
         definition
     };
     let bounded = counted(Some(TotalBound::new(String::new(), count as u64, Vec::new())));
-    let debit = adapter::BoundGroup { table: adapter_table(), index: "seat_count".into(), scope: Vec::new() };
-    let seat = |id: usize, debited: bool| {
-        let adapter::Mutation::Put { table, mut row } = put_value(&(id as u16).to_be_bytes(), b"seat") else { unreachable!() };
-        if debited { row.bound_debits = adapter::BoundDebits::new(vec![debit.clone()]).unwrap(); }
-        adapter::Mutation::Put { table, row }
-    };
+    let seat = |id: usize| put_value(&(id as u16).to_be_bytes(), b"seat");
     let mut attempt = 1;
     cell.at(1_000);
     let define = submission(&cell, &writer, attempt, vec![], vec![adapter::Mutation::Define(counted(None))]);
@@ -5106,7 +5014,7 @@ async fn a_bound_begun_on_a_table_with_rows_is_seeded_in_pages_and_a_successor_f
     let ids: Vec<_> = (0..count).collect();
     for ids in ids.chunks(64) {
         attempt += 1;
-        let page = submission(&cell, &writer, attempt, vec![], ids.iter().map(|id| seat(*id, false)).collect());
+        let page = submission(&cell, &writer, attempt, vec![], ids.iter().map(|id| seat(*id)).collect());
         assert!(matches!(submit(&mut writer, epoch, page).await.adapter, Some(Evidence::Applied { .. })));
     }
     while writer.bound_seed_delay().is_some() { writer.seed_bound_page().await.unwrap(); }
@@ -5136,10 +5044,10 @@ async fn a_bound_begun_on_a_table_with_rows_is_seeded_in_pages_and_a_successor_f
     cell.at(3_000);
     let define = submission(&cell, &successor, attempt + 3, vec![], vec![adapter::Mutation::Define(bounded)]);
     assert!(matches!(submit(&mut successor, epoch, define).await.adapter, Some(Evidence::Applied { .. })));
-    let full = submission(&cell, &successor, attempt + 4, vec![], vec![seat(count, true)]);
+    let full = submission(&cell, &successor, attempt + 4, vec![], vec![seat(count)]);
     assert!(matches!(submit(&mut successor, epoch, full).await.adapter, Some(Evidence::Refused(Refusal::CapacityExceeded(_)))),
         "every row stored before the bound is counted once");
-    let replaced = submission(&cell, &successor, attempt + 5, vec![], vec![seat(0, true)]);
+    let replaced = submission(&cell, &successor, attempt + 5, vec![], vec![seat(0)]);
     assert!(matches!(submit(&mut successor, epoch, replaced).await.adapter, Some(Evidence::Applied { .. })));
 }
 
@@ -5158,11 +5066,7 @@ async fn a_bound_denial_commits_only_its_receipt_and_replays_under_the_admitted_
     } });
     let scope = DecisionScope::unrestricted;
     cell.at(1_000);
-    let seat_put = |id| {
-        let adapter::Mutation::Put { table, mut row } = put_value(id, b"x") else { unreachable!() };
-        row.bound_debits = adapter::BoundDebits::new(vec![adapter::BoundGroup { table: table.clone(), index: "seat_count".into(), scope: Vec::new() }]).unwrap();
-        adapter::Mutation::Put { table, row }
-    };
+    let seat_put = |id| put_value(id, b"x");
     let setup = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Define(definition), seat_put(b"first")]);
     let setup = writer.writes().adapter_submit(epoch, PRINCIPAL, setup, scope()).await.unwrap();
     assert!(matches!(setup.adapter, Some(Evidence::Applied { .. })));
@@ -5170,10 +5074,9 @@ async fn a_bound_denial_commits_only_its_receipt_and_replays_under_the_admitted_
     let request = submission(&cell, &writer, 2, vec![], vec![seat_put(b"second")]);
     let denial = writer.writes().adapter_submit(epoch, PRINCIPAL, request.clone(), scope()).await.unwrap();
     let Some(Evidence::Refused(cause)) = &denial.adapter else { panic!("a recorded bound denial") };
-    let (branch, disclosure) = cause.bound_denial().unwrap();
-    assert_eq!(branch, Branch::Primary);
+    let disclosure = cause.bound_denial().unwrap();
     assert_eq!(disclosure.contributors.mutations, std::collections::BTreeSet::from([0]));
-    assert_eq!(disclosure.first_crossing, Some(rtdb_typed::submit::BoundCrossing { site: rtdb_typed::submit::SubmitSite::Primary, mutation_index: 0, headroom: 0 }));
+    assert_eq!(disclosure.first_crossing, Some(rtdb_typed::submit::BoundCrossing { mutation_index: 0, headroom: 0 }));
     assert_eq!(denial.basis.position(), setup.basis.position() + 1);
     assert_eq!(stored_rows(&writer).await.len(), 1);
     let replay = writer.writes().adapter_submit(epoch, PRINCIPAL, request.clone(), scope()).await.unwrap();
@@ -5182,7 +5085,7 @@ async fn a_bound_denial_commits_only_its_receipt_and_replays_under_the_admitted_
     assert_eq!(replay.adapter, denial.adapter);
     let mut changed = request.clone();
     let adapter::Mutation::Put { row, .. } = &mut changed.ops[0] else { unreachable!() };
-    row.bound_debits = adapter::BoundDebits::default();
+    row.id = b"third".to_vec();
     let denied_retry = writer.writes().adapter_submit(epoch, PRINCIPAL, changed, scope()).await.unwrap();
     assert_eq!(denied_retry.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict)));
     let checkpoint = writer.forks().retained_root(None).await.unwrap();
@@ -5781,39 +5684,6 @@ fn frame_sealed_exactly(exact: Option<rtdb_log::sealed_frame::SealedFrame>, posi
     seals_exactly(Some(exact.witness), position)
 }
 
-#[tokio::test]
-async fn a_clamped_add_replays_the_committed_delta_and_exact_seal() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut writer, epoch) = writer_with_history(&cell).await;
-    let clamped = || add(b"counter", 4, 0, 5, Overflow::Clamp);
-    let initial = submission(&cell, &writer, 1, vec![], vec![clamped()]);
-    let first = submit(&mut writer, epoch, initial).await;
-    let Some(Evidence::Applied { adds, .. }) = &first.adapter else { panic!("expected an applied receipt: {first:?}") };
-    assert_eq!(adds.as_slice(), &[AddResult { mutation_ordinal: 0, effective_delta: 4 }], "an absent row reads as zero");
-    let crossed = submission(&cell, &writer, 2, vec![], vec![clamped()]);
-    let applied = submit(&mut writer, epoch, crossed.clone()).await;
-    let Some(Evidence::Applied { adds, .. }) = &applied.adapter else { panic!("expected an applied receipt: {applied:?}") };
-    assert_eq!(adds.as_slice(), &[AddResult { mutation_ordinal: 0, effective_delta: 1 }], "the largest part of the delta inside the bounds");
-    assert_eq!(counter_of(&writer, b"counter").await, Some(5));
-    let at = applied.basis.position();
-    let seal = frame_sealed_exactly(writer.write_view().adapter_exact_seal(&applied, CommitRequirement::Standard).await.unwrap(), at);
-
-    let exhausted = submission(&cell, &writer, 3, vec![], vec![clamped()]);
-    let zero = submit(&mut writer, epoch, exhausted).await;
-    assert!(zero.basis.position() > at);
-    let Some(Evidence::Applied { adds, .. }) = &zero.adapter else { panic!("expected an applied zero-delta receipt: {zero:?}") };
-    assert_eq!(adds.as_slice(), &[AddResult { mutation_ordinal: 0, effective_delta: 0 }]);
-    assert_eq!(counter_of(&writer, b"counter").await, Some(5));
-    let head = writer.head().cut();
-    let replayed = submit(&mut writer, epoch, crossed).await;
-    assert!(replayed.replayed);
-    assert_eq!(writer.head().cut(), head);
-    assert_eq!(replayed.basis, applied.basis);
-    assert_eq!(replayed.adapter, applied.adapter);
-    let original = frame_sealed_exactly(writer.write_view().adapter_exact_seal(&replayed, CommitRequirement::Standard).await.unwrap(), at);
-    assert_eq!((original.last, original.chain), (seal.last, seal.chain));
-}
 
 #[tokio::test]
 async fn a_follower_and_a_reopened_reader_derive_the_leaders_head_sections() {
@@ -7471,11 +7341,11 @@ async fn a_seek_at_the_head_holds_the_visible_versions_and_answers_as_the_retain
         assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "{applied:?}");
     }
     let retry = &mut 0u8;
-    apply(&cell, &mut writer, epoch, retry, vec![put_value(b"kept", b"once"), put_value(b"gone", b"first"), put_unit(b"back", b"first", UNIT)]).await;
+    apply(&cell, &mut writer, epoch, retry, vec![zero_counter(b"hot"), put_value(b"kept", b"once"), put_value(b"gone", b"first"), put_unit(b"back", b"first", UNIT)]).await;
     apply(&cell, &mut writer, epoch, retry, vec![put_unit(b"erased", b"only", UNIT)]).await;
     for flush in 0..3 {
         for _ in 0..8 {
-            apply(&cell, &mut writer, epoch, retry, vec![add(b"hot", 1, 0, 1_000, Overflow::Refuse)]).await;
+            apply(&cell, &mut writer, epoch, retry, vec![add(b"hot", 1, 0, 1_000)]).await;
         }
         if flush == 1 {
             apply(&cell, &mut writer, epoch, retry, vec![delete(b"gone"), put_unit(b"back", b"second", UNIT)]).await;
@@ -7485,7 +7355,7 @@ async fn a_seek_at_the_head_holds_the_visible_versions_and_answers_as_the_retain
     apply(&cell, &mut writer, epoch, retry, vec![erase_unit(UNIT)]).await;
     apply(&cell, &mut writer, epoch, retry, vec![put_value(b"back", b"after the erase")]).await;
     for _ in 0..8 {
-        apply(&cell, &mut writer, epoch, retry, vec![add(b"hot", 1, 0, 1_000, Overflow::Refuse)]).await;
+        apply(&cell, &mut writer, epoch, retry, vec![add(b"hot", 1, 0, 1_000)]).await;
     }
 
     let table = adapter_table().table_ref();
@@ -8603,11 +8473,7 @@ async fn a_fork_takes_writes_again_once_a_family_erase_ended_its_bounded_row() {
         group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(),
         bound: Some(TotalBound::new(String::new(), 1, Vec::new())),
     } });
-    let seat = |id: &[u8], units: &[&[u8]]| {
-        let adapter::Mutation::Put { table, mut row } = adapter_put(id, b"value", units) else { unreachable!("a put") };
-        row.bound_debits = adapter::BoundDebits::new(vec![adapter::BoundGroup { table: table.clone(), index: "seat_count".into(), scope: Vec::new() }]).unwrap();
-        adapter::Mutation::Put { table, row }
-    };
+    let seat = adapter_put;
     let define = submission(&cell, &root, 1, vec![], vec![adapter::Mutation::Define(definition)]);
     assert!(matches!(submit(&mut root, root_epoch, define).await.adapter, Some(Evidence::Applied { .. })));
 
@@ -11138,9 +11004,9 @@ async fn a_stage_judges_the_right_to_a_row_before_its_units() {
         let id = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap() };
         let row = PutRow {
             id: b"row".to_vec(), place: place.to_vec(), units: [unit.to_vec()].into(), valid_from: None, valid_to: None, expires: None,
-            columns: Default::default(), bound_debits: Default::default(),
+            columns: Default::default(),
         };
-        let part = Part::new(Vec::new(), vec![adapter::Mutation::Put { table: table.clone(), row }], None).unwrap();
+        let part = Part::new(Vec::new(), vec![adapter::Mutation::Put { table: table.clone(), row }]).unwrap();
         let lease = rtdb_tx::publication::StageLease::Requested { until: root.longest_lease().await };
         let body = crate::publication::stored_body(part.with_stage_lease(Some(lease))).unwrap();
         answers.push(root.stage_stored_part(admission, &id, PartKey { cell: PartCell::HOME, name: b"part".to_vec() }, None, body, 8192, &team).await);

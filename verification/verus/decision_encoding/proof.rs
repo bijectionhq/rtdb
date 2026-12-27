@@ -39,7 +39,6 @@ mod submit {
 
     pub struct Head(());
     pub struct Refusal(());
-    pub enum Branch { Primary, Alternative }
     pub struct AddResult { pub mutation_ordinal: u32, pub effective_delta: i64 }
     use crate::id::TableRef;
     pub struct Key { pub table: TableRef, pub bytes: RowKey }

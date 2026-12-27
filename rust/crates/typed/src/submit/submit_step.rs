@@ -7,25 +7,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Which branch a submission site names, if any.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum SiteKind {
-    Condition,
-    Primary,
-    Alternative,
-}
-
-/// Which execution arm a refusal or guard belongs to.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum ArmKind {
-    Primary,
-    Alternative,
-}
-
 /// Valid-time coverage of a whole-row delete.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -67,48 +48,29 @@ pub fn fence_lineage_matches(has_lineage: bool, has_fence_writes: bool) -> bool 
     has_lineage == has_fence_writes
 }
 
-/// Whether a submission contains only fence writes with no guards or alternative branch.
+/// Whether a submission contains only fence writes with no guards.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (guards_len == 0 && !has_alternative && ops_len > 0 && all_fence),
+    ensures out == (guards_len == 0 && ops_len > 0 && all_fence),
 ))]
 pub fn is_fence_only(
     guards_len: usize,
-    has_alternative: bool,
     ops_len: usize,
     all_fence: bool,
 ) -> bool {
-    guards_len == 0 && !has_alternative && ops_len > 0 && all_fence
+    guards_len == 0 && ops_len > 0 && all_fence
 }
 
-/// Saturating scheduling record estimate across guards, condition entries and operations.
+/// Saturating scheduling record estimate across guards and operations.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out >= guards,
-        out >= condition,
         out >= ops,
-        guards as int + condition as int + ops as int <= usize::MAX as int
-            ==> out as int == guards as int + condition as int + ops as int,
-        guards as int + condition as int + ops as int > usize::MAX as int
+        guards as int + ops as int <= usize::MAX as int
+            ==> out as int == guards as int + ops as int,
+        guards as int + ops as int > usize::MAX as int
             ==> out == usize::MAX,
 ))]
-pub fn decision_record_total(guards: usize, condition: usize, ops: usize) -> usize {
-    let first = if guards <= usize::MAX - condition { guards + condition } else { usize::MAX };
-    if first <= usize::MAX - ops { first + ops } else { usize::MAX }
-}
-
-/// Maps a refusal site to the mutation branch it attributes a denial to, if any.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        site is Primary ==> out == Some(ArmKind::Primary),
-        site is Alternative ==> out == Some(ArmKind::Alternative),
-        site is Condition ==> out is None,
-))]
-pub fn denial_branch(site: SiteKind) -> Option<ArmKind> {
-    match site {
-        SiteKind::Primary => Some(ArmKind::Primary),
-        SiteKind::Alternative => Some(ArmKind::Alternative),
-        SiteKind::Condition => None,
-    }
+pub fn decision_record_total(guards: usize, ops: usize) -> usize {
+    if guards <= usize::MAX - ops { guards + ops } else { usize::MAX }
 }
 
 /// Valid-time coverage of a whole-row delete based on whether the table tracks valid time.

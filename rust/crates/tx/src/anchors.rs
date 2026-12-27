@@ -2,7 +2,7 @@
 
 use sha2::{Digest as _, Sha256};
 
-/// The zero-based location of a binding reference in a staged part, primary arm followed by fallback.
+/// The zero-based location of a binding reference in a staged part, in submission order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct StageBindingLocation {
     pub mutation_ordinal: u32,

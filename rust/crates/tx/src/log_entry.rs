@@ -674,9 +674,7 @@ pub fn mixed_entry() -> Anomaly {
 
 /// The tables an erase-only typed submit's own lowering (`adapter_resolve::lower`) puts rows in: the change entry of each
 /// row it erases (the `Index::Changes` of every table its `EraseVersions` name), the closed-unit markers and, under a hold, its `rtdb.held` copies
-/// of the erased versions with their index entries. `None` unless everything `submission` applied is erasure: an applied
-/// arm with any other operation, or whose condition added to a counter, is no erasure, so no client put is ever
-/// erasure-derived. An arm that was not applied put nothing, so it does not count.
+/// of the erased versions with their index entries. Only a batch consisting entirely of applied erases qualifies.
 pub(crate) fn erasure_derived_tables(
     submission: &crate::transact::RecordedSubmission, effects: &[Effect],
 ) -> Option<std::collections::BTreeSet<rtdb_value::id::TableRef>> {

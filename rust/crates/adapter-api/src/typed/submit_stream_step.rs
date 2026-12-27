@@ -11,8 +11,8 @@ pub(super) open spec fn progress_floor_spec(basis: Option<u64>) -> u64 {
     match basis { Some(at) => at, None => 0 }
 }
 
-pub(super) open spec fn progress_header_spec(already_decided: bool, refusal_site: bool) -> bool {
-    !already_decided && !refusal_site
+pub(super) open spec fn progress_header_spec(already_decided: bool, has_refusal_fields: bool) -> bool {
+    !already_decided && !has_refusal_fields
 }
 
 pub(super) open spec fn same_generation_spec(same_incarnation: bool, generation: u64, basis: u64) -> bool {
@@ -34,10 +34,10 @@ pub(super) open spec fn decision_spec(
 
 // lean-link: submit_order = RTDB.Transaction.Submission.progressDecision
 pub(super) open spec fn progress_decision_spec(
-    previous: Option<u64>, refusal_site: bool, position: u64, floor: Option<u64>,
+    previous: Option<u64>, has_refusal_fields: bool, position: u64, floor: Option<u64>,
     generation: u64, basis: Option<(bool, u64)>,
 ) -> Option<u64> {
-    if previous.is_none() && !refusal_site && progress_floor_spec(floor) < position
+    if previous.is_none() && !has_refusal_fields && progress_floor_spec(floor) < position
         && (basis.is_none() || basis == Some((true, generation)))
     { Some(position) } else { None }
 }
@@ -110,10 +110,10 @@ pub(super) fn progress_floor(basis: Option<u64>) -> u64 {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == progress_header_spec(already_decided, refusal_site),
+    out == progress_header_spec(already_decided, has_refusal_fields),
 ))]
-pub(super) fn progress_header(already_decided: bool, refusal_site: bool) -> bool {
-    !already_decided && !refusal_site
+pub(super) fn progress_header(already_decided: bool, has_refusal_fields: bool) -> bool {
+    !already_decided && !has_refusal_fields
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -140,10 +140,10 @@ pub(super) fn decision(header_ok: bool, generation_ok: bool, advances: bool, pos
 /// One progress notice before any terminal reply. A speculative basis
 /// names both an incarnation and a generation, independently of the floor.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == progress_decision_spec(previous, refusal_site, position, floor, generation, basis),
+    out == progress_decision_spec(previous, has_refusal_fields, position, floor, generation, basis),
 ))]
 pub(super) fn progress_decision(
-    previous: Option<u64>, refusal_site: bool, position: u64, floor: Option<u64>,
+    previous: Option<u64>, has_refusal_fields: bool, position: u64, floor: Option<u64>,
     generation: u64, basis: Option<(bool, u64)>,
 ) -> Option<u64> {
     let generation_ok = match basis {
@@ -151,7 +151,7 @@ pub(super) fn progress_decision(
         Some((same, expected)) => same_generation(same, generation, expected),
     };
     decision(
-        progress_header(previous.is_some(), refusal_site),
+        progress_header(previous.is_some(), has_refusal_fields),
         generation_ok,
         progress_advances(position, progress_floor(floor)),
         position,

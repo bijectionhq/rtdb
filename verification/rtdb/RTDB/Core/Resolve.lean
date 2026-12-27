@@ -224,17 +224,17 @@ theorem guard_exact (projection : Guard.TouchProjection) (h : List (Option (Entr
       (List.snd_lt_of_mem_zipIdx located)
 
 
-structure BoundedAdd where
+structure AtomicAdd where
   delta : Int64
   min : Int64
   max : Int64
   deriving DecidableEq, Repr
 
-def BoundedAdd.apply (spec : BoundedAdd) (current : Int64) : Option Int64 :=
+def AtomicAdd.apply (spec : AtomicAdd) (current : Int64) : Option Int64 :=
   let sum := current.toInt + spec.delta.toInt
   if spec.min.toInt ≤ sum ∧ sum ≤ spec.max.toInt then some (Int64.ofInt sum) else none
 
-theorem bounded_add_exact (spec : BoundedAdd) (current result : Int64) :
+theorem atomic_add_exact (spec : AtomicAdd) (current result : Int64) :
     spec.apply current = some result ↔
       spec.min.toInt ≤ current.toInt + spec.delta.toInt ∧
       current.toInt + spec.delta.toInt ≤ spec.max.toInt ∧
@@ -251,109 +251,16 @@ theorem bounded_add_exact (spec : BoundedAdd) (current result : Int64) :
   · simp [allowed]
     exact fun lower upper _ => allowed ⟨lower, upper⟩
 
-/-- A condition uses each cell's opening value, even if an earlier cell wrote the same row. -/
-def BoundedAdd.writesCell (spec : BoundedAdd) (current : Int64) (before live unexpired accepted : Bool) : Prop :=
-  before = true ∧ (∃ next, spec.apply current = some next) ∧ (live = true ∨ unexpired = true) ∧ accepted = true
-
-theorem conditional_write_is_bounded {spec : BoundedAdd} {current : Int64} {before live unexpired accepted : Bool}
-    (written : spec.writesCell current before live unexpired accepted) :
-    before = true ∧ ∃ next, spec.apply current = some next ∧
-      spec.min.toInt ≤ next.toInt ∧ next.toInt ≤ spec.max.toInt := by
-  obtain ⟨prior, ⟨next, applied⟩, _⟩ := written
-  obtain ⟨lo, hi, same⟩ := (bounded_add_exact spec current next).mp applied
-  refine ⟨prior, next, applied, ?_⟩
-  rw [same]
-  exact ⟨lo, hi⟩
-
-inductive BoundedAdd.Base where
-  | written
-  | opening
-  | created
-
-/-- A written image of a newly created row must agree on units.
-An opening that is already live retains its own units. -/
-def BoundedAdd.editBase (live : Bool) (written : Option Bool) : Option BoundedAdd.Base :=
-  match written with
-  | some alike => if live || alike then some .written else none
-  | none => if live then some .opening else some .created
-
-theorem creation_conflict_only (live : Bool) (written : Option Bool) :
-    BoundedAdd.editBase live written = none ↔ live = false ∧ written = some false := by
-  cases written with
-  | none => cases live <;> simp [BoundedAdd.editBase]
-  | some alike => cases live <;> cases alike <;> simp [BoundedAdd.editBase]
-
-def saturatingDelta (current requested minimum maximum : Int) : Int :=
-  if 0 < requested then min requested (max 0 (maximum - current))
-  else max requested (min 0 (minimum - current))
-
-/-- A signed 64-bit value. -/
-def fitsInt64 (x : Int) : Prop := -9223372036854775808 ≤ x ∧ x < 9223372036854775808
-
-/-- `bounded_add::clamped` widens to `i128`, so its delta and the counter it produces fit signed 64 bits for every
-signed 64-bit input: a positive request moves toward `maximum` and never past it or past the request, and a
-nonpositive one moves toward `minimum` likewise. -/
-theorem saturating_delta_fits_int64 {current requested minimum maximum : Int}
-    (inCurrent : fitsInt64 current) (inRequested : fitsInt64 requested)
-    (inMinimum : fitsInt64 minimum) (inMaximum : fitsInt64 maximum) :
-    fitsInt64 (saturatingDelta current requested minimum maximum) ∧
-      fitsInt64 (current + saturatingDelta current requested minimum maximum) := by
-  obtain ⟨c1, c2⟩ := inCurrent
-  obtain ⟨r1, r2⟩ := inRequested
-  obtain ⟨n1, n2⟩ := inMinimum
-  obtain ⟨x1, x2⟩ := inMaximum
-  unfold saturatingDelta fitsInt64
-  simp only [Int.min_def, Int.max_def]
-  repeat' split
-  all_goals omega
-
-/-- A positive request never moves the counter past `maximum` unless it already was, nor past the request. -/
-theorem saturating_delta_stops_at_the_bound {current requested minimum maximum : Int} (positive : 0 < requested) :
-    0 ≤ saturatingDelta current requested minimum maximum ∧
-      saturatingDelta current requested minimum maximum ≤ requested ∧
-      current + saturatingDelta current requested minimum maximum ≤ max current maximum := by
-  unfold saturatingDelta
-  rw [ite_eq_left positive]
-  simp only [Int.min_def, Int.max_def]
-  repeat' split
-  all_goals omega
-
-/-- The mutant that subtracts in signed 64 bits: with `current = minimum` and `maximum` the largest value,
-the true headroom exceeds the 64-bit range. -/
-theorem the_64_bit_headroom_overflows :
-    ¬ fitsInt64 (9223372036854775807 - (-9223372036854775808 : Int)) := by
-  unfold fitsInt64
-  omega
-
 structure CounterCell where
   table : TableRef
   iid : Iid
   valid : Span
   deriving DecidableEq, Repr
 
-structure BoundedAddGroup where
-  adds : List (CounterCell × BoundedAdd)
-  nonempty : adds ≠ []
-  distinct : (adds.map fun (cell, _) => (cell.table, cell.iid)).Nodup
-  deriving Repr
-
-structure AssertionGroup where
-  predicates : List Digest
-  nonempty : predicates ≠ []
-  deriving Repr
-
-inductive AlternativeCondition where
-  | assertion (predicate : Digest)
-  | assertAll (group : AssertionGroup)
-  | boundedAdd (cell : CounterCell) (spec : BoundedAdd)
-  | boundedAddGroup (group : BoundedAddGroup)
-  deriving Repr
-
 inductive ProposedOp (V : Type) where
   | write (op : Op V)
-  | boundedAdd (cell : CounterCell) (spec : BoundedAdd)
+  | atomicAdd (cell : CounterCell) (spec : AtomicAdd)
   | inventory (cell : CounterCell) (table : List Bool) (capacity : Int64)
-  | assertElse (condition : AlternativeCondition) (primary fallback : ProposedOp V)
   | sequence (first next : ProposedOp V)
   | reject
   | empty
@@ -393,18 +300,18 @@ theorem bound_delta_is_exact (delta amount scaled : Int64)
       (Int.lt_of_le_of_lt fits.2.2 Int64.maxValue.toInt_lt)⟩
   · contradiction
 
-theorem registered_add_exact (spec : BoundedAdd) (amount scaled current result : Int64)
+theorem registered_add_exact (spec : AtomicAdd) (amount scaled current result : Int64)
     (bound : bindDelta spec.delta amount = some scaled) :
-    ({ spec with delta := scaled } : BoundedAdd).apply current = some result ↔
+    ({ spec with delta := scaled } : AtomicAdd).apply current = some result ↔
       spec.min.toInt ≤ current.toInt + spec.delta.toInt * amount.toInt ∧
       current.toInt + spec.delta.toInt * amount.toInt ≤ spec.max.toInt ∧
       result.toInt = current.toInt + spec.delta.toInt * amount.toInt := by
-  rw [bounded_add_exact]
+  rw [atomic_add_exact]
   simp only [(bound_delta_is_exact _ _ _ bound).2]
 
 /-- A fixed signed step is enabled by its predecessor, indexed from the lower
 bound. Missing points refuse the request before alternative selection. -/
-def transitionSelection (cell : CounterCell) (table : List Bool) (spec : BoundedAdd) (current : Int64) :
+def transitionSelection (cell : CounterCell) (table : List Bool) (spec : AtomicAdd) (current : Int64) :
     Except ProgramRefusal (Option Int64) :=
   if spec.min.toInt ≤ current.toInt then
     match table[(current.toInt - spec.min.toInt).toNat]? with
@@ -413,7 +320,7 @@ def transitionSelection (cell : CounterCell) (table : List Bool) (spec : Bounded
     | some true => .ok (spec.apply current)
   else .error (.counterOutOfBounds cell)
 
-theorem transition_selection_exact (cell : CounterCell) (table : List Bool) (spec : BoundedAdd)
+theorem transition_selection_exact (cell : CounterCell) (table : List Bool) (spec : AtomicAdd)
     (current next : Int64) :
     transitionSelection cell table spec current = .ok (some next) ↔
       spec.min.toInt ≤ current.toInt ∧ table[(current.toInt - spec.min.toInt).toNat]? = some true ∧
@@ -423,10 +330,10 @@ theorem transition_selection_exact (cell : CounterCell) (table : List Bool) (spe
   · rw [transitionSelection, ite_eq_left above]
     cases point : table[(current.toInt - spec.min.toInt).toNat]? with
     | none => simp
-    | some accepted => cases accepted <;> simp [above, bounded_add_exact]
+    | some accepted => cases accepted <;> simp [above, atomic_add_exact]
   · simp [transitionSelection, above]
 
-theorem transition_domain (cell : CounterCell) (table : List Bool) (spec : BoundedAdd) (current : Int64)
+theorem transition_domain (cell : CounterCell) (table : List Bool) (spec : AtomicAdd) (current : Int64)
     (size : (table.length : Int) = spec.max.toInt - spec.min.toInt + 1) :
     transitionSelection cell table spec current = .error (.counterOutOfBounds cell) ↔
       current.toInt < spec.min.toInt ∨ spec.max.toInt < current.toInt := by
@@ -452,7 +359,7 @@ def inventorySelection (cell : CounterCell) (table : List Bool) (capacity stock 
     match table[stock.toInt.toNat]? with
     | none => .error (.counterOutOfBounds cell)
     | some false => .ok none
-    | some true => .ok (BoundedAdd.apply ⟨-1, 0, capacity⟩ stock)
+    | some true => .ok (AtomicAdd.apply ⟨-1, 0, capacity⟩ stock)
   else .error (.counterOutOfBounds cell)
 
 /-- A unit decrement at floor zero is one instance of a finite transition. -/
@@ -538,7 +445,7 @@ theorem inventory_specialized_selection (cell : CounterCell) (capacity stock nex
       stock.toInt < 0 ∨ capacity.toInt < stock.toInt) ∧
     (inventorySelection cell table capacity stock = .ok (some next) ↔
       0 ≤ stock.toInt ∧ stock.toInt ≤ capacity.toInt ∧ answer stock.toInt.toNat = some true ∧
-      BoundedAdd.apply ⟨-1, 0, capacity⟩ stock = some next) := by
+      AtomicAdd.apply ⟨-1, 0, capacity⟩ stock = some next) := by
   obtain ⟨size, _, points⟩ := inventory_installed installed
   have domain := inventory_domain cell table capacity stock size
   refine ⟨domain, ?_⟩
@@ -584,18 +491,18 @@ private def selectedWrite (port : ProgramPort S V) (s : S) (cell : CounterCell)
   return selected.map fun next =>
     .put cell.table cell.iid cell.valid (port.counterValue s cell next)
 
-private def boundedWrite (port : ProgramPort S V) (s : S) (cell : CounterCell) (spec : BoundedAdd) :
-    Except ProgramRefusal (Option (Op V)) :=
-  selectedWrite port s cell fun stock =>
-    if spec.max.toInt < spec.min.toInt then .error (.counterOutOfBounds cell)
-    else .ok (spec.apply stock)
+private def atomicWrite (port : ProgramPort S V) (s : S) (cell : CounterCell) (spec : AtomicAdd) :
+    Except ProgramRefusal (Option (Op V)) := do
+  let some current ← port.counter s cell | return none
+  return (spec.apply current).map fun next =>
+    .put cell.table cell.iid cell.valid (port.counterValue s cell next)
 
 /-- At a covered point, the installed byte for stock > 1 moves the lower
 bound from zero to one on the result. No such law holds outside the image. -/
 theorem inventory_threshold (cell : CounterCell) (table : List Bool) (capacity stock : Int64)
     (domain : 0 ≤ stock.toInt)
     (point : table[stock.toInt.toNat]? = some (decide (1 < stock.toInt))) :
-    inventorySelection cell table capacity stock = .ok (BoundedAdd.apply ⟨-1, 1, capacity⟩ stock) := by
+    inventorySelection cell table capacity stock = .ok (AtomicAdd.apply ⟨-1, 1, capacity⟩ stock) := by
   rw [inventorySelection, ite_eq_left domain, point]
   have neg : (-1 : Int64).toInt = -1 := rfl
   have one : (1 : Int64).toInt = 1 := rfl
@@ -603,41 +510,19 @@ theorem inventory_threshold (cell : CounterCell) (table : List Bool) (capacity s
   by_cases passes : 1 < stock.toInt
   · have lower : 1 ≤ stock.toInt + -1 := by omega
     have weaker : 0 ≤ stock.toInt + -1 := by omega
-    simp only [decide_eq_true passes, BoundedAdd.apply, neg, one, zero, lower, weaker, true_and]
+    simp only [decide_eq_true passes, AtomicAdd.apply, neg, one, zero, lower, weaker, true_and]
   · have short : ¬ 1 ≤ stock.toInt + -1 := by omega
-    simp only [decide_eq_false passes, BoundedAdd.apply, neg, one, short, false_and, ite_false]
-
-private def boundedGroupWrites (port : ProgramPort S V) (s : S) (group : BoundedAddGroup) :
-    Except ProgramRefusal (Option (List (Op V))) := do
-  let checked ← group.adds.mapM fun (cell, spec) => boundedWrite port s cell spec
-  return checked.mapM id
+    simp only [decide_eq_false passes, AtomicAdd.apply, neg, one, short, false_and, ite_false]
 
 def runProgram (port : ProgramPort S V) (s : S) : ProposedOp V → Except ProgramRefusal (List (Op V))
   | .write op => .ok [op]
   | .inventory cell table capacity => do
     let selected ← selectedWrite port s cell (inventorySelection cell table capacity)
     return selected.toList
-  | .boundedAdd cell spec => do
-    match ← boundedWrite port s cell spec with
+  | .atomicAdd cell spec => do
+    match ← atomicWrite port s cell spec with
     | none => .error (.counterOutOfBounds cell)
     | some op => .ok [op]
-  | .assertElse (.assertion predicate) primary fallback => do
-    if ← port.holds s predicate then runProgram port s primary else runProgram port s fallback
-  | .assertElse (.assertAll group) primary fallback => do
-    let outcomes ← group.predicates.mapM (port.holds s)
-    if outcomes.all id then runProgram port s primary else runProgram port s fallback
-  | .assertElse (.boundedAdd cell spec) primary fallback => do
-    match ← boundedWrite port s cell spec with
-    | none => runProgram port s fallback
-    | some op =>
-      let ops ← runProgram port (port.apply s op) primary
-      return op :: ops
-  | .assertElse (.boundedAddGroup group) primary fallback => do
-    match ← boundedGroupWrites port s group with
-    | none => runProgram port s fallback
-    | some writes =>
-      let ops ← runProgram port (writes.foldl port.apply s) primary
-      return writes ++ ops
   | .sequence first next => do
     let before ← runProgram port s first
     let after ← runProgram port (before.foldl port.apply s) next
@@ -658,482 +543,18 @@ theorem run_inventory_read (port : ProgramPort S V) (s : S) (cell : CounterCell)
   simp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
   cases inventorySelection cell table capacity (current.getD 0) <;> rfl
 
-/-- An ordinary Add has no alternative to record on a failed bound. -/
-theorem run_refusing_read (port : ProgramPort S V) (s : S) (cell : CounterCell)
-    (spec : BoundedAdd) (current : Option Int64) (read : port.counter s cell = .ok current)
-    (bounds : spec.min.toInt ≤ spec.max.toInt) :
-    runProgram port s (.boundedAdd cell spec) =
-      match spec.apply (current.getD 0) with
-      | none => .error (.counterOutOfBounds cell)
-      | some next => .ok [Op.put cell.table cell.iid cell.valid (port.counterValue s cell next)] := by
-  rw [runProgram, boundedWrite, selectedWrite, read]
-  simp only [Bind.bind, Except.bind, Pure.pure, Except.pure, ite_eq_right (Int.not_lt.mpr bounds)]
-  cases spec.apply (current.getD 0) <;> rfl
+theorem atomic_add_requires_live_counter (port : ProgramPort S V) (s : S) (cell : CounterCell)
+    (spec : AtomicAdd) (read : port.counter s cell = .ok none) :
+    runProgram port s (.atomicAdd cell spec) = .error (.counterOutOfBounds cell) := by
+  rw [runProgram, atomicWrite, read]
+  rfl
 
-/-- The singleton condition of a live registered add, with neither arm
-    carrying extra mutations. A failed opening is never a false condition. -/
-theorem run_single_add_condition (port : ProgramPort S V) (s : S) (cell : CounterCell)
-    (spec : BoundedAdd) (bounds : spec.min.toInt ≤ spec.max.toInt) :
-    runProgram port s (.assertElse (.boundedAdd cell spec) .empty .empty) =
-      (port.counter s cell).map (fun current =>
-        ((spec.apply (current.getD 0)).map fun next =>
-          Op.put cell.table cell.iid cell.valid (port.counterValue s cell next)).toList) := by
-  rw [runProgram, boundedWrite, selectedWrite]
-  cases read : port.counter s cell with
-  | error => rfl
-  | ok current =>
-    simp only [Bind.bind, Except.bind, ite_eq_right (Int.not_lt.mpr bounds), Pure.pure, Except.pure, Except.map]
-    cases spec.apply (current.getD 0) <;> rfl
-
-/-- The two-cell group condition with empty arms when both reads succeed. -/
-theorem run_pair_add_condition (port : ProgramPort S V) (s : S)
-    (c1 c2 : CounterCell) (spec1 spec2 : BoundedAdd)
-    (nonempty : [(c1, spec1), (c2, spec2)] ≠ [])
-    (distinct : ([(c1, spec1), (c2, spec2)].map fun (cell, _) => (cell.table, cell.iid)).Nodup)
-    (cur1 cur2 : Option Int64)
-    (read1 : port.counter s c1 = .ok cur1) (read2 : port.counter s c2 = .ok cur2)
-    (bounds1 : spec1.min.toInt ≤ spec1.max.toInt)
-    (bounds2 : spec2.min.toInt ≤ spec2.max.toInt) :
-    runProgram port s (.assertElse (.boundedAddGroup ⟨[(c1, spec1), (c2, spec2)], nonempty, distinct⟩) .empty .empty) =
-      .ok (match spec1.apply (cur1.getD 0), spec2.apply (cur2.getD 0) with
-        | some n, some m =>
-            [Op.put c1.table c1.iid c1.valid (port.counterValue s c1 n),
-             Op.put c2.table c2.iid c2.valid (port.counterValue s c2 m)]
-        | _, _ => []) := by
-  rw [runProgram, boundedGroupWrites]
-  simp only [List.mapM_cons, List.mapM_nil, boundedWrite, selectedWrite, read1, read2,
-    Bind.bind, Except.bind, Pure.pure, Except.pure, Int.not_lt.mpr bounds1, Int.not_lt.mpr bounds2,
-    ite_false]
-  cases spec1.apply (cur1.getD 0) <;> cases spec2.apply (cur2.getD 0) <;> rfl
-
-/-- Compare one ordered opening, including an unavailable read.
-This is the operation projection only, before binding a request or charging it. -/
-theorem inventory_as_condition (port : ProgramPort S V) (s : S) (cell : CounterCell)
-    (table : List Bool) (capacity : Int64) (positive : 1 ≤ capacity.toInt)
-    (covered : ∀ current, port.counter s cell = .ok current →
-      0 ≤ (current.getD 0).toInt ∧
-      table[(current.getD 0).toInt.toNat]? = some (decide (1 < (current.getD 0).toInt))) :
-    runProgram port s (.inventory cell table capacity) =
-      runProgram port s (.assertElse (.boundedAdd cell ⟨-1, 1, capacity⟩) .empty .empty) := by
-  rw [runProgram, runProgram, boundedWrite, selectedWrite, selectedWrite]
-  cases read : port.counter s cell with
-  | error cause => rfl
-  | ok current =>
-    obtain ⟨domain, point⟩ := covered current read
-    have ordered : ¬ capacity.toInt < (1 : Int64).toInt := Int.not_lt.mpr positive
-    simp only [Bind.bind, Except.bind, inventory_threshold cell table capacity _ domain point,
-      ite_eq_right ordered, Pure.pure, Except.pure]
-    cases BoundedAdd.apply ⟨-1, 1, capacity⟩ (current.getD 0) <;> rfl
-
-/-- A later program opens the same overlay, even when that later program refuses. -/
 theorem same_writes_same_suffix (port : ProgramPort S V) (s : S) (left right later : ProposedOp V)
     (same : runProgram port s left = runProgram port s right) :
     runProgram port s (.sequence left later) = runProgram port s (.sequence right later) := by
   rw [runProgram, runProgram, same]
 
-theorem assertion_selects_fallback_at_predecessor (port : ProgramPort S V) (s : S) (predicate : Digest)
-    (primary fallback : ProposedOp V) (refused : port.holds s predicate = .ok false) :
-    runProgram port s (.assertElse (.assertion predicate) primary fallback) = runProgram port s fallback := by
-  rw [runProgram, refused]
-  rfl
-
-theorem assertion_refusal_never_runs_fallback (port : ProgramPort S V) (s : S) (predicate : Digest)
-    (primary fallback : ProposedOp V) (refused : port.holds s predicate = .error cause) :
-    runProgram port s (.assertElse (.assertion predicate) primary fallback) = .error cause := by
-  rw [runProgram, refused]
-  rfl
-
-/-! ## Bounded adds and their recorded results
-
-`runProgram` is unchanged. `runProgramWithResults` refines it: it runs the same programs and records each
-selected bounded add's result in program order, including a zero delta (`ApplyBoundedAdd`,
-spec/transaction.allium, as changed by 2507734570). A bounded add has no predecessor floor and no crossing: its
-headroom and its refusal are judged on the evolving state, the batch's earlier writes over the predecessor, which
-is the only state `runProgramWithResults` threads. Its writes projection is `runProgram` on every program without
-a bounded add (`run_program_with_results_refines`).
-
-Retired with 2507734570; BoundedAdd has no floor or crossing: `eligibleAt`, `saturatingEffect`, `crosses`,
-`crossingWrites`, `crossesEitherWay`, the laws `the_eligibility_read_is_the_original_state` and
-`a_crossing_moves_the_counter_forward`, and the controls `eligibility_from_the_evolving_state_changes_the_result`
-and `the_downward_crossing_mutant_emits_a_put`. -/
-
-/-- `Overflow`: what a bounded add does when its sum leaves `[min, max]`. -/
-inductive Overflow where
-  | refuse
-  | clamp
-  deriving DecidableEq, Repr
-
-/-- `BoundedAdd` (`tx/src/adapter_request.rs`): a counter cell, a signed requested delta, inclusive bounds and
-the overflow rule. -/
-structure CounterAdd where
-  cell : CounterCell
-  requested : Int64
-  minimum : Int64
-  maximum : Int64
-  overflow : Overflow
-  deriving DecidableEq, Repr
-
-/-- `AddResult`. -/
-structure AddResult where
-  ordinal : Nat
-  effectiveDelta : Int
-  deriving DecidableEq, Repr
-
-/-- A program with bounded adds. Each bounded add carries its mutation ordinal. -/
-inductive ResultProgram (V : Type) where
-  | proposed (op : ProposedOp V)
-  | boundedAdd (ordinal : Nat) (add : CounterAdd)
-  | sequence (first next : ResultProgram V)
-
-/-- The writes of a run and its bounded-add results, in program order. -/
-structure Run (V : Type) where
-  writes : List (Op V)
-  results : List AddResult
-
-def Run.ofWrites (writes : List (Op V)) : Run V := ⟨writes, []⟩
-
-def Run.append (before after : Run V) : Run V :=
-  ⟨before.writes ++ after.writes, before.results ++ after.results⟩
-
-/-- Run `next` on the state `first` leaves and append the two runs. -/
-def runThen (first : Except ε (Run V)) (next : Run V → Except ε (Run V)) : Except ε (Run V) :=
-  match first with
-  | .error cause => .error cause
-  | .ok before => (next before).map (Run.append before)
-
-/-- `bounded_add::checked`: the sum from `before` stays inside `[min, max]`. -/
-abbrev addFits (add : CounterAdd) (before : Int) : Prop :=
-  add.minimum.toInt ≤ before + add.requested.toInt ∧ before + add.requested.toInt ≤ add.maximum.toInt
-
-/-- The delta a selected add applies from the evolving value `before`: a refusing add applies its whole request
-when the sum fits and refuses otherwise (`none`); a clamping add applies `saturatingDelta` (`bounded_add::clamped`). -/
-def addDelta (add : CounterAdd) (before : Int) : Option Int :=
-  match add.overflow with
-  | .refuse => if addFits add before then some add.requested.toInt else none
-  | .clamp => some (saturatingDelta before add.requested.toInt add.minimum.toInt add.maximum.toInt)
-
-/-- `materialize`'s put (`delta != 0 || current.is_none()`): the counter is written for a nonzero delta, and for a
-zero delta only when the row is absent. The port answers `none` for an absent row; a present row whose column is
-null answers `some 0`, as `counter_value` reads null as zero. -/
-def addWrites (port : ProgramPort S V) (s : S) (add : CounterAdd) (current : Option Int64) (delta : Int) :
-    List (Op V) :=
-  if delta = 0 ∧ current.isSome = true then []
-  else
-    [.put add.cell.table add.cell.iid add.cell.valid
-      (port.counterValue s add.cell (Int64.ofInt ((current.getD 0).toInt + delta)))]
-
-/-- The run of one selected bounded add: its write, and always one result. -/
-def addOutcome (port : ProgramPort S V) (s : S) (ordinal : Nat) (add : CounterAdd) (current : Option Int64)
-    (delta : Int) : Run V :=
-  ⟨addWrites port s add current delta, [⟨ordinal, delta⟩]⟩
-
-/-- `materialize`'s `Mutation::Add` arm: refuse inverted bounds, read the evolving counter, judge headroom or refusal
-on it, then record the outcome. -/
-def addStep (port : ProgramPort S V) (s : S) (ordinal : Nat) (add : CounterAdd) : Except ProgramRefusal (Run V) :=
-  if add.maximum.toInt < add.minimum.toInt then .error (.counterOutOfBounds add.cell)
-  else
-    match port.counter s add.cell with
-    | .error cause => .error cause
-    | .ok current =>
-      match addDelta add (current.getD 0).toInt with
-      | none => .error (.counterOutOfBounds add.cell)
-      | some delta => .ok (addOutcome port s ordinal add current delta)
-
-def runProgramWithResults (port : ProgramPort S V) : S → ResultProgram V → Except ProgramRefusal (Run V)
-  | s, .proposed op => (runProgram port s op).map Run.ofWrites
-  | s, .boundedAdd ordinal add => addStep port s ordinal add
-  | s, .sequence first next =>
-    runThen (runProgramWithResults port s first) fun before =>
-      runProgramWithResults port (before.writes.foldl port.apply s) next
-
-/-- The program, if it has no bounded add. -/
-def ResultProgram.proposedOnly : ResultProgram V → Option (ProposedOp V)
-  | .proposed op => some op
-  | .boundedAdd _ _ => none
-  | .sequence first next =>
-    match first.proposedOnly, next.proposedOnly with
-    | some a, some b => some (.sequence a b)
-    | _, _ => none
-
-/-- The bounded adds' ordinals in program order. -/
-def ResultProgram.ordinals : ResultProgram V → List Nat
-  | .proposed _ => []
-  | .boundedAdd ordinal _ => [ordinal]
-  | .sequence first next => first.ordinals ++ next.ordinals
-
-theorem and_then_of_writes {x : Except ε (List (Op V))} {k : Run V → Except ε (Run V)}
-    (g : List (Op V) → Except ε (List (Op V))) (hk : ∀ writes, k (Run.ofWrites writes) = (g writes).map Run.ofWrites) :
-    runThen (x.map Run.ofWrites) k = (x >>= fun before => g before >>= fun after => pure (before ++ after)).map Run.ofWrites := by
-  cases x with
-  | error _ => rfl
-  | ok before =>
-    show (k (Run.ofWrites before)).map (Run.append (Run.ofWrites before)) =
-      (g before >>= fun after => pure (before ++ after)).map Run.ofWrites
-    rw [hk before]
-    cases g before with
-    | error _ => rfl
-    | ok _ => rfl
-
-theorem and_then_eq_ok {x : Except ε (Run V)} {k : Run V → Except ε (Run V)} {run : Run V}
-    (h : runThen x k = .ok run) : ∃ before after, x = .ok before ∧ k before = .ok after ∧ run = before.append after := by
-  cases x with
-  | error _ => simp [runThen] at h
-  | ok before =>
-    cases hk : k before with
-    | error cause =>
-      have failed : runThen (.ok before) k = .error cause := by simp [runThen, hk, Except.map]
-      rw [failed] at h
-      cases h
-    | ok after =>
-      have finished : runThen (.ok before) k = .ok (before.append after) := by simp [runThen, hk, Except.map]
-      rw [finished] at h
-      cases h
-      exact ⟨before, after, rfl, hk, rfl⟩
-
-/-- The refinement: on a program without a bounded add, `runProgramWithResults` returns exactly `runProgram`'s
-writes and records no result. -/
-theorem run_program_with_results_refines (port : ProgramPort S V) :
-    ∀ (r : ResultProgram V) (p : ProposedOp V), r.proposedOnly = some p →
-      ∀ s, runProgramWithResults port s r = (runProgram port s p).map Run.ofWrites
-  | .proposed op, p, plain, s => by
-    have same : op = p := Option.some.inj plain
-    subst same
-    rfl
-  | .boundedAdd _ _, _, plain, _ => by
-    simp [ResultProgram.proposedOnly] at plain
-  | .sequence first next, p, plain, s => by
-    cases hf : first.proposedOnly with
-    | none => simp [ResultProgram.proposedOnly, hf] at plain
-    | some a =>
-      cases hn : next.proposedOnly with
-      | none => simp [ResultProgram.proposedOnly, hf, hn] at plain
-      | some b =>
-        have unfolded : (ResultProgram.sequence first next).proposedOnly = some (.sequence a b) := by
-          simp only [ResultProgram.proposedOnly, hf, hn]
-        have same : ProposedOp.sequence a b = p := Option.some.inj (unfolded.symm.trans plain)
-        subst same
-        show runThen (runProgramWithResults port s first)
-            (fun before => runProgramWithResults port (before.writes.foldl port.apply s) next) =
-          (runProgram port s (.sequence a b)).map Run.ofWrites
-        rw [run_program_with_results_refines port first a hf s]
-        exact and_then_of_writes (x := runProgram port s a)
-          (k := fun before => runProgramWithResults port (before.writes.foldl port.apply s) next)
-          (fun writes => runProgram port (writes.foldl port.apply s) b)
-          (fun writes => run_program_with_results_refines port next b hn (writes.foldl port.apply s))
-
-/-- The writes projection of the refinement: a program without a bounded add commits `runProgram`'s writes and
-records no result. -/
-theorem run_program_with_results_projects_to_run_program (port : ProgramPort S V) (s : S)
-    {r : ResultProgram V} {p : ProposedOp V} (plain : r.proposedOnly = some p) :
-    (runProgramWithResults port s r).map Run.writes = runProgram port s p ∧
-      (runProgramWithResults port s r).map Run.results =
-        (runProgram port s p).map fun _ => ([] : List AddResult) := by
-  rw [run_program_with_results_refines port r p plain s]
-  cases runProgram port s p with
-  | error _ => exact ⟨rfl, rfl⟩
-  | ok _ => exact ⟨rfl, rfl⟩
-
-theorem add_step_eq_ok {port : ProgramPort S V} {s : S} {ordinal : Nat} {add : CounterAdd} {run : Run V}
-    (h : addStep port s ordinal add = .ok run) :
-    ∃ current delta, port.counter s add.cell = .ok current ∧ addDelta add (current.getD 0).toInt = some delta ∧
-      run = addOutcome port s ordinal add current delta := by
-  unfold addStep at h
-  by_cases inverted : add.maximum.toInt < add.minimum.toInt
-  · rw [ite_eq_left inverted] at h
-    cases h
-  · rw [ite_eq_right inverted] at h
-    cases hc : port.counter s add.cell with
-    | error _ =>
-      rw [hc] at h
-      cases h
-    | ok current =>
-      rw [hc] at h
-      dsimp only at h
-      cases hd : addDelta add (current.getD 0).toInt with
-      | none =>
-        rw [hd] at h
-        cases h
-      | some delta =>
-        rw [hd] at h
-        cases h
-        exact ⟨current, delta, rfl, hd, rfl⟩
-
-/-- A selected field followed by a counter in one ordinary materialization pass.
-Restrict the port to absent rows and authorized non-null Int64 fields.
-A null field cannot use the counter port's zero projection and is refused before arithmetic.
-Count reached mutation checks even when the pass returns no writes.
-The counter here is unbound with unchanged expiry, as in addStep. -/
-def fieldThenAdd (port : ProgramPort S V) (s : S) (cell : CounterCell) (field : BoundedAdd)
-    (add : CounterAdd) : Nat × Except ProgramRefusal (Run V) :=
-  match port.counter s cell with
-  | .error cause => (1, .error cause)
-  | .ok opening =>
-    match opening.bind field.apply with
-    | none => (1, .error (.counterOutOfBounds cell))
-    | some next =>
-      let put := Op.put cell.table cell.iid cell.valid (port.counterValue s cell next)
-      (2, runThen (.ok (Run.ofWrites [put])) fun _ => addStep port (port.apply s put) 1 add)
-
-/-- The first put is staged even for a zero field change.
-The second check uses that image and a refusal discards the whole prefix. -/
-theorem field_then_add_exact (port : ProgramPort S V) (s : S) (cell : CounterCell)
-    (field : BoundedAdd) (opening : Int64) (add : CounterAdd)
-    (read : port.counter s cell = .ok (some opening))
-    (fits : field.min.toInt ≤ opening.toInt + field.delta.toInt ∧
-      opening.toInt + field.delta.toInt ≤ field.max.toInt) :
-    ∃ next : Int64, next.toInt = opening.toInt + field.delta.toInt ∧
-      let put := Op.put cell.table cell.iid cell.valid (port.counterValue s cell next)
-      fieldThenAdd port s cell field add =
-        (2, (addStep port (port.apply s put) 1 add).map (Run.append (Run.ofWrites [put]))) := by
-  let next := Int64.ofInt (opening.toInt + field.delta.toInt)
-  have applied : field.apply opening = some next := by simp [BoundedAdd.apply, fits, next]
-  exact ⟨next, ((bounded_add_exact field opening next).mp applied).2.2,
-    by simp [fieldThenAdd, read, applied, runThen]⟩
-
-theorem field_refuses_before_counter (port : ProgramPort S V) (s : S) (cell : CounterCell)
-    (field : BoundedAdd) (opening : Option Int64) (add : CounterAdd)
-    (read : port.counter s cell = .ok opening)
-    (outside : ∀ value, opening = some value →
-      value.toInt + field.delta.toInt < field.min.toInt ∨ field.max.toInt < value.toInt + field.delta.toInt) :
-    fieldThenAdd port s cell field add = (1, .error (.counterOutOfBounds cell)) := by
-  cases opening with
-  | none => simp [fieldThenAdd, read]
-  | some value =>
-    have bounds := outside value rfl
-    have failed : field.apply value = none := by
-      have bad : ¬ (field.min.toInt ≤ value.toInt + field.delta.toInt ∧
-          value.toInt + field.delta.toInt ≤ field.max.toInt) := by omega
-      simp [BoundedAdd.apply, bad]
-    simp [fieldThenAdd, read, failed]
-
-/-- Headroom and refusal are judged on the evolving state: a selected add's delta is `addDelta` of the evolving
-counter, its result is recorded even when that delta is zero, and a zero delta on a present row writes nothing. -/
-theorem a_bounded_add_records_its_result_from_the_evolving_state {port : ProgramPort S V} {s : S}
-    {ordinal : Nat} {add : CounterAdd} {run : Run V} (h : addStep port s ordinal add = .ok run) :
-    ∃ current delta, port.counter s add.cell = .ok current ∧ addDelta add (current.getD 0).toInt = some delta ∧
-      run.results = [⟨ordinal, delta⟩] ∧ (delta = 0 → current.isSome = true → run.writes = []) := by
-  obtain ⟨current, delta, counted, judged, rfl⟩ := add_step_eq_ok h
-  refine ⟨current, delta, counted, judged, rfl, fun zero present => ?_⟩
-  show addWrites port s add current delta = []
-  unfold addWrites
-  exact ite_eq_left ⟨zero, present⟩
-
-/-- The step reads no state but the evolving one: two evolving states with the same counter answer give the
-same results and the same refusal. -/
-theorem a_bounded_add_judges_only_the_evolving_counter (port : ProgramPort S V) {s s' : S} (ordinal : Nat)
-    (add : CounterAdd) (same : port.counter s add.cell = port.counter s' add.cell) :
-    (addStep port s ordinal add).map Run.results = (addStep port s' ordinal add).map Run.results := by
-  unfold addStep
-  rw [same]
-  by_cases inverted : add.maximum.toInt < add.minimum.toInt
-  · rw [ite_eq_left inverted, ite_eq_left inverted]
-  · rw [ite_eq_right inverted, ite_eq_right inverted]
-    cases port.counter s' add.cell with
-    | error _ => rfl
-    | ok current =>
-      dsimp only
-      cases addDelta add (current.getD 0).toInt with
-      | none => rfl
-      | some _ => rfl
-
-/-- The applied delta follows the overflow rule on the evolving value: a refusing add that fits applies its whole
-request, and a clamping add applies `saturatingDelta` (`bounded_add::clamped`). -/
-theorem the_applied_delta_follows_the_overflow_rule (add : CounterAdd) (before : Int) :
-    (add.overflow = .refuse → addFits add before → addDelta add before = some add.requested.toInt) ∧
-      (add.overflow = .clamp →
-        addDelta add before = some (saturatingDelta before add.requested.toInt add.minimum.toInt add.maximum.toInt)) := by
-  constructor
-  · intro refusing fits
-    unfold addDelta
-    rw [refusing]
-    exact ite_eq_left fits
-  · intro clamping
-    unfold addDelta
-    rw [clamping]
-
-/-- A refusing add whose sum from the evolving counter leaves `[min, max]` refuses `CounterBound`. -/
-theorem a_refusing_add_out_of_bounds_refuses {port : ProgramPort S V} {s : S} {ordinal : Nat}
-    {add : CounterAdd} {current : Option Int64} (refusing : add.overflow = .refuse)
-    (counted : port.counter s add.cell = .ok current) (outside : ¬ addFits add (current.getD 0).toInt) :
-    addStep port s ordinal add = .error (.counterOutOfBounds add.cell) := by
-  have judged : addDelta add (current.getD 0).toInt = none := by
-    unfold addDelta
-    rw [refusing]
-    exact ite_eq_right outside
-  unfold addStep
-  by_cases inverted : add.maximum.toInt < add.minimum.toInt
-  · rw [ite_eq_left inverted]
-  · rw [ite_eq_right inverted, counted]
-    show (match addDelta add (current.getD 0).toInt with
-      | none => Except.error (ProgramRefusal.counterOutOfBounds add.cell)
-      | some delta => Except.ok (addOutcome port s ordinal add current delta)) = _
-    rw [judged]
-
-/-- Inverted bounds refuse `CounterBound` before the counter is read. -/
-theorem inverted_bounds_are_refused (port : ProgramPort S V) (s : S) (ordinal : Nat) {add : CounterAdd}
-    (inverted : add.maximum.toInt < add.minimum.toInt) :
-    addStep port s ordinal add = .error (.counterOutOfBounds add.cell) := by
-  unfold addStep
-  rw [ite_eq_left inverted]
-
-/-- A refusal ends the batch: a sequence whose first part refuses refuses with it, so nothing after it runs and
-no result is recorded. -/
-theorem a_refused_part_refuses_the_program (port : ProgramPort S V) (s : S) (first next : ResultProgram V)
-    (refused : runProgramWithResults port s first = .error cause) :
-    runProgramWithResults port s (.sequence first next) = .error cause := by
-  show runThen (runProgramWithResults port s first)
-      (fun before => runProgramWithResults port (before.writes.foldl port.apply s) next) = .error cause
-  rw [refused]
-  rfl
-
-/-- The results of a run are the program's bounded adds in program order. -/
-theorem results_follow_program_order (port : ProgramPort S V) :
-    ∀ (r : ResultProgram V) (s : S) (run : Run V), runProgramWithResults port s r = .ok run →
-      run.results.map AddResult.ordinal = r.ordinals
-  | .proposed op, s, run, h => by
-    have mapped : (runProgram port s op).map Run.ofWrites = .ok run := h
-    cases hp : runProgram port s op with
-    | error _ =>
-      rw [hp] at mapped
-      simp [Except.map] at mapped
-    | ok writes =>
-      rw [hp] at mapped
-      simp only [Except.map, Except.ok.injEq] at mapped
-      subst mapped
-      rfl
-  | .boundedAdd ordinal add, s, run, h => by
-    have step : addStep port s ordinal add = .ok run := h
-    obtain ⟨_, _, _, _, rfl⟩ := add_step_eq_ok step
-    rfl
-  | .sequence first next, s, run, h => by
-    have sequenced : runThen (runProgramWithResults port s first)
-        (fun before => runProgramWithResults port (before.writes.foldl port.apply s) next) = .ok run := h
-    obtain ⟨before, after, ran, rest, rfl⟩ := and_then_eq_ok sequenced
-    show (before.results ++ after.results).map AddResult.ordinal = first.ordinals ++ next.ordinals
-    rw [List.map_append, results_follow_program_order port first s before ran,
-      results_follow_program_order port next _ after rest]
-
-/-- A committed frame: the predecessor its program ran at, the program, and the run it recorded. -/
-structure CommittedFrame (S V : Type) where
-  original : S
-  program : ResultProgram V
-  run : Run V
-
-def CommittedFrame.Recorded (port : ProgramPort S V) (frame : CommittedFrame S V) : Prop :=
-  runProgramWithResults port frame.original frame.program = .ok frame.run
-
-/-- Replay returns the results the committed frame recorded; it does not recompute them at the retry head. -/
-def replayOutcomes (frame : CommittedFrame S V) : List AddResult := frame.run.results
-
-theorem replay_recovers_the_committed_outcomes (port : ProgramPort S V) (frame : CommittedFrame S V)
-    (recorded : frame.Recorded port) :
-    runProgramWithResults port frame.original frame.program = .ok ⟨frame.run.writes, replayOutcomes frame⟩ ∧
-      (replayOutcomes frame).map AddResult.ordinal = frame.program.ordinals :=
-  ⟨recorded, results_follow_program_order port frame.program frame.original frame.run recorded⟩
-
-/-- Classification precedes arm selection. A native request with both
-    arms empty uses guardsOnly even if it supplies a retry key.
-    Session resolution misses are answered outside this append path. -/
+/-- A request with no mutations validates its guards. -/
 inductive Submission (V : Type) where
   | guardedWrite (guards : List Guard) (program : ProposedOp V)
   | guardsOnly (guards : List Guard)
@@ -1229,27 +650,6 @@ theorem guards_only_validated_after_range_admission (port : ProgramPort S V) (m 
   | ok done =>
     cases done
     simp [prepareSubmissionWithEraseRanges, Submission.guards, admitted, Except.mapError, Functor.map, Except.map, validationAt]
-
-/-- The ordered read selects the entire preparation, including a later refusal in
-the winning arm. The optional key models the core recording obligation. -/
-theorem prepare_assertion_at_fold (port : ProgramPort S V) (m : Machine S (Batch V))
-    (projection : Guard.TouchProjection) (h : List (Option (Entry V))) (floor : Pos) (t : Time)
-    (key : Option RetryKey) (guards : List Guard) (predicate : Digest) (primary fallback : ProposedOp V)
-    (admitted : Guard.admitWithEraseRanges projection h floor guards = .ok ()) :
-    prepareSubmissionWithEraseRanges port m projection h floor t key
-      (.guardedWrite guards (.assertElse (.assertion predicate) primary fallback)) =
-      match port.holds (fold m (h.filterMap id)) predicate with
-      | .error cause => .error (.program cause)
-      | .ok passed => prepareSubmissionWithEraseRanges port m projection h floor t key
-          (.guardedWrite guards (if passed then primary else fallback)) := by
-  cases observed : port.holds (fold m (h.filterMap id)) predicate with
-  | error cause =>
-    simp only [prepareSubmissionWithEraseRanges, Submission.guards, admitted, Except.mapError,
-      runProgram, observed] <;> rfl
-  | ok passed =>
-    cases passed <;>
-      simp only [prepareSubmissionWithEraseRanges, Submission.guards, admitted, Except.mapError,
-        runProgram, observed] <;> rfl
 
 theorem unkeyed_empty_selection_validates_after_range_admission (port : ProgramPort S V) (m : Machine S (Batch V))
     (projection : Guard.TouchProjection) (h : List (Option (Entry V))) (floor : Pos) (t : Time)
@@ -3318,7 +2718,7 @@ theorem owner_induction (root : State A) (m : Machine S (Tx A × E)) (writes : A
 /-- Unit decrement with inclusive lower bound one. This is the single-cell
 bounded alternative, with no external index or cached eligibility test. -/
 def reserve (stock : Int64) : Option Int64 :=
-  BoundedAdd.apply ⟨-1, 1, Int64.maxValue⟩ stock
+  AtomicAdd.apply ⟨-1, 1, Int64.maxValue⟩ stock
 
 def reserveDecision (stock : Int64) : Decision (Option Int64) :=
   .applied (reserve stock)

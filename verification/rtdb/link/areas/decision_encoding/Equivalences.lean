@@ -114,13 +114,13 @@ theorem link_cancelled_layout (ordinal : List Byte) (place : List Byte × List B
   simp only [cancelled_layout, cancelled, Code.pair, lift_append, List.append_assoc]
   rfl
 
-theorem link_applied_layout (batch : List Byte) (adds conditions : List (List Byte)) (edits ends erasures fences)
+theorem link_applied_layout (batch : List Byte) (adds : List (List Byte)) (edits ends erasures fences)
     (admission : Option (List Byte)) :
-    applied_layout (lift batch) ((adds.map (fixed 12).enc).map lift) ((conditions.map (fixed 12).enc).map lift)
+    applied_layout (lift batch) ((adds.map (fixed 12).enc).map lift)
       ((edits.map deadline.enc).map lift) ((ends.map cancelled.enc).map lift) ((erasures.map (fixed 16).enc).map lift)
       ((fences.map (fixed 80).enc).map lift)
       (admission.map (fun a => lift (framed.enc a))) =
-      lift (1 :: applied.enc (batch, adds, conditions, edits, ends, erasures, fences, choice admission)) := by
+      lift (1 :: applied.enc (batch, adds, edits, ends, erasures, fences, choice admission)) := by
   rw [applied_layout]
   simp only [link_many_layout, link_option_layout, ← lift_append]
   refine (tagged_bytes 1 _).trans (congrArg lift ?_)

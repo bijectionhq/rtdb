@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/typed/src/judge.rs"
+      ],
+      "require": {
+        "each atomic add checks closure and type before emitting a put": "Mutation::AtomicAdd\\(d\\) => \\{[\\s\\S]*?unclosed\\(view, &closing, &row.units, mutation\\)\\?;\\s*let Some\\(Value::Int64\\(value\\)\\)[\\s\\S]*?return Err\\(Refusal::CounterType \\{ mutation \\}\\);\\s*\\};\\s*\\*value = required_sum\\([\\s\\S]*?emitted.push\\(Write::Put \\{ table: d.table.clone\\(\\), row \\}\\);\\s*adds.push\\(AddResult \\{ mutation_ordinal: ordinal, effective_delta: d.delta \\}\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
+      ],
+      "require": {
+        "replay binds the exact delta to its submitted ordinal": "if !record_step::answers_operation\\(add.mutation_ordinal, ordinal\\)\\s*\\|\\| spec.delta != add.effective_delta"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/candidate.rs"
+      ],
+      "require": {
+        "a put carries the basis of the commit that decides it": "Written::Put\\(mut cells, expires_at\\) => \\{\\s*cells\\.insert\\(SystemColumn::WrittenBasis\\.name\\(\\)\\.into\\(\\), Value::Binary\\(self\\.cut\\.basis\\.to_bytes\\(\\)\\.to_vec\\(\\)\\)\\);\\s*let \\(live, expired\\) = put_intervals\\(valid, expires_at\\)\\?;"
+      }
+    }
+  ]
+}

@@ -34,7 +34,6 @@
     "proof::memory_step::placement_admitted": "rust/crates/typed-memory/src/memory/memory_step.rs",
     "proof::memory_step::visibility_admission": "rust/crates/typed-memory/src/memory/memory_step.rs",
     "proof::laws::drop_preserves_declarations": "verification/verus/typed_engine_steps/laws.rs",
-    "proof::laws::condition_site_attributes_no_branch": "verification/verus/typed_engine_steps/laws.rs",
     "proof::laws::dense_join_probe_stops_before_exhaustion": "verification/verus/typed_engine_steps/laws.rs",
     "proof::laws::erase_free_commit_put_is_written": "verification/verus/typed_engine_steps/laws.rs",
     "proof::laws::feed_window_is_bounded": "verification/verus/typed_engine_steps/laws.rs",
@@ -108,7 +107,6 @@
     "proof::submit_step::admits_stage_expiry": "rust/crates/typed/src/submit/submit_step.rs",
     "proof::submit_step::decision_record_total": "rust/crates/typed/src/submit/submit_step.rs",
     "proof::submit_step::delete_coverage": "rust/crates/typed/src/submit/submit_step.rs",
-    "proof::submit_step::denial_branch": "rust/crates/typed/src/submit/submit_step.rs",
     "proof::submit_step::fence_lineage_matches": "rust/crates/typed/src/submit/submit_step.rs",
     "proof::submit_step::is_fence_only": "rust/crates/typed/src/submit/submit_step.rs",
     "proof::submit_step::requires_actor": "rust/crates/typed/src/submit/submit_step.rs",
@@ -473,13 +471,13 @@
         }
       ]
     },
-    "submit_fence_only_allows_alternative": {
-      "defect": "A submission with an alternative arm passes fence-only check.",
+    "submit_fence_only_allows_guards": {
+      "defect": "A guarded submission passes fence-only check.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/submit/submit_step.rs",
-          "find": ") -> bool {\n    guards_len == 0 && !has_alternative && ops_len > 0 && all_fence\n}",
-          "replace": ") -> bool {\n    guards_len == 0 && ops_len > 0 && all_fence\n}"
+          "find": ") -> bool {\n    guards_len == 0 && ops_len > 0 && all_fence\n}",
+          "replace": ") -> bool {\n    ops_len > 0 && all_fence\n}"
         }
       ],
       "expect": [
@@ -495,31 +493,14 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/submit/submit_step.rs",
-          "find": "if first <= usize::MAX - ops { first + ops } else { usize::MAX }",
-          "replace": "first"
+          "find": "if guards <= usize::MAX - ops { guards + ops } else { usize::MAX }",
+          "replace": "guards"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed/src/submit/submit_step.rs",
           "function": "decision_record_total",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "submit_denial_branch_maps_condition_to_primary": {
-      "defect": "A condition-site refusal is attributed to the primary branch.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/submit_step.rs",
-          "find": "SiteKind::Condition => None,",
-          "replace": "SiteKind::Condition => Some(ArmKind::Primary),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/submit_step.rs",
-          "function": "denial_branch",
           "category": "postcondition not satisfied"
         }
       ]

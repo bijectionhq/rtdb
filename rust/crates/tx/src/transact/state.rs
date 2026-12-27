@@ -397,31 +397,11 @@ fn check_rebindable_typed_guard(
     }
 }
 
-fn check_rebindable_alternative(
-    alt: &rtdb_typed::submit::Alternative, tables: &mut BTreeSet<rtdb_typed::model::TableName>, bases: &mut Vec<u64>,
-) -> bool {
-    use rtdb_typed::submit::Condition;
-    match &alt.condition {
-        Condition::Guards(group) => group.guards().iter().all(|g| check_rebindable_typed_guard(g, tables, bases)),
-        Condition::Adds(group) => group.adds().iter().all(|add| {
-            if add.expires.is_some() || !add.bound_debits.is_empty() || rtdb_typed::bound::is_bound_table(&add.table) { return false; }
-            tables.insert(add.table.clone());
-            true
-        }),
-        Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) => false,
-    }
-}
-
 fn rebindable_put_row_plain(table: &rtdb_typed::model::TableName, row: &rtdb_typed::submit::PutRow) -> bool {
     use rtdb_typed::submit::Term;
     !rtdb_typed::bound::is_bound_table(table) && row.valid_from.is_none() && row.valid_to.is_none()
-        && row.expires.is_none() && row.bound_debits.is_empty()
+        && row.expires.is_none()
         && row.columns.values().all(|term| matches!(term, Term::Value(_)))
-}
-
-fn rebindable_add_plain(add: &rtdb_typed::submit::BoundedAdd) -> bool {
-    !rtdb_typed::bound::is_bound_table(&add.table) && add.expires.is_none()
-        && add.bound_debits.is_empty() && add.bindings.is_empty()
 }
 
 fn rebindable_delete_plain(table: &rtdb_typed::model::TableName, units: &BTreeSet<Vec<u8>>) -> bool {
@@ -429,14 +409,13 @@ fn rebindable_delete_plain(table: &rtdb_typed::model::TableName, units: &BTreeSe
 }
 
 fn check_rebindable_mutation(
-    op: &rtdb_typed::submit::Mutation, tables: &mut BTreeSet<rtdb_typed::model::TableName>, bases: &mut Vec<u64>,
+    op: &rtdb_typed::submit::Mutation, tables: &mut BTreeSet<rtdb_typed::model::TableName>,
 ) -> bool {
     use rtdb_typed::submit::Mutation;
     match op {
         Mutation::Put { table, row } if rebindable_put_row_plain(table, row) => { tables.insert(table.clone()); true }
         Mutation::Delete { table, units, .. } if rebindable_delete_plain(table, units) => { tables.insert(table.clone()); true }
-        Mutation::Add(add) if rebindable_add_plain(add) => { tables.insert(add.table.clone()); true }
-        Mutation::Observe(guard) => check_rebindable_typed_guard(guard, tables, bases),
+        Mutation::AtomicAdd(add) if !rtdb_typed::bound::is_bound_table(&add.table) => { tables.insert(add.table.clone()); true }
         _ => false,
     }
 }
@@ -447,8 +426,7 @@ fn collect_adapter_referenced_tables(
     let mut tables = BTreeSet::new();
     let mut bases = Vec::new();
     if !submit.guards.iter().all(|g| check_rebindable_typed_guard(g, &mut tables, &mut bases)) { return None; }
-    if let Some(alt) = &submit.alternative && !check_rebindable_alternative(alt, &mut tables, &mut bases) { return None; }
-    if !submit.all_ops().all(|op| check_rebindable_mutation(op, &mut tables, &mut bases)) { return None; }
+    if !submit.all_ops().all(|op| check_rebindable_mutation(op, &mut tables)) { return None; }
     (!tables.is_empty()).then_some((tables, bases))
 }
 
@@ -1598,8 +1576,6 @@ impl TransactState {
             index_reads: None,
         }
     }
-
-
 
     /// The reads applying `record` derives its index entries from (wave 46 I1, `dev/architecture/index.md`): the
     /// definition registry for typed declarations and writes, and of each row written to an indexed table the versions that

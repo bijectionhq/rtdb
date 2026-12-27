@@ -396,8 +396,8 @@ fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outc
     let cut = Cut::new(database.0, 2);
     let evidence = tx::Evidence::Applied {
         head: tx::Head { cut: LogCut { log: LogId::of(database), through: cut.version() }, time: Some(Timestamp(2)) },
-        branch: tx::Branch::Primary, batch_digest: [9; 32],
-        adds: vec![tx::AddResult { mutation_ordinal: 0, effective_delta: 5 }], condition_adds: vec![],
+        batch_digest: [9; 32],
+        adds: vec![tx::AddResult { mutation_ordinal: 0, effective_delta: 5 }],
         row_deadlines: vec![tx::RowDeadlineEdited {
             mutation_ordinal: 1,
             address: tx::RowDeadlineAddress {
@@ -473,8 +473,7 @@ fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outc
     assert_eq!(late(Some(honest.clone())).unwrap().committed().unwrap().version, 2, "a late erase proves the same decision");
     assert_eq!(late(Some(held)).unwrap().keeper_quorum().unwrap().version, 2);
     assert!(late(None).is_err() && late(Some(proto::Applied { erasures: Vec::new(), ..honest.clone() })).is_err());
-    let edits: [(&str, fn(&mut proto::Applied)); 9] = [
-        ("arm", |applied| applied.took_alternative = true),
+    let edits: [(&str, fn(&mut proto::Applied)); 8] = [
         ("digest", |applied| applied.batch_digest = Bytes::from_static(&[8; 32])),
         ("add", |applied| applied.adds[0].effective_delta = 6),
         ("deadline", |applied| applied.row_deadlines.clear()),
@@ -656,7 +655,7 @@ fn an_answer_without_a_record_is_named_as_rtdbs_word_and_a_stripped_record_is_no
         reason: Some(Reason::Unauthorized(Default::default())), effect: effect as i32, appended_nothing, ..Default::default()
     };
     let applied = proto::Applied { cut: Some(cut.clone()), ..Default::default() };
-    let validated = proto::Validated { cut: Some(cut.clone()), took_alternative: Some(true) };
+    let validated = proto::Validated { cut: Some(cut.clone()) };
     for (outcome, expected) in [
         (Outcome::Refusal(proto::Refusal {
             reason: Some(Reason::AssertFailed(Default::default())), ..refusal(Effect::NotApplied, false)
@@ -664,7 +663,7 @@ fn an_answer_without_a_record_is_named_as_rtdbs_word_and_a_stripped_record_is_no
         (Outcome::Refusal(refusal(Effect::NotApplied, false)), UnrecordedAnswer::MayHaveApplied),
         (Outcome::Refusal(refusal(Effect::MayHaveApplied, true)), UnrecordedAnswer::RtdbSaysNothingAppended),
         (Outcome::Refusal(refusal(Effect::MayHaveApplied, false)), UnrecordedAnswer::MayHaveApplied),
-        (Outcome::Validated(validated.clone()), UnrecordedAnswer::RtdbSaysValidatedAt { position: 5, took_alternative: true }),
+        (Outcome::Validated(validated.clone()), UnrecordedAnswer::RtdbSaysValidatedAt { position: 5 }),
     ] {
         assert_eq!(verifier.unrecorded(&reply(outcome)).unwrap(), expected);
     }

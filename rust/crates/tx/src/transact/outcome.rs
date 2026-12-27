@@ -12,7 +12,7 @@ use rtdb_value::{coord::{LogCut, LogId}, id::Iid};
 
 use {
     rtdb_typed::submit::{Evidence, Head},
-    crate::family::{self, array, entity_id, entity_id_of, fields, fields_of, iid_of, interval, interval_of, placement, placement_of, refusal::{adapter_refusal, adapter_refusal_of}, required, table_of, table_ref, timestamp_of, typed::{add_result, add_result_of, branch, branch_of, cancelled_deadline, cancelled_deadline_of, row_deadline, row_deadline_cancelled, row_deadline_cancelled_of, row_deadline_of}},
+    crate::family::{self, array, entity_id, entity_id_of, fields, fields_of, iid_of, interval, interval_of, placement, placement_of, refusal::{adapter_refusal, adapter_refusal_of}, required, table_of, table_ref, timestamp_of, typed::{add_result, add_result_of, cancelled_deadline, cancelled_deadline_of, row_deadline, row_deadline_cancelled, row_deadline_cancelled_of, row_deadline_of}},
 };
 
 use super::*;
@@ -453,11 +453,9 @@ fn outcome_of(outcome: answer::Decision<&[u8], Vec<usize>>) -> Result<Outcome> {
 fn adapter_message(evidence: &Evidence) -> Result<answer::Adapter<proto::adapter_evidence::Applied, proto::AdapterRefusal>> {
     use answer::Adapter as Kind;
     let kind = match evidence {
-        Evidence::Applied { branch: applied, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fences, .. } => Kind::Applied(proto::adapter_evidence::Applied {
-            branch: Some(branch(*applied)),
+        Evidence::Applied { batch_digest, adds, row_deadlines, cancelled, erasures, fences, .. } => Kind::Applied(proto::adapter_evidence::Applied {
             batch_digest: Some(batch_digest.to_vec()),
             adds: adds.iter().map(add_result).collect(),
-            condition_adds: condition_adds.iter().map(add_result).collect(),
             row_deadlines: row_deadlines.iter().map(row_deadline).collect(),
             erasures: erasures.iter().map(|id| id.to_vec()).collect(),
             cancelled: cancelled.iter().map(row_deadline_cancelled).collect(),
@@ -496,10 +494,8 @@ fn evidence_of(evidence: answer::Adapter<&[u8]>, head: Head) -> Result<Evidence>
     let applied: proto::adapter_evidence::Applied = family::decode(bytes)?;
     Ok(Evidence::Applied {
         head,
-        branch: branch_of(applied.branch)?,
         batch_digest: array(required(applied.batch_digest, "an applied batch's digest")?, "batch digest")?,
         adds: applied.adds.into_iter().map(add_result_of).collect::<Result<_>>()?,
-        condition_adds: applied.condition_adds.into_iter().map(add_result_of).collect::<Result<_>>()?,
         row_deadlines: applied.row_deadlines.into_iter().map(row_deadline_of).collect::<Result<_>>()?,
         cancelled: applied.cancelled.into_iter().map(row_deadline_cancelled_of).collect::<Result<_>>()?,
         erasures: applied.erasures.into_iter().map(|id| array(id, "erasure id")).collect::<Result<_>>()?,
@@ -545,10 +541,6 @@ fn kept_event_of(
     }
     Ok(decoded)
 }
-
-
-
-
 
 impl ResolvedTransact {
     /// Whether the decoder reads back each part of the record that it can refuse for a value its type admits. A put is
@@ -880,7 +872,7 @@ mod tests {
     use rtdb_value::{coord::{DatabaseId, Version as LogVersion}, id::PlacementClass, key_id::KeyId};
 
     use super::*;
-    use rtdb_typed::submit::{AddResult, Branch, Key, Refusal, RowDeadlineAddress, RowDeadlineEdited, SubmitSite};
+    use rtdb_typed::submit::{AddResult, Key, Refusal, RowDeadlineAddress, RowDeadlineEdited};
 
     fn check_owner_writers(stored: &Receipt) {
         for include_adapter in [false, true] {
@@ -1482,9 +1474,8 @@ mod tests {
         let original = record(Vec::new(), Metadata::default()).receipt;
         let applied = Evidence::Applied {
             head: super::evidence_head(original.timed_cut()),
-            branch: Branch::Primary, batch_digest: [3; 32],
+            batch_digest: [3; 32],
             adds: vec![AddResult { mutation_ordinal: 1, effective_delta: -4 }],
-            condition_adds: vec![AddResult { mutation_ordinal: 0, effective_delta: 2 }],
             row_deadlines: vec![RowDeadlineEdited {
                 mutation_ordinal: 2,
                 address: RowDeadlineAddress { key: Key { table: TableRef::new("app", "t"), bytes: Bytes::from_static(b"row") }, role: "expiry".into() },
@@ -1501,8 +1492,8 @@ mod tests {
         };
         let conditional_denial = Evidence::Applied {
             head: super::evidence_head(original.timed_cut()),
-            branch: Branch::Alternative, batch_digest: [4; 32],
-            adds: Vec::new(), condition_adds: Vec::new(), row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(),
+            batch_digest: [4; 32],
+            adds: Vec::new(), row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(),
             fences: Vec::new(),
         };
         for adapter in [
@@ -1547,7 +1538,7 @@ mod tests {
             },
             Refusal::Expired { mutation: 2 },
             Refusal::RowAbsent { mutation: 3 },
-            Refusal::IndexBuilding { mutation: 1, coverage: SectionCoverage { held: 2, missing: 1, owners: 2 } }.at(SubmitSite::Alternative),
+            Refusal::IndexBuilding { mutation: 1, coverage: SectionCoverage { held: 2, missing: 1, owners: 2 } },
             Refusal::StageHeld { mutation: 1, owner: b"owner".to_vec() },
             Refusal::UnknownTable { table: rtdb_typed::model::TableName::new("app", "t").unwrap() },
             Refusal::IncompatibleDefinition { mutation: 2, table: rtdb_typed::model::TableName::new("app", "t").unwrap() },
@@ -1611,8 +1602,6 @@ mod tests {
         let refused = effect_of(forged).unwrap_err();
         assert_eq!(refused.code, crate::errors::KEPT_EVENT_FORGED);
     }
-
-
 
     #[test]
     fn a_carried_payload_with_retired_routed_receipts_refuses_before_replay() {

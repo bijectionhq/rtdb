@@ -156,15 +156,6 @@ pub fn global_key_len_valid(key_len: usize, max_key_bytes: usize) -> bool {
     key_len >= 1 && key_len <= max_key_bytes
 }
 
-/// Outer bound debits on a wire `Mutation` are only permitted on `Put` or `PutBound`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == (bound_debits_empty || is_put),
-))]
-pub fn outer_bound_debits_allowed(bound_debits_empty: bool, is_put: bool) -> bool {
-    bound_debits_empty || is_put
-}
-
 /// Classifies a decoded `Define` mutation from its coverage and visibility fields.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -189,15 +180,6 @@ pub fn define_mutation_kind(uncovered_empty: bool, has_visibility: bool) -> Defi
 ))]
 pub fn prepare_index_coverage_valid(has_visibility: bool, uncovered_empty: bool) -> bool {
     !has_visibility && uncovered_empty
-}
-
-/// Whether a `Submit` carries any request premises (guards or alternative condition).
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == (!guards_empty || has_alternative),
-))]
-pub fn has_request_premises(guards_empty: bool, has_alternative: bool) -> bool {
-    !guards_empty || has_alternative
 }
 
 /// Whether a decoded cancelled deadline's armed schedule has a non-nil event id and valid time.

@@ -77,7 +77,7 @@ pub use native::{
 pub use native::{DecodedSubmit, SubmitOrder};
 pub use ports::SubmitAnswer;
 #[cfg(test)]
-pub(crate) use native::{lower_submit_branches, submit};
+pub(crate) use native::{lower_submit_ops, submit};
 pub use status::{
     RefusalEffect, decode_status_refusal, effect_for, status_code, status_from_anomaly,
     status_from_external, status_from_refusal, status_with_metadata,

@@ -135,7 +135,6 @@ fn put(id: &[u8], value: &[u8], unit: &[u8]) -> adapter::Mutation {
     adapter::Mutation::Put {
         table: table(),
         row: adapter::PutRow {
-            bound_debits: Default::default(),
             id: id.to_vec(),
             place: PLACE.to_vec(),
             units: [unit.to_vec()].into(),
@@ -265,7 +264,7 @@ async fn remote_idle_beacon_requires_an_eligible_checked_archive_and_an_advanced
         adapter::Submit {
             fence_lineage: None, blinding: None,
             database_id: rtdb_value::coord::LogId::of(db).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![1; 16]).unwrap(),
-            guards: vec![], ops: vec![define()], alternative: None, within: None,
+            guards: vec![], ops: vec![define()], within: None,
         },
         None, DecisionScope::unrestricted(),
     ).await.unwrap();
@@ -313,7 +312,7 @@ async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log
     let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(database)).bytes();
     let submit = |retry, ops| writer.adapter_submit(
         epoch, [4; 32],
-        adapter::Submit { fence_lineage: None, blinding: None, database_id, retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None },
+        adapter::Submit { fence_lineage: None, blinding: None, database_id, retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, within: None },
         None, DecisionScope::unrestricted(),
     );
     let after = submit(1, vec![define()]).await.unwrap().0.basis.position();
@@ -384,7 +383,7 @@ impl ParkedOwner {
             fence_lineage: None, blinding: None,
             database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
-            guards: vec![], ops, alternative: None, within: None,
+            guards: vec![], ops, within: None,
         }, None, DecisionScope::unrestricted()).await.unwrap().0.basis.position()
     }
 
@@ -592,7 +591,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
         guards: vec![],
         ops,
-        alternative: None,
+
         within: None,
     };
 
@@ -753,7 +752,7 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
         guards: vec![],
         ops,
-        alternative: None,
+
         within: None,
     };
     let (older, _) = writer.adapter_submit(epoch, [4; 32], submit(1, vec![define()]),
@@ -833,7 +832,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
         guards: vec![],
         ops,
-        alternative: None,
+
         within: None,
     };
     parent.adapter_submit(parent_epoch, [4; 32], parent_submit(1, vec![define()]), None, DecisionScope::unrestricted()).await.unwrap();
@@ -849,7 +848,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
         guards: vec![],
         ops,
-        alternative: None,
+
         within: None,
     };
 
@@ -963,7 +962,7 @@ async fn speculative_read_and_delivery_admit_the_live_family_mask_without_a_chil
     let submit = |db: Db, retry, ops| adapter::Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(*db.0.as_bytes())).bytes(),
-        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None,
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, within: None,
     };
     root.adapter_submit(root_epoch, [4; 32], submit(parent, 1, vec![define()]),
         None, DecisionScope::unrestricted()).await.unwrap();
@@ -1013,7 +1012,7 @@ async fn speculative_delivery_refuses_a_capture_below_a_new_live_floor() {
     let submit = |retry, ops| adapter::Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(*db.0.as_bytes())).bytes(),
-        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None,
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, within: None,
     };
     writer.adapter_submit(epoch, [4; 32], submit(1, vec![define()]),
         None, DecisionScope::unrestricted()).await.unwrap();
@@ -1064,7 +1063,7 @@ async fn configured_read_cannot_open_governed_totals_or_footprint_evidence() {
     let (receipt, _) = writer.adapter_submit(epoch, [4; 32], adapter::Submit {
         fence_lineage: None, blinding: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*db.0.as_bytes())).bytes(),
-        within: None, retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![8; 16]).unwrap(), guards: vec![], alternative: None,
+        within: None, retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![8; 16]).unwrap(), guards: vec![],
         ops: vec![
             define(), adapter::Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "value".into() } },
             put(b"public", b"visible", b"public-unit"), hidden,
@@ -1171,7 +1170,7 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
             4 => vec![erase(b"unit-gone")],
             _ => vec![put(b"k", value, b"unit-key")],
         },
-        alternative: None,
+
         within: None,
     };
 
@@ -1288,7 +1287,7 @@ async fn bitemporal_place_census_keeps_ended_and_boundary_puts_but_excludes_futu
     let batch = |database, retry, ops| adapter::Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId::from(database)).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
-        guards: vec![], ops, alternative: None, within: None,
+        guards: vec![], ops, within: None,
     };
     let temporal = |place: &[u8], from, to| {
         let adapter::Mutation::Put { table, mut row } = put(place, b"value", &[b"unit-", place].concat()) else { unreachable!() };
@@ -1353,7 +1352,7 @@ async fn retained_place_census_on_a_fork_includes_its_inherited_cap_and_own_hist
     let batch = |database, retry, ops| adapter::Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId::from(database)).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
-        guards: vec![], ops, alternative: None, within: None,
+        guards: vec![], ops, within: None,
     };
     let at_place = |id: &[u8], place: &[u8], unit: &[u8]| {
         let adapter::Mutation::Put { table, mut row } = put(id, b"value", unit) else { unreachable!() };
@@ -1422,7 +1421,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
     let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
     let write = async |retry: u8, ops: Vec<adapter::Mutation>| {
         clock.store(100 + i64::from(retry), Ordering::SeqCst);
-        let write = adapter::Submit { fence_lineage: None, blinding: None, database_id, retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None };
+        let write = adapter::Submit { fence_lineage: None, blinding: None, database_id, retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, within: None };
         writer.adapter_submit(epoch, [4; 32], write, None,
             DecisionScope::unrestricted()).await.unwrap().0.basis.position()
     };
@@ -1549,7 +1548,7 @@ async fn a_parked_child_answers_a_binding_probe_until_the_root_erases_the_unit()
     let batch = |database, retry, ops| adapter::Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId::from(database)).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
-        guards: vec![], ops, alternative: None, within: None,
+        guards: vec![], ops, within: None,
     };
     cell.create(parent_id).await;
     let parent = Arc::new(cell.writer(parent_id, 1).await);

@@ -256,7 +256,7 @@ async fn flight_sql_counts_and_copies_no_row_whose_lifetime_ended() {
     let table = TableName::new("app", "sessions").unwrap();
     let expires = running.node.now().0 + 60_000_000;
     let put = |id: &[u8], n, expires: Option<i64>| Mutation::Put { table: table.clone(), row: PutRow {
-        bound_debits: Default::default(), id: id.to_vec(), place: b"home".to_vec(), units: Default::default(),
+        id: id.to_vec(), place: b"home".to_vec(), units: Default::default(),
         valid_from: None, valid_to: None, expires: expires.map(Instant::At),
         columns: [("n".to_owned(), Term::Value(Value::Int64(n)))].into(),
     } };
@@ -266,7 +266,7 @@ async fn flight_sql_counts_and_copies_no_row_whose_lifetime_ended() {
     });
     for (key, ops) in [(1, vec![define]), (2, vec![put(b"brief", 1, Some(expires)), put(b"lasting", 2, None)])] {
         let submit = Submit {
-            fence_lineage: None, blinding: None, guards: vec![], alternative: None, within: None, ops,
+            fence_lineage: None, blinding: None, guards: vec![], within: None, ops,
             database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(running.database_id(DEFAULT_DATABASE))).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![key; 16]).unwrap(),
         };
@@ -305,13 +305,13 @@ async fn sql_and_xtql_show_the_backfill_of_a_typed_column_from_its_definition_on
         table: table.clone(), columns, indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
     });
     let put = |id: &[u8], cells: &[(&str, Value)]| Mutation::Put { table: table.clone(), row: PutRow {
-        bound_debits: Default::default(), id: id.to_vec(), place: b"home".to_vec(), units: Default::default(),
+        id: id.to_vec(), place: b"home".to_vec(), units: Default::default(),
         valid_from: None, valid_to: None, expires: None,
         columns: cells.iter().map(|(name, value)| ((*name).to_owned(), Term::Value(value.clone()))).collect(),
     } };
     let submit = async |key: u8, ops| {
         let submit = Submit {
-            fence_lineage: None, blinding: None, guards: vec![], alternative: None, within: None, ops, database_id,
+            fence_lineage: None, blinding: None, guards: vec![], within: None, ops, database_id,
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![key; 16]).unwrap(),
         };
         handle.adapter_submit(epoch, [7; 32], submit, None, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap();

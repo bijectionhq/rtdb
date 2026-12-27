@@ -1,4 +1,4 @@
-//! Both arms keep their original mutation slots.
+//! Operations keep their submitted mutation slots.
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]

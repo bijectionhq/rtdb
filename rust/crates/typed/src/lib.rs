@@ -34,7 +34,6 @@ pub mod pending;
 mod key_walk;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod primary_order;
-pub mod procedure;
 pub mod query;
 pub mod replication;
 pub mod seek;

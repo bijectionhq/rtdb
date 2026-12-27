@@ -312,10 +312,10 @@ pub fn unreflected_erase(newest: Option<u64>, reflected: Option<u64>) -> Option<
 
 /// Copies may precede the decision only when it has one arm and cannot observe its own preparation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (!validation && !reads_copies && !alternative),
+    ensures out == (!validation && !reads_copies),
 ))]
-pub fn may_prepare_copies(validation: bool, reads_copies: bool, alternative: bool) -> bool {
-    !(validation || reads_copies || alternative)
+pub fn may_prepare_copies(validation: bool, reads_copies: bool) -> bool {
+    !(validation || reads_copies)
 }
 
 /// A batch that fits exactly stays in the erase record.

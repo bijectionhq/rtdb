@@ -49,9 +49,6 @@
     "proof::ledger_step::gained": "rust/crates/telemetry/src/metric_export/otlp/ledger_step.rs",
     "proof::input_step::bind_one": "rust/crates/session/src/inputs/input_step.rs",
     "proof::laws::one_page_and_one_row_bind_the_original_arguments": "verification/verus/w26_c06_steps/laws.rs",
-    "proof::ordinal_step::discloses": "rust/crates/typed/src/submit/ordinal_step.rs",
-    "proof::ordinal_step::keeps_each": "rust/crates/typed/src/submit/ordinal_step.rs",
-    "proof::ordinal_step::names_mutation": "rust/crates/typed/src/submit/ordinal_step.rs",
     "proof::ordinal_step::ordinal_of": "rust/crates/typed/src/submit/ordinal_step.rs",
     "proof::ordinal_step::index_of": "rust/crates/typed/src/submit/ordinal_step.rs",
     "proof::laws::a_written_scale_reads_back_within_one_group": "verification/verus/w26_c06_steps/laws.rs",
@@ -66,28 +63,88 @@
   "controls": {
     "w26_c06_skip_undo": {
       "defect": "A basis different from the head skips the undo check.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs","find":"    if same_cut { None } else { Some(requested) }","replace":"    None"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs","function":"checks_undone","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
+          "find": "    if same_cut { None } else { Some(requested) }",
+          "replace": "    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
+          "function": "checks_undone",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w26_c06_one_missing_is_resident": {
       "defect": "One missing table is treated as loaded.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs","find":"    missing == 0","replace":"    missing <= 1"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs","function":"is_resident","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
+          "find": "    missing == 0",
+          "replace": "    missing <= 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
+          "function": "is_resident",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w26_c06_omit_first_row": {
       "defect": "The first row of a group is omitted.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs","find":"!matches!(same_row, Some(true))","replace":"matches!(same_row, Some(false))"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs","function":"asked","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
+          "find": "!matches!(same_row, Some(true))",
+          "replace": "matches!(same_row, Some(false))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
+          "function": "asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w26_c06_lose_prior_charge": {
       "defect": "Only the latest charge survives.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs","find":"held.saturating_add(more)","replace":"more"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs","function":"with_more","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
+          "find": "held.saturating_add(more)",
+          "replace": "more"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
+          "function": "with_more",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w26_c06_free_table_name": {
       "defect": "The combined round omits the table name.",
-      "mutate": [{"file":"verification/verus/w26_c06_steps/laws.rs","find":"prefetch::coverage_bytes(entry, schema, table)","replace":"prefetch::coverage_bytes(entry, schema, 0)"}],
-      "expect": [{"file":"verification/verus/w26_c06_steps/laws.rs","function":"round_and_coverage","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w26_c06_steps/laws.rs",
+          "find": "prefetch::coverage_bytes(entry, schema, table)",
+          "replace": "prefetch::coverage_bytes(entry, schema, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w26_c06_steps/laws.rs",
+          "function": "round_and_coverage",
+          "category": "assertion failed"
+        }
+      ]
     },
     "w26_c06_portal_accepts_missing_page": {
       "defect": "A missing page or another row count still binds the arguments.",
@@ -476,57 +533,6 @@
         {
           "file": "rust/crates/telemetry/src/metric_export/otlp/ledger_step.rs",
           "function": "gained",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c06_ordinal_discloses": {
-      "defect": "Tells a crossing of the other arm.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/ordinal_step.rs",
-          "find": "Some(same) => same && !condition,",
-          "replace": "Some(_) => !condition,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/ordinal_step.rs",
-          "function": "discloses",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c06_ordinal_keeps_each": {
-      "defect": "Lets two mutations share a slot.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/ordinal_step.rs",
-          "find": "    physical == submitted\n}",
-          "replace": "    physical >= submitted\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/ordinal_step.rs",
-          "function": "keeps_each",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c06_ordinal_names_mutation": {
-      "defect": "Moves the index of a condition.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/ordinal_step.rs",
-          "find": "    !condition\n}",
-          "replace": "    condition\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/ordinal_step.rs",
-          "function": "names_mutation",
           "category": "postcondition not satisfied"
         }
       ]

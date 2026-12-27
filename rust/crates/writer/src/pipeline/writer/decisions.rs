@@ -2739,7 +2739,6 @@ pub(super) mod tests {
         Mutation::Put {
             table: typed_items_table(),
             row: PutRow {
-                bound_debits: Default::default(),
                 id: id.to_vec(),
                 place: place.to_vec(),
                 units: Default::default(),
@@ -2763,15 +2762,14 @@ pub(super) mod tests {
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([(retry).max(1); 16]).unwrap(),
             guards: vec![],
             ops,
-            alternative: None,
+
             within,
         }
     }
 
     #[tokio::test]
     async fn decide_group_rebinds_typed_adapter_submits_identically_to_fresh_dispatch() {
-        use rtdb_index::total::Overflow;
-        use rtdb_typed::submit::{BoundedAdd, HistoryWindow, Mutation};
+        use rtdb_typed::submit::{AtomicAdd, HistoryWindow, Mutation};
 
         async fn seed_db(cell: &Cell) -> (WriterCore, u64) {
             cell.create(DATABASE).await;
@@ -2807,19 +2805,14 @@ pub(super) mod tests {
         for i in 0..12u8 {
             let (ops, within) = match i {
                 0 => (vec![Mutation::Delete { table: typed_items_table(), place: b"p1".to_vec(), id: b"del_me".to_vec(), units: Default::default() }], None),
-                1 => (vec![Mutation::Add(BoundedAdd {
+                1 => (vec![Mutation::AtomicAdd(AtomicAdd {
                     table: typed_items_table(),
                     place: b"p1".to_vec(),
                     id: b"ctr".to_vec(),
                     column: "count".into(),
                     delta: 5,
-                    min: 0,
-                    max: 1000,
-                    overflow: Overflow::Refuse,
-                    expires: None,
-                    units_on_create: Default::default(),
-                    bound_debits: Default::default(),
-                    bindings: Vec::new(),
+                    min: Some(0),
+                    max: Some(1000),
                 })], None),
                 n if n % 3 == 0 => (
                     vec![
@@ -3123,7 +3116,7 @@ pub(super) mod tests {
                 retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(rk).unwrap(),
                 guards: vec![],
                 ops: vec![typed_put(b"p1", id.as_bytes(), b"val12345", seq as i64)],
-                alternative: None,
+
                 within: Some(HistoryWindow::Before(Timestamp(999_999_999))),
             };
             let req = GuardedWrite::adapter_admitted([4; 32], submit, vis.clone());

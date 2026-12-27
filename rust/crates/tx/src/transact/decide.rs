@@ -220,7 +220,6 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
     let OpsDecisionInput { request, sample, time, features, .. } = input;
     require_features(request, features)?;
     require_window(request, time, sample)?;
-    // Both arms are cleared, whichever the guards select.
     let (then_arm, otherwise_arm) = (ClearedArm::of(&request.then)?, ClearedArm::of(&request.otherwise)?);
     let (written, mut failed) = judge_before(view, claims, input)?;
     if judge_step::takes_then(failed.len())
@@ -365,9 +364,8 @@ fn count_at_most(rows: &dyn Rows, range: &CountRange, time: Timestamp, visibilit
     rows.count_at_most(range, time)
 }
 
-/// The rows the request puts in either arm with a label its own cells carry and the caller may write, by table: the one
+/// The rows the request puts with a label its own cells carry and the caller may write, by table: the one
 /// support beyond the caller's readable rows that a condition may disclose (trust.allium `DecisionScopeSupport`).
-/// Either arm suffices: a caller that may write a row can always name it in the arm a condition selects.
 #[derive(Default)]
 pub(super) struct WrittenRows(BTreeMap<TableRef, BTreeSet<EntityId>>);
 

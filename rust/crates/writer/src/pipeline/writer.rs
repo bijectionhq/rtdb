@@ -998,8 +998,6 @@ impl WriterHandle {
         self.request(|reply| Submission::Control(Box::new(ports::WriterControl::JobRoot(reply)))).await
     }
 
-
-
     /// Runs a flush cut between ordered writes if policy calls for one, and reports the position of its `RootPublish`.
     pub async fn flush(&self) -> Result<Option<LogPosition>> {
         self.request(Submission::Flush).await
@@ -1250,8 +1248,6 @@ impl WriterHandle {
     pub fn bind_answer_holds(&self, holds: Arc<dyn rtdb_tx::transact::AnswerHolds>) {
         let _ = self.answer_holds.set(holds);
     }
-
-
 
     pub async fn transact(&self, request: GuardedWrite) -> Result<Receipt> {
         let claims = self.verify_claims(&request, None).await;
@@ -3727,10 +3723,6 @@ impl Writes<'_> {
         Ok(retired)
     }
 
-
-
-
-
     /// Commits one router change in its order. One that erases models also writes its ledger entry and raises its mark. It never
     /// waits for room under the unpublished limit, as [`WriteView::admit_resolution`] says of a resolution.
     pub(super) async fn apply_router(
@@ -4697,7 +4689,7 @@ impl Throttle {
 
 pub(super) fn transact_kind(request: &GuardedWrite) -> RequestKind {
     let Some((_, submit)) = request.adapter_submit() else { return RequestKind::Write };
-    let erase_only = request.otherwise.is_empty() && rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref());
+    let erase_only = request.otherwise.is_empty() && rtdb_typed::submit::erases_only(&submit.ops);
     if erase_only { RequestKind::Erasure } else { RequestKind::Write }
 }
 

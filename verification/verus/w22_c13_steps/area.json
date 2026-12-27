@@ -47,7 +47,6 @@
     "proof::fingerprint_step::digest_field": "rust/crates/tx/src/adapter/fingerprint_step.rs",
     "proof::fingerprint_step::optional_digest": "rust/crates/tx/src/adapter/fingerprint_step.rs",
     "proof::fingerprint_step::identity_fields": "rust/crates/tx/src/adapter/fingerprint_step.rs",
-    "proof::fingerprint_step::arm_fields": "rust/crates/tx/src/adapter/fingerprint_step.rs",
     "proof::fingerprint_step::part_fields": "rust/crates/tx/src/adapter/fingerprint_step.rs",
     "proof::fingerprint_step::fence_input": "rust/crates/tx/src/adapter/fingerprint_step.rs",
     "proof::key_step::add_extent": "rust/crates/blob/src/key_step.rs",
@@ -605,30 +604,13 @@
         }
       ]
     },
-    "w22_c13_fingerprint_arm_fields": {
-      "defect": "Reverses primary and alternative commitments.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/adapter/fingerprint_step.rs",
-          "find": "    (digest_field(primary), optional_digest(alternative))\n",
-          "replace": "    (optional_digest(alternative), digest_field(primary))\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/adapter/fingerprint_step.rs",
-          "function": "arm_fields",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w22_c13_fingerprint_part_fields": {
-      "defect": "Puts premises in the alternative slot.",
+      "defect": "Puts premises in the mutation slot.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/adapter/fingerprint_step.rs",
-          "find": "    (optional_digest(premises), arms.0, arms.1)\n",
-          "replace": "    (arms.1, arms.0, optional_digest(premises))\n"
+          "find": "    (optional_digest(premises), digest_field(primary))\n",
+          "replace": "    (digest_field(primary), optional_digest(premises))\n"
         }
       ],
       "expect": [

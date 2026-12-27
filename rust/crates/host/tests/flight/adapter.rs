@@ -285,7 +285,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
         let request = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(database).bytes(),
-            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![key; 16]).unwrap(), ops, guards: vec![], alternative: None, within: None,
+            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![key; 16]).unwrap(), ops, guards: vec![], within: None,
         };
         let (receipt, _) = handle.adapter_submit(epoch, [7; 32], request, None, DecisionScope::unrestricted())
             .await.unwrap();
@@ -333,7 +333,6 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
     let put = |id: u8| Mutation::Put {
         table: table.clone(),
         row: PutRow {
-            bound_debits: Default::default(),
             id: vec![id], place: b"private".to_vec(), units: Default::default(),
             valid_from: None, valid_to: None, expires: None, columns: Default::default(),
         },
@@ -466,7 +465,7 @@ fn define_plain(name: &str) -> proto::Mutation {
         expires: Some(false), visible_by: Some(proto::table_def::VisibleBy::NoneNamed(proto::Empty {})),
         placement: Some(proto::table_def::Placement::Home(proto::Empty {})), ..Default::default()
     });
-    proto::Mutation { op: Some(op), bound_debits: Vec::new() }
+    proto::Mutation { op: Some(op) }
 }
 
 /// Whether a Submit reply carries an outcome its writer answered, not a session-ending refusal.
@@ -769,14 +768,13 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     let table = TableName::new("app", "owner_rows").unwrap();
     let submit = |retry, op| handle.adapter_submit(
         epoch, [7; 32], Submit { fence_lineage: None, blinding: None, database_id: LogId::of(database).bytes(),
-            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), ops: vec![op], guards: vec![], alternative: None, within: None },
+            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), ops: vec![op], guards: vec![], within: None },
         None, DecisionScope::unrestricted(),
     );
     let after = submit(1, Mutation::Define(TableDef {
         table: table.clone(), columns: vec![], indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
     })).await.unwrap().0.basis.position();
     let receipt = submit(2, Mutation::Put { table: table.clone(), row: PutRow {
-        bound_debits: Default::default(),
         id: b"one".to_vec(), place: b"orders".to_vec(), columns: Default::default(), units: Default::default(),
         valid_from: None, valid_to: None, expires: None,
     }}).await.unwrap().0;
@@ -1849,7 +1847,7 @@ mod writer_scope {
             database_id: Bytes::from_static(&TENANT.0),
             retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![3; 16].into())) }),
             mutations: vec![proto::Mutation {
-                bound_debits: Vec::new(),
+
                 op: Some(proto::mutation::Op::Define(proto::TableDef {
                     table: Some(table()), valid_mode: Some(proto::ValidMode::None as i32), expires: Some(false),
                     visible_by: Some(proto::table_def::VisibleBy::NoneNamed(proto::Empty {})),
@@ -2064,7 +2062,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         proto::SubmitRequest {
             database_id: DATABASE.as_bytes().to_vec().into(),
             retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![retry; 16].into())) }),
-            mutations: mutations.into_iter().map(|op| proto::Mutation { op: Some(op), bound_debits: Vec::new() }).collect(),
+            mutations: mutations.into_iter().map(|op| proto::Mutation { op: Some(op) }).collect(),
             rows,
             within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
         }
@@ -2353,23 +2351,12 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let submit_reply::Outcome::Applied(applied) = send(&mut client, first.clone()).await else { panic!("the put is recorded") };
 
         // The row is present, so the guard fails and the second arm is the one that would run.
-        let absent = || proto::Guard { guard: Some(proto::guard::Guard::Absent(proto::Predicate {
-            table: Some(table()), places: vec![Bytes::from_static(PLACE)], ..Default::default()
-        })), answer_recipe: Default::default() };
         let entries = (0u8..4).map(|kind| [rtdb_value::key_id::RECEIPT_DEPENDENCY, &[kind]].concat())
             .chain([rtdb_fold_core::erasure::dependency::withheld(), rtdb_value::key_id::RECEIPT_DEPENDENCY.to_vec()]);
         for (index, entry) in entries.enumerate() {
             let retry = 10 + 3 * u8::try_from(index).unwrap();
-            let alone = erase(retry, &[KEPT_UNIT, &entry]);
-            let conditional = |retry, mutations, on_false| proto::SubmitRequest {
-                alternative: Some(proto::Alternative {
-                    condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup { guards: vec![absent()] })), on_false,
-                }),
-                mutations, ..submit(retry, vec![], vec![])
-            };
-            let unselected = conditional(retry + 1, erase(0, &[&entry]).mutations, erase(0, &[KEPT_UNIT]).mutations);
-            let selected = conditional(retry + 2, erase(0, &[KEPT_UNIT]).mutations, erase(0, &[&entry]).mutations);
-            for request in [alone, unselected, selected] {
+            let request = erase(retry, &[KEPT_UNIT, &entry]);
+            {
                 let outcome = send(&mut client, request).await;
                 assert!(matches!(&outcome, submit_reply::Outcome::Refusal(proto::Refusal {
                     reason: Some(Reason::InvalidMutation(invalid)), ..
@@ -2805,7 +2792,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
                 }),
                 edit: Some(proto::row_deadline_edit::Edit::SetAtMicros(1_000_000)),
             })),
-            bound_debits: Vec::new(),
+
         }));
         assert!(matches!(send(&mut client, request).await, submit_reply::Outcome::Applied(_)));
         seat.maintenance().retained_root(None).await.unwrap();
@@ -3047,7 +3034,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
         // An erase beside a write is a write: refused whole while suspended, and nothing of it reaches the writer.
         let mut mixed = erase(10, &[ERASED_UNIT]);
-        mixed.mutations.push(proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::DeleteRow(proto::Delete { row: Some(proto::RowId {
+        mixed.mutations.push(proto::Mutation { op: Some(proto::mutation::Op::DeleteRow(proto::Delete { row: Some(proto::RowId {
             table: Some(table()), id: b"b".to_vec().into(), place: PLACE.to_vec().into(),
         }), units: Vec::new() })) });
         match send(&mut client, mixed).await {
@@ -3072,29 +3059,8 @@ use rtdb_adapter_server::data::service::DataRoutes;
             assert_eq!(count(&mut client, at).await, 1, "the row written before the suspension reads as erased at {at:?}");
         }
 
-        // A submit with no primary mutation whose alternative erases only is erasure too: the writer classifies it by
-        // the one function pool ingress wakes a parked suspended database by, so it is recorded while suspended.
-        let present = proto::Guard { guard: Some(proto::guard::Guard::Absent(proto::Predicate {
-            table: Some(table()), places: vec![Bytes::from_static(PLACE)], ..Default::default()
-        })), answer_recipe: Default::default() };
-        let alternative = proto::SubmitRequest {
-            mutations: Vec::new(),
-            alternative: Some(proto::Alternative {
-                condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup { guards: vec![present] })),
-                on_false: erase(12, &[KEPT_UNIT]).mutations,
-            }),
-            ..erase(12, &[KEPT_UNIT])
-        };
-        cell.pass_writes();
-        let alternative_at = match send(&mut client, alternative).await {
-            submit_reply::Outcome::Applied(applied) => {
-                assert!(applied.took_alternative, "the kept row is present, so the alternative erases: {applied:?}");
-                assert_eq!(applied.erasures.len(), 1, "one erasure id for the alternative's erase: {applied:?}");
-                applied.cut.unwrap().position.unwrap()
-            }
-            other => panic!("an erase-only alternative with no primary mutation is recorded while suspended: {other:?}"),
-        };
-        assert!(alternative_at > erased_at, "the alternative's erase moves the head");
+        let last = send(&mut client, erase(12, &[KEPT_UNIT])).await;
+        assert!(matches!(last, submit_reply::Outcome::Applied(_)));
         assert_eq!(count(&mut client, None).await, 0, "the kept row reads as erased");
         running.stop().await;
     }

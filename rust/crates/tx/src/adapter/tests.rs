@@ -1,8 +1,8 @@
 use rtdb_value::coord::LogCut;
 use rtdb_value::coord::LogId;
-use rtdb_typed::judge::{BatchOutcome, PreparedBatch, Resolution, SubmitJudge};
+use rtdb_typed::judge::{BatchOutcome, Resolution, SubmitJudge};
 
-use rtdb_typed::submit::{AddResult, Alternative, AssertionGroup, BoundedAddGroup, EraseUnits, HeldUnit, Hold, TableChanges, UnitVersion, VersionAt};
+use rtdb_typed::submit::{EraseUnits, HeldUnit, Hold, TableChanges, UnitVersion, VersionAt};
 use rtdb_index::lifecycle::{SectionCoverage, StageLease};
 use rtdb_typed::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::{ColumnDef, Defined, StagedIndex}};
 
@@ -10,12 +10,10 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_value::hash::Digest;
-use rtdb_typed::{model::{ColumnType, F64, Row, TableDef, TableName, ValidTime, Value, retention_hold_definition}, submit::{BoundedAdd, Branch, ChangeError, Condition, DeleteValidTime, ExpiryEntry, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineEdit, Submit, Term, WitnessError, Write, SWEEP_PRINCIPAL}};
+use rtdb_typed::{model::{ColumnType, Row, TableDef, TableName, ValidTime, Value, retention_hold_definition}, submit::{ChangeError, DeleteValidTime, ExpiryEntry, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineEdit, Submit, Term, WitnessError, Write, SWEEP_PRINCIPAL}};
 use rtdb_index::total::Overflow;
 use {rtdb_value::{coord::Version, place::row_key, timestamp::Timestamp}, rtdb_domain::scope::DecisionScope};
 use super::SubmitFrame;
-
-
 
 const DATABASE_ID: LogId = LogId::from_bytes([3; 32]);
 const PRINCIPAL: Digest = [8; 32];
@@ -162,7 +160,6 @@ impl Predecessor for View {
     fn ended_deadlines(&self, table: &TableName, key: &[u8], _: &[VersionAt]) -> Result<Vec<rtdb_typed::submit::HeldDeadline>, Refusal> {
         Ok(self.row_deadlines(table, Some(key))?.into_iter().filter(|held| self.ended.contains(held.role.as_str())).collect())
     }
-    fn arm_observations_loaded(&self, _: rtdb_typed::submit::Branch) -> bool { true }
     fn global_generation(&self, _: &rtdb_typed::submit::GlobalRef) -> Option<Version> { None }
     fn erases_in_parts(&self) -> bool { false }
     fn row_ends(&self, table: &TableName, key: &[u8]) -> Result<rtdb_typed::submit::RowEnds, Refusal> {
@@ -218,14 +215,13 @@ fn binding_view() -> View {
 }
 
 fn submit(ops: Vec<Mutation>) -> Submit {
-    Submit { fence_lineage: None, blinding: None, database_id: DATABASE_ID.bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: Vec::new(), ops, alternative: None, within: None }
+    Submit { fence_lineage: None, blinding: None, database_id: DATABASE_ID.bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: Vec::new(), ops, within: None }
 }
 
 fn put(id: &[u8], owner: &str) -> Mutation {
     Mutation::Put {
         table: table(),
         row: PutRow {
-            bound_debits: Default::default(),
             id: id.to_vec(),
             place: b"home".to_vec(),
             units: Default::default(),
@@ -285,7 +281,7 @@ fn an_absent_guard_refuses_once_a_visible_row_satisfies_its_predicate() {
 }
 
 #[test]
-fn typed_decisions_refuse_unreadable_guards_and_bounded_adds() {
+fn typed_decisions_refuse_unreadable_guards_and_atomic_adds() {
     use rtdb_domain::scope::{ScopeGrant, ScopeFilter};
 
     let mut protected = counter_row(1, None);
@@ -302,18 +298,13 @@ fn typed_decisions_refuse_unreadable_guards_and_bounded_adds() {
     absent.guards = vec![Guard::Absent { predicate: owner_is("ada") }];
     let mut unchanged = absent.clone();
     unchanged.guards = vec![Guard::Unchanged { predicate: owner_is("ada"), since: 3 }];
-    let mut conditional = submit(vec![]);
-    conditional.alternative = Some(Alternative {
-        condition: Condition::Adds(BoundedAddGroup::new(vec![counter(1, None)]).unwrap()),
-        on_false: vec![put(b"b", "bob")],
-    });
-    let add = submit(vec![Mutation::Add(counter(1, None))]);
+    let add = submit(vec![balance_delta(1)]);
     for scope in [ScopeFilter::PublicOnly, ScopeFilter::scoped(ScopeGrant {
         read: BTreeSet::from([b"other".to_vec()]),
         write: BTreeSet::from([b"private".to_vec()]),
     })] {
         let visibility = scope.for_decision();
-        for batch in [&absent, &unchanged, &conditional, &add] {
+        for batch in [&absent, &unchanged, &add] {
             let result = Judge::judge_at(&view, &visibility, PRINCIPAL, batch, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)));
             assert_eq!(result.unwrap_err(), Refusal::ProtectedRowUnreadable);
         }
@@ -321,9 +312,7 @@ fn typed_decisions_refuse_unreadable_guards_and_bounded_adds() {
 
     assert_eq!(decide(&view, &absent).unwrap_err(), Refusal::AssertFailed { guard: 0, competitor: Some(5) });
     assert_eq!(decide(&view, &unchanged).unwrap_err(), Refusal::AssertFailed { guard: 0, competitor: Some(4) });
-    for batch in [&conditional, &add] {
-        assert!(matches!(decide(&view, batch), Ok(Resolution::Append(_))));
-    }
+    assert!(matches!(decide(&view, &add), Ok(Resolution::Append(_))));
 
     view.changes.insert(table(), TableChanges { redacted: Some(Version(4)), ..TableChanges::default() });
     let visibility = ScopeFilter::PublicOnly.for_decision();
@@ -379,58 +368,8 @@ fn an_unchanged_guard_conflicts_with_a_later_image_its_predicate_matches() {
     assert_eq!(decide(&view, &batch).unwrap_err(), Refusal::AssertFailed { guard: 0, competitor: Some(5) }, "an erase changes the table whole");
 }
 
-#[test]
-fn a_clamped_add_applies_what_fits_and_a_refusing_add_refuses_past_its_bound() {
-    let add = |overflow| Mutation::Add(BoundedAdd {
-        bound_debits: Default::default(),
-        table: table(), place: b"home".to_vec(), id: b"a".to_vec(), column: "balance".to_owned(), delta: 7, min: 0, max: 5, overflow,
-        expires: None,
-        units_on_create: BTreeSet::new(),
-        bindings: Vec::new(),
-    });
-    let BatchOutcome::Writes { adds, writes, .. } = outcome(&defined(), &submit(vec![add(Overflow::Clamp)])) else { panic!("writes") };
-    assert_eq!(adds, vec![AddResult { mutation_ordinal: 0, effective_delta: 5 }]);
-    let Write::Put { row, .. } = &writes[0] else { panic!("a put") };
-    assert_eq!(row.columns.get("balance"), Some(&Value::Int64(5)));
-    assert_eq!(decide(&defined(), &submit(vec![add(Overflow::Refuse)])).unwrap_err(), Refusal::CounterBound { mutation: 0 });
-}
-
-#[test]
-fn a_failed_condition_takes_the_alternative() {
-    let add = BoundedAdd {
-        bound_debits: Default::default(),
-        table: table(), place: b"home".to_vec(), id: b"a".to_vec(), column: "balance".to_owned(), delta: -1, min: 0, max: 5,
-        overflow: Overflow::Refuse, expires: None,
-        units_on_create: BTreeSet::new(),
-        bindings: Vec::new(),
-    };
-    let mut batch = submit(vec![put(b"a", "ada")]);
-    batch.alternative = Some(Alternative {
-        condition: Condition::Adds(BoundedAddGroup::new(vec![add]).unwrap()),
-        on_false: vec![put(b"z", "zed")],
-    });
-    let BatchOutcome::Writes { branch, .. } = outcome(&defined(), &batch) else { panic!("writes") };
-    assert_eq!(branch, Branch::Alternative);
-    let mut guarded = submit(Vec::new());
-    guarded.alternative = Some(Alternative {
-        condition: Condition::Guards(AssertionGroup::new(vec![Guard::Absent { predicate: owner_is("ada") }]).unwrap()),
-        on_false: Vec::new(),
-    });
-    assert!(matches!(decide(&defined(), &guarded), Ok(Resolution::Validated { branch: Branch::Primary, .. })));
-}
-
 fn with_lifetime() -> View {
     View { definitions: [(table(), Defined::fresh(TableDef { expires: true, ..def() }))].into(), ..View::default() }
-}
-
-fn counter(delta: i64, expires: Option<i64>) -> BoundedAdd {
-    BoundedAdd {
-        bound_debits: Default::default(),
-        table: table(), place: b"home".to_vec(), id: b"c".to_vec(), column: "balance".to_owned(), delta, min: 0, max: 10,
-        overflow: Overflow::Refuse, expires,
-        units_on_create: BTreeSet::new(),
-        bindings: Vec::new(),
-    }
 }
 
 fn counter_row(balance: i64, expires: Option<i64>) -> Row {
@@ -446,346 +385,8 @@ fn holding(row: Row) -> View {
     view
 }
 
-fn added(view: &View, add: BoundedAdd) -> Row {
-    let BatchOutcome::Writes { writes, .. } = outcome(view, &submit(vec![Mutation::Add(add)])) else { panic!("writes") };
-    let Write::Put { row, .. } = &writes[0] else { panic!("a put") };
-    row.clone()
-}
-
-/// The slices of one counter in a table with valid time and a lifetime: `[from, to)`, the balance and the expiry.
-fn counter_slices(slices: &[(i64, i64, i64, Option<i64>)]) -> View {
-    let mut view = with_lifetime();
-    view.definitions.get_mut(&table()).unwrap().def.valid_mode = true.into();
-    let rows = slices.iter().map(|&(from, to, balance, expires)| Row {
-        valid: ValidTime { from, to: Some(to) }, ..counter_row(balance, expires)
-    }).collect::<Vec<_>>();
-    view.rows.insert((table(), row_key(b"home", b"c")), rows);
-    view
-}
-
-#[test]
-fn an_add_that_creates_a_row_leaves_the_live_slices_beside_it() {
-    for (slices, valid, balance) in [
-        (&[][..], ValidTime::ALWAYS, 1),
-        (&[(150, 200, 7, None), (100, 110, 5, None)][..], ValidTime { from: 110, to: Some(150) }, 1),
-        (&[(150, 200, 7, None), (115, 130, 6, Some(119)), (100, 110, 5, None)][..], ValidTime { from: 110, to: Some(150) }, 1),
-        (&[(150, 200, 7, Some(119)), (100, 110, 5, None)][..], ValidTime { from: 110, to: None }, 1),
-        (&[(150, 200, 7, None), (115, 130, 6, None), (100, 110, 5, None)][..], ValidTime { from: 115, to: Some(130) }, 7),
-    ] {
-        let view = counter_slices(slices);
-        let row = added(&view, counter(1, None));
-        assert_eq!((row.valid, &row.columns["balance"]), (valid, &Value::Int64(balance)));
-        let mut batch = submit(Vec::new());
-        batch.alternative = Some(Alternative {
-            condition: Condition::Adds(BoundedAddGroup::new(vec![counter(1, None)]).unwrap()),
-            on_false: Vec::new(),
-        });
-        let BatchOutcome::Writes { branch: Branch::Primary, writes, .. } = outcome(&view, &batch) else { panic!("writes") };
-        assert_eq!(writes, [Write::Put { table: table(), row }]);
-    }
-}
-
-#[test]
-fn an_add_creates_its_row_beside_the_slices_that_the_mutations_before_it_leave() {
-    let mut view = counter_slices(&[(150, 200, 7, None), (121, 140, 6, None), (100, 110, 5, None)]);
-    let erased = view.rows.get_mut(&(table(), row_key(b"home", b"c"))).unwrap().get_mut(1).unwrap();
-    erased.units.insert(b"unit/subject".to_vec());
-    view.unit_versions = vec![carrying(erased.clone(), 50)];
-    let Mutation::Put { row: slice, .. } = put(b"c", "ada") else { unreachable!("a put") };
-    let earlier = |from, to| Mutation::Put { table: table(), row: PutRow {
-        valid_from: Some(Instant::At(from)), valid_to: Some(Instant::At(to)), ..slice.clone()
-    } };
-    let retract = Mutation::Retract {
-        table: table(), place: b"home".to_vec(), id: b"c".to_vec(),
-        from: Some(Instant::At(100)), to: Some(Instant::At(110)), units: Default::default(),
-    };
-    for (before, from, to) in [
-        (Vec::new(), 110, 121),
-        (vec![earlier(112, 115)], 115, 121),
-        (vec![earlier(121, 125), earlier(145, 160)], 110, 121),
-        (vec![erase_of(b"unit/subject")], 110, 150),
-        (vec![retract, erase_of(b"unit/subject")], i64::MIN, 150),
-    ] {
-        let ops = before.into_iter().chain([Mutation::Add(counter(1, None))]).collect();
-        let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(ops)) else { panic!("writes") };
-        let Some(Write::Put { row, .. }) = writes.last() else { panic!("a put") };
-        assert_eq!(row.valid, ValidTime { from, to: Some(to) });
-        assert_eq!(row.columns["balance"], Value::Int64(1));
-    }
-}
-
-#[test]
-fn equal_counter_writes_preserve_the_selected_arm_and_result_site() {
-    use rtdb_typed::procedure::{ExecProcedure, Limits, Registry, Refusal as Rejected};
-    let sell = BoundedAdd { min: 1, ..counter(-1, None) };
-    let mut registry = Registry::default();
-    let digest = registry.register(vec![sell.clone()],
-        Limits { reads: 1, writes: 1, fuel: 4, memory_bytes: 4096 }, None).unwrap();
-    let call = || ExecProcedure {
-        digest, canonical_args: 1_i64.to_be_bytes(), database_id: DATABASE_ID.bytes(),
-        retry_key: submit(vec![]).retry_key, epoch: 1, within: None,
-    };
-    let registered = registry.bind(call()).unwrap();
-    assert_eq!(Registry::default().bind(call()), Err(Rejected::UnknownProcedure));
-    let fallback = Submit {
-        alternative: Some(Alternative {
-            condition: Condition::Adds(BoundedAddGroup::new(vec![BoundedAdd { min: 2, ..sell.clone() }]).unwrap()),
-            on_false: vec![Mutation::Add(sell.clone())],
-        }),
-        ..submit(vec![])
-    };
-    let field = |delta| submit(vec![Mutation::Delta(rtdb_typed::submit::FieldDelta {
-        table: table(), place: sell.place.clone(), id: sell.id.clone(), column: sell.column.clone(),
-        delta, min_bound: Some(1), max_bound: Some(10),
-    })]);
-    let two = holding(counter_row(2, None));
-    let expected = vec![Write::Put { table: table(), row: counter_row(1, None) }];
-    let result = [AddResult { mutation_ordinal: 0, effective_delta: -1 }];
-    assert!(matches!(outcome(&two, &registered),
-        BatchOutcome::Writes { branch: Branch::Primary, writes, condition_adds, adds, .. }
-            if writes == expected && condition_adds == result && adds.is_empty()));
-    assert!(matches!(outcome(&two, &fallback),
-        BatchOutcome::Writes { branch: Branch::Alternative, writes, condition_adds, adds, .. }
-            if writes == expected && condition_adds.is_empty() && adds == result));
-    assert!(matches!(outcome(&two, &field(-1)),
-        BatchOutcome::Writes { writes, adds, condition_adds, .. }
-            if writes == expected && adds.is_empty() && condition_adds.is_empty()));
-    assert!(matches!(outcome(&two, &field(0)),
-        BatchOutcome::Writes { writes, adds, .. }
-            if writes == [Write::Put { table: table(), row: counter_row(2, None) }] && adds.is_empty()));
-    assert!(matches!(outcome(&two, &submit(vec![Mutation::Add(counter(0, None))])),
-        BatchOutcome::Writes { writes, adds, .. }
-            if writes.is_empty() && adds == [AddResult { mutation_ordinal: 0, effective_delta: 0 }]));
-    let one = holding(counter_row(1, None));
-    assert!(matches!(outcome(&one, &registered),
-        BatchOutcome::Writes { branch: Branch::Alternative, writes, .. } if writes.is_empty()));
-    assert_eq!(decide(&one, &field(-1)).unwrap_err(), Refusal::CounterBound { mutation: 0 });
-    assert_eq!(decide(&defined(), &field(1)).unwrap_err(), Refusal::CounterBound { mutation: 0 });
-    let mut missing = counter_row(0, None);
-    missing.columns.remove("balance");
-    let view = holding(missing);
-    assert_eq!(decide(&view, &field(1)).unwrap_err(), Refusal::CounterType { mutation: 0 });
-    for opening in [&defined(), &view] {
-        assert_eq!(added(opening, counter(1, None)).columns["balance"], Value::Int64(1));
-    }
-}
-
-#[test]
-fn intake_counts_both_arms_but_work_follows_the_reached_checks() {
-    use rtdb_typed::submit::{FieldDelta, SubmitWork};
-    let view = holding(counter_row(8, None));
-    let absent = |owner| Guard::Absent { predicate: owner_is(owner) };
-    let delta = Mutation::Delta(FieldDelta {
-        table: table(), place: b"home".to_vec(), id: b"c".to_vec(), column: "balance".into(),
-        delta: -1, min_bound: Some(0), max_bound: None,
-    });
-    let mut request = Submit {
-        alternative: Some(Alternative {
-            condition: Condition::Adds(BoundedAddGroup::new(vec![counter(3, None)]).unwrap()),
-            on_false: vec![delta, Mutation::Observe(absent("bob"))],
-        }),
-        ..submit(vec![put(b"unused", "bob")])
-    };
-    let run = |request: &Submit| {
-        let work = SubmitWork::default();
-        let result = Judge::judge_at_reporting(&view, &DecisionScope::unrestricted(), PRINCIPAL,
-            request, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)), Some(&work));
-        (result, work.report())
-    };
-    assert_eq!(request.decision_records(), 4);
-    let (result, report) = run(&request);
-    let Ok(Resolution::Append(prepared)) = result else { panic!("expected the field update") };
-    assert!(matches!(prepared.outcome(), BatchOutcome::Writes { branch: Branch::Alternative, .. }));
-    assert_eq!((report.receipt_checks, report.guard_checks, report.mutation_checks), (1, 1, 2));
-    request.guards.push(absent("ada"));
-    assert_eq!(request.decision_records(), 5);
-    let (result, report) = run(&request);
-    assert!(matches!(result, Err(Refusal::AssertFailed { guard: 0, .. })));
-    assert_eq!((report.receipt_checks, report.guard_checks, report.mutation_checks), (1, 1, 0));
-}
-
-#[test]
-fn counter_creation_carries_its_units_and_respects_unit_closure() {
-    let subject = b"unit/subject".to_vec();
-    let add = BoundedAdd { units_on_create: [subject.clone()].into(), ..counter(1, None) };
-    assert_eq!(added(&defined(), add.clone()).units, BTreeSet::from([subject.clone()]));
-    let live = counter_row(2, None);
-    assert_eq!(added(&holding(live.clone()), add.clone()).units, live.units);
-    let mut view = defined();
-    view.erased.insert(subject.clone());
-    assert_eq!(decide(&view, &submit(vec![Mutation::Add(add.clone())])).unwrap_err(),
-        Refusal::Erased { mutation: 0, unit: subject.clone() });
-    let alternative = Alternative {
-        condition: Condition::Adds(BoundedAddGroup::new(vec![add]).unwrap()),
-        on_false: Vec::new(),
-    };
-    assert_eq!(decide(&view, &Submit { alternative: Some(alternative), ..submit(Vec::new()) }).unwrap_err(),
-        Refusal::Erased { mutation: 0, unit: subject }.at(rtdb_typed::submit::SubmitSite::Condition));
-}
-
-#[test]
-fn a_counter_group_keeps_every_delta_on_the_same_row() {
-    let add = BoundedAdd { units_on_create: [b"unit/subject".to_vec()].into(), ..counter(2, None) };
-    let second = BoundedAdd { column: "other".into(), delta: 3, ..add.clone() };
-    let mut view = defined();
-    view.definitions.get_mut(&table()).unwrap().def.columns.push(ColumnDef {
-        name: "other".into(), ty: ColumnType::Int64, nullable: true, backfill: None,
-    });
-    let guarded = |members| Submit {
-        alternative: Some(Alternative {
-            condition: Condition::Adds(BoundedAddGroup::new(members).unwrap()),
-            on_false: Vec::new(),
-        }),
-        ..submit(Vec::new())
-    };
-    let BatchOutcome::Writes { branch: Branch::Primary, writes, .. } =
-        outcome(&view, &guarded(vec![add.clone(), second.clone()])) else { panic!("primary writes") };
-    let Some(Write::Put { row, .. }) = writes.last() else { panic!("a put") };
-    assert_eq!(view.row_reads.get(), 1);
-    assert_eq!(row.units, add.units_on_create);
-    assert_eq!(row.columns["balance"], Value::Int64(2));
-    assert_eq!(row.columns["other"], Value::Int64(3));
-    let wrong = BoundedAdd { units_on_create: [b"unit/another".to_vec()].into(), ..second };
-    assert_eq!(decide(&view, &guarded(vec![add, wrong])).unwrap_err(),
-        Refusal::InvalidMutation { mutation: 1 }.at(rtdb_typed::submit::SubmitSite::Condition));
-}
-
-#[test]
-fn shared_opening_keeps_interleaved_ordinals_and_checks_expiry_before_merging() {
-    let mut view = holding(counter_row(4, Some(120)));
-    view.definitions.get_mut(&table()).unwrap().def.columns.push(ColumnDef {
-        name: "other".into(), ty: ColumnType::Int64, nullable: true, backfill: None,
-    });
-    let request = |expiry| Submit {
-        alternative: Some(Alternative {
-            condition: Condition::Adds(BoundedAddGroup::new(vec![
-                counter(2, Some(180)),
-                BoundedAdd { id: b"d".to_vec(), ..counter(0, None) },
-                BoundedAdd { column: "other".into(), ..counter(3, Some(expiry)) },
-            ]).unwrap()),
-            on_false: Vec::new(),
-        }),
-        ..submit(Vec::new())
-    };
-    assert!(matches!(decide(&view, &request(120)), Ok(Resolution::Validated { branch: Branch::Alternative, .. })));
-    assert_eq!(view.row_reads.get(), 2);
-    let Resolution::Append(batch) = decide(&view, &request(130)).unwrap() else { panic!("primary") };
-    assert_eq!(view.row_reads.get(), 4);
-    let frame = SubmitFrame::from_batch(batch).encode().unwrap();
-    let decoded = SubmitFrame::decode(&frame).unwrap();
-    let BatchOutcome::Writes { writes, .. } = decoded.outcome() else { panic!("writes") };
-    let Write::Put { row, .. } = &writes[2] else { panic!("composed row") };
-    assert_eq!(row.expires, Some(180));
-    assert_eq!(row.columns["balance"], Value::Int64(2));
-    assert_eq!(row.columns["other"], Value::Int64(3));
-    let RetainedReceipt::Comparable { recorded: Recorded::Applied { condition_adds, .. }, .. } =
-        decoded.retained_receipt(decoded.head(), rtdb_typed::submit::batch_digest(&frame)).unwrap()
-        else { panic!("recorded condition") };
-    assert_eq!(condition_adds, [
-        AddResult { mutation_ordinal: 0, effective_delta: 2 },
-        AddResult { mutation_ordinal: 1, effective_delta: 0 },
-        AddResult { mutation_ordinal: 2, effective_delta: 3 },
-    ]);
-}
-
-#[test]
-fn conditional_add_receipts_keep_the_group_and_selected_arm_separate() {
-    let subject = b"unit/subject".to_vec();
-    let mint = BoundedAdd { units_on_create: [subject.clone()].into(), ..counter(1, Some(160)) };
-    let other = BoundedAdd {
-        id: b"other".to_vec(), units_on_create: [b"unit/another".to_vec()].into(), ..counter(0, Some(210))
-    };
-    let fallback = BoundedAdd { id: b"fallback".to_vec(), ..counter(3, None) };
-    let request = Submit {
-        alternative: Some(Alternative {
-            condition: Condition::Adds(BoundedAddGroup::new(vec![mint.clone(), other]).unwrap()),
-            on_false: vec![Mutation::Add(fallback)],
-        }),
-        ..submit(vec![Mutation::Add(counter(2, None))])
-    };
-    let Resolution::Append(batch) = decide(&with_lifetime(), &request).unwrap() else { panic!("append") };
-    let frame = SubmitFrame::from_batch(batch).encode().unwrap();
-    let evidence = SubmitFrame::decode(&frame).unwrap();
-    let BatchOutcome::Writes { writes, .. } = evidence.outcome() else { panic!("writes") };
-    let Write::Put { row: created, .. } = &writes[0] else { panic!("the first condition add mints a row") };
-    assert_eq!((created.units.clone(), created.expires), (BTreeSet::from([subject]), Some(160)));
-    let Write::Put { row: created, .. } = &writes[1] else { panic!("the zero delta also mints its row") };
-    assert_eq!((created.units.clone(), created.expires), (BTreeSet::from([b"unit/another".to_vec()]), Some(210)));
-    let digest = rtdb_typed::submit::batch_digest(&frame);
-    let receipt = evidence.retained_receipt(evidence.head(), digest).unwrap();
-    let RetainedReceipt::Comparable { recorded: Recorded::Applied { branch, condition_adds, adds, .. }, .. } =
-        receipt else { panic!("applied receipt") };
-    assert_eq!(branch, Branch::Primary);
-    assert_eq!(condition_adds, [
-        AddResult { mutation_ordinal: 0, effective_delta: 1 },
-        AddResult { mutation_ordinal: 1, effective_delta: 0 },
-    ]);
-    assert_eq!(adds, [AddResult { mutation_ordinal: 0, effective_delta: 2 }]);
-
-    let BatchOutcome::Writes { branch, condition_adds, adds, .. } =
-        outcome(&holding(counter_row(10, None)), &request) else { panic!("fallback writes") };
-    assert_eq!(branch, Branch::Alternative);
-    assert!(condition_adds.is_empty());
-    assert_eq!(adds, [AddResult { mutation_ordinal: 0, effective_delta: 3 }]);
-}
-
-#[test]
-fn conditional_add_refusals_name_the_condition_or_the_mutation_arm() {
-    use rtdb_typed::submit::SubmitSite;
-
-    let fails = || Mutation::Add(counter(11, None));
-    let request = |condition| Submit {
-        alternative: Some(Alternative {
-            condition: Condition::Adds(BoundedAddGroup::new(vec![condition]).unwrap()),
-            on_false: vec![fails()],
-        }),
-        ..submit(vec![fails()])
-    };
-    let reason = Refusal::CounterBound { mutation: 0 };
-    let view = defined();
-    assert_eq!(decide(&view, &request(counter(1, None))).unwrap_err(), reason.clone().at(SubmitSite::Primary));
-    assert_eq!(decide(&view, &request(counter(11, None))).unwrap_err(), reason.at(SubmitSite::Alternative));
-    let malformed = BoundedAdd { column: "owner".into(), ..counter(1, None) };
-    assert_eq!(decide(&view, &request(malformed)).unwrap_err(),
-        Refusal::CounterType { mutation: 0 }.at(SubmitSite::Condition));
-}
-
-#[test]
-fn an_add_onto_an_expired_unswept_row_starts_from_zero_on_a_fresh_row() {
-    let row = added(&holding(counter_row(4, Some(110))), counter(1, Some(200)));
-    assert_eq!(row.columns, BTreeMap::from([("balance".to_owned(), Value::Int64(1))]), "nothing of the expired row survives");
-    assert_eq!(row.expires, Some(200));
-    let live = added(&holding(counter_row(4, Some(130))), counter(1, Some(200)));
-    assert_eq!(live.columns.get("balance"), Some(&Value::Int64(5)), "a row live at the commit continues its count");
-}
-
-#[test]
-fn an_add_expiring_at_or_before_its_commit_on_an_expired_row_refuses_expired_and_bounds_from_zero() {
-    let expired = holding(counter_row(9, Some(120)));
-    assert_eq!(decide(&expired, &submit(vec![Mutation::Add(counter(1, Some(120)))])).unwrap_err(), Refusal::Expired { mutation: 0 });
-    assert_eq!(added(&expired, counter(1, Some(121))).columns.get("balance"), Some(&Value::Int64(1)), "9 + 1 is within 10 only from zero");
-}
-
-#[test]
-fn a_counter_created_by_an_add_takes_its_expiry_and_an_expiry_only_rises() {
-    assert_eq!(added(&with_lifetime(), counter(1, Some(200))).expires, Some(200));
-    assert_eq!(added(&with_lifetime(), counter(1, None)).expires, None);
-    assert_eq!(added(&holding(counter_row(1, Some(300))), counter(1, Some(200))).expires, Some(300), "a lower expiry is ignored");
-    assert_eq!(added(&holding(counter_row(1, Some(300))), counter(1, Some(400))).expires, Some(400));
-    assert_eq!(added(&holding(counter_row(1, Some(300))), counter(1, None)).expires, Some(300));
-    assert_eq!(added(&holding(counter_row(1, None)), counter(1, Some(400))).expires, None, "no expiry is later than every instant");
-    let raised = added(&holding(counter_row(1, Some(300))), counter(0, Some(400)));
-    assert_eq!((raised.expires, raised.columns.get("balance")), (Some(400), Some(&Value::Int64(1))), "a zero add still raises it");
-}
-
-#[test]
-fn an_add_with_an_expiry_into_a_table_without_a_lifetime_is_invalid() {
-    assert_eq!(decide(&defined(), &submit(vec![Mutation::Add(counter(1, Some(200)))])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
-}
-
 #[test]
 fn a_write_already_expired_at_its_commit_refuses_expired() {
-    assert_eq!(decide(&with_lifetime(), &submit(vec![Mutation::Add(counter(1, Some(120)))])).unwrap_err(), Refusal::Expired { mutation: 0 });
     let Mutation::Put { table, mut row } = put(b"a", "ada") else { unreachable!() };
     row.expires = Some(Instant::At(110));
     let late = Mutation::Put { table: table.clone(), row: row.clone() };
@@ -794,36 +395,6 @@ fn a_write_already_expired_at_its_commit_refuses_expired() {
     assert_eq!(decide(&with_lifetime(), &submit(vec![Mutation::Put { table: table.clone(), row: row.clone() }])).unwrap_err(), Refusal::Expired { mutation: 0 });
     row.expires = Some(Instant::CommitTime { plus_micros: 1 });
     assert!(matches!(decide(&with_lifetime(), &submit(vec![Mutation::Put { table, row }])), Ok(Resolution::Append(_))));
-}
-
-#[test]
-fn a_condition_whose_add_would_write_an_expired_row_is_false() {
-    let mut batch = submit(vec![put(b"a", "ada")]);
-    batch.alternative = Some(Alternative {
-        condition: Condition::Adds(BoundedAddGroup::new(vec![counter(1, Some(120))]).unwrap()),
-        on_false: vec![put(b"z", "zed")],
-    });
-    let BatchOutcome::Writes { branch, .. } = outcome(&with_lifetime(), &batch) else { panic!("writes") };
-    assert_eq!(branch, Branch::Alternative);
-    for (opening, expected) in [(Some(120), Branch::Alternative), (Some(121), Branch::Primary), (None, Branch::Primary)] {
-        let BatchOutcome::Writes { branch, writes, condition_adds, .. } =
-            outcome(&holding(counter_row(3, opening)), &batch) else { panic!("writes") };
-        assert_eq!(branch, expected);
-        if expected == Branch::Primary {
-            let Write::Put { row, .. } = &writes[0] else { panic!("condition write") };
-            assert_eq!(row.expires, opening);
-            assert_eq!(row.columns["balance"], Value::Int64(4));
-            assert_eq!(condition_adds, [AddResult { mutation_ordinal: 0, effective_delta: 1 }]);
-        } else {
-            assert!(condition_adds.is_empty());
-        }
-    }
-    batch.alternative = Some(Alternative {
-        condition: Condition::Adds(BoundedAddGroup::new(vec![counter(-1, Some(200))]).unwrap()),
-        on_false: vec![put(b"z", "zed")],
-    });
-    let BatchOutcome::Writes { branch, .. } = outcome(&holding(counter_row(3, Some(110))), &batch) else { panic!("writes") };
-    assert_eq!(branch, Branch::Alternative, "an expired counter reads zero, so taking one leaves its bounds");
 }
 
 #[test]
@@ -934,32 +505,6 @@ fn an_erase_by_unit_erases_exactly_the_versions_carrying_it_and_copies_held_vers
     assert!(writes.contains(&erased(b"b", 40, false)), "an older version carrying the unit is erased alone");
     assert!(!writes.iter().any(|write| matches!(write, Write::Put { table: written, .. } if *written == table())),
         "no surviving version is put back: it was never erased");
-}
-
-#[test]
-fn an_add_cannot_create_a_held_copy_attached_to_a_subject() {
-    use rtdb_typed::submit::SubmitSite;
-
-    let held = retention_hold_definition();
-    let table = held.table.clone();
-    let mut view = defined();
-    view.definitions.insert(table.clone(), Defined::fresh(held));
-    let add = BoundedAdd {
-        table,
-        column: "origin".to_owned(),
-        units_on_create: [b"unit/subject".to_vec()].into(),
-        ..counter(1, None)
-    };
-    let invalid = Refusal::InvalidMutation { mutation: 0 };
-    let ordinary = submit(vec![Mutation::Add(add.clone())]);
-    assert_eq!(decide(&view, &ordinary).unwrap_err(), invalid);
-
-    let mut conditional = submit(vec![]);
-    conditional.alternative = Some(Alternative {
-        condition: Condition::Adds(BoundedAddGroup::new(vec![add]).unwrap()),
-        on_false: vec![],
-    });
-    assert_eq!(decide(&view, &conditional).unwrap_err(), invalid.at(SubmitSite::Condition));
 }
 
 #[test]
@@ -1254,7 +799,7 @@ fn a_put_of_a_copy_carries_the_unit_of_the_record_that_its_image_and_its_row_nam
     let copy = rtdb_typed::judge::held_copy(&hold, &carrying(source.clone(), 50), &source, &BTreeSet::new(), None);
     assert_eq!(copy.units, rtdb_typed::erase::held_attachments(b"hold", &source));
     let put = |copy: Row| submit(vec![Mutation::Put { table: held.table.clone(), row: PutRow {
-        bound_debits: Default::default(), id: copy.id, place: copy.place, units: copy.units, valid_from: None, valid_to: None, expires: None,
+        id: copy.id, place: copy.place, units: copy.units, valid_from: None, valid_to: None, expires: None,
         columns: copy.columns.into_iter().map(|(name, value)| (name, Term::Value(value))).collect(),
     } }]);
     assert!(decide(&view, &put(copy.clone())).is_ok());
@@ -1548,17 +1093,6 @@ fn a_second_schema_mutation_of_one_table_is_refused_at_its_ordinal() {
 }
 
 #[test]
-fn the_conflicting_alternative_stage_names_its_own_mutation_site() {
-    let mut batch = submit(vec![Mutation::Define(def())]);
-    batch.alternative = Some(Alternative {
-        condition: Condition::Guards(AssertionGroup::new(vec![Guard::Absent { predicate: owner_is("ada") }]).unwrap()),
-        on_false: vec![stage_op(def(), b"first", 200)],
-    });
-    assert_eq!(decide(&defined(), &batch).unwrap_err(),
-        Refusal::InvalidMutation { mutation: 0 }.at(rtdb_typed::submit::SubmitSite::Alternative));
-}
-
-#[test]
 fn stage_requires_a_future_lease_with_an_owner_at_most_sixty_four_bytes() {
     for lease in [StageLease { owner: vec![1; 65], expires_at_micros: 200 }, StageLease { owner: Vec::new(), expires_at_micros: 120 }] {
         let stage = Mutation::PrepareIndex { def: def(), lease };
@@ -1782,7 +1316,6 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         fn ended_deadlines(&self, table: &TableName, key: &[u8], erased: &[VersionAt]) -> Result<Vec<rtdb_typed::submit::HeldDeadline>, Refusal> {
             self.0.ended_deadlines(table, key, erased)
         }
-        fn arm_observations_loaded(&self, _: rtdb_typed::submit::Branch) -> bool { true }
         fn global_generation(&self, _: &rtdb_typed::submit::GlobalRef) -> Option<Version> { None }
         fn binding_time(&self) -> rtdb_typed::erase::binding::BindingTime { Default::default() }
         fn binding_adoption(&self) -> Option<&rtdb_typed::erase::binding::AdoptionEvidence> { None }
@@ -1861,87 +1394,6 @@ fn ordered_binding_blindly_attaches_one_incarnation_and_preserves_generation_uni
     assert_eq!(judge(&view, &retry).unwrap_err(), Refusal::BindingClosed {
         mutation: 0, binding_ref_index: 0, binding_ref: exact,
     });
-}
-
-#[test]
-fn ordered_binding_creates_a_bound_counter_and_keeps_a_live_one_inside_its_unit() {
-    use rtdb_typed::erase::binding::{self, BindingDecision, BindingEvidence, BindingIntent, BindingRef, BoundUnit};
-
-    let unit = BoundUnit::new_dated(54, 0, [23; 10]).unwrap();
-    let binding = BindingRef { place: b"singleton".to_vec(), subject: [42; 32], intent: BindingIntent::Propose(unit) };
-    let mut view = binding_view();
-    let point = binding.point(54);
-    view.bindings.insert(binding.key(), BindingEvidence::Vacant { point });
-    let created = BoundedAdd { units_on_create: [b"unit/subject".to_vec()].into(), bindings: vec![binding.clone()], ..counter(1, None) };
-    let Resolution::Append(batch) = decide_with(&view, &submit(vec![Mutation::Add(created.clone())])).unwrap()
-        else { panic!("a bound counter") };
-    let BatchOutcome::Writes { writes, bindings, adds, .. } = batch.outcome() else { panic!("writes") };
-    let [Write::Put { table: live, .. }, Write::Put { table: carrier, row }] = writes.as_slice()
-        else { panic!("one binding and its counter") };
-    assert_eq!((live, carrier), (&binding::table(), &table()));
-    assert_eq!(row.units, BTreeSet::from([b"unit/subject".to_vec(), unit.bytes()]));
-    assert_eq!(row.columns["balance"], Value::Int64(1));
-    assert_eq!(adds.len(), 1);
-    assert_eq!(bindings[0].carrier.bytes.as_ref(), row.key().as_slice());
-    assert_eq!(bindings[0].verdict, binding::CarrierBindingVerdict::Binding {
-        decision: BindingDecision::Create(unit), adopted_from: None,
-    });
-
-    // The bound is checked first, and a refused add orders no binding.
-    assert_eq!(decide_with(&view, &submit(vec![Mutation::Add(BoundedAdd { delta: 11, ..created.clone() })])).unwrap_err(),
-        Refusal::CounterBound { mutation: 0 });
-    // A bound unit is never accepted as a raw creation unit.
-    let raw = BoundedAdd { units_on_create: [unit.bytes()].into(), ..counter(1, None) };
-    assert_eq!(decide_with(&view, &submit(vec![Mutation::Add(raw)])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
-    // A condition's add binds nothing.
-    assert!(BoundedAddGroup::new(vec![created]).is_none());
-
-    // A live counter in the unit moves under the incumbent, and even a zero delta writes its carrier.
-    view.bindings.insert(binding.key(), BindingEvidence::Live { point, unit });
-    let mut counted = counter_row(2, None);
-    counted.units = BTreeSet::from([unit.bytes()]);
-    view.rows.insert((table(), counted.key()), vec![counted.clone()]);
-    let exact = BoundedAdd {
-        bindings: vec![BindingRef { intent: BindingIntent::Existing(unit), ..binding.clone() }], ..counter(1, None)
-    };
-    for (delta, balance) in [(1, 3), (0, 2)] {
-        let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![Mutation::Add(BoundedAdd { delta, ..exact.clone() })]))
-            else { panic!("writes") };
-        let [Write::Put { row, .. }] = writes.as_slice() else { panic!("the counter alone") };
-        assert_eq!(row.units, counted.units);
-        assert_eq!(row.columns["balance"], Value::Int64(balance));
-    }
-
-    // A live counter outside the unit would survive its erasure.
-    let bare = Row { units: Default::default(), ..counted.clone() };
-    view.rows.insert((table(), bare.key()), vec![bare]);
-    assert_eq!(decide_with(&view, &submit(vec![Mutation::Add(exact.clone())])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
-
-    // A closed binding refuses the add, as it refuses a bound put.
-    view.rows.insert((table(), counted.key()), vec![counted]);
-    view.bindings.insert(binding.key(), BindingEvidence::Vacant { point });
-    assert_eq!(decide_with(&view, &submit(vec![Mutation::Add(exact.clone())])).unwrap_err(), Refusal::BindingClosed {
-        mutation: 0, binding_ref_index: 0, binding_ref: exact.bindings[0].clone(),
-    });
-}
-
-#[test]
-fn ordered_binding_does_not_read_an_unused_arm() {
-    use rtdb_typed::erase::binding::{BindingIntent, BindingRef, BoundUnit};
-    use rtdb_domain::scope::WriteLabels;
-    let view = binding_view();
-    let Mutation::Put { table, row } = put(b"a", "writer") else { unreachable!() };
-    let mut request = submit(vec![put(b"b", "selected")]);
-    request.alternative = Some(Alternative {
-        condition: Condition::Guards(AssertionGroup::new(vec![Guard::Absent { predicate: owner_is("absent") }]).unwrap()),
-        on_false: vec![Mutation::PutBound { table, row, bindings: vec![BindingRef {
-            place: b"unread".to_vec(), subject: [42; 32], intent: BindingIntent::Propose(BoundUnit::new_dated(54, 0, [3; 10]).unwrap()),
-        }] }],
-    });
-    let visibility = DecisionScope::unrestricted().with_write_labels(WriteLabels::Only([b"home".to_vec()].into()));
-    let Resolution::Append(batch) = Judge::judge_at(&view, &visibility, PRINCIPAL, &request,
-        Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120))).unwrap() else { panic!("expected selected put") };
-    assert!(matches!(batch.outcome(), BatchOutcome::Writes { branch: Branch::Primary, writes, .. } if writes.len() == 1));
 }
 
 #[test]
@@ -2072,7 +1524,7 @@ fn a_write_needs_a_label_that_the_caller_may_write() {
         assert_eq!(judged(&by_column, b"team", labelled(b"new", label)).unwrap_err(), Refusal::ProtectedRowUnreadable);
     }
     // The caller reads the held row, whose label is `other`.
-    for op in [removed(b"c"), Mutation::Add(counter(1, None))] {
+    for op in [removed(b"c"), balance_delta(1)] {
         assert_eq!(judged(&by_column, b"team", op.clone()).unwrap_err(), Refusal::ProtectedRowUnreadable);
         assert!(matches!(judged(&by_column, b"other", op), Ok(Resolution::Append(_))));
     }
@@ -2095,16 +1547,10 @@ fn a_write_needs_a_label_that_the_caller_may_write() {
     assert!(matches!(judged(&versioned, b"other", retract), Ok(Resolution::Append(_))));
 
     let by_place = view("_place");
-    for op in [put(b"new", "ada"), removed(b"absent"), Mutation::Add(BoundedAdd { id: b"absent".to_vec(), ..counter(1, None) })] {
+    for op in [put(b"new", "ada"), removed(b"absent"), Mutation::AtomicAdd(rtdb_typed::submit::AtomicAdd { table: table(), place: b"home".to_vec(), id: b"absent".to_vec(), column: "balance".into(), delta: 1, min: None, max: None })] {
         assert_eq!(judged(&by_place, b"team", op).unwrap_err(), Refusal::ProtectedRowUnreadable);
     }
     assert!(matches!(judged(&by_place, b"home", put(b"new", "ada")), Ok(Resolution::Append(_))));
-    let grouped = |adds| Submit {
-        alternative: Some(Alternative { condition: Condition::Adds(BoundedAddGroup::new(adds).unwrap()), on_false: vec![] }), ..submit(vec![])
-    };
-    assert_eq!(judge_scoped(&by_place, &scoped(b"home", b"team"), &grouped(vec![counter(1, None)])).unwrap_err(),
-        Refusal::ProtectedRowUnreadable);
-
     // A deadline ends its row, so an edit of one is judged as a delete is.
     let cancel = |id: &[u8]| {
         let Mutation::RowDeadline(mut deadline) = arm(id, 0) else { unreachable!() };
@@ -2137,23 +1583,13 @@ fn a_governed_row_needs_a_label_whoever_writes_it() {
         row.id = b"first".to_vec();
         submit(vec![Mutation::Put { table, row }, op.clone()])
     };
-    let created = Mutation::Add(counter(1, None));
-    let grouped = Submit {
-        alternative: Some(Alternative {
-            condition: Condition::Adds(BoundedAddGroup::new(vec![counter(1, None)]).unwrap()), on_false: vec![],
-        }),
-        ..submit(vec![])
-    };
-    for op in unlabelled.iter().chain([&created]) {
+    for op in unlabelled.iter() {
         assert!(matches!(decide(&view, &submit(vec![op.clone()])), Ok(Resolution::Append(_))), "no column governs the table");
     }
     view.label_columns.insert(table(), "label".to_owned());
-    for op in unlabelled.iter().chain([&created]) {
+    for op in unlabelled.iter() {
         assert_eq!(decide(&view, &second(op)).unwrap_err(), Refusal::InvalidMutation { mutation: 1 });
     }
-    assert_eq!(decide(&view, &grouped).unwrap_err(),
-        Refusal::InvalidMutation { mutation: 0 }.at(rtdb_typed::submit::SubmitSite::Condition));
-
     // A row stored without a label can be deleted and replaced by a row with one. An edit that keeps it without is refused.
     let stored = counter_row(5, None);
     view.rows.insert((table(), stored.key()), vec![stored]);
@@ -2163,7 +1599,7 @@ fn a_governed_row_needs_a_label_whoever_writes_it() {
     for op in [removed, Mutation::Put { table: named, row }] {
         assert!(matches!(decide(&view, &submit(vec![op])), Ok(Resolution::Append(_))));
     }
-    for op in [created, balance_delta(1)] {
+    for op in [balance_delta(1)] {
         assert_eq!(decide(&view, &submit(vec![op])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
     }
 }
@@ -2212,14 +1648,6 @@ fn a_guard_pinned_to_keys_the_request_writes_with_admitted_labels_may_disclose_t
     let write_only = scoped(b"elsewhere", b"home");
     assert_eq!(judge_scoped(&view(true), &write_only, &written).unwrap_err(), Refusal::ProtectedRowUnreadable);
     assert!(matches!(judge_scoped(&view(false), &write_only, &written).unwrap(), Resolution::Append(_)));
-
-    let mut other_arm = submit(vec![put(b"b", "bob")]);
-    other_arm.guards = written.guards.clone();
-    other_arm.alternative = Some(Alternative {
-        condition: Condition::Adds(BoundedAddGroup::new(vec![counter(1, None)]).unwrap()),
-        on_false: vec![put(b"a", "bob")],
-    });
-    assert_eq!(judge_scoped(&view(true), &write_only, &other_arm).unwrap_err(), Refusal::ProtectedRowUnreadable);
 
     let unauthorized = scoped(b"elsewhere", b"elsewhere");
     for present in [false, true] {
@@ -2330,7 +1758,7 @@ fn ordered_adoption_requires_live_descendant_evidence_and_checks_parent_closure(
         ..Default::default()
     });
     assert_eq!(decide_with(&view, &request).unwrap_err(),
-        Refusal::DescendantBindingUnread { bindings: vec![binding.clone()], branch: Branch::Primary });
+        Refusal::DescendantBindingUnread { bindings: vec![binding.clone()] });
 
     view.binding_adoption.as_mut().unwrap().probes.insert(binding.clone(),
         DescendantBindingProbe::Live { unit, issued: Version(8), basis: BTreeMap::new() });
@@ -2371,15 +1799,6 @@ fn ordered_binding_parks_both_blind_intents_until_the_incumbent_settles() {
     view.bindings.insert(binding.key(), BindingEvidence::Freezing);
     assert_eq!(judge(&view, &resolve).unwrap_err(), Refusal::BindingParked);
     assert_eq!(judge(&view, &existing).unwrap_err(), Refusal::BindingParked);
-    let conditional = Submit {
-        alternative: Some(Alternative {
-            condition: Condition::Guards(AssertionGroup::new(vec![Guard::Absent { predicate: owner_is("absent") }]).unwrap()),
-            on_false: vec![put(b"other", "alternative")],
-        }),
-        ..resolve.clone()
-    };
-    assert_eq!(judge(&view, &conditional).unwrap_err(), Refusal::BindingParked);
-
     view.bindings.insert(binding.key(), BindingEvidence::Live { point, unit: old });
     assert_eq!(judge(&view, &resolve).unwrap_err(), Refusal::BindingConflict {
         mutation: 0, current: old, binding_ref_index: 0, binding_ref: binding.clone(),
@@ -2526,15 +1945,6 @@ fn arming_a_deadline_on_a_row_absent_at_the_commit_refuses_row_absent() {
         "a row the batch removes is absent at its commit, whatever the order");
     let BatchOutcome::Writes { row_deadlines, .. } = outcome(&view, &submit(vec![arm(b"a", 500)])) else { panic!("writes") };
     assert!(row_deadlines[0].armed.is_some(), "a row present at the commit takes a deadline");
-}
-
-#[test]
-fn arming_a_deadline_on_a_row_the_same_submit_creates_is_accepted() {
-    let BatchOutcome::Writes { row_deadlines, .. } = outcome(&defined(), &submit(vec![put(b"a", "ada"), arm(b"a", 500)])) else { panic!("writes") };
-    assert_eq!(row_deadlines.len(), 1);
-    let add = Mutation::Add(counter(1, Some(900)));
-    let BatchOutcome::Writes { row_deadlines, .. } = outcome(&with_lifetime(), &submit(vec![add, arm(b"c", 500)])) else { panic!("writes") };
-    assert!(row_deadlines[0].armed.is_some(), "a row an add creates is present");
 }
 
 #[test]
@@ -2764,7 +2174,7 @@ fn a_retract_tombstones_only_live_intersections_and_keeps_deadlines_outside_them
         table: table(), place: b"home".to_vec(), id: b"a".to_vec(),
         from: Some(Instant::At(110)), to: Some(Instant::At(135)), units: Default::default(),
     }]);
-    assert!(matches!(decide(&view, &only_gap), Ok(Resolution::Validated { branch: Branch::Primary, .. })));
+    assert!(matches!(decide(&view, &only_gap), Ok(Resolution::Validated { .. })));
 }
 
 #[test]
@@ -2791,57 +2201,15 @@ fn a_program_generation_is_an_ordinary_row_scoped_unchanged_guard() {
 fn a_publication_closes_units_over_all_of_its_parts() {
     use crate::publication::{self, Part};
     let subject = b"unit/subject".to_vec();
-    let write = Part::new(Vec::new(), vec![put_in(b"a", &[&subject])], None).unwrap();
+    let write = Part::new(Vec::new(), vec![put_in(b"a", &[&subject])]).unwrap();
     let erase = Part::new(Vec::new(), vec![Mutation::Erase(EraseUnits {
         units: BTreeSet::from([subject.clone()]), permit: [1; 32], hold: None,
         requested_at: None,
-    })], None).unwrap();
+    })]).unwrap();
     for (mutation, parts) in [(0, [&write, &erase]), (1, [&erase, &write])] {
         let submit = publication::join(DATABASE_ID, rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, parts).unwrap();
         assert_eq!(decide(&defined(), &submit).unwrap_err(), Refusal::Erased { mutation, unit: subject.clone() });
     }
-}
-
-#[test]
-fn a_publication_selects_one_arm_for_all_of_its_parts() {
-    use crate::publication::{self, Part, PartError};
-    let fragment = |counter: BoundedAdd, primary, fallback| Part::new(
-        Vec::new(), vec![put(primary, "primary")], Some(Alternative {
-            condition: Condition::Adds(BoundedAddGroup::new(vec![counter]).unwrap()),
-            on_false: vec![put(fallback, "fallback")],
-        }),
-    ).unwrap();
-    let first = fragment(counter(1, None), b"a", b"x");
-    let second = fragment(BoundedAdd { id: b"d".to_vec(), ..counter(-1, None) }, b"b", b"y");
-    let request = publication::join(DATABASE_ID, rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, [&first, &second]).unwrap();
-    let BatchOutcome::Writes { branch: Branch::Alternative, writes, .. } = outcome(&defined(), &request)
-        else { panic!("fallback writes") };
-    assert_eq!(writes.iter().filter_map(Write::row_key).map(|(_, key)| key).collect::<Vec<_>>(),
-        [row_key(b"home", b"x"), row_key(b"home", b"y")]);
-    assert_eq!(publication::join(DATABASE_ID, rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, [&first, &first]), Err(PartError::DuplicateAddCell));
-}
-
-#[test]
-fn a_publication_combines_a_local_condition_add_with_false_arm_continuations() {
-    use crate::publication::{self, Part, PartError};
-
-    let add = counter(-1, None);
-    let local_fallback = put(&add.id, "local");
-    let local_key = row_key(&add.place, &add.id);
-    let with_condition = Part::new(Vec::new(), Vec::new(), Some(Alternative {
-        condition: Condition::Adds(BoundedAddGroup::new(vec![add]).unwrap()),
-        on_false: vec![local_fallback],
-    })).unwrap();
-    let continuation = Part::fragment(Vec::new(), Vec::new(), None, vec![put(b"continuation", "remote")]).unwrap();
-    let continuation = Part::decode(&continuation.encode()).unwrap();
-
-    assert_eq!(publication::join(DATABASE_ID, rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, [&continuation]), Err(PartError::MissingCondition));
-    let joined = publication::join(DATABASE_ID, rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, [&with_condition, &continuation]).unwrap();
-    let BatchOutcome::Writes { branch: Branch::Alternative, writes, condition_adds, .. } = outcome(&defined(), &joined)
-        else { panic!("false arm") };
-    assert!(condition_adds.is_empty());
-    assert_eq!(writes.iter().filter_map(Write::row_key).map(|(_, key)| key).collect::<Vec<_>>(),
-        [local_key, row_key(b"home", b"continuation")]);
 }
 
 fn cancelled(outcome: BatchOutcome) -> Vec<(u32, Vec<u8>, String, u128)> {
@@ -2999,256 +2367,14 @@ fn assert_failed_reports_the_earliest_competing_commit_version() {
 }
 
 #[test]
-fn procedure_frame_replays_without_the_evaluator() {
-    use rtdb_typed::procedure::{ExecProcedure, Limits, Registry, ShardProcedure};
-    use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
-    #[derive(Debug)]
-    struct Gate(AtomicUsize);
-    impl ShardProcedure for Gate {
-        fn artifact(&self) -> &[u8] { b"zero-only/v1" }
-        fn accepts(&self, values: &[i64], amount: i64, remaining: Limits) -> bool {
-            assert_eq!((remaining.reads, remaining.writes, remaining.fuel), (0, 0, 96));
-            assert!(remaining.memory_bytes < 4096 - 16);
-            self.0.fetch_add(1, Ordering::Relaxed);
-            values == [0] && amount == 2
-        }
-    }
-    let gate = Arc::new(Gate(AtomicUsize::new(0)));
-    let mut registry = Registry::default();
-    let digest = registry.register(vec![counter(1, Some(160))],
-        Limits { fuel: 100, memory_bytes: 4096, reads: 1, writes: 1 }, Some(gate.clone())).unwrap();
-    let request = registry.bind(ExecProcedure {
-        digest, canonical_args: 2_i64.to_be_bytes(), database_id: DATABASE_ID.bytes(),
-        retry_key: submit(vec![]).retry_key, epoch: 1, within: None,
-    }).unwrap();
-    let Resolution::Append(batch) = decide(&with_lifetime(), &request).unwrap() else { panic!("append") };
-    let bytes = SubmitFrame::from_batch(batch.clone()).encode().unwrap();
-    drop(request);
-    drop(registry);
-    assert_eq!(SubmitFrame::decode(&bytes).unwrap().outcome(), batch.outcome());
-    assert_eq!(gate.0.load(Ordering::Relaxed), 1);
-}
-
-#[test]
-fn transition_installation_requires_every_point_and_preserves_holes_and_identity() {
-    use rtdb_typed::procedure::{ExecProcedure, Limits, Registry, Refusal as Rejected};
-    let mut registry = Registry::default();
-    let limits = Limits { fuel: 5, memory_bytes: 4096, reads: 1, writes: 1 };
-    let call = |digest| ExecProcedure {
-        digest, canonical_args: 1_i64.to_be_bytes(), database_id: DATABASE_ID.bytes(),
-        retry_key: submit(vec![]).retry_key, epoch: 1, within: None,
-    };
-    let mut seen = Vec::new();
-    let missing = registry.register_transition(counter(-1, None), limits, b"threshold/v1", |stock| {
-        seen.push(stock);
-        if stock == 10 { return Err(Rejected::Fuel); }
-        Ok(matches!(stock, 2 | 4))
-    });
-    assert_eq!(missing, Err(Rejected::Fuel));
-    assert_eq!(seen, (0..=10).collect::<Vec<_>>());
-
-    let mut complete = Registry::default();
-    let holes = |stock| Ok(matches!(stock, 2 | 4));
-    let digest = complete.register_transition(counter(-1, None), limits, b"threshold/v1", holes).unwrap();
-    assert_eq!(registry.bind(call(digest)), Err(Rejected::UnknownProcedure));
-    let request = complete.bind(call(digest)).unwrap();
-    let changed = complete.register_transition(counter(-1, None), limits, b"threshold/v1",
-        |stock| Ok((2..=4).contains(&stock))).unwrap();
-    let replaced = complete.register_transition(counter(-1, None), limits, b"threshold/v2", holes).unwrap();
-    for other in [changed, replaced] {
-        assert_ne!(super::fingerprint(&request).unwrap(), super::fingerprint(&complete.bind(call(other)).unwrap()).unwrap());
-    }
-    drop(complete);
-    for stock in [2, 4] {
-        assert!(matches!(outcome(&holding(counter_row(stock, None)), &request),
-            BatchOutcome::Writes { branch: Branch::Primary, condition_adds, .. }
-                if condition_adds.len() == 1 && condition_adds[0].effective_delta == -1));
-    }
-    let view = holding(counter_row(3, None));
-    assert!(matches!(outcome(&view, &request),
-        BatchOutcome::Writes { branch: Branch::Alternative, writes, condition_adds, .. }
-            if writes.is_empty() && condition_adds.is_empty()));
-    let mut interval = counter(-1, None);
-    interval.min = 1;
-    interval.max = 3;
-    assert!(matches!(outcome(&view, &submit(vec![Mutation::Add(interval)])),
-        BatchOutcome::Writes { branch: Branch::Primary, .. }));
-}
-
-#[test]
-fn signed_transition_indexes_from_its_lower_bound_and_admits_positive_steps() {
-    use rtdb_typed::procedure::{ExecProcedure, Limits, Registry, Refusal as Rejected};
-    let mut registry = Registry::default();
-    let limits = Limits { fuel: 5, memory_bytes: 4096, reads: 1, writes: 1 };
-    let cell = BoundedAdd { min: -3, max: 1, ..counter(2, None) };
-    let digest = registry.register_transition(cell.clone(), limits, b"step", |n| Ok(n == -3 || n == -1)).unwrap();
-    let request = registry.bind(ExecProcedure {
-        digest, canonical_args: 1_i64.to_be_bytes(), database_id: DATABASE_ID.bytes(),
-        retry_key: submit(vec![]).retry_key, epoch: 1, within: None,
-    }).unwrap();
-    for state in [-3, -1] {
-        assert!(matches!(outcome(&holding(counter_row(state, None)), &request),
-            BatchOutcome::Writes { branch: Branch::Primary, writes, .. }
-                if matches!(writes.first(), Some(Write::Put { row, .. }) if row.columns["balance"] == Value::Int64(state + 2))));
-    }
-    for state in [-2, 0, 1] {
-        assert!(matches!(outcome(&holding(counter_row(state, None)), &request),
-            BatchOutcome::Writes { branch: Branch::Alternative, writes, .. } if writes.is_empty()));
-    }
-    for state in [i64::MIN, -4, 2, i64::MAX] {
-        assert_eq!(decide(&holding(counter_row(state, None)), &request).unwrap_err(),
-            Refusal::CounterBound { mutation: 0 }.at(rtdb_typed::submit::SubmitSite::Condition));
-    }
-    assert_eq!(registry.register_transition(cell, limits, b"step", |n| Ok(n == 0)), Err(Rejected::InvalidPlan));
-}
-
-#[test]
-fn transition_checks_width_and_overflow_before_publishing_a_plan() {
-    use rtdb_typed::procedure::{Limits, MAX_TRANSITION_STATES, Registry, Refusal as Rejected};
-    let mut registry = Registry::default();
-    let limits = Limits { fuel: 5, memory_bytes: 8192, reads: 1, writes: 1 };
-    let max = i64::from(MAX_TRANSITION_STATES);
-    for (min, max) in [(0, max), (11, 10), (i64::MIN, i64::MAX)] {
-        let cell = BoundedAdd { min, max, ..counter(1, None) };
-        assert_eq!(registry.register_transition(cell, limits, b"step", |_| unreachable!()), Err(Rejected::InvalidPlan));
-    }
-    let cell = BoundedAdd { min: i64::MAX - max + 1, max: i64::MAX, ..counter(1, None) };
-    assert_eq!(registry.register_transition(cell.clone(), limits, b"", |_| unreachable!()), Err(Rejected::InvalidPlan));
-    assert_eq!(registry.register_transition(cell.clone(), limits, b"step", |_| Ok(true)), Err(Rejected::InvalidPlan));
-    assert!(registry.register_transition(cell, limits, b"step", |n| Ok(n < i64::MAX)).is_ok());
-}
-
-#[test]
-fn transition_reserves_the_complete_image_before_asking_for_an_answer() {
-    use rtdb_typed::procedure::{Limits, Registry, Refusal as Rejected};
-    let mut registry = Registry::default();
-    let cell = counter(1, None);
-    let artifact = [42; 1000];
-    let mut limits = Limits { fuel: 5, memory_bytes: 4096, reads: 1, writes: 1 };
-    // Both limits below have four decimal digits, keeping the encoded plan size fixed.
-    let plan_bytes = serde_json::to_vec(&([&cell], limits)).unwrap().len() as u32;
-    limits.memory_bytes = plan_bytes + 16 + 4 + artifact.len() as u32 + 11;
-    let short = Limits { memory_bytes: limits.memory_bytes - 1, ..limits };
-    assert_eq!(registry.register_transition(cell.clone(), short, &artifact, |_| unreachable!()), Err(Rejected::Memory));
-    assert!(registry.register_transition(cell, limits, &artifact, |n| Ok(n < 10)).is_ok());
-}
-
-#[test]
-fn finite_transition_reads_the_predecessor_and_keeps_erasure_checks() {
-    use rtdb_typed::procedure::{ExecProcedure, Limits, Registry};
-    let mut registry = Registry::default();
-    let limits = Limits { fuel: 5, memory_bytes: 4096, reads: 1, writes: 1 };
-    use rtdb_typed::procedure::Refusal as Rejected;
-    let mut install = |budget, evaluate: fn(i64) -> Result<bool, Rejected>| {
-        registry.register_transition(counter(-1, None), budget, b"threshold/v1", evaluate)
-    };
-    assert_eq!(install(limits, |_| Ok(true)), Err(Rejected::InvalidPlan));
-    assert_eq!(install(Limits { fuel: 4, ..limits }, |_| unreachable!()), Err(Rejected::Fuel));
-    assert_eq!(install(Limits { memory_bytes: 128, ..limits }, |_| unreachable!()), Err(Rejected::Memory));
-    let digest = install(limits, |stock| Ok(stock > 1)).unwrap();
-    assert_eq!(registry.bind(ExecProcedure {
-        digest, canonical_args: 2_i64.to_be_bytes(), database_id: DATABASE_ID.bytes(),
-        retry_key: submit(vec![]).retry_key, epoch: 1, within: None,
-    }), Err(Rejected::InvalidArgs));
-    let request = registry.bind(ExecProcedure {
-        digest, canonical_args: 1_i64.to_be_bytes(), database_id: DATABASE_ID.bytes(),
-        retry_key: submit(vec![]).retry_key, epoch: 1, within: None,
-    }).unwrap();
-    for view in [with_lifetime(), holding(counter_row(1, None)), holding(counter_row(2, Some(120)))] {
-        assert!(matches!(outcome(&view, &request),
-            BatchOutcome::Writes { branch: Branch::Alternative, writes, condition_adds, .. }
-                if writes.is_empty() && condition_adds.is_empty()));
-    }
-    let mut before = counter_row(1, None);
-    before.valid = ValidTime::new(0, Some(120)).unwrap();
-    let mut at = counter_row(2, None);
-    at.valid = ValidTime::new(120, None).unwrap();
-    let mut temporal = with_lifetime();
-    temporal.definitions.get_mut(&table()).unwrap().def.valid_mode = true.into();
-    temporal.rows.insert((table(), before.key()), vec![before, at]);
-    assert!(matches!(outcome(&temporal, &request),
-        BatchOutcome::Writes { branch: Branch::Primary, writes, .. }
-            if matches!(writes.first(), Some(Write::Put { row, .. }) if row.valid.from == 120)));
-    for stock in [-1, 11] {
-        assert_eq!(decide(&holding(counter_row(stock, None)), &request).unwrap_err(),
-            Refusal::CounterBound { mutation: 0 }.at(rtdb_typed::submit::SubmitSite::Condition));
-    }
-    let decoded = crate::family::typed::submit_of(Some(crate::family::typed::submit(&request))).unwrap();
-    for submit in [&request, &decoded] {
-        assert_eq!(crate::publication::Part::new(vec![], vec![], submit.alternative.clone()),
-            Err(crate::publication::PartError::MixedConditions));
-    }
-    assert_eq!(super::fingerprint(&decoded), super::fingerprint(&request));
-    assert_eq!(decide(&holding(counter_row(2, None)), &decoded).unwrap_err(), Refusal::EvidenceUnavailable);
-    let mut live = counter_row(2, None);
-    let subject = b"unit/subject".to_vec();
-    live.units.insert(subject.clone());
-    let mut view = holding(live);
-    let BatchOutcome::Writes { writes, .. } = outcome(&view, &request) else { panic!("writes") };
-    let Write::Put { row, .. } = &writes[0] else { panic!("counter") };
-    assert_eq!(row.columns["balance"], Value::Int64(1));
-    assert!(row.units.contains(&subject));
-    view.erased.insert(subject.clone());
-    assert_eq!(decide(&view, &request).unwrap_err(),
-        Refusal::Erased { mutation: 0, unit: subject }.at(rtdb_typed::submit::SubmitSite::Condition));
-    let mut private = counter_row(2, None);
-    private.columns.insert("label".into(), Value::Binary(b"private".to_vec()));
-    let mut protected = holding(private);
-    protected.label_columns.insert(table(), "label".to_owned());
-    let visibility = rtdb_domain::scope::ScopeFilter::PublicOnly.for_decision();
-    assert_eq!(judge_scoped(&protected, &visibility, &request).unwrap_err(), Refusal::ProtectedRowUnreadable);
-    let read_only = DecisionScope::unrestricted()
-        .with_write_labels(rtdb_domain::scope::WriteLabels::Only(BTreeSet::new()));
-    assert_eq!(judge_scoped(&protected, &read_only, &request).unwrap_err(), Refusal::ProtectedRowUnreadable);
-    protected.rows.clear();
-    assert_eq!(judge_scoped(&protected, &visibility, &request).unwrap_err(), Refusal::ProtectedRowUnreadable);
-}
-
-#[test]
-fn a_failed_procedure_bound_does_not_hide_later_erasure() {
-    use rtdb_typed::procedure::{ExecProcedure, Limits, Registry};
-    let mut registry = Registry::default();
-    let mut missing = counter(-1, None);
-    missing.id = b"absent".to_vec();
-    let digest = registry.register(vec![missing, counter(1, None)],
-        Limits { fuel: 7, memory_bytes: 4096, reads: 2, writes: 2 }, None).unwrap();
-    let request = registry.bind(ExecProcedure {
-        digest, canonical_args: 1_i64.to_be_bytes(), database_id: DATABASE_ID.bytes(),
-        retry_key: submit(vec![]).retry_key, epoch: 1, within: None,
-    }).unwrap();
-    let mut row = counter_row(1, None);
-    let unit = b"unit/closed".to_vec();
-    row.units.insert(unit.clone());
-    let mut view = holding(row);
-    view.erased.insert(unit.clone());
-    assert_eq!(decide(&view, &request).unwrap_err(),
-        Refusal::Erased { mutation: 1, unit }.at(rtdb_typed::submit::SubmitSite::Condition));
-}
-
-#[test]
-fn registered_delta_must_fit_before_an_opening_can_offset_it() {
-    use rtdb_typed::procedure::{ExecProcedure, Limits, Registry, Refusal as Rejected};
-    let mut registry = Registry::default();
-    let delta = i64::MAX / 2 + 1;
-    let digest = registry.register(vec![counter(delta, None)],
-        Limits { fuel: 4, memory_bytes: 4096, reads: 1, writes: 1 }, None).unwrap();
-    let bind = |amount: i64| registry.bind(ExecProcedure {
-        digest, canonical_args: amount.to_be_bytes(), database_id: DATABASE_ID.bytes(),
-        retry_key: submit(vec![]).retry_key, epoch: 1, within: None,
-    });
-    for amount in [-1, 0, 2] { assert_eq!(bind(amount), Err(Rejected::InvalidArgs)); }
-    assert_eq!(bind(1).unwrap().selected_adds(Branch::Primary)[0].delta, delta);
-}
-
-#[test]
 fn hot_delta_requires_read_clearance_before_testing_bounds_and_preserves_the_carrier() {
     let mut row = counter_row(8, Some(200));
     row.units.insert(b"unit/account".to_vec());
     let mut view = holding(row.clone());
     view.label_columns.insert(table(), "_place".into());
-    let request = |delta| submit(vec![Mutation::Delta(rtdb_typed::submit::FieldDelta {
+    let request = |delta| submit(vec![Mutation::AtomicAdd(rtdb_typed::submit::AtomicAdd {
         table: table(), place: row.place.clone(), id: row.id.clone(), column: "balance".into(),
-        delta, min_bound: Some(0), max_bound: None,
+        delta, min: Some(0), max: None,
     })]);
     assert_eq!(judge_scoped(&view, &scoped(b"home", b"other"), &request(-1)).unwrap_err(),
         Refusal::ProtectedRowUnreadable);
@@ -3273,9 +2399,9 @@ fn hot_delta_requires_read_clearance_before_testing_bounds_and_preserves_the_car
 }
 
 fn balance_delta(delta: i64) -> Mutation {
-    Mutation::Delta(rtdb_typed::submit::FieldDelta {
+    Mutation::AtomicAdd(rtdb_typed::submit::AtomicAdd {
         table: table(), place: b"home".to_vec(), id: b"c".to_vec(), column: "balance".into(),
-        delta, min_bound: None, max_bound: None,
+        delta, min: None, max: None,
     })
 }
 
@@ -3287,7 +2413,7 @@ fn measured_balance(view: &View, request: &Submit) -> (Result<Resolution, Refusa
 }
 
 #[test]
-fn field_requires_an_integer_where_a_counter_can_start_at_zero() {
+fn atomic_add_requires_a_live_integer() {
     let field = submit(vec![balance_delta(1)]);
     assert_eq!(decide(&defined(), &field).unwrap_err(), Refusal::CounterBound { mutation: 0 });
     for value in [None, Some(Value::Null)] {
@@ -3296,63 +2422,37 @@ fn field_requires_an_integer_where_a_counter_can_start_at_zero() {
         if let Some(value) = value { row.columns.insert("balance".into(), value); }
         let view = holding(row);
         assert_eq!(decide(&view, &field).unwrap_err(), Refusal::CounterType { mutation: 0 });
-        assert_eq!(added(&view, counter(1, None)).columns["balance"], Value::Int64(1));
     }
     let mut wrong = balance_delta(1);
-    let Mutation::Delta(d) = &mut wrong else { unreachable!() };
+    let Mutation::AtomicAdd(d) = &mut wrong else { unreachable!() };
     d.column = "owner".into();
-    let wrong_add = Mutation::Add(BoundedAdd { column: "owner".into(), ..counter(1, None) });
-    for op in [wrong, wrong_add] {
-        assert_eq!(decide(&defined(), &submit(vec![op])).unwrap_err(), Refusal::CounterType { mutation: 0 });
-    }
+    assert_eq!(decide(&defined(), &submit(vec![wrong])).unwrap_err(), Refusal::CounterType { mutation: 0 });
 }
 
 #[test]
 fn an_overflowing_prefix_refuses_before_compensation_and_charges_only_reached_checks() {
     for (opening, step) in [(i64::MAX - 1, 1), (i64::MIN + 1, -1)] {
         let view = holding(counter_row(opening, None));
-        let add = Mutation::Add(BoundedAdd { min: i64::MIN, max: i64::MAX, ..counter(step, None) });
-        for (first, second) in [(balance_delta(step), add.clone()), (add, balance_delta(step))] {
-            let request = submit(vec![first, second, balance_delta(-step)]);
-            let (result, checks) = measured_balance(&view, &request);
-            assert_eq!(result.unwrap_err(), Refusal::CounterBound { mutation: 1 });
-            assert_eq!(checks, 2);
-        }
+        let request = submit(vec![balance_delta(step), balance_delta(step), balance_delta(-step)]);
+        let (result, checks) = measured_balance(&view, &request);
+        assert_eq!(result.unwrap_err(), Refusal::CounterBound { mutation: 1 });
+        assert_eq!(checks, 2);
     }
 }
 
 #[test]
-fn alternative_charges_the_condition_and_selected_updates_even_when_only_the_field_writes() {
-    let mut row = counter_row(2, Some(200));
-    row.units.insert(b"unit/account".to_vec());
-    let view = holding(row.clone());
-    let request = Submit {
-        alternative: Some(Alternative {
-            condition: Condition::Adds(BoundedAddGroup::new(vec![counter(-3, None)]).unwrap()),
-            on_false: vec![balance_delta(-1), Mutation::Add(BoundedAdd {
-                min: 1, overflow: Overflow::Clamp, ..counter(-1, Some(180))
-            }), balance_delta(0)],
-        }),
-        ..submit(vec![balance_delta(i64::MAX)])
-    };
-    let (result, checks) = measured_balance(&view, &request);
-    assert_eq!(checks, 4);
-    let Resolution::Append(batch) = result.unwrap() else { panic!("append") };
-    let BatchOutcome::Writes { branch, writes, adds, condition_adds, .. } = batch.into_outcome() else { panic!("writes") };
-    assert_eq!(branch, Branch::Alternative);
-    assert!(condition_adds.is_empty());
-    assert_eq!(adds, vec![AddResult { mutation_ordinal: 1, effective_delta: 0 }]);
-    row.columns.insert("balance".into(), Value::Int64(1));
-    assert_eq!(writes, vec![Write::Put { table: table(), row: row.clone() }, Write::Put { table: table(), row }]);
-}
-
-#[test]
-fn zero_add_writes_creation_and_expiry_extension() {
-    let unit = b"unit/stock".to_vec();
-    let create = BoundedAdd { units_on_create: [unit.clone()].into(), ..counter(0, Some(200)) };
-    let row = added(&with_lifetime(), create);
-    assert_eq!(row.units, BTreeSet::from([unit]));
-    assert_eq!(row.columns["balance"], Value::Int64(0));
-    let extended = added(&holding(row.clone()), counter(0, Some(210)));
-    assert_eq!(extended, Row { expires: Some(210), ..row });
+fn atomic_add_enforces_both_endpoints_in_order_and_never_revives_an_expired_row() {
+    let add = |delta| Mutation::AtomicAdd(rtdb_typed::submit::AtomicAdd {
+        table: table(), place: b"home".to_vec(), id: b"c".to_vec(), column: "balance".into(),
+        delta, min: Some(0), max: Some(10),
+    });
+    let view = holding(counter_row(5, Some(121)));
+    let request = submit(vec![add(-5), add(10), add(0)]);
+    let BatchOutcome::Writes { writes, adds, .. } = outcome(&view, &request) else { panic!("writes") };
+    assert_eq!(adds.iter().map(|a| (a.mutation_ordinal, a.effective_delta)).collect::<Vec<_>>(), [(0, -5), (1, 10), (2, 0)]);
+    assert_eq!(writes.last(), Some(&Write::Put { table: table(), row: counter_row(10, Some(121)) }));
+    for delta in [-6, 6] {
+        assert_eq!(decide(&view, &submit(vec![add(0), add(delta)])).unwrap_err(), Refusal::CounterBound { mutation: 1 });
+    }
+    assert_eq!(decide(&holding(counter_row(5, Some(120))), &request).unwrap_err(), Refusal::CounterBound { mutation: 0 });
 }

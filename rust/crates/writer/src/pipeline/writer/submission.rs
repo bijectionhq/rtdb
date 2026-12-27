@@ -1827,7 +1827,7 @@ mod tests {
 
     #[tokio::test]
     async fn intake_charges_whole_typed_requests_across_passes_without_consuming_the_next_arrival() {
-        use rtdb_typed::submit::{Alternative, BoundedAddGroup, Condition, Mutation, Submit};
+        use rtdb_typed::submit::{Mutation, Submit};
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
@@ -1838,17 +1838,13 @@ mod tests {
             add.id = vec![id];
             add
         });
-        let typed = |key, ops, alternative| GuardedWrite::adapter([4; 32], Submit {
+        let typed = |key, ops| GuardedWrite::adapter([4; 32], Submit {
             fence_lineage: None, blinding: None, database_id: [1; 32],
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(),
-            guards: vec![], alternative, within: None, ops,
+            guards: vec![], within: None, ops,
         });
-        let condition = Alternative {
-            condition: Condition::Adds(BoundedAddGroup::new(adds(49).collect()).unwrap()),
-            on_false: vec![Mutation::Add(super::super::transact_kind_tests::add())],
-        };
-        let (first, _) = work(typed(1, vec![], Some(condition)), epoch, basis);
-        let (second, _) = work(typed(2, adds(100).map(Mutation::Add).collect(), None), epoch, basis);
+        let (first, _) = work(typed(1, adds(50).map(Mutation::AtomicAdd).collect()), epoch, basis);
+        let (second, _) = work(typed(2, adds(100).map(Mutation::AtomicAdd).collect()), epoch, basis);
         let (third, _) = work(put(3, 3, "next"), epoch, basis);
         let (send, mut input) = mpsc::channel(3);
         send.try_send(Submission::Write(second)).unwrap();
@@ -1995,7 +1991,7 @@ mod tests {
     #[tokio::test]
     async fn a_retry_is_answered_when_the_write_it_joined_is_decided_again_and_refused() {
         use super::super::decisions::tests::{typed_items_def, typed_items_table, typed_put, typed_submit};
-        use rtdb_typed::submit::{Evidence, FieldDelta, HistoryWindow, Mutation, Refusal, WindowSide};
+        use rtdb_typed::submit::{Evidence, AtomicAdd, HistoryWindow, Mutation, Refusal, WindowSide};
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut database = cell.writer(DATABASE, 1).await;
@@ -2012,9 +2008,9 @@ mod tests {
         let writer = WriterHandle::new(database);
         cell.set_keeper_interval(60_000_000, 60_000_000);
         let change = |key, delta, within| {
-            let delta = Mutation::Delta(FieldDelta {
+            let delta = Mutation::AtomicAdd(AtomicAdd {
                 table: typed_items_table(), place: b"p".to_vec(), id: b"hot".to_vec(), column: "count".into(),
-                delta, min_bound: Some(0), max_bound: None,
+                delta, min: Some(0), max: None,
             });
             let (reply, result) = oneshot::channel();
             let origin = Origin::Typed { epoch, grant: None, options: AdapterSubmitOptions::default(), reply };
@@ -2411,7 +2407,7 @@ mod tests {
     async fn hot_delta_burst(guarded: bool, balance: i64) {
         use super::super::decisions::tests::{typed_items_def, typed_items_table, typed_put, typed_submit};
         use crate::pipeline::cut_evidence::HomeFrameLookup;
-        use rtdb_typed::{filter::{Predicate, ValidSelect}, submit::{Evidence, FieldDelta, Guard, Mutation, Refusal}};
+        use rtdb_typed::{filter::{Predicate, ValidSelect}, submit::{Evidence, AtomicAdd, Guard, Mutation, Refusal}};
         use std::sync::Mutex;
 
         let cell = Cell::new();
@@ -2442,9 +2438,9 @@ mod tests {
         let since = seeded.try_recv().unwrap().unwrap().0.basis.position();
         assert!(decision_window(&writer, writer.write_view().burst_capacity()) >= 64);
         let basis = writer.seat.phase.writer().unwrap().pipeline.generation();
-        let delta = |amount, max_bound| Mutation::Delta(FieldDelta {
+        let delta = |amount, max| Mutation::AtomicAdd(AtomicAdd {
             table: typed_items_table(), place: b"p".to_vec(), id: b"hot".to_vec(), column: "count".into(),
-            delta: amount, min_bound: Some(0), max_bound,
+            delta: amount, min: Some(0), max,
         });
         let mut replies = Vec::new();
         for i in 0..64 {
@@ -2883,7 +2879,7 @@ mod tests {
     #[tokio::test]
     async fn a_refusal_judged_on_a_staged_write_waits_for_that_write() {
         use super::super::decisions::tests::{typed_items_def, typed_items_table, typed_put, typed_submit};
-        use rtdb_typed::submit::{Evidence, FieldDelta, Mutation, Refusal};
+        use rtdb_typed::submit::{Evidence, AtomicAdd, Mutation, Refusal};
         for stored in [true, false] {
             let cell = Cell::new();
             cell.create(DATABASE).await;
@@ -2899,9 +2895,9 @@ mod tests {
             }
             let basis = writer.seat.phase.writer().unwrap().pipeline.generation();
             let take = |key| {
-                let delta = Mutation::Delta(FieldDelta {
+                let delta = Mutation::AtomicAdd(AtomicAdd {
                     table: typed_items_table(), place: b"p".to_vec(), id: b"hot".to_vec(), column: "count".into(),
-                    delta: -1, min_bound: Some(0), max_bound: None,
+                    delta: -1, min: Some(0), max: None,
                 });
                 work(GuardedWrite::adapter_admitted([4; 32], typed_submit(id, key, vec![delta], None), vis.clone()), epoch, basis)
             };

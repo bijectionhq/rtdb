@@ -2,11 +2,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use rtdb_history::row_deadline::Edit;
-use rtdb_index::total::Overflow;
 use rtdb_typed::{
     fence::FenceIncarnation,
     model::{self, ColumnDef, ColumnType, FieldType, Row, TableDef, TableName, ValidTime, Value},
-    submit::{BoundedAdd, BoundedAddGroup, Condition, EraseUnits, HeldUnit, HistoryWindow, HoldAt, Instant, Mutation, PutRow, RowDeadlineEdit, Submit, Term, UniqueCondition},
+    submit::{EraseUnits, HeldUnit, HistoryWindow, HoldAt, Instant, Mutation, PutRow, RowDeadlineEdit, Submit, Term, UniqueCondition},
 };
 use rtdb_typed::erase::binding::BindingRef;
 use {rtdb_value::{coord::{DatabaseId, LogId}, timestamp::Timestamp, key_id::GenerationUnit}, rtdb_domain::retry_identity::RetryIdentity};
@@ -49,7 +48,6 @@ pub fn retry_key_from_wire(wire: Option<&proto::RetryKey>) -> Result<RetryIdenti
 /// Encode a typed submission as one complete Data Submit request.
 ///
 /// The database ID identifies the routed database and must match the log identity in `submit`.
-/// The primary and alternative arms share one Arrow stream per table, with a row ordinal for each put.
 /// Literal values determine the Arrow column types, and commit terms travel with their put for the writer to resolve.
 /// The writer checks the request against the definitions at ordering and authorizes it under the authenticated caller.
 /// Pass the generation returned by a speculative read to bind the write to that head generation.
@@ -67,10 +65,6 @@ pub fn submit_to_wire(
     let guards = submit.guards.iter().map(guard_to_wire).collect::<Result<Vec<_>, _>>()?;
     let mut puts = BTreeMap::new();
     let mutations = mutations_to_wire(&submit.ops, &mut puts)?;
-    let alternative = submit.alternative.as_ref().map(|alternative| Ok::<_, Status>(proto::Alternative {
-        condition: Some(condition_to_wire(&alternative.condition)?),
-        on_false: mutations_to_wire(&alternative.on_false, &mut puts)?,
-    })).transpose()?;
     let rows = puts.into_iter().map(|(table, puts)| {
         Ok(proto::TableRows { table: Some(table_to_wire(table)), arrow_ipc: put_rows_to_wire(table, puts)? })
     }).collect::<Result<_, Status>>()?;
@@ -89,7 +83,6 @@ pub fn submit_to_wire(
         conditions: guards.len() as u64,
         guards,
         mutations,
-        alternative,
         within: Some(within),
         rows,
         report_work: false,
@@ -117,28 +110,6 @@ fn window_to_wire(window: HistoryWindow) -> proto::HistoryWindow {
         HistoryWindow::Between { not_before, before } => (Some(not_before.0), Some(before.0)),
     };
     proto::HistoryWindow::between(not_before, before)
-}
-
-pub(super) fn condition_to_wire(condition: &Condition) -> Result<proto::alternative::Condition, Status> {
-    use proto::alternative::Condition as Wire;
-
-    Ok(match condition {
-        Condition::Guards(group) => Wire::Guards(proto::AssertionGroup {
-            guards: group.guards().iter().map(guard_to_wire).collect::<Result<_, _>>()?,
-        }),
-        Condition::RequireUnique(condition) => Wire::RequireUnique(unique_to_wire(condition)),
-        Condition::RequireUniqueAll(group) => Wire::RequireUniqueAll(proto::UniqueGroup {
-            tuples: group.tuples().iter().map(unique_to_wire).collect(),
-        }),
-        Condition::Adds(group) => Wire::Adds(adds_to_wire(group)?),
-    })
-}
-
-fn adds_to_wire(group: &BoundedAddGroup) -> Result<proto::BoundedAddGroup, Status> {
-    if group.procedure_digest().is_some() {
-        return Err(invalid("procedure requires shard-local dispatch"));
-    }
-    Ok(proto::BoundedAddGroup { adds: group.adds().iter().map(add_to_wire).collect() })
 }
 
 fn generation_unit_to_wire(unit: GenerationUnit) -> proto::GenerationUnit {
@@ -181,15 +152,15 @@ pub(super) fn mutation_to_wire<'a>(
         Mutation::PutBound { table, row, bindings } => return put_to_wire(table, row, Some(bindings.as_slice()), puts),
         Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::DropTable { .. } =>
             table_op(mutation),
-        Mutation::InstantSeries(_) | Mutation::Delete { .. } | Mutation::Delta(_) | Mutation::Add(_)
+        Mutation::InstantSeries(_) | Mutation::Delete { .. } | Mutation::AtomicAdd(_)
         | Mutation::RowDeadline(_) | Mutation::Retract { .. } => row_op(mutation),
         Mutation::RequireUnique(condition) => Some(proto::mutation::Op::RequireUnique(unique_to_wire(condition))),
-        Mutation::Erase(_) | Mutation::Interest(_) | Mutation::Observe(_) => checked_op(mutation)?,
+        Mutation::Erase(_) | Mutation::Interest(_) => checked_op(mutation)?,
         Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
         | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ExpireIndexStage(_) => None,
     };
     let op = op.ok_or_else(|| unsent(mutation))?;
-    Ok(proto::Mutation { op: Some(op), bound_debits: Vec::new() })
+    Ok(proto::Mutation { op: Some(op) })
 }
 
 /// Why a mutation has no wire form.
@@ -227,12 +198,11 @@ fn row_op(mutation: &Mutation) -> Option<proto::mutation::Op> {
     Some(match mutation {
         Mutation::InstantSeries(edit) => Op::InstantSeries(super::instant_edit_to_wire(edit)),
         Mutation::Delete { table, place, id, units } => Op::DeleteRow(proto::Delete { row: Some(row_id(table, place, id)), units: units_to_wire(units) }),
-        Mutation::Delta(d) => Op::Delta(proto::FieldDelta {
+        Mutation::AtomicAdd(d) => Op::AtomicAdd(proto::AtomicAdd {
             table: Some(table_to_wire(&d.table)), place: Bytes::copy_from_slice(&d.place),
             id: Bytes::copy_from_slice(&d.id), column: d.column.clone(), delta: Some(d.delta),
-            min_bound: d.min_bound, max_bound: d.max_bound,
+            min: d.min, max: d.max,
         }),
-        Mutation::Add(add) => Op::Add(add_to_wire(add)),
         Mutation::RowDeadline(deadline) => Op::RowDeadline(deadline_to_wire(deadline)),
         Mutation::Retract { table, place, id, from, to, units } => {
             let bound = |limit| Some(crate::carried::bound_message(limit));
@@ -249,7 +219,6 @@ fn checked_op(mutation: &Mutation) -> Result<Option<proto::mutation::Op>, Status
     Ok(Some(match mutation {
         Mutation::Erase(erase) => Op::Erase(erase_to_wire(erase)?),
         Mutation::Interest(edit) => Op::Interest(super::interests::interest_to_wire(edit)?),
-        Mutation::Observe(observation) => Op::Observe(guard_to_wire(observation)?),
         _ => return Ok(None),
     }))
 }
@@ -277,7 +246,7 @@ fn put_to_wire<'a>(
         }),
         None => Op::Put(put),
     };
-    Ok(proto::Mutation { op: Some(op), bound_debits: bound_debits_to_wire(&row.bound_debits) })
+    Ok(proto::Mutation { op: Some(op) })
 }
 
 fn erase_to_wire(erase: &EraseUnits) -> Result<proto::EraseUnits, Status> {
@@ -294,10 +263,6 @@ fn erase_to_wire(erase: &EraseUnits) -> Result<proto::EraseUnits, Status> {
         requested_micros: erase.requested_at.map(|at| at.0),
         listed: None,
     }.counted())
-}
-
-fn bound_debits_to_wire(debits: &rtdb_typed::submit::BoundDebits) -> Vec<proto::BoundGroup> {
-    debits.groups().iter().map(super::bound_group_to_wire).collect()
 }
 
 fn unique_to_wire(condition: &UniqueCondition) -> proto::UniqueCondition {
@@ -318,26 +283,6 @@ fn row_id(table: &TableName, place: &[u8], id: &[u8]) -> proto::RowId {
         table: Some(table_to_wire(table)),
         id: Bytes::copy_from_slice(id),
         place: Bytes::copy_from_slice(place),
-    }
-}
-
-fn add_to_wire(add: &BoundedAdd) -> proto::BoundedAdd {
-    proto::BoundedAdd {
-        table: Some(table_to_wire(&add.table)),
-        place: Bytes::copy_from_slice(&add.place),
-        id: Bytes::copy_from_slice(&add.id),
-        column: add.column.clone(),
-        delta: Some(add.delta),
-        min: Some(add.min),
-        max: Some(add.max),
-        overflow: match add.overflow {
-            Overflow::Clamp => proto::Overflow::Clamp,
-            Overflow::Refuse => proto::Overflow::Refuse,
-        } as i32,
-        expires_at_micros: add.expires,
-        units_on_create: add.units_on_create.iter().map(|unit| Bytes::copy_from_slice(unit)).collect(),
-        bound_debits: bound_debits_to_wire(&add.bound_debits),
-        bindings: add.bindings.iter().map(super::append::binding_ref_to_wire).collect(),
     }
 }
 
@@ -506,7 +451,6 @@ mod tests {
         let mutations = [Mutation::Put {
             table: TableName::new("app", "rows").unwrap(),
             row: PutRow {
-                bound_debits: Default::default(),
                 id: b"one".to_vec(),
                 place: b"here".to_vec(),
                 units: [unit.to_unit()].into(),

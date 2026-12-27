@@ -25,12 +25,11 @@ theorem a_final_disposal_waits_on_the_whole_family (origin : Nat) (owed : List D
   cases owed <;> simp [disposalMayDelete, waitsOn, relevant]
 
 /-- Erase and ErasePlaced project to true in native rows.
-Only Mutation::Erase projects to true in the typed arms. -/
+Only Mutation::Erase projects to true in the typed mutations. -/
 structure Request where
   main : List Bool
   otherwise : List Bool
   ops : List Bool
-  onFalse : List Bool
   generationLease : Bool
   validatesOnly : Bool
   ticket : Bool
@@ -38,22 +37,18 @@ structure Request where
   issuedFenceWrites : Bool
 
 def Request.usesErasure (r : Request) : Bool :=
-  r.main.any id || r.otherwise.any id || (r.ops ++ r.onFalse).any id
+  r.main.any id || r.otherwise.any id || r.ops.any id
 
 def Request.batchable (r : Request) : Bool :=
   !r.generationLease && !r.usesErasure && !r.validatesOnly && !r.ticket &&
     !(r.interestEdits || r.issuedFenceWrites)
 
 theorem erase_excludes_burst (r : Request)
-    (effect : true ∈ r.main ∨ true ∈ r.otherwise ∨ true ∈ r.ops ∨ true ∈ r.onFalse) :
+    (effect : true ∈ r.main ∨ true ∈ r.otherwise ∨ true ∈ r.ops) :
     r.batchable = false := by
   have erased : r.usesErasure = true := by
     simpa [Request.usesErasure, List.any_eq_true, or_assoc] using effect
   simp [Request.batchable, erased]
-
-theorem primary_only_misses_an_alternative :
-    let r : Request := ⟨[], [], [false], [true], false, false, false, false, false⟩
-    r.ops.any id = false ∧ r.batchable = false := by decide
 
 inductive MissingKey where
   | erased | fault
@@ -69,7 +64,6 @@ theorem an_unexplained_missing_key_faults (erased : Bool) :
 #print axioms a_nonfinal_disposal_waits_exactly_on_its_origin
 #print axioms a_final_disposal_waits_on_the_whole_family
 #print axioms erase_excludes_burst
-#print axioms primary_only_misses_an_alternative
 #print axioms an_unexplained_missing_key_faults
 
 end RTDB.Erase.CustodyDestroy

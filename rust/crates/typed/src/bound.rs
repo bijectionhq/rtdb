@@ -58,8 +58,7 @@ pub use bound_key::BoundKey;
 use crate::{
     client_write::gate::Owner,
     judge::own_write::OwnTable,
-    model::{ColumnDef, ColumnType, IndexDef, IndexKind, PLACE, PlaceBy, Row, StagedIndex, TableDef, TableName, TotalBound, ValidTime, Value},
-    submit::BoundGroup,
+    model::{ColumnDef, ColumnType, IndexDef, IndexKind, PLACE, PlaceBy, Row, TableDef, TableName, TotalBound, ValidTime, Value},
 };
 
 /// The logical place both tables key their rows at.
@@ -171,34 +170,10 @@ pub fn bounded(def: &TableDef) -> impl Iterator<Item = (&str, &TotalBound)> {
     })
 }
 
-/// Validates the exact ordered group tuple against its declaring total.
-pub(crate) fn valid_group(def: &TableDef, group: &BoundGroup) -> bool {
-    def.table == group.table && bounded(def).any(|(name, bound)| name == group.index && scopes(def, bound, group))
-}
-
-/// Whether `group` lies in the bound `stage` is seeding on `def`. A writer may name it before the define that enforces it.
-pub(crate) fn valid_seeded_group(def: &TableDef, stage: &StagedIndex, group: &BoundGroup) -> bool {
-    def.table == group.table && stage.seed.is_some() && stage.index.name == group.index
-        && stage.bound().is_some_and(|bound| scopes(def, bound, group))
-}
-
-fn scopes(def: &TableDef, bound: &TotalBound, group: &BoundGroup) -> bool {
-    group.scope.len() == bound.scope.len() && bound.scope.iter().zip(&group.scope).all(|(name, value)| {
-        def.column(name).is_some_and(|c| bound_step::scope_value_admitted(c.ty.admits(value), c.nullable, value.is_null()))
-    })
-}
-
 /// The indexes of `next` that bound a total `current` does not.
 pub fn beginning<'d>(next: &'d TableDef, current: &TableDef) -> impl Iterator<Item = (&'d IndexDef, &'d TotalBound)> {
     next.indexes.iter().filter_map(|index| index.bound().map(|bound| (index, bound)))
         .filter(move |(index, _)| !bounded(current).any(|(held, _)| held == index.name))
-}
-
-impl BoundGroup {
-    /// Equal exactly for equal groups. `None` for a scope value no bound can group by.
-    pub fn bound_key(&self) -> Option<BoundKey> {
-        Some(BoundKey { table: self.table.clone(), index: self.index.clone(), scope: scope_bytes(&self.scope)? })
-    }
 }
 
 /// The indexes of a table whose bounds a definition ends: every bounded index of `committed` (its definition before the batch) that

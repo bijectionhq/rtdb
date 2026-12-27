@@ -130,7 +130,7 @@
             "RowDeadlineEdit": "Deserialize Serialize struct RowDeadlineEdit { address : RowDeadlineAddress , edit : rtdb_history : : row_deadline : : Edit < i64 > }"
           },
           "rust/crates/typed/src/submit/recorded.rs": {
-            "Commitments": "Deserialize Serialize struct Commitments { premises : Option < Digest > , primary : Digest , alternative : Option < Digest > }",
+            "Commitments": "Deserialize Serialize struct Commitments { premises : Option < Digest > , primary : Digest }",
             "ArmEffects": "Deserialize Serialize struct ArmEffects { deadlines : Vec < RowDeadlineEdit > , serde ( with = \" crate : : checkpoint : : self_describing \" ) interests : Vec < InterestEdit > , closed : BTreeSet < KeyId > , erase_requested : Option < Timestamp > , floors : BTreeMap < [ u8 ; 32 ] , GenerationFloor > }"
           },
           "rust/crates/value/src/id/table.rs": {

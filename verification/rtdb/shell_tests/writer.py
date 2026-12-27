@@ -2537,7 +2537,7 @@ class WriterShellTests(ShellCase):
 
     def test_held_copy_preparation_preserves_closed_units_attempt_identity_and_removal_charges(self):
         identity = "the plan and each write use the same preparation mark and its unit"
-        arm = "an alternative or held copy guard blocks preparation and every erase contributes its closing units"
+        arm = "a held copy guard blocks preparation and every erase contributes its closing units"
         take = "each prepared copy bears the attempt mark and a closed hold excludes the whole captured version"
         mark = "the preparation mark binds the member request writer epoch and durable position"
         size = "copy charges count the image and each unit and sum without wrapping"
@@ -2546,7 +2546,6 @@ class WriterShellTests(ShellCase):
             (identity, "KeyId::of(&mark).0", "KeyId::of(&[]).0"),
             (identity, "Copies::of(&request, mark)", "Copies::of(&request, Vec::new())"),
             (arm, "request.guards_held_copies()", "false"),
-            (arm, "submit.selected_ops(Branch::Alternative).is_some()", "false"),
             (arm, "let closing = erases.iter().flat_map", "let closing = erases.iter().skip(1).flat_map"),
             (take, "copy.units.insert(self.mark.clone());", ""),
             (take, "copies.iter().any(|copy| self.takes_back(copy))", "copies.iter().all(|copy| self.takes_back(copy))"),
@@ -4117,9 +4116,9 @@ class WriterShellTests(ShellCase):
                 (admission.replace("transact_kind(request)", "RequestKind::Write"), answer),
             )
         classify = ("let erase_only = request.otherwise.is_empty() && "
-                    "rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref());\n"
+                    "rtdb_typed::submit::erases_only(&submit.ops);\n"
                     "    if erase_only { RequestKind::Erasure } else { RequestKind::Write }")
-        shared = "rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref())"
+        shared = "rtdb_typed::submit::erases_only(&submit.ops)"
         self.check_rejected_replacements(
             "suspension", "the erasure transaction kind requires erase-only operations", classify,
             # (a) any submit containing an erase classifies as erasure, which lets its writes through;
@@ -4129,7 +4128,7 @@ class WriterShellTests(ShellCase):
              # an otherwise branch would pass as erasure;
              classify.replace("request.otherwise.is_empty() && ", ""),
              # the writer classifies by a predicate of its own, which diverges from the wake's (the conditions, the
-             # empty submit and the alternative branch are bound on the shared function itself).
+             # empty submit and the mutations are bound on the shared function itself).
              classify.replace(shared, "!submit.ops.is_empty() && submit.all_adds().next().is_none() && "
                                       "submit.all_ops().all(|op| matches!(op, rtdb_typed::submit::Mutation::Erase(_)))")),
         )
@@ -4142,16 +4141,6 @@ class WriterShellTests(ShellCase):
             "suspension", "transaction admission is the write kind",
             "if erase_only { RequestKind::Erasure } else { RequestKind::Write }",
             ("if erase_only { RequestKind::Erasure } else { RequestKind::Erasure }",),
-        )
-        branches = "self.ops.iter().chain(self.alternative.iter().flat_map(|alternative| &alternative.on_false))"
-        self.check_rejected_replacements(
-            "suspension", "a suspended transaction checks both operation branches", branches,
-            ("self.ops.iter()", "self.alternative.iter().flat_map(|alternative| &alternative.on_false)"),
-        )
-        self.check_rejected_replacements(
-            "suspension", "a suspended transaction checks both operation branches",
-            "Some(Condition::Adds(group)) => group.adds(),",
-            ("Some(Condition::Adds(_)) => &[],",),
         )
         binding = "self.database.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;\n        match self.database.role()"
         self.check_rejected_replacements(
@@ -4778,8 +4767,6 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
         law = "the wake and the writer classify erasure from the same decoded first frame"
         for original, replacement in (
-            # The defect: the wake requires a primary mutation the writer does not, so an erase-only alternative with no
-            # primary mutation is erasure at the writer and never wakes a parked suspended database;
             ("let opens = WriterVerb::Submit { writes: rights.contains(Right::Write) };",
              "let opens = WriterVerb::Submit { writes: rights.contains(Right::Write) || first.mutations.is_empty() };"),
             # or reads the frame some other way than the writer's lowering.
@@ -4791,13 +4778,12 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
         self.check_rejected_replacements(
             "suspension", "the writer lowers a submit's branches as the wake lowers them",
-            "let (ops, alternative) = lower_branches(request, &rows)?;\n    Ok(SubmitTransaction {",
-            # The writer lowers its own branches, which may diverge from the ones the wake classifies.
-            ("let (ops, alternative) = (lower_mutations(&request.mutations, &rows)?, None);\n    Ok(SubmitTransaction {",),
+            "let ops = decode_ops(request, &rows)?;",
+            ("let ops = Vec::new();",),
         )
         self.check_rejected_replacements(
             "suspension", "the writer lowers a submit's branches as the wake lowers them",
-            "tx::erases_only(&self.ops, self.alternative.as_ref())",
+            "tx::erases_only(&self.ops)",
             ("!self.ops.is_empty() && self.ops.iter().all(|op| matches!(op, tx::Mutation::Erase(_)))",),
         )
         self.check_rejected_replacements(

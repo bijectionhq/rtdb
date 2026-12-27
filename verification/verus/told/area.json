@@ -139,7 +139,6 @@
     "proof::carried::total": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::erase_hold": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::binding_flags": "rust/crates/adapter-api/src/carried.rs",
-    "proof::carried::add": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::delta": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::region_loss": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::restored": "rust/crates/adapter-api/src/carried.rs",
@@ -158,7 +157,6 @@
     "proof::kept_fields::total": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::erase_hold": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::put_times": "rust/crates/tx/src/family/kept_fields.rs",
-    "proof::kept_fields::add": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::delta": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::binding_flags": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::count": "rust/crates/tx/src/family/kept_fields.rs",
@@ -1394,23 +1392,6 @@
         }
       ]
     },
-    "an_add_swaps_its_bounds": {
-      "defect": "The lower bound of an add is taken for the upper one.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "min: *min, max: *max }",
-          "replace": "min: *max, max: *min }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "function": "add",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_delta_swaps_its_bounds": {
       "defect": "The lower bound of a delta is taken for the upper one.",
       "mutate": [
@@ -1509,23 +1490,6 @@
         {
           "file": "rust/crates/tx/src/family/kept_fields.rs",
           "function": "put_times",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_kept_add_swaps_its_bounds": {
-      "defect": "The lower bound of a kept add is taken for the upper one.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
-          "find": "min: *min, max: *max, expires",
-          "replace": "min: *max, max: *min, expires"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
-          "function": "add",
           "category": "postcondition not satisfied"
         }
       ]
