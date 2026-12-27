@@ -74,7 +74,7 @@
     },
     {
       "paths": [
-        "rust/crates/host/src/node_assembly.rs"
+        "rust/crates/engine/src/node_assembly.rs"
       ],
       "require": {
         "a placed router read takes the routers of the pinned owner at the cut's time (SHARD-v2 ix-cut)": "let Some\\(cut\\) = context\\.partition\\.cut\\(\\)\\.timed\\(\\) else \\{ return Ok\\(Vec::new\\(\\)\\) \\};\\s*let cut = rtdb_value::coord::TimedCut \\{ basis: read\\.cut\\(\\)\\.basis, \\.\\.cut \\};"

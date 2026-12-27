@@ -239,9 +239,7 @@ rtdb-host	rust/crates/host/src/lib.rs	mod host_effects	Exposes the shared host a
 rtdb-host	rust/crates/host/src/lib.rs	mod logging	Installs root logging configuration: the process tracing subscriber the launcher configures (pass G).
 rtdb-host	rust/crates/host/src/lib.rs	mod memory	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/lib.rs	mod metric_export	Exposes the shared host assembly and lifecycle API to launchers.
-rtdb-host	rust/crates/host/src/lib.rs	mod node_assembly	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod process	Exposes the shared host assembly and lifecycle API to launchers.
-rtdb-host	rust/crates/host/src/lib.rs	mod process_runtime	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod providers	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/lib.rs	mod spec	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/lib.rs	mod tracing	Exposes the shared host assembly and lifecycle API to launchers.
@@ -295,12 +293,6 @@ rtdb-host	rust/crates/host/src/metrics/trace.rs	fn encode_trace_response	Exposes
 rtdb-host	rust/crates/host/src/metrics/trace.rs	struct TraceRecorder	Reports the host tracing exporter's span totals to integration tests.
 rtdb-host	rust/crates/host/src/metrics/trace.rs	impl TraceRecorder > fn stats	Reports the host tracing exporter's span totals to integration tests.
 rtdb-host	rust/crates/host/src/metrics/trace.rs	struct TraceStats	Reports the host tracing exporter's span totals to integration tests.
-rtdb-host	rust/crates/host/src/node_assembly.rs	fn default_derived_kinds	Installs the signed projection derivation port for placed domains.
-rtdb-host	rust/crates/host/src/node_assembly.rs	fn default_function_catalog	Assembles built-in and side-index plug-in row-local scalars into FunctionCatalog.
-rtdb-host	rust/crates/host/src/node_assembly.rs	fn default_side_indexes	Installs the immutable side-index plug-in registry.
-rtdb-host	rust/crates/host/src/node_assembly.rs	fn local_services	Installs the session, listeners, and derived artefact providers.
-rtdb-host	rust/crates/host/src/node_assembly.rs	fn open	Installs the session, listeners, and derived artefact providers.
-rtdb-host	rust/crates/host/src/node_assembly.rs	fn open_with_memory	Installs the session, listeners, and derived artefact providers.
 rtdb-host	rust/crates/host/src/process.rs	const DRAIN_WITHIN	Selects providers or connects services for a Multi process.
 rtdb-host	rust/crates/host/src/errors.rs	const KEY_RETIREMENT_ROLE	Selects providers or connects services for a Multi process.
 rtdb-host	rust/crates/host/src/errors.rs	const INVALID_NODE_CONFIG	Identifies a refused host node configuration.
@@ -309,7 +301,6 @@ rtdb-host	rust/crates/host/src/process.rs	struct NodeDomain	Selects providers or
 rtdb-host	rust/crates/host/src/process.rs	struct PoolSeat	Selects providers or connects services for a Multi process.
 rtdb-host	rust/crates/host/src/process.rs	struct KeeperErasureTime	Supplies erasure jobs with time witnessed by the pool's keepers.
 rtdb-host	rust/crates/host/src/process.rs	impl KeeperErasureTime > fn over	Creates the erasure-time witness for a pool's log.
-rtdb-host	rust/crates/host/src/process_runtime.rs	const WORKER_STACK_BYTES	Supplies the worker stack setting.
 rtdb-host	rust/crates/host/src/providers.rs	enum Certification	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/providers.rs	enum Keys	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/providers.rs	struct OpenedObjects	Assembles a process from its role's spec and its providers (Pass O).

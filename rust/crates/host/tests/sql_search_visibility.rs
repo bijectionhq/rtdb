@@ -22,7 +22,7 @@ fn docs() -> TableRef {
 }
 
 fn search_scalar_host() -> Result<QueryHost> {
-    let functions = rtdb_host::node_assembly::default_function_catalog()?;
+    let functions = rtdb_engine::node_assembly::default_function_catalog()?;
     let side_indexes = rtdb_query::SideIndexes::empty().with_functions(functions);
     Ok(QueryHost { side_indexes: Arc::new(side_indexes), ..QueryHost::detached() })
 }

@@ -40,7 +40,7 @@ mod utm_step;
 mod opened_step;
 #[path = "../../../rust/crates/blob/src/error/error_step.rs"]
 mod error_step;
-#[path = "../../../rust/crates/host/src/node_assembly/node_assembly_step.rs"]
+#[path = "../../../rust/crates/engine/src/node_assembly/node_assembly_step.rs"]
 mod node_assembly_step;
 #[path = "../../../rust/crates/resolve/src/resolver/mutation_plans/mutation_plans_step.rs"]
 mod mutation_plans_step;

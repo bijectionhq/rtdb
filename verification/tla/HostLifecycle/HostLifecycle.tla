@@ -1,7 +1,7 @@
 ---------------------------- MODULE HostLifecycle ----------------------------
 \* Multi-component host process lifecycle for rust/crates/host:
 \* reactor binding/join (reactors.rs), component startup (process.rs, control.rs,
-\* follower.rs, worker.rs, runtime.rs, node_assembly.rs), health listener
+\* follower.rs, worker.rs, runtime.rs, and node_assembly.rs of rtdb-engine), health listener
 \* readiness and graceful connection drain (health.rs), and bounded second-key-bucket
 \* probing (second_key_bucket.rs).
 EXTENDS Naturals, FiniteSets

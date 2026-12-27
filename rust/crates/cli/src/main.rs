@@ -44,7 +44,7 @@ fn main() -> std::process::ExitCode {
         eprintln!("Could not turn off core dumps: {error}");
         return ExitCode::FAILURE;
     }
-    let runtime = match tokio::runtime::Builder::new_multi_thread().thread_stack_size(rtdb_host::process_runtime::WORKER_STACK_BYTES).enable_all().build() {
+    let runtime = match tokio::runtime::Builder::new_multi_thread().thread_stack_size(rtdb_engine::process_runtime::WORKER_STACK_BYTES).enable_all().build() {
         Ok(runtime) => runtime,
         Err(error) => { eprintln!("{error}"); return ExitCode::FAILURE; }
     };
@@ -244,7 +244,7 @@ async fn run_process(arguments: &Arguments, effects: rtdb_effects::Effects) -> R
     let config = arguments.config()?;
     let ready = local_ready_file(arguments, &config)?;
     install_process_logging(&config)?;
-    rtdb_host::process_runtime::remove_abandoned_files();
+    rtdb_engine::process_runtime::remove_abandoned_files();
     let cancellation = process_cancellation(arguments)?;
     let payload: fn(&Addresses) -> serde_json::Value = match &config.process {
         Process::Local(process) => return run_local(&config.deployment, process, effects, ready, cancellation).await,

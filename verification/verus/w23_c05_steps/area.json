@@ -5,7 +5,7 @@
     "rust/crates/geometry/src/utm.rs",
     "rust/crates/value/src/value/opened.rs",
     "rust/crates/blob/src/error.rs",
-    "rust/crates/host/src/node_assembly.rs",
+    "rust/crates/engine/src/node_assembly.rs",
     "rust/crates/resolve/src/resolver/mutation_plans.rs"
   ],
   "flags": [
@@ -50,8 +50,8 @@
     "proof::error_step::either_is_unknown": "rust/crates/blob/src/error/error_step.rs",
     "proof::error_step::is_unknown": "rust/crates/blob/src/error/error_step.rs",
     "proof::error_step::local_fault": "rust/crates/blob/src/error/error_step.rs",
-    "proof::node_assembly_step::plugin_at": "rust/crates/host/src/node_assembly/node_assembly_step.rs",
-    "proof::node_assembly_step::scalars_at": "rust/crates/host/src/node_assembly/node_assembly_step.rs",
+    "proof::node_assembly_step::plugin_at": "rust/crates/engine/src/node_assembly/node_assembly_step.rs",
+    "proof::node_assembly_step::scalars_at": "rust/crates/engine/src/node_assembly/node_assembly_step.rs",
     "proof::mutation_plans_step::is_keyable": "rust/crates/resolve/src/resolver/mutation_plans/mutation_plans_step.rs",
     "proof::mutation_plans_step::is_shareable": "rust/crates/resolve/src/resolver/mutation_plans/mutation_plans_step.rs",
     "proof::mutation_plans_step::ticked": "rust/crates/resolve/src/resolver/mutation_plans/mutation_plans_step.rs",
@@ -521,14 +521,14 @@
       "defect": "Registers the spatial index twice and the vector index never.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/node_assembly/node_assembly_step.rs",
+          "file": "rust/crates/engine/src/node_assembly/node_assembly_step.rs",
           "find": "1 => Some(BuiltIn::Vector),",
           "replace": "1 => Some(BuiltIn::Spatial),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/node_assembly/node_assembly_step.rs",
+          "file": "rust/crates/engine/src/node_assembly/node_assembly_step.rs",
           "function": "plugin_at",
           "category": "postcondition not satisfied"
         }
@@ -538,14 +538,14 @@
       "defect": "Leaves the functions of the vector index out.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/node_assembly/node_assembly_step.rs",
+          "file": "rust/crates/engine/src/node_assembly/node_assembly_step.rs",
           "find": "        2 => Some(BuiltIn::Vector),\n",
           "replace": "        2 => None,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/node_assembly/node_assembly_step.rs",
+          "file": "rust/crates/engine/src/node_assembly/node_assembly_step.rs",
           "function": "scalars_at",
           "category": "postcondition not satisfied"
         }

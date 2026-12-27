@@ -25,8 +25,8 @@ async fn attach(node: &Node, cell: &HostedCell, name: &str, db_id: Uuid, writer_
 
 #[tokio::test]
 async fn sql_delivery_continues_onto_a_reopened_attachment_and_refuses_one_placed_afresh() {
-    let services = rtdb_host::node_assembly::local_services(&rtdb_effects::system::effects(), Arc::new(Placed));
-    let (node, driver) = rtdb_host::node_assembly::open(NodeOptions::default(), services)
+    let services = rtdb_engine::node_assembly::local_services(&rtdb_effects::system::effects(), Arc::new(Placed));
+    let (node, driver) = rtdb_engine::node_assembly::open(NodeOptions::default(), services)
         .await.unwrap();
     tokio::spawn(driver.run());
     let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
@@ -65,8 +65,8 @@ async fn request_admission_expires_when_its_attachment_reopens() {
     use rtdb_session::{ServiceAdmission, connection::{Caller, CallerOwner}};
     use tokio_util::sync::CancellationToken;
 
-    let services = rtdb_host::node_assembly::local_services(&rtdb_effects::system::effects(), Arc::new(Placed));
-    let (node, driver) = rtdb_host::node_assembly::open(NodeOptions::default(), services).await.unwrap();
+    let services = rtdb_engine::node_assembly::local_services(&rtdb_effects::system::effects(), Arc::new(Placed));
+    let (node, driver) = rtdb_engine::node_assembly::open(NodeOptions::default(), services).await.unwrap();
     tokio::spawn(driver.run());
     let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(7);
@@ -114,8 +114,8 @@ async fn a_label_scoped_change_page_stops_at_the_deadline_of_an_erase_that_follo
         require: vec![], window: Window::default(), guards: vec![], requires: vec![], then, otherwise: Effects::default(),
     };
 
-    let services = rtdb_host::node_assembly::local_services(&rtdb_effects::system::effects(), Arc::new(Placed));
-    let (node, driver) = rtdb_host::node_assembly::open(NodeOptions::default(), services).await.unwrap();
+    let services = rtdb_engine::node_assembly::local_services(&rtdb_effects::system::effects(), Arc::new(Placed));
+    let (node, driver) = rtdb_engine::node_assembly::open(NodeOptions::default(), services).await.unwrap();
     tokio::spawn(driver.run());
     let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(7);

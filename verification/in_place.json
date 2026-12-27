@@ -34203,6 +34203,33 @@
         }
       }
     },
+    "rust/crates/engine": {
+      "required": {
+        "rtdb_engine::node_assembly::node_assembly_step::plugin_at": "rust/crates/engine/src/node_assembly/node_assembly_step.rs",
+        "rtdb_engine::node_assembly::node_assembly_step::scalars_at": "rust/crates/engine/src/node_assembly/node_assembly_step.rs",
+        "rtdb_engine::process_runtime::process_runtime_step::cleanup": "rust/crates/engine/src/process_runtime_step.rs"
+      },
+      "controls": {
+        "w23_c05_assembly_plugin_at": {
+          "function": "rtdb_engine::node_assembly::node_assembly_step::plugin_at",
+          "file": "rust/crates/engine/src/node_assembly/node_assembly_step.rs",
+          "find": "1 => Some(BuiltIn::Vector),",
+          "replace": "1 => Some(BuiltIn::Spatial),"
+        },
+        "w23_c05_assembly_scalars_at": {
+          "function": "rtdb_engine::node_assembly::node_assembly_step::scalars_at",
+          "file": "rust/crates/engine/src/node_assembly/node_assembly_step.rs",
+          "find": "        2 => Some(BuiltIn::Vector),\n",
+          "replace": "        2 => None,\n"
+        },
+        "w28_c15_process_cleanup": {
+          "function": "rtdb_engine::process_runtime::process_runtime_step::cleanup",
+          "file": "rust/crates/engine/src/process_runtime_step.rs",
+          "find": "Ok(count) => Cleanup::Removed(count)",
+          "replace": "Ok(_) => Cleanup::Quiet"
+        }
+      }
+    },
     "rust/crates/erase-ledger": {
       "required": {
         "rtdb_erase_ledger::carried::answer::first_unmasked": "rust/crates/erase-ledger/src/carried/answer.rs",
@@ -62518,8 +62545,6 @@
         "rtdb_host::metrics::trace::trace_step::value_length": "rust/crates/host/src/metrics/trace/trace_step.rs",
         "rtdb_host::metrics::untaken_jobs::untaken_jobs_step::counts": "rust/crates/host/src/metrics/untaken_jobs_step.rs",
         "rtdb_host::metrics::untaken_jobs::untaken_jobs_step::kinds": "rust/crates/host/src/metrics/untaken_jobs_step.rs",
-        "rtdb_host::node_assembly::node_assembly_step::plugin_at": "rust/crates/host/src/node_assembly/node_assembly_step.rs",
-        "rtdb_host::node_assembly::node_assembly_step::scalars_at": "rust/crates/host/src/node_assembly/node_assembly_step.rs",
         "rtdb_host::otlp::otlp_step::answer_of": "rust/crates/host/src/otlp_step.rs",
         "rtdb_host::otlp::otlp_step::backoff_seconds": "rust/crates/host/src/otlp_step.rs",
         "rtdb_host::otlp::otlp_step::decode_room": "rust/crates/host/src/otlp_step.rs",
@@ -62555,7 +62580,6 @@
         "rtdb_host::process::process_step::still_serves": "rust/crates/host/src/process/process_step.rs",
         "rtdb_host::process::process_step::view_cache_bytes": "rust/crates/host/src/process/process_step.rs",
         "rtdb_host::process::process_step::wide_bytes": "rust/crates/host/src/process/process_step.rs",
-        "rtdb_host::process_runtime::process_runtime_step::cleanup": "rust/crates/host/src/process_runtime_step.rs",
         "rtdb_host::providers::providers_step::control_name": "rust/crates/host/src/providers_step.rs",
         "rtdb_host::providers::providers_step::follower_name": "rust/crates/host/src/providers_step.rs",
         "rtdb_host::providers::providers_step::ingress_name": "rust/crates/host/src/providers_step.rs",
@@ -64307,18 +64331,6 @@
           "find": "    keyed.checked_add(value)\n",
           "replace": "    Some(keyed)\n"
         },
-        "w23_c05_assembly_plugin_at": {
-          "function": "rtdb_host::node_assembly::node_assembly_step::plugin_at",
-          "file": "rust/crates/host/src/node_assembly/node_assembly_step.rs",
-          "find": "1 => Some(BuiltIn::Vector),",
-          "replace": "1 => Some(BuiltIn::Spatial),"
-        },
-        "w23_c05_assembly_scalars_at": {
-          "function": "rtdb_host::node_assembly::node_assembly_step::scalars_at",
-          "file": "rust/crates/host/src/node_assembly/node_assembly_step.rs",
-          "find": "        2 => Some(BuiltIn::Vector),\n",
-          "replace": "        2 => None,\n"
-        },
         "w23_c06_demand_busier": {
           "function": "rtdb_host::read_demand::read_demand_step::busier",
           "file": "rust/crates/host/src/read_demand_step.rs",
@@ -65719,12 +65731,6 @@
           "file": "rust/crates/host/src/spec/listener_step.rs",
           "find": "if faces_network(loopback) { Some(address) } else { None }",
           "replace": "if faces_network(loopback) { None } else { Some(address) }"
-        },
-        "w28_c15_process_cleanup": {
-          "function": "rtdb_host::process_runtime::process_runtime_step::cleanup",
-          "file": "rust/crates/host/src/process_runtime_step.rs",
-          "find": "Ok(count) => Cleanup::Removed(count)",
-          "replace": "Ok(_) => Cleanup::Quiet"
         },
         "w28_c16_pool_kek_refusal": {
           "function": "rtdb_host::pool_kek::pool_kek_step::refusal",

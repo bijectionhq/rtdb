@@ -25,7 +25,7 @@ BANDS = {
     'Control plane': 'cell-records cell-membership cell-due cell pool-feed head-look',
     'Data plane': 'auth principal session',
     'Protocols': 'adapter-api adapter-server analytical-client client flight-sql grpc native-api pgwire xtdb-wire',
-    'Roots': 'acceptance conformance deploy ffi host identity-issuer sim cli',
+    'Roots': 'acceptance conformance deploy engine ffi host identity-issuer sim cli',
 }
 MAP = {f'rtdb-{crate}': band for band, crates in BANDS.items() for crate in crates.split()}
 BAND_RANK = {band: number for number, band in enumerate(BANDS)}
@@ -45,7 +45,7 @@ EMBEDDED_USES = {
 }
 # What the C library takes above Foundation: the embedded composition with its wire contract and policies, and the host and
 # session of its ephemeral database. It reaches no protocol server, no account code and no cell by itself.
-FFI_USES = {'adapter-api', 'embedded', 'host', 'scratch', 'session', 'typed-memory'}
+FFI_USES = {'adapter-api', 'embedded', 'engine', 'host', 'scratch', 'session', 'typed-memory'}
 # Crates of the Logkeeper repository that do not carry its name.
 LOGKEEPER_REPOSITORY = {'bijection-effects', 'bijection-primitives', 'dst-engine', 'fault-sites', 'keyhome'}
 LOWER_LAYERS = {
@@ -109,9 +109,10 @@ USES = {
     'grpc': 'net tx',  # The HTTP/2 listener serves NetStream connections.
     'native-api': 'grpc keys tx',
     'deploy': 'host',
-    'ffi': 'host',
+    'ffi': 'engine host',
+    'host': 'engine',
     'sim': 'host',
-    'cli': 'deploy host',
+    'cli': 'deploy engine host',
 }
 USES = {crate: set(deps.split()) for crate, deps in USES.items()}
 # A crate that only these crates may depend on, under every dependency kind. It holds functions that make a value which its

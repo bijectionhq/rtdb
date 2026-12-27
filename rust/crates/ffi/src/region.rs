@@ -56,9 +56,9 @@ impl EmbeddedRegion {
         blocking_caller()?;
         keep_memory_out_of_dumps()?;
         if memory_bytes == 0 { return Err(super::invalid("A positive allocation limit is required")); }
-        rtdb_host::process_runtime::remove_abandoned_files();
+        rtdb_engine::process_runtime::remove_abandoned_files();
         let runtime = tokio::runtime::Builder::new_multi_thread()
-            .thread_stack_size(rtdb_host::process_runtime::WORKER_STACK_BYTES)
+            .thread_stack_size(rtdb_engine::process_runtime::WORKER_STACK_BYTES)
             .enable_all()
             .build()
             .map_err(|error| Anomaly::from_code(crate::errors::RUNTIME, error.to_string()))?;
@@ -177,7 +177,7 @@ impl EmbeddedRegion {
         if self.admission.closing.load(Ordering::Acquire) { return Err(super::closed()); }
         Ok(guard)
     }
-    /// Runs an async operation on a Tokio worker thread (`rtdb_host::process_runtime::WORKER_STACK_BYTES`
+    /// Runs an async operation on a Tokio worker thread (`rtdb_engine::process_runtime::WORKER_STACK_BYTES`
     /// stack) so large debug futures and deep planner/query recursion never overflow a
     /// host thread's smaller stack or run JNI/FFM callbacks on a switched `stacker` stack.
     pub(crate) fn run<F, Fut, T>(&self, work: F) -> Result<T>

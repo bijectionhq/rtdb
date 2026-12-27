@@ -10694,6 +10694,16 @@ rust/crates/embedded/src/site.rs	private_file	shell	opens with fixed owner-only 
 rust/crates/embedded/src/site.rs	put	shell	writes one file whole and passes on each failure
 rust/crates/embedded/src/site.rs	remove	shell	removes one file and syncs its directory
 rust/crates/embedded/src/site.rs	unless	shell	reads the kind of a failure; site_step::must_stop decides
+rust/crates/engine/src/node_assembly.rs	default_derived_kinds	shell	adds the typed projections to the default kinds
+rust/crates/engine/src/node_assembly.rs	default_function_catalog	shell	registers the functions of each kind that node_assembly_step::scalars_at names, in its order
+rust/crates/engine/src/node_assembly.rs	default_side_indexes	shell	registers the plug-in of each kind that node_assembly_step::plugin_at names, in its order
+rust/crates/engine/src/node_assembly.rs	local_services	shell	copies the handles of the effects into the services of a node
+rust/crates/engine/src/node_assembly.rs	open	shell	builds the budget of the options and passes the call to open_with_memory
+rust/crates/engine/src/node_assembly.rs	open_with_memory	shell	builds the resolver of the SQL crate from its input and opens the node with it
+rust/crates/engine/src/node_assembly.rs	open_with_role	shell	opens the node and gives it the serving role
+rust/crates/engine/src/node_assembly.rs	plugin	shell	the plug-in of each built-in side index
+rust/crates/engine/src/node_assembly.rs	scalars	shell	the functions of each built-in side index
+rust/crates/engine/src/process_runtime.rs	remove_abandoned_files	shell	sweeps the temporary directory and logs what process_runtime_step::cleanup says
 rust/crates/erase-ledger/src/carried.rs	acknowledged_mark	shell	reads the issuer masking mark position if marks are configured
 rust/crates/erase-ledger/src/carried.rs	answered	shell	projects closures and erases for verified answer::first_unmasked
 rust/crates/erase-ledger/src/carried.rs	check	shell	delegates carried-erase validity to verified naming::carried_erase_valid
@@ -20001,15 +20011,6 @@ rust/crates/host/src/metrics/trace.rs	try_next	shell	receives one record without
 rust/crates/host/src/metrics/untaken_jobs.rs	register_untaken_jobs	shell	registers the series with a reader of the counts, whose order is proved
 rust/crates/host/src/metrics/untaken_jobs.rs	series	shell	makes one series of each kind, in the proved order of the kinds
 rust/crates/host/src/metrics/writer_key.rs	register_writer_key	shell	registers one process counter with a reader of the rival batches that the log counted
-rust/crates/host/src/node_assembly.rs	default_derived_kinds	shell	adds the typed projections to the default kinds
-rust/crates/host/src/node_assembly.rs	default_function_catalog	shell	registers the functions of each kind that node_assembly_step::scalars_at names, in its order
-rust/crates/host/src/node_assembly.rs	default_side_indexes	shell	registers the plug-in of each kind that node_assembly_step::plugin_at names, in its order
-rust/crates/host/src/node_assembly.rs	local_services	shell	copies the handles of the effects into the services of a node
-rust/crates/host/src/node_assembly.rs	open	shell	builds the budget of the options and passes the call to open_with_memory
-rust/crates/host/src/node_assembly.rs	open_with_memory	shell	builds the resolver of the SQL crate from its input and opens the node with it
-rust/crates/host/src/node_assembly.rs	open_with_role	shell	opens the node and gives it the serving role
-rust/crates/host/src/node_assembly.rs	plugin	shell	the plug-in of each built-in side index
-rust/crates/host/src/node_assembly.rs	scalars	shell	the functions of each built-in side index
 rust/crates/host/src/otlp.rs	encode	shell	Encodes the request, drops it and settles a lease that nobody shares to the bytes held.
 rust/crates/host/src/otlp.rs	read	shell	Reads the body inside the reserved decode_room and decodes one that is not is_silent.
 rust/crates/host/src/otlp.rs	refused	shell	Names the status in the refusal that the caller makes.
@@ -20070,7 +20071,6 @@ rust/crates/host/src/process.rs	sync_analytical_directory	shell	hands the pool v
 rust/crates/host/src/process.rs	witnessed_lower	shell	the keeper witness decides; a pass without a witness has none
 rust/crates/host/src/process.rs	worker_jobs	shell	refuses media of another key role by their type and wires the jobs
 rust/crates/host/src/process.rs	writer	shell	the principal, its capability and the mover decide; dispatches by the purpose of the writer
-rust/crates/host/src/process_runtime.rs	remove_abandoned_files	shell	sweeps the temporary directory and logs what process_runtime_step::cleanup says
 rust/crates/host/src/providers.rs	database_secrets	shell	Passes the selected key service and effects to DatabaseSecrets::new.
 rust/crates/host/src/providers.rs	role_name	shell	Projects the sealed provider variant into the diagnostic role selected by providers_step.
 rust/crates/host/src/providers.rs	service	shell	Borrows the shared service directly or through its retirement capability.

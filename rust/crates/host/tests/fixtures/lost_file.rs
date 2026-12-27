@@ -87,12 +87,12 @@ fn with_search_reader<R: IndexReader + 'static>(reader: impl FnOnce(Arc<dyn Inde
     search.reader = Arc::clone(&files) as Arc<dyn IndexReader>;
     let side_indexes = SideIndexes::new([
         search,
-        rtdb_host::node_assembly::default_side_indexes().unwrap()
+        rtdb_engine::node_assembly::default_side_indexes().unwrap()
             .get(&rtdb_format::vector_index_spec::VECTOR_KIND).unwrap().clone(),
         rtdb_sql_indexes::spatial::spatial_plugin(),
         rtdb_sql_indexes::ordered::ordered_index_plugin(),
     ])
     .unwrap()
-    .with_functions(rtdb_host::node_assembly::default_function_catalog().unwrap());
+    .with_functions(rtdb_engine::node_assembly::default_function_catalog().unwrap());
     (files, side_indexes)
 }

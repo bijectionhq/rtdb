@@ -72,7 +72,7 @@ verus = [
     "rtdb-maintenance/verus",
     "rtdb-native-api?/verus",
     "rtdb-pool-feed/verus",
-    "rtdb-query-scan/verus",
+    "rtdb-engine/verus",
     "rtdb-reclaim-ledger/verus",
     "rtdb-session/verus",
     "rtdb-sql-syntax/verus",
@@ -109,9 +109,6 @@ rtdb-value.workspace = true
 logkeeper.workspace = true
 logkeeper-contract.workspace = true
 logkeeper-proto.workspace = true
-rtdb-query.workspace = true
-rtdb-query-scan.workspace = true
-rtdb-sql-indexes.workspace = true
 rtdb-sql-syntax.workspace = true
 rtdb-keys.workspace = true
 rtdb-unit-store.workspace = true
@@ -121,6 +118,8 @@ rtdb-cell-due.workspace = true
 rtdb-cell-membership.workspace = true
 rtdb-cell-records.workspace = true
 rtdb-collection.workspace = true
+# The session node that a process serves.
+rtdb-engine.workspace = true
 rtdb-pool-feed.workspace = true
 rtdb-store.workspace = true
 rtdb-log.workspace = true
@@ -146,10 +145,8 @@ rtdb-maintenance.workspace = true
 rtdb-tx.workspace = true
 rtdb-typed = { workspace = true, optional = true }
 rtdb-auth.workspace = true
-rtdb-scratch.workspace = true
 rtdb-session.workspace = true
 rtdb-grpc = { workspace = true, optional = true }
-rtdb-resolve.workspace = true
 rtdb-pgwire = { workspace = true, optional = true }
 rtdb-lang.workspace = true
 rtdb-flight-sql = { workspace = true, optional = true }
@@ -178,6 +175,9 @@ rtdb-crypto.workspace = true
 [dev-dependencies]
 rtdb-principal.workspace = true
 rtdb-query = { workspace = true, features = ["test-support"] }
+rtdb-query-scan.workspace = true
+rtdb-resolve.workspace = true
+rtdb-sql-indexes.workspace = true
 mimalloc.workspace = true
 rtdb-database = { workspace = true, features = ["test-support"] }
 rtdb-reclaim-ledger = { workspace = true, features = ["test-support"] }

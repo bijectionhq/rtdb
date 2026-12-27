@@ -90,7 +90,7 @@ impl CatalogMetrics for CatalogFixtures {
 }
 
 fn local_services() -> NodeServices {
-    rtdb_host::node_assembly::local_services(&rtdb_effects::system::effects(), Arc::new(CatalogFixtures))
+    rtdb_engine::node_assembly::local_services(&rtdb_effects::system::effects(), Arc::new(CatalogFixtures))
 }
 
 fn doc(id: i64, payload: &str) -> StructFields<Value> {

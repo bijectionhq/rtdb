@@ -179,7 +179,7 @@ fn local_for(effects: &rtdb_effects::Effects) -> NodeServices {
         execution_observer: None,
         tracer: None,
         scan_fragmenter: None,
-        side_indexes: Arc::clone(INDEXES.get_or_init(|| rtdb_host::node_assembly::default_side_indexes().unwrap())),
+        side_indexes: Arc::clone(INDEXES.get_or_init(|| rtdb_engine::node_assembly::default_side_indexes().unwrap())),
     }
 }
 

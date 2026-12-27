@@ -91,6 +91,7 @@ rtdb-azure = { path = "rust/crates/azure" }
 rtdb-pg-codec = { path = "rust/crates/pg-codec" }
 rtdb-pgwire = { path = "rust/crates/pgwire" }
 rtdb-xtdb-wire = { path = "rust/crates/xtdb-wire" }
+rtdb-engine = { path = "rust/crates/engine" }
 rtdb-host = { path = "rust/crates/host" }
 rtdb-grpc = { path = "rust/crates/grpc" }
 rtdb-native-api = { path = "rust/crates/native-api" }

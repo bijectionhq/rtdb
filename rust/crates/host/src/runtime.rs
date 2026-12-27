@@ -325,13 +325,13 @@ impl ServerDriver {
         #[cfg(all(feature = "servers", not(feature = "flight-sql")))]
         let _ = execution_memory_bytes;
         let mut services = NodeServices { execution_observer: Some(metrics.clone()), tracer,
-            ..crate::node_assembly::local_services(&effects, metrics.clone()) };
+            ..rtdb_engine::node_assembly::local_services(&effects, metrics.clone()) };
         if !config.search.enabled {
             // Search off reads every scan exactly except through the ordered index, as it did before side indexes.
             services.side_indexes = Arc::new(services.side_indexes.retaining(|kind| *kind == rtdb_format::ordered_index_key::ORDERED_KIND));
         }
         let serving_role = config.serving_role();
-        let (node, driver) = match crate::node_assembly::open_with_role(options, services, memory, serving_role).await {
+        let (node, driver) = match rtdb_engine::node_assembly::open_with_role(options, services, memory, serving_role).await {
             Ok(opened) => opened,
             Err(error) => {
                 if let Some(cache) = &disk_cache { cache.close_and_wait().await; }

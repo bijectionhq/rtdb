@@ -342,9 +342,9 @@ impl SimPgServer {
         .unwrap();
         let services = NodeServices {
             clock,
-            ..rtdb_host::node_assembly::local_services(effects, Arc::new(EmptyMetrics))
+            ..rtdb_engine::node_assembly::local_services(effects, Arc::new(EmptyMetrics))
         };
-        let (node, driver) = rtdb_host::node_assembly::open(NodeOptions::default(), services).await.unwrap();
+        let (node, driver) = rtdb_engine::node_assembly::open(NodeOptions::default(), services).await.unwrap();
         let node_task = tokio::spawn(driver.run());
         let permit = node.try_reserve_attachment_open().unwrap().expect("open slot free");
         let placement = AttachmentGeneration { database: DB_ID.into(), writer_epoch: 1 };
@@ -1369,9 +1369,9 @@ impl SimGrpcServer {
         .unwrap();
         let services = NodeServices {
             clock: Arc::clone(&clock) as Arc<dyn WallClock>,
-            ..rtdb_host::node_assembly::local_services(effects, Arc::new(EmptyMetrics))
+            ..rtdb_engine::node_assembly::local_services(effects, Arc::new(EmptyMetrics))
         };
-        let (node, driver) = rtdb_host::node_assembly::open(NodeOptions::default(), services).await.unwrap();
+        let (node, driver) = rtdb_engine::node_assembly::open(NodeOptions::default(), services).await.unwrap();
         let node_task = tokio::spawn(driver.run());
         let permit = node.try_reserve_attachment_open().unwrap().expect("open slot free");
         let placement = AttachmentGeneration { database: DB_ID.into(), writer_epoch: 1 };

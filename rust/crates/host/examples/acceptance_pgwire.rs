@@ -8,7 +8,7 @@ mod support;
 
 fn main() {
     tokio::runtime::Builder::new_multi_thread()
-        .thread_stack_size(rtdb_host::process_runtime::WORKER_STACK_BYTES)
+        .thread_stack_size(rtdb_engine::process_runtime::WORKER_STACK_BYTES)
         .enable_all()
         .build()
         .expect("start RTDB acceptance runtime")

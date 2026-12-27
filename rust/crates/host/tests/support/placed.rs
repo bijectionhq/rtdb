@@ -199,7 +199,7 @@ impl Placed {
         merge_config: Option<rtdb_maintenance::MergeConfig>,
         simulated_effects: Option<&rtdb_effects::Effects>,
     ) -> Self {
-        let (node, driver) = rtdb_host::node_assembly::open(options.clone(), services).await.unwrap();
+        let (node, driver) = rtdb_engine::node_assembly::open(options.clone(), services).await.unwrap();
         let clock_fn: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new({
             let clock = clock.clone();
             move || Timestamp(clock.now().as_micros())

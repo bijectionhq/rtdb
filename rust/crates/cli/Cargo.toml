@@ -25,6 +25,7 @@ verus = [
     "rtdb-deploy/verus",
     "rtdb-effects/verus",
     "rtdb-head-look/verus",
+    "rtdb-engine/verus",
     "rtdb-host/verus",
     "rtdb-identity/verus",
     "rtdb-net/verus",
@@ -37,6 +38,7 @@ rtdb-net.workspace = true
 rtdb-adapter-api = { workspace = true, features = ["grpc"] }
 rtdb-effects.workspace = true
 rtdb-value.workspace = true
+rtdb-engine.workspace = true
 rtdb-host.workspace = true
 rtdb-cell.workspace = true
 rtdb-cell-records.workspace = true

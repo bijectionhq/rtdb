@@ -3841,6 +3841,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-engine"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "rtdb-budget",
+ "rtdb-catalog",
+ "rtdb-database",
+ "rtdb-effects",
+ "rtdb-fold-persisted",
+ "rtdb-format",
+ "rtdb-index",
+ "rtdb-lang",
+ "rtdb-observe",
+ "rtdb-query",
+ "rtdb-query-scan",
+ "rtdb-resolve",
+ "rtdb-scratch",
+ "rtdb-session",
+ "rtdb-sql-indexes",
+ "rtdb-tx",
+ "rtdb-value",
+ "tracing",
+]
+
+[[package]]
 name = "rtdb-erase-ledger"
 version = "0.1.0"
 dependencies = [
@@ -4217,6 +4242,7 @@ dependencies = [
  "rtdb-database",
  "rtdb-domain",
  "rtdb-effects",
+ "rtdb-engine",
  "rtdb-erase-ledger",
  "rtdb-erasure",
  "rtdb-flight-sql",
@@ -4238,14 +4264,9 @@ dependencies = [
  "rtdb-outbound",
  "rtdb-pgwire",
  "rtdb-pool-feed",
- "rtdb-query",
- "rtdb-query-scan",
  "rtdb-read-tiers",
  "rtdb-reclaim-ledger",
- "rtdb-resolve",
- "rtdb-scratch",
  "rtdb-session",
- "rtdb-sql-indexes",
  "rtdb-sql-syntax",
  "rtdb-store",
  "rtdb-trust",

@@ -327,7 +327,7 @@ The writer takes a resolved transaction through the resolution port.
 `rtdb-query-scan` owns scan planning and row visibility resolution.
 `rtdb-query-scan::side_index` owns the passive plug-in contract.
 `rtdb-query` owns the registry and opens claims against the active declarations of the captured SQL partition.
-The host assembles the registry from the installed plug-ins.
+`rtdb-engine` assembles the registry from the installed plug-ins.
 `rtdb-query` executes physical plans over captured snapshots and drives injected scan ports.
 `rtdb-sql-indexes` implements the SQL spec, claim and read ports for signed projections.
 Signed readers repair from retained history inside the capture and propagate admission or unrecoverable read anomalies.
@@ -481,7 +481,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 
 ## 10. Roots
 
-**Crates.** `rtdb-acceptance`, `rtdb-conformance`, `rtdb-deploy`, `rtdb-ffi`, `rtdb-host`, `rtdb-identity-issuer`, `rtdb-sim`, `rtdb-cli` (the `rtdb` binary).
+**Crates.** `rtdb-acceptance`, `rtdb-conformance`, `rtdb-deploy`, `rtdb-engine`, `rtdb-ffi`, `rtdb-host`, `rtdb-identity-issuer`, `rtdb-sim`, `rtdb-cli` (the `rtdb` binary).
 
 **Owns.** Roots select concrete implementations, assemble processes and provide operator and compatibility tools.
 
@@ -492,6 +492,8 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
   `rtdb-host` uses the filesystem provider's `AppleSync` setting in process configuration.
   `rtdb-deploy` also renders registers-bucket IAM from the register-family grant classes, with cell-wide statements for `aws/terraform/rtdb-cell` and pool-scoped node and worker statements for each `aws/terraform/rtdb-pool` root (control-plane record, "Deployment roots").
   The host assembles memory media, and a node presents its own identity on client listeners.
+- `rtdb-engine` opens the session node of a process with the built-in side indexes and their scalars, and owns the stack size and the start-up sweep of temporary directories of such a process.
+  It knows no cell, account, listener or provider, and `rtdb-host` serves its node from a cell.
 - `rtdb-ffi` is the C ABI of the embedded library, and opens no listener.
   Its durable database is one directory over `rtdb-embedded`, with typed writes, queries and settlement.
   Its ephemeral database is a node over `rtdb-host`'s `MemoryMedia`, and uses `rtdb-session` for SQL classification, preparation, Arrow results and writes.
@@ -514,7 +516,8 @@ The only incoming edges to Roots are the exceptions below.
 
 **Allowed dependencies.** Process roots can assemble parts from every lower layer, including concrete providers.
 - `rtdb-cli`, `rtdb-ffi`, `rtdb-deploy`, `rtdb-sim` and the bench workspace's `rtdb-filesystem-observer` may use `rtdb-host` for shared process startup and teardown.
-- `rtdb-ffi` takes above Foundation only `rtdb-embedded`, `rtdb-adapter-api` and `rtdb-typed-memory` for its durable database, and `rtdb-host`, `rtdb-session` and `rtdb-scratch` for its ephemeral one.
+- `rtdb-host`, `rtdb-cli` and `rtdb-ffi` may use `rtdb-engine`.
+- `rtdb-ffi` takes above Foundation only `rtdb-embedded`, `rtdb-adapter-api` and `rtdb-typed-memory` for its durable database, and `rtdb-engine`, `rtdb-host`, `rtdb-session` and `rtdb-scratch` for its ephemeral one.
   It names no protocol server, no network client, `rtdb-auth`, `rtdb-cell` or storage provider itself.
   No crate depends on it under any kind, because a C library is a leaf.
 - The `rtdb-acceptance` test harness may use other Roots except `rtdb-ffi` through dev-dependencies to exercise real assembly.

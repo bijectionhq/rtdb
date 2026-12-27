@@ -25,7 +25,7 @@ impl rtdb_sql_indexes::vector::RouterRecords for VectorRouterRecords {
     }
 }
 
-/// The immutable row-local function catalog assembled at host startup with built-ins and side-index scalars.
+/// The immutable row-local function catalog assembled at the start of a process with built-ins and side-index scalars.
 pub fn default_function_catalog() -> Result<Arc<rtdb_lang::FunctionCatalog>> {
     let catalog = (0..)
         .map_while(node_assembly_step::scalars_at)
@@ -52,7 +52,7 @@ fn plugin(kind: BuiltIn) -> rtdb_query_scan::side_index::SideIndexPlugin {
     }
 }
 
-/// The immutable side-index plug-in registry assembled at host startup.
+/// The immutable side-index plug-in registry assembled at the start of a process.
 pub fn default_side_indexes() -> Result<Arc<rtdb_query::SideIndexes>> {
     let plugins = (0..).map_while(node_assembly_step::plugin_at).map(plugin);
     Ok(Arc::new(rtdb_query::SideIndexes::new(plugins)?.with_functions(default_function_catalog()?)))
@@ -106,7 +106,7 @@ pub async fn open_with_memory(
 }
 
 /// Opens the session node runtime and installs its sealed serving role (`ReadWrite` or `StatelessAnalytical`).
-pub(crate) async fn open_with_role(
+pub async fn open_with_role(
     options: NodeOptions,
     services: NodeServices,
     memory: Arc<MemoryBudget>,
@@ -122,7 +122,7 @@ mod tests {
     use rtdb_lang::{Resolved, ScalarId};
 
     #[test]
-    fn host_assembly_registers_side_index_plugins_and_row_local_scalars() {
+    fn the_assembly_registers_side_index_plugins_and_row_local_scalars() {
         let plugins = default_side_indexes().expect("default side-index plug-ins assemble cleanly");
         assert!(plugins.get(&rtdb_fold_persisted::index::sql::SEARCH_KIND).is_some());
         assert!(plugins.get(&rtdb_format::vector_index_spec::VECTOR_KIND).is_some());

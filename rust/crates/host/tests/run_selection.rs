@@ -21,7 +21,7 @@ const DAY: i64 = 86_400_000_000;
 
 struct CatalogFixtures;
 impl CatalogMetrics for CatalogFixtures { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
-fn services() -> NodeServices { rtdb_host::node_assembly::local_services(&rtdb_effects::system::effects(), Arc::new(CatalogFixtures)) }
+fn services() -> NodeServices { rtdb_engine::node_assembly::local_services(&rtdb_effects::system::effects(), Arc::new(CatalogFixtures)) }
 fn table(name: &str) -> TableRef { TableRef::new("public", name) }
 fn document(id: i64, value: &str) -> StructFields<Value> {
     [("_id".to_owned(), Value::I64(id)), ("v".to_owned(), Value::Utf8(value.into()))].into_iter().collect()

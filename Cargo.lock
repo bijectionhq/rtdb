@@ -3988,6 +3988,7 @@ dependencies = [
  "rtdb-cell-records",
  "rtdb-deploy",
  "rtdb-effects",
+ "rtdb-engine",
  "rtdb-head-look",
  "rtdb-host",
  "rtdb-identity",
@@ -4318,6 +4319,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-engine"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "rtdb-budget",
+ "rtdb-catalog",
+ "rtdb-database",
+ "rtdb-effects",
+ "rtdb-fold-persisted",
+ "rtdb-format",
+ "rtdb-index",
+ "rtdb-lang",
+ "rtdb-observe",
+ "rtdb-query",
+ "rtdb-query-scan",
+ "rtdb-resolve",
+ "rtdb-scratch",
+ "rtdb-session",
+ "rtdb-sql-indexes",
+ "rtdb-tx",
+ "rtdb-value",
+ "tracing",
+]
+
+[[package]]
 name = "rtdb-erase-ledger"
 version = "0.1.0"
 dependencies = [
@@ -4434,6 +4460,7 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-effects",
  "rtdb-embedded",
+ "rtdb-engine",
  "rtdb-format",
  "rtdb-host",
  "rtdb-principal",
@@ -4758,6 +4785,7 @@ dependencies = [
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-embedded",
+ "rtdb-engine",
  "rtdb-erase-ledger",
  "rtdb-erasure",
  "rtdb-eval",
@@ -4791,7 +4819,6 @@ dependencies = [
  "rtdb-reclaim-ledger",
  "rtdb-resolve",
  "rtdb-row-deadlines",
- "rtdb-scratch",
  "rtdb-session",
  "rtdb-sql",
  "rtdb-sql-indexes",

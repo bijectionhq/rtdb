@@ -1,0 +1,55 @@
+[package]
+name = "rtdb-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The SQL session node of one RTDB process with its built-in side indexes, below any cell, listener or account"
+
+[package.metadata.verus]
+verify = true
+
+[features]
+verus = [
+    "rtdb-budget/verus",
+    "rtdb-catalog/verus",
+    "rtdb-database/verus",
+    "rtdb-effects/verus",
+    "rtdb-fold-persisted/verus",
+    "rtdb-format/verus",
+    "rtdb-index/verus",
+    "rtdb-lang/verus",
+    "rtdb-query/verus",
+    "rtdb-query-scan/verus",
+    "rtdb-resolve/verus",
+    "rtdb-scratch/verus",
+    "rtdb-session/verus",
+    "rtdb-sql-indexes/verus",
+    "rtdb-tx/verus",
+    "rtdb-value/verus",
+]
+
+[dependencies]
+async-trait.workspace = true
+rtdb-budget.workspace = true
+rtdb-catalog.workspace = true
+rtdb-database.workspace = true
+rtdb-effects.workspace = true
+rtdb-fold-persisted.workspace = true
+rtdb-format.workspace = true
+rtdb-index.workspace = true
+rtdb-lang.workspace = true
+rtdb-observe.workspace = true
+rtdb-query.workspace = true
+rtdb-query-scan.workspace = true
+rtdb-resolve.workspace = true
+rtdb-scratch.workspace = true
+rtdb-session.workspace = true
+rtdb-sql-indexes.workspace = true
+rtdb-tx.workspace = true
+rtdb-value.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

@@ -17,7 +17,7 @@ pub fn local_services(
         execution_observer: None,
         tracer: None,
         scan_fragmenter: None,
-        side_indexes: rtdb_host::node_assembly::default_side_indexes()
+        side_indexes: rtdb_engine::node_assembly::default_side_indexes()
             .expect("built-in side-index plug-ins have distinct KindIds"),
     }
 }

@@ -1144,9 +1144,9 @@
       "model": "Stepping",
       "test": "rust/crates/host/src/metrics/step.rs::step_value_resets_on_missed_poll_while_step_tuple_retains_its_supplier_values"
     },
-    "rust/crates/host/src/node_assembly.rs::committed": {
+    "rust/crates/engine/src/node_assembly.rs::committed": {
       "model": "HostLifecycle",
-      "test": "rust/crates/host/src/node_assembly.rs::host_assembly_registers_side_index_plugins_and_row_local_scalars"
+      "test": "rust/crates/engine/src/node_assembly.rs::the_assembly_registers_side_index_plugins_and_row_local_scalars"
     },
     "rust/crates/host/src/otlp.rs::send": {
       "model": "Stepping",

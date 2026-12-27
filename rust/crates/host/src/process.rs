@@ -183,7 +183,7 @@ pub fn node_domain(
     let units = Arc::new(opened.units.clone());
     let jobs = Arc::new(DomainJobs::new(
         domain, opened.units, Arc::clone(opener.page_cache()), Arc::clone(&opened.settings.lineage_secrets),
-        collection.clone(), crate::node_assembly::default_derived_kinds(), Arc::clone(&opened.settings.memory),
+        collection.clone(), rtdb_engine::node_assembly::default_derived_kinds(), Arc::clone(&opened.settings.memory),
         Arc::clone(effects.monotonic()), Arc::new(rtdb_erasure::ProgressCoverage), removal, opener.masking_marks().cloned(),
     ).with_head_codec(runtime.head_codec())
         .with_merge_config(merge_config)
@@ -246,7 +246,7 @@ pub(crate) fn worker_jobs(
     // A worker plans nothing: it builds under the ledgers its request names, so it reads no masking mark.
     let jobs = DomainJobs::new(
         domain, opened.units, page_cache, Arc::clone(&opened.settings.lineage_secrets),
-        Arc::new(ByReachability::without_retirement()), crate::node_assembly::default_derived_kinds(),
+        Arc::new(ByReachability::without_retirement()), rtdb_engine::node_assembly::default_derived_kinds(),
         Arc::clone(&opened.settings.memory),
         Arc::clone(effects.monotonic()), Arc::new(rtdb_erasure::ProgressCoverage), erasure, None,
     ).with_head_codec(crate::database_runtime::install().head_codec())
