@@ -12,7 +12,7 @@
     "silent"
   ],
   "required_functions": {
-    "proof::answers_w50_step::retry_writer": "rust/crates/client/src/answers/answers_w50_step.rs",
+    "proof::answers_w40_step::retry_writer": "rust/crates/client/src/answers/answers_w40_step.rs",
     "proof::runtime_w50_step::execution_budget": "rust/crates/host/src/runtime/runtime_w50_step.rs",
     "proof::runtime_w50_step::additional_workers": "rust/crates/host/src/runtime/runtime_w50_step.rs",
     "proof::laws::gone_needs_scope_without_notice": "verification/verus/w50_a20_steps/laws.rs",
@@ -51,6 +51,40 @@
         {
           "file": "rust/crates/host/src/runtime/runtime_w50_step.rs",
           "function": "additional_workers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a20-gone-scope": {
+      "defect": "Retries a retirement without a scope or notice.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/answers/answers_w40_step.rs",
+          "find": "Writer::Gone { held } => held,",
+          "replace": "Writer::Gone { held } => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/answers/answers_w40_step.rs",
+          "function": "retry_writer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a20-forwarded-parking": {
+      "defect": "Ignores a forwarded parking notice.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/answers/answers_w40_step.rs",
+          "find": "if scoped_retirement || stale || parking || forwarded {",
+          "replace": "if scoped_retirement || stale || parking {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/answers/answers_w40_step.rs",
+          "function": "retry_writer",
           "category": "postcondition not satisfied"
         }
       ]

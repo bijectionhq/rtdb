@@ -20,8 +20,9 @@
     "proof::disposal_w50_step::tombstone_parent": "rust/crates/reclaim/src/disposal_w50_step.rs",
     "proof::reach_w50_step::member_index": "rust/crates/reclaim/src/reach_w50_step.rs",
     "proof::read_w50_step::outside_cut": "rust/crates/fold-persisted/src/read_w50_step.rs",
-    "proof::commits_w50_step::roster_due": "rust/crates/pool-feed/src/commits_w50_step.rs",
-    "proof::commits_w50_step::finish_round": "rust/crates/pool-feed/src/commits_w50_step.rs",
+    "proof::page_step::page_due": "rust/crates/pool-feed/src/page_step.rs",
+    "proof::page_step::wait_page": "rust/crates/pool-feed/src/page_step.rs",
+    "proof::page_step::poll_refusal": "rust/crates/pool-feed/src/page_step.rs",
     "proof::laws::required_walk_cannot_start_without_an_interned_member": "verification/verus/w50_a15_steps/laws.rs",
     "proof::laws::publication_requires_a_coordinate_and_a_positive_lookup": "verification/verus/w50_a15_steps/laws.rs",
     "proof::laws::a_named_root_database_differs_from_an_omitted_parent": "verification/verus/w50_a15_steps/laws.rs",
@@ -110,6 +111,57 @@
         {
           "file": "rust/crates/fold-persisted/src/read_w50_step.rs",
           "function": "outside_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a15-partial-roster": {
+      "defect": "Treats an absent keeper on a partial roster as departed.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "    owed || joined || (complete && missing)\n",
+          "replace": "    owed || joined || missing\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "function": "page_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a15-wait-page": {
+      "defect": "Sleeps despite more unselected commits.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "if current { (Poll::Quiet, true) } else { (Poll::More, true) }",
+          "replace": "(Poll::Quiet, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "function": "wait_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a15-answered-poll": {
+      "defect": "Lets a refusal override a keeper answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "Poll::Quiet | Poll::More | Poll::Due => None,",
+          "replace": "Poll::Quiet | Poll::More | Poll::Due => refusal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "function": "poll_refusal",
           "category": "postcondition not satisfied"
         }
       ]

@@ -9,6 +9,8 @@ mod disposal_w50_step;
 mod reach_w50_step;
 #[path = "../../../rust/crates/fold-persisted/src/read_w50_step.rs"]
 mod read_w50_step;
+#[path = "../../../rust/crates/pool-feed/src/page_step.rs"]
+mod page_step;
 
 mod laws;
 

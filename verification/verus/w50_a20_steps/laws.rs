@@ -1,20 +1,26 @@
 //! Consequences of the decisions used by the client and host.
 
+use crate::answers_w40_step::{Writer, retry_writer};
 use crate::runtime_w50_step::{budget_matches, worker_count};
 use vstd::prelude::*;
 
 verus! {
 
-proof fn gone_needs_scope_without_notice(stale: bool, parked: bool, forwarded: bool, held: bool)
-    requires !notice(stale, parked, forwarded),
-    ensures (notice(stale, parked, forwarded) || transient(Writer::Gone(held))) <==> held,
+fn gone_needs_scope_without_notice(held: bool, scoped_retirement: bool) -> (retry: bool)
+    ensures retry <==> held || scoped_retirement,
 {
+    retry_writer(Writer::Gone { held }, scoped_retirement, false, false, false)
 }
 
-proof fn forwarding_parking_preserves_retry(stale: bool, parked: bool, writer: Writer)
-    ensures (notice(stale, parked, false) || transient(writer))
-        <==> (notice(stale, false, parked) || transient(writer)),
+fn forwarding_parking_preserves_retry(
+    stale: bool, parked: bool, scoped_retirement: bool, direct: Writer, relayed: Writer,
+) -> (out: (bool, bool))
+    requires direct == relayed,
+    ensures out.0 == out.1,
 {
+    let original = retry_writer(direct, scoped_retirement, stale, parked, false);
+    let forwarded = retry_writer(relayed, scoped_retirement, stale, false, parked);
+    (original, forwarded)
 }
 
 proof fn only_one_execution_budget(configured: usize, first: usize, second: usize)

@@ -12,9 +12,9 @@
     "silent"
   ],
   "required_functions": {
-    "proof::open_w50_step::can_claim": "rust/crates/query/src/scan/open/open_w50_step.rs",
-    "proof::open_w50_step::residual": "rust/crates/query/src/scan/open/open_w50_step.rs",
-    "proof::open_w50_step::can_split": "rust/crates/query/src/scan/open/open_w50_step.rs",
+    "proof::open_w51_step::can_claim": "rust/crates/query/src/scan/open/open_w51_step.rs",
+    "proof::open_w51_step::residual": "rust/crates/query/src/scan/open/open_w51_step.rs",
+    "proof::open_w51_step::can_split": "rust/crates/query/src/scan/open/open_w51_step.rs",
     "proof::series_w50_step::support_probe": "rust/crates/typed-model/src/read/series/series_w50_step.rs",
     "proof::series_w50_step::covered": "rust/crates/typed-model/src/read/series/series_w50_step.rs",
     "proof::series_w50_step::seek_cursor": "rust/crates/typed-model/src/read/series/series_w50_step.rs",
@@ -89,6 +89,57 @@
         {
           "file": "rust/crates/typed-model/src/read/series/series_w50_step.rs",
           "function": "materialize",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a06-restricted-claim": {
+      "defect": "Admits a restricted claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/scan/open/open_w51_step.rs",
+          "find": "    !admission_only && nullness_empty && !restricted\n",
+          "replace": "    !admission_only && nullness_empty\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/scan/open/open_w51_step.rs",
+          "function": "can_claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a06-point-filter": {
+      "defect": "Skips resolution of a named point.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/scan/open/open_w51_step.rs",
+          "find": "    expires || pushed || predicates || points\n",
+          "replace": "    expires || pushed || predicates\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/scan/open/open_w51_step.rs",
+          "function": "residual",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a06-point-fragment": {
+      "defect": "Distributes a scan constrained to named points.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/scan/open/open_w51_step.rs",
+          "find": "    !points && !text && partitions == 1 && !overlays && !transaction\n",
+          "replace": "    !text && partitions == 1 && !overlays && !transaction\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/scan/open/open_w51_step.rs",
+          "function": "can_split",
           "category": "postcondition not satisfied"
         }
       ]
