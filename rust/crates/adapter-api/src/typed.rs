@@ -31,6 +31,7 @@ pub mod outcome;
 pub mod purge;
 pub mod work;
 mod retention;
+mod series;
 mod answer;
 pub mod read_admission;
 mod encode;
@@ -1155,6 +1156,7 @@ fn decode_shape_scan_or_count(wire: &proto::query::Shape) -> Result<Shape, Statu
         Wire::Rows(rows) => Ok(Shape::Rows { project: projection(rows.project.as_ref()), order: order(&rows.order)?, limit: rows.limit, after: rows.after.as_ref().map(keyset).transpose()? }),
         Wire::UnitRows(rows) => Ok(Shape::UnitRows { project: projection(rows.project.as_ref()), limit: rows.limit, after: rows.after.as_ref().map(keyset).transpose()? }),
         Wire::InstantSeries(rows) => Ok(Shape::InstantSeries {
+            reduction: rows.reduction.as_ref().map(series::decode).transpose()?,
             direction: match rows.direction {
                 1 => rtdb_typed::query::SeriesDirection::Ascending,
                 2 => rtdb_typed::query::SeriesDirection::Descending,

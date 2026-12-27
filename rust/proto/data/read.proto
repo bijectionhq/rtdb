@@ -153,6 +153,46 @@ message Query {
       DESCENDING = 2;
     }
     Direction direction = 5;
+    // One id and place, ascending, limit zero, no cursor. ValidSelect must
+    // cover exactly the panes or the full support of the reading grid.
+    SeriesReduction reduction = 6;
+  }
+  message SeriesReduction {
+    enum Input { INPUT_UNSPECIFIED = 0; FIELDS = 1; FRAMES = 2; }
+    Input input = 1;
+    oneof operator {
+      Buckets buckets = 2;
+      Resample resample = 3;
+    }
+  }
+  message SeriesMeasure {
+    oneof measure {
+      bool count = 1;
+      string present = 2;
+      string sum = 3;
+      string sum_squares = 4;
+      string exact_sum = 5;
+      string exact_sum_squares = 6;
+      string min = 7;
+      string max = 8;
+      string first = 9;
+      string last = 10;
+    }
+  }
+  // Groups keyed by start timestamp, cells in measure order.
+  message Buckets {
+    repeated sint64 edges = 1;
+    uint32 span = 2;
+    repeated SeriesMeasure measures = 3;
+  }
+  // Groups keyed by instant. Cells are number, basis, before, after.
+  // Basis codes are missing 0, observed 1, previous 2, next 3, linear 4.
+  message Resample {
+    repeated sint64 instants = 1;
+    string field = 2;
+    enum Method { METHOD_UNSPECIFIED = 0; PREVIOUS = 1; NEXT = 2; LINEAR = 3; }
+    Method method = 3;
+    sint64 max_gap = 4;
   }
   // A page can end early, also without a row. Only an answer without
   // Answer.Rows.resume is the last one.

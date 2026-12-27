@@ -2492,7 +2492,7 @@ impl Fixture {
         let missing = self.def("instant_series_missing");
         let samples = |mark, expected: &[(i64, u8)]| read(
             Some(mark),
-            shape(&def, Shape::InstantSeries { direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![7]].into(), prefix: None, limit: 10, after: None }),
+            shape(&def, Shape::InstantSeries { reduction: None, direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![7]].into(), prefix: None, limit: 10, after: None }),
             Expected::Samples(expected.iter().map(|(at, value)| (*at, vec![*value])).collect()),
         );
         Vector {

@@ -520,7 +520,7 @@ mod tests {
         let mut query = Query {
             predicate: Predicate { table: old.table.clone(), places: [old.place.clone()].into(),
                 families: Default::default(), valid: ValidSelect::All, filter: None },
-            shape: Shape::InstantSeries { direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [old.series_id.clone()].into(), prefix: None, limit: 1, after: None },
+            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [old.series_id.clone()].into(), prefix: None, limit: 1, after: None },
             staged: Default::default(), section_after: None,
         };
         let mut staged = old.clone();
@@ -630,7 +630,7 @@ mod tests {
         let query = Query {
             predicate: Predicate { table: first.table.clone(), places: [vec![1]].into(), families: Default::default(),
                 valid: ValidSelect::All, filter: None },
-            shape: Shape::InstantSeries { direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
+            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
             staged: Default::default(), section_after: None,
         };
         let read = |image: &InstantSeriesManifest, at, purpose| image.select_samples(
@@ -725,7 +725,7 @@ mod tests {
         let mut query = Query {
             predicate: Predicate { table: old.table.clone(), places: [vec![1]].into(), families: Default::default(),
                 valid: ValidSelect::All, filter: None },
-            shape: Shape::InstantSeries { direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
+            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
             staged: Default::default(), section_after: None,
         };
         let branch = image.through(Version(2))?;
@@ -1065,7 +1065,7 @@ mod tests {
         let mut query = Query {
             predicate: Predicate { table: edit.table.clone(), places: [vec![1]].into(), families: Default::default(),
                 valid: ValidSelect::All, filter: None },
-            shape: Shape::InstantSeries { direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
+            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
             staged: Default::default(), section_after: None,
         };
         let mut source = InstantSeriesManifest::new();
@@ -1150,7 +1150,7 @@ mod tests {
         let query = Query {
             predicate: Predicate { table: first.table.clone(), places: [vec![1]].into(), families: Default::default(),
                 valid: ValidSelect::All, filter: None },
-            shape: Shape::InstantSeries { direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
+            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
             staged: Default::default(), section_after: None,
         };
         let tx = |v, mut edits: Vec<Edit>| {
@@ -1379,7 +1379,7 @@ mod tests {
         let query = Query {
             predicate: Predicate { table: large.table.clone(), places: [vec![1]].into(), families: Default::default(),
                 valid: ValidSelect::All, filter: None },
-            shape: Shape::InstantSeries { direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
+            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
             staged: Default::default(), section_after: None,
         };
         let source = InstantSeriesManifest::replay(&[
@@ -1456,7 +1456,7 @@ mod tests {
         let query = Query {
             predicate: Predicate { table: large.table.clone(), places: [vec![1]].into(), families: Default::default(),
                 valid: ValidSelect::All, filter: None },
-            shape: Shape::InstantSeries { direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
+            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
             staged: Default::default(), section_after: None,
         };
         let mut history = InstantSeriesManifest::default();

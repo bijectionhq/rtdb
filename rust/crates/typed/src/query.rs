@@ -201,7 +201,10 @@ pub enum SeriesDirection { Ascending, Descending }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Shape {
-    InstantSeries { direction: SeriesDirection, ids: BTreeSet<Vec<u8>>, prefix: Option<Vec<u8>>, limit: u32, after: Option<Keyset> },
+    InstantSeries {
+        direction: SeriesDirection, ids: BTreeSet<Vec<u8>>, prefix: Option<Vec<u8>>, limit: u32, after: Option<Keyset>,
+        reduction: Option<crate::series_query::Reduction>,
+    },
     Rows { project: Projection, order: Vec<OrderKey>, limit: u32, after: Option<Keyset> },
     Count,
     Aggregate { group_by: Vec<String>, measures: Vec<Measure> },
@@ -574,6 +577,9 @@ impl Query {
     }
 
     fn check_instant_series(&self, ids: &BTreeSet<Vec<u8>>, prefix: &Option<Vec<u8>>, limit: u32) -> Result<(), String> {
+        if let Shape::InstantSeries { reduction: Some(plan), .. } = &self.shape {
+            plan.check(self).map_err(|error| error.to_string())?;
+        }
         if !series_admission::valid_request(&self.predicate, ids, prefix.as_deref(), limit, self.staged.changes().next().is_some()) {
             return Err("Select exactly one series id set or prefix within the page limit, with no filter but the instant its samples are live at".into());
         }

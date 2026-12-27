@@ -47,6 +47,7 @@ pub const MAX_SERIES_BUCKETS: usize = crate::series_axis::MAX_PANES;
 
 /// One measure of a bucket. Every measure but `Count` names a numeric field.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum SeriesMeasure {
     /// The bucket's samples, whatever their fields hold.
     Count,

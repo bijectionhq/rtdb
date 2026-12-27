@@ -1910,7 +1910,7 @@ mod tests {
         assert_eq!(read.witness, AnswerWitness::Recorded);
         assert!(!read.records_all_place_series());
         read.queries.as_mut().unwrap()[0].query.shape = rtdb_typed::query::Shape::InstantSeries {
-            direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![1]].into(), prefix: None, limit: 1, after: None,
+            reduction: None, direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![1]].into(), prefix: None, limit: 1, after: None,
         };
         assert!(read.records_all_place_series());
         read.witness = AnswerWitness::Inline;

@@ -568,7 +568,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
         let Some(def) = definition(defined, at) else { return Held::new() };
         let mut query = scan(100, None, false);
         if def.instant_series() {
-            query.shape = Shape::InstantSeries { direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![7]].into(), prefix: None, limit: 100, after: None };
+            query.shape = Shape::InstantSeries { reduction: None, direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![7]].into(), prefix: None, limit: 100, after: None };
         }
         let answer = match engine {
             Engine::Embedded => self.embedded.read(&query, Some(at), scope, false, None).await.unwrap().answer,
@@ -2216,7 +2216,7 @@ fn instant_series_writer_cuts_and_compacted_blocks_agree() {
             let query = Query {
                 predicate: Predicate { table: table(), places: [PLACE.to_vec()].into(), families: Default::default(),
                     valid: ValidSelect::Overlaps(ValidTime { from: 10, to: Some(41) }), filter: None },
-                shape: Shape::InstantSeries { direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![7]].into(), prefix: None, limit: 10, after: None },
+                shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![7]].into(), prefix: None, limit: 10, after: None },
                 staged: Default::default(), section_after: None,
             };
             let page = pair.hosted.adapter_read_columnar(vec![query], Some(cut.0), AdapterReadEvidence::None,
@@ -2237,7 +2237,7 @@ fn instant_series_writer_cuts_and_compacted_blocks_agree() {
             let query = Query {
                 predicate: Predicate { table: table(), places: [PLACE.to_vec()].into(), families: Default::default(),
                     valid: ValidSelect::All, filter: None },
-                shape: Shape::InstantSeries { direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![7]].into(), prefix: None, limit: 1, after },
+                shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![7]].into(), prefix: None, limit: 1, after },
                 staged: Default::default(), section_after: None,
             };
             let page = pair.hosted.adapter_read_columnar(vec![query.clone()], Some(basis.0), AdapterReadEvidence::None,

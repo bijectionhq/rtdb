@@ -437,7 +437,8 @@ pub fn query_to_wire(
             limit: *limit,
             after: after.as_ref().map(keyset_to_wire),
         }),
-        Shape::InstantSeries { ids, prefix, limit, after, direction } => q::Shape::InstantSeries(q::InstantSeries {
+        Shape::InstantSeries { ids, prefix, limit, after, direction, reduction } => q::Shape::InstantSeries(q::InstantSeries {
+            reduction: reduction.as_ref().map(super::series::encode),
             direction: match direction {
                 rtdb_typed::query::SeriesDirection::Ascending => 1,
                 rtdb_typed::query::SeriesDirection::Descending => 2,

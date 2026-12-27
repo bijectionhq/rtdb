@@ -34,6 +34,7 @@ impl Slot<'_> {
                 page_admission::groups(group_by.len(), measures, groups, |_| true),
             (Shape::Aggregate { group_by, measures }, Answer::SectionAggregate { fragment: AggregateFragment::Groups(groups), .. }) =>
                 page_admission::fragments(group_by.len(), measures, groups, |_| true),
+            (Shape::InstantSeries { reduction: Some(plan), .. }, Answer::Groups(groups)) => plan.admits(groups),
             (Shape::LiveMin { .. }, Answer::Groups(groups)) =>
                 matches!(groups.as_slice(), [one] if one.key.is_empty() && one.measures.len() == 1),
             (Shape::CountContributors(request), Answer::Count(count)
@@ -151,7 +152,8 @@ fn row_page(query: &Query, def: &TableDef, rows: &[AdapterRow], resume: Option<&
         Shape::UnitRows { after, project, limit } =>
             rows.iter().all(|r| projected(project, r)) && storage(StoragePage::unit(predicate, *limit, after.as_ref(), resume)),
         Shape::StrictScan { project, .. } => resume.is_none() && rows.iter().all(|r| projected(project, r)),
-        Shape::InstantSeries { ids, prefix, limit, after, direction } => {
+        Shape::InstantSeries { ids, prefix, limit, after, direction, reduction } => {
+            if reduction.is_some() { return false; }
             let series = SeriesPage {
                 direction,
                 predicate, ids, prefix: prefix.as_deref(), limit: *limit, after: after.as_ref(), edits: &query.staged.instant_series,

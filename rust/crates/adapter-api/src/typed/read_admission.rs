@@ -143,7 +143,7 @@ impl<'a> Page<'a> {
         let cut = self.cut.basis;
         let predicate = &query.predicate;
         let matches = match (&query.shape, answer) {
-            (Shape::Rows { .. } | Shape::PrimaryRows { .. } | Shape::InstantSeries { .. }
+            (Shape::Rows { .. } | Shape::PrimaryRows { .. } | Shape::InstantSeries { reduction: None, .. }
                 | Shape::StrictScan { .. } | Shape::UnitRows { .. }, Wire::Rows(rows)) => {
                 scope(rows.footprint.as_ref(), predicate)?;
                 rows.ranked_resume.is_none() && rows.ranked_meta.is_none()
@@ -159,6 +159,7 @@ impl<'a> Page<'a> {
             },
             (Shape::Describe, Wire::Described(_)) | (Shape::FirstExpiry { .. }, Wire::FirstExpiry(_))
                 | (Shape::Count | Shape::CompleteCount | Shape::CountContributors(_), Wire::Count(_))
+                | (Shape::InstantSeries { reduction: Some(_), .. }, Wire::Groups(_))
                 | (Shape::Aggregate { .. } | Shape::CompleteGroups { .. } | Shape::LiveMin { .. }, Wire::Groups(_)) => true,
             (Shape::EmptyRange { after, .. }, Wire::EmptyRange(range)) =>
                 range.first_occupied.is_none_or(|at| after.0 < at && at <= cut.position()),

@@ -2276,7 +2276,7 @@ fn section_places(
         .filter(|place| predicate.plans_place(place, members.contains(*place))).cloned().collect()
 }
 
-fn invalid_predicate(message: impl rtdb_value::error::Wording) -> Anomaly {
+pub(crate) fn invalid_predicate(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_PREDICATE, message)
 }
 

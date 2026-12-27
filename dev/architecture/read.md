@@ -716,6 +716,16 @@ Sum the expanded extents over actual block opens including repeats for decode ch
 Two uncovered histories can agree through lookahead and every subsequent slot except the final visible leaf, where a different origin changes the recorded commitment.
 Neither address enumeration nor history validation is bounded by the page limit.
 
+A native `Shape::InstantSeries` page orders the timestamps within each address by `SeriesDirection`.
+An exclusive `after` cursor continues toward earlier timestamps in descending order.
+The cursor binds direction and the half-open `ValidSelect::Overlaps` range, and both directions commit the same ordered evidence.
+For a reduction, name one place and id, use ascending order, no cursor, a zero row limit and the range from `series_query::Reduction::support`.
+The read feeds visible starts directly to the operator, including the nearest visible predecessor when reading frames.
+Store numeric fields with `series_query::encode_fields` (RTN1) or frames with `encode_frame` (RTF1).
+The query refuses malformed values and does not infer a numeric encoding from opaque bytes.
+`Answer::Groups` keys contain a single timestamp.
+Bucket measures follow request order and reading cells are the value, basis (missing 0, observed 1, previous 2, next 3, linear 4), and nullable before and after timestamps.
+
 A caller that has already resolved one series can read it at chosen instants with `rtdb_typed::series_resample`, which performs no read of its own.
 Each reading names its basis and the samples it used, the nearest sample always decides, and an instant with no sample within the declared gap is missing rather than zero or null.
 The operator declares the exact sample range that can decide its instants, holds two samples, and gives the same readings for any split of the instants read with their own ranges.

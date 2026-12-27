@@ -51,6 +51,7 @@ mod series_axis;
 pub mod series_buckets;
 pub mod series_frames;
 pub mod series_resample;
+pub mod series_query;
 pub mod read;
 pub mod recorded_answer;
 pub mod erase;

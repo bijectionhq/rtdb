@@ -120,6 +120,7 @@ pub(crate) fn selects_address(
 #[derive(Debug, PartialEq, Eq)]
 pub struct Selection {
     rows: Vec<AdapterRow>,
+    groups: Option<Vec<crate::query::Group>>,
     pub digest: Option<[u8; 32]>,
     pub erasure: AnswerErasure,
     boundaries: BTreeMap<Address, Vec<i64>>,
@@ -160,12 +161,12 @@ fn visible(sample: &Sample, time: Timestamp, access: RowAccess<'_>, visibility: 
 
 fn named((place, id): &Address) -> Named<'_> { (place, id) }
 
-pub fn select<S: Seek>(
+pub fn select<S: Seek, A: Admission>(
     query: &Query, mut lower_bound: impl FnMut(&Address) -> Option<(Address, S)>,
     time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
-    closed: impl Fn(&KeyId) -> bool, budget: &mut impl Admission, purpose: Purpose,
+    closed: impl Fn(&KeyId) -> bool, budget: &mut A, purpose: Purpose,
 ) -> Result<Selection> {
-    let Shape::InstantSeries { ids, prefix, limit, after, direction } = &query.shape else { return Err(crate::query::other_shape()) };
+    let Shape::InstantSeries { ids, prefix, limit, after, direction, reduction } = &query.shape else { return Err(crate::query::other_shape()) };
     // The capture and every replay share this instant, so a sample expired there is in neither. One that expires later
     // still changes the replay at the commit that passes its deadline.
     let time = query.predicate.expiry_instant(time);
@@ -191,6 +192,58 @@ pub fn select<S: Seek>(
         if selects(query, &edit.place, &edit.series_id) {
             overlays.entry((edit.place.clone(), edit.series_id.clone())).or_default().push(&edit.op);
         }
+    }
+    if let Some(plan) = reduction {
+        let support = plan.check(query)?;
+        let place = query.predicate.places.first().ok_or_else(cursor_error)?;
+        let id = ids.first().ok_or_else(cursor_error)?;
+        let key = (place.clone(), id.clone());
+        let mut source = lower_bound(&key).filter(|(address, _)| *address == key).map(|(_, source)| source);
+        let empty = Reduction::default();
+        let overlay = overlays.get(&key).unwrap_or(&empty);
+        let mut stream = range::Stream::default();
+        let mut boundaries = BTreeMap::new();
+        let mut scratch = 0;
+        let mut scan = |budget: &mut A, emit: &mut dyn FnMut(i64, &[u8], &mut A) -> Result<()>| -> Result<()> {
+            let (from, to) = support;
+            // Only the nearest visible frame before the support can cross its left edge.
+            let prior = (plan.input == crate::series_query::Input::Frames)
+                .then(|| from.checked_sub(1)).flatten().map(|hi| (i64::MIN, hi, true));
+            for (mut lo, mut hi, reverse) in [prior, Some((from, to - 1, false))].into_iter().flatten() {
+                while lo <= hi {
+                    let Some((version, sample)) = candidate(source.as_mut(), overlay, lo, hi, reverse, &mut scratch, budget)? else { break };
+                    let at = sample.at_micros;
+                    if visible(sample, time, access, visibility, place, &closed) {
+                        erasure.add_unit_refs(&sample.units, budget)?;
+                        if purpose != Purpose::Page {
+                            stream.push(version, sample);
+                            if reverse {
+                                budget.charge((160 + place.len() + id.len()) as u64)?;
+                                boundaries.insert(key.clone(), vec![at]);
+                            }
+                        }
+                        emit(at, &sample.value, budget)?;
+                        if reverse { break; }
+                    }
+                    let Some(rest) = step::rest(lo, hi, at, reverse) else { break };
+                    (lo, hi) = rest;
+                }
+            }
+            Ok(())
+        };
+        let groups = if purpose == Purpose::Replay {
+            scan(budget, &mut |_, _, _| Ok(()))?;
+            None
+        } else {
+            Some(plan.run(support, budget, scan)?)
+        };
+        budget.release(scratch);
+        let digest = (purpose != Purpose::Page).then(|| {
+            let mut hash = Sha256::new_with_prefix(b"rtdb.instant.reduction/v1\0");
+            stream.commit(&mut hash, &key);
+            hash.finalize().into()
+        });
+        return Ok(Selection { rows: Vec::new(), groups, digest, erasure, boundaries, more: false });
     }
     let mut rows = Vec::new();
     let mut boundaries = BTreeMap::<Address, Vec<i64>>::new();
@@ -313,7 +366,7 @@ pub fn select<S: Seek>(
     }
     budget.release(scratch);
     if !turn.found { return Err(cursor_error()); }
-    Ok(Selection { rows, digest: digest.map(|hash| hash.finalize().into()), erasure, boundaries, more: turn.more })
+    Ok(Selection { rows, groups: None, digest: digest.map(|hash| hash.finalize().into()), erasure, boundaries, more: turn.more })
 }
 
 impl Selection {
@@ -340,6 +393,14 @@ impl Selection {
     }
 
     fn touches(&self, query: &Query, edit: &crate::instant::Edit, extent: (i64, i64)) -> bool {
+        if let Shape::InstantSeries { reduction: Some(plan), .. } = &query.shape
+            && plan.input == crate::series_query::Input::Frames
+            && let ValidSelect::Overlaps(window) = query.predicate.valid
+        {
+            let first = self.boundaries.get(&(edit.place.clone(), edit.series_id.clone()))
+                .and_then(|times| times.first()).copied().unwrap_or(i64::MIN);
+            return extent.1 >= first && window.to.is_none_or(|to| extent.0 < to);
+        }
         // The dependency is contiguous before subtracting staged masks.
         let (back, ahead) = match query.predicate.valid {
             ValidSelect::All | ValidSelect::Overlaps(_) => (None, None),
@@ -351,6 +412,7 @@ impl Selection {
 
     pub(super) fn page(self, query: &Query, cut: &SectionPageCut) -> Result<(Answer<AdapterRow>, AnswerErasure)> {
         let Shape::InstantSeries { ids, prefix, after, direction, .. } = &query.shape else { return Err(crate::query::other_shape()) };
+        if let Some(groups) = self.groups { return Ok((Answer::Groups(groups), self.erasure)); }
         let binding = ("rtdb.instant.cursor/v3", direction, &query.predicate, ids, prefix, &query.staged, cut.cut.basis.database_id(),
             cut.cut.basis.position(), cut.cut.system_time.0, cut.scope, cut.erasures, cut.incarnation);
         let mut writer = crate::Sha256Writer::new(Sha256::new());
@@ -381,7 +443,7 @@ mod tests {
         Query {
             predicate: Predicate { table: TableName::new("app", "ticks").unwrap(), places: [vec![1], vec![2]].into(),
                 families: Default::default(), valid, filter: None },
-            shape: Shape::InstantSeries { direction: crate::query::SeriesDirection::Ascending, ids: Default::default(), prefix: Some(vec![3]), limit: 1, after: None },
+            shape: Shape::InstantSeries { reduction: None, direction: crate::query::SeriesDirection::Ascending, ids: Default::default(), prefix: Some(vec![3]), limit: 1, after: None },
             staged: Default::default(), section_after: None,
         }
     }
@@ -398,6 +460,41 @@ mod tests {
         let live = times.iter().map(|&at| (at, (Version(1), sample(at)))).collect();
         select_fixture(query, Series::from([((vec![1], vec![3]), live)]), Timestamp(0),
             RowAccess::All, None, |_| false, &mut Workspace::default()).unwrap()
+    }
+
+    #[test]
+    fn folds_visible_frames_across_the_left_edge_and_replays_the_same_origin() {
+        use crate::{series_query::{Input, Operator, Reduction as Plan, encode_frame}, series_buckets::SeriesMeasure,
+            series_frames::Spacing, series_resample::Method};
+        let frame = |at, values: Vec<f64>, expires| {
+            let value = encode_frame(at, values.len(), Spacing::Step(1), [("x".into(), values)].into()).unwrap();
+            (at, (Version(1), Sample { value, expires_micros: expires, ..sample(at) }))
+        };
+        let live = Timeline::from([
+            frame(-3, vec![1., 2., 3., 4.], None), frame(-1, vec![90.], Some(10)), frame(0, vec![7., 8.], None),
+        ]);
+        let mut q = query(ValidSelect::Overlaps(ValidTime { from: -2, to: Some(2) }));
+        q.predicate.places = [vec![1]].into();
+        q.predicate = q.predicate.and(crate::filter::Filter::live_at(10));
+        let shape = |operator| Shape::InstantSeries {
+            reduction: Some(Plan { input: Input::Frames, operator }), direction: crate::query::SeriesDirection::Ascending,
+            ids: [vec![3]].into(), prefix: None, limit: 0, after: None,
+        };
+        let read = |q: &Query, purpose| {
+            let key = (vec![1], vec![3]);
+            select(q, |lower| (lower <= &key).then(|| (key.clone(), &live)), Timestamp(0),
+                RowAccess::All, None, |_| false, &mut Workspace::default(), purpose).unwrap()
+        };
+        q.shape = shape(Operator::Buckets { edges: vec![-2, 0, 2], span: 1, measures: vec![SeriesMeasure::Sum("x".into())] });
+        let result = read(&q, Purpose::Record);
+        assert_eq!(result.digest, read(&q, Purpose::Replay).digest);
+        let groups = result.groups.unwrap();
+        assert_eq!(groups[0].measures, [Value::Float64(crate::model::F64(5.))]);
+        assert_eq!(groups[1].measures, [Value::Float64(crate::model::F64(15.))]);
+        q.shape = shape(Operator::Resample { instants: vec![-2, 1], field: "x".into(), method: Method::Previous, max_gap: 1 });
+        let groups = read(&q, Purpose::Page).groups.unwrap();
+        assert_eq!(groups[0].measures[0], Value::Float64(crate::model::F64(2.)));
+        assert_eq!(groups[1].measures[0], Value::Float64(crate::model::F64(8.)));
     }
 
     #[test]

@@ -151,6 +151,7 @@
 -- Re-evaluate the ordered overlay and visibility at the transaction predecessor and compare sample versions as well as payloads.
 -- Refuse a series witness beyond one retained change window of 65536 positions.
 -- After origin-sensitive equality, reject each admitted intervening possible insertion inside the dependency, even if later removed.
+-- A reduction binds every visible input and its origin across the support, including the predecessor frame and the gap through the first edge.
 -- A span can only remove, and a removed committed winner cannot regain its original version.
 -- A point may be a purged put, so it remains a possible insertion even in a vacant interval.
 -- Any covering staged operation at the same table, place, id and instant masks the committed input regardless of the final staged label.
