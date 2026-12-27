@@ -1,4 +1,4 @@
-"""Hold `contracts/telemetry.json` to the sources that emit RTDB's metrics.
+"""Hold `contracts/telemetry.json` to the sources that emit RTDB's metrics and declare its alerts.
 
 The contract is what a consumer outside this repository may read of RTDB's telemetry. Its `name` is the series as
 Prometheus stores it, and a timer has the `_bucket`, `_sum` and `_count` series of that name. `labels` gives each label
@@ -11,6 +11,7 @@ This check reads text and builds nothing. It refuses
 - a metric or a label value that no named source states in code,
 - a name that Prometheus would not make of the emitted one,
 - a metric in the sources, or one that a rule or the dashboard reads, that the contract leaves out,
+- an alert missing, repeated or different in either the contract or the two rule files,
 - a statement on remote write or on the keepers' upstream that the Terraform files do not bear out.
 """
 
@@ -27,7 +28,9 @@ from cg import blank, item_end
 
 CONTRACT = "contracts/telemetry.json"
 SCHEMA = "rtdb/telemetry-contract/v1"
-KEYS = {"schema", "about", "remote_write_enabled", "remote_write_source", "keeper_upstream", "alert_rules", "metrics"}
+KEYS = {"schema", "about", "remote_write_enabled", "remote_write_source", "keeper_upstream", "alert_rules", "alerts", "metrics"}
+ALERT_FILES = ("monitoring/logkeeper-alerts.yml", "monitoring/rtdb-alerts.yml")
+ALERT_KEYS = {"name", "group", "expr"}
 METRIC_KEYS = {"name", "kind", "emitted", "otlp_unit", "labels", "sources"}
 SCRAPE_KEYS = {"name", "kind", "labels", "sources"}
 UNITS = {"": "", "By": "bytes", "s": "seconds"}
@@ -102,6 +105,20 @@ def form_problems(contract):
     if contract.get("schema") != SCHEMA or set(contract) != KEYS:
         yield f"the contract is not of the form {SCHEMA}"
         return
+    if not isinstance(contract["alert_rules"], list) or any(contract["alert_rules"].count(path) != 1 for path in ALERT_FILES):
+        yield "alert_rules must name both rule files exactly once"
+    if not isinstance(contract["alerts"], list):
+        yield "alerts must be a list"
+    else:
+        names = set()
+        for alert in contract["alerts"]:
+            if (not isinstance(alert, dict) or set(alert) != ALERT_KEYS
+                    or not all(isinstance(value, str) and value.strip() for value in alert.values())):
+                yield f"{alert!r}: not an alert of the form {SCHEMA}"
+            elif alert["name"] in names:
+                yield f"duplicate alert {alert['name']} in the contract"
+            else:
+                names.add(alert["name"])
     for metric in contract["metrics"]:
         name, kind = metric.get("name"), metric.get("kind")
         if kind not in ("counter", "gauge", "timer", "scrape") or set(metric) != (SCRAPE_KEYS if kind == "scrape" else METRIC_KEYS):
@@ -113,6 +130,61 @@ def form_problems(contract):
     names = [metric.get("name") for metric in contract["metrics"]]
     if names != sorted(set(names)):
         yield "the metrics are not sorted by name, each once"
+
+
+def declarations(text):
+    """Read the plain names and plain or block expressions used in the rule files.
+
+    Refuse other rule shapes so a change of YAML style cannot silently hide an alert.
+    """
+    lines = [line.rstrip() for line in reversed(text.splitlines()) if line.strip() and not line.lstrip().startswith("#")]
+    group = pending = None
+    while lines:
+        line = lines.pop()
+        if match := re.fullmatch(r"  - name: +([\w.-]+)", line):
+            if pending:
+                raise ValueError(f"{pending} has no expression")
+            group = match[1]
+        elif match := re.fullmatch(r"      - alert: +(\w+)", line):
+            if pending or not group:
+                raise ValueError(f"expected group and expression before {line.strip()}")
+            pending = match[1]
+        elif line.startswith("        expr: ") and pending:
+            expr = line.partition(":")[2].strip()
+            parts = [] if expr in ("|", ">") else [expr]
+            while lines and lines[-1].startswith("          "):
+                parts.append(lines.pop().strip())
+            expr = " ".join(parts)
+            if not expr or expr.startswith(("|", ">", "'", '"')):
+                raise ValueError(f"{pending} has an empty or unsupported expression")
+            yield {"name": pending, "group": group, "expr": expr}
+            pending = None
+        elif line not in ("groups:", "    rules:") and not line.startswith((
+                "        for:", "        labels:", "        annotations:", "          severity:",
+                "          summary:", "          description:")):
+            raise ValueError(f"unsupported rule line {line!r}")
+    if pending:
+        raise ValueError(f"{pending} has no expression")
+
+
+def alert_problems(alerts, read):
+    published = {alert["name"]: alert for alert in alerts}
+    seen = set()
+    for path in ALERT_FILES:
+        try:
+            for alert in declarations(read(path) or ""):
+                name = alert["name"]
+                if name in seen:
+                    yield f"{path}: duplicate alert {name} in the rules"
+                seen.add(name)
+                if name not in published:
+                    yield f"{path} declares {name}, which the contract leaves out"
+                elif published[name] != alert:
+                    yield f"{name}: group or expression differs from {path}"
+        except ValueError as error:
+            yield f"{path}: {error}"
+    for name in sorted(published.keys() - seen):
+        yield f"{name}: no rule declares this alert"
 
 
 def reader_problems(path, text, metrics):
@@ -151,6 +223,7 @@ def problems(contract, read, sources):
             found += [f"{path} states {name}, which the contract leaves out"
                       for name in sorted(set(SERIES.findall(production(path, text))) - emitted)]
 
+    found += alert_problems(contract["alerts"], read)
     for path in (*contract["alert_rules"], DASHBOARD):
         text = read(path)
         if text is None:
@@ -174,7 +247,11 @@ def selftest():
 
     contract = {
         "schema": SCHEMA, "about": "", "remote_write_enabled": True, "remote_write_source": "iam.tf",
-        "keeper_upstream": {"path": "UPSTREAM"}, "alert_rules": ["rules.yml"],
+        "keeper_upstream": {"path": "UPSTREAM"}, "alert_rules": [*ALERT_FILES, "pool.tftpl"],
+        "alerts": [
+            {"name": "Down", "group": "keepers", "expr": 'up{job="keeper"} == 0'},
+            {"name": "Due", "group": "node", "expr": 'rtdb_due_total{job="rtdb",phase="late"} > 0'},
+        ],
         "metrics": [
             metric("a_timer_seconds", "timer", "a.timer", "s"),
             metric("rtdb_due_total", "counter", "rtdb_due_total", labels={"database": [], "phase": ["late"]}),
@@ -185,7 +262,10 @@ def selftest():
         "rust/crates/a/src/m.rs": '"a.timer"; "rtdb_due_total"; "late"; // "rtdb_old_total"\n'
                                   '#[cfg(test)]\nmod tests { fn f() { "rtdb_test_total"; } }\n',
         "iam.tf": 'Action = "aps:RemoteWrite"\n', "UPSTREAM": "x?ref=" + "1" * 40, "keeper.sh": 'job_name: "keeper",\n',
-        "rules.yml": 'a_timer_seconds_bucket{job="rtdb"} rtdb_due_total{job="rtdb",phase="late"} up{job="keeper"}',
+        ALERT_FILES[0]: 'groups:\n  - name: keepers\n    rules:\n      - alert: Down\n        expr: up{job="keeper"} == 0\n',
+        ALERT_FILES[1]: 'groups:\n  - name: node\n    rules:\n      - alert: Due\n        # comment\n'
+                        '        expr: |\n          rtdb_due_total{job="rtdb",phase="late"}\n          > 0\n        for: 5m\n',
+        "pool.tftpl": '      - alert: Due\n        expr: a_timer_seconds_bucket{job="rtdb"}',
         DASHBOARD: 'rtdb_due_total{job=\\"rtdb\\", database=\\"d\\"}',
     }
 
@@ -212,8 +292,16 @@ def selftest():
         ("not sorted", judge(lambda changed: changed["metrics"].reverse())),
         ("the form", judge(lambda changed: changed.pop("about"))),
         ("states rtdb_new_total", judge(**{"rust/crates/a/src/n.rs": '"rtdb_new_total"'})),
-        ("reads rtdb_gone_total", judge(**{"rules.yml": 'rtdb_gone_total{job="rtdb"}'})),
-        ("does not give", judge(**{"rules.yml": 'rtdb_due_total{job="rtdb",phase="early"}'})),
+        ("reads rtdb_gone_total", judge(**{"pool.tftpl": 'rtdb_gone_total{job="rtdb"}'})),
+        ("does not give", judge(**{"pool.tftpl": 'rtdb_due_total{job="rtdb",phase="early"}'})),
+        ("both rule files", judge(lambda changed: changed["alert_rules"].pop(0))),
+        ("declares Due", judge(lambda changed: changed["alerts"].pop())),
+        ("no rule declares", judge(lambda changed: changed["alerts"][0].update(name="Gone"))),
+        ("duplicate alert", judge(lambda changed: changed["alerts"].append(changed["alerts"][0]))),
+        ("duplicate alert", judge(**{ALERT_FILES[1]: files[ALERT_FILES[1]].replace("Due", "Down")})),
+        ("differs", judge(lambda changed: changed["alerts"][1].update(group="keepers"))),
+        ("differs", judge(**{ALERT_FILES[1]: files[ALERT_FILES[1]].replace("> 0", "> 1")})),
+        ("no expression", judge(**{ALERT_FILES[0]: files[ALERT_FILES[0]].partition("        expr:")[0]})),
         ("remote_write_enabled is True", judge(**{"iam.tf": '# Action = "aps:RemoteWrite"\n'})),
         ("remote_write_enabled is False", judge(lambda changed: changed.update(remote_write_enabled=False))),
         ("no Logkeeper commit", judge(UPSTREAM="x?ref=main")),

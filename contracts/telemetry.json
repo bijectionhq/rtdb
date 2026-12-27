@@ -1,6 +1,6 @@
 {
   "schema": "rtdb/telemetry-contract/v1",
-  "about": "The metrics that RTDB exports, by the names that its alert rules read in Prometheus. Read name and labels: an empty list means open values. The keys emitted, otlp_unit and sources are RTDB's own. Held to the sources by dev/lint-telemetry-contract.py.",
+  "about": "Read metrics by Prometheus name and labels. An empty label list means open values. Read alerts by name, group and expr (PromQL with continuation lines joined by spaces). The keys alert_rules, emitted, otlp_unit and sources are RTDB's own. Held to the sources by dev/lint-telemetry-contract.py.",
   "remote_write_enabled": true,
   "remote_write_source": "aws/terraform/rtdb-pool/iam.tf",
   "keeper_upstream": {
@@ -10,6 +10,573 @@
     "monitoring/logkeeper-alerts.yml",
     "monitoring/rtdb-alerts.yml",
     "monitoring/rtdb-pool-alerts.yml.tftpl"
+  ],
+  "alerts": [
+    {
+      "name": "LogkeeperKeeperDown",
+      "group": "logkeeper-keepers",
+      "expr": "up{job=\"logkeeper\"} == 0 or (logkeeper_up{job=\"logkeeper\"} == 0 unless on (instance) logkeeper_entry_remaining_seconds{job=\"logkeeper\"})"
+    },
+    {
+      "name": "LogkeeperKeepersDownInSeveralZones",
+      "group": "logkeeper-keepers",
+      "expr": "count(count by (zone) (up{job=\"logkeeper\"} == 0 or (logkeeper_up{job=\"logkeeper\"} == 0 unless on (instance) logkeeper_entry_remaining_seconds{job=\"logkeeper\"}))) >= 2"
+    },
+    {
+      "name": "LogkeeperHintBucketOutage",
+      "group": "logkeeper-keepers",
+      "expr": "count by (bucket) (count by (bucket, zone) (logkeeper_entry_remaining_seconds{job=\"logkeeper\"} == 0)) >= 2"
+    },
+    {
+      "name": "LogkeeperHintBucketFailing",
+      "group": "logkeeper-keepers",
+      "expr": "logkeeper_entry_remaining_seconds{job=\"logkeeper\"} < logkeeper_entry_lifetime_seconds{job=\"logkeeper\"} / 2"
+    },
+    {
+      "name": "LogkeeperNearCapacity",
+      "group": "logkeeper-keepers",
+      "expr": "logkeeper_segments_live{job=\"logkeeper\"} > 0.9 * 1048576"
+    },
+    {
+      "name": "LogkeeperSegmentKeysUnread",
+      "group": "logkeeper-keepers",
+      "expr": "increase(logkeeper_key_reads_total{job=\"logkeeper\", result!=\"retired\"}[15m]) > 0"
+    },
+    {
+      "name": "LogkeeperWitnessStuckAhead",
+      "group": "logkeeper-keepers",
+      "expr": "logkeeper_witness_stuck{job=\"logkeeper\"} == 1"
+    },
+    {
+      "name": "LogkeeperClockUnsafe",
+      "group": "logkeeper-keepers",
+      "expr": "logkeeper_clock_unsafe{job=\"logkeeper\"} == 1"
+    },
+    {
+      "name": "LogkeeperClocksUnsafeInSeveralZones",
+      "group": "logkeeper-keepers",
+      "expr": "count(count by (zone) (logkeeper_clock_unsafe{job=\"logkeeper\"} == 1)) >= 2"
+    },
+    {
+      "name": "LogkeeperOwnerHandoffsStuck",
+      "group": "logkeeper-keepers",
+      "expr": "logkeeper_owner_pending_handoffs{job=\"logkeeper\"} > 0"
+    },
+    {
+      "name": "LogkeeperForwardingFailures",
+      "group": "logkeeper-keepers",
+      "expr": "increase(logkeeper_forwarding_failures_total{job=\"logkeeper\"}[10m]) > 0"
+    },
+    {
+      "name": "LogkeeperDirectoryFailures",
+      "group": "logkeeper-keepers",
+      "expr": "increase(logkeeper_keeper_directory_failures_total{job=\"logkeeper\"}[10m]) > 0"
+    },
+    {
+      "name": "LogkeeperConnectionsRefused",
+      "group": "logkeeper-keepers",
+      "expr": "increase(logkeeper_connections_refused_total{job=\"logkeeper\"}[10m]) > 0"
+    },
+    {
+      "name": "LogkeeperSpaceLow",
+      "group": "logkeeper-space",
+      "expr": "(logkeeper_space_left_bytes{job=\"logkeeper\", resource=\"disk\"} / on (instance, zone, resource) logkeeper_space_step_bytes{job=\"logkeeper\"} < 8) or (logkeeper_space_left_bytes{job=\"logkeeper\", resource=\"memory\"} / on (instance, zone, resource) logkeeper_space_step_bytes{job=\"logkeeper\"} < 6)"
+    },
+    {
+      "name": "LogkeeperSpaceRunningOut",
+      "group": "logkeeper-space",
+      "expr": "predict_linear(logkeeper_space_left_bytes{job=\"logkeeper\"}[1h], 4 * 3600) < on (instance, zone, resource) 5 * logkeeper_space_step_bytes{job=\"logkeeper\"}"
+    },
+    {
+      "name": "LogkeeperSpaceShort",
+      "group": "logkeeper-space",
+      "expr": "logkeeper_space_level{job=\"logkeeper\"} < 3"
+    },
+    {
+      "name": "LogkeeperZonesShortOfSpace",
+      "group": "logkeeper-space",
+      "expr": "count(count by (zone) (logkeeper_space_level{job=\"logkeeper\"} < 3)) >= 2"
+    },
+    {
+      "name": "LogkeeperAppendsStopped",
+      "group": "logkeeper-space",
+      "expr": "logkeeper_space_level{job=\"logkeeper\"} < 2"
+    },
+    {
+      "name": "LogkeeperGroupOutOfSpace",
+      "group": "logkeeper-space",
+      "expr": "logkeeper_groups_without_appends{job=\"logkeeper\"} > 0 and on (instance, zone) logkeeper_space_level{job=\"logkeeper\"} >= 2"
+    },
+    {
+      "name": "LogkeeperReserveMissing",
+      "group": "logkeeper-space",
+      "expr": "logkeeper_volume_reserve_held{job=\"logkeeper\"} == 0"
+    },
+    {
+      "name": "LogkeeperSourceVolumeLow",
+      "group": "logkeeper-space",
+      "expr": "logkeeper_volume_free_bytes{job=\"logkeeper\", volume!=\"data\"} < 1073741824"
+    },
+    {
+      "name": "LogkeeperWalSyncFailed",
+      "group": "logkeeper-space",
+      "expr": "logkeeper_wal_sync_failures_total{job=\"logkeeper\"} > 0"
+    },
+    {
+      "name": "LogkeeperStoreStopped",
+      "group": "logkeeper-space",
+      "expr": "logkeeper_last_exit_status{job=\"logkeeper\"} == 74 and on (instance) time() - logkeeper_start_time_seconds{job=\"logkeeper\"} < 3600"
+    },
+    {
+      "name": "LogkeeperRestarting",
+      "group": "logkeeper-space",
+      "expr": "changes(logkeeper_start_time_seconds{job=\"logkeeper\"}[15m]) >= 3"
+    },
+    {
+      "name": "LogkeeperSpaceUnreported",
+      "group": "logkeeper-space",
+      "expr": "up{job=\"logkeeper\"} == 1 unless on (instance) (logkeeper_space_level{job=\"logkeeper\"} or logkeeper_up{job=\"logkeeper\"} == 0)"
+    },
+    {
+      "name": "LogkeeperCertificateRenewalOverdue",
+      "group": "logkeeper-certificates",
+      "expr": "logkeeper_certificate_remaining_seconds{job=\"logkeeper\"} < logkeeper_certificate_lifetime_seconds{job=\"logkeeper\"} / 4"
+    },
+    {
+      "name": "LogkeeperReloadRefused",
+      "group": "logkeeper-certificates",
+      "expr": "logkeeper_identity_reload_refused{job=\"logkeeper\"} == 1"
+    },
+    {
+      "name": "LogkeeperCertificateExpiring",
+      "group": "logkeeper-certificates",
+      "expr": "logkeeper_certificate_expiring{job=\"logkeeper\"} == 1"
+    },
+    {
+      "name": "LogkeeperCertificateInvalid",
+      "group": "logkeeper-certificates",
+      "expr": "logkeeper_certificate_invalid{job=\"logkeeper\"} == 1"
+    },
+    {
+      "name": "RtdbMetricsMissing",
+      "group": "rtdb-node",
+      "expr": "absent_over_time(rtdb_allocator_root_memory_limit_bytes{job=\"rtdb\"}[5m])"
+    },
+    {
+      "name": "RtdbPoolSilent",
+      "group": "rtdb-node",
+      "expr": "group by (rtdb_cell, rtdb_pool, rtdb_role) (last_over_time(rtdb_allocator_root_memory_limit_bytes{job=\"rtdb\", rtdb_role=~\"node|worker|control\"}[1h])) unless group by (rtdb_cell, rtdb_pool, rtdb_role) (rtdb_allocator_root_memory_limit_bytes{job=\"rtdb\"})"
+    },
+    {
+      "name": "RtdbIncidentLogged",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_incident_lines_total{job=\"rtdb\"}[15m]) > 0"
+    },
+    {
+      "name": "RtdbMemoryBudgetNearLimit",
+      "group": "rtdb-node",
+      "expr": "rtdb_allocator_root_memory_allocated_bytes{job=\"rtdb\"} / rtdb_allocator_root_memory_limit_bytes{job=\"rtdb\"} > 0.9"
+    },
+    {
+      "name": "RtdbMemoryReservationsRefused",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_allocator_root_memory_refused_total{job=\"rtdb\"}[10m]) > 0"
+    },
+    {
+      "name": "RtdbQueryLatencyHigh",
+      "group": "rtdb-node",
+      "expr": "histogram_quantile(0.99, rate(query_timer_seconds_bucket{job=\"rtdb\"}[5m])) > 10"
+    },
+    {
+      "name": "RtdbTransactionLatencyHigh",
+      "group": "rtdb-node",
+      "expr": "histogram_quantile(0.99, rate(node_tx_execute_seconds_bucket{job=\"rtdb\"}[5m])) > 5"
+    },
+    {
+      "name": "RtdbTransactionErrors",
+      "group": "rtdb-node",
+      "expr": "rate(tx_error_total{job=\"rtdb\"}[5m]) > 1"
+    },
+    {
+      "name": "RtdbConnectionsRefused",
+      "group": "rtdb-node",
+      "expr": "increase(pgwire_connections_refused_total{job=\"rtdb\"}[10m]) > 0 or increase(rtdb_net_accept_refused_permits_total{job=\"rtdb\"}[10m]) > 0"
+    },
+    {
+      "name": "RtdbKeyHomeSecondaryRepairStuck",
+      "group": "rtdb-node",
+      "expr": "increase(keyhome_secondary_repair_stuck_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbKeyHomeSecondarySilent",
+      "group": "rtdb-node",
+      "expr": "max by (rtdb_cell) (rtdb_key_home_secondary_silent_seconds{job=\"rtdb\"}) > 45 or sum by (rtdb_cell) (increase(rtdb_key_home_secondary_failures_total{job=\"rtdb\"}[5m])) > 5"
+    },
+    {
+      "name": "RtdbServedLogFailing",
+      "group": "rtdb-node",
+      "expr": "rtdb_served_log_failing_seconds{job=\"rtdb\"} > 60"
+    },
+    {
+      "name": "RtdbWriterKeyStolen",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_writer_key_rival_batches_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbDestroyedStoreAnswered",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_destroyed_store_answered_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbHostClockOff",
+      "group": "rtdb-node",
+      "expr": "max by (instance) (rtdb_host_wall_behind_seconds{job=\"rtdb\"}) > 0.5 or max by (instance) (rtdb_host_wall_ahead_seconds{job=\"rtdb\"}) > 0.5"
+    },
+    {
+      "name": "RtdbKeeperTimeBeyondReach",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_keeper_time_beyond_reach_total{job=\"rtdb\"}[15m]) > 0"
+    },
+    {
+      "name": "RtdbNodeClockBehind",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_node_clock_behind_total{job=\"rtdb\"}[15m]) > 0"
+    },
+    {
+      "name": "RtdbWriterEquivocated",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_writer_equivocated_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbLogHistorySplit",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_log_history_split_total{job=\"rtdb\"}[1d]) > 0"
+    },
+    {
+      "name": "RtdbIncidentUnregistered",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_unregistered_incident_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbSeatWithoutKey",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_seat_without_key_total{job=\"rtdb\"}[5m]) > 0"
+    },
+    {
+      "name": "RtdbSeatMovedOften",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_seat_moved_often_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbDatabaseEndDisagrees",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_database_end_disagrees_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbRestoreUnfinished",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_restore_unfinished_total{job=\"rtdb\"}[15m]) > 0"
+    },
+    {
+      "name": "RtdbDropUnfinished",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_drop_unfinished_total{job=\"rtdb\"}[15m]) > 0"
+    },
+    {
+      "name": "RtdbSuspensionOutlastsWindow",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_suspension_outlasts_window_total{job=\"rtdb\"}[2h]) > 0"
+    },
+    {
+      "name": "RtdbKeyBirthsLate",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_key_births_late_total{job=\"rtdb\"}[15m]) > 0"
+    },
+    {
+      "name": "RtdbDueOverdue",
+      "group": "rtdb-node",
+      "expr": "sum by (kind, rtdb_cell, rtdb_pool) (increase(rtdb_due_failures_total{job=\"rtdb\",phase=\"overdue\"}[15m])) > 0"
+    },
+    {
+      "name": "RtdbErasureNearDeadline",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_erasure_pass_failed_near_deadline_total{job=\"rtdb\"}[15m]) > 0 or increase(rtdb_erasure_pass_contended_total{job=\"rtdb\"}[15m]) > 0"
+    },
+    {
+      "name": "RtdbRewriteUnaccounted",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_rewrite_unaccounted_total{job=\"rtdb\"}[15m]) > 0"
+    },
+    {
+      "name": "RtdbRowsOutsideBounds",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_rows_outside_bounds_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbUnitsMissed",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_units_missed_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbUnreadCell",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_unread_cell_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbPatchOutgrown",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_patch_outgrown_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbJobUnusableReply",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_job_unusable_reply_total{job=\"rtdb\"}[15m]) > 0"
+    },
+    {
+      "name": "RtdbJobMemory",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_job_memory_total{job=\"rtdb\"}[15m]) > 5"
+    },
+    {
+      "name": "RtdbJobLate",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_job_late_total{job=\"rtdb\"}[1h]) > 1"
+    },
+    {
+      "name": "RtdbSectionUnbuilt",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_section_unbuilt_total{job=\"rtdb\"}[15m]) > 0"
+    },
+    {
+      "name": "RtdbJobUntaken",
+      "group": "rtdb-node",
+      "expr": "sum by (kind, rtdb_cell, rtdb_pool) (increase(rtdb_job_untaken_total{job=\"rtdb\"}[15m])) > 0"
+    },
+    {
+      "name": "RtdbMaskingMarkLost",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_masking_mark_lost_total{job=\"rtdb\"}[1d]) > 0"
+    },
+    {
+      "name": "RtdbErasedRowsCanShow",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_erase_ledger_silent_total{job=\"rtdb\"}[1h]) > 0 or increase(rtdb_erasure_ledger_silent_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbEraseJobUnarmed",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_erase_job_unarmed_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbKeptCountLost",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_kept_count_lost_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbTextCountsOutgrown",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_text_counts_outgrown_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbRowExpiryStuck",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_row_expiry_stuck_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbBoundSeedStuck",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_bound_seed_stuck_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbRootPageLarge",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_root_page_large_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbOwedEraseRefused",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_owed_erase_refused_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbErasureBehind",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_erasure_behind_total{job=\"rtdb\"}[15m]) > 0"
+    },
+    {
+      "name": "RtdbErasureWritesRefused",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_erasure_throttle_total{job=\"rtdb\"}[5m]) > 0"
+    },
+    {
+      "name": "RtdbEraseLedgerFilling",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_erase_ledger_filling_total{job=\"rtdb\"}[1d]) > 0"
+    },
+    {
+      "name": "RtdbEraseLedgerFull",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_erase_ledger_full_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbEraseHistoryTooLong",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_erase_history_too_long_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbErasePageTooLarge",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_erase_page_too_large_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbErasePartsStalled",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_erase_parts_stalled_total{job=\"rtdb\"}[15m]) > 0"
+    },
+    {
+      "name": "RtdbStoredObjectDamaged",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_stored_object_damaged_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbReceiptDamaged",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_receipt_damaged_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbRootObjectDamaged",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_root_object_damaged_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbOpenRefused",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_open_refused_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbRecoveryRefused",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_recovery_refused_total{job=\"rtdb\"}[5m]) > 0"
+    },
+    {
+      "name": "RtdbLogSpaceRefused",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_log_space_refused_total{job=\"rtdb\"}[5m]) > 0"
+    },
+    {
+      "name": "RtdbRecoveryShipStalled",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_recovery_ship_stalled_total{job=\"rtdb\"}[15m]) > 0"
+    },
+    {
+      "name": "RtdbRecoveryImageNotCovered",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_recovery_image_not_covered_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbCommitTimeAhead",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_commit_time_ahead_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbErasureImagesHeldLate",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_erasure_images_held_late_total{job=\"rtdb\"}[15m]) > 0"
+    },
+    {
+      "name": "RtdbErasurePostingsHeldLate",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_erasure_postings_held_late_total{job=\"rtdb\"}[15m]) > 0"
+    },
+    {
+      "name": "RtdbRecoveryPointLost",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_erasure_recovery_point_lost_total{job=\"rtdb\"}[3h]) > 0"
+    },
+    {
+      "name": "RtdbErasureAuditFailed",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_erasure_audit_failed_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbErasureReachedAfterPurge",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_erasure_reached_after_purge_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbErasureFramesHeldLate",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_erasure_frames_held_late_total{job=\"rtdb\"}[15m]) > 0"
+    },
+    {
+      "name": "RtdbErasureSuspendedSegmentUnread",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_erasure_suspended_segment_unread_total{job=\"rtdb\"}[15m]) > 0"
+    },
+    {
+      "name": "RtdbErasureSegmentUndropped",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_erasure_segment_undropped_total{job=\"rtdb\"}[2d]) > 0"
+    },
+    {
+      "name": "RtdbErasureObjectUnsettled",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_erasure_object_unsettled_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbErasureLostObjectNeeded",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_erasure_lost_object_needed_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbErasureBirthRecordLost",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_erasure_birth_record_lost_total{job=\"rtdb\"}[2d]) > 0"
+    },
+    {
+      "name": "RtdbErasureUploadUnrooted",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_erasure_upload_unrooted_total{job=\"rtdb\"}[2d]) > 0"
+    },
+    {
+      "name": "RtdbErasureDropUnreadableLate",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_erasure_drop_unreadable_late_total{job=\"rtdb\"}[15m]) > 0"
+    },
+    {
+      "name": "RtdbErasurePunctureLate",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_erasure_puncture_late_total{job=\"rtdb\"}[15m]) > 0"
+    },
+    {
+      "name": "RtdbErasureReachedPastDeadline",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_erasure_reached_past_deadline_total{job=\"rtdb\"}[15m]) > 0"
+    },
+    {
+      "name": "RtdbErasureLedgerShort",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_erasure_ledger_short_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbErasureClosedUnitsShort",
+      "group": "rtdb-node",
+      "expr": "increase(rtdb_erasure_closed_units_short_total{job=\"rtdb\"}[1h]) > 0"
+    },
+    {
+      "name": "RtdbEraseRetirementPending",
+      "group": "rtdb-node",
+      "expr": "max(rtdb_erase_retirement_pending_oldest_age_seconds{job=\"rtdb\"}) > 86400"
+    },
+    {
+      "name": "RtdbRegionCoverageStale",
+      "group": "rtdb-node",
+      "expr": "time() - min by (rtdb_cell) (max by (rtdb_cell, database) (rtdb_region_covered_timestamp_seconds{job=\"rtdb\"})) > 1800"
+    },
+    {
+      "name": "RtdbRegionUncovered",
+      "group": "rtdb-node",
+      "expr": "max by (rtdb_cell, database) (rtdb_region_uncovered_commits{job=\"rtdb\"}) > 0 unless on (rtdb_cell, database) rtdb_region_covered_timestamp_seconds{job=\"rtdb\"}"
+    }
   ],
   "metrics": [
     {

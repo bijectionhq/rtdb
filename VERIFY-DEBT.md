@@ -12086,3 +12086,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - feat(ffi): separate directory SQL from ephemeral sessions (unverified)
   Run `cargo test --locked -p rtdb-ffi-core --features sql --test directory_sql`, `cargo test --locked -p rtdb-ffi-core --features ephemeral`, `cargo test --locked -p rtdb-ffi-sql` and `cargo test --locked -p rtdb-ffi-ephemeral` separately.
   Verify the standalone C tables, symbol and header layout, isolated handle tags and resolved dependency closures for each artifact.
+
+- feat(telemetry): publish alert groups and expressions (unverified)
+  Run `python3 -I -B dev/lint-telemetry-contract.py --selftest` and `python3 -I -B dev/lint-telemetry-contract.py`.
+  Confirm the downstream assumption gate can bind names and label matchers using the contract alone, including multiline expressions.
