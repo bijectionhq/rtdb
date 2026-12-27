@@ -1,0 +1,56 @@
+#![feature(proc_macro_hygiene)]
+
+extern crate self as serde_json;
+#[path = "../error_codes/carried.rs"]
+mod carried;
+pub use carried::Value;
+
+#[path = "../../../rust/crates/value/src/outcome.rs"]
+pub mod outcome;
+#[path = "../../../rust/crates/value/src/ending.rs"]
+pub mod ending;
+#[path = "../../../rust/crates/value/src/error/kind.rs"]
+pub mod kind;
+#[path = "../../../rust/crates/value/src/error/same_kind.rs"]
+pub mod same_kind;
+#[path = "../../../rust/crates/value/src/error/public.rs"]
+pub mod public;
+#[path = "../../../rust/crates/value/src/error/code.rs"]
+pub mod code;
+#[path = "../../../rust/crates/value/src/error/key.rs"]
+pub mod key;
+#[path = "../../../rust/crates/value/src/error/diagnostics.rs"]
+pub mod diagnostics;
+#[path = "../../../rust/crates/value/src/error/reading.rs"]
+pub mod reading;
+#[path = "../../../rust/crates/value/src/error/anomaly.rs"]
+pub mod anomaly;
+#[path = "../../../rust/crates/value/src/errors/temporal.rs"]
+pub mod errors;
+
+pub use code::Code;
+pub use diagnostics::Diagnostics;
+pub use key::Key;
+pub use kind::Kind;
+pub use outcome::OutcomeEffect;
+pub mod error {
+    pub use crate::{Code, public, same_kind};
+    pub use crate::kind::*;
+    pub use crate::anomaly::{Anomaly, Result, Wording};
+}
+
+#[path = "../../../rust/crates/value/src/calendar/civil_date.rs"]
+pub mod civil_date;
+#[path = "../../../rust/crates/value/src/calendar/checked.rs"]
+pub mod checked;
+#[path = "../../../rust/crates/value/src/zone/fixed.rs"]
+pub mod fixed;
+
+pub mod calendar {
+    pub use crate::civil_date::*;
+    pub use crate::checked::{CivilDateTime, months_after, months_lead, writes_pair};
+    pub(crate) use crate::checked::two_digits;
+}
+pub mod zone { pub use crate::fixed::FixedOffset; }
+
+fn main() {}

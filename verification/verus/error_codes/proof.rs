@@ -14,49 +14,12 @@ pub mod error {
     pub(crate) use crate::same_kind;
 }
 
-/// The model names each family. Code equality must still distinguish the leaves within it.
-mod carried {
-    use vstd::prelude::*;
-
-    verus! {
-    impl crate::kind::Kind {
-        pub fn name(&self) -> (out: &'static str)
-            ensures out@ == match *self {
-                Self::Incorrect(_) => "incorrect"@,
-                Self::Unsupported(_) => "unsupported"@,
-                Self::NotFound(_) => "not-found"@,
-                Self::Forbidden(_) => "forbidden"@,
-                Self::Conflict(_) => "conflict"@,
-                Self::Busy(_) => "busy"@,
-                Self::Unavailable(_) => "unavailable"@,
-                Self::Interrupted(_) => "interrupted"@,
-                Self::Fault(_) => "fault"@,
-                Self::Route(_) => "route"@,
-            },
-        {
-            match self {
-                Self::Incorrect(_) => "incorrect",
-                Self::Unsupported(_) => "unsupported",
-                Self::NotFound(_) => "not-found",
-                Self::Forbidden(_) => "forbidden",
-                Self::Conflict(_) => "conflict",
-                Self::Busy(_) => "busy",
-                Self::Unavailable(_) => "unavailable",
-                Self::Interrupted(_) => "interrupted",
-                Self::Fault(_) => "fault",
-                Self::Route(_) => "route",
-            }
-        }
-    }
-    }
-}
-
 #[path = "../../../rust/crates/value/src/error/code.rs"]
 mod code;
 
-// Context entries cross this boundary without any inspection of JSON.
 extern crate self as serde_json;
-pub struct Value(Vec<u8>);
+mod carried;
+pub use carried::Value;
 
 #[path = "../../../rust/crates/value/src/ending.rs"]
 pub mod ending;

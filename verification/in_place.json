@@ -110166,14 +110166,12 @@
         "rust/crates/value/src/exact_sum/ratio.rs"
       ],
       "in_part": [
-        "rust/crates/value/src/calendar.rs",
         "rust/crates/value/src/error/after_apply.rs",
         "rust/crates/value/src/error/public.rs",
         "rust/crates/value/src/error/write_end.rs",
         "rust/crates/value/src/exact_sum.rs",
         "rust/crates/value/src/sql_time.rs",
-        "rust/crates/value/src/time.rs",
-        "rust/crates/value/src/zone.rs"
+        "rust/crates/value/src/time.rs"
       ],
       "left_out": {
         "rust/crates/value/src/codec.rs": 2,
@@ -110290,7 +110288,6 @@
         "rtdb_value::byte_sum::ByteSum::plus": "rust/crates/value/src/byte_sum.rs",
         "rtdb_value::byte_sum::ByteSum::times": "rust/crates/value/src/byte_sum.rs",
         "rtdb_value::byte_sum::ByteSum::with": "rust/crates/value/src/byte_sum.rs",
-        "rtdb_value::calendar::CivilDateTime::new": "rust/crates/value/src/calendar.rs",
         "rtdb_value::calendar::age::age": "rust/crates/value/src/calendar/age.rs",
         "rtdb_value::calendar::calendar_step::all_digits": "rust/crates/value/src/calendar/calendar_step.rs",
         "rtdb_value::calendar::calendar_step::all_zeros": "rust/crates/value/src/calendar/calendar_step.rs",
@@ -110310,26 +110307,27 @@
         "rtdb_value::calendar::calendar_step::sign_of": "rust/crates/value/src/calendar/calendar_step.rs",
         "rtdb_value::calendar::calendar_step::signed_year": "rust/crates/value/src/calendar/calendar_step.rs",
         "rtdb_value::calendar::calendar_step::within_second": "rust/crates/value/src/calendar/calendar_step.rs",
+        "rtdb_value::calendar::checked::CivilDateTime::new": "rust/crates/value/src/calendar/checked.rs",
+        "rtdb_value::calendar::checked::invalid": "rust/crates/value/src/calendar/checked.rs",
+        "rtdb_value::calendar::checked::overflow": "rust/crates/value/src/calendar/checked.rs",
+        "rtdb_value::calendar::checked::two_digits": "rust/crates/value/src/calendar/checked.rs",
         "rtdb_value::calendar::civil_date::CivilDate::day_of_year": "rust/crates/value/src/calendar/civil_date.rs",
         "rtdb_value::calendar::civil_date::CivilDate::epoch_day": "rust/crates/value/src/calendar/civil_date.rs",
-        "rtdb_value::calendar::civil_date::CivilDate::from_epoch_day": "rust/crates/value/src/calendar.rs",
-        "rtdb_value::calendar::civil_date::CivilDate::from_ymd": "rust/crates/value/src/calendar.rs",
+        "rtdb_value::calendar::civil_date::CivilDate::from_epoch_day": "rust/crates/value/src/calendar/checked.rs",
+        "rtdb_value::calendar::civil_date::CivilDate::from_ymd": "rust/crates/value/src/calendar/checked.rs",
         "rtdb_value::calendar::civil_date::CivilDate::iso_day_of_week": "rust/crates/value/src/calendar/civil_date.rs",
         "rtdb_value::calendar::civil_date::CivilDate::iso_week": "rust/crates/value/src/calendar/civil_date.rs",
         "rtdb_value::calendar::civil_date::CivilDate::month_length": "rust/crates/value/src/calendar/civil_date.rs",
         "rtdb_value::calendar::civil_date::CivilDate::on_date": "rust/crates/value/src/calendar/civil_date.rs",
         "rtdb_value::calendar::civil_date::CivilDate::on_day": "rust/crates/value/src/calendar/civil_date.rs",
-        "rtdb_value::calendar::civil_date::CivilDate::plus_days": "rust/crates/value/src/calendar.rs",
-        "rtdb_value::calendar::civil_date::CivilDate::plus_months": "rust/crates/value/src/calendar.rs",
+        "rtdb_value::calendar::civil_date::CivilDate::plus_days": "rust/crates/value/src/calendar/checked.rs",
+        "rtdb_value::calendar::civil_date::CivilDate::plus_months": "rust/crates/value/src/calendar/checked.rs",
         "rtdb_value::calendar::civil_date::CivilDate::ymd": "rust/crates/value/src/calendar/civil_date.rs",
         "rtdb_value::calendar::civil_date::date_of": "rust/crates/value/src/calendar/civil_date.rs",
         "rtdb_value::calendar::civil_date::day_of": "rust/crates/value/src/calendar/civil_date.rs",
         "rtdb_value::calendar::civil_date::leap_year": "rust/crates/value/src/calendar/civil_date.rs",
         "rtdb_value::calendar::civil_date::year_length": "rust/crates/value/src/calendar/civil_date.rs",
-        "rtdb_value::calendar::invalid": "rust/crates/value/src/calendar.rs",
-        "rtdb_value::calendar::overflow": "rust/crates/value/src/calendar.rs",
         "rtdb_value::calendar::physical::encode": "rust/crates/value/src/calendar/physical.rs",
-        "rtdb_value::calendar::two_digits": "rust/crates/value/src/calendar.rs",
         "rtdb_value::canonical::decodes_to": "rust/crates/value/src/canonical.rs",
         "rtdb_value::canonical::is_encoding": "rust/crates/value/src/canonical.rs",
         "rtdb_value::canonical_size::size_step::bound": "rust/crates/value/src/canonical_size/size_step.rs",
@@ -111639,9 +111637,10 @@
         "rtdb_value::walks::sift": "rust/crates/value/src/walks.rs",
         "rtdb_value::walks::visit": "rust/crates/value/src/walks.rs",
         "rtdb_value::widening::widens": "rust/crates/value/src/widening.rs",
-        "rtdb_value::zone::FixedOffset::from_seconds": "rust/crates/value/src/zone.rs",
-        "rtdb_value::zone::FixedOffset::seconds": "rust/crates/value/src/zone.rs",
-        "rtdb_value::zone::invalid": "rust/crates/value/src/zone.rs",
+        "rtdb_value::zone::fixed::FixedOffset::from_seconds": "rust/crates/value/src/zone/fixed.rs",
+        "rtdb_value::zone::fixed::FixedOffset::seconds": "rust/crates/value/src/zone/fixed.rs",
+        "rtdb_value::zone::fixed::invalid": "rust/crates/value/src/zone/fixed.rs",
+        "rtdb_value::zone::fixed::overflow": "rust/crates/value/src/zone/fixed.rs",
         "rtdb_value::zone::offsets::a_later_reading_never_resolves_earlier": "rust/crates/value/src/zone/offsets.rs",
         "rtdb_value::zone::offsets::apart_changes_are_steady": "rust/crates/value/src/zone/offsets.rs",
         "rtdb_value::zone::offsets::beside_one_change": "rust/crates/value/src/zone/offsets.rs",
@@ -111660,7 +111659,6 @@
         "rtdb_value::zone::offsets::offsets_step::window": "rust/crates/value/src/zone/offsets_step.rs",
         "rtdb_value::zone::offsets::taken_by": "rust/crates/value/src/zone/offsets.rs",
         "rtdb_value::zone::offsets::without_a_turn_one_offset": "rust/crates/value/src/zone/offsets.rs",
-        "rtdb_value::zone::overflow": "rust/crates/value/src/zone.rs",
         "rtdb_value::zone::yearly::a_new_year_turns_nothing": "rust/crates/value/src/zone/yearly.rs",
         "rtdb_value::zone::yearly::falls_in": "rust/crates/value/src/zone/yearly.rs",
         "rtdb_value::zone::yearly::is_calm": "rust/crates/value/src/zone/yearly.rs",
@@ -111986,13 +111984,13 @@
         },
         "a_month_too_short_keeps_the_day": {
           "function": "rtdb_value::calendar::civil_date::CivilDate::plus_months",
-          "file": "rust/crates/value/src/calendar.rs",
+          "file": "rust/crates/value/src/calendar/checked.rs",
           "find": "if day <= last { day } else { last })\n    }\n}",
           "replace": "day)\n    }\n}"
         },
         "a_move_by_months_loses_a_month": {
           "function": "rtdb_value::calendar::civil_date::CivilDate::plus_months",
-          "file": "rust/crates/value/src/calendar.rs",
+          "file": "rust/crates/value/src/calendar/checked.rs",
           "find": "let to_month = (target - to_year * 12) as u32 + 1;",
           "replace": "let to_month = (if target - to_year * 12 == 0 { 0 } else { target - to_year * 12 - 1 }) as u32 + 1;"
         },
@@ -112604,43 +112602,43 @@
         },
         "calendar_from_epoch_day_refuses_as_overflow": {
           "function": "rtdb_value::calendar::civil_date::CivilDate::from_epoch_day",
-          "file": "rust/crates/value/src/calendar.rs",
+          "file": "rust/crates/value/src/calendar/checked.rs",
           "find": "Self::on_day(epoch_day, invalid)",
           "replace": "Self::on_day(epoch_day, overflow)"
         },
         "calendar_from_ymd_refuses_as_overflow": {
           "function": "rtdb_value::calendar::civil_date::CivilDate::from_ymd",
-          "file": "rust/crates/value/src/calendar.rs",
+          "file": "rust/crates/value/src/calendar/checked.rs",
           "find": "Self::on_date(year, month, day, invalid)",
           "replace": "Self::on_date(year, month, day, overflow)"
         },
         "calendar_invalid_has_another_code": {
-          "function": "rtdb_value::calendar::invalid",
-          "file": "rust/crates/value/src/calendar.rs",
+          "function": "rtdb_value::calendar::checked::invalid",
+          "file": "rust/crates/value/src/calendar/checked.rs",
           "find": "from_code(crate::errors::INVALID_DATE, \"Date is",
           "replace": "from_code(crate::errors::INVALID_TIME, \"Date is"
         },
         "calendar_new_admits_the_end_of_the_day": {
-          "function": "rtdb_value::calendar::CivilDateTime::new",
-          "file": "rust/crates/value/src/calendar.rs",
+          "function": "rtdb_value::calendar::checked::CivilDateTime::new",
+          "file": "rust/crates/value/src/calendar/checked.rs",
           "find": "if nano_of_day >= NANOS_PER_DAY {",
           "replace": "if nano_of_day > NANOS_PER_DAY {"
         },
         "calendar_overflow_has_another_code": {
-          "function": "rtdb_value::calendar::overflow",
-          "file": "rust/crates/value/src/calendar.rs",
+          "function": "rtdb_value::calendar::checked::overflow",
+          "file": "rust/crates/value/src/calendar/checked.rs",
           "find": "from_code(crate::errors::TIME_OVERFLOW,",
           "replace": "from_code(crate::errors::INVALID_DATE,"
         },
         "calendar_plus_days_confuses_its_refusals": {
           "function": "rtdb_value::calendar::civil_date::CivilDate::plus_days",
-          "file": "rust/crates/value/src/calendar.rs",
+          "file": "rust/crates/value/src/calendar/checked.rs",
           "find": "return Err(overflow()); };\n        Self::from_epoch_day(day)",
           "replace": "return Err(invalid()); };\n        Self::from_epoch_day(day)"
         },
         "calendar_two_digits_reads_the_ones_first": {
-          "function": "rtdb_value::calendar::two_digits",
-          "file": "rust/crates/value/src/calendar.rs",
+          "function": "rtdb_value::calendar::checked::two_digits",
+          "file": "rust/crates/value/src/calendar/checked.rs",
           "find": "(tens - b'0') as u32 * 10 + (ones - b'0') as u32",
           "replace": "(ones - b'0') as u32 * 10 + (tens - b'0') as u32"
         },
@@ -116781,26 +116779,26 @@
           "replace": "order(place_rule(rest), key_tree(a), key_tree(b)) == Order::Equal, shaped(a, left),"
         },
         "zone_invalid_has_another_code": {
-          "function": "rtdb_value::zone::invalid",
-          "file": "rust/crates/value/src/zone.rs",
+          "function": "rtdb_value::zone::fixed::invalid",
+          "file": "rust/crates/value/src/zone/fixed.rs",
           "find": "from_code(crate::errors::INVALID_TIMEZONE,",
           "replace": "from_code(crate::errors::INVALID_DATE,"
         },
         "zone_offset_admits_a_second_more": {
-          "function": "rtdb_value::zone::FixedOffset::from_seconds",
-          "file": "rust/crates/value/src/zone.rs",
+          "function": "rtdb_value::zone::fixed::FixedOffset::from_seconds",
+          "file": "rust/crates/value/src/zone/fixed.rs",
           "find": "64_800 < seconds {",
           "replace": "64_801 < seconds {"
         },
         "zone_overflow_has_another_code": {
-          "function": "rtdb_value::zone::overflow",
-          "file": "rust/crates/value/src/zone.rs",
+          "function": "rtdb_value::zone::fixed::overflow",
+          "file": "rust/crates/value/src/zone/fixed.rs",
           "find": "from_code(crate::errors::ZONE_TIME_OVERFLOW,",
           "replace": "from_code(crate::errors::TIME_OVERFLOW,"
         },
         "zone_seconds_forgets_the_offset": {
-          "function": "rtdb_value::zone::FixedOffset::seconds",
-          "file": "rust/crates/value/src/zone.rs",
+          "function": "rtdb_value::zone::fixed::FixedOffset::seconds",
+          "file": "rust/crates/value/src/zone/fixed.rs",
           "find": "pub fn seconds(self) -> i32 { self.0 }",
           "replace": "pub fn seconds(self) -> i32 { 0 }"
         },

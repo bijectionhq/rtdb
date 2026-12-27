@@ -1,6 +1,4 @@
 use std::{fmt, sync::OnceLock};
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
 use crate::error::{Anomaly, Result};
 use crate::{calendar::{CivilDate, CivilDateTime}, instant_text::Instant};
 use crate::tzdb::{self, Database, Rules};
@@ -8,6 +6,11 @@ use crate::tzdb::{self, Database, Rules};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod offsets;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fixed;
+pub use fixed::FixedOffset;
+pub(crate) use fixed::overflow;
+use fixed::invalid;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod yearly;
@@ -20,45 +23,6 @@ mod zone_w35_step;
 pub use offsets::{Zone, a_later_reading_never_resolves_earlier, changes, in_gap, resolves, steady, unchanged, whole};
 
 use zone_step::{Part, Place, Suffix};
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::INVALID_TIMEZONE)))]
-fn invalid(message: impl crate::error::Wording) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_TIMEZONE, message) }
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::ZONE_TIME_OVERFLOW)))]
-pub(crate) fn overflow() -> Anomaly { Anomaly::from_code(crate::errors::ZONE_TIME_OVERFLOW, "Temporal value exceeds its calendar representation") }
-
-/// An integral UTC offset in the inclusive range −18 through +18 hours.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub struct FixedOffset(i32);
-
-#[cfg(verus_keep_ghost)]
-verus! {
-
-impl FixedOffset {
-    /// Seconds east of UTC.
-    pub closed spec fn east(self) -> int { self.0 as int }
-}
-
-}
-
-impl FixedOffset {
-    pub const UTC: Self = Self(0);
-}
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl FixedOffset {
-    /// Validates seconds east of UTC.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        -64_800 <= seconds <= 64_800 ==> (out matches Ok(offset) && offset.east() == seconds),
-        !(-64_800 <= seconds <= 64_800) ==> (out matches Err(refusal) && refusal.raised_by(crate::errors::INVALID_TIMEZONE)),
-    ))]
-    pub fn from_seconds(seconds: i32) -> Result<Self> {
-        if seconds < -64_800 || 64_800 < seconds { return Err(invalid("Zone offset not in valid range: -18:00 to +18:00")); }
-        Ok(Self(seconds))
-    }
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.east()))]
-    pub fn seconds(self) -> i32 { self.0 }
-}
 
 impl FixedOffset {
     /// Parses Java `ZoneOffset.of` spellings: `Z`, signed hours, compact hour/minute/second, or colon-separated forms.

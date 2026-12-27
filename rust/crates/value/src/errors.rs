@@ -4,6 +4,10 @@
 use crate::error::public;
 use crate::error::{BusyKind, Code, FaultKind, IncorrectKind, Kind, LimitKind, UnavailableKind, UnsupportedKind};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod temporal;
+pub use temporal::{INVALID_DATE, INVALID_TIME, INVALID_TIMESTAMP, INVALID_TIMEZONE, TIME_OVERFLOW, ZONE_TIME_OVERFLOW};
+
 #[path = "errors_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod errors_step;
@@ -29,8 +33,6 @@ pub const INVALID_BASIS: Code = Code::new("rtdb.value/invalid-basis", Kind::Inco
 pub const INVALID_CELL_RANGE: Code = Code { detail: None, name: "rtdb.value/invalid-cell-range", kind: Kind::Incorrect(IncorrectKind::Invalid) };
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
 pub const INVALID_CELL_NAME: Code = Code { detail: None, name: "rtdb/invalid-cell-name", kind: Kind::Incorrect(IncorrectKind::Invalid) };
-#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
-pub const INVALID_DATE: Code = Code { detail: None, name: "rtdb.value/invalid-date", kind: Kind::Incorrect(IncorrectKind::Invalid) };
 pub const INVALID_DATE_TIME: Code = Code::new("rtdb.sql/invalid-date-time", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_DECIMAL: Code = Code::new("rtdb.value/invalid-decimal", Kind::Incorrect(IncorrectKind::Invalid));
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
@@ -52,12 +54,6 @@ pub const INVALID_ROOT_ID: Code = Code { detail: None, name: "rtdb/invalid-root-
 pub const INVALID_TABLE_REF: Code = Code::new("rtdb.value/invalid-table-ref", Kind::Incorrect(IncorrectKind::Invalid));
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
 pub const INVALID_TEMPORAL_RANGE: Code = Code { detail: None, name: "rtdb.value/invalid-temporal-range", kind: Kind::Incorrect(IncorrectKind::Invalid) };
-#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
-pub const INVALID_TIME: Code = Code { detail: None, name: "rtdb.value/invalid-time", kind: Kind::Incorrect(IncorrectKind::Invalid) };
-#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
-pub const INVALID_TIMESTAMP: Code = Code { detail: None, name: "rtdb/invalid-timestamp", kind: Kind::Incorrect(IncorrectKind::Invalid) };
-#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
-pub const INVALID_TIMEZONE: Code = Code { detail: None, name: "rtdb/invalid-timezone", kind: Kind::Incorrect(IncorrectKind::Invalid) };
 pub const INVALID_TYPE: Code = Code::new("rtdb.value/invalid-type", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_TYPED_RANGE: Code = Code::new(crate::id::INVALID_TYPED_RANGE, Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_URI: Code = Code::new("rtdb.value/invalid-uri", Kind::Incorrect(IncorrectKind::Invalid));
@@ -74,8 +70,6 @@ pub const RUN_END_TYPE: Code = Code::new("rtdb.value/unsupported-run-end-type", 
 pub const TEMPORAL_TEXT: Code = Code::new("rtdb.format/temporal-text", Kind::Incorrect(IncorrectKind::Invalid));
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
 pub const TIMED_LOG_CUTOFF: Code = Code { detail: None, name: "rtdb.owned/timed-log-cutoff", kind: Kind::Incorrect(IncorrectKind::Invalid) };
-#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
-pub const TIME_OVERFLOW: Code = Code { detail: None, name: "rtdb.value/time-overflow", kind: Kind::Incorrect(IncorrectKind::Invalid) };
 pub const TRIE_ROW: Code = Code::new("rtdb/trie-row", Kind::Incorrect(IncorrectKind::Invalid));
 pub const TYPE_RENDERING: Code = Code::new("rtdb.value/unsupported-type-rendering", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const TYPE_SIZE: Code = Code::new("rtdb/type-size", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
@@ -83,8 +77,6 @@ pub const TZDB_UNAVAILABLE: Code = Code::new("rtdb/tzdb-unavailable", Kind::Faul
 pub const UNKNOWN_ARROW_EXTENSION: Code = Code::new("rtdb/unknown-arrow-extension", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const UNSIGNED_RANGE: Code = Code::new("rtdb/unsigned-range", Kind::Incorrect(IncorrectKind::NumericValueOutOfRange));
 pub const VALUE_SIZE_OVERFLOW: Code = Code::new("rtdb/value-size-overflow", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
-#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
-pub const ZONE_TIME_OVERFLOW: Code = Code { detail: None, name: "rtdb/time-overflow", kind: Kind::Incorrect(IncorrectKind::NumericValueOutOfRange) };
 
 pub const WRONG_FAMILY: Code = Code::new(
     "rtdb.history/wrong-family",

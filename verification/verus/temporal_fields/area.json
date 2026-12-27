@@ -1,0 +1,247 @@
+{
+  "summary": "Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes.",
+  "caller_sources": [
+    "rust/crates/value/src/calendar.rs",
+    "rust/crates/value/src/zone.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::checked::CivilDateTime::new": "rust/crates/value/src/calendar/checked.rs",
+    "proof::civil_date::CivilDate::from_epoch_day": "rust/crates/value/src/calendar/checked.rs",
+    "proof::civil_date::CivilDate::from_ymd": "rust/crates/value/src/calendar/checked.rs",
+    "proof::civil_date::CivilDate::plus_days": "rust/crates/value/src/calendar/checked.rs",
+    "proof::civil_date::CivilDate::plus_months": "rust/crates/value/src/calendar/checked.rs",
+    "proof::checked::invalid": "rust/crates/value/src/calendar/checked.rs",
+    "proof::checked::overflow": "rust/crates/value/src/calendar/checked.rs",
+    "proof::checked::two_digits": "rust/crates/value/src/calendar/checked.rs",
+    "proof::fixed::FixedOffset::from_seconds": "rust/crates/value/src/zone/fixed.rs",
+    "proof::fixed::FixedOffset::seconds": "rust/crates/value/src/zone/fixed.rs",
+    "proof::fixed::invalid": "rust/crates/value/src/zone/fixed.rs",
+    "proof::fixed::overflow": "rust/crates/value/src/zone/fixed.rs"
+  },
+  "controls": {
+    "a_month_too_short_keeps_the_day": {
+      "defect": "A month too short keeps the day.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "find": "if day <= last { day } else { last })\n    }\n}",
+          "replace": "day)\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "function": "plus_months",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_move_by_months_loses_a_month": {
+      "defect": "A move by months loses a month.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "find": "let to_month = (target - to_year * 12) as u32 + 1;",
+          "replace": "let to_month = (if target - to_year * 12 == 0 { 0 } else { target - to_year * 12 - 1 }) as u32 + 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "function": "plus_months",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "calendar_from_epoch_day_refuses_as_overflow": {
+      "defect": "Calendar from epoch day refuses as overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "find": "Self::on_day(epoch_day, invalid)",
+          "replace": "Self::on_day(epoch_day, overflow)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "function": "from_epoch_day",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "calendar_from_ymd_refuses_as_overflow": {
+      "defect": "Calendar from ymd refuses as overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "find": "Self::on_date(year, month, day, invalid)",
+          "replace": "Self::on_date(year, month, day, overflow)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "function": "from_ymd",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "calendar_invalid_has_another_code": {
+      "defect": "Calendar invalid has another code.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "find": "from_code(crate::errors::INVALID_DATE, \"Date is",
+          "replace": "from_code(crate::errors::INVALID_TIME, \"Date is"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "function": "invalid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "calendar_new_admits_the_end_of_the_day": {
+      "defect": "Calendar new admits the end of the day.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "find": "if nano_of_day >= NANOS_PER_DAY {",
+          "replace": "if nano_of_day > NANOS_PER_DAY {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "calendar_overflow_has_another_code": {
+      "defect": "Calendar overflow has another code.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "find": "from_code(crate::errors::TIME_OVERFLOW,",
+          "replace": "from_code(crate::errors::INVALID_DATE,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "function": "overflow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "calendar_plus_days_confuses_its_refusals": {
+      "defect": "Calendar plus days confuses its refusals.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "find": "return Err(overflow()); };\n        Self::from_epoch_day(day)",
+          "replace": "return Err(invalid()); };\n        Self::from_epoch_day(day)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "function": "plus_days",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "calendar_two_digits_reads_the_ones_first": {
+      "defect": "Calendar two digits reads the ones first.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "find": "(tens - b'0') as u32 * 10 + (ones - b'0') as u32",
+          "replace": "(ones - b'0') as u32 * 10 + (tens - b'0') as u32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "function": "two_digits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zone_invalid_has_another_code": {
+      "defect": "Zone invalid has another code.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/fixed.rs",
+          "find": "from_code(crate::errors::INVALID_TIMEZONE,",
+          "replace": "from_code(crate::errors::INVALID_DATE,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/fixed.rs",
+          "function": "invalid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zone_offset_admits_a_second_more": {
+      "defect": "Zone offset admits a second more.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/fixed.rs",
+          "find": "64_800 < seconds {",
+          "replace": "64_801 < seconds {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/fixed.rs",
+          "function": "from_seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zone_overflow_has_another_code": {
+      "defect": "Zone overflow has another code.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/fixed.rs",
+          "find": "from_code(crate::errors::ZONE_TIME_OVERFLOW,",
+          "replace": "from_code(crate::errors::TIME_OVERFLOW,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/fixed.rs",
+          "function": "overflow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zone_seconds_forgets_the_offset": {
+      "defect": "Zone seconds forgets the offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/fixed.rs",
+          "find": "pub fn seconds(self) -> i32 { self.0 }",
+          "replace": "pub fn seconds(self) -> i32 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/fixed.rs",
+          "function": "seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

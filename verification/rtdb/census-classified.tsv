@@ -41152,19 +41152,11 @@ rust/crates/value/src/bare_variant.rs	alone	shell	deserializes NoFields under de
 rust/crates/value/src/calendar.rs	clock_fraction	shell	iso-clocks checks the optional point and passes all digits to read_fraction
 rust/crates/value/src/calendar.rs	deserialize	shell	parse_iso decides
 rust/crates/value/src/calendar.rs	fmt	shell	form_of decides how the year is written
-rust/crates/value/src/calendar.rs	from_epoch_day	shell	its contract is registered in place; on_day decides
 rust/crates/value/src/calendar.rs	from_epoch_second	shell	within_second decides; from_epoch_day bounds the day
-rust/crates/value/src/calendar.rs	from_ymd	shell	its contract is registered in place; on_date decides
-rust/crates/value/src/calendar.rs	invalid	shell	its contract is registered in place; makes the refusal of a bad date
-rust/crates/value/src/calendar.rs	new	shell	refuses nanoseconds past the end of the day, as its own contract states, and makes the value
-rust/crates/value/src/calendar.rs	overflow	shell	its contract is registered in place; makes the refusal of a value past the calendar
 rust/crates/value/src/calendar.rs	parse_iso	shell	splits the text and leaves each part to its reader
 rust/crates/value/src/calendar.rs	parse_iso_local_time	shell	takes the digits from their places; two_digits, clock_fraction and is_clock decide
-rust/crates/value/src/calendar.rs	plus_days	shell	its contract is registered in place; adds with a check and leaves the range to from_epoch_day
-rust/crates/value/src/calendar.rs	plus_months	shell	its contract is registered in place; moves the month with checks and clamps the day to its length
 rust/crates/value/src/calendar.rs	serialize	shell	writes the text form
 rust/crates/value/src/calendar.rs	two_digit_part	shell	two_digits decides
-rust/crates/value/src/calendar.rs	two_digits	shell	its contract is registered in place; reads two ASCII digits
 rust/crates/value/src/calendar.rs	written_year	shell	is_year and all_digits decide; signed_year gives the year
 rust/crates/value/src/calendar_value.rs	expression_value	shell	value-fields checks that only physical admission failure maps to the expression overflow code
 rust/crates/value/src/calendar_value.rs	object_value	shell	value-fields checks that only physical admission failure maps to the object date-range code with the supplied date
@@ -42040,16 +42032,13 @@ rust/crates/value/src/zone.rs	database	shell	decodes the bundled database once
 rust/crates/value/src/zone.rs	eq	shell	compares the names
 rust/crates/value/src/zone.rs	fixed_offset	shell	reads the offset of a zone that has only one
 rust/crates/value/src/zone.rs	fmt	shell	certified: clock_of and shows_offset decide; writes the parts
-rust/crates/value/src/zone.rs	from_seconds	shell	refuses seconds outside 18 hours; its contract and its control stand in in_place.json, and no in-place run is recorded yet
 rust/crates/value/src/zone.rs	hash	shell	hashes the name
-rust/crates/value/src/zone.rs	invalid	shell	builds one refusal; its contract and its control stand in in_place.json, and no in-place run is recorded yet
 rust/crates/value/src/zone.rs	local_datetime	shell	certified: clock_at decides
 rust/crates/value/src/zone.rs	locate	shell	the proved located decides
 rust/crates/value/src/zone.rs	moved	shell	passes the call on to the proved moved
 rust/crates/value/src/zone.rs	number	shell	certified: colon_stands and pair_value decide; reads the units
 rust/crates/value/src/zone.rs	offset_at	shell	certified: is_instant decides; the proved offset_at reads the rules
 rust/crates/value/src/zone.rs	offset_for_local	shell	the proved taken_by decides
-rust/crates/value/src/zone.rs	overflow	shell	builds one refusal; its contract and its control stand in in_place.json, and no in-place run is recorded yet
 rust/crates/value/src/zone.rs	parse	shell	certified: form_of, sign_of, first_excess and total_seconds decide; tries each prefix, then a region
 rust/crates/value/src/zone.rs	prefixed	shell	certified: suffix_of decides; reads the offset behind the prefix
 rust/crates/value/src/zone.rs	read	shell	copies the units; pads an hour of one digit
