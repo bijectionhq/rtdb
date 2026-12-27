@@ -33,6 +33,7 @@ rtdb-value.workspace = true
 rtdb-writer.workspace = true
 
 [dev-dependencies]
+rtdb-unit-store = { workspace = true, features = ["test-support"] }
 rtdb-history.workspace = true
 rtdb-recovery-proof.workspace = true
 rtdb-blob.workspace = true

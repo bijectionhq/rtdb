@@ -395,6 +395,9 @@
 -- The signed inventory names each object's plaintext digest and length, which every regional seal must open to.
 -- Regional shipments are registered before copying and are certified only after create-only readback in both regions opens, under that region's generation, to exactly the inventoried plaintext.
 -- The first region in the signed pair fixes the signed certificate by create-only publication under its own generation after both inventories settle.
+-- The shipment draws every image salt and regional seal nonce from the caller's entropy port, including both certificate copies.
+-- A refused nonce draw prevents that copy's create.
+-- An imported image's isolated staging key home uses the destination store's timeline and entropy.
 -- A retry authenticates that signed certificate against the exact cut, seals those same signed bytes under the partner region's generation and reads them back there before reporting coverage.
 -- After the partner readback, publication reports coverage only if the live bucket still admits that cut under its destruction journal, expiry and signed restorable floor.
 -- A recovery certificate leaves RTDB as an opaque envelope: a proof kind and bytes that RTDB alone reads.

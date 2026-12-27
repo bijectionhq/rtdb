@@ -10,7 +10,7 @@ publish.workspace = true
 verify = true
 
 [features]
-test-support = ["rtdb-catalog/test-support", "rtdb-reclaim-ledger/test-support"]
+test-support = ["rtdb-unit-store/test-support", "rtdb-catalog/test-support", "rtdb-reclaim-ledger/test-support"]
 verus = ["bijection-effects/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-dr-recovery/verus", "rtdb-fold-core/verus", "rtdb-format/verus", "rtdb-frame-evidence/verus", "rtdb-geometry/verus", "rtdb-history/verus", "rtdb-ipc/verus", "rtdb-reclaim/verus", "rtdb-schema-vocab/verus", "rtdb-tx-contract/verus", "rtdb-typed-model/verus", "rtdb-value/verus"]
 
 [dependencies]

@@ -275,6 +275,11 @@ impl UnitKeyrings {
         Self::with_clock(lineages, clock)
     }
 
+    /// A separate temporary key home can share the ports without sharing key material.
+    pub fn runtime(&self) -> keyhome::KeyRuntime {
+        keyhome::KeyRuntime { monotonic: self.monotonic().clone(), entropy: self.entropy().clone() }
+    }
+
     pub fn entropy(&self) -> &Arc<dyn Entropy> { &self.lineages.home().runtime().entropy }
 
     pub fn monotonic(&self) -> &Arc<dyn Monotonic> { &self.lineages.home().runtime().monotonic }

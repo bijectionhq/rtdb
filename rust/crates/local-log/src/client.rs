@@ -152,9 +152,10 @@ impl Client {
         let (log, monotonic) = match medium {
             Medium::Directory(path) => {
                 let path = path.clone();
+                let executor = worker.executor.clone();
                 worker.run(move || async move {
                     config.ports.monotonic = Arc::new(DirectoryRuntime {
-                        timeline: config.ports.monotonic, executor: rtdb_effects::system::monotonic(),
+                        timeline: config.ports.monotonic, executor,
                     });
                     let clock = config.ports.monotonic.clone();
                     let log = match opening {
@@ -246,7 +247,7 @@ mod tests {
         let worker = Worker::start().unwrap();
         let clock = DirectoryRuntime {
             timeline: rtdb_effects::system::monotonic(),
-            executor: worker.run(|| async { rtdb_effects::system::monotonic() }).unwrap(),
+            executor: worker.executor.clone(),
         };
         let (done, answer) = mpsc::sync_channel(1);
         let _task = clock.spawn(Box::pin(async move {

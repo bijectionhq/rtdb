@@ -44,6 +44,9 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-unit-store = { workspace = true, features = ["test-support"] }
+rtdb-store = { workspace = true, features = ["test-support"] }
+rtdb-keys = { workspace = true, features = ["test-support"] }
 logkeeper-proto.workspace = true
 logkeeper-contract.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }

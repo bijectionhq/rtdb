@@ -14,8 +14,8 @@ No crate below the roots may start a Tokio timer or read an OS clock, except the
 time arrives as data or through the runtime port (`WallClock`, `Monotonic`). Which
 clock a decision may use is enforced by types and is not checked here. A listed
 reader that no longer reads a clock is itself a violation. The same crates draw every identity from the `Entropy` port
-and start every task with `rtdb_effects::task::spawn`: only `rtdb-effects` may name the source or the runtime's own
-`spawn`. Test code (`#[test]`, `#[cfg(test)]`,
+and start every task with `rtdb_effects::task::spawn`: only `rtdb-effects` names the runtime's own `spawn`.
+HOST_ASSEMBLY names the two port constructors that bind a client or a dedicated executor to the host. Test code (`#[test]`, `#[cfg(test)]`,
 `tests/`/`benches/`/`examples/`, `build.rs`) and test-only features are exempt.
 
 usage:
@@ -62,6 +62,17 @@ CLOCKLESS = BELOW_ROOTS - set(CLOCK_READERS)
 # The one crate below the roots that may reach the runtime's `spawn` and an ambient source of identities.
 PORTS = {'rtdb-effects'}
 
+# Only these individual constructors assemble host ports below the roots. The SDK opens a real
+# connection, and the embedded log dispatches on its private runtime even inside another runtime.
+HOST_ASSEMBLY = {
+    ('rtdb-client', 'rust/crates/client/src/connections.rs'): re.compile(
+        r'pub fn system\(\) -> Self \{\s*let effects = (rtdb_effects::system)::effects\(\);'
+    ),
+    ('rtdb-local-log', 'rust/crates/local-log/src/client.rs'): re.compile(
+        r'let executor = \{\s*let _entered = runtime.enter\(\);\s*(rtdb_effects::system)::monotonic\(\)\s*\}'
+    ),
+}
+
 # Address values are also in core::net. A mixed import still reaches the network API.
 ADDRESS_TYPE = r'(?:IpAddr|Ipv[46]Addr|SocketAddr(?:V[46])?)\b'
 ADDRESS_ONLY = re.compile(
@@ -73,16 +84,20 @@ EFFECTS = {
     'timer': re.compile(
         r'\b(?:use\s+)?tokio\s*::\s*(?:\{[^;]*?\b)?time\s*::\s*(?:\{[^}]*?\b)?(?:sleep(?:_until)?|timeout(?:_at)?)\b'
     ),
-    'runtime_access': re.compile(r'\bHandle\s*::\s*current\b|\.\s*spawn(?:_local|_blocking)\s*\('),
+    'runtime_access': re.compile(r'\bHandle\s*::\s*(?:try_)?current\b|\.\s*spawn(?:_local|_blocking)\s*\('),
     # A bare method can also be the injected task port, a JoinSet or a scoped thread.
     'spawn_method': re.compile(r'\.\s*spawn\s*\('),
     'spawn': re.compile(r'\btokio\s*::\s*(?:task\s*::\s*)?spawn(?:_local|_blocking)?\b|\buse\s+tokio\s*::[^;]*\bspawn(?:_local|_blocking)?\b'),
+    'host_effects': re.compile(
+        r'\b(?:rtdb_effects\s*::\s*(?:\{[^;]*?\b)?system|(?:logkeeper|bijection)_effects\s*::\s*(?:\{[^;]*?\b)?Host)\b'
+    ),
     'identity': re.compile(r'\bUuid\s*::\s*(?:new_v[1467]|now_v[67])\b|\bSystemRandom\b'),
+    'tokio_fs': re.compile(r'\b(?:use\s+)?tokio\s*::\s*(?:\{[^;]*?\b)?fs\b'),
     'runtime': re.compile(
         r'(?<![A-Za-z0-9_])tokio\s*::|\buse\s+tokio\b|\b(?:async_std|smol)\s*::'
     ),
     'fs': re.compile(
-        r'\bstd\s*::\s*fs\b|\buse\s+std\s*::\s*\{[^}]*\bfs\b|\bFile\s*::\s*(?:open|create)\b'
+        r'\bstd\s*::\s*fs\b|\buse\s+std\s*::\s*\{[^}]*\bfs\b|\bFile\s*::\s*(?:open|create|options)\b'
     ),
     'net': re.compile(
         r'\bstd\s*::\s*net\b|\buse\s+std\s*::\s*\{[^}]*\bnet\b|\b(?:TcpStream|TcpListener|UdpSocket)\s*::'
@@ -105,7 +120,7 @@ EFFECTS = {
 
 ALL = re.compile('|'.join(f'(?P<{k}>{rx.pattern})' for k, rx in EFFECTS.items()))
 HINT = re.compile(
-    r'tokio|async_std|smol|std\s*::\s*(?:fs|net|env|process)|\{[^}]*\b(?:fs|net)\b|'
+    r'rtdb_effects|logkeeper_effects|bijection_effects|system|Host|tokio|async_std|smol|std\s*::\s*(?:fs|net|env|process)|\{[^}]*\b(?:fs|net)\b|'
     r'File\s*::|Tcp|Udp|sleep|timeout|spawn|Handle|thread|rng|OsRng|getrandom|rand\s*::|env\s*::|'
     r'::\s*now\b|UNIX_EPOCH|clock_gettime|(?:Hash(?:Map|Set)|RandomState)|n[eo]w_v[1467]|SystemRandom'
 )
@@ -119,7 +134,10 @@ def forbidden(crate_name):
     """The kinds of effect that production code of `crate_name` may not reach."""
     kinds = set(EFFECTS) - {'clock', 'hash_order'} if crate_name in PURE else set()
     if crate_name in BELOW_ROOTS - PORTS:
-        kinds |= {'spawn', 'identity', 'runtime_access'}
+        kinds |= {'spawn', 'identity', 'runtime_access', 'host_effects'}
+    if crate_name == 'rtdb-blob':
+        # The fs provider may lend an open File, but the blob port never resolves a path.
+        kinds |= {'fs', 'tokio_fs'}
     if crate_name in DECIDING:
         kinds |= {'hash_order', 'random'}
     if crate_name in PURE or crate_name in CLOCKLESS or crate_name in DECIDING:
@@ -151,8 +169,14 @@ def check_file(crate_name, rel_path, source_file):
 
     rel = rel_path.replace(os.sep, '/')
     violations = []
+    port = HOST_ASSEMBLY.get((crate_name, rel))
+    assembly = port.search(source_file.code) if port else None
     for m in matches(source_file.code):
         if m.lastgroup not in kinds:
+            continue
+        if m.lastgroup == 'host_effects' and assembly and assembly.span(1) == m.span():
+            continue
+        if crate_name == 'rtdb-blob' and m.lastgroup == 'fs' and re.match(r'\s*::\s*File\s*[,;]', source_file.code[m.end():]):
             continue
         if m.lastgroup == 'net' and ADDRESS_ONLY.match(source_file.code, m.end()):
             continue
@@ -343,10 +367,32 @@ def selftest():
     for source in ('tokio::task::spawn_blocking(f)', 'use tokio::task::{spawn_local, yield_now};'):
         mutants.append((source, 'rtdb-cell-registers', 'src/lib.rs', source, 'spawn'))
     mutants.append(('runtime handle', 'rtdb-unit-store', 'src/lib.rs', 'Handle::current()', 'runtime_access'))
+    mutants.append(('runtime probe', 'rtdb-blob', 'src/object.rs', 'tokio::runtime::Handle::try_current()', 'runtime_access'))
+    for source, kind in [('std::fs::read(path)', 'fs'), ('tokio::fs::read(path).await', 'tokio_fs'),
+                         ('use tokio::{sync, fs};', 'tokio_fs'), ('File::open(path)', 'fs')]:
+        mutants.append((source, 'rtdb-blob', 'src/object.rs', source, kind))
+    for crate in ('rtdb-dr-recovery', 'rtdb-cell', 'rtdb-store-fs', 'rtdb-client', 'rtdb-local-log'):
+        for source in ('rtdb_effects::system::entropy()', 'use rtdb_effects::{Effects, system as os};',
+                       'logkeeper_effects::Host::new()', 'use logkeeper_effects::{Entropy, Host};',
+                       'bijection_effects::Host::new()', 'use bijection_effects::{Entropy, Host};'):
+            mutants.append((source, crate, 'src/lib.rs', source, 'host_effects'))
+    constructors = [
+        ('rtdb-client', 'rust/crates/client/src/connections.rs',
+         'pub fn system() -> Self { let effects = rtdb_effects::system::effects(); Self(effects) }'),
+        ('rtdb-local-log', 'rust/crates/local-log/src/client.rs',
+         'let executor = { let _entered = runtime.enter(); rtdb_effects::system::monotonic() };'),
+    ]
+    for crate, path, source in constructors:
+        mutants.append(('second host draw', crate, path, source + ' rtdb_effects::system::entropy()', 'host_effects'))
     for crate in ('rtdb-unit-store', 'rtdb-typed-memory', 'rtdb-cell-records'):
         mutants.append(('random hasher', crate, 'src/lib.rs', 'RandomState::new()', 'hash_order'))
 
     positives = [
+        ('host port', 'rtdb-effects', 'src/system.rs', 'logkeeper_effects::Host::new()', cg.PROD, ()),
+        ('test helper', 'rtdb-store', 'src/lib.rs',
+         '#[cfg(any(test, feature = "test-support"))] fn helper() { rtdb_effects::system::monotonic(); }', cg.PROD, ()),
+        ('borrowed file', 'rtdb-blob', 'src/profile.rs', 'use std::fs::File;', cg.PROD, ()),
+
         ('address group', 'rtdb-domain', 'src/lib.rs', 'use std::{fmt, net::{SocketAddr, SocketAddrV6}};', cg.PROD, ()),
         ('address value', 'rtdb-domain', 'src/lib.rs', 'fn parse(addr: std::net::IpAddr) {}', cg.PROD, ()),
         ('injected timer', 'rtdb-database', 'src/lib.rs', 'clock.sleep_until(deadline).await;', cg.PROD, ()),
@@ -472,6 +518,9 @@ def selftest():
             (),
         ),
     ]
+
+    for crate, path, source in constructors:
+        positives.append(('host constructor', crate, path, source, cg.PROD, ()))
 
     failures = []
     # Each split inherits both constraints, even if a future change moves it to another band.

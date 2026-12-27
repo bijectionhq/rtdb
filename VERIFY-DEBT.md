@@ -12157,3 +12157,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - **refactor(blob): stage owned bytes and verify scratch uploads in unit-store (unverified)**
   Run `cargo test --locked -p rtdb-blob upload_source_must_match_the_sealed_length_and_digest`, `cargo test --locked -p rtdb-blob staged_upload`, `cargo test --locked -p rtdb-unit-store a_file_retry_authenticates_the_existing_unit_and_refuses_different_plaintext` and `cargo test --locked -p rtdb-store-fs stage`.
   Check the storage shells and census against the removed file publication functions and the bounded local ciphertext read.
+- **fix(recovery): inject shipment entropy and gate host constructors (unverified)**
+  Run `cargo test --locked -p rtdb-dr-recovery recovery_object_copies_are_bound_to_the_exact_bucket_and_locator`, `cargo test --locked -p rtdb-dr-recovery certificate_retry_reseals_the_first_regions_signed_winner_under_the_partner_generation`, `cargo test --locked -p rtdb-unit-store recovery_reads`, `cargo test --locked -p rtdb-writer pipeline::restore` and `cargo test --locked -p rtdb-cell due_store`.
+  Refresh both locks in the owning lane and check normal, test-support and test-fixtures consumers of the changed manifests and writer ports.
+  Confirm deterministic replay and refusal before each regional create, including the partner copy and staging key draws.

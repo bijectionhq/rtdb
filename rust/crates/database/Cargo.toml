@@ -69,6 +69,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-unit-store = { workspace = true, features = ["test-support"] }
 rtdb-buggify = { workspace = true, features = ["deterministic"] }
 rtdb-adapter-feeds = { workspace = true, features = ["test-support"] }
 rtdb-catalog = { workspace = true, features = ["test-support"] }

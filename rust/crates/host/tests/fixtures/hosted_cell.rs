@@ -99,7 +99,7 @@ impl HostedCell {
         merge_config: Option<rtdb_maintenance::MergeConfig>,
     ) -> Self {
         let lease = Arc::new(ManualLeaseClock::default());
-        let keyrings = rtdb_keys::memory::memory_keyrings_on(lease.clone(), effects).expect("a key home in memory opens");
+        let keyrings = rtdb_keys::memory::memory_keyrings_on(lease.clone(), rtdb_keys::keyrings::key_runtime(effects)).expect("a key home in memory opens");
         Self::configured_with_monotonic(clock, Arc::clone(effects.monotonic()), Keepers::Virtual, lease, keyrings, memory_bytes, merge_config)
     }
 

@@ -72,7 +72,7 @@ impl Media {
         let effects = driver.effects();
         let keys = rtdb_keys::memory::memory_keyrings_on(
             Arc::new(rtdb_keys::memory::ManualLeaseClock::default()),
-            &effects,
+            rtdb_keys::keyrings::key_runtime(&effects),
         )
         .unwrap();
         let store = Arc::new(units_of(&MemoryBlobStore::new("vopr"), keys));

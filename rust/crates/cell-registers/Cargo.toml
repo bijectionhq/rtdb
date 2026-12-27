@@ -11,7 +11,7 @@ publish.workspace = true
 verify = true
 
 [features]
-test-fixtures = []
+test-fixtures = ["rtdb-store/test-support"]
 verus = ["logkeeper-proto/verus", "logkeeper-law/verus",
     "rtdb-cell-records/verus",
     "logkeeper-contract/verus",
@@ -71,6 +71,7 @@ prost-build.workspace = true
 protoc-bin-vendored.workspace = true
 
 [dev-dependencies]
+rtdb-store = { workspace = true, features = ["test-support"] }
 rtdb-blob = { workspace = true, features = ["test-support"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 tokio = { workspace = true, features = ["test-util"] }

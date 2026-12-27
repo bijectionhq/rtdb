@@ -95,7 +95,7 @@ impl CertifiedShipment<'_> {
         let [first, partner] = &bucket.regional_keys;
         let live = authority.open_regional_bucket(bucket, first).await?;
         live.check_cut(bucket, at)?;
-        let sealed = seal_object(active, bucket, &self.locator, live.key(), &self.signed)?;
+        let sealed = seal_object(active, self.entropy, bucket, &self.locator, live.key(), &self.signed)?;
         drop(live);
         let put = custody.create(RegisteredDestination { bucket, regional: first, locator: &self.locator }, &sealed).await;
         let read = custody.read_sealed(bucket, &first.region, &self.locator).await;
@@ -109,7 +109,7 @@ impl CertifiedShipment<'_> {
             return Err(fault("The registered certificate locator holds a different recovery cut"));
         }
         let destination = RegisteredDestination { bucket, regional: partner, locator: &self.locator };
-        ship_regional(active, custody, authority, destination, at, &signed).await?;
+        ship_regional(active, self.entropy, custody, authority, destination, at, &signed).await?;
         authority.eligible_bucket(bucket).await?.check_cut(bucket, at)?;
         Ok(ShippedDatabaseCut {
             cut: certified_cut(&self.body, &self.locator, &signed), certified: self.body.certified,

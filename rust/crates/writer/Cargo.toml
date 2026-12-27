@@ -60,6 +60,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-store = { workspace = true, features = ["test-support"] }
 logkeeper-primitives.workspace = true
 bijection-object-store.workspace = true
 rtdb-lineage.workspace = true

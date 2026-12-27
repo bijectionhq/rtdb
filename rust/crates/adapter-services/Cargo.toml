@@ -72,7 +72,7 @@ logkeeper-proto.workspace = true
 logkeeper-law.workspace = true
 bijection-object-store.workspace = true
 rtdb-writer-index.workspace = true
-rtdb-keys.workspace = true
+rtdb-keys = { workspace = true, features = ["test-support"] }
 rtdb-record-payload.workspace = true
 logkeeper-contract.workspace = true
 rtdb-head-look.workspace = true
@@ -95,8 +95,8 @@ rtdb-lineage.workspace = true
 rtdb-log = { workspace = true, features = ["test-fixtures"] }
 rtdb-maintenance.workspace = true
 rtdb-reclaim-ledger.workspace = true
-rtdb-store.workspace = true
-rtdb-unit-store.workspace = true
+rtdb-store = { workspace = true, features = ["test-support"] }
+rtdb-unit-store = { workspace = true, features = ["test-support"] }
 rtdb-writer.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 

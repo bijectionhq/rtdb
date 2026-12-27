@@ -756,7 +756,7 @@ impl ImageCapture {
 #[allow(clippy::too_many_arguments)]
 pub async fn prepare_image_shipment<'a>(
     active: &RecoveryActivation, family: &FamilyHead, capture: ImageCapture, prefix: &str, attempt: Uuid,
-    entropy: &dyn bijection_effects::Entropy, writer: &dyn Signer, custody: &'a dyn RecoveryCustody,
+    entropy: &'a dyn bijection_effects::Entropy, writer: &dyn Signer, custody: &'a dyn RecoveryCustody,
     authority: &dyn RecoveryAuthority,
 ) -> Result<CertifiedShipment<'a>> {
     let (through, through_time) = capture.through();
@@ -791,7 +791,7 @@ pub async fn prepare_image_shipment<'a>(
         certified,
     };
     prepare_shipment(
-        active, family, body, writer, custody, authority, &layout.certificate(), &objects, &CertifiedImageBuilder,
+        active, family, body, entropy, writer, custody, authority, &layout.certificate(), &objects, &CertifiedImageBuilder,
     )
     .await
 }

@@ -11,7 +11,7 @@ description = "Passive adapter read, typed changes and admitted feed storage"
 verify = true
 
 [features]
-test-support = ["rtdb-effects/deterministic", "rtdb-keys/test-support", "rtdb-log/test-fixtures", "rtdb-log/sim", "rtdb-writer/test-support"]
+test-support = ["rtdb-unit-store/test-support", "rtdb-effects/deterministic", "rtdb-keys/test-support", "rtdb-log/test-fixtures", "rtdb-log/sim", "rtdb-writer/test-support"]
 verus = [
     "bijection-effects/verus",
     "rtdb-budget/verus",
@@ -73,6 +73,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-unit-store = { workspace = true, features = ["test-support"] }
 rtdb-catalog = { workspace = true, features = ["test-support"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-fold-persisted = { workspace = true, features = ["test-support"] }

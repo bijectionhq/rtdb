@@ -51,6 +51,7 @@ x509-parser = "0.18"
 zeroize.workspace = true
 
 [dev-dependencies]
+rtdb-store = { workspace = true, features = ["test-support"] }
 logkeeper-net.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 

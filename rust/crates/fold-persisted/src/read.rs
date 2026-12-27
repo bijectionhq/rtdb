@@ -12,6 +12,7 @@
 //!    version it may hold, and refuses `rtdb/unit-unreadable` otherwise. Where the masks left rows of old erases in the
 //!    ledger, those are read first, and a ledger that cannot be read refuses `rtdb.erasure/erases-not-known`.
 
+#[cfg(any(test, feature = "test-support"))]
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_erase_ledger::settled::page::{KeylessPage, LeftRows, judged};
@@ -429,6 +430,7 @@ fn check_single_log_floor(meta: &DbHead, cut: Cut) -> Result<()> {
     Ok(())
 }
 
+#[cfg(any(test, feature = "test-support"))]
 /// A read of `snapshot` alone, under an empty catalog over an in-memory store and empty fold metadata: no floor,
 /// definition, cap or revocation of a real database applies beyond what the snapshot carries.
 /// Above a floor the metadata stands at the time of the snapshot's last transaction, so the floor has a time to judge.

@@ -4,10 +4,10 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
 use futures::FutureExt;
-use {logkeeper_primitives::Key32, bijection_object_store::Bucket, keyhome::{MemoryKeyBucket, MemoryKms}};
+use keyhome::{KeyRuntime, MemoryKeyBucket, MemoryKms};
 use crate::keyrings::{LineageSecrets, PublicationKeyHome};
 #[cfg(any(test, feature = "test-support"))]
-use {bijection_object_store::Objects as _};
+use bijection_object_store::{Bucket, Objects as _};
 use parking_lot::Mutex;
 use rtdb_blob::error::{Error, Result as BlobResult};
 use crate::names::KeyName as ServiceGeneration;
@@ -241,14 +241,15 @@ impl Bucket for SeveredKeyBucket {
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
 /// Keyrings in an in-memory key home under an in-memory KMS.
 pub fn memory_keyrings(clock: Arc<dyn KeyLeaseTime>) -> BlobResult<Arc<UnitKeyrings>> {
-    memory_keyrings_on(clock, &rtdb_effects::system::effects())
+    memory_keyrings_on(clock, crate::keyrings::key_runtime(&rtdb_effects::system::effects()))
 }
 
-/// Explicit simulation ports for a memory key home.
-pub fn memory_keyrings_on(clock: Arc<dyn KeyLeaseTime>, effects: &rtdb_effects::Effects) -> BlobResult<Arc<UnitKeyrings>> {
-    let (home, kms) = memory_home("memory", effects)?;
+/// Use the supplied timeline and entropy for every operation on this memory key home.
+pub fn memory_keyrings_on(clock: Arc<dyn KeyLeaseTime>, runtime: KeyRuntime) -> BlobResult<Arc<UnitKeyrings>> {
+    let (home, kms) = memory_home("memory", runtime)?;
     let lineages = Arc::new(LineageSecrets::with_clock(home, kms, Arc::clone(&clock)));
     Ok(Arc::new(UnitKeyrings::with_clock(lineages, clock)))
 }
@@ -256,28 +257,31 @@ pub fn memory_keyrings_on(clock: Arc<dyn KeyLeaseTime>, effects: &rtdb_effects::
 /// Open the keeper segment key service over a fresh pair of memory buckets.
 #[cfg(feature = "test-support")]
 pub fn memory_segment_keys(domain: &str) -> BlobResult<Arc<dyn logkeeper_proto::SegmentKeys>> {
-    let (home, kms) = memory_home(domain, &rtdb_effects::system::effects())?;
+    let (home, kms) = memory_home(domain, crate::keyrings::key_runtime(&rtdb_effects::system::effects()))?;
     Ok(Arc::new(logkeeper_segment_keys::SegmentKeys::new(home.segments().clone(), kms)))
 }
 
-fn memory_home(domain: &str, effects: &rtdb_effects::Effects) -> BlobResult<(Arc<PublicationKeyHome>, Arc<MemoryKms>)> {
+fn memory_home(domain: &str, runtime: KeyRuntime) -> BlobResult<(Arc<PublicationKeyHome>, Arc<MemoryKms>)> {
     let (primary, secondary) = (Arc::new(MemoryKeyBucket::new("primary")), Arc::new(MemoryKeyBucket::new("secondary")));
     // MemoryKeyBucket::versioning is an immediate read. Poll the ordinary
     // validated open once, including inside a driven task, without starting
     // another executor or silently accepting a pending validation.
-    let home = PublicationKeyHome::open_in_memory(domain, primary, secondary, crate::keyrings::key_runtime(effects))
+    let entropy = runtime.entropy.clone();
+    let home = PublicationKeyHome::open_in_memory(domain, primary, secondary, runtime)
         .now_or_never()
         .ok_or_else(|| Error::Task("Memory key home validation unexpectedly suspended".into()))?
         .map_err(|error| Error::Task(format!("The memory key home does not open: {error}")))?;
-    let key = effects.entropy().as_ref().draw_key().map_err(|_| Error::Task("key entropy unavailable".into()))?;
-    let kms = Arc::new(MemoryKms::new(key, effects.entropy().clone()));
+    let key = entropy.as_ref().draw_key().map_err(|_| Error::Task("key entropy unavailable".into()))?;
+    let kms = Arc::new(MemoryKms::new(key, entropy));
     Ok((Arc::new(home), kms))
 }
 
+#[cfg(any(test, feature = "test-support"))]
 /// Opens [`memory_keyrings`] on the boot clock for synchronous callers.
 #[allow(clippy::expect_used, reason = "A memory bucket answers its first poll and has no fault to give. No deployment opens memory media.")]
 pub fn boot_clock_keyrings() -> Arc<UnitKeyrings> {
-    memory_keyrings(crate::keyrings::key_lease_time(&keyhome::KeyRuntime::host()))
+    let runtime = KeyRuntime::host();
+    memory_keyrings_on(crate::keyrings::key_lease_time(&runtime), runtime)
         .expect("a key home in memory opens")
 }
 

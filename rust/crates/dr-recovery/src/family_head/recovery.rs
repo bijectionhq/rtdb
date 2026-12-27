@@ -5,6 +5,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
 use logkeeper_law::OnlineBounds;
+use bijection_effects::Entropy;
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed};
 use rtdb_crypto::{PublicKey, Signer, signed::Signed};
 use rtdb_value::{
@@ -93,6 +94,7 @@ impl Tenure {
 /// The signed certificate of this creation attempt, not yet sealed into either region.
 pub struct CertifiedShipment<'a> {
     custody: &'a dyn RecoveryCustody,
+    entropy: &'a dyn Entropy,
     body: CertificateBody,
     locator: String,
     signed: Vec<u8>,
@@ -103,7 +105,7 @@ pub struct CertifiedShipment<'a> {
 /// A region's copy counts only once it opens under that region's generation to exactly the inventoried plaintext.
 pub async fn prepare_shipment<'a, B: RecoveryImageBuilder>(
     active: &RecoveryActivation, family: &FamilyHead, body: CertificateBody,
-    writer: &dyn Signer, custody: &'a dyn RecoveryCustody, authority: &dyn RecoveryAuthority, locator: &str,
+    entropy: &'a dyn Entropy, writer: &dyn Signer, custody: &'a dyn RecoveryCustody, authority: &dyn RecoveryAuthority, locator: &str,
     objects: &BTreeMap<String, Zeroizing<Vec<u8>>>, builder: &B,
 ) -> Result<CertifiedShipment<'a>> {
     require_bucket_family(&family.family, &body.bucket)?;
@@ -121,7 +123,7 @@ pub async fn prepare_shipment<'a, B: RecoveryImageBuilder>(
         return Err(fault("The recovery signing key is not one of the writer's stated tenure"));
     }
     let inventory = verify_shipment_inventory(&body, locator, objects)?;
-    register_and_ship_shipment(active, family, body, writer, custody, authority, locator, chain, inventory, builder).await
+    register_and_ship_shipment(active, family, body, entropy, writer, custody, authority, locator, chain, inventory, builder).await
 }
 
 fn verify_shipment_inventory<'o>(
@@ -146,7 +148,7 @@ fn bucket_has_region(bucket: &Bucket, region: &str) -> bool {
 #[allow(clippy::too_many_arguments)]
 async fn register_and_ship_shipment<'a, B: RecoveryImageBuilder>(
     active: &RecoveryActivation, family: &FamilyHead, body: CertificateBody,
-    writer: &dyn Signer, custody: &'a dyn RecoveryCustody, authority: &dyn RecoveryAuthority, locator: &str,
+    entropy: &'a dyn Entropy, writer: &dyn Signer, custody: &'a dyn RecoveryCustody, authority: &dyn RecoveryAuthority, locator: &str,
     chain: Vec<FamilyHeader>, inventory: Vec<(Object, &[u8])>, builder: &B,
 ) -> Result<CertifiedShipment<'a>> {
     let opened = inventory.iter().map(|(_, plain)| Zeroizing::new(plain.to_vec())).collect();
@@ -162,7 +164,7 @@ async fn register_and_ship_shipment<'a, B: RecoveryImageBuilder>(
     for region in &body.bucket.regional_keys {
         for (object, plain) in &inventory {
             let destination = RegisteredDestination { bucket: &body.bucket, regional: region, locator: &object.locator };
-            ship_regional(active, custody, authority, destination, Version(body.through_version), plain).await?;
+            ship_regional(active, entropy, custody, authority, destination, Version(body.through_version), plain).await?;
         }
     }
     let live = authority.eligible_bucket(&body.bucket).await?;
@@ -171,7 +173,7 @@ async fn register_and_ship_shipment<'a, B: RecoveryImageBuilder>(
     if body.bucket_time > live.witnessed_now() { return Err(fault("Recovery bucket admission time is in the future")); }
     drop(live);
     let certificate = Signed::sign(&body, writer)?;
-    Ok(CertifiedShipment { custody, body, locator: locator.to_owned(), signed: certificate.as_bytes().to_vec() })
+    Ok(CertifiedShipment { custody, entropy, body, locator: locator.to_owned(), signed: certificate.as_bytes().to_vec() })
 }
 
 /// Read-only certificate access requires the live journal and the exact bucket key of the region that sealed it.
@@ -231,13 +233,13 @@ pub trait RecoveryRead: Send + Sync {
 /// The copy counts only once the stored bytes open under that same generation to exactly `plain`, so a create that
 /// met an earlier attempt's seal of the same plaintext counts as that attempt's copy, and any other bytes refuse.
 async fn ship_regional(
-    active: &RecoveryActivation, custody: &dyn RecoveryCustody, authority: &dyn RecoveryAuthority,
+    active: &RecoveryActivation, entropy: &dyn Entropy, custody: &dyn RecoveryCustody, authority: &dyn RecoveryAuthority,
     destination: RegisteredDestination<'_>, at: Version, plain: &[u8],
 ) -> Result<()> {
     let RegisteredDestination { bucket, regional, locator } = destination;
     let live = authority.open_regional_bucket(bucket, regional).await?;
     live.check_cut(bucket, at)?;
-    let sealed = seal_object(active, bucket, locator, live.key(), plain)?;
+    let sealed = seal_object(active, entropy, bucket, locator, live.key(), plain)?;
     let put = custody.create(destination, &sealed).await;
     let read = custody.read_sealed(bucket, &regional.region, locator).await;
     let (stored, put) = recovery_step::after_create(put, read)?;
@@ -882,10 +884,10 @@ async fn apply_issuer_interval(
 
 /// All recovery objects, including base, manifests and closure copies, use the bucket's outer AEAD.
 pub fn seal_object(
-    _active: &RecoveryActivation, bucket: &Bucket, locator: &str, key: &DataKey, bytes: &[u8],
+    _active: &RecoveryActivation, entropy: &dyn Entropy, bucket: &Bucket, locator: &str, key: &DataKey, bytes: &[u8],
 ) -> Result<Vec<u8>> {
     let key = KeyMaterial::<RecoveryBucketKey>::from_secret(key.clone());
-    Ok(Record::seal(&key, &binding(bucket, locator)?, NonceMode::Random(rtdb_effects::system::entropy().as_ref()), bytes)?
+    Ok(Record::seal(&key, &binding(bucket, locator)?, NonceMode::Random(entropy), bytes)?
         .into_bytes().to_vec())
 }
 

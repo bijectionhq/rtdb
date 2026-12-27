@@ -41,7 +41,7 @@ rtdb-sql = { path = ".", features = ["test-support"] }
 rtdb-eval.workspace = true
 rtdb-keys.workspace = true
 arrow-schema.workspace = true
-rtdb-fold-persisted.workspace = true
+rtdb-fold-persisted = { workspace = true, features = ["test-support"] }
 rtdb-unit-store.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-observe.workspace = true

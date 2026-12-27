@@ -11,7 +11,7 @@ description = "RTDB cell lifecycle, control, residency and peer orchestration"
 verify = true
 
 [features]
-test-support = ["rtdb-erasure/test-support", "rtdb-writer/test-support"]
+test-support = ["rtdb-cell-registers/test-fixtures", "rtdb-erasure/test-support", "rtdb-writer/test-support"]
 verus = ["logkeeper-proto/verus", "logkeeper-primitives/verus", "logkeeper-law/verus",
     "rtdb-pool-feed/verus",
     "rtdb-dr-export/verus",
@@ -104,6 +104,8 @@ uuid.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+rtdb-store = { workspace = true, features = ["test-support"] }
+rtdb-cell = { path = ".", features = ["test-support"] }
 bijection-object-store.workspace = true
 logkeeper.workspace = true
 rtdb-format.workspace = true

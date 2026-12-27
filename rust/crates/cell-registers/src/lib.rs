@@ -26,6 +26,8 @@ pub mod passes;
 pub mod feed_standing;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod receipt_expiry_step;
+#[cfg(any(test, feature = "test-fixtures"))]
+#[allow(clippy::unwrap_used, reason = "The test fixture requires the memory leaf and its watermark write to succeed.")]
 pub mod receipt_watermark;
 pub mod records;
 pub mod registers;

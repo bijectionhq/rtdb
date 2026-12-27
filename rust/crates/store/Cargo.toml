@@ -10,6 +10,7 @@ publish.workspace = true
 verify = true
 
 [features]
+test-support = []
 verus = ["logkeeper-primitives/verus", "logkeeper-law/verus", "rtdb-blob/verus", "rtdb-effects/verus", "rtdb-value/verus"]
 
 [dependencies]
@@ -27,6 +28,7 @@ serde.workspace = true
 bytes.workspace = true
 
 [dev-dependencies]
+rtdb-store = { path = ".", features = ["test-support"] }
 async-trait.workspace = true
 parking_lot.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }

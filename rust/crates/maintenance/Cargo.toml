@@ -77,6 +77,8 @@ uuid.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+rtdb-unit-store = { workspace = true, features = ["test-support"] }
+rtdb-keys = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }
 rtdb-catalog = { workspace = true, features = ["test-support"] }
 rtdb-fold-persisted = { workspace = true, features = ["test-support"] }

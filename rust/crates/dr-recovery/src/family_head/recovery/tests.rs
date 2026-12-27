@@ -1,5 +1,6 @@
 use rtdb_value::error::public;
 use super::*;
+use rtdb_effects::deterministic::{Seed, SeededEntropy};
 use rtdb_recovery_proof::{Generation, HeldRows, Window};
 use rtdb_value::coord::{Cut, Version};
 
@@ -272,6 +273,7 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
     }
 
     let active = RecoveryActivation(());
+    let entropy = SeededEntropy::new(Seed(47));
     let writer = test_writer(4);
     let opening = Arc::new(Mutex::new((Timestamp(25), 2)));
     let writer_key = writer.public_key().clone();
@@ -282,7 +284,7 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
     let bucket = bucket();
     let family = FamilyAddress { domain: StorageDomain::new(bucket.domain.as_str()).unwrap(), founder: bucket.founder };
     let header = FamilyHeader::successor(family.clone(), None, [3; 32], [4; 32]).unwrap();
-    let sealed_base = seal_object(&active, &bucket, PUBLISHED_BASE, &regional_key("east"), b"base").unwrap();
+    let sealed_base = seal_object(&active, &entropy, &bucket, PUBLISHED_BASE, &regional_key("east"), b"base").unwrap();
     let body = CertificateBody {
         open_erase: None,
         held_rows: rtdb_recovery_proof::HeldRows::NotKnown,
@@ -290,16 +292,26 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
         bucket_time: Timestamp(18),
         base: object(PUBLISHED_BASE, 7, 7, b"base"), suffix: vec![], certified: header.identity(),
     };
-    fn candidate<'a>(body: CertificateBody, writer: &TestWriter, custody: &'a Custody) -> CertifiedShipment<'a> {
+    fn candidate<'a>(entropy: &'a dyn Entropy, body: CertificateBody, writer: &TestWriter, custody: &'a Custody) -> CertifiedShipment<'a> {
         let certificate = Signed::sign(&body, writer).unwrap();
-        CertifiedShipment { custody, body, locator: PUBLISHED_CERTIFICATE.into(), signed: certificate.as_bytes().to_vec() }
+        CertifiedShipment { custody, entropy, body, locator: PUBLISHED_CERTIFICATE.into(), signed: certificate.as_bytes().to_vec() }
     }
 
-    let first = candidate(body.clone(), &writer, &custody);
+    struct Refuse;
+    impl Entropy for Refuse {
+        fn fill_bytes(&self, _: &mut [u8]) -> std::result::Result<(), bijection_effects::EntropyFailed> {
+            Err(bijection_effects::EntropyFailed)
+        }
+    }
+    let refused = candidate(&Refuse, body.clone(), &writer, &custody);
+    assert!(refused.publish(&active, &authority).await.is_err());
+    assert!(custody.stored.lock().is_empty());
+
+    let first = candidate(&entropy, body.clone(), &writer, &custody);
     let other = test_writer(5);
     let wrongly_signed = Signed::sign(&body, &other).unwrap();
     let live = authority.open_regional_bucket(&body.bucket, &body.bucket.regional_keys[0]).await.unwrap();
-    let sealed = seal_object(&active, &body.bucket, PUBLISHED_CERTIFICATE, live.key(), wrongly_signed.as_bytes()).unwrap();
+    let sealed = seal_object(&active, &entropy, &body.bucket, PUBLISHED_CERTIFICATE, live.key(), wrongly_signed.as_bytes()).unwrap();
     let tenure = authority.tenure(&body.bucket, body.writer_epoch, body.through).await.unwrap();
     assert!(open_certificate(&active, &body.bucket, &live, &tenure, PUBLISHED_CERTIFICATE, &sealed).is_err());
     assert!(first.publish(&active, &authority).await.is_err());
@@ -310,11 +322,11 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
     assert!(open_in("west", &east).is_err(), "the first region seals under its own generation only");
 
     custody.partner_available.store(true, Ordering::SeqCst);
-    let different = candidate(CertificateBody { through_time: Timestamp(19), bucket_time: Timestamp(19), ..body.clone() }, &writer, &custody);
+    let different = candidate(&entropy, CertificateBody { through_time: Timestamp(19), bucket_time: Timestamp(19), ..body.clone() }, &writer, &custody);
     assert!(different.publish(&active, &authority).await.is_err());
     assert!(!custody.stored.lock().contains_key("west"));
 
-    let retry = candidate(body.clone(), &writer, &custody);
+    let retry = candidate(&entropy, body.clone(), &writer, &custody);
     let settled = retry.publish(&active, &authority).await.unwrap().into_cut();
     assert_eq!(settled.certificate_digest, <[u8; 32]>::from(Sha256::digest(&first.signed)));
     let west = custody.stored.lock().get("west").cloned().unwrap();
@@ -327,12 +339,12 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
         partner_available: AtomicBool::new(true),
         stored: Mutex::new(BTreeMap::from([(
             "west".to_owned(),
-            seal_object(&active, &body.bucket, PUBLISHED_CERTIFICATE, &regional_key("east"), &first.signed).unwrap(),
+            seal_object(&active, &entropy, &body.bucket, PUBLISHED_CERTIFICATE, &regional_key("east"), &first.signed).unwrap(),
         )])),
         opening: Arc::new(Mutex::new((Timestamp(25), 2))),
         after_partner_read: None,
     };
-    assert!(candidate(body.clone(), &writer, &source_sealed_partner).publish(&active, &authority).await.is_err(),
+    assert!(candidate(&entropy, body.clone(), &writer, &source_sealed_partner).publish(&active, &authority).await.is_err(),
         "a partner copy sealed under the source region's generation never counts as the partner's");
 
     let confirmed = confirm_shipped_cut(&active, settled.clone(), &custody, &authority).await.unwrap();
@@ -384,7 +396,7 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
             opening,
             after_partner_read: Some(after_partner_read),
         };
-        let result = candidate(body.clone(), &writer, &custody).publish(&active, &authority).await;
+        let result = candidate(&entropy, body.clone(), &writer, &custody).publish(&active, &authority).await;
         assert!(matches!(result, Err(error) if error.code.public_code() == expected));
         assert_eq!(custody.stored.lock().len(), 2);
     }
@@ -576,6 +588,7 @@ fn keeper_tenure_covers_only_its_database_domain_and_half_open_cut() {
 fn a_sealed_certificate_checks_cose_signer_tenure_and_inventory() {
     let writer = test_writer(7);
     let active = RecoveryActivation(());
+    let entropy = SeededEntropy::new(Seed(47));
     let bucket = bucket();
     let live = eligible(&bucket, window(), bucket.start, 2, DataKey::new([7; 32]));
     let mut tenure = Tenure {
@@ -592,7 +605,7 @@ fn a_sealed_certificate_checks_cose_signer_tenure_and_inventory() {
         suffix: vec![object("recovery/family/window/frames", 3, 3, b"frames")],
         certified: HeadIdentity { revision: 3, digest: [3; 32] },
     };
-    let seal = |signed: &[u8]| seal_object(&active, &bucket, CERTIFICATE_LOCATOR, live.key(), signed).unwrap();
+    let seal = |signed: &[u8]| seal_object(&active, &entropy, &bucket, CERTIFICATE_LOCATOR, live.key(), signed).unwrap();
     let signed = Signed::sign(&body, &writer).unwrap();
     let sealed = seal(signed.as_bytes());
     let open = |tenure: &Tenure, sealed: &[u8]| {
@@ -626,6 +639,7 @@ fn a_certificate_opens_only_as_a_certificate_of_a_key_of_its_tenure() {
         fn public_key(&self) -> &PublicKey { self.0.public_key() }
     }
     let active = RecoveryActivation(());
+    let entropy = SeededEntropy::new(Seed(47));
     let bucket = bucket();
     let live = eligible(&bucket, window(), bucket.start, 2, DataKey::new([7; 32]));
     let writer = test_writer(7);
@@ -645,7 +659,7 @@ fn a_certificate_opens_only_as_a_certificate_of_a_key_of_its_tenure() {
     };
     let open = |signer: &dyn Signer| {
         let signed = Signed::sign(&body, signer).unwrap();
-        let sealed = seal_object(&active, &bucket, CERTIFICATE_LOCATOR, live.key(), signed.as_bytes()).unwrap();
+        let sealed = seal_object(&active, &entropy, &bucket, CERTIFICATE_LOCATOR, live.key(), signed.as_bytes()).unwrap();
         open_certificate(&active, &bucket, &live, &tenure, CERTIFICATE_LOCATOR, &sealed).map(|(body, _)| body)
     };
     assert_eq!(open(&writer).unwrap(), body);
@@ -694,16 +708,19 @@ fn a_live_recovery_bucket_cannot_offer_a_cut_below_the_signed_floor() {
 #[test]
 fn recovery_object_copies_are_bound_to_the_exact_bucket_and_locator() {
     let active = RecoveryActivation(());
+    let entropy = SeededEntropy::new(Seed(47));
     let key = DataKey::new([7; 32]);
     let bucket = bucket();
-    let sealed = seal_object(&active, &bucket, "base", &key, b"base image").unwrap();
+    let sealed = seal_object(&active, &entropy, &bucket, "base", &key, b"base image").unwrap();
+    let replay = SeededEntropy::new(Seed(47));
+    assert_eq!(seal_object(&active, &replay, &bucket, "base", &key, b"base image").unwrap(), sealed);
     let object = object("base", 2, 2, b"base image");
     assert_eq!(&**open_object(&active, &bucket, &object, &key, &sealed).unwrap(), b"base image");
-    let resealed = seal_object(&active, &bucket, "base", &key, b"base image").unwrap();
+    let resealed = seal_object(&active, &entropy, &bucket, "base", &key, b"base image").unwrap();
     assert_ne!(resealed, sealed);
     assert_eq!(&**open_object(&active, &bucket, &object, &key, &resealed).unwrap(), b"base image",
         "the inventory names the plaintext, so every seal of it opens");
-    let other_plain = seal_object(&active, &bucket, "base", &key, b"base imagf").unwrap();
+    let other_plain = seal_object(&active, &entropy, &bucket, "base", &key, b"base imagf").unwrap();
     assert!(open_object(&active, &bucket, &object, &key, &other_plain).is_err());
     assert!(open_object(&active, &bucket, &object, &DataKey::new([8; 32]), &sealed).is_err(),
         "another region's generation does not open this region's seal");

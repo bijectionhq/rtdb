@@ -29,9 +29,10 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 pub use rtdb_blob::{DeleteOutcome, ListContinuation, ListingWalk};
 use rtdb_blob::{
-    ChildPage, ChildRequest, CreateOutcome, ReadContext, ReadContextSource, RegisterSpace, ReplaceOutcome, StorageRoot, TaggedObject, error::Error, key::ObjectKey,
-    memory::MemoryBlobStore,
+    ChildPage, ChildRequest, CreateOutcome, ReadContext, ReadContextSource, RegisterSpace, ReplaceOutcome, TaggedObject, error::Error, key::ObjectKey,
 };
+#[cfg(any(test, feature = "test-support"))]
+use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod answer_step;
@@ -769,6 +770,7 @@ impl RegisterStore {
         self
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     /// The registers of a fresh in-memory provider leaf.
     #[allow(clippy::expect_used, reason = "A memory leaf has fixed facts, and its provider probe accepts them at the root.")]
     pub fn in_memory() -> Self {

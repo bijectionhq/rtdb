@@ -187,6 +187,7 @@ tracing.workspace = true
 rtdb-crypto.workspace = true
 
 [dev-dependencies]
+rtdb-fold-persisted = { workspace = true, features = ["test-support"] }
 logkeeper-wire-sim.workspace = true
 logkeeper-objects-fs.workspace = true
 rtdb-lineage.workspace = true
@@ -246,10 +247,10 @@ rtdb-maintenance.workspace = true
 rtdb-native-api.workspace = true
 rtdb-plan.workspace = true
 rtdb-sql = { workspace = true, features = ["test-support"] }
-rtdb-store.workspace = true
+rtdb-store = { workspace = true, features = ["test-support"] }
 rtdb-text.workspace = true
 rtdb-typed-engine.workspace = true
-rtdb-unit-store.workspace = true
+rtdb-unit-store = { workspace = true, features = ["test-support"] }
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-wire.workspace = true
 rtdb-writer.workspace = true

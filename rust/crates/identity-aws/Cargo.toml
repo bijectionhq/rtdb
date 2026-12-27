@@ -50,7 +50,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 rtdb-effects = { workspace = true, features = ["host"] }
-rtdb-store.workspace = true
+rtdb-store = { workspace = true, features = ["test-support"] }
 rcgen = "=0.14.10"
 
 [lints]

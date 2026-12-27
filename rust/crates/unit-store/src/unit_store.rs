@@ -2105,7 +2105,7 @@ mod tests {
             let runtime = DeterministicEffects::new(Seed(seed), FaultPlan::empty()).unwrap();
             let effects = runtime.effects();
             let keys = rtdb_keys::memory::memory_keyrings_on(
-                Arc::new(ManualLeaseClock::default()), &effects,
+                Arc::new(ManualLeaseClock::default()), rtdb_keys::keyrings::key_runtime(&effects),
             ).unwrap();
             let next = || PublicationKeys::new(keys.clone(), LINEAGE).ring().unwrap().keyring;
             (next(), next())
@@ -2123,7 +2123,7 @@ mod tests {
         let effects = runtime.effects();
         runtime.block_on(async {
             let lease = Arc::new(ManualLeaseClock::default());
-            let keys = rtdb_keys::memory::memory_keyrings_on(lease, &effects).unwrap();
+            let keys = rtdb_keys::memory::memory_keyrings_on(lease, rtdb_keys::keyrings::key_runtime(&effects)).unwrap();
             let (_, store) = open_at_root(keys.clone(), PlaintextTier::Off);
             let (_, other) = open_at_root(keys.clone(), PlaintextTier::Off);
             let mut first = store.cas_backoff();

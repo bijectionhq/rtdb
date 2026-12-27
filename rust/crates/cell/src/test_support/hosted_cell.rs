@@ -96,9 +96,9 @@ impl HostedCell {
             hold_lease: rtdb_unit_store::lineage::fork_fence::FENCE_LEASE,
         };
         let lease = Arc::new(ManualLeaseClock::default());
-        let keyrings = rtdb_keys::memory::memory_keyrings_on(lease.clone(), &effects).expect("a key home in memory opens");
+        let keyrings = rtdb_keys::memory::memory_keyrings_on(lease.clone(), rtdb_keys::keyrings::key_runtime(&effects)).expect("a key home in memory opens");
         let (opened, retirement) = MemoryBlobStore::new("test")
-            .open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root())
+            .open_with_retirement(effects.monotonic().clone(), &StorageRoot::root())
             .expect("a memory leaf opens at its root");
         let (units, spaces) = UnitStore::open_provider(&std::env::temp_dir(), opened, keyrings, PlaintextTier::Off).expect("a unit store opens over the leaf");
         let (keys, key_retirement) = LocalKeyService::new(Arc::clone(effects.entropy())).with_retirement();

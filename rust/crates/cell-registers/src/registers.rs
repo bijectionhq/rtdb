@@ -52,6 +52,7 @@ pub struct Registers {
 impl Registers {
     pub fn new(space: RegisterSpace) -> Self { Self::on(RegisterStore::new(space)) }
 
+    #[cfg(any(test, feature = "test-fixtures"))]
     /// The registers of a fresh in-memory provider leaf.
     pub fn in_memory() -> Self { Self::on(RegisterStore::in_memory()) }
 

@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+#[cfg(any(test, feature = "test-support"))]
 use rtdb_blob::RegisterSpace;
 
 use crate::maintenance::asked_dues::PoolDues;
@@ -20,6 +21,7 @@ pub struct DueStore {
     peers: Option<Arc<dyn PoolDues>>,
 }
 
+#[cfg(any(test, feature = "test-support"))]
 impl DueStore {
     pub fn new(space: RegisterSpace) -> Self { Self::memory_over(Registers::new(space)) }
 
@@ -28,7 +30,9 @@ impl DueStore {
     fn memory_over(directory: Registers) -> Self {
         Self::on(directory, rtdb_effects::system::entropy())
     }
+}
 
+impl DueStore {
     pub fn on(
         directory: Registers, entropy: Arc<dyn bijection_effects::Entropy>,
     ) -> Self {

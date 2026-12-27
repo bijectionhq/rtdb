@@ -71,6 +71,7 @@ tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+rtdb-unit-store = { workspace = true, features = ["test-support"] }
 rtdb-store.workspace = true
 rtdb-keys = { workspace = true, features = ["test-support"] }
 rtdb-query = { path = ".", features = ["test-support"] }
