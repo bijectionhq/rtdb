@@ -10,7 +10,7 @@ publish = false
 verify = true
 
 [features]
-verus = ["logkeeper-effects/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-geometry/verus", "rtdb-sql-ident/verus", "rtdb-value/verus"]
+verus = ["logkeeper-effects/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-effects/verus", "rtdb-geometry/verus", "rtdb-sql-ident/verus", "rtdb-text/verus", "rtdb-value/verus"]
 
 [dependencies]
 logkeeper-effects.workspace = true

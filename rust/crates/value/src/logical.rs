@@ -15,7 +15,7 @@ mod scalar_type;
 pub use scalar_type::{IntervalUnit, ScalarType};
 pub use time_unit::TimeUnit;
 #[cfg(verus_keep_ghost)]
-pub(crate) use time_unit::units;
+pub use time_unit::units;
 
 impl TimeUnit {
     pub fn rescale_ticks(self, value: i64, target: Self) -> Result<i64> {

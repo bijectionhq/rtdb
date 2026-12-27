@@ -30,6 +30,7 @@ pub(crate) struct PeriodParts { pub(crate) lower: i64, pub(crate) upper: i64 }
 
 /// A stored or received period passes the same judge as a computed one.
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl TryFrom<PeriodParts> for Period {
     type Error = crate::error::Anomaly;
 

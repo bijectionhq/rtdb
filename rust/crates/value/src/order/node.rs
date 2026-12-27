@@ -190,6 +190,77 @@ pub open spec fn families_stand<'a>(rest: Rest<'a>, zone: Zone, among: Among<Key
             ==> #[trigger] chains(place_rule(rest), KeyHead::Key(a), KeyHead::Key(b), KeyHead::Key(c))
 }
 
+proof fn key_heads_exchange<'a>(rest: Rest<'a>, zone: Zone, among: Among<KeyHead<'a>>, a: KeyHead<'a>, b: KeyHead<'a>)
+    requires families_stand(rest, zone, among), among(a), among(b),
+    ensures exchanges(place_rule(rest), a, b),
+{
+    match (a, b) {
+        (KeyHead::Key(x), KeyHead::Key(y)) => {
+            if rank_of(x) != rank_of(y) {
+                assert(exchanges(place_rule(rest), a, b)) by {};
+            } else if is_number(x) && is_number(y) {
+                assert(exchanges(place_rule(rest), a, b)) by { numbers_stand_in_one_order(rest, x, y, y); };
+            } else if is_date(x) && is_date(y) {
+                assert(exchanges(place_rule(rest), a, b)) by { dates_of_one_zone_stand(rest, zone, x, y, y); };
+            } else if let (Some(s), Some(t)) = (buffer_of(x), buffer_of(y)) {
+                assert(exchanges(place_rule(rest), a, b)) by { three_byte_strings(s, t, t); };
+            } else if x is Uri && y is Uri {
+                assert(exchanges(place_rule(rest), a, b));
+            } else {
+                assert(exchanges(place_rule(rest), a, b)) by {};
+            }
+        }
+        (KeyHead::Name(x), KeyHead::Name(y)) => {
+            assert(exchanges(place_rule(rest), a, b)) by { three_byte_strings(x, y, y); };
+        }
+        _ => { assert(exchanges(place_rule(rest), a, b)) by {}; }
+    }
+}
+
+proof fn key_heads_chain<'a>(
+    rest: Rest<'a>, zone: Zone, among: Among<KeyHead<'a>>, a: KeyHead<'a>, b: KeyHead<'a>, c: KeyHead<'a>,
+)
+    requires families_stand(rest, zone, among), among(a), among(b), among(c),
+    ensures chains(place_rule(rest), a, b, c),
+{
+    hide(crate::lex::before);
+    match (a, b, c) {
+        (KeyHead::Key(x), KeyHead::Key(y), KeyHead::Key(z)) => {
+            if rank_of(x) != rank_of(y) || rank_of(y) != rank_of(z) {
+                assert(chains(place_rule(rest), a, b, c)) by {};
+            } else if is_number(x) && is_number(y) && is_number(z) {
+                assert(chains(place_rule(rest), a, b, c)) by { numbers_stand_in_one_order(rest, x, y, z); };
+            } else if is_date(x) && is_date(y) && is_date(z) {
+                assert(chains(place_rule(rest), a, b, c)) by { dates_of_one_zone_stand(rest, zone, x, y, z); };
+            } else if let (Some(s), Some(t), Some(u)) = (buffer_of(x), buffer_of(y), buffer_of(z)) {
+                assert(chains(place_rule(rest), a, b, c)) by { three_byte_strings(s, t, u); };
+            } else if x is Uri && y is Uri && z is Uri {
+                assert(chains(place_rule(rest), a, b, c));
+            } else {
+                match x {
+                    OrderKey::Null => assert(chains(place_rule(rest), a, b, c)) by {},
+                    OrderKey::Bool(_) => assert(chains(place_rule(rest), a, b, c)) by {},
+                    OrderKey::TimeNanos(_) => assert(chains(place_rule(rest), a, b, c)) by {},
+                    OrderKey::DurationNanos(_) => assert(chains(place_rule(rest), a, b, c)) by {},
+                    OrderKey::IntervalYearMonth(_) => assert(chains(place_rule(rest), a, b, c)) by {},
+                    OrderKey::IntervalDayNanos(_) => assert(chains(place_rule(rest), a, b, c)) by {},
+                    OrderKey::IntervalDayTime { .. } => assert(chains(place_rule(rest), a, b, c)) by {},
+                    OrderKey::IntervalMonthDayNano { .. } => assert(chains(place_rule(rest), a, b, c)) by {},
+                    OrderKey::Oid(_) => assert(chains(place_rule(rest), a, b, c)) by {},
+                    OrderKey::RegClass(_) => assert(chains(place_rule(rest), a, b, c)) by {},
+                    OrderKey::RegProc(_) => assert(chains(place_rule(rest), a, b, c)) by {},
+                    OrderKey::TimestampTzRange { .. } => assert(chains(place_rule(rest), a, b, c)) by {},
+                    _ => assert(chains(place_rule(rest), a, b, c)) by {},
+                }
+            }
+        }
+        (KeyHead::Name(x), KeyHead::Name(y), KeyHead::Name(z)) => {
+            assert(chains(place_rule(rest), a, b, c)) by { three_byte_strings(x, y, z); };
+        }
+        _ => { assert(chains(place_rule(rest), a, b, c)) by {}; }
+    }
+}
+
 // LAW: the heads of keys stand in one total order where one zone placed the dates and URIs stand in one.
 pub proof fn heads_stand_in_one_order<'a>(rest: Rest<'a>, zone: Zone, among: Among<KeyHead<'a>>)
     requires families_stand(rest, zone, among),
@@ -197,27 +268,11 @@ pub proof fn heads_stand_in_one_order<'a>(rest: Rest<'a>, zone: Zone, among: Amo
 {
     let rule = place_rule(rest);
     assert forall|a: KeyHead<'a>, b: KeyHead<'a>| among(a) && among(b) implies #[trigger] exchanges(rule, a, b) by {
-        match (a, b) {
-            (KeyHead::Key(x), KeyHead::Key(y)) => {
-                if is_number(x) && is_number(y) { numbers_stand_in_one_order(rest, x, y, y); }
-                if is_date(x) && is_date(y) { dates_of_one_zone_stand(rest, zone, x, y, y); }
-                if let (Some(s), Some(t)) = (buffer_of(x), buffer_of(y)) { three_byte_strings(s, t, t); }
-            }
-            (KeyHead::Name(x), KeyHead::Name(y)) => { three_byte_strings(x, y, y); }
-            _ => {}
-        }
+        key_heads_exchange(rest, zone, among, a, b);
     }
     assert forall|a: KeyHead<'a>, b: KeyHead<'a>, c: KeyHead<'a>| among(a) && among(b) && among(c)
         implies #[trigger] chains(rule, a, b, c) by {
-        match (a, b, c) {
-            (KeyHead::Key(x), KeyHead::Key(y), KeyHead::Key(z)) => {
-                if is_number(x) && is_number(y) && is_number(z) { numbers_stand_in_one_order(rest, x, y, z); }
-                if is_date(x) && is_date(y) && is_date(z) { dates_of_one_zone_stand(rest, zone, x, y, z); }
-                if let (Some(s), Some(t), Some(u)) = (buffer_of(x), buffer_of(y), buffer_of(z)) { three_byte_strings(s, t, u); }
-            }
-            (KeyHead::Name(x), KeyHead::Name(y), KeyHead::Name(z)) => { three_byte_strings(x, y, z); }
-            _ => {}
-        }
+        key_heads_chain(rest, zone, among, a, b, c);
     }
 }
 
@@ -226,6 +281,22 @@ pub open spec fn key_ways<'a>(rest: Rest<'a>, among: Among<KeyHead<'a>>) -> Ways
     Ways { ties: place_rule(rest), kinds: |left: KeyHead<'a>, right: KeyHead<'a>| head_kinds(left, right), among }
 }
 
+proof fn equal_heads_share_rank<'a>(rest: Rest<'a>, a: KeyHead<'a>, b: KeyHead<'a>)
+    requires crate::tree::level(place_rule(rest), a, b) == Order::Equal,
+    ensures
+        a is Key <==> b is Key,
+        a is Name <==> b is Name,
+        a is Pair <==> b is Pair,
+        match (a, b) {
+            (KeyHead::Key(x), KeyHead::Key(y)) => {
+                &&& rank_of(x) == rank_of(y)
+                &&& (x is List && y is List) || (x is Struct && y is Struct) ==> place_rule(rest)(a, b) is None
+            }
+            (KeyHead::Pair, KeyHead::Pair) => place_rule(rest)(a, b) is None,
+            _ => true,
+        },
+{}
+
 // LAW: keys that tie and are of one kind stand in an equivalence, which the matching of two sets needs.
 pub proof fn the_ways_of_keys_stand<'a>(rest: Rest<'a>, zone: Zone, among: Among<KeyHead<'a>>)
     requires families_stand(rest, zone, among),
@@ -233,9 +304,18 @@ pub proof fn the_ways_of_keys_stand<'a>(rest: Rest<'a>, zone: Zone, among: Among
 {
     let ways = key_ways(rest, among);
     heads_stand_in_one_order(rest, zone, among);
-    assert forall|a: KeyHead<'a>, b: KeyHead<'a>| among(a) && among(b) implies #[trigger] mutual(ways, a, b) by {}
+    assert forall|a: KeyHead<'a>, b: KeyHead<'a>| among(a) && among(b) implies #[trigger] mutual(ways, a, b) by {
+        if crate::tree::level(ways.ties, a, b) == Order::Equal {
+            equal_heads_share_rank(rest, a, b);
+        }
+    }
     assert forall|a: KeyHead<'a>, b: KeyHead<'a>, c: KeyHead<'a>| among(a) && among(b) && among(c)
-        implies #[trigger] carried(ways, a, b, c) by {}
+        implies #[trigger] carried(ways, a, b, c) by {
+        if crate::tree::level(ways.ties, a, b) == Order::Equal && crate::tree::level(ways.ties, b, c) == Order::Equal {
+            equal_heads_share_rank(rest, a, b);
+            equal_heads_share_rank(rest, b, c);
+        }
+    }
 }
 
 /// The place of a key beside another (`OrderKey::place`).
@@ -294,6 +374,32 @@ proof fn keys_that_tie_are_of_one_family<'a>(rest: Rest<'a>, a: OrderKey<'a>, b:
     }
 }
 
+proof fn key_heads_meet_on<'a>(
+    rest: Rest<'a>, zone: Zone, among: Among<KeyHead<'a>>,
+    x: KeyHead<'a>, y: KeyHead<'a>, z: KeyHead<'a>,
+)
+    requires
+        families_stand(rest, zone, among),
+        stand(key_ways(rest, among)),
+        whole(among)(x), whole(among)(y), whole(among)(z),
+    ensures meets_on(group_rule(rest), key_ways(rest, among), x, y, z),
+{
+    hide(crate::lex::before);
+    let (rule, place) = (place_rule(rest), key_place(rest));
+    if let (KeyHead::Key(k), KeyHead::Key(l), KeyHead::Key(m)) = (x, y, z) {
+        let (one, two, three) = (key_tree(k), key_tree(l), key_tree(m));
+        an_exchange_reverses(rule, among, one, two);
+        an_exchange_reverses(rule, among, two, three);
+        an_exchange_reverses(rule, among, one, three);
+        if place(k, l) == Order::Equal { keys_that_tie_are_of_one_family(rest, k, l); }
+        if place(l, m) == Order::Equal { keys_that_tie_are_of_one_family(rest, l, m); }
+        if place(k, l) == Order::Equal && place(l, m) == Order::Equal {
+            the_order_is_transitive(rule, among, one, two, three);
+            the_order_is_transitive(rule, among, three, two, one);
+        }
+    }
+}
+
 // LAW: GROUP BY puts keys together by an equivalence (`OrderKey::same_sql_group`): equality with NULL beside NULL, among
 // values of one kind.
 pub proof fn keys_group_by_an_equivalence<'a>(
@@ -323,18 +429,7 @@ pub proof fn keys_group_by_an_equivalence<'a>(
     }
     assert forall|x: KeyHead<'a>, y: KeyHead<'a>, z: KeyHead<'a>| whole(x) && whole(y) && whole(z)
         implies #[trigger] meets_on(equals, ways, x, y, z) by {
-        if let (KeyHead::Key(k), KeyHead::Key(l), KeyHead::Key(m)) = (x, y, z) {
-            let (one, two, three) = (key_tree(k), key_tree(l), key_tree(m));
-            an_exchange_reverses(rule, among, one, two);
-            an_exchange_reverses(rule, among, two, three);
-            an_exchange_reverses(rule, among, one, three);
-            if place(k, l) == Order::Equal { keys_that_tie_are_of_one_family(rest, k, l); }
-            if place(l, m) == Order::Equal { keys_that_tie_are_of_one_family(rest, l, m); }
-            if place(k, l) == Order::Equal && place(l, m) == Order::Equal {
-                the_order_is_transitive(rule, among, one, two, three);
-                the_order_is_transitive(rule, among, three, two, one);
-            }
-        }
+        key_heads_meet_on(rest, zone, among, x, y, z);
     }
     a_key_is_whole(among, a);
     a_key_is_whole(among, b);
@@ -391,7 +486,15 @@ where
     Ok(match (left, right) {
         (KeyNode::Key(a), KeyNode::Key(b)) => {
             let early = first(a, b);
-            if node_step::overrides(&early) { return early; }
+            if node_step::overrides(&early) {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    if early is Err {
+                        assert(call_ensures(first, (a, b), Err(early->Err_0)));
+                    }
+                }
+                return early;
+            }
             let order = settled(a, b);
             if node_step::decided(&order) { return Ok(order); }
             match a {

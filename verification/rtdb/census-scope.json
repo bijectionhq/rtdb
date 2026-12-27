@@ -916,7 +916,7 @@
       "model": "StorageAndEffectsConcurrency",
       "test": "rust/crates/fold-persisted/src/persisted/page_reader.rs::cancellation_releases_a_blocked_lookahead_without_a_storage_reply"
     },
-    "rust/crates/fold-persisted/src/persisted/timeseries_store.rs::select_samples": {
+    "rust/crates/fold-persisted/src/persisted/timeseries_store.rs::read_samples": {
       "model": "StorageAndEffectsConcurrency",
       "test": "rust/crates/fold-persisted/src/persisted/timeseries_store.rs::incremental_masks_follow_physical_slots_across_replacement_and_rewind"
     },

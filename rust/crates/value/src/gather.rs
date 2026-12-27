@@ -158,11 +158,19 @@ pub proof fn a_sum_forgets_the_order<H>(by: Hashing<H>, a: Tree<H>, b: Tree<H>)
 ))]
 pub fn gather<T: Node, E, S, F, A>(value: &T, says: S, fold: F, add: A) -> Result<u32, E>
 where S: Fn(&T) -> Result<Gather, E> + Copy, F: Fn(u32, u32) -> u32 + Copy, A: Fn(u32, u32) -> u32 + Copy {
-    let ordered = match says(value) {
+    let head = says(value);
+    let ordered = match head {
         Ok(Gather::Leaf(hash)) => return Ok(hash),
         Ok(Gather::Fold) => true,
         Ok(Gather::Sum) => false,
-        Err(refusal) => return Err(refusal),
+        Err(refusal) => {
+            let out: Result<u32, E> = Err(refusal);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(call_ensures(says, (value,), Result::<Gather, E>::Err(out->Err_0)));
+            }
+            return out;
+        }
     };
     let many = value.count();
     let mut hash = 0;

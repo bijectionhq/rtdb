@@ -397,7 +397,24 @@ pub fn compare<'k, 'a, F: Fn(Part<'k, 'a>) -> Vec<u8> + Copy>(left: Number<'k, '
             None => None,
         },
     };
-    if step::decided(&decided) { return decided; }
+    if step::decided(&decided) {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if one_zero(left) && one_zero(right) {
+                assert(reverse_order(heights(height(right), height(left))) == heights(height(left), height(right)));
+                match (left, right) {
+                    (Number::Integer(a), Number::Decimal(_, _)) => {
+                        assert(decimal_height(a as int, 0) == height(left));
+                    }
+                    (Number::Decimal(_, _), Number::Integer(b)) => {
+                        assert(decimal_height(b as int, 0) == height(right));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        return decided;
+    }
     let (one, one_places) = written(left, write);
     let (other, other_places) = written(right, write);
     #[cfg(verus_keep_ghost)]

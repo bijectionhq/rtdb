@@ -13,7 +13,7 @@ theorem link_reference_agrees (namesRoot : Bool) (ownThrough through cpThrough :
       RTDB.System.Multi.NativeOpening.referenceAgrees namesRoot ownThrough through cpThrough =
         true := by
   cases namesRoot <;>
-    simp [reference_agrees, RTDB.System.Multi.NativeOpening.referenceAgrees, and_assoc]
+    simp [reference_agrees, RTDB.System.Multi.NativeOpening.referenceAgrees]
 
 #print axioms link_reference_agrees
 

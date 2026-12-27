@@ -290,8 +290,10 @@ def judged(output: str, root: Path, function: str, file: str) -> bool:
 def control(root: Path, crate: str, entry: dict, name: str) -> bool:
     edit = entry["controls"][name]
     file = entry["required"][edit["function"]]
-    # The module is that of the file: the name follows the type, which may stand elsewhere.
-    module = file.removeprefix(f"{crate}/src/").removesuffix(".rs").removesuffix("/mod").replace("/", "::")
+    # The module is that of the file (following any `#[path = "..."]` declaration): the name follows the type, which may
+    # stand elsewhere.
+    package = manifest(root, crate)["package"]["name"].replace("-", "_")
+    module = in_place_gates.Crate(root, crate, package, entry).module(file)
     path = root / edit["file"]
     original = path.read_text()
     path.write_text(original.replace(edit["find"], edit["replace"], 1))

@@ -1,4 +1,4 @@
-//! Which places a fork filter entry selects, and whether two selections share a place.
+//! Which places a census group or a fork filter entry selects, and whether two selections share a place.
 //!
 //! [`Selector::admitted`] says which places a selector takes. `Selector::admits`, in the parent, asks the set of places by a
 //! borrowed slice, and vstd says nothing of how a `Vec` lends its slice, so that one method has no contract.
@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(verus_keep_ghost)]
 use crate::byte_order_keys::byte_strings_are_ordered;
 #[cfg(verus_keep_ghost)]
-use vstd::{prelude::*, std_specs::{btree::*, iter::IteratorSpec}};
+use vstd::{prelude::*, std_specs::{btree::*, cmp::OrdSpec, iter::IteratorSpec}};
 
 /// The most explicit places one selector names.
 pub const MAX_SELECTOR_PLACES: usize = 64;
@@ -27,7 +27,7 @@ pub const MAX_SELECTOR_PLACES: usize = 64;
 /// The most bytes of a place that a storage key holds.
 const MAX_PLACE_BYTES: usize = 65535;
 
-/// The places of one table a fork filter entry selects: a set of explicit places, or one place
+/// The places of one table a census group or a fork filter entry selects: a set of explicit places, or one place
 /// family, which matches every place whose bytes up to the member separator ([`family_of`]) are the family.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "snake_case"))]
@@ -99,7 +99,7 @@ pub open spec fn digest_prefix(all: Seq<&Vec<u8>>, count: usize, end: int) -> Se
 }
 
 pub open spec fn lists(all: Seq<&Vec<u8>>, places: Set<Vec<u8>>) -> bool {
-    increasing_seq(all) && all.unref().to_set() == places
+    increasing_seq(all.unref()) && all.unref().to_set() == places
 }
 
 impl Selector {
@@ -179,15 +179,11 @@ fn share_a_place(left: &BTreeSet<Vec<u8>>, right: &BTreeSet<Vec<u8>>) -> bool {
             sound ==> forall|k: int, b: Vec<u8>| 0 <= k < iter.index@ && #[trigger] right@.contains(b) ==> (#[trigger] all[k])@ != b@,
     ))]
     for place in entries {
+        let held = right.contains(place);
         #[cfg(verus_keep_ghost)]
         proof! {
             byte_strings_are_ordered();
             broadcast use vstd::laws_cmp::lemma_ref_obeys_cmp_spec;
-            assert(vstd::laws_cmp::obeys_cmp::<&Vec<u8>>());
-        }
-        let held = right.contains(place);
-        #[cfg(verus_keep_ghost)]
-        proof! {
             if sound {
                 assert(*all[iter.index@ as int] == *place);
                 assert(held == (exists|b: Vec<u8>| #[trigger] right@.contains(b) && place@ == b@));
@@ -277,8 +273,16 @@ impl Selector {
                 proof_decl! { let ghost all = entries.remaining(); }
                 #[cfg(verus_keep_ghost)]
                 proof! {
+                    broadcast use vstd::laws_cmp::lemma_ref_obeys_cmp_spec;
+                    assert(vstd::laws_cmp::obeys_cmp::<&Vec<u8>>());
+                    axiom_increasing_seq_meaning::<&Vec<u8>>(all);
+                    axiom_increasing_seq_meaning::<Vec<u8>>(all.unref());
                     if self.kept() {
-                        assert(btree_set_wf(places));
+                        assert(increasing_seq(all));
+                        assert forall|i: int, j: int| 0 <= i < j < all.unref().len() implies all.unref()[i].cmp_spec(&all.unref()[j]) is Less by {
+                            assert(<&Vec<u8> as OrdSpec>::cmp_spec(&all[i], &all[j]) is Less);
+                        }
+                        assert(increasing_seq(all.unref()));
                     }
                 }
                 #[cfg_attr(verus_keep_ghost, verus_spec(iter =>

@@ -93,6 +93,20 @@ pub open spec fn resolves(zone: Zone, local: int, offset: int, skipped: Option<i
     }
 }
 
+proof fn resolves_gap(zone: Zone, local: int, offset: int, second: int, before: int, after: int)
+    requires
+        takes(zone, local, None, offset),
+        changes(zone, local, second, before, after),
+        in_gap(second, before, after, local),
+    ensures
+        resolves(zone, local, offset, Some(second)),
+{
+    let skipped = Some(second);
+    assert(skipped->0 == second);
+    assert(changes(zone, local, skipped->0, before, after));
+    assert(in_gap(skipped->0, before, after, local));
+}
+
 /// A reading beside the one change near it is shown before it, or shown after it, or skipped by it.
 proof fn beside_one_change(zone: Zone, local: int, second: int, before: int, after: int, offset: int, skipped: Option<int>)
     requires
@@ -305,7 +319,14 @@ pub(super) fn taken_by<F: Fn(i128) -> Result<i32>>(at: F, local: i64, asked: Opt
         },
 ))]
 pub(super) fn moved<F: Fn(i128) -> Result<i32>>(at: F, second: i64, months: i64, days: i64) -> Result<i64> {
-    let offset = match at(second as i128) { Ok(offset) => offset, Err(refusal) => return Err(refusal) };
+    let offset = match at(second as i128) {
+        Ok(offset) => offset,
+        Err(refusal) => {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(call_ensures(at, (second as i128,), Err(refusal))); }
+            return Err(refusal);
+        }
+    };
     let Some(from) = second.checked_add(offset as i64) else { return Err(overflow()); };
     let Some(day) = from.checked_div_euclid(86_400) else { return Err(overflow()); };
     let start = match CivilDate::from_epoch_day(day) { Ok(date) => date, Err(refusal) => return Err(refusal) };
@@ -328,6 +349,13 @@ pub(super) fn moved<F: Fn(i128) -> Result<i32>>(at: F, second: i64, months: i64,
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(zone) }
     let taken = taken_by(at, reading, Some(offset));
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if taken is Ok {
+            assert(leads(second + zone(second as int), months as int, days as int, reading as int));
+            assert(takes(zone, reading as int, Some(zone(second as int) as i32), taken->Ok_0 as int));
+        }
+    }
     match taken { Ok(taken) => Ok(reading - taken as i64), Err(refusal) => Err(refusal) }
 }
 
@@ -357,7 +385,14 @@ fn end_of<F: Fn(i128) -> Result<i32>>(at: F, low: i128, high: i128, before: i32)
     ))]
     while ended - held > 1 {
         let middle = step::middle_second(held, ended);
-        let offset = match at(middle) { Ok(offset) => offset, Err(refusal) => return Err(refusal) };
+        let offset = match at(middle) {
+            Ok(offset) => offset,
+            Err(refusal) => {
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(call_ensures(at, (middle,), Err(refusal))); }
+                return Err(refusal);
+            }
+        };
         if offset == before { held = middle; } else { ended = middle; }
     }
     Ok(ended)
@@ -382,7 +417,15 @@ pub(super) fn located<F: Fn(i128) -> Result<i32> + Copy>(at: F, local: i64) -> R
     proof_with! { Ghost(zone) }
     let taken = taken_by(at, local, None);
     let offset = match taken { Ok(offset) => offset, Err(refusal) => return Err(refusal) };
-    let shown = match at(step::candidate(local, offset)) { Ok(there) => there == offset, Err(refusal) => return Err(refusal) };
+    let cand = step::candidate(local, offset);
+    let shown = match at(cand) {
+        Ok(there) => there == offset,
+        Err(refusal) => {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(call_ensures(at, (cand,), Err(refusal))); }
+            return Err(refusal);
+        }
+    };
     if shown { return Ok((offset, None)); }
     let (low, high) = step::window(local);
     let (before, after) = match step::endpoints(at, low, high) {
@@ -417,9 +460,17 @@ pub(super) fn located<F: Fn(i128) -> Result<i32> + Copy>(at: F, local: i64) -> R
     if !step::representable(second) { return Err(overflow()); }
     #[cfg(verus_keep_ghost)]
     proof! {
+        let s: i64 = second as i64;
+        assert(s as int == second as int);
         if steady(zone) {
             assert(zone(second as int) != before && zone(second - 1) == before);
             assert(second == change);
+            assert(takes(zone, local as int, None, offset as int));
+            assert(changes(zone, local as int, s as int, before as int, after as int));
+            assert(in_gap(s as int, before as int, after as int, local as int));
+            resolves_gap(zone, local as int, offset as int, s as int, before as int, after as int);
+            assert(whole(Some(s)) == Some(s as int));
+            assert(resolves(zone, local as int, offset as int, whole(Some(s))));
         }
     }
     Ok((offset, Some(second as i64)))

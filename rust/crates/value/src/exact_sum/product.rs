@@ -55,8 +55,12 @@ proof fn half_product(x: u64, y: u64)
 fn halves(n: u128) -> (u64, u64) {
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert(n as u64 as u128 == n % 0x1_0000_0000_0000_0000u128) by (bit_vector);
-        assert((n >> 64u128) as u64 as u128 == n / 0x1_0000_0000_0000_0000u128) by (bit_vector);
+        let lo: u64 = n as u64;
+        let hi: u64 = (n >> 64u128) as u64;
+        assert(n == (lo as u128) + ((hi as u128) << 64u128)) by (bit_vector)
+            requires lo == n as u64, hi == (n >> 64u128) as u64;
+        vstd::arithmetic::power2::lemma2_to64();
+        vstd::bits::lemma_u128_shl_is_mul(hi as u128, 64u128);
     }
     (n as u64, (n >> 64) as u64)
 }

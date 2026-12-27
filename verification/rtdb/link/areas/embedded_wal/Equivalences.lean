@@ -158,8 +158,8 @@ theorem link_manifest_space_spec (room decoded : Nat) (bounded : room < 2 ^ 64) 
 theorem link_manifest_extent_spec (low high ceiling : Nat) (bounded : ceiling < 2 ^ 64) :
     manifest_extent_spec low high ceiling = EmbeddedWal.manifestExtent low high ceiling := by
   by_cases fits : low + high ≤ ceiling
-  · have eq : (↑low : Int) + (↑high : Int) = ↑(low + high) := by omega
-    simp [manifest_extent_spec, EmbeddedWal.manifestExtent, Nat.min_def, fits, eq, clipUnsigned_nat 64 (low + high) (by omega)]
+  · simp only [manifest_extent_spec, EmbeddedWal.manifestExtent, Nat.min_def, fits, ↓reduceIte]
+    rw [← Int.natCast_add, clipUnsigned_nat 64 (low + high) (by omega)]
   · simp [manifest_extent_spec, EmbeddedWal.manifestExtent, Nat.min_def, fits]
 
 theorem link_manifest_fits_spec (extent : Option Nat) (limit : Nat) :
