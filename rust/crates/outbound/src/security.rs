@@ -84,70 +84,29 @@ impl TransportSecurity {
         Ok(())
     }
 
-    /// Builds a rustls [`ClientConfig`] verified strictly through `rtdb_net::tls::validation::PeerChainVerifier`
-    /// with hostname verification enabled, plus the [`ServerName`] for the handshake.
-    pub fn build_rustls_config(&self, default_host: &str) -> Result<(Arc<ClientConfig>, ServerName<'static>)> {
-        let Self::VerifiedTls {
-            anchors,
-            server_name,
-            client_identity,
-        } = self
-        else {
-            return Err(Anomaly::from_code(crate::errors::OUTBOUND_TLS, "Cannot build rustls config for Plaintext transport"));
-        };
-        let root_ders: Vec<CertificateDer<'static>> = anchors
-            .certificates_der
-            .iter()
-            .cloned()
-            .map(CertificateDer::from)
-            .collect();
-        let verifier = Arc::new(PeerChainVerifier::new(&root_ders).map_err(|e| {
-            Anomaly::from_code(crate::errors::OUTBOUND_TLS, format!("Invalid TLS trust anchors: {e}"))
-        })?);
-        let provider = Arc::clone(verifier.provider());
-        let server_verifier = rtdb_net::tls::validation::outbound_verifier(
-            &provider,
-            Arc::new(move |leaf, intermediates, name, now| {
-                verifier.verify_server(leaf, intermediates, now, Some(name))
-            }),
-        );
-        let builder = ClientConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .map_err(|e| Anomaly::from_code(crate::errors::TLS_CONFIG, format!("TLS protocol config failed: {e}")))?
-            .dangerous()
-            .with_custom_certificate_verifier(server_verifier);
-        let config = apply_client_identity(builder, client_identity.as_ref())?;
-        let sni = match server_name.as_deref() {
-            Some(name) => name.to_owned(),
-            None => default_host.to_owned(),
-        };
-        let parsed_name = ServerName::try_from(sni.clone()).map_err(|e| {
-            Anomaly::from_code(crate::errors::OUTBOUND_TLS, format!("Invalid TLS server name {sni:?}: {e}"))
-        })?;
-        Ok((Arc::new(config), parsed_name))
-    }
-}
-
-fn apply_client_identity(
-    builder: rustls::ConfigBuilder<ClientConfig, rustls::client::WantsClientCert>,
-    client_identity: Option<&ClientIdentity>,
-) -> Result<ClientConfig> {
-    match client_identity {
-        Some(id) => {
-            let chain: Vec<CertificateDer<'static>> = id
-                .certificate_chain_der
-                .iter()
-                .cloned()
-                .map(CertificateDer::from)
-                .collect();
-            let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
-                id.private_key_pkcs8_der.as_slice().to_vec(),
-            ));
-            builder.with_client_auth_cert(chain, key).map_err(|e| {
-                Anomaly::from_code(crate::errors::OUTBOUND_TLS, format!("Invalid TLS client identity: {e}"))
-            })
+    pub(crate) fn foundation(&self) -> Result<Option<bijection_outbound::TransportSecurity>> {
+        let Self::VerifiedTls { anchors, client_identity, .. } = self else { return Ok(None) };
+        let mut roots = rustls::RootCertStore::empty();
+        for der in &anchors.certificates_der {
+            roots.add(CertificateDer::from(der.clone())).map_err(|e|
+                Anomaly::from_code(crate::errors::OUTBOUND_TLS, format!("Invalid trust anchor: {e}")))?;
         }
-        None => Ok(builder.with_no_client_auth()),
+        let identity = client_identity.as_ref().map(|id| bijection_outbound::ClientIdentity {
+            chain: id.certificate_chain_der.iter().cloned().map(CertificateDer::from).collect(),
+            key: PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(id.private_key_pkcs8_der.to_vec())),
+        });
+        Ok(Some(bijection_outbound::TransportSecurity { roots, identity }))
+    }
+
+    /// The raw protocol and tonic connectors share the foundation's TLS policy.
+    pub fn build_rustls_config(&self, default_host: &str) -> Result<(Arc<ClientConfig>, ServerName<'static>)> {
+        let Self::VerifiedTls { server_name, .. } = self else {
+            return Err(Anomaly::from_code(crate::errors::OUTBOUND_TLS, "TLS required"));
+        };
+        let name = ServerName::try_from(server_name.as_deref().unwrap_or(default_host).to_owned())
+            .map_err(|_| Anomaly::from_code(crate::errors::OUTBOUND_TLS, "Invalid TLS server name"))?;
+        let tls = self.foundation()?.ok_or_else(|| Anomaly::from_code(crate::errors::OUTBOUND_TLS, "TLS required"))?;
+        Ok((Arc::new(tls.config().map_err(crate::errors::outbound)?), name))
     }
 }
 

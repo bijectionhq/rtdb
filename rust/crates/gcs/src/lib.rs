@@ -1,11 +1,11 @@
 //! Google Cloud Storage byte provider leaf (Pass L §3.1, §3.5).
 //!
-//! Single native HTTP client over the configured endpoint and host-supplied [`credential_port::GcsCredentialPort`].
+//! The shared object driver uses the configured endpoint and host-supplied [`credential_port::GcsCredentialPort`].
 #![forbid(unsafe_code)]
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
-pub mod blob_store;
+mod open;
 pub mod credential_port;
 
 use std::sync::Arc;
@@ -14,7 +14,6 @@ use rtdb_blob::{IoRegion, OpenedProvider, RetirementHandle, StorageRoot, error::
 use rtdb_outbound::{HttpClient, Infrastructure};
 use serde::{Deserialize, Serialize};
 
-pub use blob_store::GcsBlobStore;
 
 /// Leaf-owned configuration schema for Google Cloud Storage (Pass L §3.1, I01-33, I12-34).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,7 +33,7 @@ impl GcsConfig {
 
     /// The exact object-service endpoint to grant at process assembly.
     pub fn endpoint(&self) -> Result<url::Url> {
-        blob_store::resolve_endpoint(self.endpoint.as_deref())
+        open::resolve_endpoint(self.endpoint.as_deref())
     }
 
     /// Single probing open returning the probed [`rtdb_blob::ProviderProfile`] and disjoint-prefix handles.
@@ -45,7 +44,7 @@ impl GcsConfig {
         io: Arc<IoRegion>,
         storage_root: &StorageRoot,
     ) -> Result<OpenedProvider> {
-        blob_store::open_provider(self, http, credentials, io, storage_root).await
+        open::probe(self, http, credentials, io).await?.open(storage_root)
     }
 
     /// Opens the retirement handle moved only to pass D's collector.
@@ -56,6 +55,6 @@ impl GcsConfig {
         io: Arc<IoRegion>,
         storage_root: &StorageRoot,
     ) -> Result<RetirementHandle> {
-        blob_store::open_retirement(self, http, credentials, io, storage_root).await
+        open::probe(self, http, credentials, io).await?.retirement(storage_root)
     }
 }

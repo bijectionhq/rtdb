@@ -7,32 +7,19 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-logkeeper-effects.workspace = true
+bijection-outbound = { workspace = true, features = ["azure"] }
+bytes.workspace = true
 http.workspace = true
+base64.workspace = true
+bijection-object-store = { workspace = true, features = ["azure"] }
+logkeeper-effects.workspace = true
 rtdb-outbound.workspace = true
 rtdb-blob.workspace = true
-rtdb-blob-http.workspace = true
-rtdb-crypto.workspace = true
-rtdb-effects.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
-serde_json.workspace = true
-chrono.workspace = true
 url.workspace = true
 async-trait.workspace = true
-base64.workspace = true
-bytes.workspace = true
-uuid.workspace = true
-quick-xml = { version = "=0.39.4", features = ["serialize"] }
-sha2.workspace = true
-tokio.workspace = true
 zeroize = { workspace = true, features = ["derive"] }
-
-[dev-dependencies]
-rtdb-effects = { workspace = true, features = ["host"] }
-rtdb-budget.workspace = true
-rtdb-net.workspace = true
-tempfile.workspace = true
 
 [lints]
 workspace = true

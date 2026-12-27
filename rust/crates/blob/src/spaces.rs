@@ -56,7 +56,7 @@ impl MountedSpace {
         consultation: rtdb_effects::deterministic::Consultation,
         process: rtdb_effects::deterministic::ProcessIdentity,
     ) -> Self {
-        Self { clock: self.clock, store: Arc::new(crate::faulty::Faulty::new(self.store, consultation, process)), prefix: self.prefix }
+        Self { clock: self.clock, store: Arc::new(crate::consulted::Consulted::new(self.store, consultation, process)), prefix: self.prefix }
     }
 
     fn check_upload_token(&self, token: &UploadToken) -> Result<()> {

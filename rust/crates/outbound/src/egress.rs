@@ -1,11 +1,8 @@
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::SocketAddr;
 
+pub use bijection_outbound::HostRule;
 use rtdb_value::error::{Anomaly, Result};
-use serde::{Deserialize, Serialize};
 use url::Url;
-
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod egress_w38_step;
 
 /// Scheme of an admitted outbound destination.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -14,63 +11,18 @@ pub enum DestinationScheme {
     Https,
 }
 
-/// Host match rule in a node's [`EgressPolicy`].
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum HostRule {
-    /// Exact hostname or IP literal (case-insensitive for DNS names).
-    Exact(String),
-    /// DNS suffix match (e.g. `".internal.example"` matches `"pg.internal.example"`).
-    Suffix(String),
-    /// Any host (still subject to private/loopback IP restrictions unless explicitly enabled).
-    Any,
-}
-
-impl HostRule {
-    fn matches(&self, host: &str) -> bool {
-        let lower = host.to_ascii_lowercase();
-        match self {
-            Self::Exact(target) => lower == target.to_ascii_lowercase(),
-            Self::Suffix(suffix) => {
-                let norm = suffix.to_ascii_lowercase();
-                let dot_suffix = if norm.starts_with('.') { norm } else { format!(".{norm}") };
-                crate::outbound_step::suffix_rule_matches(lower.len(), dot_suffix.len(), lower.ends_with(&dot_suffix))
-            }
-            Self::Any => true,
-        }
-    }
-}
-
-/// Admission policy for outbound HTTP and HTTPS destinations.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// OIDC grants name hosts and may restrict ports. Bind an unrestricted port to the
+/// actual destination before asking the shared policy to admit it.
+#[derive(Clone, Debug, Default)]
 pub struct EgressPolicy {
-    /// Allowed destination hosts; an empty list denies all outbound destinations (fail closed).
     pub allowed_hosts: Vec<HostRule>,
-    /// Allowed destination ports; if non-empty, only listed ports are permitted.
     pub allowed_ports: Vec<u16>,
-    /// Whether loopback addresses (`127.0.0.0/8`, `::1`) may be contacted (false by default).
     pub allow_loopback: bool,
-    /// Whether RFC-1918 / RFC-4193 private addresses may be contacted (false by default).
     pub allow_private: bool,
-    /// Whether plaintext HTTP is permitted by node policy (false by default).
     pub allow_plaintext: bool,
 }
 
-impl Default for EgressPolicy {
-    fn default() -> Self {
-        Self {
-            allowed_hosts: Vec::new(),
-            allowed_ports: Vec::new(),
-            allow_loopback: false,
-            allow_private: false,
-            allow_plaintext: false,
-        }
-    }
-}
-
 impl EgressPolicy {
-    /// Exactly `hosts`, over HTTPS to public addresses and on any port. No host admits nothing.
     pub fn exact_hosts(hosts: impl IntoIterator<Item = impl Into<String>>) -> Self {
         Self {
             allowed_hosts: hosts.into_iter().map(|host| HostRule::Exact(host.into())).collect(),
@@ -78,151 +30,35 @@ impl EgressPolicy {
         }
     }
 
-    /// Permissive policy for deterministic in-process or local-loopback test harnesses only.
-    #[cfg(test)]
-    pub fn allow_loopback_for_local() -> Self {
-        Self {
-            allowed_hosts: vec![
-                HostRule::Exact("localhost".into()),
-                HostRule::Exact("127.0.0.1".into()),
-                HostRule::Exact("::1".into()),
-            ],
-            allowed_ports: Vec::new(),
-            allow_loopback: true,
-            allow_private: false,
-            allow_plaintext: true,
+    fn for_port(&self, port: u16) -> bijection_outbound::EgressPolicy {
+        bijection_outbound::EgressPolicy {
+            hosts: self.allowed_hosts.clone(),
+            ports: if self.allowed_ports.is_empty() { vec![port] } else { self.allowed_ports.clone() },
+            allow_private: self.allow_private,
+            allow_loopback: self.allow_loopback,
+            allow_http: self.allow_plaintext,
         }
     }
 
-    /// Admits an HTTP or HTTPS URL against this policy.
     pub fn admit_url(&self, raw: &str) -> Result<Destination> {
         let destination = Destination::parse_http(raw)?;
         self.check_destination(&destination)?;
         Ok(destination)
     }
 
-    /// Verifies a resolved [`SocketAddr`] immediately before opening a TCP socket, blocking DNS
-    /// rebinding into link-local/metadata (`169.254.169.254`), loopback, or private networks.
-    pub fn admit_socket_addr(&self, addr: SocketAddr) -> Result<SocketAddr> {
-        self.check_ip(addr.ip())?;
-        if !egress_w38_step::admits_port(self.allowed_ports.is_empty(), self.allowed_ports.contains(&addr.port())) {
-            return Err(egress_denied(format!(
-                "Outbound port {} is not permitted by egress policy",
-                addr.port()
-            )));
-        }
-        Ok(addr)
+    pub fn admit_socket_addr(&self, addr: SocketAddr) -> Result<()> {
+        self.for_port(addr.port()).admit_socket_addr(addr).map_err(crate::errors::outbound)
     }
 
     pub(crate) fn check_destination(&self, destination: &Destination) -> Result<()> {
-        if !crate::outbound_step::plaintext_connection_admitted(
-            destination.scheme == DestinationScheme::Http,
-            self.allow_plaintext,
-        ) {
-            return Err(egress_denied("Plaintext outbound HTTP is forbidden"));
-        }
-        self.check_host_and_port(destination.host(), destination.port())
+        self.for_port(destination.port()).admit(&destination.uri()?, false)
+            .map(drop).map_err(crate::errors::outbound)
     }
 
-    fn check_host_and_port(&self, host: &str, port: u16) -> Result<()> {
-        use crate::outbound_step::{HostPortVerdict, host_port_policy_check};
-        let host_matched = self.allowed_hosts.iter().any(|rule| rule.matches(host));
-        let port_matched = self.allowed_ports.contains(&port);
-        match host_port_policy_check(
-            !host.is_empty(),
-            port,
-            host_matched,
-            self.allowed_ports.is_empty(),
-            port_matched,
-            is_metadata_host(host),
-        ) {
-            HostPortVerdict::MissingHostOrPort => {
-                return Err(egress_denied("Outbound destination requires non-empty host and non-zero port"));
-            }
-            HostPortVerdict::HostDenied => {
-                return Err(egress_denied(format!("Outbound host {host:?} is not permitted by egress policy")));
-            }
-            HostPortVerdict::PortDenied => {
-                return Err(egress_denied(format!("Outbound port {port} is not permitted by egress policy")));
-            }
-            HostPortVerdict::MetadataDenied => {
-                return Err(egress_denied("Instance metadata requires an infrastructure metadata grant"));
-            }
-            HostPortVerdict::Admit => {}
-        }
-        if let Ok(ip) = host.parse::<IpAddr>() {
-            self.check_ip(ip)?;
-        }
-        Ok(())
+    #[cfg(test)]
+    pub(crate) fn allow_loopback_for_local() -> Self {
+        Self { allow_loopback: true, allow_plaintext: true, ..Self::exact_hosts(["localhost"]) }
     }
-
-    fn check_ip(&self, ip: IpAddr) -> Result<()> {
-        use crate::outbound_step::{IpVerdict, ip_policy_check};
-        let ip = ip.to_canonical();
-        let cgnat = match ip {
-            IpAddr::V4(v4) => is_cgnat(v4),
-            IpAddr::V6(_) => false,
-        };
-        match ip_policy_check(
-            is_reserved_ip(ip),
-            cgnat,
-            ip.is_loopback(),
-            self.allow_loopback,
-            is_private_ip(ip),
-            self.allow_private,
-        ) {
-            IpVerdict::BlockedReserved => Err(egress_denied(format!(
-                "Outbound address {ip} is in a blocked link-local, multicast, or unspecified range"
-            ))),
-            IpVerdict::BlockedLoopback => Err(egress_denied(format!(
-                "Loopback address {ip} is forbidden by egress policy"
-            ))),
-            IpVerdict::BlockedPrivate => Err(egress_denied(format!(
-                "Private address {ip} is forbidden by egress policy"
-            ))),
-            IpVerdict::Admit => Ok(()),
-        }
-    }
-}
-
-pub(crate) fn is_metadata_host(host: &str) -> bool {
-    matches!(host.trim_end_matches('.').to_ascii_lowercase().as_str(), "metadata" | "metadata.google.internal")
-}
-
-pub(crate) fn is_reserved_ip(ip: IpAddr) -> bool {
-    match ip.to_canonical() {
-        IpAddr::V4(v4) => {
-            v4.is_unspecified()
-                || v4.is_broadcast()
-                || v4.is_multicast()
-                || v4.is_link_local()
-        }
-        IpAddr::V6(v6) => {
-            v6.is_unspecified() || v6.is_multicast() || is_v6_link_local(v6)
-                || v6 == Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254)
-        }
-    }
-}
-
-fn is_private_ip(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => v4.is_private(),
-        IpAddr::V6(v6) => {
-            if let Some(mapped) = v6.to_ipv4_mapped() {
-                return mapped.is_private();
-            }
-            crate::outbound_step::is_ipv6_unique_local(v6.segments()[0])
-        }
-    }
-}
-
-fn is_cgnat(v4: Ipv4Addr) -> bool {
-    let octets = v4.octets();
-    crate::outbound_step::is_ipv4_cgnat(octets[0], octets[1])
-}
-
-fn is_v6_link_local(v6: Ipv6Addr) -> bool {
-    crate::outbound_step::is_ipv6_link_local(v6.segments()[0])
 }
 
 /// The configured policy grants no access to the requested destination.
@@ -253,13 +89,20 @@ impl Destination {
         }
         let host = url.host_str().ok_or_else(|| egress_denied("Outbound URL is missing host"))?
             .trim_start_matches('[').trim_end_matches(']');
-        let port = egress_w38_step::usable_port(url.port_or_known_default())
+        let port = url.port_or_known_default().filter(|port| *port != 0)
             .ok_or_else(|| egress_denied("Outbound URL requires a non-zero port"))?;
         let path = match url.query() {
             Some(query) => format!("{}?{query}", url.path()),
             None => url.path().to_owned(),
         };
         Ok(Self { scheme, host: host.into(), port, path_and_query: Some(path) })
+    }
+
+    pub(crate) fn uri(&self) -> Result<http::Uri> {
+        let scheme = match self.scheme { DestinationScheme::Https => "https", DestinationScheme::Http => "http" };
+        http::Uri::builder().scheme(scheme).authority(self.http_authority())
+            .path_and_query(self.path_and_query().unwrap_or("/")).build()
+            .map_err(|error| egress_denied(format!("Invalid destination: {error}")))
     }
 
     pub(crate) fn same_origin(&self, other: &Self) -> bool {
@@ -309,7 +152,7 @@ mod tests {
         assert_eq!(deny.admit_url("https://db.example.com:5432").unwrap_err().code.name, "rtdb/outbound-egress");
 
         let broad = EgressPolicy {
-            allowed_hosts: vec![HostRule::Any],
+            allowed_hosts: ["db.example.com", "169.254.169.254", "127.0.0.1", "10.0.0.5"].map(|host| HostRule::Exact(host.into())).into(),
             allowed_ports: vec![443, 5432, 9092],
             allow_loopback: false,
             allow_private: false,
@@ -345,7 +188,7 @@ mod tests {
     #[test]
     fn suffix_and_port_rules_admit_matching_destinations_and_check_resolved_addrs() {
         let policy = EgressPolicy {
-            allowed_hosts: vec![HostRule::Suffix(".prod.example".into())],
+            allowed_hosts: vec![HostRule::Subdomain("prod.example".into())],
             allowed_ports: vec![443, 9092],
             allow_loopback: false,
             allow_private: true,

@@ -12,7 +12,7 @@ use aws_credential_types::{
 };
 use logkeeper_effects::WallClock;
 use rtdb_effects::{deterministic::DeterministicEffects, deterministic::FaultPlan, deterministic::Seed};
-use rtdb_s3::credential_port::S3CredentialPort;
+use crate::credential_port::S3CredentialPort;
 
 use super::AwsBoundCredentials;
 

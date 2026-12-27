@@ -1,0 +1,481 @@
+//! Translate the foundation's conditional register answers at the RTDB storage boundary.
+use std::{collections::BTreeSet, num::NonZeroUsize, ops::Range, sync::Arc};
+
+use async_trait::async_trait;
+use bijection_object_store::{Condition, MultipartUpload, ObjectStore, Objects, RegisterError};
+use bytes::Bytes;
+
+use crate::{
+    AbortOutcome, BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest, ChildTail,
+    CreateOutcome, DEFAULT_LIST_PAGE_LIMIT, DeleteOutcome, EraseOutcome, Error, ExpectedObject,
+    ForkCancellation, ForkReply, ForkUploadId, ForkUploadToken, IoRegion, ListContinuation, ListPage,
+    NamespaceId, ObjectKey, OpenedProvider, ProviderProfile, ReadContext, ReplaceOutcome, Result,
+    RetirementHandle, StagePayload, StorageRoot, Tag, TaggedObject, UploadOperationId, UploadToken,
+    WHOLE_OBJECT_BYTES, object::ProviderChild, sha256,
+};
+
+pub(crate) fn failure(key: &str, error: RegisterError) -> Error {
+    match error {
+        RegisterError::Busy => Error::IoLaneFull,
+        RegisterError::Denied { operation, object } => Error::PermissionDenied {
+            key: object, message: format!("Provider refused {operation}"),
+        },
+        RegisterError::Ambiguous => Error::Remote {
+            key: key.to_owned(), message: "Provider did not confirm the outcome".into(),
+        },
+        RegisterError::Unprovisioned { object } => Error::MissingObject(object),
+        RegisterError::Failed(reason) => Error::Unsent(reason),
+        RegisterError::Lost => Error::RegisterChanged { key: key.to_owned() },
+    }
+}
+
+// One send. Only the failed precondition proves a rival holds the name.
+// Settlement of immutable content is above this port, in publish.
+async fn create(store: &dyn Objects, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
+    match store.put_if(key.as_str(), bytes, Condition::Absent).await {
+        Ok(tag) => Ok(CreateOutcome::Created(tag)),
+        Err(RegisterError::Lost) => Ok(CreateOutcome::Occupied),
+        Err(error) => Err(failure(key.as_str(), error)),
+    }
+}
+
+async fn replace(store: &dyn Objects, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
+    match store.put_if(key.as_str(), bytes, Condition::Matches(tag.clone())).await {
+        Ok(tag) => Ok(ReplaceOutcome::Replaced(tag)),
+        Err(RegisterError::Lost) => Ok(ReplaceOutcome::Conflict),
+        Err(error) => Err(failure(key.as_str(), error)),
+    }
+}
+
+pub(crate) fn page(
+    keys: impl Iterator<Item = ObjectKey>, after: Option<&ListContinuation>, limit: usize,
+) -> (Vec<ObjectKey>, Option<ListContinuation>) {
+    let mut keys = keys.filter(|key| after.is_none_or(|a| key.as_str() > a.as_str()));
+    let page: Vec<_> = keys.by_ref().take(limit.max(1)).collect();
+    let next = keys.next().and_then(|_| page.last()).map(|key| ListContinuation::new(key.as_str()));
+    (page, next)
+}
+
+pub(crate) fn children<'a>(
+    keys: impl Iterator<Item = &'a ObjectKey>, prefix: &ObjectKey, request: ChildRequest,
+) -> Result<ChildPage> {
+    let max = const { NonZeroUsize::new(DEFAULT_LIST_PAGE_LIMIT).unwrap() };
+    let (limit, after) = request.provider_page(max, prefix)?;
+    let dir = format!("{prefix}/");
+    let names = keys.filter_map(|key| {
+        let suffix = key.as_str().strip_prefix(&dir)?;
+        let name = match suffix.split_once('/') {
+            Some((child, _)) => format!("{dir}{child}/"),
+            None => key.to_string(),
+        };
+        after.as_ref().is_none_or(|a| name.as_str() > a.as_str()).then_some(name)
+    }).collect::<BTreeSet<_>>();
+    let mut names = names.iter();
+    let page: Vec<_> = names.by_ref().take(limit.get()).collect();
+    let tail = match (names.next(), page.last()) {
+        (Some(_), Some(last)) => ChildTail::More(ChildCursor::Provider(ListContinuation::new(last.as_str()))),
+        _ => ChildTail::End,
+    };
+    let entries = page.into_iter().map(|name| if name.ends_with('/') {
+        ProviderChild::Prefix(Some(name.as_str()))
+    } else {
+        ProviderChild::Object(Some(name.as_str()))
+    });
+    Ok(ChildPage::from_provider_entries(entries, prefix, None, &dir, limit, tail, false))
+}
+
+/// An operation borrows the current credential. The grant and its connection pool
+/// live on the opener, so refreshing a token never widens the authorized origins.
+#[async_trait]
+pub trait Driver: Send + Sync {
+    fn check_precondition(&self, _tag: &Tag) -> Result<()> { Ok(()) }
+    async fn objects(&self) -> Result<Arc<dyn ObjectStore>>;
+}
+
+const UPLOAD: &[u8] = rtdb_value::format_tag::named(b"rtdb/object-upload/v1\0");
+
+const FORK: &[u8] = rtdb_value::format_tag::named(b"rtdb/object-fork/v1\0");
+
+pub struct Provider {
+    driver: Arc<dyn Driver>,
+    prefix: Option<ObjectKey>,
+    io: Arc<IoRegion>,
+    profile: ProviderProfile,
+}
+
+impl Provider {
+    pub fn remote(
+        driver: Arc<dyn Driver>, prefix: Option<ObjectKey>, io: Arc<IoRegion>, namespace: NamespaceId,
+        provider: &'static str, holds: String, stage_expiry: crate::StageExpiry,
+    ) -> Result<Arc<Self>> {
+        let profile = ProviderProfile {
+            namespace,
+            versioning: crate::Versioning::Unversioned { observed: format!("{provider}:unversioned") },
+            holds: crate::Holds::None { observed: holds },
+            locality: crate::Locality::Remote { observed: provider.into() },
+            durability: crate::Durability::ProviderDurable { observed: provider.into() },
+            stage_expiry,
+        };
+        Ok(Arc::new(Self { driver, prefix, io, profile }))
+    }
+
+    fn fork_upload(&self, token: &ForkUploadToken) -> Result<UploadToken> {
+        token.verify_namespace(&self.profile.namespace)?;
+        let nonce = token.body(FORK).and_then(|b| uuid::Uuid::from_slice(b).ok())
+            .ok_or_else(|| Error::Unsent("Invalid fork allocation".into()))?;
+        let id = token.id().0;
+        let digest = sha256(&[id.as_bytes().as_slice(), nonce.as_bytes().as_slice()].concat());
+        let (handle, _) = digest.split_at(16);
+        Ok(UploadToken::mint(self.profile.namespace.clone(), token.key().clone(), UPLOAD, handle))
+    }
+
+    fn stage_key(&self, token: &UploadToken) -> Result<ObjectKey> {
+        token.verify_namespace(&self.profile.namespace)?;
+        let id = token.body(UPLOAD).and_then(|bytes| uuid::Uuid::from_slice(bytes).ok())
+            .ok_or_else(|| Error::Unsent("Invalid upload handle".into()))?;
+        let key = self.physical(token.key())?;
+        let target = <sha2::Sha256 as sha2::Digest>::digest(key.as_str().as_bytes());
+        self.physical(&ObjectKey::new(format!("staging/{target:x}/{}", id.simple()))?)
+    }
+
+    pub fn open(self: Arc<Self>, root: &StorageRoot) -> Result<OpenedProvider> {
+        OpenedProvider::from_probed(Arc::clone(self.io.monotonic()), self.profile.clone(), self.clone(), self, root)
+    }
+
+    pub fn retirement(self: Arc<Self>, root: &StorageRoot) -> Result<RetirementHandle> {
+        RetirementHandle::new(self, root)
+    }
+
+    fn physical(&self, key: &ObjectKey) -> Result<ObjectKey> {
+        match &self.prefix { None => Ok(key.clone()), Some(base) => base.join(key) }
+    }
+
+    async fn run<T, F, Fut>(&self, ctx: &ReadContext, cost: u64, work: F) -> Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(Arc<dyn ObjectStore>) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<T>> + Send + 'static,
+    {
+        let driver = self.driver.clone();
+        self.io.run_async_sized(ctx, cost, async move { work(driver.objects().await?).await }).await
+    }
+
+    async fn inventory(&self, prefix: Option<&ObjectKey>, ctx: &ReadContext) -> Result<Vec<ObjectKey>> {
+        let base = self.prefix.clone();
+        let physical = ObjectKey::provider_directory_prefix(base.as_ref(), prefix)?.unwrap_or_default();
+        self.run(ctx, 0, move |store| async move {
+            let entries = store.list_prefix(&physical).await.map_err(|error| failure(&physical, error))?;
+            let mut keys = Vec::new();
+            for (name, _) in entries {
+                if !name.starts_with(&physical) { return Err(Error::InvalidInventory { key: name }); }
+                let relative = ObjectKey::from_provider_listing(
+                    Some(&name), base.as_ref(), Some(&physical), &ObjectKey::new("inventory")?,
+                )?;
+                if let Some(key) = relative { keys.push(key); }
+            }
+            Ok(keys)
+        }).await
+    }
+}
+
+fn ready_body(bytes: Bytes) -> Result<Bytes> {
+    let size = bytes.len().saturating_add(1);
+    if size > WHOLE_OBJECT_BYTES {
+        return Err(Error::MessageTooLarge { size, maximum: WHOLE_OBJECT_BYTES });
+    }
+    let mut ready = bytes::BytesMut::with_capacity(size);
+    ready.extend_from_slice(b"R");
+    ready.extend_from_slice(&bytes);
+    Ok(ready.freeze())
+}
+
+#[async_trait]
+impl BlobStore for Provider {
+    fn namespace(&self) -> &NamespaceId { &self.profile.namespace }
+    fn certifies_tagged_absence(&self) -> bool { false }
+
+    async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
+        let key = self.physical(key)?;
+        self.run(&ReadContext::foreground(), bytes.len() as u64, move |store| async move {
+            create(store.as_ref(), &key, bytes).await
+        }).await
+    }
+
+    async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
+        self.driver.check_precondition(tag)?;
+        let key = self.physical(key)?;
+        let tag = tag.clone();
+        self.run(&ReadContext::foreground(), bytes.len() as u64, move |store| async move {
+            replace(store.as_ref(), &key, &tag, bytes).await
+        }).await
+    }
+
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
+        self.driver.check_precondition(tag)?;
+        let key = self.physical(key)?;
+        let tag = tag.clone();
+        self.run(&ReadContext::foreground(), 0, move |store| async move {
+            let name = key.as_str();
+            match store.get_if_changed(name, Some(&tag)).await.map_err(|e| failure(name, e))? {
+                TaggedObject::Missing => return Ok(DeleteOutcome::Missing),
+                TaggedObject::Changed(..) => return Ok(DeleteOutcome::Conflict),
+                TaggedObject::Unchanged => {}
+            }
+            match store.delete(name, Some(tag)).await {
+                Ok(()) => Ok(DeleteOutcome::Deleted),
+                Err(RegisterError::Lost) => Ok(DeleteOutcome::Conflict),
+                Err(RegisterError::Unprovisioned { .. }) => Ok(DeleteOutcome::Missing),
+                Err(error) => Err(failure(name, error)),
+            }
+        }).await
+    }
+
+    async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> {
+        let key = self.physical(key)?;
+        self.run(ctx, 0, move |store| async move {
+            store.get(key.as_str()).await.map_err(|e| failure(key.as_str(), e))
+        }).await
+    }
+
+    async fn get_if_changed(&self, key: &ObjectKey, known: &Tag, ctx: &ReadContext) -> Result<TaggedObject> {
+        self.driver.check_precondition(known)?;
+        let key = self.physical(key)?;
+        let known = known.clone();
+        self.run(ctx, 0, move |store| async move {
+            store.get_if_changed(key.as_str(), Some(&known)).await.map_err(|e| failure(key.as_str(), e))
+        }).await
+    }
+
+    async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> {
+        let (body, tag) = self.get_tagged(key, ctx).await?.ok_or_else(|| Error::MissingObject(key.to_string()))?;
+        Ok(BlobMeta { key: key.clone(), size: body.len() as u64, tag, sha256: Some(sha256(&body)), version: None })
+    }
+
+    async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> Result<Bytes> {
+        let Some(range) = range else {
+            return self.get_tagged(key, ctx).await?.map(|(body, _)| body).ok_or_else(|| Error::MissingObject(key.to_string()));
+        };
+        if range.is_empty() {
+            let length = self.head(key, ctx).await?.size;
+            if range.start == range.end && range.end <= length { return Ok(Bytes::new()); }
+            return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
+        }
+        let physical = self.physical(key)?;
+        self.run(ctx, range.end - range.start, move |store| async move {
+            store.range_get(physical.as_str(), range).await.map_err(|e| failure(physical.as_str(), e))?
+                .ok_or_else(|| Error::MissingObject(physical.to_string()))
+        }).await
+    }
+
+    async fn list_page(&self, prefix: Option<&ObjectKey>, after: Option<&ListContinuation>, limit: usize, ctx: &ReadContext) -> Result<ListPage> {
+        let (keys, next) = page(self.inventory(prefix, ctx).await?.into_iter(), after, limit);
+        let mut entries = Vec::with_capacity(keys.len());
+        for key in keys { entries.push(self.head(&key, ctx).await?); }
+        Ok(ListPage { entries, next })
+    }
+
+    async fn list_children(&self, prefix: &ObjectKey, request: ChildRequest, ctx: &ReadContext) -> Result<ChildPage> {
+        children(self.inventory(Some(prefix), ctx).await?.iter(), prefix, request)
+    }
+
+    async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, size: u64) -> Result<ForkUploadToken> {
+        if size >= WHOLE_OBJECT_BYTES as u64 {
+            return Err(Error::MessageTooLarge { size: usize::try_from(size).unwrap_or(usize::MAX), maximum: WHOLE_OBJECT_BYTES - 1 });
+        }
+        let nonce = UploadOperationId::mint();
+        let token = ForkUploadToken::mint(id, self.profile.namespace.clone(), key.clone(), FORK, nonce.0.as_bytes());
+        let stage = self.stage_key(&self.fork_upload(&token)?)?;
+        self.run(&ReadContext::foreground(), 1, move |store| async move {
+            store.put_if_none_match(stage.as_str(), Bytes::from_static(b"F")).await.map_err(|e| failure(stage.as_str(), e))
+        }).await?;
+        Ok(token)
+    }
+
+    async fn transfer_fork(&self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject) -> Result<ForkReply<CreateOutcome>> {
+        let upload = self.fork_upload(token)?;
+        let stage = self.stage_key(&upload)?;
+        let ready = ready_body(payload.into_verified_bytes(token.key(), expected).await?)?;
+        self.run(&ReadContext::foreground(), ready.len() as u64, move |store| async move {
+            let name = stage.as_str();
+            let (body, tag) = store.get(name).await.map_err(|e| failure(name, e))?
+                .ok_or_else(|| Error::MissingObject(name.into()))?;
+            if body.as_ref() != b"F" { return Err(Error::Closed("Fork allocation already used".into())); }
+            store.put_if_match(name, ready, tag).await.map_err(|e| failure(name, e))
+        }).await?;
+        Ok(token.reply(expected, self.complete(&upload).await?))
+    }
+
+    async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkReply<ForkCancellation, ()>> {
+        let status = match self.abort(&self.fork_upload(token)?).await? {
+            AbortOutcome::Unconfirmed => ForkCancellation::Unconfirmed,
+            AbortOutcome::Revoked | AbortOutcome::AlreadyEnded { .. } => ForkCancellation::Fenced,
+        };
+        Ok(token.reply((), status))
+    }
+
+    async fn completed_fork(&self, token: &ForkUploadToken, expected: ExpectedObject) -> Result<ForkReply<Option<BlobMeta>>> {
+        let meta = self.completed(&self.fork_upload(token)?).await?;
+        Ok(token.reply(expected, meta.filter(|m| m.sha256 == Some(expected.sha256) && expected.length.is_none_or(|n| n == m.size))))
+    }
+
+    async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
+        let id = UploadOperationId::mint();
+        let token = UploadToken::mint(self.profile.namespace.clone(), key.clone(), UPLOAD, id.0.as_bytes());
+        let stage = self.stage_key(&token)?;
+        let ready = ready_body(payload.into_bytes().await?)?;
+        self.run(&ReadContext::foreground(), ready.len() as u64, move |store| async move {
+            store.put_if_none_match(stage.as_str(), ready).await.map_err(|e| failure(stage.as_str(), e))
+        }).await?;
+        Ok(token)
+    }
+
+    async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> {
+        let stage = self.stage_key(token)?;
+        let key = self.physical(token.key())?;
+        self.run(&ReadContext::foreground(), 0, move |store| async move {
+            let name = stage.as_str();
+            let (ready, generation) = store.get(name).await.map_err(|e| failure(name, e))?
+                .ok_or_else(|| Error::MissingObject(name.into()))?;
+            if !ready.starts_with(b"R") {
+                return Err(Error::Remote { key: key.to_string(), message: "Upload already claimed".into() });
+            }
+            // Only the winner of this CAS may send the publish request.
+            let claimed = store.put_if_match(name, Bytes::from_static(b"P"), generation).await
+                .map_err(|e| failure(name, e))?;
+            let bytes = ready.slice(1..);
+            let digest = sha256(&bytes);
+            let result = if bytes.is_empty() {
+                store.put_if_none_match(key.as_str(), bytes).await
+            } else {
+                const PART: usize = 8 << 20;
+                let parts = (0..bytes.len()).step_by(PART)
+                    .map(|start| bytes.slice(start..bytes.len().min(start + PART))).collect();
+                store.multipart_upload(key.as_str(), MultipartUpload { parts, condition: Some(Condition::Absent) }).await
+            };
+            let (outcome, receipt) = match result {
+                Ok(tag) => {
+                    let mut receipt = bytes::BytesMut::from(&b"C"[..]);
+                    receipt.extend_from_slice(&digest);
+                    receipt.extend_from_slice(tag.0.as_bytes());
+                    (CreateOutcome::Created(tag), receipt.freeze())
+                }
+                Err(RegisterError::Lost) => (CreateOutcome::Occupied, Bytes::from_static(b"A")),
+                Err(error) => return Err(failure(key.as_str(), error)),
+            };
+            store.put_if_match(name, receipt, claimed).await.map_err(|_| Error::Remote {
+                key: key.to_string(), message: "Unconfirmed upload receipt".into(),
+            })?;
+            Ok(outcome)
+        }).await
+    }
+
+    async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> {
+        let stage = self.stage_key(token)?;
+        let ctx = ReadContext::foreground();
+        let state = self.run(&ctx, 0, move |store| async move {
+            let name = stage.as_str();
+            let Some((bytes, tag)) = store.get(name).await.map_err(|e| failure(name, e))? else {
+                return Ok(Some(AbortOutcome::Unconfirmed));
+            };
+            match bytes.first() {
+                Some(b'R' | b'F') => match store.put_if_match(name, Bytes::from_static(b"A"), tag).await {
+                    Ok(_) => Ok(Some(AbortOutcome::Revoked)),
+                    Err(RegisterError::Lost) => Ok(Some(AbortOutcome::Unconfirmed)),
+                    Err(error) => Err(failure(name, error)),
+                },
+                Some(b'A') => Ok(Some(AbortOutcome::AlreadyEnded { completed: None })),
+                Some(b'C') => Ok(None),
+                _ => Ok(Some(AbortOutcome::Unconfirmed)),
+            }
+        }).await?;
+        match state {
+            Some(outcome) => Ok(outcome),
+            None => Ok(AbortOutcome::AlreadyEnded { completed: self.completed(token).await? }),
+        }
+    }
+
+    async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> {
+        let stage = self.stage_key(token)?;
+        let ctx = ReadContext::foreground();
+        let receipt = self.run(&ctx, 0, move |store| async move {
+            store.get(stage.as_str()).await.map_err(|e| failure(stage.as_str(), e))
+        }).await?;
+        let Some((receipt, _)) = receipt else { return Ok(None) };
+        if receipt.as_ref() == b"P" {
+            return Err(Error::Remote { key: token.key().to_string(), message: "Upload still pending".into() });
+        }
+        let Some(record) = receipt.strip_prefix(b"C") else { return Ok(None) };
+        let (digest, tag) = record.split_at_checked(32).ok_or_else(|| Error::InvalidInventory { key: token.key().to_string() })?;
+        let Some((bytes, current)) = self.get_tagged(token.key(), &ctx).await? else { return Ok(None) };
+        if current.0.as_bytes() != tag || digest != sha256(&bytes) { return Ok(None); }
+        Ok(Some(BlobMeta { key: token.key().clone(), size: bytes.len() as u64, tag: current,
+            sha256: Some(sha256(&bytes)), version: None }))
+    }
+}
+
+#[async_trait]
+impl BlobRetirement for Provider {
+    fn namespace(&self) -> &NamespaceId { &self.profile.namespace }
+
+    async fn erase(&self, key: &ObjectKey) -> Result<EraseOutcome> {
+        let key = self.physical(key)?;
+        self.run(&ReadContext::foreground(), 0, move |store| async move {
+            store.delete(key.as_str(), None).await.map_err(|e| failure(key.as_str(), e))?;
+            Ok(EraseOutcome::Settled)
+        }).await
+    }
+
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
+        BlobStore::delete_tagged(self, key, tag).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bijection_object_store::ObjectOperation;
+
+    struct TestDriver(Arc<bijection_object_store::Memory>);
+
+    #[async_trait]
+    impl Driver for TestDriver {
+        async fn objects(&self) -> Result<Arc<dyn ObjectStore>> { Ok(self.0.clone()) }
+    }
+
+    #[tokio::test]
+    async fn upload_fence_and_receipt_survive_reopening_the_driver() {
+        let backend = Arc::new(TestDriver(Arc::default()));
+        let open = || Provider::remote(backend.clone(), Some(ObjectKey::new("deployment").unwrap()),
+            IoRegion::new(rtdb_effects::system::monotonic()), NamespaceId::from_probe("test"), "memory",
+            "none".into(), crate::StageExpiry { observed: "test".into(), max_age: std::time::Duration::from_secs(60) }).unwrap();
+        let key = ObjectKey::new("immutable/one").unwrap();
+        let bytes = Bytes::from_static(b"one");
+        let revoked = open().stage(&key, StagePayload::Bytes(bytes.clone())).await.unwrap();
+        assert_eq!(open().abort(&revoked).await.unwrap(), AbortOutcome::Revoked);
+        assert!(open().complete(&revoked).await.is_err());
+        let upload = open().stage(&key, StagePayload::Bytes(bytes.clone())).await.unwrap();
+        let CreateOutcome::Created(tag) = open().complete(&upload).await.unwrap() else { panic!() };
+        assert_eq!(open().completed(&upload).await.unwrap().unwrap().tag, tag);
+        assert!(open().completed(&revoked).await.unwrap().is_none());
+        assert_eq!(backend.0.get("deployment/immutable/one").await.unwrap().unwrap().0, bytes);
+    }
+
+    #[test]
+    fn register_refusals_do_not_erase_write_uncertainty() {
+        let key = "registers/one";
+        assert!(failure(key, RegisterError::Ambiguous).is_unknown_write());
+        assert!(matches!(failure(key, RegisterError::Busy), Error::IoLaneFull));
+        let denied = RegisterError::Denied { operation: ObjectOperation::Put, object: key.into() };
+        assert!(matches!(failure(key, denied), Error::PermissionDenied { key: name, .. } if name == key));
+    }
+
+    #[tokio::test]
+    async fn lost_create_receipt_is_unknown_even_when_the_bytes_landed() {
+        use bijection_object_store::{Fault, Faulty, Memory};
+        let store = Faulty::new(Memory::default(), [Fault::LoseReply]);
+        let key = ObjectKey::new("one").unwrap();
+        let bytes = Bytes::from_static(b"body");
+        assert!(create(&store, &key, bytes.clone()).await.unwrap_err().is_unknown_write());
+        assert_eq!(store.get(key.as_str()).await.unwrap().unwrap().0, bytes);
+    }
+}

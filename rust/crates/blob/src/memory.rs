@@ -1,176 +1,167 @@
-use crate::Tag;
-use std::{
-    cell::OnceCell,
-    collections::BTreeMap,
-    num::NonZeroUsize,
-    ops::{Bound, Range},
-    sync::{Arc, atomic::{AtomicU64, Ordering}},
-    time::Duration,
-};
+//! RTDB's simulated physical versions, retention clock and upload fences.
+//! The shared Memory owns all live bytes and performs the conditional mutations.
+use std::{collections::BTreeMap, ops::Range, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
+use bijection_object_store::{Condition, Memory, ObjectStore, Objects, RegisterError};
 use bytes::Bytes;
+use futures::FutureExt;
 use parking_lot::Mutex;
-use rtdb_value::{
-    page::{Page, PageSize},
-    position::{ObjectNamespace, PhysicalObjectVersion},
-    timestamp::Timestamp,
-};
+use rtdb_value::{position::{ObjectNamespace, PhysicalObjectVersion}, timestamp::Timestamp};
 use uuid::Uuid;
 
-use crate::upload::ForkCancellation;
 use crate::{
-    error::{Error, Result},
-    io_region::ReadContext,
-    key::{ObjectKey, StorageRoot},
-    memory_step::{self, AbortAction, CompleteAction, DeleteAction, ForkCancelAction, ForkTransferAction},
-    namespace::NamespaceId,
-    object::{
-        AbortOutcome, BlobMeta, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome,
-        DeleteOutcome, EraseOutcome, ExpectedObject, ForkReply, ForkUploadId,
-        ForkUploadToken, ListContinuation, ListPage, ReplaceOutcome, StagePayload,
-        UploadOperationId, UploadToken, sha256,
-    },
-    profile::{
-        Durability, Holds, Locality, ProviderProfile, RetentionHolds, StageExpiry, VersionEntry,
-        VersionInventory, VersionPage, Versioning,
-    },
-    spaces::{OpenedProvider, RetirementHandle},
-    store::{BlobRetirement, BlobStore, DEFAULT_LIST_PAGE_LIMIT},
+    AbortOutcome, BlobMeta, BlobRetirement, BlobStore, ChildPage, ChildRequest, CreateOutcome,
+    DeleteOutcome, Durability, EraseOutcome, Error, ExpectedObject, ForkCancellation, ForkReply,
+    ForkUploadId, ForkUploadToken, Holds, ListContinuation, ListPage, Locality, NamespaceId, ObjectKey,
+    OpenedProvider, ProviderProfile, ReadContext, ReplaceOutcome, Result, RetentionHolds, RetirementHandle,
+    StageExpiry, StagePayload, StorageRoot, Tag, UploadToken, VersionEntry, VersionInventory, VersionPage,
+    Versioning, provider, sha256,
 };
 
-/// The handles of a staged upload and of a fork upload.
 const STAGED_UPLOAD: &[u8] = rtdb_value::format_tag::named(b"rtdb/memory-upload/v1\0");
 pub const FORK_UPLOAD: &[u8] = rtdb_value::format_tag::named(b"rtdb/memory-fork-upload/v1\0");
 
 #[derive(Clone, PartialEq, Eq)]
 enum Creator {
-    Staged(UploadOperationId),
+    Staged(Uuid),
     Fork(ForkUploadToken),
 }
 
 #[derive(Clone)]
-struct StoredEntry {
-    bytes: Bytes,
-    digest: OnceCell<[u8; 32]>,
-    tag: Tag,
-    version_id: String,
-    hold_until: Option<Timestamp>,
+struct Version {
+    meta: BlobMeta,
+    hold: Option<Timestamp>,
     creator: Option<Creator>,
 }
 
-impl StoredEntry {
-    fn sha256(&self) -> [u8; 32] {
-        *self.digest.get_or_init(|| sha256(&self.bytes))
-    }
-}
-
 #[derive(Clone)]
-struct StagedEntry {
-    key: ObjectKey,
-    bytes: Bytes,
-    aborted: bool,
-    completed: bool,
+enum Stage {
+    Ready(Bytes),
+    Cancelled,
+    Published,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct State {
-    objects: BTreeMap<ObjectKey, StoredEntry>,
-    staged: BTreeMap<Uuid, StagedEntry>,
-    fork_allocations: BTreeMap<Uuid, ForkUploadToken>,
+    bytes: Arc<Memory>,
+    versions: BTreeMap<ObjectKey, Version>,
+    stages: BTreeMap<Uuid, (ObjectKey, Stage)>,
+    forks: BTreeMap<Uuid, ForkUploadToken>,
+    sequence: u64,
     now: i64,
 }
 
+// Only the foundation's immediate memory port is polled under the snapshot lock.
+// No simulator task may interleave a physical write and its version evidence.
+fn immediate<T>(key: &ObjectKey, work: impl Future<Output = std::result::Result<T, RegisterError>>) -> Result<T> {
+    work.now_or_never().ok_or_else(|| Error::Task("Memory suspended within a snapshot".into()))?
+        .map_err(|error| provider::failure(key.as_str(), error))
+}
+
 impl State {
-    fn listing<'a>(
-        &'a self, prefix: Option<&ObjectKey>, after: Option<&str>, include_exact: bool,
-    ) -> impl Iterator<Item = (&'a ObjectKey, &'a StoredEntry)> + use<'a> {
-        let directory = prefix.map(|prefix| format!("{}/", prefix.as_str()));
-        let lower = listing_lower_bound(directory.as_deref(), after);
-        let exact = listing_exact_entry(&self.objects, prefix, after, include_exact);
-        let descendants = self.objects.range::<str, _>((lower, Bound::Unbounded))
-            .take_while(move |(key, _)| directory.as_deref().is_none_or(|dir| key.as_str().starts_with(dir)));
-        exact.into_iter().chain(descendants)
+    fn next(&mut self) -> Result<u64> {
+        self.sequence = self.sequence.checked_add(1).ok_or_else(|| Error::Closed("Version space exhausted".into()))?;
+        Ok(self.sequence)
     }
-}
 
-fn listing_lower_bound<'a>(directory: Option<&'a str>, after: Option<&'a str>) -> Bound<&'a str> {
-    let after_ge_dir = match (after, directory) {
-        (Some(after), Some(dir)) => after >= dir,
-        _ => false,
-    };
-    if memory_step::listing_use_after_bound(after.is_some(), directory.is_some(), after_ge_dir) {
-        if let Some(after) = after {
-            return Bound::Excluded(after);
+    fn get(&self, key: &ObjectKey) -> Result<(Bytes, Tag)> {
+        immediate(key, self.bytes.get(key.as_str()))?.ok_or_else(|| Error::MissingObject(key.to_string()))
+    }
+
+    fn version(&self, key: &ObjectKey) -> Result<&Version> {
+        self.versions.get(key).ok_or_else(|| Error::MissingObject(key.to_string()))
+    }
+
+    fn writable(&mut self) -> Result<&Memory> {
+        if Arc::strong_count(&self.bytes) > 1 {
+            let copy = Memory::default();
+            for key in self.versions.keys() {
+                immediate(key, copy.put(key.as_str(), self.get(key)?.0))?;
+            }
+            self.bytes = Arc::new(copy);
         }
+        Ok(&self.bytes)
     }
-    directory.map_or(Bound::Unbounded, Bound::Included)
-}
 
-fn listing_exact_entry<'a>(
-    objects: &'a BTreeMap<ObjectKey, StoredEntry>,
-    prefix: Option<&ObjectKey>,
-    after: Option<&str>,
-    include_exact: bool,
-) -> Option<(&'a ObjectKey, &'a StoredEntry)> {
-    let prefix = prefix?;
-    let prefix_gt_after = after.is_some_and(|after| prefix.as_str() > after);
-    if !memory_step::listing_exact_admitted(include_exact, after.is_some(), prefix_gt_after) {
-        return None;
+    fn remove(&mut self, key: &ObjectKey) -> Result<()> {
+        self.writable()?;
+        let (_, generation) = self.get(key)?;
+        immediate(key, self.bytes.delete(key.as_str(), Some(generation)))?;
+        self.versions.remove(key);
+        Ok(())
     }
-    objects.get_key_value(prefix)
+
+    fn owned(&self, key: &ObjectKey, creator: Creator) -> Option<BlobMeta> {
+        self.versions.get(key).filter(|v| v.creator.as_ref() == Some(&creator)).map(|v| v.meta.clone())
+    }
 }
 
 #[derive(Clone, Copy)]
-enum Tagging {
-    /// Distinct monotonic tag per write (models GCS generation / Azure server ETag / local FS).
-    Monotonic,
-    /// Deterministic strong quoted digest of the stored bytes (models S3 single-PUT MD5 ETag,
-    /// reproducing `A -> B -> A` and `A -> delete -> A` tag aliasing).
-    ContentSha256,
-}
+enum Tags { Generation, Content, ReadBack }
 
-/// Passive in-memory [`BlobStore`] + [`BlobRetirement`] implementation for deterministic tests.
 pub struct MemoryBlobStore {
     namespace: NamespaceId,
     state: Mutex<State>,
-    next_tag: AtomicU64,
-    report_sha256: bool,
-    tagging: Tagging,
+    tags: Tags,
 }
 
 impl MemoryBlobStore {
-    pub fn new(namespace: impl Into<String>) -> Arc<Self> {
-        Arc::new(Self {
-            namespace: NamespaceId::from_probe(namespace),
-            state: Mutex::default(),
-            next_tag: AtomicU64::new(1),
-            report_sha256: true,
-            tagging: Tagging::Monotonic,
-        })
+    fn mount(namespace: impl Into<String>, tags: Tags) -> Arc<Self> {
+        Arc::new(Self { namespace: NamespaceId::from_probe(namespace), state: Mutex::default(), tags })
     }
 
-    pub fn without_native_sha256(namespace: impl Into<String>) -> Arc<Self> {
-        Arc::new(Self {
-            namespace: NamespaceId::from_probe(namespace),
-            state: Mutex::default(),
-            next_tag: AtomicU64::new(1),
-            report_sha256: false,
-            tagging: Tagging::Monotonic,
-        })
+    pub fn new(namespace: impl Into<String>) -> Arc<Self> { Self::mount(namespace, Tags::Generation) }
+    pub fn without_native_sha256(namespace: impl Into<String>) -> Arc<Self> { Self::mount(namespace, Tags::ReadBack) }
+    pub fn content_tagged(namespace: impl Into<String>) -> Arc<Self> { Self::mount(namespace, Tags::Content) }
+
+    pub fn fork_snapshot(&self) -> Arc<Self> {
+        Arc::new(Self { namespace: self.namespace.clone(), state: Mutex::new(self.state.lock().clone()), tags: self.tags })
     }
 
-    /// An in-memory store whose conditional-write tags are deterministic content digests of the
-    /// stored bytes (modeling S3 single-PUT ETags, where `A -> B -> A` and `A -> delete -> A`
-    /// reproduce the exact same `Tag` while still minting distinct physical version IDs).
-    pub fn content_tagged(namespace: impl Into<String>) -> Arc<Self> {
-        Arc::new(Self {
-            namespace: NamespaceId::from_probe(namespace),
-            state: Mutex::default(),
-            next_tag: AtomicU64::new(1),
-            report_sha256: true,
-            tagging: Tagging::ContentSha256,
-        })
+    #[cfg(test)]
+    pub fn set_clock_micros(&self, now: i64) { self.state.lock().now = now; }
+
+    fn write(
+        &self, state: &mut State, key: &ObjectKey, bytes: Bytes, condition: Condition, creator: Option<Creator>,
+    ) -> Result<Tag> {
+        let revision = state.next()?;
+        let size = bytes.len() as u64;
+        let digest = sha256(&bytes);
+        let tag = match self.tags {
+            Tags::Generation | Tags::ReadBack => Tag(format!("etag-{revision}")),
+            Tags::Content => Tag(format!("\"{:x}\"", <sha2::Sha256 as sha2::Digest>::digest(&bytes))),
+        };
+        let version = PhysicalObjectVersion {
+            namespace: ObjectNamespace { bucket: self.namespace.to_string(), endpoint: Some("memory:".into()), region: None },
+            key: key.to_string(), version: format!("v-{revision}"),
+        };
+        let meta = BlobMeta { key: key.clone(), size, tag: tag.clone(), version: Some(version),
+            sha256: (!matches!(self.tags, Tags::ReadBack)).then_some(digest) };
+        let hold = None;
+        immediate(key, state.writable()?.put_if(key.as_str(), bytes, condition))?;
+        state.versions.insert(key.clone(), Version { meta, hold, creator });
+        Ok(tag)
+    }
+
+    fn create_as(&self, state: &mut State, key: &ObjectKey, bytes: Bytes, creator: Option<Creator>) -> Result<CreateOutcome> {
+        match self.write(state, key, bytes, Condition::Absent, creator) {
+            Ok(tag) => Ok(CreateOutcome::Created(tag)),
+            Err(Error::RegisterChanged { .. }) => Ok(CreateOutcome::Occupied),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn stage_id(&self, token: &UploadToken) -> Result<Uuid> {
+        token.verify_namespace(&self.namespace)?;
+        token.body(STAGED_UPLOAD).and_then(|body| Uuid::from_slice(body).ok())
+            .ok_or_else(|| Error::Unsent("Invalid memory upload".into()))
+    }
+
+    fn fork_id(&self, token: &ForkUploadToken) -> Result<Uuid> {
+        token.verify_namespace(&self.namespace)?;
+        token.body(FORK_UPLOAD).and_then(|body| Uuid::from_slice(body).ok())
+            .ok_or_else(|| Error::Unsent("Invalid fork upload".into()))
     }
 
     pub fn open_with_retirement(
@@ -215,405 +206,153 @@ impl MemoryBlobStore {
         Ok((OpenedProvider::from_probed(clock, probed.profile, Arc::clone(&decorated), decorated, root)?, retirement))
     }
 
-    #[cfg(test)]
-    pub fn set_clock_micros(&self, now_micros: i64) {
-        self.state.lock().now = now_micros;
-    }
-
-    /// Forks an independent CoW snapshot of this in-memory blob store.
-    /// Every stored [`Bytes`] payload is shared by reference count with zero byte copying, while
-    /// future writes, deletes, holds, and tags in either store stay completely isolated.
-    pub fn fork_snapshot(&self) -> Arc<Self> {
-        let state = self.state.lock();
-        Arc::new(Self {
-            namespace: self.namespace.clone(),
-            state: Mutex::new(State {
-                objects: state.objects.clone(),
-                staged: state.staged.clone(),
-                fork_allocations: state.fork_allocations.clone(),
-                now: state.now,
-            }),
-            next_tag: AtomicU64::new(self.next_tag.load(Ordering::Relaxed)),
-            report_sha256: self.report_sha256,
-            tagging: self.tagging,
-        })
-    }
-
-    fn physical_version(&self, key: &ObjectKey, version: &str) -> PhysicalObjectVersion {
-        PhysicalObjectVersion {
-            namespace: ObjectNamespace {
-                bucket: self.namespace.to_string(),
-                endpoint: Some("memory:".into()),
-                region: None,
-            },
-            key: key.to_string(),
-            version: version.to_owned(),
-        }
-    }
-
-    fn mint_entry(&self, bytes: Bytes, creator: Option<Creator>, digest: OnceCell<[u8; 32]>) -> StoredEntry {
-        let seq = self.next_tag.fetch_add(1, Ordering::Relaxed);
-        let tag = match self.tagging {
-            Tagging::Monotonic => Tag(format!("etag-{seq}")),
-            Tagging::ContentSha256 => {
-                let digest = *digest.get_or_init(|| sha256(&bytes));
-                let mut hex = String::with_capacity(66);
-                hex.push('"');
-                for byte in digest {
-                    use std::fmt::Write as _;
-                    let _ = write!(&mut hex, "{byte:02x}");
-                }
-                hex.push('"');
-                Tag(hex)
-            }
-        };
-        StoredEntry { bytes, digest, tag, version_id: format!("v-{seq}"), hold_until: None, creator }
-    }
-
-    fn meta_of(&self, key: &ObjectKey, entry: &StoredEntry) -> BlobMeta {
-        BlobMeta {
-            key: key.clone(),
-            size: entry.bytes.len() as u64,
-            tag: entry.tag.clone(),
-            sha256: self.report_sha256.then(|| entry.sha256()),
-            version: Some(self.physical_version(key, &entry.version_id)),
-        }
-    }
-
-    fn parse_token(&self, token: &UploadToken) -> Result<Uuid> {
-        token.verify_namespace(&self.namespace)?;
-        token.body(STAGED_UPLOAD)
-            .and_then(|body| Uuid::from_slice(body).ok())
-            .ok_or_else(|| Error::Unsent("invalid memory upload token".into()))
-    }
-
-    fn fork_allocation(&self, token: &ForkUploadToken) -> Result<Uuid> {
-        token.verify_namespace(&self.namespace)?;
-        token.body(FORK_UPLOAD)
-            .and_then(|body| Uuid::from_slice(body).ok())
-            .ok_or_else(|| Error::Unsent("invalid memory fork handle".into()))
-    }
-
-    fn create_staged_object(
-        &self,
-        objects: &mut BTreeMap<ObjectKey, StoredEntry>,
-        staged: &mut BTreeMap<Uuid, StagedEntry>,
-        id: Uuid,
-        token: &UploadToken,
-    ) -> Result<CreateOutcome> {
-        let Some(staged_entry) = staged.get_mut(&id) else {
-            return Err(Error::MissingObject(token.key().to_string()));
-        };
-        staged_entry.completed = true;
-        let op = Creator::Staged(UploadOperationId::from_uuid(id));
-        let entry = self.mint_entry(staged_entry.bytes.clone(), Some(op), OnceCell::new());
-        let tag = entry.tag.clone();
-        objects.insert(staged_entry.key.clone(), entry);
-        Ok(CreateOutcome::Created(tag))
-    }
 }
 
 #[async_trait]
 impl BlobStore for MemoryBlobStore {
-    fn namespace(&self) -> &NamespaceId {
-        &self.namespace
-    }
+    fn namespace(&self) -> &NamespaceId { &self.namespace }
+    fn certifies_tagged_absence(&self) -> bool { true }
 
     async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
-        let mut state = self.state.lock();
-        if !memory_step::create_admitted(state.objects.contains_key(key)) {
-            return Ok(CreateOutcome::Occupied);
-        }
-        let entry = self.mint_entry(bytes, None, OnceCell::new());
-        let tag = entry.tag.clone();
-        state.objects.insert(key.clone(), entry);
-        Ok(CreateOutcome::Created(tag))
+        self.create_as(&mut self.state.lock(), key, bytes, None)
     }
 
     async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
         let mut state = self.state.lock();
-        let matches = state.objects.get(key).map(|existing| &existing.tag == tag);
-        if !memory_step::replace_tag_matches(matches.is_some(), matches.unwrap_or(false)) {
-            return Ok(ReplaceOutcome::Conflict);
-        }
-        let Some(existing) = state.objects.get_mut(key) else {
-            return Ok(ReplaceOutcome::Conflict);
-        };
-        let mut replacement = self.mint_entry(bytes, None, OnceCell::new());
-        replacement.hold_until = existing.hold_until;
-        *existing = replacement;
-        Ok(ReplaceOutcome::Replaced(existing.tag.clone()))
+        if !state.versions.get(key).is_some_and(|v| &v.meta.tag == tag) { return Ok(ReplaceOutcome::Conflict); }
+        state.writable()?;
+        let generation = state.get(key)?.1;
+        self.write(&mut state, key, bytes, Condition::Matches(generation), None).map(ReplaceOutcome::Replaced)
     }
 
     async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
         let mut state = self.state.lock();
-        let existing = state.objects.get(key);
-        match memory_step::delete_tagged_action(existing.is_some(), existing.is_some_and(|e| &e.tag == tag)) {
-            DeleteAction::Missing => Ok(DeleteOutcome::Missing),
-            DeleteAction::Delete => {
-                state.objects.remove(key);
-                Ok(DeleteOutcome::Deleted)
-            }
-            DeleteAction::Conflict => Ok(DeleteOutcome::Conflict),
-        }
+        let Some(version) = state.versions.get(key) else { return Ok(DeleteOutcome::Missing) };
+        if version.meta.tag != *tag { return Ok(DeleteOutcome::Conflict); }
+        state.remove(key)?;
+        Ok(DeleteOutcome::Deleted)
     }
 
-    async fn read(
-        &self,
-        key: &ObjectKey,
-        range: Option<Range<u64>>,
-        ctx: &ReadContext,
-    ) -> Result<Bytes> {
-        if let Some(lease) = ctx.lease() {
-            lease.check()?;
-        }
-        let state = self.state.lock();
-        let entry = state
-            .objects
-            .get(key)
-            .ok_or_else(|| Error::MissingObject(key.to_string()))?;
-        slice_entry_bytes(key, &entry.bytes, range)
+    async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> Result<Bytes> {
+        if let Some(lease) = ctx.lease() { lease.check()?; }
+        Ok(self.observe_read(key, range).await?.0)
     }
 
     async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> {
-        if let Some(lease) = ctx.lease() {
-            lease.check()?;
-        }
-        let state = self.state.lock();
-        let entry = state
-            .objects
-            .get(key)
-            .ok_or_else(|| Error::MissingObject(key.to_string()))?;
-        Ok(self.meta_of(key, entry))
+        if let Some(lease) = ctx.lease() { lease.check()?; }
+        Ok(self.state.lock().version(key)?.meta.clone())
     }
 
-    async fn get_tagged(
-        &self,
-        key: &ObjectKey,
-        ctx: &ReadContext,
-    ) -> Result<Option<(Bytes, Tag)>> {
-        if let Some(lease) = ctx.lease() {
-            lease.check()?;
-        }
+    async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> {
+        if let Some(lease) = ctx.lease() { lease.check()?; }
         let state = self.state.lock();
-        Ok(state.objects.get(key).map(|entry| (entry.bytes.clone(), entry.tag.clone())))
+        let Some(version) = state.versions.get(key) else { return Ok(None) };
+        Ok(Some((state.get(key)?.0, version.meta.tag.clone())))
     }
 
-    async fn list_page(
-        &self,
-        prefix: Option<&ObjectKey>,
-        continuation: Option<&ListContinuation>,
-        limit: usize,
-        ctx: &ReadContext,
-    ) -> Result<ListPage> {
-        if let Some(lease) = ctx.lease() {
-            lease.check()?;
-        }
+    async fn list_page(&self, prefix: Option<&ObjectKey>, after: Option<&ListContinuation>, limit: usize, ctx: &ReadContext) -> Result<ListPage> {
+        if let Some(lease) = ctx.lease() { lease.check()?; }
         let state = self.state.lock();
-        let after = continuation.map(ListContinuation::as_str);
-        let size = PageSize(limit);
-        let page = Page::cut(
-            state.listing(prefix, after, true).take(size.ask()).map(|(key, entry)| self.meta_of(key, entry)).collect(), size,
-        );
-        let next = page.resume().map(|last| ListContinuation::new(last.key.as_str()));
-        Ok(ListPage { entries: page.into_items(), next })
+        let keys = state.versions.keys().filter(|key| prefix.is_none_or(|p| key.is_under(p))).cloned();
+        let (page, next) = provider::page(keys, after, limit);
+        let entries = page.into_iter().map(|key| state.version(&key).map(|v| v.meta.clone())).collect::<Result<_>>()?;
+        Ok(ListPage { entries, next })
     }
 
-    async fn list_children(
-        &self, prefix: &ObjectKey, request: ChildRequest, ctx: &ReadContext,
-    ) -> Result<ChildPage> {
-        if let Some(lease) = ctx.lease() {
-            lease.check()?;
-        }
-        let max = const { NonZeroUsize::new(DEFAULT_LIST_PAGE_LIMIT).unwrap() };
-        let (limit, continuation) = request.provider_page(max, prefix)?;
-        let directory = format!("{prefix}/");
-        let state = self.state.lock();
-        let mut lower = child_lower_bound(&directory, continuation.as_ref());
-        let mut keys = Vec::new();
-        let mut child_prefixes = Vec::new();
-        let mut last = None;
-        for index in 0..=limit.get() {
-            let Some((key, name)) = next_child_entry(&state.objects, &lower, &directory) else { break };
-            if memory_step::child_page_reached_limit(index, limit.get()) {
-                let last = last.ok_or_else(|| Error::Task("a full page of children holds none".into()))?;
-                let tail = ChildTail::More(ChildCursor::Provider(last));
-                return Ok(ChildPage { keys, child_prefixes, unreadable: 0, missing_names: false, tail });
-            }
-            let cursor = push_child_entry(&directory, key, name, &mut keys, &mut child_prefixes);
-            lower = child_lower_bound(&directory, Some(&cursor));
-            last = Some(cursor);
-        }
-        Ok(ChildPage { keys, child_prefixes, unreadable: 0, missing_names: false, tail: ChildTail::End })
+    async fn list_children(&self, prefix: &ObjectKey, request: ChildRequest, ctx: &ReadContext) -> Result<ChildPage> {
+        if let Some(lease) = ctx.lease() { lease.check()?; }
+        provider::children(self.state.lock().versions.keys(), prefix, request)
     }
 
     async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
-        let bytes = match payload {
-            StagePayload::Bytes(bytes) => bytes,
-            StagePayload::File(path) => {
-                Bytes::from(crate::object::read_staged_file(&path).await.map_err(|e| Error::io(&path, e))?)
-            }
-        };
-        let id = Uuid::from_u128(
-            0xB10B_57A6_0000_0000_0000_0000_0000_0000
-                | u128::from(self.next_tag.fetch_add(1, Ordering::Relaxed)),
-        );
-        self.state.lock().staged.insert(
-            id,
-            StagedEntry { key: key.clone(), bytes, aborted: false, completed: false },
-        );
+        let bytes = payload.into_bytes().await?;
+        let mut state = self.state.lock();
+        let id = Uuid::from_u128(u128::from(state.next()?));
+        state.stages.insert(id, (key.clone(), Stage::Ready(bytes)));
         Ok(UploadToken::mint(self.namespace.clone(), key.clone(), STAGED_UPLOAD, id.as_bytes()))
     }
 
     async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> {
-        let id = self.parse_token(token)?;
+        let id = self.stage_id(token)?;
+        let key = token.key();
         let mut state = self.state.lock();
-        let State { objects, staged, .. } = &mut *state;
-        let action = match staged.get(&id) {
-            None => memory_step::staged_complete_action(false, false, false, false),
-            Some(entry) => memory_step::staged_complete_action(
-                true, entry.aborted, entry.completed, objects.contains_key(&entry.key),
-            ),
+        let creator = Creator::Staged(id);
+        let bytes = match state.stages.get(&id).filter(|(k, _)| k == key).map(|(_, stage)| stage) {
+            Some(Stage::Ready(bytes)) => bytes.clone(),
+            Some(Stage::Published) => return state.owned(key, creator).map(|m| CreateOutcome::Created(m.tag))
+                .ok_or_else(|| Error::Closed("Completed upload no longer owns its key".into())),
+            Some(Stage::Cancelled) | None => return Err(Error::Closed("Inactive upload".into())),
         };
-        match action {
-            CompleteAction::Missing => Err(Error::MissingObject(token.key().to_string())),
-            CompleteAction::Aborted => Err(Error::Closed("staged upload was aborted".into())),
-            CompleteAction::AlreadyCompleted => settle_completed_by_id(objects, staged, id, token),
-            CompleteAction::Occupied => Ok(CreateOutcome::Occupied),
-            CompleteAction::Create => self.create_staged_object(objects, staged, id, token),
-        }
+        let outcome = self.create_as(&mut state, key, bytes, Some(creator))?;
+        if matches!(outcome, CreateOutcome::Created(_)) { state.stages.insert(id, (key.clone(), Stage::Published)); }
+        Ok(outcome)
     }
 
     async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> {
-        let id = self.parse_token(token)?;
+        let id = self.stage_id(token)?;
         let mut state = self.state.lock();
-        let State { objects, staged, .. } = &mut *state;
-        let action = match staged.get(&id) {
-            None => memory_step::staged_abort_action(false, false, false),
-            Some(entry) => memory_step::staged_abort_action(true, entry.aborted, entry.completed),
-        };
-        match action {
-            AbortAction::Revoke => {
-                if let Some(entry) = staged.get_mut(&id) {
-                    entry.aborted = true;
-                }
-                Ok(AbortOutcome::Revoked)
-            }
-            AbortAction::CheckCompleted => {
-                let completed = staged.get(&id).and_then(|entry| {
-                    let op = Creator::Staged(UploadOperationId::from_uuid(id));
-                    objects.get(&entry.key)
-                        .filter(|stored| memory_step::staged_completed_matches(true, entry.completed, stored.creator == Some(op.clone()), stored.bytes == entry.bytes))
-                        .map(|stored| self.meta_of(&entry.key, stored))
-                });
-                Ok(AbortOutcome::AlreadyEnded { completed })
-            }
-            AbortAction::AlreadyEnded => Ok(AbortOutcome::AlreadyEnded { completed: None }),
+        let (key, stage) = state.stages.get_mut(&id).ok_or_else(|| Error::MissingObject(token.key().to_string()))?;
+        if key != token.key() { return Err(Error::InvalidKey(token.key().to_string())); }
+        if matches!(stage, Stage::Ready(_)) {
+            *stage = Stage::Cancelled;
+            return Ok(AbortOutcome::Revoked);
         }
+        Ok(AbortOutcome::AlreadyEnded { completed: state.owned(token.key(), Creator::Staged(id)) })
     }
 
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> {
-        let id = self.parse_token(token)?;
-        let state = self.state.lock();
-        let Some(staged) = state.staged.get(&id) else {
-            return Ok(None);
-        };
-        let op = Creator::Staged(UploadOperationId::from_uuid(id));
-        Ok(state.objects.get(&staged.key)
-            .filter(|entry| memory_step::staged_completed_matches(true, staged.completed, entry.creator == Some(op.clone()), entry.bytes == staged.bytes))
-            .map(|entry| self.meta_of(&staged.key, entry)))
+        let id = self.stage_id(token)?;
+        Ok(self.state.lock().owned(token.key(), Creator::Staged(id)))
     }
 
-    async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, _size: u64) -> Result<ForkUploadToken> {
-        let allocation = Uuid::from_u128(
-            0xB10B_F09C_0000_0000_0000_0000_0000_0000
-                | u128::from(self.next_tag.fetch_add(1, Ordering::Relaxed)),
-        );
-        let token = ForkUploadToken::mint(id, self.namespace.clone(), key.clone(), FORK_UPLOAD, allocation.as_bytes());
-        self.state.lock().fork_allocations.insert(allocation, token.clone());
+    async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, _: u64) -> Result<ForkUploadToken> {
+        let mut state = self.state.lock();
+        let handle = Uuid::from_u128(u128::from(state.next()?));
+        let token = ForkUploadToken::mint(id, self.namespace.clone(), key.clone(), FORK_UPLOAD, handle.as_bytes());
+        state.forks.insert(handle, token.clone());
         Ok(token)
     }
 
-    async fn transfer_fork(
-        &self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject,
-    ) -> Result<ForkReply<CreateOutcome>> {
-        let allocation = self.fork_allocation(token)?;
-        let key = token.key();
-        let bytes = payload.into_verified_bytes(key, expected).await?;
+    async fn transfer_fork(&self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject) -> Result<ForkReply<CreateOutcome>> {
+        let id = self.fork_id(token)?;
+        let bytes = payload.into_verified_bytes(token.key(), expected).await?;
         let mut state = self.state.lock();
-        let matches = state.fork_allocations.get(&allocation) == Some(token);
-        match memory_step::fork_transfer_action(matches, state.objects.contains_key(key)) {
-            ForkTransferAction::Closed => Err(Error::Closed("fork upload was cancelled or consumed".into())),
-            ForkTransferAction::Occupied => {
-                state.fork_allocations.remove(&allocation);
-                Ok(token.reply(expected, CreateOutcome::Occupied))
-            }
-            ForkTransferAction::Create => {
-                state.fork_allocations.remove(&allocation);
-                let entry = self.mint_entry(bytes, Some(Creator::Fork(token.clone())), OnceCell::from(expected.sha256));
-                let tag = entry.tag.clone();
-                state.objects.insert(key.clone(), entry);
-                Ok(token.reply(expected, CreateOutcome::Created(tag)))
-            }
-        }
+        if state.forks.get(&id) != Some(token) { return Err(Error::Closed("Inactive fork upload".into())); }
+        state.forks.remove(&id);
+        let answer = self.create_as(&mut state, token.key(), bytes, Some(Creator::Fork(token.clone())))?;
+        Ok(token.reply(expected, answer))
     }
 
     async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkReply<ForkCancellation, ()>> {
-        let allocation = self.fork_allocation(token)?;
+        let id = self.fork_id(token)?;
         let mut state = self.state.lock();
-        let recorded = state.fork_allocations.get(&allocation);
-        match memory_step::fork_cancel_action(recorded.is_some(), recorded == Some(token)) {
-            ForkCancelAction::InvalidKey => return Err(Error::InvalidKey(token.key().to_string())),
-            ForkCancelAction::RemoveAndFence => { state.fork_allocations.remove(&allocation); }
-            ForkCancelAction::AlreadyGone => {}
-        }
+        if state.forks.get(&id).is_some_and(|held| held != token) { return Err(Error::InvalidKey(token.key().to_string())); }
+        state.forks.remove(&id);
         Ok(token.reply((), ForkCancellation::Fenced))
     }
 
-    async fn completed_fork(
-        &self,
-        token: &ForkUploadToken,
-        expected: ExpectedObject,
-    ) -> Result<ForkReply<Option<BlobMeta>>> {
-        self.fork_allocation(token)?;
-        let op = Creator::Fork(token.clone());
+    async fn completed_fork(&self, token: &ForkUploadToken, expected: ExpectedObject) -> Result<ForkReply<Option<BlobMeta>>> {
+        self.fork_id(token)?;
         let state = self.state.lock();
-        let observed = state
-            .objects
-            .get(token.key())
-            .filter(|entry| {
-                memory_step::fork_completed_matches(
-                    entry.creator == Some(op.clone()),
-                    expected.check(token.key(), entry.sha256(), entry.bytes.len() as u64).is_ok(),
-                )
-            })
-            .map(|entry| self.meta_of(token.key(), entry));
-        Ok(token.reply(expected, observed))
+        let owned = state.owned(token.key(), Creator::Fork(token.clone()));
+        if let Some(meta) = &owned {
+            let bytes = state.get(token.key())?.0;
+            if expected.check(token.key(), sha256(&bytes), meta.size).is_err() { return Ok(token.reply(expected, None)); }
+        }
+        Ok(token.reply(expected, owned))
     }
-    fn certifies_tagged_absence(&self) -> bool { true }
 }
 
 #[async_trait]
 impl BlobRetirement for MemoryBlobStore {
-    fn namespace(&self) -> &NamespaceId {
-        &self.namespace
-    }
+    fn namespace(&self) -> &NamespaceId { &self.namespace }
 
     async fn erase(&self, key: &ObjectKey) -> Result<EraseOutcome> {
         let mut state = self.state.lock();
-        let now = state.now;
-        let hold = state.objects.get(key).and_then(|entry| entry.hold_until);
-        if memory_step::hold_blocks_erase(
-            state.objects.contains_key(key),
-            hold.is_some(),
-            hold.map_or(0, |t| t.0),
-            now,
-        ) {
-            if let Some(until) = hold {
-                return Ok(EraseOutcome::Held { until });
-            }
+        if let Some(version) = state.versions.get(key) {
+            if let Some(until) = version.hold.filter(|t| t.0 > state.now) { return Ok(EraseOutcome::Held { until }); }
+            state.remove(key)?;
         }
-        state.objects.remove(key);
         Ok(EraseOutcome::Settled)
     }
 
@@ -628,163 +367,58 @@ impl VersionInventory for MemoryBlobStore {
         self.head(key, &ReadContext::foreground()).await
     }
 
-    async fn observe_read(
-        &self,
-        key: &ObjectKey,
-        range: Option<Range<u64>>,
-    ) -> Result<(Bytes, Option<PhysicalObjectVersion>)> {
+    async fn observe_read(&self, key: &ObjectKey, range: Option<Range<u64>>) -> Result<(Bytes, Option<PhysicalObjectVersion>)> {
         let state = self.state.lock();
-        let entry = state
-            .objects
-            .get(key)
-            .ok_or_else(|| Error::MissingObject(key.to_string()))?;
-        let bytes = slice_entry_bytes(key, &entry.bytes, range)?;
-        Ok((bytes, Some(self.physical_version(key, &entry.version_id))))
+        let meta = &state.version(key)?.meta;
+        let bytes = match range {
+            None => state.get(key)?.0,
+            Some(r) if r.start > r.end || r.end > meta.size => return Err(Error::InvalidRange {
+                key: key.to_string(), start: r.start, end: r.end, length: meta.size,
+            }),
+            Some(r) if r.is_empty() => Bytes::new(),
+            Some(r) => immediate(key, state.bytes.range_get(key.as_str(), r))?
+                .ok_or_else(|| Error::MissingObject(key.to_string()))?,
+        };
+        Ok((bytes, meta.version.clone()))
     }
 
-    async fn list_versions(
-        &self,
-        prefix: Option<&ObjectKey>,
-        continuation: Option<&ListContinuation>,
-        limit: usize,
-    ) -> Result<VersionPage> {
+    async fn list_versions(&self, prefix: Option<&ObjectKey>, continuation: Option<&ListContinuation>, limit: usize) -> Result<VersionPage> {
         let page = self.list_page(prefix, continuation, limit, &ReadContext::foreground()).await?;
-        Ok(VersionPage {
-            entries: page
-                .entries
-                .into_iter()
-                .map(|m| VersionEntry {
-                    version: m.version.unwrap_or_else(|| self.physical_version(&m.key, "v-0")),
-                    key: m.key,
-                    size: m.size,
-                    is_latest: true,
-                    is_delete_marker: false,
-                })
-                .collect(),
-            next: page.next,
-        })
+        let entries = page.entries.into_iter().map(|meta| {
+            let version = meta.version.ok_or_else(|| Error::InvalidInventory { key: meta.key.to_string() })?;
+            Ok(VersionEntry { key: meta.key, version, size: meta.size, is_latest: true, is_delete_marker: false })
+        }).collect::<Result<_>>()?;
+        Ok(VersionPage { entries, next: page.next })
     }
 }
 
 #[async_trait]
 impl RetentionHolds for MemoryBlobStore {
-    async fn place_hold(
-        &self,
-        key: &ObjectKey,
-        version: &PhysicalObjectVersion,
-        retain_until: Timestamp,
-    ) -> Result<()> {
+    async fn place_hold(&self, key: &ObjectKey, version: &PhysicalObjectVersion, until: Timestamp) -> Result<()> {
         let mut state = self.state.lock();
-        let entry = state
-            .objects
-            .get_mut(key)
-            .ok_or_else(|| Error::MissingObject(key.to_string()))?;
-        if !memory_step::hold_version_matches(self.physical_version(key, &entry.version_id) == *version) {
-            return Err(Error::ConflictingObject(key.to_string()));
-        }
-        entry.hold_until = Some(retain_until);
+        let current = state.versions.get_mut(key).ok_or_else(|| Error::MissingObject(key.to_string()))?;
+        if current.meta.version.as_ref() != Some(version) { return Err(Error::ConflictingObject(key.to_string())); }
+        current.hold = Some(until);
         Ok(())
     }
-}
-
-fn slice_entry_bytes(key: &ObjectKey, bytes: &Bytes, range: Option<Range<u64>>) -> Result<Bytes> {
-    let Some(range) = range else { return Ok(bytes.clone()); };
-    let len = bytes.len() as u64;
-    if !memory_step::read_range_valid(range.start, range.end, len) {
-        return Err(Error::InvalidRange {
-            key: key.to_string(),
-            start: range.start,
-            end: range.end,
-            length: len,
-        });
-    }
-    Ok(bytes.slice(range.start as usize..range.end as usize))
-}
-
-fn child_lower_bound(directory: &str, cursor: Option<&ListContinuation>) -> Bound<String> {
-    let Some(cursor) = cursor.filter(|cursor| cursor.as_str().starts_with(directory)) else {
-        return Bound::Included(directory.to_owned());
-    };
-    let name = cursor.as_str();
-    if let Some(base) = name.strip_suffix('/') {
-        // The byte after '/' in key order skips the entire collapsed subtree.
-        Bound::Included(format!("{base}0"))
-    } else {
-        Bound::Excluded(name.to_owned())
-    }
-}
-
-fn next_child_entry<'a>(
-    objects: &'a BTreeMap<ObjectKey, StoredEntry>,
-    lower: &Bound<String>,
-    directory: &str,
-) -> Option<(&'a ObjectKey, &'a str)> {
-    let bound = match lower {
-        Bound::Included(name) => Bound::Included(name.as_str()),
-        Bound::Excluded(name) => Bound::Excluded(name.as_str()),
-        Bound::Unbounded => Bound::Unbounded,
-    };
-    let (key, _) = objects.range::<str, _>((bound, Bound::Unbounded)).next()?;
-    let name = key.as_str().strip_prefix(directory)?;
-    Some((key, name))
-}
-
-fn push_child_entry(
-    directory: &str,
-    key: &ObjectKey,
-    name: &str,
-    keys: &mut Vec<ObjectKey>,
-    child_prefixes: &mut Vec<String>,
-) -> ListContinuation {
-    match name.split_once('/') {
-        Some((child, _)) => {
-            child_prefixes.push(child.to_owned());
-            ListContinuation::new(format!("{directory}{child}/"))
-        }
-        None => {
-            keys.push(key.clone());
-            ListContinuation::new(key.as_str())
-        }
-    }
-}
-
-fn settle_completed_by_id(
-    objects: &BTreeMap<ObjectKey, StoredEntry>,
-    staged: &BTreeMap<Uuid, StagedEntry>,
-    id: Uuid,
-    token: &UploadToken,
-) -> Result<CreateOutcome> {
-    let Some(entry) = staged.get(&id) else {
-        return Err(Error::MissingObject(token.key().to_string()));
-    };
-    settle_completed_staged(objects, id, entry)
-}
-
-fn settle_completed_staged(
-    objects: &BTreeMap<ObjectKey, StoredEntry>,
-    id: Uuid,
-    staged: &StagedEntry,
-) -> Result<CreateOutcome> {
-    let op = Creator::Staged(UploadOperationId::from_uuid(id));
-    let observation = match objects.get(&staged.key) {
-        Some(entry) => crate::publish::EndedUploadObservation::Present {
-            tag: entry.tag.clone(),
-            content_matches: entry.bytes == staged.bytes,
-            operation_matches: entry.creator == Some(op),
-        },
-        None => crate::publish::EndedUploadObservation::Absent,
-    };
-    crate::publish::settle_ended_upload_observation(
-        &staged.key,
-        observation,
-        "staged upload ended without creating the occupying object",
-        "staged upload already completed and key is absent",
-    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::num::NonZeroUsize;
+    use crate::ChildTail;
+
+    #[tokio::test]
+    async fn snapshot_retains_tags_when_a_sibling_is_erased() {
+        let source = MemoryBlobStore::new("snapshot");
+        let key = ObjectKey::new("a").unwrap();
+        let bytes = Bytes::from_static(b"first");
+        let CreateOutcome::Created(tag) = source.create(&key, bytes.clone()).await.unwrap() else { panic!() };
+        let fork = source.fork_snapshot();
+        source.erase(&key).await.unwrap();
+        assert_eq!(fork.get_tagged(&key, &ReadContext::foreground()).await.unwrap(), Some((bytes, tag)));
+    }
 
     #[tokio::test]
     async fn staged_reads_share_the_original_allocation_across_replacement() {

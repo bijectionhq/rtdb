@@ -1,35 +1,22 @@
-//! Amazon S3 byte provider leaf (Pass L §3.1, §3.5). `rtdb-aws-dr` holds the KMS keystore and the recovery witness.
-//!
-//! Single native `aws-sdk-s3` client stack over the host-supplied [`credential_port::S3CredentialPort`], which [`aws_credentials`] implements
-//! over the provider that the process bound.
-//! Reads no environment, assumes no `"us-east-1"` region, and probes capabilities once at open.
+//! RTDB deployment credentials, provider mounts and issuer register reads on S3.
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+mod open;
 pub mod acts;
 pub mod registers;
 pub mod aws_credentials;
-pub mod blob_store;
 pub mod credential_port;
 pub mod errors;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod blob_store_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-mod version_step;
-
-pub use version_step::valid_object_version;
 
 use std::sync::Arc;
 
 use rtdb_blob::{IoRegion, OpenedProvider, RetirementHandle, StorageRoot, error::Result};
 use rtdb_outbound::AwsHttpClient;
 use serde::{Deserialize, Serialize};
-
-pub use blob_store::S3BlobStore;
 
 /// Leaf-owned configuration schema for Amazon S3 (Pass L §3.1, I12-34).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,7 +49,7 @@ impl S3Config {
         io: Arc<IoRegion>,
         storage_root: &StorageRoot,
     ) -> Result<OpenedProvider> {
-        blob_store::open_provider(self, http, credentials, io, storage_root).await
+        open::probe(self, http, credentials, io).await?.open(storage_root)
     }
 
     /// Opens the retirement handle moved only to pass D's collector, using the retirement authority's
@@ -74,6 +61,6 @@ impl S3Config {
         io: Arc<IoRegion>,
         storage_root: &StorageRoot,
     ) -> Result<RetirementHandle> {
-        blob_store::open_retirement(self, http, credentials, io, storage_root).await
+        open::probe(self, http, credentials, io).await?.retirement(storage_root)
     }
 }

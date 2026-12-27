@@ -223,7 +223,7 @@ fn unavailable(message: impl rtdb_value::error::Wording) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_blob::{StorageRoot, faulty::Faulty, memory::MemoryBlobStore};
+    use rtdb_blob::{StorageRoot, consulted::Consulted, memory::MemoryBlobStore};
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
     use rtdb_store::register::RegisterStore;
 
@@ -274,7 +274,7 @@ mod tests {
         let effects = DeterministicEffects::new(Seed(1), plan).unwrap();
         let (opened, _) = MemoryBlobStore::new("terminal-trust")
             .open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| {
-                Arc::new(Faulty::new(inner, effects.consultation(), ProcessIdentity::new("control")))
+                Arc::new(Consulted::new(inner, effects.consultation(), ProcessIdentity::new("control")))
             }).unwrap();
         (ControlRecords::on(RegisterStore::new(opened.registers)), effects)
     }

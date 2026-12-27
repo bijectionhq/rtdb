@@ -130,7 +130,7 @@ mod tests {
     use rtdb_value::error::Anomaly;
 
     use super::*;
-    use crate::{faulty::Faulty, memory::MemoryBlobStore};
+    use crate::{consulted::Consulted, memory::MemoryBlobStore};
 
     #[test]
     fn memory_blob_store_and_undecorated_faulty_pass_contract_suite() {
@@ -140,7 +140,7 @@ mod tests {
             let mem = MemoryBlobStore::new("contract-ns");
             exercise(mem.as_ref(), "plain").await;
 
-            let faulty = Faulty::new(Arc::clone(&mem), consultation, ProcessIdentity::new("n1"));
+            let faulty = Consulted::new(Arc::clone(&mem), consultation, ProcessIdentity::new("n1"));
             exercise(&faulty, "decorated").await;
         });
         assert!(!det.trace().is_empty());
@@ -168,7 +168,7 @@ mod tests {
         let det = DeterministicEffects::new(Seed(12), plan).unwrap();
         let consultation = det.consultation();
         det.block_on(async move {
-            let store = Faulty::new(MemoryBlobStore::new("fault-op"), consultation, ProcessIdentity::new("n"));
+            let store = Consulted::new(MemoryBlobStore::new("fault-op"), consultation, ProcessIdentity::new("n"));
             let key = ObjectKey::new("objects/a").unwrap();
             let context = ReadContext::foreground();
             let error = store.get_if_changed(&key, &crate::Tag("old".into()), &context).await.unwrap_err();
@@ -206,7 +206,7 @@ mod tests {
 
         det.block_on(async move {
             let mem = MemoryBlobStore::new("fault-ns");
-            let faulty = Faulty::new(Arc::clone(&mem), consultation, ProcessIdentity::new("n1"));
+            let faulty = Consulted::new(Arc::clone(&mem), consultation, ProcessIdentity::new("n1"));
             let key = ObjectKey::new("k/1").unwrap();
             let ctx = ReadContext::foreground();
             // LoseAck: error returned to caller, yet object landed on inner store.

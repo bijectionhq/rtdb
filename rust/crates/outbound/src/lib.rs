@@ -1,18 +1,10 @@
-//! Outbound HTTP policy, verified TLS, bounded timeouts and the rustls HTTP client.
-//!
-//! [`External`] checks the configured [`EgressPolicy`] for third-party destinations.
-//! [`Infrastructure`] grants exact configured HTTP origins and can mint a typed instance metadata destination.
-//! Connections use the injected network port and a [`NonZeroTimeout`].
-//! With the feature `grpc`, `grpc::GrpcOrigin` opens the channels of gRPC over the same port and the same TLS.
-//!
-//! The crate knows no engine, Cell, control or server type, so a client in another repository can depend on it alone.
-//! `README.adoc` says what such a client supplies.
+//! RTDB grants, injected network ports and response budgets for shared outbound clients.
+//! The typed instance metadata grant always uses its fixed socket.
 #![forbid(unsafe_code)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
-mod connection_pool;
 #[cfg(feature = "aws")]
 mod aws;
 pub mod binding;

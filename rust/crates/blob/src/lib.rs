@@ -10,18 +10,17 @@
 pub mod contract;
 pub mod error;
 #[cfg(any(test, feature = "test-support"))]
-pub mod faulty;
+pub mod consulted;
 #[allow(clippy::indexing_slicing, reason = "A class is an `IoClass` as a number, or a position in the same three classes.")]
 pub mod io_lane;
 pub mod io_region;
 pub mod key;
 pub mod memory;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod memory_step;
 pub mod namespace;
 pub mod object;
 pub mod probe;
 pub mod profile;
+pub mod provider;
 pub mod publish;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_back;
@@ -47,14 +46,14 @@ pub use io_region::{
 };
 pub use key::{FamilySpace, ObjectKey, StorageRoot};
 pub use namespace::NamespaceId;
-pub use logkeeper_proto::{Tag, TaggedObject};
+pub use bijection_object_store::{Tag, TaggedObject};
 pub use upload::{CancelSettlement, ForkCancellation};
 pub use object::{
-    AbortOutcome, BlobMeta, ChildCursor, ChildPage, ChildRequest, ChildTail, Crc32c, CreateOutcome, Dated,
+    AbortOutcome, BlobMeta, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome, Dated,
     DeleteOutcome, EraseOutcome, ExpectedObject, ForkReply, ForkUploadId, ForkUploadToken,
     Gathering, ListContinuation, ListPage, Listing, ListingWalk, Observed, ReadSince, ReplaceOutcome, StagePayload, UPLOAD_OPERATION_METADATA_KEY, Walked,
-    UploadOperationId, UploadToken, crc32c_base64, digest_mismatch, file_sha256, reader_sha256,
-    sha256, strong_entity_tag, wrong_size,
+    UploadOperationId, UploadToken, digest_mismatch, file_sha256, reader_sha256,
+    sha256, wrong_size,
 };
 pub use profile::{
     Durability, Holds, LocalFile, LocalFileReader, LocalFiles, Locality, ProviderProfile,

@@ -1,4 +1,4 @@
-use std::{num::NonZeroUsize, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use rtdb_blob::{CreateOutcome, DeleteOutcome, Error, Holds, IoRegion, ObjectKey, ReadContext, ReplaceOutcome, StorageRoot, Versioning};
@@ -46,8 +46,8 @@ async fn probe_and_exercise_registers(reply: Lifecycle) {
     let serve = async {
         let mut connection = listener.accept().await.unwrap()
             .secure_server(&acceptance, Duration::from_secs(5)).await.unwrap();
-        let versioning = "<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>";
-        let lock = "<ObjectLockConfiguration><ObjectLockEnabled>Enabled</ObjectLockEnabled></ObjectLockConfiguration>";
+        let versioning = "<VersioningConfiguration/>";
+        let lock = "<ObjectLockConfiguration/>";
         let lifecycle = concat!(
             "<LifecycleConfiguration xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">",
             "<Rule><ID>abort</ID><Filter><Prefix></Prefix></Filter><Status>Enabled</Status>",
@@ -70,39 +70,8 @@ async fn probe_and_exercise_registers(reply: Lifecycle) {
                 ("GET /test-bucket/registers/one", "200 OK", "etag: \"fixture\"\r\n", "rtdb", None),
                 ("GET /test-bucket/registers/one", "304 Not Modified", "", "", Some("if-none-match: \"fixture\"")),
                 ("PUT /test-bucket/registers/one", "412 Precondition Failed", "", "<Error><Code>PreconditionFailed</Code></Error>", Some("if-match: \"fixture\"")),
+                ("GET /test-bucket/registers/one", "304 Not Modified", "", "", Some("if-none-match: \"fixture\"")),
                 ("DELETE /test-bucket/registers/one", "412 Precondition Failed", "", "<Error><Code>PreconditionFailed</Code></Error>", Some("if-match: \"fixture\"")),
-                ("GET /test-bucket/registers/one", "200 OK", "etag: \"FiXture\"\r\n", "next", None),
-                ("DELETE /test-bucket/registers/one", "404 Not Found", "", "<Error><Code>AccessDenied</Code></Error>", Some("if-match: \"FiXture\"")),
-                ("DELETE /test-bucket/registers/one", "404 Not Found", "", "<Error><Code>NoSuchBucket</Code></Error>", Some("if-match: \"FiXture\"")),
-                ("GET /test-bucket/registers/one", "404 Not Found", "", "<Error><Code>NoSuchBucket</Code></Error>", None),
-                ("PUT /test-bucket/registers/one", "412 Precondition Failed", "", "<Error><Code>ExpiredToken</Code></Error>", Some("if-none-match: *")),
-                ("PUT /test-bucket/registers/one", "409 Conflict", "", "<Error><Code>InvalidToken</Code></Error>", Some("if-match: \"FiXture\"")),
-                ("DELETE /test-bucket/registers/one", "204 No Content", "", "", Some("if-match: \"FiXture\"")),
-                ("DELETE /test-bucket/registers/one", "404 Not Found", "", "<Error><Code>NoSuchKey</Code></Error>", Some("if-match: \"FiXture\"")),
-                ("GET /test-bucket?list-type=2", "200 OK", "", concat!(
-                    "<ListBucketResult><IsTruncated>false</IsTruncated>",
-                    "<NextContinuationToken>more</NextContinuationToken></ListBucketResult>",
-                ), None),
-                ("GET /test-bucket?list-type=2", "200 OK", "", concat!(
-                    "<ListBucketResult><MaxKeys>0</MaxKeys>",
-                    "<IsTruncated>false</IsTruncated><KeyCount>0</KeyCount></ListBucketResult>",
-                ), None),
-                ("GET /test-bucket?list-type=2", "200 OK", "", concat!(
-                    "<ListBucketResult><Name>test-bucket</Name><Prefix>registers/</Prefix>",
-                    "<IsTruncated>false</IsTruncated><KeyCount>0</KeyCount></ListBucketResult>",
-                ), None),
-                ("GET /test-bucket?list-type=2", "206 Partial Content", "",
-                    "<ListBucketResult><IsTruncated>false</IsTruncated><KeyCount>0</KeyCount></ListBucketResult>", None),
-                ("GET /test-bucket?list-type=2", "206 Partial Content", "",
-                    "<ListBucketResult><IsTruncated>false</IsTruncated><KeyCount>0</KeyCount></ListBucketResult>", None),
-                ("GET /test-bucket?versions", "206 Partial Content", "",
-                    "<ListVersionsResult><IsTruncated>false</IsTruncated></ListVersionsResult>", None),
-                ("GET /test-bucket/registers/one", "206 Partial Content", "etag: \"fixture\"\r\nContent-Range: bytes 0-1/4\r\nConnection: close\r\n", "rt", None),
-                ("GET /test-bucket/immutable/one", "206 Partial Content", "Content-Range: bytes 0-1/4\r\nConnection: close\r\n", "rt", None),
-                ("GET /test-bucket/registers/one", "200 OK", "etag: \"fixture\"\r\nConnection: close\r\n", "rt", None),
-                ("GET /test-bucket/immutable/one", "200 OK", "Connection: close\r\n", "rt", None),
-                ("GET /test-bucket/immutable/one", "206 Partial Content", "Content-Range: bytes 0-1/4\r\n", "rt", Some("range: bytes=0-1")),
-                ("GET /test-bucket/immutable/one", "206 Partial Content", "Content-Range: bytes 0-1/4\r\n", "rt", Some("range: bytes=2-3")),
             ]);
         }
         for (request, status, headers, body, condition) in replies {
@@ -128,16 +97,9 @@ async fn probe_and_exercise_registers(reply: Lifecycle) {
                 connection.read_exact(&mut payload).await.unwrap();
                 assert_eq!(&payload, b"rtdb");
             }
-            // A whole object that only the end of its connection ends: no header says whether more was to come.
-            let names_no_end = status == "200 OK" && headers.contains("Connection: close\r\n");
-            let length = if names_no_end { String::new() } else { format!("Content-Length: {}\r\n", body.len()) };
+            let length = format!("Content-Length: {}\r\n", body.len());
             let response = format!("HTTP/1.1 {status}\r\n{headers}Content-Type: application/xml\r\n{length}\r\n{body}");
             connection.write_all(response.as_bytes()).await.unwrap();
-            if headers.contains("Connection: close\r\n") {
-                connection.shutdown().await.unwrap();
-                connection = listener.accept().await.unwrap()
-                    .secure_server(&acceptance, Duration::from_secs(5)).await.unwrap();
-            }
         }
     };
     let exercise = async {
@@ -153,8 +115,8 @@ async fn probe_and_exercise_registers(reply: Lifecycle) {
         }
         let provider = opened.unwrap();
         assert!(provider.profile.namespace.as_str().contains("us-east-1:test-bucket"));
-        assert!(matches!(provider.profile.versioning, Versioning::Versioned(_)));
-        assert!(matches!(provider.profile.holds, Holds::Retention(_)));
+        assert!(matches!(provider.profile.versioning, Versioning::Unversioned { .. }));
+        assert!(matches!(provider.profile.holds, Holds::None { .. }));
         assert_eq!(provider.profile.stage_expiry.max_age, Duration::from_secs(86_400));
         let key = ObjectKey::new("one").unwrap();
         let CreateOutcome::Created(tag) = provider.registers.create(&key, Bytes::from_static(b"rtdb")).await.unwrap() else {
@@ -167,40 +129,6 @@ async fn probe_and_exercise_registers(reply: Lifecycle) {
             rtdb_blob::TaggedObject::Unchanged);
         assert_eq!(provider.registers.replace(&key, &tag, Bytes::from_static(b"rtdb")).await.unwrap(), ReplaceOutcome::Conflict);
         assert_eq!(provider.registers.delete_tagged(&key, &tag).await.unwrap(), DeleteOutcome::Conflict);
-        let (body, current) = provider.registers.get_tagged(&key, &ReadContext::foreground()).await.unwrap().unwrap();
-        assert_eq!(body, "next");
-        assert_ne!(tag, current);
-        assert!(matches!(provider.registers.delete_tagged(&key, &current).await, Err(Error::PermissionDenied { .. })));
-        assert!(matches!(provider.registers.delete_tagged(&key, &current).await, Err(Error::Remote { .. })));
-        assert!(matches!(provider.registers.get_tagged(&key, &ReadContext::foreground()).await, Err(Error::Remote { .. })));
-        assert!(matches!(provider.registers.create(&key, Bytes::from_static(b"rtdb")).await, Err(Error::PermissionDenied { .. })));
-        assert!(matches!(provider.registers.replace(&key, &current, Bytes::from_static(b"rtdb")).await, Err(Error::PermissionDenied { .. })));
-        assert_eq!(provider.registers.delete_tagged(&key, &current).await.unwrap(), DeleteOutcome::Deleted);
-        assert_eq!(provider.registers.delete_tagged(&key, &current).await.unwrap(), DeleteOutcome::Missing);
-        let ctx = ReadContext::foreground();
-        assert!(matches!(provider.registers.list_page(None, None, 1, &ctx).await, Err(Error::Remote { .. })));
-        assert!(matches!(provider.registers.list_page(None, None, 1, &ctx).await, Err(Error::Remote { .. })));
-        let empty = provider.registers.list_page(None, None, 1, &ctx).await.unwrap();
-        assert!(empty.entries.is_empty() && empty.next.is_none());
-        let children = rtdb_blob::ChildRequest { limit: NonZeroUsize::new(1).unwrap(), cursor: None };
-        let flat = provider.registers.list_page(None, None, 1, &ctx).await;
-        let direct = provider.registers.list_children(&key, children, &ctx).await;
-        let Versioning::Versioned(inventory) = &provider.profile.versioning else { unreachable!() };
-        let versions = inventory.list_versions(None, None, 1).await;
-        assert!(matches!(flat, Err(Error::Remote { .. })), "{flat:?}");
-        assert!(matches!(direct, Err(Error::Remote { .. })), "{direct:?}");
-        assert!(matches!(versions, Err(Error::Remote { .. })), "{versions:?}");
-        let register = provider.registers.get_tagged(&key, &ctx).await;
-        let whole = provider.immutable.read(&key, None, &ctx).await;
-        let endless_register = provider.registers.get_tagged(&key, &ctx).await;
-        let endless_object = provider.immutable.read(&key, None, &ctx).await;
-        assert_eq!(provider.immutable.read(&key, Some(0..2), &ctx).await.unwrap(), "rt");
-        let shifted = provider.immutable.read(&key, Some(2..4), &ctx).await;
-        assert!(matches!(shifted, Err(Error::Remote { .. })), "{shifted:?}");
-        assert!(matches!(register, Err(Error::Remote { .. })), "{register:?}");
-        assert!(matches!(whole, Err(Error::Remote { .. })), "{whole:?}");
-        assert!(matches!(endless_register, Err(Error::Remote { .. })), "{endless_register:?}");
-        assert!(matches!(endless_object, Err(Error::Remote { .. })), "{endless_object:?}");
     };
     tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
 }

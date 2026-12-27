@@ -1067,7 +1067,7 @@ impl LocalFiles for FsBlobStore {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_blob::{contract, faulty::Faulty};
+    use rtdb_blob::{contract, consulted::Consulted};
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, ProcessIdentity, Seed};
 
     use super::*;
@@ -1126,7 +1126,7 @@ mod tests {
             let (store, _) = open_probed(&FsConfig::new(directory.path()), IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy())
                 .await
                 .unwrap();
-            let faulty = Faulty::new(store, effects.consultation(), ProcessIdentity::new("n1"));
+            let faulty = Consulted::new(store, effects.consultation(), ProcessIdentity::new("n1"));
             contract::exercise(&faulty, "decorated").await;
         });
         assert!(!effects.trace().is_empty());

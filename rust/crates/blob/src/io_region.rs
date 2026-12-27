@@ -12,7 +12,7 @@ use tokio_util::{
 
 use crate::{
     error::{Error, Result},
-    io_lane::{IoClass, IoLane},
+    io_lane::{IoClass, IoLane, priority},
     read_lease::ReadLease,
 };
 
@@ -73,7 +73,7 @@ impl ReadContext {
     }
 
     pub fn with_class(mut self, class: IoClass) -> Self {
-        self.class = io_region_step::merged_class(self.class, class, class > self.class);
+        self.class = io_region_step::merged_class(self.class, class, priority(class) > priority(self.class));
         self
     }
 
@@ -834,14 +834,14 @@ mod overlay_tests {
         let newer = left.enter(ReadContext::replay());
         let right_signal = CancellationToken::new();
         let right_guard = right.enter(ReadContext::foreground().with_cancellation(right_signal.clone()));
-        assert_eq!(source.current().class(), IoClass::Background);
+        assert!(matches!(source.current().class(), IoClass::Background));
         drop(older);
-        assert_eq!(source.current().class(), IoClass::Replay);
+        assert!(matches!(source.current().class(), IoClass::Replay));
         right_signal.cancel();
         assert!(source.current().cancellations[0].is_cancelled());
         drop(newer);
         drop(right_guard);
-        assert_eq!(source.current().class(), IoClass::Foreground);
+        assert!(matches!(source.current().class(), IoClass::Foreground));
         assert!(source.current().cancellations.is_empty());
     }
 }

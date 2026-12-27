@@ -905,6 +905,24 @@ Bisect skip list for the final pass: these commits do not compile on their own.
   Run `cargo test --locked -p rtdb-outbound refresh`, `cargo test --locked -p rtdb-s3 aws_credentials` and `cargo test --locked -p rtdb-deploy object_token`.
   Check the lockfile and proof mounts, concurrent refresh, file rotation, malformed material and transient provider failures at expiry.
 
+- **refactor(storage): consume shared outbound and object stores (unverified)** Cut #69b received source and diff review only.
+  The coordinated pin pass must move the Logkeeper git dependencies together from `e23eef9cca6d08275183978c546b99b1952fb451` to landed Cut #69a `b5c7e597e368b54a3150739e31e3a2886e618985` or its integrating descendant, reconcile the effects and primitives package names and regenerate `Cargo.lock`.
+  The existing pin lacks both new packages.
+  Cut #69a alone still lacks the public `HttpClient::with_dialer(policy, Option<TransportSecurity>, clock, dial)` used here.
+  The callback takes the remaining duration and returns the admitted asynchronous byte stream in an I/O result.
+  Preserve the injected network, validate every resolved address before dialing and never substitute host sockets in simulation.
+  Expose the foundation's `TransportSecurity::config` for raw protocol upgrades and tonic and `S3Objects::new(client, bucket, clock)` for the supplied endpoint, path style and issuer grant.
+  Until those interfaces land the consuming crates cannot compile.
+  After the pin pass run `cargo test --locked -p rtdb-outbound --features aws,grpc,test-support`, `cargo test --locked -p rtdb-s3 invalid_preconditions_are_unsent`, `cargo test --locked -p rtdb-blob --features test-support`, `cargo test --locked -p rtdb-s3 --test outbound`, `cargo test --locked -p rtdb-s3 --test config`, `cargo test --locked -p rtdb-gcs --test config` and `cargo test --locked -p rtdb-azure --test config`.
+  Exercise the changed simulation call sites with `cargo test --locked -p rtdb-store-fs blob_store`, `cargo test --locked -p rtdb-cell node_dues` and `cargo test --locked -p rtdb-cell-registers records`.
+  Qualify bounded whole responses, memory accounting during collection, AWS response-head deadlines, mutual TLS, DNS and metadata isolation, tonic reconnects and credential refresh.
+  Reconcile storage rights and the MinIO and HTTP contract suites with the shared drivers before running `python3 verification/storage_rights.py` and `dev/s3-contract-minio.sh`.
+  Retarget the verification mounts and specifications for the removed blob-http, provider, memory, egress and pool steps before running the affected Verus and link proofs.
+  Qualify exact conditional delete outcomes under concurrent removal, paged inventory and range integrity, operation identity under tag reuse and ambiguous multipart completion, and expiry and permissions for the separate staging records.
+  Native multipart expiry alone does not expire those records.
+  Restore physical version inventory, holds, all-version retirement and requester-pays billing through foundation capabilities before admitting those profiles.
+  Verify that absent versioning headers and soft deletion cannot be treated as evidence of physical erasure.
+
 - refactor(blob): compose provider prefixes on storage roots (unverified)
   Run `cargo test --locked -p rtdb-blob key` and `cargo test --locked -p rtdb-s3 -p rtdb-gcs -p rtdb-azure --test config` and remount prefix proofs at their new owner.
 

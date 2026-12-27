@@ -1156,7 +1156,7 @@ async fn delete_unfinished_receipt_keeps_receipt_finished_between_read_and_delet
 
 #[test]
 fn control_records_settle_lost_ack_creates_and_deletes_via_logkeeper_law() {
-    use rtdb_blob::{StorageRoot, faulty::Faulty, memory::MemoryBlobStore};
+    use rtdb_blob::{StorageRoot, consulted::Consulted, memory::MemoryBlobStore};
     use rtdb_effects::deterministic::{
         CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed,
     };
@@ -1189,7 +1189,7 @@ fn control_records_settle_lost_ack_creates_and_deletes_via_logkeeper_law() {
     let effects = DeterministicEffects::new(Seed(7), faults).unwrap();
     let (opened, _) = MemoryBlobStore::new("control-settle")
         .open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| {
-            Arc::new(Faulty::new(inner, effects.consultation(), ProcessIdentity::new("control")))
+            Arc::new(Consulted::new(inner, effects.consultation(), ProcessIdentity::new("control")))
         })
         .unwrap();
     let records = ControlRecords::on(RegisterStore::new(opened.registers));
@@ -1218,7 +1218,7 @@ fn control_records_settle_lost_ack_creates_and_deletes_via_logkeeper_law() {
 
 #[test]
 fn pool_class_drop_and_principal_revocation_settle_lost_acks_via_prepared_write() {
-    use rtdb_blob::{StorageRoot, faulty::Faulty, memory::MemoryBlobStore};
+    use rtdb_blob::{StorageRoot, consulted::Consulted, memory::MemoryBlobStore};
     use rtdb_effects::deterministic::{
         CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed,
     };
@@ -1251,7 +1251,7 @@ fn pool_class_drop_and_principal_revocation_settle_lost_acks_via_prepared_write(
     let effects = DeterministicEffects::new(Seed(11), faults).unwrap();
     let (opened, _) = MemoryBlobStore::new("control-settle-create-only")
         .open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| {
-            Arc::new(Faulty::new(inner, effects.consultation(), ProcessIdentity::new("control")))
+            Arc::new(Consulted::new(inner, effects.consultation(), ProcessIdentity::new("control")))
         })
         .unwrap();
     let records = ControlRecords::on(RegisterStore::new(opened.registers));

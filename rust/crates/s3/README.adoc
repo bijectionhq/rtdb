@@ -1,23 +1,13 @@
-= RTDB Amazon S3 storage
+= RTDB S3
 
-`rtdb-s3` implements the blob, version inventory, retention, and retirement ports over the AWS SDK.
-The process supplies a credential port, an explicit AWS region, and an outbound client bound to the granted origins.
-Open checks the bucket's region, versioning, Object Lock, and multipart-abort lifecycle configuration.
-`rtdb-aws-dr` holds the KMS keystore and the recovery witness of the same deployment.
+The mount supplies a region, endpoint, path style, explicit credentials and a granted Smithy transport.
+It requires a never-versioned bucket, no object lock and an enabled lifecycle rule for incomplete multipart uploads.
+The shared S3 driver owns conditional mutations, multipart publication, ranges and byte listings.
+RTDB retains deployment probes, issuer register reads and recovery point reads.
 
-The adapter uses native ETags for conditional object operations and native version IDs for inventory and retention.
-It stages bounded multipart chunks and completes them with a create-only precondition.
-Version listings track the last physical object key separately from the native key marker.
-The adapter sends the marker back unchanged because a provider can append routing data that sorts differently from the listed key.
-During erasure, a repeated provider cursor or a repeated physical key and version pair stops the scan before any delete on that page.
+== Provider qualification
 
-== Local MinIO contract
-
-With `minio` on your path, run `dev/s3-contract-minio.sh` to check provider compatibility.
-The script starts a disposable loopback TLS server and reports the production open probe, blob operations, version pagination, exact erasure, and register operations separately.
-It runs all five cases and exits unsuccessfully if any case fails or selects no test.
-The open test expects RTDB to refuse a bucket without the required multipart-abort lifecycle action.
-The blob operations, pagination, and erasure tests bypass only that lifecycle check.
+The Cut #69b entry in VERIFY-DEBT.md tracks the move of the MinIO tests to the shared provider contract.
 
 MinIO revisions `9e49d5e7a648` and `7aac2a2c5b7c` failed the blob operations contract.
 On `7aac2a2c5b7c` the register, version pagination, and exact erasure cases passed.

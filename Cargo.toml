@@ -14,7 +14,6 @@ default-members = [
     "rust/crates/aws-dr",
     "rust/crates/azure",
     "rust/crates/blob",
-    "rust/crates/blob-http",
     "rust/crates/budget",
     "rust/crates/buggify",
     "rust/crates/catalog",
@@ -179,7 +178,6 @@ rtdb-guidance = { path = "rust/crates/guidance" }
 rtdb-history = { path = "rust/crates/history" }
 rtdb-seal = { path = "rust/crates/seal" }
 rtdb-blob = { path = "rust/crates/blob" }
-rtdb-blob-http = { path = "rust/crates/blob-http" }
 rtdb-file-rewrite = { path = "rust/crates/file-rewrite" }
 rtdb-fork-staging = { path = "rust/crates/fork-staging" }
 rtdb-record-payload = { path = "rust/crates/record-payload" }
@@ -253,6 +251,8 @@ rtdb-trust = { path = "rust/crates/trust" }
 # 3c0e326f8, restoring the feed index of a keeper can take quadratic time.
 # Later pins also end the match of some source patterns under verification/rtdb/dependencies; VERIFY-DEBT.md lists them.
 logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "e23eef9cca6d08275183978c546b99b1952fb451" }
+bijection-outbound = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "e23eef9cca6d08275183978c546b99b1952fb451" }
+bijection-object-store = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "e23eef9cca6d08275183978c546b99b1952fb451", default-features = false }
 # This revision still calls these two packages `bijection-*`. From db56456b1 on they have the names that RTDB uses, and `package` goes.
 logkeeper-effects = { package = "bijection-effects", git = "https://github.com/bijectionhq/logkeeper.git", rev = "e23eef9cca6d08275183978c546b99b1952fb451" }
 logkeeper-primitives = { package = "bijection-primitives", git = "https://github.com/bijectionhq/logkeeper.git", rev = "e23eef9cca6d08275183978c546b99b1952fb451" }

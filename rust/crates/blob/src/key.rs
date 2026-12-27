@@ -149,6 +149,19 @@ mod tests {
     use super::ObjectKey;
 
     #[test]
+    fn provider_prefix_validates_the_deployment_before_joining_the_root() {
+        let root = StorageRoot::parse("/data/one/").unwrap();
+        for absent in [None, Some("")] {
+            assert_eq!(root.object_prefix(absent).unwrap().as_ref(), root.prefix());
+        }
+        for invalid in ["/base", "base/", "keys", "base/../other"] {
+            assert!(root.object_prefix(Some(invalid)).is_err());
+        }
+        assert_eq!(StorageRoot::root().object_prefix(Some("base")).unwrap().unwrap().as_str(), "base");
+        assert_eq!(root.object_prefix(Some("base")).unwrap().unwrap().as_str(), "base/data/one");
+    }
+
+    #[test]
     fn keys_are_relative_canonical_paths() {
         for key in ["", "/absolute", "../outside", "a/../b", "a//b", "a/./b", "a\\b", ".tmp/a", "a/.stage/b", "a/.config", "a/b:stream", "a\0b"] {
             assert!(ObjectKey::new(key).is_err(), "{key:?}");

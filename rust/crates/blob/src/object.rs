@@ -12,10 +12,10 @@ use crate::{
     error::{Error, Result},
     key::ObjectKey,
     namespace::NamespaceId,
-    read_back::{answers_range, holds},
+    read_back::holds,
 };
 
-use logkeeper_proto::Tag;
+use crate::Tag;
 
 /// Metadata observed for a stored blob.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -80,7 +80,7 @@ impl AbortOutcome {
 mod delete_outcome;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod provider_text;
-use provider_text::{Entry, Unsaid, is_chunked, is_strong, stated_range};
+use provider_text::{Entry, Unsaid};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod gathering;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -252,7 +252,7 @@ pub(crate) async fn read_staged_file(path: &std::path::Path) -> std::io::Result<
 
 impl StagePayload {
     /// Reads an owned payload for providers whose upload request takes a whole buffer.
-    async fn into_bytes(self) -> Result<Bytes> {
+    pub(crate) async fn into_bytes(self) -> Result<Bytes> {
         match self {
             Self::Bytes(bytes) => Ok(bytes),
             Self::File(path) => read_staged_file(&path).await
@@ -437,50 +437,6 @@ impl UploadOperationId {
     }
 }
 
-/// Streaming Castagnoli CRC32C hasher matching GCS's base64-encoded big-endian `crc32c` field.
-#[derive(Clone, Copy, Debug)]
-pub struct Crc32c {
-    crc: u32,
-}
-
-impl Default for Crc32c {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Crc32c {
-    pub fn new() -> Self {
-        Self { crc: 0xFFFF_FFFF }
-    }
-
-    pub fn update(&mut self, bytes: &[u8]) {
-        for &byte in bytes {
-            self.crc = object_step::crc_inject(self.crc, byte);
-            for _ in 0..8 {
-                self.crc = object_step::crc_round(self.crc);
-            }
-        }
-    }
-
-    pub fn finalize(self) -> u32 {
-        object_step::crc_finish(self.crc)
-    }
-
-    pub fn finalize_base64(self) -> String {
-        let [b0, b1, b2, b3] = self.finalize().to_be_bytes();
-        let sextets = object_step::crc_sextets(b0, b1, b2, b3);
-        let digits = sextets.into_iter().map(object_step::base64_digit).map(char::from);
-        digits.chain(['=', '=']).collect()
-    }
-}
-
-pub fn crc32c_base64(bytes: &[u8]) -> String {
-    let mut hasher = Crc32c::new();
-    hasher.update(bytes);
-    hasher.finalize_base64()
-}
-
 pub fn sha256(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
@@ -518,68 +474,9 @@ pub fn reader_sha256(file: &mut impl Read, path: &Path) -> Result<([u8; 32], u64
     Ok((context.finalize().into(), length))
 }
 
-/// `tag` if it is a strong entity tag as it stands. A tag with blanks around it names no version: the HTTP parser cuts them
-/// from a header value, so one that still has them is not what the store sent.
-pub fn strong_entity_tag(tag: Option<&str>) -> Option<String> {
-    tag.filter(|tag| tag.trim().len() == tag.len() && is_strong(tag.as_bytes())).map(str::to_owned)
-}
-
-/// Whether an HTTP/1.1 response says where its body ends, by its length or by its last chunk. The client then fails a body
-/// that was cut. A response without either ends where its connection does, and a cut one looks whole.
-pub fn names_its_end(content_length: Option<&[u8]>, transfer_encoding: Option<&[u8]>) -> bool {
-    object_step::framed(content_length.is_some(), transfer_encoding.is_some_and(is_chunked))
-}
-
-/// A whole response has no Content-Range. A single range must cover the exact
-/// requested interval, even when another interval would have the same size, and its caller compares the length of the bytes.
-/// A whole one must say where it ends ([`names_its_end`]), because nothing else tells a cut object from a short one.
-pub fn matches_read_response<'a>(
-    requested: Option<&std::ops::Range<u64>>, status: u16, mut content_ranges: impl Iterator<Item = &'a [u8]>, names_end: bool,
-) -> bool {
-    if !object_step::status_matches(status, requested.is_some()) { return false; }
-    let Some(range) = requested else {
-        return object_step::whole_response(content_ranges.next().is_some(), names_end);
-    };
-    let Some(stated) = content_ranges.next().and_then(stated_range) else { return false };
-    object_step::range_response(content_ranges.next().is_some(),
-        answers_range(range.start, range.end, stated.first, stated.last, stated.total))
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Crc32c, UploadOperationId, crc32c_base64, matches_read_response, names_its_end, strong_entity_tag};
-
-    #[test]
-    fn a_strong_entity_tag_is_taken_as_it_stands_or_not_at_all() {
-        assert_eq!(strong_entity_tag(Some("\"v1\"")).as_deref(), Some("\"v1\""));
-        for refused in [None, Some(""), Some(" \"v1\""), Some("\"v1\" "), Some("\t\"v1\""), Some("\"v1\"\r\n"), Some("W/\"v1\"")] {
-            assert_eq!(strong_entity_tag(refused), None, "{refused:?}");
-        }
-    }
-
-    #[test]
-    fn a_whole_object_is_read_only_from_a_response_that_says_where_it_ends() {
-        assert!(names_its_end(Some(b"0"), None));
-        assert!(names_its_end(None, Some(b"chunked")) && names_its_end(None, Some(b"gzip, Chunked")));
-        assert!(!names_its_end(None, None) && !names_its_end(None, Some(b"chunked, gzip")));
-        for (codings, ends) in [(" gzip ,\tCHUNKED ", true), ("notchunked", false), ("chunked,", false), ("", false), ("gzip chunked", false)] {
-            assert_eq!(names_its_end(None, Some(codings.as_bytes())), ends, "{codings}");
-        }
-        assert!(matches_read_response(None, 200, std::iter::empty(), true));
-        assert!(!matches_read_response(None, 200, std::iter::empty(), false));
-        assert!(matches_read_response(Some(&(2..4)), 206, [b"bytes 2-3/9".as_slice()].into_iter(), false));
-    }
-
-    #[test]
-    fn crc32c_matches_rfc3720_and_gcs_base64_encoding() {
-        assert_eq!(crc32c_base64(b""), "AAAAAA==");
-        let mut streamed = Crc32c::new();
-        streamed.update(b"1234");
-        streamed.update(b"56789");
-        assert_eq!(streamed.finalize(), 0xE306_9283);
-        assert_eq!(streamed.finalize_base64(), "4waSgw==");
-        assert_eq!(crc32c_base64(b"123456789"), "4waSgw==");
-    }
+    use super::UploadOperationId;
 
     #[test]
     fn upload_operation_id_round_trips_strict_hex() {
@@ -590,25 +487,5 @@ mod tests {
         assert_eq!(UploadOperationId::parse_hex("not-hex"), None);
         assert_eq!(UploadOperationId::parse_hex(&hex.to_uppercase()), None);
         assert_eq!(UploadOperationId::parse_hex("01234567-89ab-cdef-fedc-ba9876543210"), None);
-    }
-
-    #[test]
-    fn read_response_binds_one_range_to_the_requested_interval() {
-        let range = Some(&(2..4));
-        let header = "bytes 2-3/4".as_bytes();
-        assert!(matches_read_response(None, 200, std::iter::empty(), true));
-        assert!(!matches_read_response(None, 200, [header].into_iter(), true));
-        assert!(!matches_read_response(None, 206, std::iter::empty(), true));
-        assert!(matches_read_response(range, 206, [header].into_iter(), true));
-        assert!(matches_read_response(range, 206, [b"Bytes 2-3/*".as_slice()].into_iter(), true));
-        assert!(!matches_read_response(range, 200, [header].into_iter(), true));
-        assert!(!matches_read_response(range, 206, std::iter::empty(), true));
-        assert!(!matches_read_response(range, 206, [header, header].into_iter(), true));
-        for invalid in [
-            "bytes 0-1/4", "bytes 2-4/5", "bytes 2-3/3", "bytes +2-3/4", "bytes 2-3/+4",
-            "bytes 2-3/18446744073709551616", "items 2-3/4", "bytes */4", "bytes 2-3/", "bytes 2-/4", "bytes 2-3/*4", "bytes 2-3", "bytes  2-3/4", "", "bytes 2-3/4, bytes 2-3/4",
-        ] {
-            assert!(!matches_read_response(range, 206, [invalid.as_bytes()].into_iter(), true), "{invalid}");
-        }
     }
 }

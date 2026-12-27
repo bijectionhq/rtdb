@@ -18,7 +18,7 @@ use rtdb_value::error::{Anomaly, Result};
 /// What the body of one record may take after its headers. The limits of the SDK end at them.
 const BODY_LIMIT: Duration = Duration::from_secs(10);
 
-/// `client` with a limit on every request, as `logkeeper_net::S3Objects` sets it: a limit that the client names is kept, and
+/// `client` with a limit on every request, as `bijection_object_store::s3::S3Objects` sets it: a limit that the client names is kept, and
 /// one that it lacks is set. The SDK alone bounds only the connect, so a peer that never answers would hold its caller.
 pub fn bounded(client: &aws_sdk_s3::Client) -> aws_sdk_s3::Client {
     let held = client.config().timeout_config();
@@ -54,7 +54,7 @@ impl IssuerRegisterStore for RegisterReader {
             .bucket(&self.bucket)
             .expected_bucket_owner(self.owner.as_str())
             .key(&key)
-            .customize().interceptor(logkeeper_net::CompleteS3Read)
+            .customize().interceptor(bijection_object_store::s3::CompleteS3Read)
             .send()
             .await
         {
@@ -91,13 +91,13 @@ async fn whole_record(mut body: ByteStream, valid_size: fn(Option<i64>) -> bool)
 }
 
 /// A point read that returned no object. Only S3's own 404 `NoSuchKey` answer is absence. A refusal of the caller's
-/// authority (`logkeeper_net::s3_denied`: any 401 or 403, and a token, key or signature code under any status) is the one
+/// authority (`bijection_object_store::s3_denied`: any 401 or 403, and a token, key or signature code under any status) is the one
 /// typed storage permission denial, definite and never retried: the issuer never lists to turn a denial into absence, so a
 /// record Control has not provisioned refuses issuance as a denial instead of reading as missing. Anything else is a
 /// retryable issuance outage.
 fn unread(error: &SdkError<GetObjectError, HttpResponse>, key: &str) -> Result<Option<Vec<u8>>> {
     let status = error.raw_response().map(|response| response.status().as_u16());
-    if logkeeper_net::s3_denied(status, error.as_service_error().and_then(ProvideErrorMetadata::code)) {
+    if bijection_object_store::s3_denied(status, error.as_service_error().and_then(ProvideErrorMetadata::code)) {
         return Err(Anomaly::from(rtdb_blob::Error::PermissionDenied { key: key.to_owned(), message: error.to_string() }));
     }
     match status {

@@ -1,5 +1,5 @@
-//! Passive deterministic fault decorator over any [`BlobStore`], constructible only from
-//! [`Consultation`] (Pass O §3.2, N10(b)).
+//! RTDB simulation call sites, process identity, and corruption of observed payloads.
+//! Byte-object fault schedules belong to bijection_object_store::Faulty.
 
 use rtdb_value::error::public;
 use crate::upload::ForkCancellation;
@@ -27,13 +27,13 @@ use crate::{
 };
 
 /// Passive [`BlobStore`] decorator consulting [`Consultation`] on every port call.
-pub struct Faulty<B> {
+pub struct Consulted<B> {
     inner: B,
     consultation: Consultation,
     process: ProcessIdentity,
 }
 
-impl<B> Faulty<B> {
+impl<B> Consulted<B> {
     pub fn new(inner: B, consultation: Consultation, process: ProcessIdentity) -> Self {
         Self {
             inner,
@@ -42,9 +42,14 @@ impl<B> Faulty<B> {
         }
     }
 
-    async fn before(&self, operation: &'static str, detail: String) -> Result<bool> {
-        let site = CallSite::new("blob", operation, detail);
-        self.consultation.consult_call_async(&self.process, &site).await.map_err(Error::from)
+    async fn call<T>(
+        &self, operation: &'static str, detail: String, work: impl Future<Output = Result<T>>,
+    ) -> Result<T> {
+        let site = CallSite::new("blob", operation, detail.clone());
+        let lost = self.consultation.consult_call_async(&self.process, &site).await.map_err(Error::from)?;
+        let answer = work.await?;
+        if lost { return Err(Self::lost_ack(operation, detail)); }
+        Ok(answer)
     }
 
     async fn before_effect(&self, operation: &'static str, detail: String) -> Result<CallEffect> {
@@ -68,7 +73,7 @@ impl<B> Faulty<B> {
 }
 
 #[async_trait]
-impl<B: BlobStore + Send + Sync> BlobStore for Faulty<B> {
+impl<B: BlobStore + Send + Sync> BlobStore for Consulted<B> {
     fn namespace(&self) -> &NamespaceId {
         self.inner.namespace()
     }
@@ -78,30 +83,15 @@ impl<B: BlobStore + Send + Sync> BlobStore for Faulty<B> {
     }
 
     async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
-        let lose_ack = self.before("create", key.to_string()).await?;
-        let out = self.inner.create(key, bytes).await?;
-        if lose_ack {
-            return Err(Self::lost_ack("create", key.to_string()));
-        }
-        Ok(out)
+        self.call("create", key.to_string(), self.inner.create(key, bytes)).await
     }
 
     async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
-        let lose_ack = self.before("replace", key.to_string()).await?;
-        let out = self.inner.replace(key, tag, bytes).await?;
-        if lose_ack {
-            return Err(Self::lost_ack("replace", key.to_string()));
-        }
-        Ok(out)
+        self.call("replace", key.to_string(), self.inner.replace(key, tag, bytes)).await
     }
 
     async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
-        let lose_ack = self.before("delete_tagged", key.to_string()).await?;
-        let out = self.inner.delete_tagged(key, tag).await?;
-        if lose_ack {
-            return Err(Self::lost_ack("delete_tagged", key.to_string()));
-        }
-        Ok(out)
+        self.call("delete_tagged", key.to_string(), self.inner.delete_tagged(key, tag)).await
     }
 
     async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> Result<Bytes> {
@@ -115,12 +105,7 @@ impl<B: BlobStore + Send + Sync> BlobStore for Faulty<B> {
     }
 
     async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> {
-        let lose_ack = self.before("head", key.to_string()).await?;
-        let out = self.inner.head(key, ctx).await?;
-        if lose_ack {
-            return Err(Self::lost_ack("head", key.to_string()));
-        }
-        Ok(out)
+        self.call("head", key.to_string(), self.inner.head(key, ctx)).await
     }
 
     async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> {
@@ -134,12 +119,7 @@ impl<B: BlobStore + Send + Sync> BlobStore for Faulty<B> {
     }
 
     async fn get_if_changed(&self, key: &ObjectKey, known: &Tag, ctx: &ReadContext) -> Result<TaggedObject> {
-        let lose_ack = self.before("get_if_changed", key.to_string()).await?;
-        let out = self.inner.get_if_changed(key, known, ctx).await?;
-        if lose_ack {
-            return Err(Self::lost_ack("get_if_changed", key.to_string()));
-        }
-        Ok(out)
+        self.call("get_if_changed", key.to_string(), self.inner.get_if_changed(key, known, ctx)).await
     }
 
     async fn list_page(
@@ -150,99 +130,49 @@ impl<B: BlobStore + Send + Sync> BlobStore for Faulty<B> {
         ctx: &ReadContext,
     ) -> Result<ListPage> {
         let detail = prefix.map_or_else(|| "/".into(), ToString::to_string);
-        let lose_ack = self.before("list_page", detail.clone()).await?;
-        let out = self.inner.list_page(prefix, continuation, limit, ctx).await?;
-        if lose_ack {
-            return Err(Self::lost_ack("list_page", detail));
-        }
-        Ok(out)
+        self.call("list_page", detail, self.inner.list_page(prefix, continuation, limit, ctx)).await
     }
 
     async fn list_children(
         &self, prefix: &ObjectKey, request: ChildRequest, ctx: &ReadContext,
     ) -> Result<ChildPage> {
         let detail = prefix.to_string();
-        let lose_ack = self.before("list_children", detail.clone()).await?;
-        let out = self.inner.list_children(prefix, request, ctx).await?;
-        if lose_ack {
-            return Err(Self::lost_ack("list_children", detail));
-        }
-        Ok(out)
+        self.call("list_children", detail, self.inner.list_children(prefix, request, ctx)).await
     }
 
     async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
-        let lose_ack = self.before("stage", key.to_string()).await?;
-        let out = self.inner.stage(key, payload).await?;
-        if lose_ack {
-            return Err(Self::lost_ack("stage", key.to_string()));
-        }
-        Ok(out)
+        self.call("stage", key.to_string(), self.inner.stage(key, payload)).await
     }
 
     async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> {
-        let lose_ack = self.before("complete", token.key().to_string()).await?;
-        let out = self.inner.complete(token).await?;
-        if lose_ack {
-            return Err(Self::lost_ack("complete", token.key().to_string()));
-        }
-        Ok(out)
+        self.call("complete", token.key().to_string(), self.inner.complete(token)).await
     }
 
     async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> {
-        let lose_ack = self.before("abort", token.key().to_string()).await?;
-        let out = self.inner.abort(token).await?;
-        if lose_ack {
-            return Err(Self::lost_ack("abort", token.key().to_string()));
-        }
-        Ok(out)
+        self.call("abort", token.key().to_string(), self.inner.abort(token)).await
     }
 
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> {
-        let lose_ack = self.before("completed", token.key().to_string()).await?;
-        let out = self.inner.completed(token).await?;
-        if lose_ack {
-            return Err(Self::lost_ack("completed", token.key().to_string()));
-        }
-        Ok(out)
+        self.call("completed", token.key().to_string(), self.inner.completed(token)).await
     }
 
     async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, size: u64) -> Result<ForkUploadToken> {
-        let lose_ack = self.before("allocate_fork", key.to_string()).await?;
-        let out = self.inner.allocate_fork(key, id, size).await?;
-        if lose_ack {
-            return Err(Self::lost_ack("allocate_fork", key.to_string()));
-        }
-        Ok(out)
+        self.call("allocate_fork", key.to_string(), self.inner.allocate_fork(key, id, size)).await
     }
 
     async fn transfer_fork(
         &self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject,
     ) -> Result<ForkReply<CreateOutcome>> {
-        let lose_ack = self.before("transfer_fork", token.key().to_string()).await?;
-        let out = self.inner.transfer_fork(token, payload, expected).await?;
-        if lose_ack {
-            return Err(Self::lost_ack("transfer_fork", token.key().to_string()));
-        }
-        Ok(out)
+        self.call("transfer_fork", token.key().to_string(), self.inner.transfer_fork(token, payload, expected)).await
     }
 
     async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkReply<ForkCancellation, ()>> {
-        let lose_ack = self.before("cancel_fork", token.key().to_string()).await?;
-        let out = self.inner.cancel_fork(token).await?;
-        if lose_ack {
-            return Err(Self::lost_ack("cancel_fork", token.key().to_string()));
-        }
-        Ok(out)
+        self.call("cancel_fork", token.key().to_string(), self.inner.cancel_fork(token)).await
     }
 
     async fn completed_fork(
         &self, token: &ForkUploadToken, expected: ExpectedObject,
     ) -> Result<ForkReply<Option<BlobMeta>>> {
-        let lose_ack = self.before("completed_fork", token.key().to_string()).await?;
-        let out = self.inner.completed_fork(token, expected).await?;
-        if lose_ack {
-            return Err(Self::lost_ack("completed_fork", token.key().to_string()));
-        }
-        Ok(out)
+        self.call("completed_fork", token.key().to_string(), self.inner.completed_fork(token, expected)).await
     }
 }

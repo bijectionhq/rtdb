@@ -10,10 +10,11 @@ publish.workspace = true
 verify = true
 
 [features]
-test-support = []
-verus = ["logkeeper-effects/verus", "logkeeper-proto/verus", "rtdb-budget/verus", "rtdb-effects/verus", "rtdb-value/verus"]
+test-support = ["rtdb-effects/deterministic"]
+verus = ["bijection-object-store/verus", "logkeeper-effects/verus", "logkeeper-proto/verus", "rtdb-budget/verus", "rtdb-effects/verus", "rtdb-value/verus"]
 
 [dependencies]
+bijection-object-store = { workspace = true, features = ["test-support"] }
 rtdb-buggify.workspace = true
 logkeeper-effects.workspace = true
 logkeeper-proto.workspace = true

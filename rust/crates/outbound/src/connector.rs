@@ -27,8 +27,8 @@ impl External {
         &self.policy
     }
 
-    pub(crate) fn network(&self) -> &dyn Network {
-        self.network.as_ref()
+    pub(crate) fn network(&self) -> Arc<dyn Network> {
+        self.network.clone()
     }
 
     /// Admits the entire resolution before dialing any of its addresses.
@@ -199,7 +199,7 @@ mod tests {
                 resolutions: AtomicUsize::new(0),
                 dials: AtomicUsize::new(0),
             });
-            let policy = Arc::new(EgressPolicy { allowed_hosts: vec![crate::HostRule::Any], ..EgressPolicy::default() });
+            let policy = Arc::new(EgressPolicy::exact_hosts(["service.example"]));
             let destination = policy.admit_url("https://service.example").unwrap();
             let connector = External::new(policy, network.clone());
             let result = connector.connect_tcp(&destination, NonZeroTimeout::from_secs(2).unwrap()).await;

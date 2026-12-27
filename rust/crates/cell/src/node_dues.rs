@@ -1833,7 +1833,7 @@ mod tests {
                         CallFault::Delay(4 * BUCKET_REVIEW_EVERY));
                 }
             }
-            let store = units.reader(|inner| Arc::new(rtdb_blob::faulty::Faulty::new(inner, faults, ProcessIdentity::new("repair"))));
+            let store = units.reader(|inner| Arc::new(rtdb_blob::consulted::Consulted::new(inner, faults, ProcessIdentity::new("repair"))));
             let records = CollectionRecords::new(&store);
             let registers = DueStore::in_memory();
             let (cell, pool) = (Cell::new("cell"), Pool::new("here"));

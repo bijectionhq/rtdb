@@ -26,3 +26,14 @@ pub const OUTBOUND_TRANSPORT: Code = Code::new(
     "rtdb/outbound-transport",
     Kind::Unavailable(UnavailableKind::Unavailable),
 );
+
+pub(crate) fn outbound(error: bijection_outbound::Error) -> rtdb_value::error::Anomaly {
+    use bijection_outbound::Error;
+    let code = match error {
+        Error::Denied => OUTBOUND_EGRESS,
+        Error::Tls => OUTBOUND_TLS,
+        Error::Invalid | Error::TooLarge => OUTBOUND_HTTP,
+        Error::Grpc(_) | Error::Timeout | Error::Transport => OUTBOUND_TRANSPORT,
+    };
+    rtdb_value::error::Anomaly::from_code(code, error.to_string())
+}

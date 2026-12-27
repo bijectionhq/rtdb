@@ -6,8 +6,8 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::{
     Destination, DestinationScheme, NonZeroTimeout, TransportSecurity, TrustAnchors,
-    connector::{dial_resolved, secure, transport_error},
-    egress::{egress_denied, is_reserved_ip, is_metadata_host},
+    connector::transport_error,
+    egress::{EgressPolicy, egress_denied},
 };
 
 /// One exact HTTP origin named by operator configuration.
@@ -70,7 +70,7 @@ pub(crate) struct MetadataDestination {
 #[derive(Clone)]
 pub struct Infrastructure {
     network: Arc<dyn Network>,
-    endpoints: Arc<[InfrastructureEndpoint]>,
+    pub(crate) endpoints: Arc<[(Destination, bijection_outbound::HttpClient)]>,
     metadata: Option<MetadataService>,
 }
 
@@ -85,6 +85,11 @@ impl Infrastructure {
                 return Err(egress_denied("Infrastructure origin is configured more than once"));
             }
         }
+        let endpoints = endpoints.into_iter().map(|endpoint| {
+            let client = crate::http_client::pool(network.clone(), &endpoint.origin, &endpoint.security,
+                configured(endpoint.origin.host()))?;
+            Ok((endpoint.origin, client))
+        }).collect::<Result<Vec<_>>>()?;
         Ok(Self { network, endpoints: endpoints.into(), metadata })
     }
 
@@ -92,25 +97,12 @@ impl Infrastructure {
         self.network.as_ref()
     }
 
-    pub(crate) fn admit_url(&self, url: &str) -> Result<(Destination, &TransportSecurity)> {
+    pub(crate) fn admit_url(&self, url: &str) -> Result<(Destination, &bijection_outbound::HttpClient)> {
         let destination = Destination::parse_http(url)?;
         check_host(&destination)?;
-        let endpoint = self.endpoints.iter().find(|endpoint| endpoint.origin.same_origin(&destination))
+        let (_, client) = self.endpoints.iter().find(|(origin, _)| origin.same_origin(&destination))
             .ok_or_else(|| egress_denied("HTTP origin is outside the configured infrastructure grant"))?;
-        Ok((destination, &endpoint.security))
-    }
-
-    pub(crate) async fn connect(
-        &self,
-        destination: &Destination,
-        security: &TransportSecurity,
-        timeout: NonZeroTimeout,
-    ) -> Result<NetStream> {
-        let stream = dial_resolved(self.network.as_ref(), destination, timeout, |address| check_ip(address.ip())).await?;
-        match security {
-            TransportSecurity::Plaintext => Ok(stream),
-            TransportSecurity::VerifiedTls { .. } => secure(stream, destination, security, &[], timeout).await,
-        }
+        Ok((destination, client))
     }
 
     pub(crate) fn metadata(&self, path: PathAndQuery) -> Result<MetadataDestination> {
@@ -136,21 +128,21 @@ impl Infrastructure {
     }
 }
 
-pub(crate) fn check_host(destination: &Destination) -> Result<()> {
-    if is_metadata_host(destination.host()) {
-        return Err(egress_denied("Instance metadata requires a typed infrastructure grant"));
+fn configured(host: &str) -> EgressPolicy {
+    EgressPolicy {
+        allow_private: true,
+        allow_loopback: true,
+        allow_plaintext: true,
+        ..EgressPolicy::exact_hosts([host])
     }
-    if let Ok(ip) = destination.host().parse() {
-        check_ip(ip)?;
-    }
-    Ok(())
 }
 
-pub(crate) fn check_ip(ip: IpAddr) -> Result<()> {
-    if is_reserved_ip(ip) {
-        return Err(egress_denied("The configured origin resolved to a blocked address"));
-    }
-    Ok(())
+pub(crate) fn check_host(destination: &Destination) -> Result<()> {
+    configured(destination.host()).check_destination(destination)
+}
+
+pub(crate) fn check_ip(address: SocketAddr) -> Result<()> {
+    configured(&address.ip().to_string()).admit_socket_addr(address)
 }
 
 #[cfg(test)]
@@ -163,7 +155,7 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     use super::*;
-    use crate::{EgressPolicy, HostRule, HttpClient};
+    use crate::HttpClient;
 
     #[test]
     fn infrastructure_matches_exact_origins_without_admitting_metadata_urls() {
@@ -191,8 +183,7 @@ mod tests {
         let mut listener = network.bind(NetAddress::Tcp(service.address())).await.unwrap();
         let grant = Infrastructure::new(network.clone(), vec![], Some(service)).unwrap();
         let without = Infrastructure::new(network, vec![], None).unwrap();
-        let external = EgressPolicy { allowed_hosts: vec![HostRule::Any], allow_plaintext: true,
-            allow_private: true, allow_loopback: true, ..EgressPolicy::default() };
+        let external = configured("169.254.169.254");
         assert!(external.admit_url("http://169.254.169.254/latest").is_err());
         assert!(external.admit_url("http://[fd00:ec2::254]/latest").is_err());
         let path: PathAndQuery = "/latest".parse().unwrap();

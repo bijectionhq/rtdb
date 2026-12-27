@@ -37,7 +37,7 @@ struct Target {
 
 impl Target {
     async fn connect(&self) -> Result<NetStream> {
-        let stream = dial_resolved(self.network.as_ref(), &self.destination, CONNECT_TIMEOUT, |address| check_ip(address.ip())).await?;
+        let stream = dial_resolved(self.network.as_ref(), &self.destination, CONNECT_TIMEOUT, check_ip).await?;
         match self.security {
             TransportSecurity::Plaintext => Ok(stream),
             TransportSecurity::VerifiedTls { .. } => {

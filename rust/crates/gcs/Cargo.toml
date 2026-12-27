@@ -7,27 +7,19 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+bijection-outbound = { workspace = true, features = ["gcp"] }
+bytes.workspace = true
+http.workspace = true
+serde_json.workspace = true
+bijection-object-store = { workspace = true, features = ["gcs"] }
 logkeeper-effects.workspace = true
 rtdb-outbound.workspace = true
 rtdb-blob.workspace = true
-rtdb-blob-http.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
-serde_json.workspace = true
 url.workspace = true
 async-trait.workspace = true
-http.workspace = true
-bytes.workspace = true
-chrono.workspace = true
-sha2.workspace = true
-tokio.workspace = true
 zeroize = { workspace = true, features = ["derive"] }
-
-[dev-dependencies]
-rtdb-effects = { workspace = true, features = ["host"] }
-rtdb-budget.workspace = true
-rtdb-net.workspace = true
-tempfile.workspace = true
 
 [lints]
 workspace = true

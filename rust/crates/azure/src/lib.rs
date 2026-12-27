@@ -1,12 +1,12 @@
 //! Azure Blob Storage byte provider leaf (Pass L §3.1, §3.5).
 //!
-//! Single native HTTP client over the host-supplied [`credential_port::AzureCredentialPort`].
+//! The shared object driver uses the host-supplied [`credential_port::AzureCredentialPort`].
 //! Reads no environment, runs no subprocess, contacts no IMDS, and never creates containers at open.
 #![forbid(unsafe_code)]
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
-pub mod blob_store;
+mod open;
 mod connection;
 pub mod credential_port;
 
@@ -16,7 +16,7 @@ use rtdb_blob::{IoRegion, OpenedProvider, RetirementHandle, StorageRoot, error::
 use rtdb_outbound::{HttpClient, Infrastructure};
 use serde::{Deserialize, Serialize};
 
-pub use blob_store::{AzureBlobStore, AzurePorts};
+pub use open::AzurePorts;
 
 /// Leaf-owned configuration schema for Azure Blob Storage (Pass L §3.1, I12-34).
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,7 +64,7 @@ impl AzureConfig {
         ports: AzurePorts,
         storage_root: &StorageRoot,
     ) -> Result<OpenedProvider> {
-        blob_store::open_provider(self, http, credentials, io, ports, storage_root).await
+        open::probe(self, http, credentials, io, ports).await?.open(storage_root)
     }
 
     /// Opens the retirement handle moved only to pass D's collector.
@@ -76,6 +76,6 @@ impl AzureConfig {
         ports: AzurePorts,
         storage_root: &StorageRoot,
     ) -> Result<RetirementHandle> {
-        blob_store::open_retirement(self, http, credentials, io, ports, storage_root).await
+        open::probe(self, http, credentials, io, ports).await?.retirement(storage_root)
     }
 }

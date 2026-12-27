@@ -9,11 +9,15 @@ use tokio::sync::oneshot;
 
 use crate::error::{Error, Result};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum IoClass {
-    Foreground,
-    Replay,
-    Background,
+pub use bijection_object_store::IoClass;
+
+/// RTDB queue priority, independent of the shared enum's discriminants.
+pub(crate) const fn priority(class: IoClass) -> usize {
+    match class {
+        IoClass::Foreground => 0,
+        IoClass::Replay => 1,
+        IoClass::Background => 2,
+    }
 }
 
 const WEIGHTS: [u128; 3] = [8, 4, 1];
@@ -104,7 +108,7 @@ impl IoLane {
         bytes: u64,
         deployment: Option<&Arc<str>>,
     ) -> Result<Admission> {
-        let class = class as usize;
+        let class = priority(class);
         let maximum = self.maximum(class);
         let charge = io_lane_step::charge(bytes, maximum.bytes);
         let ready = {
