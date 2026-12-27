@@ -33,6 +33,8 @@
   ],
   "flags": [
     "--no-external-by-default",
+    "--cfg",
+    "told_messages",
     "--triggers-mode",
     "silent",
     "--verify-module",
