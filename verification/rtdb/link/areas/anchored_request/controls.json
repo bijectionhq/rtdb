@@ -1,17 +1,17 @@
 [
   {
-    "name": "payload_survives_without_evidence",
-    "file": "rust/crates/tx/src/transact/peer_step.rs",
-    "find": "tag ==> admission",
-    "replace": "admission ==> tag",
-    "theorem": "link_backed"
+    "name": "spend_a_vacancy_at_another_anchor",
+    "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+    "find": "out == (same_anchor && same_identity)",
+    "replace": "out == same_identity",
+    "theorem": "link_can_spend"
   },
   {
-    "name": "any_present_payload_matches",
-    "file": "rust/crates/tx/src/transact/peer_step.rs",
-    "find": "out == (recorded == supplied && (!recorded || equal))",
-    "replace": "out == (recorded == supplied)",
-    "theorem": "link_recorded_matches"
+    "name": "treat_a_recorded_receipt_as_vacant",
+    "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
+    "find": "Some(_) => Ok(true),",
+    "replace": "Some(_) => Ok(false),",
+    "theorem": "link_occupied_spec"
   },
   {
     "name": "a_taken_receipt_looks_vacant",

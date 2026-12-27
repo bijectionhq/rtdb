@@ -1,17 +1,17 @@
 [
   {
-    "name": "a_prior_put_uses_the_latest_definition",
+    "name": "use_an_ended_event_without_expiry",
     "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
-    "find": "if old { None } else { defined }",
-    "replace": "if old { defined } else { defined }",
-    "theorem": "link_put_definition_spec"
+    "find": "if expires && missing == 0 { ended } else { None }",
+    "replace": "if missing == 0 { ended } else { None }",
+    "theorem": "link_expiry_source_spec"
   },
   {
-    "name": "a_missing_basis_inherits_the_delete_version",
+    "name": "ignore_one_missing_carrier",
     "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
-    "find": "match written { Some(at) => at, None => 0 }",
-    "replace": "match written { Some(at) => at, None => version }",
-    "theorem": "link_carrier_origin_spec"
+    "find": "missing > 0 && erased > 0",
+    "replace": "missing > 1 && erased > 0",
+    "theorem": "link_count_debt_spec"
   },
   {
     "name": "a_dropped_index_is_skipped",
@@ -35,47 +35,46 @@
     "theorem": "link_count_debt_spec"
   },
   {
-    "name": "read_the_bound_ledger_as_primary",
+    "name": "drop_an_undefined_entry_with_a_live_index",
     "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
-    "find": "out == (!hold && !system && !bound)",
-    "replace": "out == (!hold && !system)",
-    "theorem": "link_primary_table"
+    "find": "out == (!defined && index_dropped)",
+    "replace": "out == !defined",
+    "theorem": "link_dropped_with_index"
   },
   {
-    "name": "restore_a_dropped_branch",
-    "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
-    "find": "-> bool { !dropped }",
-    "replace": "-> bool { dropped }",
-    "theorem": "link_active_branch_spec",
-    "also_fails": ["link_active_generation_spec"]
+    "name": "skip_the_image_when_only_copies_remain",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+    "find": "    copies || hold",
+    "replace": "hold",
+    "theorem": "link_image_required_spec"
   },
   {
-    "name": "missing_generation_becomes_zero",
-    "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
-    "find": "active_branch_spec(dropped) { Some(generation) } else { None },\n        None => None,",
-    "replace": "active_branch_spec(dropped) { Some(generation) } else { None },\n        None => Some(0),",
-    "theorem": "link_active_generation_spec"
+    "name": "limit_a_changed_history",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+    "find": "    !changed && !system",
+    "replace": "!system",
+    "theorem": "link_may_limit_history_spec"
   },
   {
-    "name": "a_later_unit_forgets_the_hit",
-    "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
-    "find": "-> bool { previous || hit }",
-    "replace": "-> bool { hit }",
-    "theorem": "link_attached_spec"
+    "name": "accept_an_underloaded_row",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+    "find": "    named == loaded && beyond == 0",
+    "replace": "named >= loaded && beyond == 0",
+    "theorem": "link_row_complete_spec"
   },
   {
-    "name": "discard_a_complete_image_source",
-    "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
-    "find": "Some(id) => Some((origin, id)),",
-    "replace": "Some(_) => None,",
-    "theorem": "link_image_source_spec"
+    "name": "remove_a_posting_still_carried",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+    "find": "Some(carried) => !carried,",
+    "replace": "Some(carried) => carried,",
+    "theorem": "link_remove_posting_spec"
   },
   {
-    "name": "an_inherited_sample_is_local",
+    "name": "charge_debt_even_when_nothing_was_erased",
     "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
-    "find": "Some(writer) => writer, None => head",
-    "replace": "Some(_) => head, None => head",
-    "theorem": "link_sample_writer_spec"
+    "find": "missing > 0 && erased > 0",
+    "replace": "missing > 0",
+    "theorem": "link_count_debt_spec"
   },
   {
     "name": "a_lift_skips_the_image",

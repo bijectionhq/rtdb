@@ -305,10 +305,6 @@ theorem link_register_head (current : Nat) (position : Option Nat) :
     register_head current position = EmbeddedWal.registerHead current position := by
   cases position <;> simp [register_head, EmbeddedWal.registerHead]
 
-theorem link_fires (changed trailing : Nat) :
-    fires changed trailing ↔ EmbeddedWal.firingPayload changed trailing := by
-  simp [fires, EmbeddedWal.firingPayload]
-
 theorem link_collection_admitted (observed recorded : Nat) (sameClamp : Bool) :
     collection_admitted observed recorded sameClamp ↔
       EmbeddedWal.collectionAdmitted observed recorded sameClamp := by
@@ -347,7 +343,6 @@ theorem link_collection_fits (retained recorded requested through trailing : Nat
 #print axioms link_basis_stands
 #print axioms link_advanced_entry
 #print axioms link_register_head
-#print axioms link_fires
 #print axioms link_collection_admitted
 #print axioms link_advances_clock
 #print axioms EmbeddedWal.firing_cannot_change_kind
