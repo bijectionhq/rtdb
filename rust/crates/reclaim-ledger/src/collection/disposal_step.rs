@@ -186,14 +186,14 @@ impl Completion {
             &&& !pending
             &&& !(ending is DeclaredLoss)
             &&& made.end == end_of(ending)
-            &&& (ending is Unborn && unjournalled) || (proof matches Some(gone) && gone.end == made.end && gone.until <= made.until)
+            &&& (ending is Unborn && unjournalled) || (evidence matches Some(gone) && gone.end == made.end && gone.until <= made.until)
             &&& outlasts(made, leases)
         },
         out is Some <==> !pending && !(ending is DeclaredLoss)
-            && ((ending is Unborn && unjournalled) || (proof matches Some(gone) && gone.end == end_of(ending))),
+            && ((ending is Unborn && unjournalled) || (evidence matches Some(gone) && gone.end == end_of(ending))),
         out matches Some(made) ==> {
-            let base = match proof {
-                Some(gone) => if ending is Unborn && unjournalled { i64::MIN } else { gone.until },
+            let base = match evidence {
+                Some(gone) => (if (ending is Unborn) && unjournalled { i64::MIN } else { gone.until }),
                 None => i64::MIN,
             };
             &&& base <= made.until
@@ -201,7 +201,7 @@ impl Completion {
         },
 ))]
 pub(super) fn completion(
-    ending: DisposalEnd, unjournalled: bool, proof: Option<Completion>, pending: bool, leases: Option<i64>,
+    ending: DisposalEnd, unjournalled: bool, evidence: Option<Completion>, pending: bool, leases: Option<i64>,
 ) -> Option<Completion> {
     if let DisposalEnd::Unborn = ending {
         if unjournalled { return Completion { end: 0, until: i64::MIN }.joined(pending, leases); }
@@ -211,7 +211,7 @@ pub(super) fn completion(
         DisposalEnd::Unborn => 0,
         DisposalEnd::DeclaredLoss => return None,
     };
-    let Some(gone) = proof else { return None };
+    let Some(gone) = evidence else { return None };
     if gone.at(end).is_none() { return None; }
     gone.joined(pending, leases)
 }

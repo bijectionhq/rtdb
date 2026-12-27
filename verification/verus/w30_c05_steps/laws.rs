@@ -1,5 +1,6 @@
 //! Composition laws for the decisions of the family directory.
 
+use crate::family_w30_step;
 use vstd::prelude::*;
 
 verus! {

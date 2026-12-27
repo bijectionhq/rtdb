@@ -17,13 +17,14 @@ use super::{
 };
 
 #[cfg(verus_keep_ghost)]
-use super::layout::front_image;
+use super::layout::{CONTINUING, GENESIS, IDLE_CONTINUING, Sheet, front_binds, front_image, unwritten};
 #[cfg(verus_keep_ghost)]
 use rtdb_value::codec::Image;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// The variant byte of a local header. No hosted frame has it.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) const LOCAL: u8 = 2;
 
 /// The tag of a segment's first frame. The other tags are those of [`DecisionKind`].
@@ -102,6 +103,46 @@ impl LocalHeader {
     }
 }
 
+/// No local header has these bytes.
+pub open spec fn no_local(bytes: Seq<u8>) -> bool {
+    forall|header: LocalHeader| #[trigger] header.image() != bytes
+}
+
+/// No admitted local header has these bytes.
+pub open spec fn unwritten_local(bytes: Seq<u8>) -> bool {
+    forall|header: LocalHeader| header.admitted() ==> #[trigger] header.image() != bytes
+}
+
+/// One image is of one local header.
+pub proof fn one_local(one: LocalHeader, other: LocalHeader)
+    requires one.image() == other.image(),
+    ensures one == other,
+{
+    let a = one.offset.ahead(one.ordinal.ahead(Seq::empty()));
+    let b = other.offset.ahead(other.ordinal.ahead(Seq::empty()));
+    front_binds(
+        LOCAL, one.segment.0, one.digest, place_tag(one.place), a,
+        LOCAL, other.segment.0, other.digest, place_tag(other.place), b,
+    );
+    one.offset.exact(&other.offset, one.ordinal.ahead(Seq::empty()), other.ordinal.ahead(Seq::empty()));
+    one.ordinal.exact(&other.ordinal, Seq::empty(), Seq::empty());
+    assert(one.digest =~= other.digest);
+}
+
+/// A local header and a hosted sheet never share their bytes.
+pub proof fn local_not_sheet(header: LocalHeader, sheet: Sheet<'_>)
+    ensures header.image() != sheet.image(),
+{
+    if header.image() == sheet.image() {
+        front_binds(
+            LOCAL, header.segment.0, header.digest, place_tag(header.place),
+            header.offset.ahead(header.ordinal.ahead(Seq::empty())),
+            sheet.body.variant(), sheet.segment, sheet.digest, sheet.tag(), sheet.inner(),
+        );
+        assert(sheet.body.variant() == GENESIS || sheet.body.variant() == CONTINUING || sheet.body.variant() == IDLE_CONTINUING);
+    }
+}
+
 } // verus!
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -158,6 +199,8 @@ fn distance(at: u64, version: u64) -> Option<i64> {
         let ahead = version - at;
         if ahead <= i64::MAX as u64 { Some(ahead as i64) } else { None }
     } else {
+        #[cfg(verus_keep_ghost)]
+        proof! { assert((1u64 << 63) == 9_223_372_036_854_775_808u64) by (bit_vector); }
         let behind = at - version;
         if behind <= i64::MAX as u64 {
             Some(-(behind as i64))
@@ -261,20 +304,112 @@ pub(super) enum LocalRead {
 /// The local header whose image is exactly `bytes`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches LocalRead::Header(header) ==> header.admitted() && header.image() == bytes@,
+    out is Malformed ==> unwritten(bytes@) && unwritten_local(bytes@),
+    out is Other ==> no_local(bytes@),
 ))]
 pub(super) fn read(bytes: &[u8]) -> LocalRead {
     let Some((front, inner)) = read_front(bytes) else { return LocalRead::Other; };
-    if front.variant != LOCAL { return LocalRead::Other; }
-    let Some(place) = LocalPlace::of_tag(front.tag) else { return LocalRead::Malformed; };
+    if front.variant != LOCAL {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|header: LocalHeader| #[trigger] header.image() != bytes@ by {
+                if header.image() == bytes@ {
+                    front_binds(
+                        LOCAL, header.segment.0, header.digest, place_tag(header.place),
+                        header.offset.ahead(header.ordinal.ahead(Seq::empty())),
+                        front.variant, front.segment, front.digest, front.tag, inner@,
+                    );
+                }
+            }
+        }
+        return LocalRead::Other;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|sheet: Sheet<'_>| sheet.admitted() implies #[trigger] sheet.image() != bytes@ by {
+            if sheet.image() == bytes@ {
+                front_binds(
+                    sheet.body.variant(), sheet.segment, sheet.digest, sheet.tag(), sheet.inner(),
+                    front.variant, front.segment, front.digest, front.tag, inner@,
+                );
+                assert(sheet.body.variant() == GENESIS || sheet.body.variant() == CONTINUING || sheet.body.variant() == IDLE_CONTINUING);
+            }
+        }
+    }
+    let Some(place) = LocalPlace::of_tag(front.tag) else {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|header: LocalHeader| header.admitted() implies #[trigger] header.image() != bytes@ by {
+                if header.image() == bytes@ {
+                    front_binds(
+                        LOCAL, header.segment.0, header.digest, place_tag(header.place),
+                        header.offset.ahead(header.ordinal.ahead(Seq::empty())),
+                        front.variant, front.segment, front.digest, front.tag, inner@,
+                    );
+                }
+            }
+        }
+        return LocalRead::Malformed;
+    };
     let (offset, counted) = match <i64 as CanonicalCodec>::restore(inner) {
         Ok(read) => read,
-        Err(_) => return LocalRead::Malformed,
+        Err(_) => {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|header: LocalHeader| header.admitted() implies #[trigger] header.image() != bytes@ by {
+                    if header.image() == bytes@ {
+                        front_binds(
+                            LOCAL, header.segment.0, header.digest, place_tag(header.place),
+                            header.offset.ahead(header.ordinal.ahead(Seq::empty())),
+                            front.variant, front.segment, front.digest, front.tag, inner@,
+                        );
+                        assert(header.offset.fits());
+                    }
+                }
+            }
+            return LocalRead::Malformed;
+        }
     };
     let (ordinal, rest) = match <u32 as CanonicalCodec>::restore(counted) {
         Ok(read) => read,
-        Err(_) => return LocalRead::Malformed,
+        Err(_) => {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|header: LocalHeader| header.admitted() implies #[trigger] header.image() != bytes@ by {
+                    if header.image() == bytes@ {
+                        front_binds(
+                            LOCAL, header.segment.0, header.digest, place_tag(header.place),
+                            header.offset.ahead(header.ordinal.ahead(Seq::empty())),
+                            front.variant, front.segment, front.digest, front.tag, inner@,
+                        );
+                        header.offset.exact(&offset, header.ordinal.ahead(Seq::empty()), counted@);
+                        assert(header.ordinal.fits());
+                    }
+                }
+            }
+            return LocalRead::Malformed;
+        }
     };
-    if !rest.is_empty() || !place.admits(ordinal) { return LocalRead::Malformed; }
+    if !rest.is_empty() || !place.admits(ordinal) {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|header: LocalHeader| header.admitted() implies #[trigger] header.image() != bytes@ by {
+                if header.image() == bytes@ {
+                    front_binds(
+                        LOCAL, header.segment.0, header.digest, place_tag(header.place),
+                        header.offset.ahead(header.ordinal.ahead(Seq::empty())),
+                        front.variant, front.segment, front.digest, front.tag, inner@,
+                    );
+                    header.offset.exact(&offset, header.ordinal.ahead(Seq::empty()), counted@);
+                    header.ordinal.exact(&ordinal, Seq::empty(), rest@);
+                    assert(place_tag(header.place) == place_tag(place));
+                    assert(header.place == place);
+                    assert(rest@.len() == 0);
+                }
+            }
+        }
+        return LocalRead::Malformed;
+    }
     #[cfg(verus_keep_ghost)]
     proof! { assert(rest@ =~= Seq::<u8>::empty()); }
     LocalRead::Header(LocalHeader { segment: SegmentId(front.segment), place, offset, ordinal, digest: front.digest })

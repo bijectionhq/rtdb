@@ -36,12 +36,12 @@ impl StatementInstant {
         !out.fixed(),
         floor is None ==> out.clock() == wall,
         floor matches Some(cut) ==> out.clock() == (if no_later(wall, cut) { cut } else { wall }),
-        floor matches Some(cut) && cut.nano() < 1_000_000_000 && wall.nano() < 1_000_000_000 ==>
+        floor matches Some(cut) ==> (cut.nano() < 1_000_000_000 && wall.nano() < 1_000_000_000 ==>
             out.clock().since_epoch() == (if wall.since_epoch() < cut.since_epoch() {
                 cut.since_epoch()
             } else {
                 wall.since_epoch()
-            }),
+            })),
     ))]
     pub(super) fn at_floor(wall: Instant, floor: Option<Instant>) -> Self {
         let instant = match floor {

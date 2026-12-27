@@ -12,10 +12,12 @@ verus! {
 
 /// A reader that asks again for the target that was suggested gets the changes up to it.
 proof fn a_suggested_target_is_within_the_budget(position: u64, through: u64, head: u64, turns: u64)
-    requires turns > 0, through <= head, advanced(position, through, head, turns) is Exceeds,
+    requires turns > 0, through <= head,
     ensures
-        requested(position, head, position, advanced(position, through, head, turns)->through),
-        advanced(position, advanced(position, through, head, turns)->through, head, turns) is Changes,
+        advanced(position, through, head, turns) matches Advance::Exceeds { through: next } ==> (
+            requested(position, head, position, next)
+            && advanced(position, next, head, turns) is Changes
+        ),
 {
 }
 

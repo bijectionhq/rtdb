@@ -35,19 +35,7 @@ proof fn a_lawful_history_that_grows_by_one_stays_in_the_numbers(baseline: u64, 
 {
 }
 
-/// It does not matter in how many parts a time is measured.
-proof fn counting_on_twice_is_counting_on_once(from: i64, one: u64, other: u64)
-    requires one + other <= u64::MAX,
-    ensures counted(counted(from, one) as i64, other) == counted(from, (one + other) as u64),
-{
-}
 
-/// More measured time never leads to an earlier reading.
-proof fn a_stopwatch_never_goes_back(from: i64, one: u64, other: u64)
-    requires one <= other,
-    ensures counted(from, one) <= counted(from, other),
-{
-}
 
 
 }

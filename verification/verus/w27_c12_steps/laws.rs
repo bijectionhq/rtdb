@@ -1,7 +1,7 @@
 //! Composition of the production decisions.
 
 use crate::{
-    assembly_step, float_text_step, damaged_receipts_step, retirement_step, compartment_step, held_query_delivery_step,
+    float_text_step, damaged_receipts_step, retirement_step, compartment_step, held_query_delivery_step,
 };
 use vstd::prelude::*;
 

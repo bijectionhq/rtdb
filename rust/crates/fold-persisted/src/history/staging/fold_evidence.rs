@@ -15,8 +15,12 @@ pub(super) open spec fn above(mark: Option<u64>, at: u64) -> bool {
     match mark { None => true, Some(bound) => bound < at }
 }
 
+pub(super) open spec fn step_at(mark: Option<u64>, copies: Seq<u64>, i: int) -> bool {
+    above(if i == 0 { mark } else { Some(copies[i - 1]) }, copies[i])
+}
+
 pub(super) open spec fn ordered(mark: Option<u64>, copies: Seq<u64>, end: int) -> bool {
-    forall|i: int| 0 <= i < end ==> above(if i == 0 { mark } else { Some(copies[i - 1]) }, #[trigger] copies[i])
+    forall|i: int| 0 <= i < end ==> #[trigger] step_at(mark, copies, i)
 }
 
 }
@@ -26,6 +30,7 @@ pub(super) fn separate(mark: Option<u64>, at: u64) -> bool {
     match mark { None => true, Some(bound) => at > bound }
 }
 
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == ordered(mark, copies@, copies@.len() as int),
 ))]
@@ -43,10 +48,14 @@ pub(super) fn canonical(mark: Option<u64>, copies: &[u64]) -> bool {
         let at = copies[i];
         if !separate(previous, at) {
             #[cfg(verus_keep_ghost)]
-            proof! { assert(!above(previous, copies@[i as int])); }
+            proof! { assert(!step_at(mark, copies@, i as int)); }
             return false;
         }
         previous = Some(at);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(step_at(mark, copies@, i as int));
+        }
         i += 1;
     }
     true
@@ -79,7 +88,9 @@ pub(super) fn ordered_issuers(lineage: &[([u8; 16], Option<u64>)]) -> bool {
     out.1 == through,
 ))]
 pub(super) fn write_prefix(database: [u8; 16], through: Option<u64>) -> (Option<Vec<u8>>, Option<u64>) {
-    (Some(database.as_slice().to_vec()), through)
+    let mut out = Vec::with_capacity(16);
+    out.extend_from_slice(&database);
+    (Some(out), through)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

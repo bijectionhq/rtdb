@@ -136,8 +136,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/staging/fold_evidence.rs",
-          "find": "(Some(database.as_slice().to_vec()), through)",
-          "replace": "(Some(database.as_slice().to_vec()), None)"
+          "find": "(Some(out), through)",
+          "replace": "(Some(out), None)"
         }
       ],
       "expect": [
@@ -337,29 +337,37 @@
     },
     "branch_address_overlaps_digest": {
       "defect": "The branch reader starts one byte late and takes the first byte of the digest as part of the sequence.",
-      "mutate": [{
-        "file": "verification/verus/staged_payload/proof.rs",
-        "find": "let address = &whole[8..32];",
-        "replace": "let address = &whole[9..33];"
-      }],
-      "expect": [{
-        "file": "verification/verus/staged_payload/proof.rs",
-        "function": "branch_allocation_round_trip",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "verification/verus/staged_payload/proof.rs",
+          "find": "let address = &whole[8..32];",
+          "replace": "let address = &whole[9..33];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/staged_payload/proof.rs",
+          "function": "branch_allocation_round_trip",
+          "category": "assertion failed"
+        }
+      ]
     },
     "branch_address_accepts_tail": {
       "defect": "The allocation reader ignores bytes following the address.",
-      "mutate": [{
-        "file": "verification/verus/staged_payload/proof.rs",
-        "find": "if let Ok(read) = cow_page::open_allocation(bytes) {",
-        "replace": "if bytes.len() < 24 { return; }\n    if let Ok(read) = cow_page::open_allocation(&bytes[0..24]) {"
-      }],
-      "expect": [{
-        "file": "verification/verus/staged_payload/proof.rs",
-        "function": "branch_allocation_width",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "verification/verus/staged_payload/proof.rs",
+          "find": "if let Ok(read) = cow_page::open_allocation(bytes) {",
+          "replace": "if bytes.len() < 24 { return; }\n    if let Ok(read) = cow_page::open_allocation(&bytes[0..24]) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/staged_payload/proof.rs",
+          "function": "branch_allocation_width",
+          "category": "assertion failed"
+        }
+      ]
     },
     "reset_sequence": {
       "defect": "Root reopening silently selects allocation zero.",

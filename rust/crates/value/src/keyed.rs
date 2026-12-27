@@ -409,7 +409,15 @@ pub fn change_one<K: Copy, V, E, M: Tables<K, V>, Change: FnOnce(Option<&V>) -> 
     let held = tables.get(&table);
     let made = match change(held) {
         Ok(made) => made,
-        Err(refused) => return Err(refused),
+        Err(refused) => {
+            let out: Result<(), E> = Err(refused);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(out matches Err(r) && owned(held) == tables.held(table)
+                    && call_ensures(change, (held,), Err::<V, E>(r)));
+            }
+            return out;
+        }
     };
     #[cfg(verus_keep_ghost)]
     proof! { assert(makes(change, tables.held(table), made)); }

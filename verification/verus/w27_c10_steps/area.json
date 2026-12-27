@@ -27,8 +27,6 @@
     "proof::removed_label_step::generation_of": "rust/crates/tx/src/transact/removed_label_step.rs",
     "proof::removed_label_step::takes_place": "rust/crates/tx/src/transact/removed_label_step.rs",
     "proof::removed_label_step::gives_label": "rust/crates/tx/src/transact/removed_label_step.rs",
-    "proof::laws::an_image_is_rebuilt_from_its_shared_ends": "verification/verus/w27_c10_steps/laws.rs",
-    "proof::laws::a_match_is_a_copy_inside_the_predecessor": "verification/verus/w27_c10_steps/laws.rs",
     "proof::laws::an_enrollment_has_one_incarnation": "verification/verus/w27_c10_steps/laws.rs",
     "proof::laws::each_backoff_doubles": "verification/verus/w27_c10_steps/laws.rs",
     "proof::laws::the_deadline_ends_a_delivery_before_its_last_attempt": "verification/verus/w27_c10_steps/laws.rs",

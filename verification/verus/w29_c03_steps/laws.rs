@@ -1,6 +1,7 @@
 //! Laws that hold between the decisions of the four modules.
 
-use lineage_w29_step::ChangeEnd;
+use crate::lineage_w29_step::ChangeEnd;
+use crate::{judge_w29_step, lineage_w29_step, query_w29_step};
 use vstd::prelude::*;
 
 verus! {

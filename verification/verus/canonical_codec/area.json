@@ -310,6 +310,11 @@
           "file": "verification/verus/canonical_codec/laws.rs",
           "function": "member_cursor_reads_back",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/canonical_codec/laws.rs",
+          "function": "member_cursor_reads_back",
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -344,6 +349,11 @@
           "file": "verification/verus/canonical_codec/laws.rs",
           "function": "successor_fields_read_back",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/canonical_codec/laws.rs",
+          "function": "successor_fields_read_back",
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -426,8 +436,33 @@
       ],
       "expect": [
         {
+          "file": "rust/crates/format/src/vector_index_spec/stored.rs",
+          "function": "read_checked",
+          "category": "postcondition not satisfied"
+        },
+        {
           "file": "verification/verus/canonical_codec/laws.rs",
           "function": "a_written_record_reads_back",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/canonical_codec/laws.rs",
+          "function": "layout_witness_preserves_the_read",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/canonical_codec/laws.rs",
+          "function": "member_cursor_reads_back",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/canonical_codec/laws.rs",
+          "function": "successor_fields_read_back",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/canonical_codec/laws.rs",
+          "function": "terminal_memo_round_trip",
           "category": "assertion failed"
         }
       ]

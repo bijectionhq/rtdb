@@ -65,8 +65,8 @@ where Same: Fn(&I, &I) -> bool, Copied: Fn(&mut S, &T) -> Result<T, E>, Miss: Fn
             at <= order@.len(),
             out@.len() == order@.len() - at,
             held.is_some() ==> at > 0,
-            rest@.len() + (if held.is_some() { 1 } else { 0 }) + runs(items@, order@)
-                == all.len() + (if at == 0 { 0 } else { run(items@, order@, at - 1) + 1 }),
+            rest@.len() + (if held.is_some() { 1nat } else { 0nat }) + runs(items@, order@)
+                == all.len() + (if at == 0 { 0nat } else { run(items@, order@, at - 1) + 1 }),
             rest@.len() <= all.len(),
             rest@ == all.take(rest@.len() as int),
             fits ==> match held {
@@ -104,7 +104,7 @@ where Same: Fn(&I, &I) -> bool, Copied: Fn(&mut S, &T) -> Result<T, E>, Miss: Fn
             if at == 0 {
                 assert(number == 0);
             } else {
-                assert(number == run(items@, order@, at - 1) + (if more { 0 } else { 1 }));
+                assert(number == run(items@, order@, at - 1) + (if more { 0int } else { 1int }));
             }
         }
         if more {

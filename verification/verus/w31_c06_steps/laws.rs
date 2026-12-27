@@ -1,5 +1,6 @@
 //! Composition laws for the decision journal, the pages of a join and the attempts of a checkpoint.
 
+use crate::{read_w31_step, reads_w31_step, writer_w31_step};
 use vstd::prelude::*;
 
 verus! {

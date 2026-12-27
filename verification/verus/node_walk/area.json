@@ -39,7 +39,10 @@
     "level_unary_edge": {
       "defect": "A unary relation has the same weight as its input, so descent could truncate the walk.",
       "mutate": [{"file": "rust/crates/plan/src/relation/relation_node.rs", "find": "=> 1 + input.weight(),", "replace": "=> input.weight(),"}],
-      "expect": [{"file": "rust/crates/plan/src/relation/relation_node.rs", "function": "edge_decreases", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "rust/crates/plan/src/relation/relation_node.rs", "function": "edge_decreases", "category": "postcondition not satisfied"},
+        {"file": "rust/crates/plan/src/relation/relation_node.rs", "function": "probe_scan", "category": "decreases not satisfied at end of loop"}
+      ]
     },
     "skip_let_definition": {
       "defect": "The walk misses the materialized definition before the body.",

@@ -29,9 +29,15 @@ pub(super) fn valid(bounds: KeyBounds<'_>) -> bool {
     out.1 matches Some(end) ==> bounds.stop_bytes() == Some(end@),
 ))]
 pub(super) fn own(bounds: KeyBounds<'_>) -> (Vec<u8>, Option<Vec<u8>>) {
+    let mut low = Vec::with_capacity(bounds.low.len());
+    low.extend_from_slice(bounds.low);
     let end = match bounds.high {
-        Some(high) => Some(high.to_vec()),
+        Some(high) => {
+            let mut copy = Vec::with_capacity(high.len());
+            copy.extend_from_slice(high);
+            Some(copy)
+        }
         None => None,
     };
-    (bounds.low.to_vec(), end)
+    (low, end)
 }

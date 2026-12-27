@@ -22,12 +22,12 @@ pub(super) struct Continuation {
 verus! {
 
 /// Each database signed further than the one before it.
-pub open spec fn in_turn(held: Seq<Continuation>) -> bool {
+pub(super) open spec fn in_turn(held: Seq<Continuation>) -> bool {
     forall|i: int, j: int| 0 <= i < j < held.len() ==> (#[trigger] held[i]).through.0 < (#[trigger] held[j]).through.0
 }
 
 /// The first `count` databases had stopped before `version`, and the next one had not.
-pub open spec fn passed_on(held: Seq<Continuation>, version: u64, count: int) -> bool {
+pub(super) open spec fn passed_on(held: Seq<Continuation>, version: u64, count: int) -> bool {
     &&& 0 <= count <= held.len()
     &&& forall|i: int| 0 <= i < count ==> (#[trigger] held[i]).through.0 < version
     &&& count < held.len() ==> version <= held[count].through.0

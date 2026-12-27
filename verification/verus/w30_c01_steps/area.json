@@ -22,9 +22,6 @@
     "proof::reader_w30_step::is_nominated": "rust/crates/fold-persisted/src/persisted/read_set/reader_w30_step.rs",
     "proof::reader_w30_step::with_candidate": "rust/crates/fold-persisted/src/persisted/read_set/reader_w30_step.rs",
     "proof::reader_w30_step::bounds_bytes": "rust/crates/fold-persisted/src/persisted/read_set/reader_w30_step.rs",
-    "proof::laws::a_standing_slot_stays": "verification/verus/w30_c01_steps/laws.rs",
-    "proof::laws::one_page_is_a_leaf": "verification/verus/w30_c01_steps/laws.rs",
-    "proof::laws::a_release_keeps_the_list": "verification/verus/w30_c01_steps/laws.rs",
     "proof::laws::an_id_is_nominated_once": "verification/verus/w30_c01_steps/laws.rs",
     "proof::laws::charges_add_up": "verification/verus/w30_c01_steps/laws.rs"
   },

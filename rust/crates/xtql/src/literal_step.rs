@@ -57,7 +57,7 @@ pub(crate) fn sign_padding(width: usize, used: usize) -> Option<usize> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if negative { 255 } else { 0 },
+    ensures out == if negative { 255u8 } else { 0u8 },
 ))]
 pub(crate) fn sign_byte(negative: bool) -> u8 {
     if negative { 255 } else { 0 }
@@ -95,7 +95,7 @@ pub(crate) fn time_separator(time: bool, start: usize, offset: usize) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if hours { 3600000000000 } else { 60000000000 },
+    ensures out == if hours { 3600000000000i128 } else { 60000000000i128 },
 ))]
 pub(crate) fn time_scale(hours: bool) -> i128 {
     if hours { 3_600_000_000_000 } else { 60_000_000_000 }

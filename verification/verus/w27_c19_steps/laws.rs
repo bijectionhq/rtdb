@@ -1,5 +1,6 @@
 //! Composition laws for span selection, watermarks, ledger cuts, walks and interval arithmetic.
 
+use crate::{cursor_step, family_member_step, interval_step, walk_step};
 use vstd::prelude::*;
 
 verus! {

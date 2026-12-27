@@ -1,5 +1,6 @@
 //! Composition laws for replica pages, limits and failed groups of the single writer, and keeper release listings.
 
+use crate::{keeper_releases_w32_step, replica_step};
 use vstd::prelude::*;
 
 verus! {

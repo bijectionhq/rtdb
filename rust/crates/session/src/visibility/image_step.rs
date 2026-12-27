@@ -68,7 +68,8 @@ pub(super) fn image<B, U>(op: &Operation<B, U>, visible: bool, predecessor: bool
     match op {
         Operation::Put(_) if visible => Image::Keep,
         _ if !predecessor => Image::Omit,
-        Operation::Put(_) | Operation::Delete(_) if !visible => Image::Mask,
+        Operation::Put(_) if !visible => Image::Mask,
+        Operation::Delete(_) if !visible => Image::Mask,
         Operation::Put(_) | Operation::Delete(_) | Operation::Erase | Operation::Redacted => Image::Keep,
     }
 }

@@ -52,7 +52,7 @@ pub(crate) fn row_missed(previous: bool, missing: bool) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if missed { 1 } else { 0 },
+    ensures out == if missed { 1u64 } else { 0u64 },
 ))]
 pub(crate) fn row_charge(missed: bool) -> u64 {
     if missed { 1 } else { 0 }

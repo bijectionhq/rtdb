@@ -42514,8 +42514,8 @@
         "a_grouped_coefficient_is_always_zero": {
           "function": "rtdb_fold_persisted::history::expiry_carries::checkpoint::write_coefficient",
           "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
-          "find": "    bytes.as_slice().to_vec()",
-          "replace": "    [0u8; 32].as_slice().to_vec()"
+          "find": "    out.extend_from_slice(&bytes);",
+          "replace": "    out.extend_from_slice(&[0u8; 32]);"
         },
         "a_grouped_slot_ignores_the_first_width": {
           "function": "rtdb_fold_persisted::history::expiry_carries::checkpoint::read_slot",
@@ -43243,8 +43243,8 @@
         "counter_owner_zero_disappears": {
           "function": "rtdb_fold_persisted::history::owner_counters::step::write_tenure",
           "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
-          "find": "(database.as_slice().to_vec(), Some(owner), epoch)",
-          "replace": "(database.as_slice().to_vec(), if owner == 0 { None } else { Some(owner) }, epoch)"
+          "find": "(out, Some(owner), epoch)",
+          "replace": "(out, if owner == 0 { None } else { Some(owner) }, epoch)"
         },
         "counter_retry_resets_attempt": {
           "function": "rtdb_fold_persisted::history::owner_counters::step::write_action",
@@ -43495,8 +43495,8 @@
         "the_writer_drops_a_ledger_prefix": {
           "function": "rtdb_fold_persisted::history::staging::fold_evidence::write_prefix",
           "file": "rust/crates/fold-persisted/src/history/staging/fold_evidence.rs",
-          "find": "(Some(database.as_slice().to_vec()), through)",
-          "replace": "(Some(database.as_slice().to_vec()), None)"
+          "find": "(Some(out), through)",
+          "replace": "(Some(out), None)"
         },
         "two_databases_end_together": {
           "function": "rtdb_fold_persisted::history::signers::turns_within",
@@ -59380,8 +59380,8 @@
         "w26_c15_origin_key_bytes": {
           "function": "rtdb_grpc::origin::origin_step::key_bytes",
           "file": "rust/crates/grpc/src/origin_step.rs",
-          "find": "    key.as_slice().to_vec()\n",
-          "replace": "    Vec::new()\n"
+          "find": "    out.extend_from_slice(key);\n",
+          "replace": "    let _ = key;\n"
         },
         "w26_c15_origin_key_width": {
           "function": "rtdb_grpc::origin::origin_step::key_width",
@@ -65342,8 +65342,8 @@
         "w27_c01_supervision_act_of": {
           "function": "rtdb_host::driver::supervision::supervision_step::act_of",
           "file": "rust/crates/host/src/driver/supervision_step.rs",
-          "find": "pub(super) fn act_of(state: &Supervising) -> Option<HostAct> {\n    match state {\n        Supervising::Draining => Some(HostAct::Drain),",
-          "replace": "pub(super) fn act_of(state: &Supervising) -> Option<HostAct> {\n    match state {\n        Supervising::Draining => Some(HostAct::StopComponents),"
+          "find": "pub(crate) fn act_of(state: &Supervising) -> Option<HostAct> {\n    match state {\n        Supervising::Draining => Some(HostAct::Drain),",
+          "replace": "pub(crate) fn act_of(state: &Supervising) -> Option<HostAct> {\n    match state {\n        Supervising::Draining => Some(HostAct::StopComponents),"
         },
         "w27_c01_supervision_awaits_addresses": {
           "function": "rtdb_host::driver::supervision::supervision_step::awaits_addresses",
@@ -65372,8 +65372,8 @@
         "w27_c01_supervision_order_of": {
           "function": "rtdb_host::driver::supervision::supervision_step::order_of",
           "file": "rust/crates/host/src/driver/supervision_step.rs",
-          "find": "pub(super) fn order_of(source: HostSource) -> u8 {\n    match source {\n        HostSource::Ready => 0,",
-          "replace": "pub(super) fn order_of(source: HostSource) -> u8 {\n    match source {\n        HostSource::Ready => 1,"
+          "find": "pub(crate) fn order_of(source: HostSource) -> u8 {\n    match source {\n        HostSource::Ready => 0,",
+          "replace": "pub(crate) fn order_of(source: HostSource) -> u8 {\n    match source {\n        HostSource::Ready => 1,"
         },
         "w27_c01_supervision_place_of": {
           "function": "rtdb_host::driver::supervision::supervision_step::place_of",
@@ -76088,8 +76088,8 @@
         "lose_the_stop_of_an_owned_interval": {
           "function": "rtdb_log::feed_key::selection::own",
           "file": "rust/crates/log/src/feed_key/selection.rs",
-          "find": "Some(high) => Some(high.to_vec()),",
-          "replace": "Some(high) => None,"
+          "find": "            Some(copy)\n        }",
+          "replace": "            None\n        }"
         },
         "missing_genesis": {
           "function": "rtdb_log::writer_seal::codec::decode",
@@ -100314,8 +100314,8 @@
         "sql_drops_written_negation": {
           "function": "rtdb_sql::expression::expression_step::predicate",
           "file": "rust/crates/sql/src/expression/expression_step.rs",
-          "find": "if negated { negate(predicate) } else { predicate }",
-          "replace": "predicate"
+          "find": "if negated { negate(test) } else { test }",
+          "replace": "test"
         },
         "sql_drops_occurrence": {
           "function": "rtdb_sql::expression::expression_step::replacement",

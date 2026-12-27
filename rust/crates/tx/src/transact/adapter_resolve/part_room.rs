@@ -48,7 +48,7 @@ pub(super) fn charge_versions(spent: u64, row: u64, each: u64, named: u64) -> u6
         out is None ==> spent > 0,
         {
             let rest = if spent + row > budget { 0int } else { budget - spent - row };
-            let capacity = rest / each;
+            let capacity = rest / (each as int);
             if capacity >= versions {
                 out == Some(versions)
             } else if spent > 0 {
@@ -92,7 +92,7 @@ const MOST_ROWS: usize = 4096;
     ensures
         out <= 4096,
         (out == 0) <==> !empty && rows > 0 && read >= limit,
-        rows == 0 ==> out == (if singly { 1 } else { 64 }),
+        rows == 0 ==> out == (if singly { 1usize } else { 64usize }),
         rows > 0 && read >= limit && empty ==> out == 1,
         singly || rows > 0 && read >= limit ==> out <= 1,
 ))]

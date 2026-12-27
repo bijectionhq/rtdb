@@ -51,33 +51,105 @@
   "controls": {
     "zero_epoch_is_a_tenure": {
       "defect": "A missing epoch becomes an active tenure.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/history/owner_counters/step.rs", "find":"if epoch == 0 { return Err(TenureFault::Missing); }", "replace":"if epoch == 1 { return Err(TenureFault::Missing); }"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/history/owner_counters/step.rs", "function":"read_tenure", "category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "if epoch == 0 { return Err(TenureFault::Missing); }",
+          "replace": "if epoch == 1 { return Err(TenureFault::Missing); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "function": "read_tenure",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "owner_zero_is_absent": {
       "defect": "A counter owned by owner zero loses its explicit owner.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/history/owner_counters/step.rs", "find":"(database.as_slice().to_vec(), Some(owner), epoch)", "replace":"(database.as_slice().to_vec(), if owner == 0 { None } else { Some(owner) }, epoch)"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/history/owner_counters/step.rs", "function":"write_tenure", "category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "(out, Some(owner), epoch)",
+          "replace": "(out, if owner == 0 { None } else { Some(owner) }, epoch)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "function": "write_tenure",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "false_settlement_retires": {
       "defect": "A false marker becomes a valid retirement in an otherwise valid settlement.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/history/owner_counters/step.rs", "find":"if mark { Some(Action::Retire(())) } else { None }", "replace":"if !mark { Some(Action::Retire(())) } else { None }"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/history/owner_counters/step.rs", "function":"read_action", "category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "if mark { Some(Action::Retire(())) } else { None }",
+          "replace": "if !mark { Some(Action::Retire(())) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "function": "read_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_retry_loses_its_attempt": {
       "defect": "Every retry is written as the first attempt.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/history/owner_counters/step.rs", "find":"Action::Retry { delay_micros, attempt } => Action::Retry { delay_micros, attempt },\n        Action::Park(cause)", "replace":"Action::Retry { delay_micros, attempt: _ } => Action::Retry { delay_micros, attempt: 1 },\n        Action::Park(cause)"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/history/owner_counters/step.rs", "function":"write_action", "category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "Action::Retry { delay_micros, attempt } => Action::Retry { delay_micros, attempt },\n        Action::Park(cause)",
+          "replace": "Action::Retry { delay_micros, attempt: _ } => Action::Retry { delay_micros, attempt: 1 },\n        Action::Park(cause)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "function": "write_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "same_batch_changes_the_close": {
       "defect": "A later add inherits the earlier total even across different closing times.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/history/owner_counters/step.rs","find":"if closes == close_at && attempt == 0 { Some(amount) }","replace":"if attempt == 0 { Some(amount) }"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/history/owner_counters/step.rs","function":"found","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "if closes == close_at && attempt == 0 { Some(amount) }",
+          "replace": "if attempt == 0 { Some(amount) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "function": "found",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_new_snapshot_starts_as_a_retry": {
       "defect": "The first pending image loses first-attempt status before being stored.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/history/owner_counters_step.rs","find":"    (amount, closes, 0)","replace":"    (amount, closes, 1)"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/history/owner_counters_step.rs","function":"new_pending","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters_step.rs",
+          "find": "    (amount, closes, 0)",
+          "replace": "    (amount, closes, 1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters_step.rs",
+          "function": "new_pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "false_retirement": {
       "defect": "A false retirement marker discards an outstanding counter.",

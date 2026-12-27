@@ -64,7 +64,7 @@ pub(crate) fn is_available(probe: Probe, cancelled: bool) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if available { 200 } else { 503 },
+    ensures out == if available { 200u16 } else { 503u16 },
 ))]
 pub(crate) fn status(available: bool) -> u16 {
     if available { 200 } else { 503 }
@@ -82,7 +82,7 @@ pub(crate) fn body(probe: Probe, cancelled: bool) -> &'static str {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out.0 == if available(probe, cancelled) { 200 } else { 503 },
+    ensures out.0 == if available(probe, cancelled) { 200u16 } else { 503u16 },
         out.1@ == text(probe, cancelled),
 ))]
 pub(crate) fn response(probe: Probe, cancelled: bool) -> (u16, &'static str) {

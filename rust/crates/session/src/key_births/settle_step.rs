@@ -75,7 +75,7 @@ pub(super) open spec fn home_only(anchored: bool) -> bool {
 }
 
 // lean-link: transaction_basis = RTDB.Query.ExplicitSession.historyAt
-pub(crate) open spec fn history_at(original: Original, position: u64, first_claim: u64) -> Option<History> {
+pub open spec fn history_at(original: Original, position: u64, first_claim: u64) -> Option<History> {
     if original is Lost { Some(History::Survived) }
     else if position < first_claim { None }
     else if original is Live { Some(History::SoFar) }

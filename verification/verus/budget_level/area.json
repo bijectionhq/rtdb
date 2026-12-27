@@ -236,11 +236,16 @@
       "mutate": [
         {
           "file": "verification/verus/budget_level/laws.rs",
-          "find": "paired_changes(*parent, bytes, why, changes - 2);",
-          "replace": "paired_changes(*parent, bytes, why, changes - 1);"
+          "find": "paired_changes(parent, bytes, why, changes - 2);",
+          "replace": "paired_changes(parent, bytes, why, changes - 1);"
         }
       ],
       "expect": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "function": "paired_changes",
+          "category": "postcondition not satisfied"
+        },
         {
           "file": "verification/verus/budget_level/laws.rs",
           "function": "paired_changes",
@@ -326,6 +331,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "function": "combined_path",
+          "category": "postcondition not satisfied"
+        },
         {
           "file": "verification/verus/budget_level/laws.rs",
           "function": "concurrent_snapshots",
@@ -550,6 +560,11 @@
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
           "function": "take_above",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "function": "take_above",
           "category": "precondition not satisfied"
         }
       ]
@@ -586,6 +601,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "function": "give_above",
+          "category": "postcondition not satisfied"
+        },
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
           "function": "give_above",

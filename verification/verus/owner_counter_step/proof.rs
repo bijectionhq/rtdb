@@ -41,6 +41,20 @@ fn tenure_canonical(bytes: Vec<u8>, owner: Option<u32>, epoch: u64) {
     }
 }
 
+proof fn same_unit_action(a: step::Action<()>, read: Option<step::Action<()>>)
+    requires read == match a {
+        step::Action::Retire(()) => Some(step::Action::Retire(())),
+        step::Action::Retry { delay_micros, attempt } => Some(step::Action::Retry { delay_micros, attempt }),
+        step::Action::Park(cause) => Some(step::Action::Park(cause)),
+    },
+    ensures read == Some(a),
+{
+    match a {
+        step::Action::Retire(u) => assert(u == ()),
+        _ => {},
+    }
+}
+
 /// M59. A settlement inside the edit retains the complete action and the signed witness.
 fn action_round_trip(action: step::Action<()>, lo: i64) {
     let stored = step::write_action(action);
@@ -49,6 +63,7 @@ fn action_round_trip(action: step::Action<()>, lo: i64) {
     match edit {
         Some(step::Edit::Settle(field, witness)) => {
             let read = step::read_action(Some(field));
+            proof { same_unit_action(action, read); }
             assert(read == Some(action) && witness == lo);
         },
         _ => { assert(false); },
@@ -133,7 +148,11 @@ fn image_round_trip(image: &Image, close_at: i64, limit: usize) -> (out: Result<
             Image::Parked { amount, .. } => positive_bytes(amount),
             Image::Retired => {},
         }
-        if let Ok(found) = read { same_image(*image, found); }
+        match read {
+            Err(ImageFault::State) => assert(false),
+            Err(ImageFault::Total) => assert(false),
+            Ok(_) => same_image(*image, read->Ok_0),
+        }
     }
     read
 }

@@ -59,7 +59,7 @@ proof fn an_empty_replacement_removes_the_leaf(bad: Option<usize>)
 proof fn a_digest_marker_round_trips(present: bool)
     ensures
         peer_step::presence(peer_step::flag(present)) == Some(present),
-        peer_step::width(present) == if present { 33 } else { 1 },
+        peer_step::width(present) == if present { 33int } else { 1int },
 {
 }
 

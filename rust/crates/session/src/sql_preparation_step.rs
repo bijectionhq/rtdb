@@ -31,7 +31,7 @@ pub(super) fn append_schema(path: &mut Vec<String>, schema: &str) {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures same_names(path@, out@)))]
 #[allow(clippy::indexing_slicing, reason = "The loop visits precisely the supplied schemas.")]
 pub(super) fn copy_path(path: &[String]) -> Vec<String> {
-    let mut copy = Vec::with_capacity(path.len());
+    let mut copy: Vec<String> = Vec::with_capacity(path.len());
     let mut i = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant

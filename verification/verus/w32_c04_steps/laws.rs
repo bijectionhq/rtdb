@@ -1,5 +1,6 @@
 //! Composition laws for the decisions used by the production callers.
 
+use crate::{adapter_read_w32_step, decisions_w32_step, replay_w32_step, site_step};
 use vstd::prelude::*;
 
 verus! {

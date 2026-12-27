@@ -38,7 +38,6 @@
     "proof::certificate_w32_step::is_of_one_table": "rust/crates/history/src/certificate_w32_step.rs",
     "proof::certificate_w32_step::shows_version": "rust/crates/history/src/certificate_w32_step.rs",
     "proof::certificate_w32_step::embedded_cut": "rust/crates/history/src/certificate_w32_step.rs",
-    "proof::laws::one_opening_proceeds": "verification/verus/w32_c08_steps/laws.rs",
     "proof::laws::appends_take_their_own_positions": "verification/verus/w32_c08_steps/laws.rs",
     "proof::laws::a_root_covers_one_prefix": "verification/verus/w32_c08_steps/laws.rs",
     "proof::laws::a_family_has_one_founder": "verification/verus/w32_c08_steps/laws.rs",

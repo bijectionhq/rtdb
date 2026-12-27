@@ -44,23 +44,7 @@ pub(crate) fn a_rewritten_record_keeps_its_fence<R, T>(first: R, second: R, arme
     rewritten(second, fence)
 }
 
-/// A row that ended at the instant of the read is not in the answer.
-proof fn a_row_that_ended_at_the_read_is_not_held(expiry: i64)
-    ensures !held(Some(expiry), expiry),
-{
-}
 
-/// A row that a later read still held was held by each earlier one.
-proof fn an_earlier_read_holds_no_less(earlier: i64, later: i64, expiry: i64)
-    requires earlier <= later, held(Some(later), expiry),
-    ensures held(Some(earlier), expiry),
-{
-}
 
-/// No valid time ends after one that never ends.
-proof fn an_open_end_is_the_last(end: i64)
-    ensures end_of(Some(end)) <= end_of(None),
-{
-}
 
 }

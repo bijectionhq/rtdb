@@ -1,5 +1,6 @@
 //! Composition laws for the decisions of the family directory, the lifecycle desk and the table catalog.
 
+use crate::{operations_w29_step, publish_w29_step, swap_w29_step};
 use vstd::prelude::*;
 
 verus! {

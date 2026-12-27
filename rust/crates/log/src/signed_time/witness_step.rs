@@ -272,7 +272,8 @@ fn ahead(at: i64, local: i64) -> i128 {
 }
 
 /// The least error of the wall clock that explains one round, in microseconds.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
 pub struct WallError {
     pub behind_us: i64,
     pub ahead_us: i64,

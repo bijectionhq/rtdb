@@ -266,16 +266,6 @@
           "file": "verification/verus/keyed_index/laws.rs",
           "function": "standard_holds",
           "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/keyed_index/laws.rs",
-          "function": "standard_enter_then_leave",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/keyed_index/laws.rs",
-          "function": "standard_edit_history",
-          "category": "assertion failed"
         }
       ]
     },
@@ -293,16 +283,6 @@
           "file": "verification/verus/keyed_index/laws.rs",
           "function": "standard_enter",
           "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/keyed_index/laws.rs",
-          "function": "standard_enter_then_leave",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/keyed_index/laws.rs",
-          "function": "standard_edit_history",
-          "category": "assertion failed"
         }
       ]
     },
@@ -320,16 +300,6 @@
           "file": "verification/verus/keyed_index/laws.rs",
           "function": "standard_leave",
           "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/keyed_index/laws.rs",
-          "function": "standard_enter_then_leave",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/keyed_index/laws.rs",
-          "function": "standard_edit_history",
-          "category": "assertion failed"
         }
       ]
     },

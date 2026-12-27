@@ -28,7 +28,7 @@ proof fn a_joined_range_holds_what_the_two_held(first: Seq<u8>, end: Seq<u8>, lo
             lex::leads(key, hi, end);
         }
     }
-    if has(first, joined_end(end, hi), key) && !has(first, end, key) {
+    if has(first, joined_end(end, hi), key) && !(has(first, end, key)) {
         lex::chained(lo, end, key);
     }
 }
@@ -36,7 +36,7 @@ proof fn a_joined_range_holds_what_the_two_held(first: Seq<u8>, end: Seq<u8>, lo
 /// Two ranges that do not meet leave out the end of the first, so no single range holds the keys of both and no other.
 proof fn ranges_that_do_not_meet_leave_a_gap(first: Seq<u8>, end: Seq<u8>, lo: Seq<u8>, hi: Seq<u8>)
     requires !ranges_step::meets(end, lo),
-    ensures !has(first, end, end), !has(lo, hi, end),
+    ensures !(has(first, end, end)), !(has(lo, hi, end)),
 {
     lex::order(end, end);
 }

@@ -79,11 +79,10 @@ fn first_and_next_copy(mark: Option<u64>, first: u64, next: u64) {
     assert(retained == (mark is None || mark->0 < first));
     assert(accepted == (retained && first < next)) by {
         if accepted {
-            assert(fold_evidence::above(mark, copies@[0]));
-            assert(fold_evidence::above(Some(first), copies@[1]));
+            assert(fold_evidence::step_at(mark, copies@, 0));
+            assert(fold_evidence::step_at(mark, copies@, 1));
         } else if retained && first < next {
-            assert forall|i: int| 0 <= i < 2 implies
-                fold_evidence::above(if i == 0 { mark } else { Some(copies@[i - 1]) }, #[trigger] copies@[i]) by {
+            assert forall|i: int| 0 <= i < 2 implies #[trigger] fold_evidence::step_at(mark, copies@, i) by {
                 assert(i == 0 || i == 1);
             }
         }

@@ -44,7 +44,7 @@ pub(super) proof fn placement<P>(d: &TopDependencies<P>, sketches: bool, job: Ta
         Task::Top => false,
         Task::Table => d.tables@.contains(p),
         Task::Census(left) => left == tasks::KEY_BYTES && d.census == Some(p),
-        Task::Page => d.meta@.contains(p) || d.schema == Some(p) || d.stats == Some(p)
+        Task::Page => d.meta@.contains(p) || d.schema@.contains(p) || d.stats == Some(p)
             || (sketches && d.sketches@.contains(p)),
     },
 {
@@ -55,7 +55,6 @@ pub(super) proof fn placement<P>(d: &TopDependencies<P>, sketches: bool, job: Ta
     reversed(d.tables@, p);
     present(d.census, p);
     present(d.stats, p);
-    present(d.schema, p);
     assert(Seq::<P>::empty().contains(p) == false);
 }
 
@@ -71,7 +70,6 @@ pub(super) proof fn published<P>(d: &TopDependencies<P>, sketches: bool, p: P)
     placement(d, sketches, Task::Page, p);
     present(d.census, p);
     present(d.stats, p);
-    present(d.schema, p);
 }
 
 // Run both production projections. An index-only walk can skip exactly

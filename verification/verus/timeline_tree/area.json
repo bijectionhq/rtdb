@@ -988,7 +988,7 @@
         {
           "file": "rust/crates/typed/src/bound/timeline/tree.rs",
           "function": "add_leaf_child",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     }

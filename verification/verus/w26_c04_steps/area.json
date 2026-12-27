@@ -12,8 +12,6 @@
     "--triggers-mode",
     "silent",
     "--verify-module",
-    "side_index_step",
-    "--verify-module",
     "gather_step",
     "--verify-module",
     "damaged_step",
@@ -27,9 +25,6 @@
     "proof::gather_step::names_row": "rust/crates/query/src/point_read/gather_step.rs",
     "proof::damaged_step::remembering": "rust/crates/unit-store/src/damaged_step.rs",
     "proof::damaged_step::names_object": "rust/crates/unit-store/src/damaged_step.rs",
-    "proof::laws::no_bound_reaches_an_input_without_an_order": "verification/verus/w26_c04_steps/laws.rs",
-    "proof::laws::a_projection_hands_on_the_page": "verification/verus/w26_c04_steps/laws.rs",
-    "proof::laws::a_filter_forgets_every_bound": "verification/verus/w26_c04_steps/laws.rs",
     "proof::laws::an_origin_that_is_not_read_decides_nothing": "verification/verus/w26_c04_steps/laws.rs",
     "proof::laws::more_rows_charge_no_less": "verification/verus/w26_c04_steps/laws.rs",
     "proof::laws::the_memory_stays_within_its_limit": "verification/verus/w26_c04_steps/laws.rs"

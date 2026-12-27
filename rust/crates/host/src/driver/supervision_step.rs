@@ -16,7 +16,7 @@ use super::{HostAct, HostSource, Supervising};
 verus! {
 
 /// The order in which a process that runs takes its news. A command outranks an exit, and an exit the end of a component.
-pub(super) open spec fn order(source: HostSource) -> u8 {
+pub(crate) open spec fn order(source: HostSource) -> u8 {
     match source {
         HostSource::Ready => 0,
         HostSource::Commands => 1,
@@ -26,12 +26,12 @@ pub(super) open spec fn order(source: HostSource) -> u8 {
 }
 
 /// Whether `state` listens to `source`. The addresses come once, and nothing is heard after the process began to end.
-pub(super) open spec fn heard(state: Supervising, source: HostSource) -> bool {
+pub(crate) open spec fn heard(state: Supervising, source: HostSource) -> bool {
     if source is Ready { state is Starting } else { state.runs() }
 }
 
 /// The act of `state`, which only the end of that act can follow.
-pub(super) open spec fn acts(state: Supervising) -> Option<HostAct> {
+pub(crate) open spec fn acts(state: Supervising) -> Option<HostAct> {
     match state {
         Supervising::Draining => Some(HostAct::Drain),
         Supervising::Stopping(_) => Some(HostAct::StopComponents),
@@ -42,7 +42,7 @@ pub(super) open spec fn acts(state: Supervising) -> Option<HostAct> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == state.runs()))]
-pub(super) fn is_running(state: &Supervising) -> bool {
+pub(crate) fn is_running(state: &Supervising) -> bool {
     match state {
         Supervising::Starting | Supervising::Serving => true,
         Supervising::Draining | Supervising::Stopping(_) | Supervising::Stopped(_) => false,
@@ -51,7 +51,7 @@ pub(super) fn is_running(state: &Supervising) -> bool {
 
 /// Whether the process still waits for its addresses.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*state is Starting)))]
-pub(super) fn awaits_addresses(state: &Supervising) -> bool {
+pub(crate) fn awaits_addresses(state: &Supervising) -> bool {
     match state {
         Supervising::Starting => true,
         Supervising::Serving | Supervising::Draining | Supervising::Stopping(_) | Supervising::Stopped(_) => false,
@@ -59,7 +59,7 @@ pub(super) fn awaits_addresses(state: &Supervising) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*state is Stopped)))]
-pub(super) fn is_over(state: &Supervising) -> bool {
+pub(crate) fn is_over(state: &Supervising) -> bool {
     match state {
         Supervising::Stopped(_) => true,
         Supervising::Starting | Supervising::Serving | Supervising::Draining | Supervising::Stopping(_) => false,
@@ -67,7 +67,7 @@ pub(super) fn is_over(state: &Supervising) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == order(source)))]
-pub(super) fn order_of(source: HostSource) -> u8 {
+pub(crate) fn order_of(source: HostSource) -> u8 {
     match source {
         HostSource::Ready => 0,
         HostSource::Commands => 1,
@@ -77,7 +77,7 @@ pub(super) fn order_of(source: HostSource) -> u8 {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == heard(*state, source)))]
-pub(super) fn hears(state: &Supervising, source: HostSource) -> bool {
+pub(crate) fn hears(state: &Supervising, source: HostSource) -> bool {
     match source {
         HostSource::Ready => awaits_addresses(state),
         HostSource::Commands | HostSource::Exit | HostSource::Components => is_running(state),
@@ -88,12 +88,12 @@ pub(super) fn hears(state: &Supervising, source: HostSource) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if heard(*state, source) { Some(order(source)) } else { None },
 ))]
-pub(super) fn place_of(state: &Supervising, source: HostSource) -> Option<u8> {
+pub(crate) fn place_of(state: &Supervising, source: HostSource) -> Option<u8> {
     if hears(state, source) { Some(order_of(source)) } else { None }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == acts(*state)))]
-pub(super) fn act_of(state: &Supervising) -> Option<HostAct> {
+pub(crate) fn act_of(state: &Supervising) -> Option<HostAct> {
     match state {
         Supervising::Draining => Some(HostAct::Drain),
         Supervising::Stopping(_) => Some(HostAct::StopComponents),
@@ -108,7 +108,7 @@ pub(super) fn act_of(state: &Supervising) -> Option<HostAct> {
         out is Ended <==> *state is Stopped,
         acts(*state) matches Some(act) ==> out == Posture::Acting(act),
 ))]
-pub(super) fn posture_of(state: &Supervising) -> Posture<HostAct> {
+pub(crate) fn posture_of(state: &Supervising) -> Posture<HostAct> {
     match act_of(state) {
         Some(act) => Posture::Acting(act),
         None => if is_over(state) { Posture::Ended } else { Posture::Resting },

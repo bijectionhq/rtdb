@@ -13,7 +13,7 @@ const OWNER: rtdb_store::register::Owner = rtdb_store::register_owner!(persisted
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-    out.class() is CellAdmin, out.discipline() is CreateOnly, out.holder() == OWNER,
+    out.class() is CellAdmin, out.discipline() is CreateOnly, out.holder().word() == "rtdb-cell"@,
     out.name() == "destroyed-keeper-store"@, out.version() == 1,
 ))]
 pub const fn keeper_destruction_family() -> RegisterFamily {

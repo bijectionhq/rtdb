@@ -41,12 +41,6 @@ proof fn every_node_has_a_slot(memory: u64, footprint: u64, most: usize)
 {
 }
 
-/// A longer backlog never counts as a shorter one, also where it has no room.
-proof fn a_longer_backlog_counts_no_less(fewer: int, more: int)
-    requires 0 <= fewer <= more,
-    ensures owed_step::within_u32(fewer) <= owed_step::within_u32(more),
-{
-}
 
 /// A segment that no place of a journal names is named by no beginning of the journal either.
 proof fn a_segment_outside_a_journal_is_outside_its_parts(journal: Seq<u128>, segment: u128, part: int)

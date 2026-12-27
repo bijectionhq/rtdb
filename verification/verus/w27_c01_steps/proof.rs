@@ -9,8 +9,7 @@ pub mod actor { pub use crate::exclusive; }
 #[path = "../../../rust/crates/host/src/driver/supervision.rs"]
 mod supervision;
 use supervision::{HostAct, HostSource, Supervising};
-#[path = "../../../rust/crates/host/src/driver/supervision_step.rs"]
-mod supervision_step;
+use supervision::supervision_step;
 
 pub type Hash = [u8; 32];
 #[path = "../../../rust/crates/history/src/merkle/shape.rs"]

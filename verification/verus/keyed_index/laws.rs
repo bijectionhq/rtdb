@@ -283,7 +283,7 @@ fn borrowed_key_round_trip<S: Ord + Clone>(set: &mut BTreeSet<S>, key: &S) -> (a
 {
     let owned = stored_key(key);
     proof { assert(cloned::<S>(*key, owned)); }
-    standard_enter_then_leave(set, owned, key, Ghost(key))
+    standard_enter_then_leave::<S, &S>(set, owned, key, Ghost(key))
 }
 
 /// Only the suffix is cloned. Another prefix of that suffix keeps its membership.
@@ -306,7 +306,7 @@ fn borrowed_pair_round_trip<A: Ord + Copy, T: Ord + Clone>(
         assert(key.1 == *suffix);
         assert(key == probe);
     }
-    standard_enter_then_leave(set, key, &probe, Ghost((prefix, suffix)))
+    standard_enter_then_leave::<(A, T), (A, &T)>(set, key, &probe, Ghost((prefix, suffix)))
 }
 
 /// The calendar and the marks say of every key what its entry says.

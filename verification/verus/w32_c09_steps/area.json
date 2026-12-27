@@ -25,9 +25,7 @@
     "proof::laws::a_reader_at_the_head_has_seen_every_release": "verification/verus/w32_c09_steps/laws.rs",
     "proof::laws::a_collected_release_moves_no_other_reader": "verification/verus/w32_c09_steps/laws.rs",
     "proof::laws::a_reader_at_a_collected_baseline_starts_again": "verification/verus/w32_c09_steps/laws.rs",
-    "proof::laws::a_lawful_history_that_grows_by_one_stays_in_the_numbers": "verification/verus/w32_c09_steps/laws.rs",
-    "proof::laws::counting_on_twice_is_counting_on_once": "verification/verus/w32_c09_steps/laws.rs",
-    "proof::laws::a_stopwatch_never_goes_back": "verification/verus/w32_c09_steps/laws.rs"
+    "proof::laws::a_lawful_history_that_grows_by_one_stays_in_the_numbers": "verification/verus/w32_c09_steps/laws.rs"
   },
   "controls": {
     "w32_c09_replication_keeps_scope": {

@@ -1,5 +1,6 @@
 //! Composition laws for the decisions used by the five production callers.
 
+use crate::{selected_move_step, untaken_jobs_step};
 use vstd::prelude::*;
 
 verus! {

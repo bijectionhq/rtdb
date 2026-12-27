@@ -32,6 +32,7 @@ pub struct Relation<
 pub struct MaterializedBinding<Relation> { pub name: String, pub relation: Arc<Relation> }
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Serialize, Deserialize))]
+#[cfg_attr(verus_keep_ghost, verifier::accept_recursive_types(Relation))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone), external_derive(Serialize), external_derive(Deserialize)))]
 pub enum RelationNode<
     Relation, Expr, Field, PageRows, OrdinalityScope, Scan, NamedExpr, JoinKind, ApplyKind,

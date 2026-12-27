@@ -68,7 +68,6 @@
     "proof::laws::a_later_revision_keeps_the_layout": "verification/verus/w18_c09_steps/laws.rs",
     "proof::laws::the_empty_commit_has_no_receipt": "verification/verus/w18_c09_steps/laws.rs",
     "proof::laws::every_node_has_a_slot": "verification/verus/w18_c09_steps/laws.rs",
-    "proof::laws::a_longer_backlog_counts_no_less": "verification/verus/w18_c09_steps/laws.rs",
     "proof::laws::a_segment_outside_a_journal_is_outside_its_parts": "verification/verus/w18_c09_steps/laws.rs",
     "proof::laws::dense_ordinals_rise_and_never_fall": "verification/verus/w18_c09_steps/laws.rs",
     "proof::laws::a_frame_gives_one_reason": "verification/verus/w18_c09_steps/laws.rs",

@@ -45,7 +45,7 @@ pub(crate) fn scratch_limit(data: u64, metadata: u64) -> u64 {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if cap <= available / 8 { cap as int } else { available / 8 },
+    ensures out == if cap <= available / 8 { cap as int } else { (available / 8) as int },
 ))]
 pub(crate) fn metadata_budget(cap: usize, available: usize) -> usize {
     let share = available / 8;

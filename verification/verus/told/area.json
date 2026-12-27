@@ -700,12 +700,12 @@
       ]
     },
     "a_released_region_is_one_without_holds": {
-      "defect": "The writer tells a release of the holds of a lost cell as one that had no installation.",
+      "defect": "The writer tells a release of the holds of a lost cell as one that had no holds.",
       "mutate": [
         {
           "file": "rust/crates/wire/src/told/holds.rs",
           "find": "RegionRuling::Released { statement } => RegionForm::Released { statement: statement.as_slice() },",
-          "replace": "RegionRuling::Released { .. } => RegionForm::NoInstallation,"
+          "replace": "RegionRuling::Released { statement } => RegionForm::NoneStands { readings: statement.as_slice(), read_micros: None },"
         }
       ],
       "expect": [
@@ -3589,6 +3589,11 @@
           "file": "verification/verus/told/laws.rs",
           "function": "a_hold_keeps_its_basis_and_its_end",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "retained_edit_clocks_round_trip",
+          "category": "assertion failed"
         }
       ]
     },
@@ -4141,8 +4146,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
-          "find": "    bytes.as_slice().to_vec()",
-          "replace": "    Vec::new()"
+          "find": "    out.extend_from_slice(&bytes);",
+          "replace": "    let _ = bytes;"
         }
       ],
       "expect": [

@@ -49,7 +49,8 @@ pub(super) fn admits(act: Act, after: After) -> bool {
 
 /// Why RTDB replaces a head. Lean `SuccessorCut.Route` treats both fence sources as Park
 /// and includes `Reseal` for the writer's own roll, which Logkeeper's writer seals itself.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 pub(super) enum Route<H, S, F> {
     /// `DatabaseLog::seal`.
     Seal,

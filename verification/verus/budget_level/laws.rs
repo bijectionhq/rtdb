@@ -320,10 +320,11 @@ proof fn paired_changes<'a, C, T, E, L>(
 {
     if no_room(level, bytes, why) && changes == 2 * (counters(level) - 1) { return; }
     match level.up {
-        Up::Under(parent) => paired_changes(*parent, bytes, why, changes),
-        Up::Shared(parent, _) => {
-            if rolled_back(*parent, bytes, why, changes - 2) {
-                paired_changes(*parent, bytes, why, changes - 2);
+        Up::Under(_) => paired_changes(crate::levels::above(level)->Some_0, bytes, why, changes),
+        Up::Shared(_, _) => {
+            let parent = crate::levels::above(level)->Some_0;
+            if rolled_back(parent, bytes, why, changes - 2) {
+                paired_changes(parent, bytes, why, changes - 2);
             }
         },
         Up::Root | Up::TooDeep | Up::Beyond(_, _) | Up::Prepaid(_, _) => {},

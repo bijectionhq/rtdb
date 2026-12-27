@@ -1,6 +1,7 @@
 //! Composition laws for the decisions used by the five production callers.
 
-use disposal_step::{Evidence, Operation};
+use crate::disposal_step::{Evidence, Operation};
+use crate::{disposal_step, domain_w29_step, host_domain_w29_step, terminal_w29_step};
 use vstd::prelude::*;
 
 verus! {

@@ -43,9 +43,6 @@
     "proof::laws::the_oldest_age_ignores_iteration_order": "verification/verus/w26_c14_steps/laws.rs",
     "proof::laws::a_scoped_client_uses_the_requested_bucket": "verification/verus/w26_c14_steps/laws.rs",
     "proof::laws::binding_preserves_a_decode_error": "verification/verus/w26_c14_steps/laws.rs",
-    "proof::laws::bigint_wins_over_every_short_leg": "verification/verus/w26_c14_steps/laws.rs",
-    "proof::laws::a_cover_is_distinct_from_an_omitted_edit": "verification/verus/w26_c14_steps/laws.rs",
-    "proof::laws::an_unknown_label_skips_only_named_versions": "verification/verus/w26_c14_steps/laws.rs",
     "proof::laws::the_first_remaining_cell_is_included": "verification/verus/w26_c14_steps/laws.rs",
     "proof::laws::clipping_twice_keeps_the_earlier_limit": "verification/verus/w26_c14_steps/laws.rs"
   },

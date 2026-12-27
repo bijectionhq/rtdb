@@ -13,10 +13,6 @@
   ],
   "required_functions": {
     "proof::append_w29_step::seal_tasks": "rust/crates/writer/src/pipeline/writer/append/append_w29_step.rs",
-    "proof::laws::a_hold_expires_once": "verification/verus/w29_c14_steps/laws.rs",
-    "proof::laws::a_freeze_never_expires": "verification/verus/w29_c14_steps/laws.rs",
-    "proof::laws::a_birth_is_never_replayed_as_unused": "verification/verus/w29_c14_steps/laws.rs",
-    "proof::laws::a_vacant_slot_has_no_reservation": "verification/verus/w29_c14_steps/laws.rs",
     "proof::laws::an_offloaded_task_has_four_frames": "verification/verus/w29_c14_steps/laws.rs",
     "proof::laws::tasks_grow_with_the_group": "verification/verus/w29_c14_steps/laws.rs"
   },

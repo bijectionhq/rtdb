@@ -53,6 +53,8 @@ fn naming_of(bytes: &[u8]) -> Option<usize> {
 ))]
 pub(super) fn qualified(bytes: &[u8]) -> Option<(usize, usize)> {
     let end = naming_of(bytes)?;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(end < bytes.len()); }
     Some((end, end + 1))
 }
 

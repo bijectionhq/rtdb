@@ -74,7 +74,17 @@ fn canonical_parts(seconds: i64, nanos: i32) -> Option<(i64, i32)> {
         out matches Some(at) ==> at.0 == micros(parts.0, parts.1),
 ))]
 fn representable(parts: (i64, i32)) -> Option<Timestamp> {
-    match Timestamp::epoch_micros(parts.0, parts.1) {
+    let res = Timestamp::epoch_micros(parts.0, parts.1);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert((parts.1 / 1_000) * 1_000 <= parts.1 < (parts.1 / 1_000 + 1) * 1_000);
+        match res {
+            Ok(_) => assert(res != Err::<Timestamp, EpochError>(EpochError::Overflow)),
+            Err(EpochError::Overflow) => assert(res == Err::<Timestamp, EpochError>(EpochError::Overflow)),
+            Err(EpochError::InvalidNanos) => assert(res == Err::<Timestamp, EpochError>(EpochError::InvalidNanos)),
+        }
+    }
+    match res {
         Ok(at) => Some(at),
         Err(EpochError::Overflow) | Err(EpochError::InvalidNanos) => None,
     }

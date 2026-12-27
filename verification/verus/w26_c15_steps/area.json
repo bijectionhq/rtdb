@@ -491,8 +491,8 @@
       "mutate": [
         {
           "file": "rust/crates/grpc/src/origin_step.rs",
-          "find": "    key.as_slice().to_vec()\n",
-          "replace": "    Vec::new()\n"
+          "find": "    out.extend_from_slice(key);\n",
+          "replace": "    let _ = key;\n"
         }
       ],
       "expect": [

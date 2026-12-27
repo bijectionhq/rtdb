@@ -445,8 +445,8 @@
       "mutate": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "        i += 1;\n    }\n    false\n}\n\n/// Whether a keyed reaction",
-          "replace": "        i += 1;\n    }\n    true\n}\n\n/// Whether a keyed reaction"
+          "find": "        i += 1;\n    }\n    false\n}\n\n/// Whether a use of a recorded write",
+          "replace": "        i += 1;\n    }\n    true\n}\n\n/// Whether a use of a recorded write"
         }
       ],
       "expect": [

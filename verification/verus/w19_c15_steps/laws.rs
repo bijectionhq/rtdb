@@ -32,10 +32,10 @@ proof fn first_small_batch_bypasses_the_estimate(rows: usize)
 
 proof fn signed_decimal_limits()
     ensures
-        delivery_step::representable(delivery_step::decimal(-922337203685477580, 8, true)),
-        !delivery_step::representable(delivery_step::decimal(-922337203685477580, 9, true)),
-        delivery_step::representable(delivery_step::decimal(922337203685477580, 7, false)),
-        !delivery_step::representable(delivery_step::decimal(922337203685477580, 8, false)),
+        delivery_step::representable(delivery_step::decimal(-922337203685477580i64, 8, true)),
+        !delivery_step::representable(delivery_step::decimal(-922337203685477580i64, 9, true)),
+        delivery_step::representable(delivery_step::decimal(922337203685477580i64, 7, false)),
+        !delivery_step::representable(delivery_step::decimal(922337203685477580i64, 8, false)),
 {
 }
 

@@ -19,7 +19,9 @@ pub(super) enum TenureFault {
     out.2 == epoch,
 ))]
 pub(super) fn write_tenure(database: [u8; 16], owner: u32, epoch: u64) -> (Vec<u8>, Option<u32>, u64) {
-    (database.as_slice().to_vec(), Some(owner), epoch)
+    let mut out = Vec::with_capacity(16);
+    out.extend_from_slice(&database);
+    (out, Some(owner), epoch)
 }
 
 /// Check the epoch before the database width. Leave owner presence to the record reader, including owner zero.

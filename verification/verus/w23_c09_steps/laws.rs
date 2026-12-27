@@ -25,9 +25,9 @@ proof fn one_rule_owns_a_key(raw: Seq<u8>, db: Seq<u8>, roots: Seq<u8>, data: Se
         unit_name_step::between(raw, db, roots) is Some,
     ensures unit_name_step::family_from(raw, data, family) is None,
 {
-    assert(raw[0 + 0] == db[0]);
+    assert(raw[0 + 0int] == db[0]);
     if unit_name_step::holds_at(raw, 0, data) {
-        assert(raw[0 + 0] == data[0]);
+        assert(raw[0 + 0int] == data[0]);
     }
 }
 

@@ -58,6 +58,7 @@ pub(crate) fn word_end(raw: &[u8], from: usize, word: &[u8]) -> Option<usize> {
         invariant
             at <= word@.len(),
             from + word@.len() <= raw@.len(),
+            raw@.len() <= usize::MAX,
             forall|i: int| 0 <= i < at ==> raw@[from + i] == #[trigger] word@[i],
         decreases word@.len() - at,
     ))]
@@ -69,6 +70,8 @@ pub(crate) fn word_end(raw: &[u8], from: usize, word: &[u8]) -> Option<usize> {
         }
         at += 1;
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(from + word@.len() <= raw.len()); }
     Some(from + word.len())
 }
 
@@ -100,6 +103,7 @@ pub(crate) fn slash(raw: &[u8], from: usize) -> Option<usize> {
         out is None ==> between(raw@, before@, behind@) is None,
 ))]
 pub(crate) fn part_between(raw: &[u8], before: &[u8], behind: &[u8]) -> Option<(usize, usize)> {
+    let _ = raw.len();
     match word_end(raw, 0, before) {
         None => None,
         Some(from) => match slash(raw, from) {
@@ -119,6 +123,7 @@ pub(crate) fn part_between(raw: &[u8], before: &[u8], behind: &[u8]) -> Option<(
         out is None ==> family_from(raw@, root@, family@) is None,
 ))]
 pub(crate) fn family_part(raw: &[u8], root: &[u8], family: &[u8]) -> Option<usize> {
+    let _ = raw.len();
     match part_between(raw, root, family) {
         Some((_, to)) => Some(to + 1 + family.len()),
         None => None,

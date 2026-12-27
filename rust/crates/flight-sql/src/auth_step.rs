@@ -305,7 +305,7 @@ pub(crate) fn cookie_value(bytes: &[u8], from: usize, limit: usize, name: &[u8])
             &&& none_before(bytes@, name@, from)
             &&& #[trigger] is_value(bytes@, name@, from, limit, value.0 as int, value.1 as int)
         },
-        out is None ==> none_before(bytes@, name@, bytes@.len() + 1),
+        out is None ==> none_before(bytes@, name@, (bytes@.len() + 1) as int),
 ))]
 pub(crate) fn first_value(bytes: &[u8], name: &[u8]) -> Option<(usize, usize)> {
     let mut from = 0usize;

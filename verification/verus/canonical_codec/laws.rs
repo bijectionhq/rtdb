@@ -178,7 +178,7 @@ pub fn each_record_reads_back(
     declaration: &Declaration, custody: &Custody, index: &Index, page: &Page, witness: &Witness,
     header: &ConflictHeader, cursor: &CursorHeader, memo: &Memo, root: &BirthRoot, birth: &FamilyBirth,
     posting: &crate::posting_suffix::PostingSuffix,
-    checkpoint: &crate::durable_headers::CheckpointHeader, frame: &crate::durable_headers::FrameHeader,
+    checkpoint: &crate::durable_headers::CheckpointHeader, frame: &crate::durable_headers::DecisionStamp,
     decision: &crate::decision_kind::DecisionKind,
 ) {
     a_written_record_reads_back(declaration);
@@ -396,11 +396,11 @@ pub fn family_run_preserves_tail(
 /// The checksum and sequence follow the WAL fields.
 /// A prefix read preserves them, and a whole-record read must reject them.
 pub fn wal_prefix_is_not_a_whole_frame(
-    header: &crate::durable_headers::FrameHeader, stored: &[u8], Ghost(trailer): Ghost<Seq<u8>>,
+    header: &crate::durable_headers::DecisionStamp, stored: &[u8], Ghost(trailer): Ghost<Seq<u8>>,
 )
     requires header.fits(), trailer.len() == 12, stored@ == header.ahead(trailer),
 {
-    let prefix = crate::durable_headers::FrameHeader::restore(stored);
+    let prefix = crate::durable_headers::DecisionStamp::restore(stored);
     assert(prefix is Ok);
     if let Ok((fields, suffix)) = prefix {
         proof { header.exact(&fields, trailer, suffix@); }

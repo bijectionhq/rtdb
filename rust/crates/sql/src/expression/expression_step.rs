@@ -50,13 +50,13 @@ pub(super) fn quantified_test<T>(direct: T, inverse: T, all: bool) -> (T, bool) 
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires negated ==> call_requires(negate, (predicate,)),
+    requires negated ==> call_requires(negate, (test,)),
     ensures
-        negated ==> call_ensures(negate, (predicate,), out),
-        !negated ==> out == predicate,
+        negated ==> call_ensures(negate, (test,), out),
+        !negated ==> out == test,
 ))]
-pub(super) fn predicate<T, F: FnOnce(T) -> T>(predicate: T, negated: bool, negate: F) -> T {
-    if negated { negate(predicate) } else { predicate }
+pub(super) fn predicate<T, F: FnOnce(T) -> T>(test: T, negated: bool, negate: F) -> T {
+    if negated { negate(test) } else { test }
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]

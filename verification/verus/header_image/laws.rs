@@ -2,7 +2,8 @@
 
 use crate::{
     SegmentId, birth::{Birth, DatabaseClass}, birth_image::{BirthRecord, imaged, said}, commitment::named,
-    coord::{DatabaseId, WriterEpoch}, coordinates::FrameCoordinates, header::*, layout::*, opening::*, statement::*, wire::*,
+    coord::{DatabaseId, WriterEpoch}, coordinates::FrameCoordinates, header::*, layout::*,
+    local::{local_not_sheet, one_local}, opening::*, statement::*, wire::*,
 };
 use vstd::prelude::*;
 
@@ -22,6 +23,7 @@ pub open spec fn alike(one: FrameHeader, other: FrameHeader) -> bool {
             &&& restored(a.commitment) == restored(b.commitment)
             &&& named(a.commitment) == named(b.commitment)
         },
+        (FrameHeader::Local(a), FrameHeader::Local(b)) => a == b,
         _ => false,
     }
 }
@@ -32,13 +34,26 @@ proof fn no_two_headers_share_their_bytes(one: FrameHeader, other: FrameHeader, 
     requires one.readable(), other.readable(), written(one, bytes), written(other, bytes),
     ensures alike(one, other),
 {
-    let a = choose|sheet: Sheet<'_>| #[trigger] says(one, sheet) && sheet.admitted() && sheet.image() == bytes;
-    let b = choose|sheet: Sheet<'_>| #[trigger] says(other, sheet) && sheet.admitted() && sheet.image() == bytes;
-    one_sheet(a, b);
-    if let (FrameHeader::Genesis { birth: x, .. }, FrameHeader::Genesis { birth: y, .. }, Body::Genesis(p), Body::Genesis(q))
-        = (one, other, a.body, b.body) {
-        assert(born(x, p@) && born(y, q@) && p@ == q@);
-        assert(imaged(x, p@) && imaged(y, p@));
+    match (one, other) {
+        (FrameHeader::Local(a), FrameHeader::Local(b)) => one_local(a, b),
+        (FrameHeader::Local(a), _) => {
+            let b = choose|sheet: Sheet<'_>| #[trigger] says(other, sheet) && sheet.admitted() && sheet.image() == bytes;
+            local_not_sheet(a, b);
+        },
+        (_, FrameHeader::Local(b)) => {
+            let a = choose|sheet: Sheet<'_>| #[trigger] says(one, sheet) && sheet.admitted() && sheet.image() == bytes;
+            local_not_sheet(b, a);
+        },
+        _ => {
+            let a = choose|sheet: Sheet<'_>| #[trigger] says(one, sheet) && sheet.admitted() && sheet.image() == bytes;
+            let b = choose|sheet: Sheet<'_>| #[trigger] says(other, sheet) && sheet.admitted() && sheet.image() == bytes;
+            one_sheet(a, b);
+            if let (FrameHeader::Genesis { birth: x, .. }, FrameHeader::Genesis { birth: y, .. }, Body::Genesis(p), Body::Genesis(q))
+                = (one, other, a.body, b.body) {
+                assert(born(x, p@) && born(y, q@) && p@ == q@);
+                assert(imaged(x, p@) && imaged(y, p@));
+            }
+        },
     }
 }
 
@@ -49,14 +64,28 @@ fn what_was_written_is_what_is_read(header: FrameHeader) {
     let Ok(bytes) = header.encode() else { return; };
     let read = FrameHeader::decode(bytes.as_slice());
     proof {
-        let sheet = choose|sheet: Sheet<'_>| #[trigger] says(header, sheet) && sheet.admitted() && sheet.image() == bytes@;
         if read is Ok {
-            assert(read->Ok_0.readable());
+            assert(read->Ok_0.readable()) by {
+                if !read->Ok_0.readable() {
+                    if let FrameHeader::Local(next) = header {
+                        assert(next.image() != bytes@);
+                    } else {
+                        let sheet = choose|sheet: Sheet<'_>| #[trigger] says(header, sheet) && sheet.admitted() && sheet.image() == bytes@;
+                        assert(sheet.image() != bytes@);
+                    }
+                }
+            }
             no_two_headers_share_their_bytes(header, read->Ok_0, bytes@);
         } else {
-            assert(sheet.body is Genesis || sheet.body is Idle);
+            if let FrameHeader::Local(next) = header {
+                assert(!next.admitted());
+            } else {
+                let sheet = choose|sheet: Sheet<'_>| #[trigger] says(header, sheet) && sheet.admitted() && sheet.image() == bytes@;
+                assert(sheet.body is Genesis || sheet.body is Idle);
+            }
         }
         assert(header is Continuing && !(header.time() is Idle) ==> read is Ok);
+        assert(header matches FrameHeader::Local(next) && next.admitted() ==> read is Ok);
         assert(read matches Ok(again) ==> alike(header, again));
     }
 }
@@ -92,8 +121,12 @@ fn an_extension_keeps_its_bytes(encoded: &[u8]) {
     proof {
         assert forall|other: FrameHeader| other.readable() implies !#[trigger] written(other, encoded@) by {
             if written(other, encoded@) {
-                let sheet = choose|sheet: Sheet<'_>| #[trigger] says(other, sheet) && sheet.admitted() && sheet.image() == encoded@;
-                assert(sheet.image() != encoded@);
+                if let FrameHeader::Local(next) = other {
+                    assert(next.image() != encoded@);
+                } else {
+                    let sheet = choose|sheet: Sheet<'_>| #[trigger] says(other, sheet) && sheet.admitted() && sheet.image() == encoded@;
+                    assert(sheet.image() != encoded@);
+                }
             }
         }
     }
@@ -114,8 +147,12 @@ fn an_opening_gives_back_its_leaf(opening: FrameOpening) {
             let (one, other, header) = (opening.header, again.header, bytes@.skip(32));
             assert(other.readable()) by {
                 if !other.readable() {
-                    let sheet = choose|sheet: Sheet<'_>| #[trigger] says(one, sheet) && sheet.admitted() && sheet.image() == header;
-                    assert(sheet.image() != header);
+                    if let FrameHeader::Local(next) = one {
+                        assert(next.image() != header);
+                    } else {
+                        let sheet = choose|sheet: Sheet<'_>| #[trigger] says(one, sheet) && sheet.admitted() && sheet.image() == header;
+                        assert(sheet.image() != header);
+                    }
                 }
             }
             no_two_headers_share_their_bytes(one, other, header);

@@ -52,14 +52,16 @@ pub fn a_closed_swap_stops_and_final_attempt_does_not_wait(
 ) {
     let closed = swap_closed(Some(generation), floor);
     assert(closed <==> generation <= floor);
-    assert(!swap_closed(None, floor));
+    let open = swap_closed(None, floor);
+    assert(!open);
     if closed {
         let step = base_step(retiring, closed, spent, in_doubt);
         assert(!(step is Send));
     }
     let waits = wait_before_retry(attempt, limit);
     assert(waits ==> attempt < limit && attempt + 1 < limit);
-    assert(!wait_before_retry(limit, limit));
+    let stops = wait_before_retry(limit, limit);
+    assert(!stops);
 }
 
 }

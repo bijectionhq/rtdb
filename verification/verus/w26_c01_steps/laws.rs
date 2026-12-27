@@ -108,7 +108,7 @@ proof fn aligned_parts_keep_the_instant(seconds: i64, nanos: i32, aligned: i32)
 
 /// The last nanosecond before the epoch is in the preceding microsecond.
 proof fn negative_fraction_floors_before_zero()
-    ensures fits(-1, 999_999_999), micros(-1, 999_999_999) == -1,
+    ensures fits(-1i64, 999_999_999i32), micros(-1i64, 999_999_999i32) == -1,
 {
 }
 

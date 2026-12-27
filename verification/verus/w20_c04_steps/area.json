@@ -91,48 +91,161 @@
   "controls": {
     "sql_scalar_modifier_masks_aggregate": {
       "defect": "An aggregate with a modifier is misreported as an ordinary scalar syntax error.",
-      "mutate": [{"file":"rust/crates/sql/src/expression/expression_step.rs","find":"if aggregate { return Err(ScalarRefusal::Aggregate); }","replace":"if aggregate && !modified { return Err(ScalarRefusal::Aggregate); }"}],
-      "expect": [{"file":"rust/crates/sql/src/expression/expression_step.rs","function":"scalar_syntax","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "if aggregate { return Err(ScalarRefusal::Aggregate); }",
+          "replace": "if aggregate && !modified { return Err(ScalarRefusal::Aggregate); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "scalar_syntax",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "sql_lookup_past_catalog": {
       "defect": "A catalog hit still resolves a column and can allocate identities or report a missing name.",
-      "mutate": [{"file":"rust/crates/sql/src/expression/expression_step.rs","find":"Some(constant) => constant,","replace":"Some(constant) => column(),"}],
-      "expect": [{"file":"rust/crates/sql/src/expression/expression_step.rs","function":"name_binding","category":"precondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "Some(constant) => constant,",
+          "replace": "Some(constant) => column(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "name_binding",
+          "category": "Call to non-static function fails to satisfy `callee.requires(args)`"
+        },
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "name_binding",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "sql_all_keeps_direct_test": {
       "defect": "ALL negates the mark for the original relation.",
-      "mutate": [{"file":"rust/crates/sql/src/expression/expression_step.rs","find":"if all { (inverse, true) } else { (direct, false) }","replace":"if all { (direct, true) } else { (direct, false) }"}],
-      "expect": [{"file":"rust/crates/sql/src/expression/expression_step.rs","function":"quantified_test","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "if all { (inverse, true) } else { (direct, false) }",
+          "replace": "if all { (direct, true) } else { (direct, false) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "quantified_test",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "sql_drops_written_negation": {
       "defect": "A negated predicate is returned unchanged.",
-      "mutate": [{"file":"rust/crates/sql/src/expression/expression_step.rs","find":"if negated { negate(predicate) } else { predicate }","replace":"predicate"}],
-      "expect": [{"file":"rust/crates/sql/src/expression/expression_step.rs","function":"predicate","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "if negated { negate(test) } else { test }",
+          "replace": "test"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "predicate",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "sql_drops_occurrence": {
       "defect": "A call bound by source span loses its field.",
-      "mutate": [{"file":"rust/crates/sql/src/expression/expression_step.rs","find":"Some(field) => Some(field),","replace":"Some(field) => None,"}],
-      "expect": [{"file":"rust/crates/sql/src/expression/expression_step.rs","function":"replacement","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "Some(field) => Some(field),",
+          "replace": "Some(field) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "replacement",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "sql_simple_case_uses_truth": {
       "defect": "A true comparison operand suppresses the rest of a simple CASE.",
-      "mutate": [{"file":"rust/crates/sql/src/expression/expression_step.rs","find":"let guard = if simple { None } else { literal };","replace":"let guard = literal;"}],
-      "expect": [{"file":"rust/crates/sql/src/expression/expression_step.rs","function":"case_arm","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "let guard = if simple { None } else { literal };",
+          "replace": "let guard = literal;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "case_arm",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "sql_stops_after_every_literal": {
       "defect": "A non-null literal suppresses later arguments of a strict function.",
-      "mutate": [{"file":"rust/crates/sql/src/expression/expression_step.rs","find":"still_reaches(reachable, matches!(usage, ArgumentUse::Coalesce) && known_value)","replace":"still_reaches(reachable, known_value)"}],
-      "expect": [{"file":"rust/crates/sql/src/expression/expression_step.rs","function":"argument_suffix","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "still_reaches(reachable, matches!(usage, ArgumentUse::Coalesce) && known_value)",
+          "replace": "still_reaches(reachable, known_value)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "argument_suffix",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "drop_expression_key_separator": {
       "defect": "Adjacent tokens can collapse into a single token in the replacement key.",
-      "mutate": [{"file":"rust/crates/sql/src/expression/expression_step.rs","find":"if ordinal != 0 { key.push_str(\" \"); }","replace":"if ordinal > 1 { key.push_str(\" \"); }"}],
-      "expect": [{"file":"rust/crates/sql/src/expression/expression_step.rs","function":"key_token","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "if ordinal != 0 { key.push_str(\" \"); }",
+          "replace": "if ordinal > 1 { key.push_str(\" \"); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "key_token",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "bind_escape_in_place_of_flag": {
       "defect": "LIKE exposes its escape as a bound operand and LIKE_REGEX drops its flag.",
-      "mutate": [{"file":"rust/crates/sql/src/expression/expression_step.rs","find":"if let PatternOption::Flag(Some(flag)) = option","replace":"if let PatternOption::Escape(Some(flag)) = option"}],
-      "expect": [{"file":"rust/crates/sql/src/expression/expression_step.rs","function":"pattern_children","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "if let PatternOption::Flag(Some(flag)) = option",
+          "replace": "if let PatternOption::Escape(Some(flag)) = option"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "pattern_children",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "loss_accepts_nil_database": {
       "defect": "Admit the nil UUID as the name of a lost database.",
@@ -289,21 +402,37 @@
     },
     "batch_read_clock_error": {
       "defect": "A failed batch-time lookup becomes the minimum time.",
-      "mutate": [{
-        "file": "rust/crates/database/src/retained_batches/batch_step.rs",
-        "find": "Ok(None) => Ok(minimum),\n        Err(error) => Err(error),",
-        "replace": "Ok(None) => Ok(minimum),\n        Err(_) => Ok(minimum),"
-      }],
-      "expect": [{"file": "rust/crates/database/src/retained_batches/batch_step.rs", "function": "batch_clock", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+          "find": "Ok(None) => Ok(minimum),\n        Err(error) => Err(error),",
+          "replace": "Ok(None) => Ok(minimum),\n        Err(_) => Ok(minimum),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+          "function": "batch_clock",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "batch_read_cut_order": {
       "defect": "A retained batch answers with its previous cut in place of its current cut.",
-      "mutate": [{
-        "file": "rust/crates/database/src/retained_batches/batch_step.rs",
-        "find": "Ok(before) => Ok((cut, before)),",
-        "replace": "Ok(before) => Ok((before, cut)),"
-      }],
-      "expect": [{"file": "rust/crates/database/src/retained_batches/batch_step.rs", "function": "cut_pair", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+          "find": "Ok(before) => Ok((cut, before)),",
+          "replace": "Ok(before) => Ok((before, cut)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+          "function": "cut_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "batch_read_event_charge": {
       "defect": "The entity key is left uncharged.",
@@ -341,21 +470,37 @@
     },
     "batch_read_id_displaced": {
       "defect": "A delete or an invalid identifier displaces an earlier known name.",
-      "mutate": [{
-        "file": "rust/crates/database/src/retained_batches/batch_step.rs",
-        "find": "Some(Err(_)) | None => known,",
-        "replace": "Some(Err(_)) | None => None,"
-      }],
-      "expect": [{"file": "rust/crates/database/src/retained_batches/batch_step.rs", "function": "retain_id", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+          "find": "Some(Err(_)) | None => known,",
+          "replace": "Some(Err(_)) | None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+          "function": "retain_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "batch_read_id_ignored": {
       "defect": "A later named put cannot replace the retained identity.",
-      "mutate": [{
-        "file": "rust/crates/database/src/retained_batches/batch_step.rs",
-        "find": "Some(Ok(id)) => Some(id),",
-        "replace": "Some(Ok(_)) => known,"
-      }],
-      "expect": [{"file": "rust/crates/database/src/retained_batches/batch_step.rs", "function": "retain_id", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+          "find": "Some(Ok(id)) => Some(id),",
+          "replace": "Some(Ok(_)) => known,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/retained_batches/batch_step.rs",
+          "function": "retain_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "batch_read_position_before": {
       "defect": "A before image reads the batch itself.",
@@ -410,68 +555,88 @@
     },
     "sql_aggregate_bool_and": {
       "defect": "Read BOOL_AND as a disjunction.",
-      "mutate": [{
-        "file": "rust/crates/sql/src/expression/lowering_step.rs",
-        "find": "if name == \"every\" || name == \"bool_and\" { return Some(OrdinaryAggregate::Every); }",
-        "replace": "if name == \"every\" || name == \"bool_and\" { return Some(OrdinaryAggregate::Any); }"
-      }],
-      "expect": [{
-        "file": "rust/crates/sql/src/expression/lowering_step.rs",
-        "function": "aggregate_named",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "find": "if name == \"every\" || name == \"bool_and\" { return Some(OrdinaryAggregate::Every); }",
+          "replace": "if name == \"every\" || name == \"bool_and\" { return Some(OrdinaryAggregate::Any); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "function": "aggregate_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "sql_aggregate_population": {
       "defect": "Use the population formula for a sample standard deviation.",
-      "mutate": [{
-        "file": "rust/crates/sql/src/expression/lowering_step.rs",
-        "find": "if name == \"stddev_samp\" { return Some(OrdinaryAggregate::StddevSample); }",
-        "replace": "if name == \"stddev_samp\" { return Some(OrdinaryAggregate::StddevPopulation); }"
-      }],
-      "expect": [{
-        "file": "rust/crates/sql/src/expression/lowering_step.rs",
-        "function": "aggregate_named",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "find": "if name == \"stddev_samp\" { return Some(OrdinaryAggregate::StddevSample); }",
+          "replace": "if name == \"stddev_samp\" { return Some(OrdinaryAggregate::StddevPopulation); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "function": "aggregate_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "sql_aggregate_star": {
       "defect": "Admit a wildcard on SUM as well as COUNT.",
-      "mutate": [{
-        "file": "rust/crates/sql/src/expression/lowering_step.rs",
-        "find": "(OrdinaryAggregate::Count, Operand::Star) => OperandVerdict::CountStar,",
-        "replace": "(OrdinaryAggregate::Count | OrdinaryAggregate::Sum, Operand::Star) => OperandVerdict::CountStar,"
-      }],
-      "expect": [{
-        "file": "rust/crates/sql/src/expression/lowering_step.rs",
-        "function": "aggregate_operand",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "find": "(OrdinaryAggregate::Count, Operand::Star) => OperandVerdict::CountStar,",
+          "replace": "(OrdinaryAggregate::Count | OrdinaryAggregate::Sum, Operand::Star) => OperandVerdict::CountStar,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "function": "aggregate_operand",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "sql_aggregate_skips_exact_sum": {
       "defect": "Send the SUM argument directly to projection without promotion.",
-      "mutate": [{
-        "file": "rust/crates/sql/src/expression/lowering_step.rs",
-        "find": "Operand::Expression(value)) => OperandVerdict::ExactSum(value),",
-        "replace": "Operand::Expression(value)) => OperandVerdict::Bind(value, AggregateForm::SupportsDistinct),"
-      }],
-      "expect": [{
-        "file": "rust/crates/sql/src/expression/lowering_step.rs",
-        "function": "aggregate_operand",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "find": "Operand::Expression(value)) => OperandVerdict::ExactSum(value),",
+          "replace": "Operand::Expression(value)) => OperandVerdict::Bind(value, AggregateForm::SupportsDistinct),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "function": "aggregate_operand",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "sql_percentile_extra_key": {
       "defect": "Accept the first key of a multi-key WITHIN GROUP.",
-      "mutate": [{
-        "file": "rust/crates/sql/src/expression/lowering_step.rs",
-        "find": "if keys.len() == 1 { Some(&keys[0]) } else { None }",
-        "replace": "if keys.len() >= 1 { Some(&keys[0]) } else { None }"
-      }],
-      "expect": [{
-        "file": "rust/crates/sql/src/expression/lowering_step.rs",
-        "function": "percentile_order",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "find": "if keys.len() == 1 { Some(&keys[0]) } else { None }",
+          "replace": "if keys.len() >= 1 { Some(&keys[0]) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "function": "percentile_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "sql_fraction_misses_order": {
       "defect": "Admit a percentile with argument ordering.",

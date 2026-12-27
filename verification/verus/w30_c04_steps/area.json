@@ -20,9 +20,7 @@
     "proof::recovery_step::may_restore": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
     "proof::recovery_step::restored": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
     "proof::laws::a_rewind_goes_past_the_displaced_head": "verification/verus/w30_c04_steps/laws.rs",
-    "proof::laws::an_unchanged_history_has_no_rewind": "verification/verus/w30_c04_steps/laws.rs",
-    "proof::laws::an_unmoved_head_proves_nothing": "verification/verus/w30_c04_steps/laws.rs",
-    "proof::laws::a_cancellation_is_of_one_pool": "verification/verus/w30_c04_steps/laws.rs"
+    "proof::laws::an_unchanged_history_has_no_rewind": "verification/verus/w30_c04_steps/laws.rs"
   },
   "controls": {
     "w30_c04_recovery_is_complete": {

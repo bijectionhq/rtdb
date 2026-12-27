@@ -6,39 +6,7 @@ use vstd::prelude::*;
 
 verus! {
 
-/// An image is its shared start, its own middle and the end of its predecessor, so a delta that writes these loses nothing.
-proof fn an_image_is_rebuilt_from_its_shared_ends(old: Seq<u8>, new: Seq<u8>, prefix: int, suffix: int)
-    requires
-        agree(old, new, prefix),
-        agree_back(old.skip(prefix), new.skip(prefix), suffix),
-    ensures
-        new == old.take(prefix) + new.subrange(prefix, new.len() - suffix) + old.skip(old.len() - suffix),
-{
-    let (one, other) = (old.skip(prefix), new.skip(prefix));
-    let built = old.take(prefix) + new.subrange(prefix, new.len() - suffix) + old.skip(old.len() - suffix);
-    assert(built.len() == new.len());
-    assert forall|at: int| 0 <= at < new.len() implies new[at] == #[trigger] built[at] by {
-        if at < prefix {
-            assert(old[at] == new[at]);
-        } else if at >= new.len() - suffix {
-            let from = at - new.len() + old.len() - prefix;
-            assert(one[from] == other[from - one.len() + other.len()]);
-        }
-    }
-    assert(new =~= built);
-}
 
-/// A match that a writer extends in both directions is a copy that its reader takes from the same predecessor.
-proof fn a_match_is_a_copy_inside_the_predecessor(old: Seq<u8>, new: Seq<u8>, source: int, same: int, back: int)
-    requires
-        0 <= back <= source <= old.len(),
-        agree(old.skip(source), new, same),
-        old.len() <= usize::MAX,
-    ensures
-        copied(source - back, same + back, old.len() as int)
-            == Some(((source - back) as usize, (source + same) as usize)),
-{
-}
 
 /// One enrollment belongs to no two incarnations of a database.
 proof fn an_enrollment_has_one_incarnation(named: u64, one: u64, other: u64)

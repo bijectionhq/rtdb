@@ -10,9 +10,9 @@ fn finish_after_update<T: Copy>(runs: Runs<T>, at: usize, item: T) -> (rows: Vec
     requires runs.sound(), at < runs.chains().count(),
     ensures
         rows@.len() == runs.chains().count(),
-        rows@[at as int].item == item,
+        rows@[at as int].value() == item,
         forall|i: int| 0 <= i < rows@.len() && i != at
-            ==> #[trigger] rows@[i].item == runs.chains().kept(i),
+            ==> #[trigger] rows@[i].value() == runs.chains().kept(i),
 {
     let mut index = runs;
     index.keep(at, item);

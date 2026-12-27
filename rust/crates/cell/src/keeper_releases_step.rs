@@ -16,7 +16,7 @@ pub(crate) open spec fn remaining(rows: int, settled: int) -> int {
 /// Pages can be short and repeat names during a traversal. This diagnostic
 /// counts unsuccessful attempts, saturating even on a changing listing.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if prior + page <= usize::MAX { prior + page } else { usize::MAX },
+    ensures out == if prior + page <= usize::MAX { prior + page } else { usize::MAX as int },
 ))]
 pub(super) fn cycle_total(prior: usize, page: usize) -> usize {
     if page > usize::MAX - prior { usize::MAX } else { prior + page }

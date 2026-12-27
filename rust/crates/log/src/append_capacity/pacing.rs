@@ -84,7 +84,7 @@ pub(super) open spec fn next_generation(current: u64) -> u64 {
 }
 
 pub(super) open spec fn backoff(budget: u64) -> int {
-    if budget / 2 < 262_144 { 262_144 } else { budget / 2 }
+    if budget / 2 < 262_144 { 262_144 } else { (budget / 2) as int }
 }
 
 impl Pace {

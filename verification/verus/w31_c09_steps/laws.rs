@@ -1,5 +1,6 @@
 //! Composition laws for the decisions used by the three production callers.
 
+use crate::{database_scope_w31_step, rows_w31_step};
 use vstd::prelude::*;
 
 verus! {

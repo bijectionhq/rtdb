@@ -117,7 +117,9 @@ pub(super) fn consistent_width(previous: Option<usize>, width: usize) -> bool {
 /// The signed coefficient is stored as all 32 bytes, including any leading sign extension.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == bytes@))]
 pub(super) fn write_coefficient(bytes: [u8; 32]) -> Vec<u8> {
-    bytes.as_slice().to_vec()
+    let mut out = Vec::with_capacity(32);
+    out.extend_from_slice(&bytes);
+    out
 }
 
 /// The caller compares the wide coefficient with the extrema for the decoded row count.

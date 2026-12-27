@@ -31,7 +31,7 @@ pub(crate) enum Call<R, T, B, S> { Scalar(R), Typed(T), Batch(B), Text(S) }
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<R: Copy, T: Copy, B: Copy, S: Copy> Source<R, T, B, S> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == Self::Column { batch, row: Some(row) },
+        out == (Self::Column { batch, row: Some(row) }),
     ))]
     pub const fn column(batch: B, row: R) -> Self {
         Self::Column { batch, row: Some(row) }
@@ -171,7 +171,14 @@ pub(crate) open spec fn lifted_prefix<A, T, E, C: Fn(usize) -> Result<(), E>, R:
 fn lift_row<A: Copy, T, E, C: Fn(usize) -> Result<(), E>, R: Fn(A, usize) -> Result<T, E>, F: Fn(&[T]) -> Result<T, E>>(
     args: &[A], row: usize, cells: &mut Vec<T>, check: &C, read: &R, apply: &F,
 ) -> Result<T, E> {
-    if let Err(error) = check(row) { return Err(error); }
+    let checked = check(row);
+    match checked {
+        Ok(unit) => {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(unit == () && checked == Ok::<(), E>(unit)); }
+        }
+        Err(error) => return Err(error),
+    }
     cells.clear();
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant

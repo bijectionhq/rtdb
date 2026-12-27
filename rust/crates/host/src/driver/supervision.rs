@@ -15,7 +15,7 @@ use vstd::prelude::*;
 
 #[path = "supervision_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod supervision_step;
+pub(crate) mod supervision_step;
 
 /// What made the process stop.
 #[derive(Clone, Copy)]

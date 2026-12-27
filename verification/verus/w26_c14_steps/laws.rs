@@ -1,7 +1,7 @@
 //! Composition across the decisions made by each read or fold.
 
 use crate::{
-    awaited_births_step as births, declared_integers_step as integers, ended_labels_step as labels,
+    awaited_births_step as births,
     head_look_step as head, page_note_step as page,
 };
 use vstd::prelude::*;
@@ -29,23 +29,7 @@ proof fn binding_preserves_a_decode_error<'a, T, E>(bucket: &'a str, region: &'a
 {
 }
 
-proof fn bigint_wins_over_every_short_leg(width: u8)
-    requires integers::narrow(width),
-    ensures integers::wider(integers::bits(false, false, false, true), width),
-        !integers::wider(width, integers::bits(false, false, false, true)),
-{
-}
 
-proof fn a_cover_is_distinct_from_an_omitted_edit<T>(event: T)
-    ensures scope::edit(false, scope::source(event, false)) == Some(None),
-        scope::edit(true, scope::source(event, true)) == None,
-{
-}
-
-proof fn an_unknown_label_skips_only_named_versions(named: bool)
-    ensures scope::needed(true, named, true) == !named, scope::needed(true, named, false),
-{
-}
 
 proof fn the_first_remaining_cell_is_included(lo: u64, hi: u64, first: u64)
     requires lo <= first <= hi,

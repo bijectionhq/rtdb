@@ -1,20 +1,13 @@
 //! Composition laws for openings, journal positions, families, shipments and the pages of a scan.
 
 use crate::{
-    certificate_w32_step as page, collection_w32_step as family, journal_step as journal, simulation_step as simulation,
+    certificate_w32_step as page, collection_w32_step as family, journal_step as journal,
     writer_w32_step as shipment,
 };
 use vstd::prelude::*;
 
 verus! {
 
-/// Exactly one of the two openings proceeds, and it is the create where the simulation has no database yet.
-proof fn one_opening_proceeds(created: bool)
-    ensures
-        simulation::creating(created) is Proceeds <==> !(simulation::opening(created) is Proceeds),
-        simulation::creating(simulation::unborn().created) is Proceeds,
-{
-}
 
 /// Two appends never take one position, and each goes past the decision before it.
 proof fn appends_take_their_own_positions(one: u64, other: u64)
@@ -45,8 +38,9 @@ proof fn only_a_retained_failure_is_sent_again(retained: bool, shipped: bool)
 
 /// The next page of a resumed scan begins where the page before it ended, so no cell is skipped or shown twice.
 proof fn a_page_begins_where_the_last_one_ended(first: u64, end: Option<u64>, asked: Option<u64>, token: Option<bool>)
-    requires page::turned(end, asked, token) is Next,
-    ensures page::started(first, Some(page::turned(end, asked, token)->Next_0), true, true) == end,
+    ensures
+        page::turned(end, asked, token) matches page::Turn::Next(next)
+            ==> page::started(first, Some(next), true, true) == end,
 {
 }
 

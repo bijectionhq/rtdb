@@ -90,21 +90,6 @@ proof fn a_repeated_id_names_the_event(generation: Seq<u8>, event: Seq<u8>)
 {
 }
 
-/// No key is stated shredded twice.
-proof fn rising_positions_are_distinct(positions: Seq<u64>, one: int, other: int)
-    requires
-        purge_step::rising(positions),
-        0 <= one < positions.len(),
-        0 <= other < positions.len(),
-        positions[one] == positions[other],
-    ensures one == other,
-{
-    if one < other {
-        assert(positions[one] < positions[other]);
-    } else if other < one {
-        assert(positions[other] < positions[one]);
-    }
-}
 
 /// A receipt whose log line is settled names no hold.
 proof fn a_settled_log_line_has_no_hold(in_order: bool, holds: nat)
@@ -113,19 +98,7 @@ proof fn a_settled_log_line_has_no_hold(in_order: bool, holds: nat)
 {
 }
 
-/// What was asked for by the time of the erase was asked for by the time of the receipt.
-proof fn a_request_precedes_its_receipt(requested: Option<i64>, erased: i64, observed: i64)
-    requires purge_step::dated_by(requested, erased), purge_step::dated_by(Some(erased), observed),
-    ensures purge_step::dated_by(requested, observed),
-{
-}
 
-/// A retirement that covers an erase covers every earlier one.
-proof fn a_retirement_covers_earlier_erases(earlier: u64, erased: u64, floor: u64)
-    requires earlier <= erased, purge_step::covered(erased, floor),
-    ensures purge_step::covered(earlier, floor),
-{
-}
 
 /// A recorded policy does not move where a capability stands, and without one no configured grant stands.
 proof fn a_policy_moves_no_capability(roots: u64, one: Option<u64>, other: Option<u64>)

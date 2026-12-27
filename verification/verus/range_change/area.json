@@ -26,23 +26,71 @@
   "controls": {
     "lose_the_stop_of_an_owned_interval": {
       "defect": "A finite intersection becomes unbounded on return.",
-      "mutate": [{"file":"rust/crates/log/src/feed_key/selection.rs","find":"Some(high) => Some(high.to_vec()),","replace":"Some(high) => None,"}],
-      "expect": [{"file":"rust/crates/log/src/feed_key/selection.rs","function":"own","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/feed_key/selection.rs",
+          "find": "            Some(copy)\n        }",
+          "replace": "            None\n        }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/feed_key/selection.rs",
+          "function": "own",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "open_only_the_first_interval": {
       "defect": "An intersection takes both endpoints from the first request.",
-      "mutate": [{"file":"verification/verus/range_change/laws.rs","find":"crate::selection::own(both)","replace":"crate::selection::own(one)"}],
-      "expect": [{"file":"verification/verus/range_change/laws.rs","function":"owned_overlap","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/range_change/laws.rs",
+          "find": "crate::selection::own(both)",
+          "replace": "crate::selection::own(one)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/range_change/laws.rs",
+          "function": "owned_overlap",
+          "category": "assertion failed"
+        }
+      ]
     },
     "replace_one_byte_birth_key": {
       "defect": "A one-byte explicit key is replaced by the database identity.",
-      "mutate": [{"file": "rust/crates/value/src/birth.rs", "find": "if provided.is_empty()", "replace": "if provided.len() <= 1"}],
-      "expect": [{"file": "rust/crates/value/src/birth.rs", "function": "feed_key", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/birth.rs",
+          "find": "if provided.is_empty()",
+          "replace": "if provided.len() <= 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/birth.rs",
+          "function": "feed_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "drop_a_maximal_upper_bound": {
       "defect": "An upper endpoint at exactly the byte limit is refused.",
-      "mutate": [{"file": "rust/crates/log/src/feed_key/selection.rs", "find": "if high.len() > MAX_FEED_KEY", "replace": "if high.len() >= MAX_FEED_KEY"}],
-      "expect": [{"file": "rust/crates/log/src/feed_key/selection.rs", "function": "valid", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/feed_key/selection.rs",
+          "find": "if high.len() > MAX_FEED_KEY",
+          "replace": "if high.len() >= MAX_FEED_KEY"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/feed_key/selection.rs",
+          "function": "valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "an_empty_end_closes_a_range": {
       "defect": "A range with an empty end counts as one that holds nothing.",

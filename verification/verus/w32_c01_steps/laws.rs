@@ -1,5 +1,6 @@
 //! Composition laws for the decisions of an embedded database, its family journal and the size of its snapshot.
 
+use crate::{capability_step, snapshot_w32_step};
 use vstd::prelude::*;
 
 verus! {
@@ -16,14 +17,6 @@ proof fn only_a_missing_kind_can_still_arrive(capability: capability_step::Capab
 }
 
 
-        journal_w32_step::placed(journal_w32_step::replacing(kind), follows, suffix, next, base)
-            == (Placement::Stands { replaces: true }),
-{
-}
-
-
-{
-}
 
 /// Two charges leave what one charge of both would.
 proof fn charges_add_up(left: Option<usize>, one: usize, other: usize)

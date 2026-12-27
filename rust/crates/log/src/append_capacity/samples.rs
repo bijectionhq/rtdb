@@ -355,6 +355,7 @@ impl Window {
             }
         }),
     ))]
+    #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
     pub(super) fn estimate(&self, now: u64, budget: u64, cap: usize) -> Option<Shown> {
         let sum = self.sum(duration_seconds(now));
         let newest = match sum.newest { Some(newest) => newest, None => return None };
@@ -377,6 +378,15 @@ impl Window {
             }),
             _ => None,
         };
-        Some(Shown { appends_per_second, valid_for: left_of(newest, now), grouping })
+        let shown = Shown { appends_per_second, valid_for: left_of(newest, now), grouping };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let second = (now / 1_000_000_000) as u64;
+            assert(is_newest(Some(newest), self.buckets@, second, false, 60)
+                && shown.valid_for == less(end_of(newest), now as int));
+            assert(shown.appends_per_second * sum.elapsed <= sum.count * (if cap == 0 { 1 } else { cap as int }) * 1_000_000_000);
+            assert(shown.appends_per_second < u64::MAX ==> sum.count * 1_000_000_000 < (shown.appends_per_second + 1) * sum.elapsed);
+        }
+        Some(shown)
     }
 }

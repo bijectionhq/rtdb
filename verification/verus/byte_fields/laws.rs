@@ -51,7 +51,7 @@ fn held_votes_round_trip(segment: [u8; 16], last: u64, votes: &[u8], suffix: &[u
         assert(bytes@.skip(28).take(votes@.len() as int) =~= votes@);
         assert(bytes@.skip(28).take(votes@.len() as int) =~= payload@);
         assert(payload@ == votes@);
-        assert(rest@ =~= bytes@.skip(28 + votes@.len()));
+        assert(rest@ =~= bytes@.skip(28 + votes@.len() as int));
         assert(rest@ =~= suffix@);
     }
     Some((id, end))

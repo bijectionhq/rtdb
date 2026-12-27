@@ -22,7 +22,7 @@ use super::{
 use crate::lineage::Birth;
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use super::{commitment::named, header::restored, layout::{one_sheet, unwritten}};
+use super::{commitment::named, header::restored, layout::{one_sheet, unwritten}, local::{no_local, unwritten_local}};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::lineage::birth_image::{BirthFields, BirthRecord, said};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
@@ -98,7 +98,8 @@ pub open spec fn written(header: FrameHeader, bytes: Seq<u8>) -> bool {
 /// Where these bytes have the form of a header, they stand for a birth that no genesis may carry, or for the rounds of an
 /// idle Beacon.
 pub open spec fn refused(bytes: Seq<u8>) -> bool {
-    forall|sheet: Sheet<'_>| sheet.admitted() && #[trigger] sheet.image() == bytes ==> match sheet.body {
+    &&& unwritten_local(bytes)
+    &&& forall|sheet: Sheet<'_>| sheet.admitted() && #[trigger] sheet.image() == bytes ==> match sheet.body {
         Body::Genesis(birth) => unborn(birth@),
         Body::Idle(_) => true,
         _ => false,
@@ -266,7 +267,7 @@ impl FrameHeader {
 
     /// The header whose image is exactly `encoded`.
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-        out matches Ok(header) ==> written(header, encoded@) && (!header.readable() ==> unwritten(encoded@)),
+        out matches Ok(header) ==> written(header, encoded@) && (!header.readable() ==> unwritten(encoded@) && no_local(encoded@)),
         out is Err ==> refused(encoded@),
     ))]
     pub fn decode(encoded: &[u8]) -> Result<Self> {

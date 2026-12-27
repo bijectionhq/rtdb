@@ -1,5 +1,6 @@
 //! Composition laws for the image roots and the records of an embedded log.
 
+use crate::record_step;
 use vstd::prelude::*;
 
 verus! {

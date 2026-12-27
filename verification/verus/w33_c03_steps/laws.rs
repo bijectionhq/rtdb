@@ -1,5 +1,6 @@
 //! Composition laws for the decisions of transition exports, append groups and pins.
 
+use crate::{append_w33_step, backup_w33_step};
 use vstd::prelude::*;
 
 verus! {

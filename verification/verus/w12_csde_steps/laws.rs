@@ -20,16 +20,16 @@ verus! {
 /// Reading only the selected fact gives the same answer as reading all three.
 fn selective_arrow_binding_matches_full_binding(
     kind: statement_read_step::ArrowFieldKind, track: bool, admit: bool, plain: bool,
-    positive: bool, collection: bool, tracked: bool, logical: bool,
+    positive: bool, collection: bool, is_tracked: bool, logical: bool,
 ) {
     let check = statement_read_step::column_check(kind, track, admit, plain, positive);
     let full = statement_read_step::arrow_column_bindable(
-        kind, track, admit, plain, positive, collection, tracked, logical,
+        kind, track, admit, plain, positive, collection, is_tracked, logical,
     );
     let selective = statement_read_step::arrow_column_bindable(
         kind, track, admit, plain, positive,
         matches!(check, statement_read_step::ColumnCheck::Collection) && collection,
-        matches!(check, statement_read_step::ColumnCheck::Tracked) && tracked,
+        matches!(check, statement_read_step::ColumnCheck::Tracked) && is_tracked,
         matches!(check, statement_read_step::ColumnCheck::Logical) && logical,
     );
     assert(selective == full);

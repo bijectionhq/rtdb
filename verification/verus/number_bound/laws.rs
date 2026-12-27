@@ -37,7 +37,7 @@ fn the_heap_needs_the_entire_order(
             WindowNumericOrder::Pair(cols) => width == 2 && first == Some(cols@[0]) && second == Some(cols@[1]),
         },
         out matches Some(limit) ==> forall|place: nat|
-            #[trigger] keeps(test, number_first, bound as int, place + 1) == (place < limit.count),
+            #[trigger] keeps(test, number_first, bound as int, (place + 1) as int) == (place < limit.count),
 {
     let Some(count) = partition_limit(tested, numbered, keys, test, number_first, bound) else { return None };
     let Some(order) = numeric_order(width, first, second) else { return None };

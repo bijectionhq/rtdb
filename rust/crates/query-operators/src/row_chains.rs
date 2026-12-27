@@ -25,6 +25,13 @@ pub struct Row<T> {
     next: u32,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+impl<T> Row<T> {
+    pub closed spec fn value(self) -> T { self.item }
+}
+}
+
 /// Rows by number.
 pub struct Chains<T> {
     rows: Vec<Row<T>>,
@@ -249,7 +256,7 @@ impl<T: Copy> Chains<T> {
     /// The rows in input order, without what links them.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out@.len() == self.count(),
-        forall|row: int| 0 <= row < self.count() ==> #[trigger] out@[row].item == self.kept(row),
+        forall|row: int| 0 <= row < self.count() ==> #[trigger] out@[row].value() == self.kept(row),
     ))]
     pub fn into_rows(self) -> Vec<Row<T>> { self.rows }
 }

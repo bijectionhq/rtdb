@@ -67,7 +67,9 @@ pub(super) fn key_width(bytes: usize) -> bool {
     ensures out@ == key@,
 ))]
 pub(super) fn key_bytes(key: &[u8; 32]) -> Vec<u8> {
-    key.as_slice().to_vec()
+    let mut out = Vec::with_capacity(32);
+    out.extend_from_slice(key);
+    out
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -22,7 +22,11 @@ pub mod register {
 verus! {
 
 // The owner that `records.rs` declares with a macro. No contract speaks of it.
-pub exec const OWNER: family::Owner = family::Owner::__from_macro_segment("rtdb-cell");
+pub exec const OWNER: family::Owner
+    ensures OWNER.word() == "rtdb-cell"@
+{
+    family::Owner::__from_macro_segment("rtdb-cell")
+}
 
 }
 

@@ -1,6 +1,7 @@
 //! Composition laws for the decisions of family writer registers and turns.
 
-use transaction_w30_step::FamilyChange;
+use crate::transaction_w30_step::FamilyChange;
+use crate::{scoped_head_w30_step, transaction_w30_step};
 use vstd::prelude::*;
 
 verus! {

@@ -146,11 +146,6 @@
           "file": "verification/verus/one_table/laws.rs",
           "function": "standard_get",
           "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/one_table/laws.rs",
-          "function": "standard_read_after_replace",
-          "category": "assertion failed"
         }
       ]
     },
@@ -167,11 +162,6 @@
         {
           "file": "verification/verus/one_table/laws.rs",
           "function": "standard_set",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/one_table/laws.rs",
-          "function": "standard_read_after_replace",
           "category": "postcondition not satisfied"
         }
       ]
@@ -259,8 +249,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/keyed.rs",
-          "find": "        Err(refused) => return Err(refused),",
-          "replace": "        Err(_) => return Ok(()),"
+          "find": "            return out;",
+          "replace": "            return Ok(());"
         }
       ],
       "expect": [

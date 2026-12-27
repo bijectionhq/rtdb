@@ -51,6 +51,11 @@ pub(super) const fn passes_for(owed: usize, each: usize) -> usize {
     if owed % each == 0 {
         whole
     } else {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(each >= 2 && whole <= usize::MAX / 2) by (nonlinear_arith)
+                requires each > 0, owed % each != 0, whole == owed / each;
+        }
         whole + 1
     }
 }

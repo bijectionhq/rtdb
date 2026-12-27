@@ -16,9 +16,12 @@ use vstd::prelude::*;
 
 pub const HEADER_VERSION: u8 = 10;
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const GENESIS: u8 = 0;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const CONTINUING: u8 = 1;
 /// An idle Beacon is a continuing frame with the bit 0x40.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const IDLE_CONTINUING: u8 = 0x41;
 /// R79 §3.1: bit 0x80 of the variant byte.
 /// It marks versioned Home frames from the first `Place`, every Control frame, and every frame of a non-home owner's own database.

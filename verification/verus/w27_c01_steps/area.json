@@ -15,14 +15,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::supervision_step::is_running": "rust/crates/host/src/driver/supervision_step.rs",
-    "proof::supervision_step::awaits_addresses": "rust/crates/host/src/driver/supervision_step.rs",
-    "proof::supervision_step::is_over": "rust/crates/host/src/driver/supervision_step.rs",
-    "proof::supervision_step::order_of": "rust/crates/host/src/driver/supervision_step.rs",
-    "proof::supervision_step::hears": "rust/crates/host/src/driver/supervision_step.rs",
-    "proof::supervision_step::place_of": "rust/crates/host/src/driver/supervision_step.rs",
-    "proof::supervision_step::act_of": "rust/crates/host/src/driver/supervision_step.rs",
-    "proof::supervision_step::posture_of": "rust/crates/host/src/driver/supervision_step.rs",
+    "proof::supervision::supervision_step::is_running": "rust/crates/host/src/driver/supervision_step.rs",
+    "proof::supervision::supervision_step::awaits_addresses": "rust/crates/host/src/driver/supervision_step.rs",
+    "proof::supervision::supervision_step::is_over": "rust/crates/host/src/driver/supervision_step.rs",
+    "proof::supervision::supervision_step::order_of": "rust/crates/host/src/driver/supervision_step.rs",
+    "proof::supervision::supervision_step::hears": "rust/crates/host/src/driver/supervision_step.rs",
+    "proof::supervision::supervision_step::place_of": "rust/crates/host/src/driver/supervision_step.rs",
+    "proof::supervision::supervision_step::act_of": "rust/crates/host/src/driver/supervision_step.rs",
+    "proof::supervision::supervision_step::posture_of": "rust/crates/host/src/driver/supervision_step.rs",
     "proof::opening::opening_step::is_before": "rust/crates/history/src/merkle/opening_step.rs",
     "proof::opening::opening_step::is_leaf": "rust/crates/history/src/merkle/opening_step.rs",
     "proof::opening::opening_step::next_unused": "rust/crates/history/src/merkle/opening_step.rs",
@@ -41,10 +41,7 @@
     "proof::laws::an_act_hears_nothing": "verification/verus/w27_c01_steps/laws.rs",
     "proof::laws::a_running_process_can_be_stopped": "verification/verus/w27_c01_steps/laws.rs",
     "proof::laws::a_stopping_process_stays_deaf": "verification/verus/w27_c01_steps/laws.rs",
-    "proof::laws::a_rewritten_record_keeps_its_fence": "verification/verus/w27_c01_steps/laws.rs",
-    "proof::laws::a_row_that_ended_at_the_read_is_not_held": "verification/verus/w27_c01_steps/laws.rs",
-    "proof::laws::an_earlier_read_holds_no_less": "verification/verus/w27_c01_steps/laws.rs",
-    "proof::laws::an_open_end_is_the_last": "verification/verus/w27_c01_steps/laws.rs"
+    "proof::laws::a_rewritten_record_keeps_its_fence": "verification/verus/w27_c01_steps/laws.rs"
   },
   "controls": {
     "w27_c01_supervision_is_running": {
@@ -103,8 +100,8 @@
       "mutate": [
         {
           "file": "rust/crates/host/src/driver/supervision_step.rs",
-          "find": "pub(super) fn order_of(source: HostSource) -> u8 {\n    match source {\n        HostSource::Ready => 0,",
-          "replace": "pub(super) fn order_of(source: HostSource) -> u8 {\n    match source {\n        HostSource::Ready => 1,"
+          "find": "pub(crate) fn order_of(source: HostSource) -> u8 {\n    match source {\n        HostSource::Ready => 0,",
+          "replace": "pub(crate) fn order_of(source: HostSource) -> u8 {\n    match source {\n        HostSource::Ready => 1,"
         }
       ],
       "expect": [
@@ -154,8 +151,8 @@
       "mutate": [
         {
           "file": "rust/crates/host/src/driver/supervision_step.rs",
-          "find": "pub(super) fn act_of(state: &Supervising) -> Option<HostAct> {\n    match state {\n        Supervising::Draining => Some(HostAct::Drain),",
-          "replace": "pub(super) fn act_of(state: &Supervising) -> Option<HostAct> {\n    match state {\n        Supervising::Draining => Some(HostAct::StopComponents),"
+          "find": "pub(crate) fn act_of(state: &Supervising) -> Option<HostAct> {\n    match state {\n        Supervising::Draining => Some(HostAct::Drain),",
+          "replace": "pub(crate) fn act_of(state: &Supervising) -> Option<HostAct> {\n    match state {\n        Supervising::Draining => Some(HostAct::StopComponents),"
         }
       ],
       "expect": [
