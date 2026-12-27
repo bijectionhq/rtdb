@@ -5420,7 +5420,6 @@ dependencies = [
  "rtdb-format",
  "rtdb-frame-evidence",
  "rtdb-history",
- "rtdb-log-release",
  "rtdb-scratch",
  "rtdb-store",
  "rtdb-value",
@@ -5432,14 +5431,6 @@ dependencies = [
  "tracing",
  "uuid",
  "zstd",
-]
-
-[[package]]
-name = "rtdb-log-release"
-version = "0.1.0"
-dependencies = [
- "logkeeper-contract",
- "uuid",
 ]
 
 [[package]]
@@ -5891,7 +5882,6 @@ dependencies = [
  "rtdb-layout",
  "rtdb-lineage",
  "rtdb-log",
- "rtdb-log-release",
  "rtdb-reclaim",
  "rtdb-seal",
  "rtdb-store",

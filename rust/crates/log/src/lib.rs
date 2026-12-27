@@ -71,6 +71,7 @@ pub mod node_heads;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod released_record;
 mod trim_basis;
+pub mod release_evidence;
 
 pub use database_scope::{
     CommittedRestore, DatabaseLog, HiddenBase, HiddenRestore, HistoryHolding, HistoryLoss, HistoryLossEvidence, HistoryRead, HistoryRelease,
@@ -92,7 +93,7 @@ pub use scoped_head::{EvidenceDigest, EvidenceKind, LastHead, delete_evidence};
 pub use parked_root::{ComparedEnd, KeptEnd, ParkedRoot, RecoveredEnd};
 pub use released_record::ReleasedRecord;
 pub use trim_basis::TrimBasis;
-/// The types alone. What makes one stays in `rtdb-log-release`, which only the ledger depends on beside this crate.
+/// The types alone. What makes one stays in [`release_evidence`], which only the ledger names beside this crate.
 ///
 /// ```compile_fail,E0599
 /// let account = rtdb_log::AccountedHistory::by_archive(uuid::Uuid::nil(), logkeeper_contract::Lsn(1));
@@ -109,7 +110,7 @@ pub use trim_basis::TrimBasis;
 ///     let _ = rtdb_log::KeeperJournaled(roster);
 /// }
 /// ```
-pub use rtdb_log_release::{AccountedHistory, HistoryGivenUp, JournaledEnd, KeeperJournaled, ListedRetirement, RetiredParkedPrefix, TrimCut};
+pub use release_evidence::{AccountedHistory, HistoryGivenUp, JournaledEnd, KeeperJournaled, ListedRetirement, RetiredParkedPrefix, TrimCut};
 pub use time::{Due, KeeperTime, Witnessed, WitnessedDeadline};
 pub use logkeeper_contract::{
     BoundedInterval, ClockBounds, DeadlineVerdict, DurableTimeFact, EvidenceOrigin,

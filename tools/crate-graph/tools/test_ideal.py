@@ -218,18 +218,27 @@ class Architecture(unittest.TestCase):
             for kind in ('normal', 'build'):
                 self.assertFalse(ideal.permits('rtdb-ffi', f'rtdb-{name}', kind), f'{kind} rtdb-ffi -> rtdb-{name}')
 
-    def test_only_the_ledger_and_the_log_reach_what_releases_log_records(self):
-        packages = {name: package() for name in ideal.MAP}
-        for src in ('log', 'reclaim-ledger'):
-            packages[f'rtdb-{src}'] = package([('log-release', None), ('log-release', 'dev')])
-        packages['rtdb-writer'] = package([('log-release', None)])
-        packages['rtdb-erasure'] = package([('log-release', 'dev')])
-        packages['rtdb-host'] = package([('log-release', 'build')])
-        self.assertEqual(ideal.inversions(packages), {
-            ('normal', 'rtdb-writer', 'rtdb-log-release'),
-            ('dev', 'rtdb-erasure', 'rtdb-log-release'),
-            ('build', 'rtdb-host', 'rtdb-log-release'),
+    def test_only_the_ledger_names_what_releases_log_records(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            packages = {}
+            for name, text in {
+                'log': 'pub mod release_evidence;',
+                'reclaim-ledger': 'use rtdb_log::release_evidence::trim_cut;',
+                'writer': '// `release_evidence` is for the ledger.\nconst NAME: &str = "release_evidence";',
+                'erasure': 'use rtdb_log::{TrimCut, release_evidence as made};',
+                'host': 'use rtdb_log as log;\nfn f() { log::release_evidence::keeper_journaled(()); }',
+            }.items():
+                source = repo / name / ('tests/held.rs' if name == 'host' else 'src/lib.rs')
+                source.parent.mkdir(parents=True)
+                source.write_text(text)
+                packages[f'rtdb-{name}'] = dict(manifest_path=str(repo / name / 'Cargo.toml'))
+            found = ideal.module_uses(packages, repo)
+        self.assertEqual(found, {
+            ('module', 'erasure/src/lib.rs', 'rtdb-log::release_evidence'),
+            ('module', 'host/tests/held.rs', 'rtdb-log::release_evidence'),
         })
+        self.assertEqual({ideal.outright_reason(entry) for entry in found}, {ideal.MODULE_REASON})
 
     def test_only_the_client_interface_and_the_local_journal_name_the_custody_crate(self):
         packages = {name: package() for name in ideal.MAP}
@@ -488,7 +497,7 @@ class Architecture(unittest.TestCase):
 
     def test_the_log_and_its_drivers_are_outside_the_quarantine(self):
         packages = {name: package() for name in ideal.MAP}
-        for src in ('rtdb-frame-evidence', 'rtdb-log', 'rtdb-log-release', 'rtdb-reclaim-ledger', 'rtdb-writer', 'rtdb-local-log', 'rtdb-cell', 'rtdb-host'):
+        for src in ('rtdb-frame-evidence', 'rtdb-log', 'rtdb-reclaim-ledger', 'rtdb-writer', 'rtdb-local-log', 'rtdb-cell', 'rtdb-host'):
             packages[src]['dependencies'].append(dict(name='logkeeper-contract', kind=None))
         self.assertEqual(ideal.quarantined_edges(packages), set())
 

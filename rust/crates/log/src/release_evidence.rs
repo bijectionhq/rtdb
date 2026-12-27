@@ -4,14 +4,9 @@
 //! journal accepted ([`KeeperJournaled`]).
 //!
 //! The log takes these values and cannot check them, since it sees neither the register, the archive nor the disposal
-//! records. So what makes one is a free function of this crate and never a method of the type. `rtdb-log` re-exports the
-//! types alone, so a crate that does not depend on this one can hold a value and cannot name what makes it. Only `rtdb-log`
-//! and `rtdb-reclaim-ledger` may depend on it (`EXCLUSIVE` in `tools/crate-graph/ideal.py`).
-#![allow(unexpected_cfgs)]
-#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
-#![forbid(unsafe_code)]
-
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+//! records. So what makes one is a free function of this module and never a method of the type. The crate root re-exports
+//! the types alone, and `rtdb-reclaim-ledger` is the one other crate that may name this module, in tests either
+//! (`EXCLUSIVE_MODULES` in `tools/crate-graph/ideal.py`). So any other crate holds a value and cannot make one.
 
 pub mod account;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -40,7 +35,7 @@ impl RetiredParkedPrefix {
 }
 
 /// The immutable roster accepted by the keeper journal. The log supplies its own
-/// `SegmentKeepers` type so that this crate need not depend on the log.
+/// `SegmentKeepers`.
 #[derive(Debug)]
 pub struct KeeperJournaled<T>(T);
 

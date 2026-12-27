@@ -59,7 +59,7 @@ impl IndexedRelease {
             Self::Sealed => return Ok(None),
         };
         if !kept.names_the_same(expected) { return Err(malformed_release()); }
-        Ok(Some(rtdb_log_release::keeper_journaled(kept)))
+        Ok(Some(rtdb_log::release_evidence::keeper_journaled(kept)))
     }
 }
 
@@ -101,7 +101,7 @@ enum DeparturePhase {
 /// A second traversal can use the proof only for the exact checkpoint Logkeeper reopens.
 enum InstallationPass {
     Independent { needs_prefix: bool },
-    Covered(rtdb_log_release::RetiredParkedPrefix),
+    Covered(rtdb_log::release_evidence::RetiredParkedPrefix),
 }
 
 impl InstallationPass {
@@ -221,7 +221,7 @@ impl PoolDeparture {
             }
             DepartureProgress::Waiting => Ok(DepartureProgress::Waiting),
             DepartureProgress::Complete => {
-                let covered = InstallationPass::Covered(rtdb_log_release::retired_parked_prefix(*checkpoint));
+                let covered = InstallationPass::Covered(rtdb_log::release_evidence::retired_parked_prefix(*checkpoint));
                 self.installation_pass(ledger, local, None, covered, false).await
             }
         }
@@ -577,7 +577,7 @@ impl CollectionRecords<'_> {
             if next.is_none() { break; }
             after = next;
         }
-        Ok(rtdb_log_release::journaled_end(ended))
+        Ok(rtdb_log::release_evidence::journaled_end(ended))
     }
 
     /// Node logs have no database disposal. Their owner keeps the node record until the pool's
@@ -835,7 +835,7 @@ impl CollectionRecords<'_> {
         &self, log: &DatabaseLog, row: &KeeperRelease, destroyed: &[RecordedStoreDestruction],
     ) -> Result<bool> {
         // KeeperRelease is opaque outside this module. Only rows read from the unpaid journal reach settlement.
-        let receipt = rtdb_log_release::keeper_journaled(row.kept.clone());
+        let receipt = rtdb_log::release_evidence::keeper_journaled(row.kept.clone());
         let Some(released) = log.release_members(&receipt, &row.owing(), destroyed).await.map_err(rtdb_log::log_error)? else {
             return Ok(false);
         };

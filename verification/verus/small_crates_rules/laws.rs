@@ -1,4 +1,4 @@
-//! Cross-step invariants over the pure decision modules carved from log-release, head-look,
+//! Cross-step invariants over the pure decision modules carved from log release evidence, head-look,
 //! delivery, seal, crypto, and pool-feed.
 
 use crate::account_step;

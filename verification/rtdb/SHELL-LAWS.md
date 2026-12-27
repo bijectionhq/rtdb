@@ -533,7 +533,7 @@ The marks only say where to look first: they come from the known wrong rows, so 
 | `the puncture behind the basis stays private` | The functions behind `puncture_frame` take the same value. |
 | `a frame is punctured only at a position its trim basis covers` | The Verus contract of `ReleasedRecord::of`. The law on `trim_basis.rs` still binds the segment's own check. |
 | `a puncture without a basis exists in tests alone` | `puncture_fixture` needs `ReleasedRecord::fixture`, whose test gate is the one law left. |
-| `only the ledger's register decision forms a trim cut` | `held` is a function of `rtdb-log-release`, which only `rtdb-log` and `rtdb-reclaim-ledger` may depend on (`EXCLUSIVE` in `tools/crate-graph/ideal.py`). Cargo refuses the name in any other crate. |
+| `only the ledger's register decision forms a trim cut` | `held` is a function of `rtdb_log::release_evidence`, which only `rtdb-reclaim-ledger` may name (`EXCLUSIVE_MODULES` in `tools/crate-graph/ideal.py`). The check reads the sources of every other crate for the name. |
 | `only the archive's index accounts for a history` | The same, for `account::by_archive`. |
 | `only the ledger's stored ending gives up a history` | The same, for `ending::recorded`. |
 | `only the ledger's trim decision forms a trim basis` | `DatabaseLog::confirm_trim` takes a `TrimCut` by value. The ledger gives one to `CollectionRecords::trim_basis` alone. |

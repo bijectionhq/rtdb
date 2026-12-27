@@ -2408,7 +2408,7 @@ impl<'a> CollectionRecords<'a> {
         let RegisteredSegment { database, segment, barrier_base, drop_limit } = registration;
         if !collection_w35_step::names_log(database.as_u128(), log.database().as_u128()) { return Err(malformed_retirement()); }
         self.owe_listed(log, segment).await?;
-        Ok(rtdb_log_release::listed_retirement(rtdb_log::log_address::log_ref(&log.db), segment, barrier_base, drop_limit))
+        Ok(rtdb_log::release_evidence::listed_retirement(rtdb_log::log_address::log_ref(&log.db), segment, barrier_base, drop_limit))
     }
 
     /// Probe by name even if a completed delete removed the key from both listings.

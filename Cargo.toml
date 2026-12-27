@@ -69,7 +69,6 @@ default-members = [
     "rust/crates/lineage",
     "rust/crates/local-log",
     "rust/crates/log",
-    "rust/crates/log-release",
     "rust/crates/maintenance",
     "rust/crates/native-api",
     "rust/crates/net",
@@ -218,7 +217,6 @@ rtdb-collection = { path = "rust/crates/collection" }
 rtdb-erasure = { path = "rust/crates/erasure" }
 rtdb-local-log = { path = "rust/crates/local-log" }
 rtdb-log = { path = "rust/crates/log" }
-rtdb-log-release = { path = "rust/crates/log-release" }
 rtdb-session = { path = "rust/crates/session" }
 rtdb-aws-dr = { path = "rust/crates/aws-dr" }
 rtdb-s3 = { path = "rust/crates/s3" }

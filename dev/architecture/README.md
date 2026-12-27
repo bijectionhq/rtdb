@@ -22,7 +22,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `reclamation` | [reclamation.allium](../../spec/reclamation.allium) | `RTDB.Reclamation` | [reclamation.md](reclamation.md) | `rtdb-reclaim`, `rtdb-erasure`, `rtdb-collection`, `rtdb-erase-ledger`, `rtdb-file-rewrite` |
 | `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-cell-bridge`, `rtdb-cell-records`, `rtdb-cell-membership`, `rtdb-cell-due`, `rtdb-head-look`, `rtdb-pool-feed` |
 | `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-principal`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-outbound` |
-| `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log`, `rtdb-log-release` |
+| `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log` |
 | `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-layout`, `rtdb-seal`, `rtdb-keys`, `rtdb-dr-recovery`, `rtdb-recovery-proof`, `rtdb-unit-store`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-token-issuer`, `rtdb-record-payload`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-aws-dr`, `rtdb-azure`, `rtdb-gcs` |
 | `transaction` | [transaction.allium](../../spec/transaction.allium) | `RTDB.Transaction` | [transaction.md](transaction.md) | `rtdb-typed`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-client-api`, `rtdb-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire` |
 | `search` | [search.allium](../../spec/search.allium) | `RTDB.Search` | [search.md](search.md) | `rtdb-text`, `rtdb-lang`, `rtdb-sql-indexes` |
@@ -264,7 +264,7 @@ The host assembles certificate identity with the keeper transport.
 
 ## 4. Storage and log
 
-**Crates.** `rtdb-blob`, `rtdb-blob-http`, `rtdb-cow-tree`, `rtdb-delivery`, `rtdb-dr-recovery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-keys`, `rtdb-local-log`, `rtdb-log`, `rtdb-log-release`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-record-payload`, `rtdb-scratch`, `rtdb-store`, `rtdb-token-issuer`, `rtdb-unit-store`.
+**Crates.** `rtdb-blob`, `rtdb-blob-http`, `rtdb-cow-tree`, `rtdb-delivery`, `rtdb-dr-recovery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-keys`, `rtdb-local-log`, `rtdb-log`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-record-payload`, `rtdb-scratch`, `rtdb-store`, `rtdb-token-issuer`, `rtdb-unit-store`.
 
 **Owns.** `rtdb-blob` owns the provider-neutral byte-storage contract (`BlobStore` with required methods only, `BlobRetirement`, `ProviderProfile` with sum-type dimensions carrying `VersionInventory`/`RetentionHolds`/`LocalFiles`, `NamespaceId`, `StorageRoot`, disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`LeaseSpace`/`RetirementHandle`, content-addressed `publish`, and `IoRegion`/`IoLane`/`ReadLease`/`ReadReservation`).
 `rtdb-blob-http` owns what the answer of an HTTP object store means to that contract: the bounds of a request, the text of a refusal and the error of a status.
@@ -289,8 +289,9 @@ It knows no table and no authority. `rtdb-embedded` composes it with the typed w
 No server links it.
 `rtdb-log` owns ordered database log operations, the scope that a call to a served database names (`ScopeRef`), fencing, witnessed time, checked log-end witnesses and both halves of TERM-v1.
 It also owns sealed log wire records and verifies their evidence, using the frame headers of `rtdb-frame-evidence` and the lineage values of `rtdb-history`.
-`rtdb-log-release` carries the ledger's evidence for log reclamation in `TrimCut`, `AccountedHistory`, `HistoryGivenUp`, `RetiredParkedPrefix` and `KeeperJournaled`.
-What makes one is a free function, and `rtdb-log` re-exports the types alone, so only a crate with an edge to `rtdb-log-release` can make one.
+Its module `release_evidence` carries the ledger's evidence for log reclamation in `TrimCut`, `AccountedHistory`, `HistoryGivenUp`, `RetiredParkedPrefix` and `KeeperJournaled`.
+What makes one is a free function of that module, and the crate root re-exports the types alone.
+Only `rtdb-reclaim-ledger` may name the module, in tests either: `EXCLUSIVE_MODULES` in `ideal.py` reads the sources of every other crate for it, and no entry under [Known violations](#known-violations) can exempt one.
 `rtdb-log`'s `database_scope` binds Logkeeper access to a pool and database.
 Its `segment_log` reads retained segments and appends through the writer seat.
 `rtdb-keys` declares the injected `Keystore` port, which wraps and unwraps one 32-byte key under a key of the host, and `rtdb-aws-dr` implements it over KMS.
@@ -335,7 +336,6 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
 - `rtdb-token-issuer -> rtdb-blob`, `rtdb-keys`, `rtdb-store` and `rtdb-unit-store` for the key ring of a database and its wrapped token keys, which are objects of the unit store.
 - `rtdb-lineage -> rtdb-blob`, `rtdb-keys`, `rtdb-reclaim`, `rtdb-recovery-proof`, `rtdb-store` and `rtdb-unit-store` for lineage custody and register access.
 - `rtdb-reclaim-ledger -> rtdb-blob`, `rtdb-keys`, `rtdb-lineage`, `rtdb-log`, `rtdb-reclaim`, `rtdb-store` and `rtdb-unit-store` for collection and receipt evidence, `rtdb-domain` for the placement of the databases it judges, plus `logkeeper-law` to settle a root register write by its stored bytes.
-- `rtdb-log -> rtdb-log-release` and `rtdb-reclaim-ledger -> rtdb-log-release` for the statements that release log records. No other crate may have an edge to it, in tests either.
 - `rtdb-log` may use `rtdb-store` and `rtdb-blob` for terminal registers and `rtdb-store` for keeper destruction evidence.
 
 ## 5. Index
@@ -787,7 +787,7 @@ No entry under [Known violations](#known-violations) can exempt one.
 
 ## Logkeeper quarantine
 
-`rtdb-log`, `rtdb-log-release` and `rtdb-reclaim-ledger` own RTDB's use of Logkeeper's log contract, over the evidence that `rtdb-frame-evidence` decodes.
+`rtdb-log` and `rtdb-reclaim-ledger` own RTDB's use of Logkeeper's log contract, over the evidence that `rtdb-frame-evidence` decodes.
 The crates below have no normal or build edge to `logkeeper` or `logkeeper-contract`, and no entry under [Known violations](#known-violations) can exempt one.
 A dev edge stays allowed, since a test builds the evidence that it checks.
 

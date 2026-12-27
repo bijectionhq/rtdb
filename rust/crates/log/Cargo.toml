@@ -16,8 +16,8 @@ memory = ["dep:logkeeper-keeper", "dep:rtdb-scratch"]
 # Virtual-clock keepers (`memory::in_process_simulated`) over `logkeeper_keeper::SimKeeperStore` and `SimDisk`.
 # Deterministic simulation and tests enable it; no production build does.
 sim = ["memory", "logkeeper-keeper/sim", "logkeeper/sim"]
-test-fixtures = ["sim", "rtdb-log-release/test-fixtures"]
-verus = ["logkeeper-effects/verus", "logkeeper-contract/verus", "logkeeper-law/verus", "rtdb-domain/verus", "rtdb-effects/verus", "rtdb-format/verus", "rtdb-history/verus", "rtdb-log-release/verus", "rtdb-store/verus", "rtdb-value/verus", "rtdb-frame-evidence/verus"]
+test-fixtures = ["sim"]
+verus = ["logkeeper-effects/verus", "logkeeper-contract/verus", "logkeeper-law/verus", "rtdb-domain/verus", "rtdb-effects/verus", "rtdb-format/verus", "rtdb-history/verus", "rtdb-store/verus", "rtdb-value/verus", "rtdb-frame-evidence/verus"]
 
 [dependencies]
 logkeeper-effects.workspace = true
@@ -29,7 +29,6 @@ rtdb-effects.workspace = true
 rtdb-format.workspace = true
 rtdb-frame-evidence.workspace = true
 rtdb-history.workspace = true
-rtdb-log-release.workspace = true
 rtdb-scratch = { workspace = true, optional = true }
 rtdb-store.workspace = true
 rtdb-value.workspace = true
@@ -51,7 +50,6 @@ zstd.workspace = true
 
 [dev-dependencies]
 rtdb-scratch.workspace = true
-rtdb-log-release = { workspace = true, features = ["test-fixtures"] }
 logkeeper-keeper = { workspace = true, features = ["sim"] }
 logkeeper-testkit.workspace = true
 tempfile.workspace = true

@@ -73913,6 +73913,12 @@
         "rtdb_log::refusal::refusal_w40_step::told_end": "rust/crates/log/src/refusal/refusal_w40_step.rs",
         "rtdb_log::refusal::word::may_tell": "rust/crates/log/src/refusal/word.rs",
         "rtdb_log::refusal::word::unopened": "rust/crates/log/src/refusal/word.rs",
+        "rtdb_log::release_evidence::account_step::covers": "rust/crates/log/src/release_evidence/account_step.rs",
+        "rtdb_log::release_evidence::listed_retirement_step::covers": "rust/crates/log/src/release_evidence/listed_retirement_step.rs",
+        "rtdb_log::release_evidence::trim_cut::TrimCut::checkpoint": "rust/crates/log/src/release_evidence/trim_cut.rs",
+        "rtdb_log::release_evidence::trim_cut::TrimCut::covers": "rust/crates/log/src/release_evidence/trim_cut.rs",
+        "rtdb_log::release_evidence::trim_cut::TrimCut::limit": "rust/crates/log/src/release_evidence/trim_cut.rs",
+        "rtdb_log::release_evidence::trim_cut::held": "rust/crates/log/src/release_evidence/trim_cut.rs",
         "rtdb_log::released_record::ReleasedRecord::at": "rust/crates/log/src/released_record.rs",
         "rtdb_log::released_record::ReleasedRecord::of": "rust/crates/log/src/released_record.rs",
         "rtdb_log::restorable_floor::raise::direct_park": "rust/crates/log/src/restorable_floor/raise.rs",
@@ -77851,46 +77857,34 @@
           "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
           "find": "    Some(keeper)\n}",
           "replace": "    Some(0)\n}"
-        }
-      }
-    },
-    "rust/crates/log-release": {
-      "required": {
-        "rtdb_log_release::account_step::covers": "rust/crates/log-release/src/account_step.rs",
-        "rtdb_log_release::listed_retirement_step::covers": "rust/crates/log-release/src/listed_retirement_step.rs",
-        "rtdb_log_release::trim_cut::TrimCut::checkpoint": "rust/crates/log-release/src/trim_cut.rs",
-        "rtdb_log_release::trim_cut::TrimCut::covers": "rust/crates/log-release/src/trim_cut.rs",
-        "rtdb_log_release::trim_cut::TrimCut::limit": "rust/crates/log-release/src/trim_cut.rs",
-        "rtdb_log_release::trim_cut::held": "rust/crates/log-release/src/trim_cut.rs"
-      },
-      "controls": {
+        },
         "account_covers_ignores_database": {
-          "function": "rtdb_log_release::account_step::covers",
-          "file": "rust/crates/log-release/src/account_step.rs",
+          "function": "rtdb_log::release_evidence::account_step::covers",
+          "file": "rust/crates/log/src/release_evidence/account_step.rs",
           "find": "    same_database && through <= held\n}",
           "replace": "    through <= held\n}"
         },
         "held_accepts_wrong_cut": {
-          "function": "rtdb_log_release::trim_cut::held",
-          "file": "rust/crates/log-release/src/trim_cut.rs",
+          "function": "rtdb_log::release_evidence::trim_cut::held",
+          "file": "rust/crates/log/src/release_evidence/trim_cut.rs",
           "find": "if opened.0 != checkpoint.through.0 { return None; }",
           "replace": "if false && opened.0 != checkpoint.through.0 { return None; }"
         },
         "trim_cut_covers_ignores_the_log": {
-          "function": "rtdb_log_release::trim_cut::TrimCut::covers",
-          "file": "rust/crates/log-release/src/trim_cut.rs",
+          "function": "rtdb_log::release_evidence::trim_cut::TrimCut::covers",
+          "file": "rust/crates/log/src/release_evidence/trim_cut.rs",
           "find": "self.checkpoint.log_ref.same_log(log_ref) && through.0 <= self.checkpoint.through.0",
           "replace": "through.0 <= self.checkpoint.through.0"
         },
         "trim_cut_limit_ignores_bound": {
-          "function": "rtdb_log_release::trim_cut::TrimCut::limit",
-          "file": "rust/crates/log-release/src/trim_cut.rs",
+          "function": "rtdb_log::release_evidence::trim_cut::TrimCut::limit",
+          "file": "rust/crates/log/src/release_evidence/trim_cut.rs",
           "find": "if most.0 < self.checkpoint.through.0 { most } else { self.checkpoint.through }",
           "replace": "most"
         },
         "w36_c05_listed_covers": {
-          "function": "rtdb_log_release::listed_retirement_step::covers",
-          "file": "rust/crates/log-release/src/listed_retirement_step.rs",
+          "function": "rtdb_log::release_evidence::listed_retirement_step::covers",
+          "file": "rust/crates/log/src/release_evidence/listed_retirement_step.rs",
           "find": " && registered.barrier == asked.barrier\n        && registered.limit == asked.limit\n",
           "replace": " && registered.barrier == asked.barrier\n",
           "defect": "A key registered under another limit counts as covered."

@@ -20,7 +20,7 @@ BANDS = {
     'Foundation': 'arrow-ipc budget buggify codec-derive columnar crypto derivation domain effects format frame-evidence geometry history index index-witness ipc layout observe read-token scalar schema-vocab seal sql-ident sql-syntax text text-epochs typed value wire-build',
     'Data models and wire contracts': 'attachment client-api pg-codec tx-contract wire',
     'Transport and security': 'auth identity identity-aws net outbound principal recovery-proof telemetry trust',
-    'Storage and log': 'blob blob-http cow-tree delivery dr-recovery keys lineage local-log log log-release read-tiers reclaim reclaim-ledger record-payload scratch store token-issuer unit-store',
+    'Storage and log': 'blob blob-http cow-tree delivery dr-recovery keys lineage local-log log read-tiers reclaim reclaim-ledger record-payload scratch store token-issuer unit-store',
     'Index': 'catalog dues erase-ledger file-rewrite fold-core fold-persisted row-deadlines',
     'Write path': 'collection erasure maintenance tx writer',
     'Query engine': 'eval lang plan query '
@@ -95,7 +95,7 @@ USES = {
     'identity': 'net store',
     'trust': 'identity',  # The relay feature consumes the admitted channel's sealed peer proof.
     'identity-aws': 'blob identity net outbound',
-    'log': 'blob log-release scratch store',  # In-process keepers write to a temporary directory.
+    'log': 'blob scratch store',  # In-process keepers write to a temporary directory.
     'outbound': 'net',
     'telemetry': 'net outbound',
     'store': 'blob',
@@ -108,7 +108,7 @@ USES = {
     'record-payload': 'blob keys unit-store',
     'token-issuer': 'blob keys store unit-store',
     'lineage': 'blob keys reclaim recovery-proof store unit-store',
-    'reclaim-ledger': 'blob keys lineage log log-release reclaim store unit-store',
+    'reclaim-ledger': 'blob keys lineage log reclaim store unit-store',
     'blob-http': 'blob outbound',  # The meaning of an HTTP answer to the blob port, which the native providers share.
     'azure': 'blob blob-http outbound',
     'gcs': 'blob blob-http outbound',
@@ -149,9 +149,14 @@ USES = {crate: set(deps.split()) for crate, deps in USES.items()}
 # A crate that only these crates may depend on, under every dependency kind. It holds functions that make a value which its
 # consumer trusts, so an edge from any other crate would let that crate make one too.
 EXCLUSIVE = {
-    'log-release': {'log', 'reclaim-ledger'},
     'derivation': {'client-api', 'typed-memory'},  # The custody of derived copies, which `CUSTODY_CONSUMERS` keeps out of the servers.
 }
+# A public module that only these crates may name, in tests either. It holds functions that make a value which its own crate
+# trusts and cannot check. Cargo sees no module, so the sources are read: the name of the module stands in no other crate.
+EXCLUSIVE_MODULES = {
+    ('log', 'release_evidence'): {'reclaim-ledger'},  # What lets the log destroy records and keys.
+}
+MODULE_REASON = 'What this module makes is trusted unchecked, so only the crate that holds the evidence names it.'
 # What the `rtdb` binary takes: the process that a document names, the acts of an operator and the policies, each behind the crate
 # that owns it, and the wire contract that it prints.
 CLI_USES = {'adapter-api', 'deploy', 'effects', 'host', 'iam', 'value'}
@@ -440,9 +445,26 @@ def custody_links(packages):
     return {('normal', src, CUSTODY) for src in reached - CUSTODY_CONSUMERS - {CUSTODY}}
 
 
+def module_uses(packages, repo):
+    """The crates that name an exclusive module of another crate and are not its users."""
+    found = set()
+    for name, package in packages.items():
+        crate = Path(package['manifest_path']).parent.resolve()
+        guarded = {(owner, module): re.compile(rf'\b{module}\b') for (owner, module), users in EXCLUSIVE_MODULES.items()
+                   if name.removeprefix('rtdb-') not in users | {owner}}
+        for source in crate.rglob('*.rs') if guarded else ():
+            raw = source.read_text(encoding='utf-8')
+            for (owner, module), pattern in guarded.items():
+                if pattern.search(raw) and pattern.search(cg.blank(raw)):
+                    found.add(('module', source.resolve().relative_to(repo.resolve()).as_posix(), f'rtdb-{owner}::{module}'))
+    return found
+
+
 def outright_reason(entry):
     """Why no allowlist entry can exempt this edge, or None if one can."""
     kind, src, dst = entry
+    if kind == 'module':
+        return MODULE_REASON
     if dst == CUSTODY and src not in CUSTODY_CONSUMERS:
         return CUSTODY_REASON
     if src in LOGKEEPER_QUARANTINE and dst in LOGKEEPER_INTERFACE and kind != 'dev':
@@ -664,7 +686,7 @@ def resolved_metadata():
 def check_main(meta):
     packages = workspace(meta)
     allowed = read_allow(ALLOW)
-    found = inversions(packages) | forbidden_edges(packages, meta) | quarantined_edges(packages) | custody_links(packages) | path_inversions(packages, REPO) | build_script_escapes(packages, REPO)
+    found = inversions(packages) | forbidden_edges(packages, meta) | quarantined_edges(packages) | custody_links(packages) | path_inversions(packages, REPO) | build_script_escapes(packages, REPO) | module_uses(packages, REPO)
     import third_party  # it reads the deciding crates of `purity`, which imports this module
     target = TARGET.read_text()
     problems = (check(packages, found, allowed) + check_doc(target, allowed) + check_internal(target, CONSUMERS.read_text())

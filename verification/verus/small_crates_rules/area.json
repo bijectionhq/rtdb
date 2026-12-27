@@ -1,7 +1,7 @@
 {
-  "summary": "Pure decision steps carved from the six small RTDB crates: log-release archive coverage, head-look birth and end reporting, delivery deadline/handoff guards, seal frame and record header bounds, crypto key/envelope validation, and pool-feed classification, verifier, and time-scan rules.",
+  "summary": "Pure decision steps carved from the six small RTDB crates: log archive coverage, head-look birth and end reporting, delivery deadline/handoff guards, seal frame and record header bounds, crypto key/envelope validation, and pool-feed classification, verifier, and time-scan rules.",
   "caller_sources": [
-    "rust/crates/log-release/src/account.rs",
+    "rust/crates/log/src/release_evidence/account.rs",
     "rust/crates/head-look/src/lib.rs",
     "rust/crates/delivery/src/delivery.rs",
     "rust/crates/seal/src/frames.rs",
@@ -15,7 +15,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::account_step::covers": "rust/crates/log-release/src/account_step.rs",
+    "proof::account_step::covers": "rust/crates/log/src/release_evidence/account_step.rs",
     "proof::look_step::birth_exit_code": "rust/crates/head-look/src/look_step.rs",
     "proof::look_step::birth_decode_immediate": "rust/crates/head-look/src/look_step.rs",
     "proof::look_step::birth_decode_damaged": "rust/crates/head-look/src/look_step.rs",
@@ -75,14 +75,14 @@
       "defect": "Archive coverage ignores whether the account belongs to the same database.",
       "mutate": [
         {
-          "file": "rust/crates/log-release/src/account_step.rs",
+          "file": "rust/crates/log/src/release_evidence/account_step.rs",
           "find": "    same_database && through <= held\n}",
           "replace": "    through <= held\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log-release/src/account_step.rs",
+          "file": "rust/crates/log/src/release_evidence/account_step.rs",
           "function": "covers",
           "category": "postcondition not satisfied"
         }

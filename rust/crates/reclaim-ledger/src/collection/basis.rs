@@ -7,7 +7,7 @@
 
 use logkeeper_contract::{Checkpoint, Lsn};
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-use rtdb_log_release::trim_cut::{self, TrimCut};
+use rtdb_log::release_evidence::trim_cut::{self, TrimCut};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::trim_cut::{self, TrimCut};
 

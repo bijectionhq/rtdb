@@ -9,7 +9,7 @@ control	rust/crates/fold-persisted/src/history/value_line.rs	accepted	ValueLine:
 control	rust/crates/fold-persisted/src/live/install.rs	accepted	ByTable::new		The types are parameters, so an empty value is the only one that a body here can make, and no wrong body can break the promise.
 control	rust/crates/frame-evidence/src/writer_evidence/path.rs	accepted	VerifiedSeal::seal		It lends the only value of that type that it holds, so no body here has another one to lend.
 control	rust/crates/index/src/kept_total/coverage.rs	accepted	SumColumn::name		It lends the only value of that type that it holds, so no body here has another one to lend.
-control	rust/crates/log-release/src/trim_cut.rs	accepted	TrimCut::checkpoint		It lends the only value of that type that it holds, so no body here has another one to lend.
+control	rust/crates/log/src/release_evidence/trim_cut.rs	accepted	TrimCut::checkpoint		It lends the only value of that type that it holds, so no body here has another one to lend.
 control	rust/crates/maintenance/src/merge/dealt.rs	accepted	Dealt::none		The types are parameters, so an empty value is the only one that a body here can make, and no wrong body can break the promise.
 control	rust/crates/query-operators/src/row_chains.rs	accepted	Runs::rows		It lends the only value of that type that it holds, so no body here has another one to lend.
 control	rust/crates/query-operators/src/row_chains.rs	accepted	Chains::new		Without an item of type T the constructor cannot populate its only field, a vector of rows containing T.

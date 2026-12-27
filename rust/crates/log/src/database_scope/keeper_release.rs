@@ -409,7 +409,7 @@ impl DatabaseLog {
     /// that lost to admission must never fall through to a different proof.
     pub async fn retire_departing_orphan(
         &self, departure: &DepartingKeeper, receipt: &crate::KeeperJournaled<SegmentKeepers>,
-        prefix: Option<&rtdb_log_release::RetiredParkedPrefix>,
+        prefix: Option<&crate::release_evidence::RetiredParkedPrefix>,
     ) -> rtdb_value::error::Result<Option<super::RegionalSegmentDrop>> {
         let entry = receipt.roster();
         self.require_public_head().map_err(crate::log_error)?;
@@ -431,7 +431,7 @@ impl DatabaseLog {
     /// Whether Logkeeper retired the key of an unused installation. It refuses one that still needs a proof.
     async fn drop_departing_key(
         &self, departure: &DepartingKeeper, receipt: &crate::KeeperJournaled<SegmentKeepers>,
-        prefix: Option<&rtdb_log_release::RetiredParkedPrefix>,
+        prefix: Option<&crate::release_evidence::RetiredParkedPrefix>,
     ) -> rtdb_value::error::Result<bool> {
         let entry = receipt.roster();
         let log = log_ref(&entry.db);

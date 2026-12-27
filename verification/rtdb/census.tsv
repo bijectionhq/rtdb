@@ -3030,10 +3030,10 @@ rust/crates/lineage/src/lineage/unread.rs	rust/crates/lineage	kernel+test	13	0	0
 rust/crates/lineage/src/birth_records.rs	rust/crates/lineage	kernel+test	66	0	0	5	0	0	0	38	21	2	0	0	-
 rust/crates/lineage/src/birth_records/stored.rs	rust/crates/lineage	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
 rust/crates/lineage/src/birth_records_step.rs	rust/crates/lineage	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w13_c01_steps
-rust/crates/log-release/src/account.rs	rust/crates/log-release	kernel	2	0	0	1	0	0	0	1	0	0	0	0	-
-rust/crates/log-release/src/account_step.rs	rust/crates/log-release	kernel	1	1	0	0	0	0	0	0	0	0	1	0	small_crates_rules
-rust/crates/log-release/src/ending.rs	rust/crates/log-release	kernel	4	0	0	4	0	0	0	0	0	0	0	0	-
-rust/crates/log-release/src/trim_cut.rs	rust/crates/log-release	kernel	4	3	1	0	0	0	0	0	0	0	3	0	segment_collection
+rust/crates/log/src/release_evidence/account.rs	rust/crates/log	kernel	2	0	0	1	0	0	0	1	0	0	0	0	-
+rust/crates/log/src/release_evidence/account_step.rs	rust/crates/log	kernel	1	1	0	0	0	0	0	0	0	0	1	0	small_crates_rules
+rust/crates/log/src/release_evidence/ending.rs	rust/crates/log	kernel	4	0	0	4	0	0	0	0	0	0	0	0	-
+rust/crates/log/src/release_evidence/trim_cut.rs	rust/crates/log	kernel	4	3	1	0	0	0	0	0	0	0	3	0	segment_collection
 rust/crates/log/src/append_capacity.rs	rust/crates/log	kernel+test	29	0	0	7	0	1	0	12	8	1	0	0	-
 rust/crates/log/src/append_capacity/pacing.rs	rust/crates/log	kernel	18	16	2	0	0	0	0	0	0	0	18	0	append_pacing
 rust/crates/log/src/append_capacity/samples.rs	rust/crates/log	kernel	8	8	0	0	0	0	0	0	0	0	8	0	append_pacing

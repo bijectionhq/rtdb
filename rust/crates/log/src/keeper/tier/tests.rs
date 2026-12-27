@@ -226,7 +226,7 @@ async fn node_logs_keep_the_bound_register_and_refuse_an_unprovisioned_directory
             db.inspect_members(&kept.db, kept.segment, &kept.members, kept.issued_by_ms).await,
             Err(Refusal::NotInScope),
         ));
-        let receipt = rtdb_log_release::keeper_journaled(kept.clone());
+        let receipt = crate::release_evidence::keeper_journaled(kept.clone());
         assert!(matches!(db.release_members(&receipt, &kept.members, &[]).await, Err(Refusal::NotInScope)));
     }
     for handle in [own, routed] {
@@ -237,7 +237,7 @@ async fn node_logs_keep_the_bound_register_and_refuse_an_unprovisioned_directory
         assert!(db.installed_keepers().await.is_err());
         assert!(db.terminal_roster_page(None).await.is_err());
         assert!(db.fence_departure().await.is_err());
-        let receipt = rtdb_log_release::keeper_journaled(crate::database_scope::SegmentKeepers {
+        let receipt = crate::release_evidence::keeper_journaled(crate::database_scope::SegmentKeepers {
             db: db.db.clone(), segment: logkeeper_contract::SegmentId(17), members: keepers.members(), issued_by_ms: 1,
         });
         assert!(db.hand_over_installed(&[receipt]).await.is_err());
@@ -739,7 +739,7 @@ async fn recovery_fences_a_delayed_create_and_send_even_if_the_key_never_arrived
     assert!(!registers.abandoned_genesis(at, genesis.id(), cold.version).await.unwrap());
     let (page, _) = log.departure_page(None, 1).await.unwrap();
     assert!(page[0].local_candidate(u64::MAX));
-    let receipt = rtdb_log_release::keeper_journaled(page[0].roster().clone());
+    let receipt = crate::release_evidence::keeper_journaled(page[0].roster().clone());
     registers.withdraw_genesis(&genesis, &wake).await.unwrap();
     assert!(registers.abandoned_genesis(at, genesis.id(), cold.version).await.unwrap());
     registers.withdraw_genesis(&genesis, &wake).await.unwrap();
@@ -814,7 +814,7 @@ async fn retire_abandoned_private_rolls(wake_destination: bool) {
     page.extend(second);
     assert!(page.iter().all(|entry| !entry.needs_walk()), "every private roll retains its exact attempt");
     assert!(!old.fence_departure().await.unwrap());
-    let receipts: Vec<_> = page.iter().map(|entry| rtdb_log_release::keeper_journaled(entry.roster().clone())).collect();
+    let receipts: Vec<_> = page.iter().map(|entry| crate::release_evidence::keeper_journaled(entry.roster().clone())).collect();
     assert!(old.retire_departing_orphan(&page[0], &receipts[1], None).await.is_err());
     if wake_destination {
         let Sealed::Hot { head, writer } = new.seal_hot_decided(&parked).await.unwrap() else { panic!("expected Hot") };
@@ -956,7 +956,7 @@ async fn a_delayed_empty_fence_cannot_cancel_a_retried_private_segment_at_the_sa
         let id = entry.roster().segment;
         assert!(id == first.id || selected.contains(&id));
         assert_eq!(entry.needs_walk(), id != first.id);
-        let receipt = rtdb_log_release::keeper_journaled(entry.roster().clone());
+        let receipt = crate::release_evidence::keeper_journaled(entry.roster().clone());
         assert_eq!(registers.exclude_attempt(&receipt).await.unwrap().is_some(), id == first.id);
     }
 }
@@ -3016,7 +3016,7 @@ async fn handed_over(log: &crate::DatabaseLog) -> BTreeSet<u128> {
     for kept in log.installed_for_handover(None).await.unwrap() {
         assert!(!kept.members.is_empty(), "a row names whom to ask");
         rows.insert(kept.segment.0);
-        receipts.push(rtdb_log_release::keeper_journaled(kept));
+        receipts.push(crate::release_evidence::keeper_journaled(kept));
     }
     log.hand_over_installed(&receipts).await.unwrap();
     assert!(log.installed_keepers().await.unwrap().is_empty(), "a stored row takes over its entry");
@@ -3064,7 +3064,7 @@ async fn excluding_a_failed_resume_wake_invalidates_only_its_physical_comparison
     let (page, _) = log.departure_page(None, 1).await.unwrap();
     let attempt = &page[0];
     assert!(attempt.local_candidate(u64::MAX));
-    let receipt = rtdb_log_release::keeper_journaled(attempt.roster().clone());
+    let receipt = crate::release_evidence::keeper_journaled(attempt.roster().clone());
     assert!(log.retire_departing_orphan(attempt, &receipt, None).await.unwrap().is_some());
     let (held, after) = logkeeper::HeadRegister::get(heads.as_ref(), &key).await.unwrap().unwrap();
     assert_ne!(before, after);
@@ -3094,7 +3094,7 @@ async fn a_crash_between_the_record_and_the_swap_leaves_no_installed_segment_off
     // No wake, annex update, move or terminal cleanup is required.
     let (page, _) = log.departure_page(None, 1).await.unwrap();
     assert!(page[0].local_candidate(u64::MAX));
-    let receipt = rtdb_log_release::keeper_journaled(recorded[0].clone());
+    let receipt = crate::release_evidence::keeper_journaled(recorded[0].clone());
     let id = recorded[0].segment;
     assert!(!logkeeper::HeadRegister::excluded_genesis(heads.as_ref(), &log.log_ref(), id, cold.version).await.unwrap());
     assert!(log.retire_departing_orphan(&page[0], &receipt, None).await.unwrap().is_some());
@@ -3109,7 +3109,7 @@ async fn a_crash_between_the_record_and_the_swap_leaves_no_installed_segment_off
     let (page, _) = log.departure_page(None, 32).await.unwrap();
     let winner = page.iter().find(|row| row.roster().segment.0 == installed).unwrap();
     assert!(!winner.local_candidate(u64::MAX));
-    let winner = rtdb_log_release::keeper_journaled(winner.roster().clone());
+    let winner = crate::release_evidence::keeper_journaled(winner.roster().clone());
     assert_eq!(heads.exclude_attempt(&winner).await.unwrap(), None);
     let rows = handed_over(&log).await;
     assert!(rows.contains(&installed) && recorded.iter().all(|kept| rows.contains(&kept.segment.0)), "{rows:?}");

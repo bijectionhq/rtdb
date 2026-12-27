@@ -723,7 +723,7 @@ impl ScopedHeadRegisters {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_log_release::keeper_journaled;
+    use crate::release_evidence::keeper_journaled;
 
     pub(super) fn segment(pool: &str, store: u128) -> Installation {
         let roster = InstalledRoster {

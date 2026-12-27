@@ -5,7 +5,7 @@
 mod trim_basis_step;
 
 use logkeeper_contract::{Checkpoint, LogRef, Lsn, NamedCheckpoint, ReadResult, SegmentRef};
-use rtdb_log_release::TrimCut;
+use crate::release_evidence::TrimCut;
 
 use crate::{DatabaseLog, ReleasedRecord, proven_root::ProvenRoot};
 

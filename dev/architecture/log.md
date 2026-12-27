@@ -270,7 +270,7 @@ Entries in other pools count against that limit, so destination writes cannot ex
 The final inventory after a move or End reads the departing pool’s count and advances its revision under the same tag.
 A late registration using the earlier tag fails even when a pass resumed in the middle.
 The [keeper journal](reclamation.md) hands the log a `KeeperJournaled<SegmentKeepers>` receipt only after storing or matching the exact roster and indexing any outstanding work.
-The constructor stays in `rtdb-log-release`, alongside the archive and disposal statements.
+The constructor stays in `rtdb_log::release_evidence`, alongside the archive and disposal statements.
 The register removes a batch of accepted entries in one tagged write, comparing the database, pool, segment, genesis issue time and ordered membership on every attempt.
 An already removed entry needs no further change.
 A mismatch discards the entire draft, and an interrupted handover leaves the installation available for retry.

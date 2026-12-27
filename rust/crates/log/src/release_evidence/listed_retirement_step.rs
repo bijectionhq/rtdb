@@ -1,6 +1,6 @@
 //! Which retirement a registered key covers.
 //!
-//! `verification/verus/w36_c05_steps` mounts this file and `rust/crates/log-release` verifies it in place.
+//! `verification/verus/w36_c05_steps` mounts this file and `rust/crates/log` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

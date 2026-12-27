@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for registered retirements, bound parameters, shared attachments and projected floors.",
   "caller_sources": [
-    "rust/crates/log-release/src/lib.rs",
+    "rust/crates/log/src/release_evidence.rs",
     "rust/crates/pg-codec/src/lib.rs",
     "rust/crates/session/src/connection/attached_session.rs",
     "rust/crates/writer/src/retention.rs"
@@ -14,7 +14,7 @@
     "silent"
   ],
   "required_functions": {
-    "proof::listed_retirement_step::covers": "rust/crates/log-release/src/listed_retirement_step.rs",
+    "proof::listed_retirement_step::covers": "rust/crates/log/src/release_evidence/listed_retirement_step.rs",
     "proof::argument_step::route": "rust/crates/pg-codec/src/argument_step.rs",
     "proof::argument_step::column_type": "rust/crates/pg-codec/src/argument_step.rs",
     "proof::argument_step::fixed_of": "rust/crates/pg-codec/src/argument_step.rs",
@@ -35,14 +35,14 @@
       "defect": "A key registered under another limit counts as covered.",
       "mutate": [
         {
-          "file": "rust/crates/log-release/src/listed_retirement_step.rs",
+          "file": "rust/crates/log/src/release_evidence/listed_retirement_step.rs",
           "find": " && registered.barrier == asked.barrier\n        && registered.limit == asked.limit\n",
           "replace": " && registered.barrier == asked.barrier\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log-release/src/listed_retirement_step.rs",
+          "file": "rust/crates/log/src/release_evidence/listed_retirement_step.rs",
           "function": "covers",
           "category": "postcondition not satisfied"
         }

@@ -2,7 +2,7 @@
 
 use logkeeper_contract::Lsn;
 use rtdb_log::lost_end::LostEnd;
-use rtdb_log_release::{HistoryGivenUp, ending};
+use rtdb_log::release_evidence::{HistoryGivenUp, ending};
 use rtdb_value::error::Result;
 use uuid::Uuid;
 

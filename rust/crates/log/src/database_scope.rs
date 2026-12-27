@@ -64,7 +64,7 @@ pub use crate::scoped_head::{DepartingKeeper, DepartureCursor};
 pub use keeper_release::{DestroyedKeeperStore, MAX_DESTROYED_STORE_STATEMENT, MemberReleased, RecordedStoreDestruction, SegmentKeepers};
 pub(crate) use keeper_release_step::refuting_keeper;
 use keeper_release::OwnKeepers;
-pub use rtdb_log_release::HistoryGivenUp;
+pub use crate::release_evidence::HistoryGivenUp;
 mod terminal_segments;
 pub use terminal_segments::{EndedLog, TerminalSegment, TerminalSegments};
 
@@ -3835,7 +3835,7 @@ mod history_holding_tests {
         auth.observed.edit_projection().writer_epoch = epoch;
         bounded_log.check_retirement_head(&auth).await.unwrap();
 
-        let register = |segment| std::future::ready(Ok(rtdb_log_release::listed_retirement(
+        let register = |segment| std::future::ready(Ok(crate::release_evidence::listed_retirement(
             bounded_log.log_ref(), segment, auth.barrier.base, auth.drop_limit,
         )));
         let wrong = |_| register(SegmentId(0));
@@ -3971,7 +3971,7 @@ mod history_holding_tests {
             panic!("expected ended local log");
         };
 
-        let ended = rtdb_log_release::journaled_end(ended);
+        let ended = crate::release_evidence::journaled_end(ended);
         let key_mat = Key32::new([4; 32]);
         let total = MAX_TERMINAL_KEY_DELETES_PER_PASS + 5;
         for i in 1..=total {

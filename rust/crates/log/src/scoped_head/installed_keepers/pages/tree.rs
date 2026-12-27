@@ -650,7 +650,7 @@ impl Directory {
 mod tests {
     use super::*;
     use super::super::super::tests::{db, insert, segment};
-    use rtdb_log_release::keeper_journaled;
+    use crate::release_evidence::keeper_journaled;
 
     #[tokio::test]
     async fn the_fence_refuses_a_directory_that_cannot_account_for_its_slots() {

@@ -117,7 +117,7 @@ mod collection;
 #[path = "../../../../rust/crates/log/src/time/deadline.rs"]
 mod deadline;
 
-#[path = "../../../../rust/crates/log-release/src/trim_cut.rs"]
+#[path = "../../../../rust/crates/log/src/release_evidence/trim_cut.rs"]
 mod trim_cut;
 
 #[path = "../../../../rust/crates/log/src/released_record.rs"]
