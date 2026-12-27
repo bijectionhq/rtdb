@@ -71,10 +71,11 @@ proof fn no_watch_is_told_only_to_a_capability<C, W>(capability: Option<C>, watc
 {
 }
 
-/// The kept database that the writer records is the one that is read, and none stays none.
-proof fn a_kept_database_reads_as_it_was_recorded<D>(kept: Option<D>)
-    ensures restore_step::kept_as(kept is Some, kept) == Some(kept),
+/// A second marker after the first also lies strictly above the original cap.
+fn markers_advance(cap: i64, first: i64, second: i64) -> (out: bool)
+    ensures out ==> cap < second < i64::MAX,
 {
+    restore_step::marker_time(cap, first) && restore_step::marker_time(first, second)
 }
 
 /// The bytes that are missing to a merge are exactly those that make it fit.

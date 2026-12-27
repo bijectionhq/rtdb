@@ -44,7 +44,9 @@
     "proof::route_feed_step::event_generation": "rust/crates/adapter-services/src/cell/heads/route/route_feed/route_feed_step.rs",
     "proof::route_feed_step::event_database": "rust/crates/adapter-services/src/cell/heads/route/route_feed/route_feed_step.rs",
     "proof::restore_step::both": "rust/crates/history/src/lineage/restore/restore_step.rs",
-    "proof::restore_step::names_fork": "rust/crates/history/src/lineage/restore/restore_step.rs",
+    "proof::restore_step::advances_scope": "rust/crates/history/src/lineage/restore/restore_step.rs",
+    "proof::restore_step::marker_time": "rust/crates/history/src/lineage/restore/restore_step.rs",
+    "proof::laws::markers_advance": "verification/verus/w23_c02_steps/laws.rs",
     "proof::restore_step::records_frame": "rust/crates/history/src/lineage/restore/restore_step.rs",
     "proof::restore_step::read_frame": "rust/crates/history/src/lineage/restore/restore_step.rs",
     "proof::restore_step::whole_scope": "rust/crates/history/src/lineage/restore/restore_step.rs",
@@ -281,19 +283,53 @@
         }
       ]
     },
-    "w23_c02_restore_names_fork": {
-      "defect": "Takes a kept fork without a name.",
+    "w23_c02_restore_advances_scope": {
+      "defect": "Accepts an unchanged writer epoch.",
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/restore/restore_step.rs",
-          "find": "pub(super) fn names_fork(bytes: usize) -> bool {\n    bytes > 0\n",
-          "replace": "pub(super) fn names_fork(bytes: usize) -> bool {\n    true\n"
+          "find": "successor > predecessor &&",
+          "replace": "successor >= predecessor &&"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/history/src/lineage/restore/restore_step.rs",
-          "function": "names_fork",
+          "function": "advances_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c02_restore_marker_time": {
+      "defect": "Accepts a marker exactly at the cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/restore/restore_step.rs",
+          "find": "commit > cap && commit != i64::MAX",
+          "replace": "commit >= cap && commit != i64::MAX"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/restore/restore_step.rs",
+          "function": "marker_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c02_restore_markers_advance": {
+      "defect": "Ignores the original cap when composing two markers.",
+      "mutate": [
+        {
+          "file": "verification/verus/w23_c02_steps/laws.rs",
+          "find": "restore_step::marker_time(cap, first) && restore_step::marker_time(first, second)",
+          "replace": "restore_step::marker_time(first, second)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w23_c02_steps/laws.rs",
+          "function": "markers_advance",
           "category": "postcondition not satisfied"
         }
       ]

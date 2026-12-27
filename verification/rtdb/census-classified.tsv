@@ -19888,32 +19888,18 @@ rust/crates/history/src/history_pin.rs	settling_key	shell	Anomaly formatting, SH
 rust/crates/history/src/history_pin.rs	starting	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	starting_for	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	window_refusal	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
-rust/crates/history/src/lineage.rs	admit_inheritance	shell	Matches the requested parsed filter and verifies the signed commitment with ForkBirthProof.
-rust/crates/history/src/lineage.rs	canonical_filter	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
 rust/crates/history/src/lineage.rs	decode	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
-rust/crates/history/src/lineage.rs	digest	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
 rust/crates/history/src/lineage.rs	encode	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
-rust/crates/history/src/lineage.rs	filter	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
-rust/crates/history/src/lineage.rs	fork_filter_digest	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
-rust/crates/history/src/lineage.rs	fork_filter_salt	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
-rust/crates/history/src/lineage.rs	from_canonical	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
-rust/crates/history/src/lineage.rs	hash	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
 rust/crates/history/src/lineage.rs	imported_catalog	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
-rust/crates/history/src/lineage.rs	into_filter	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
 rust/crates/history/src/lineage.rs	invalid	shell	answers the one INVALID_BIRTH anomaly of its refusal, as its contract states; the checks of fork_genesis, birth and fork_wire decide when it is raised
 rust/crates/history/src/lineage.rs	new	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
 rust/crates/history/src/lineage.rs	own_history	shell	answers the one INVALID_BIRTH anomaly of its refusal, as its contract states; the checks of fork_genesis, birth and fork_wire decide when it is raised
-rust/crates/history/src/lineage.rs	salt	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
-rust/crates/history/src/lineage.rs	shown	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
 rust/crates/history/src/lineage.rs	try_decode	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
 rust/crates/history/src/lineage.rs	unfit_import	shell	answers the one INVALID_BIRTH anomaly of its refusal, as its contract states; the checks of fork_genesis, birth and fork_wire decide when it is raised
-rust/crates/history/src/lineage.rs	unknown_lineage_policy	shell	answers the one INVALID_BIRTH anomaly of its refusal, as its contract states; the checks of fork_genesis, birth and fork_wire decide when it is raised
-rust/crates/history/src/lineage.rs	unopened_filter	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
 rust/crates/history/src/lineage.rs	unread_birth	shell	answers the one INVALID_BIRTH anomaly of its refusal, as its contract states; the checks of fork_genesis, birth and fork_wire decide when it is raised
 rust/crates/history/src/lineage.rs	unset_statement	shell	answers the one INVALID_BIRTH anomaly of its refusal, as its contract states; the checks of fork_genesis, birth and fork_wire decide when it is raised
 rust/crates/history/src/lineage.rs	unsigned_cap	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
 rust/crates/history/src/lineage.rs	unsigned_cut	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
-rust/crates/history/src/lineage.rs	verifies	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
 rust/crates/history/src/lineage/audience.rs	admits	shell	Audience wrapper and redacted Debug impl delegating canonical hashing to lineage::audience::layout
 rust/crates/history/src/lineage/audience.rs	admitting	shell	Audience wrapper and redacted Debug impl delegating canonical hashing to lineage::audience::layout
 rust/crates/history/src/lineage/audience.rs	digest	shell	Audience wrapper and redacted Debug impl delegating canonical hashing to lineage::audience::layout
@@ -19923,15 +19909,18 @@ rust/crates/history/src/lineage/fork_pins.rs	fork_pins	shell	imbl::OrdMap persis
 rust/crates/history/src/lineage/fork_pins.rs	pin_fork	shell	imbl::OrdMap persistent fork-pin map wrapper enforcing idempotent pin or conflict fault
 rust/crates/history/src/lineage/fork_pins.rs	release_fork	shell	imbl::OrdMap persistent fork-pin map wrapper enforcing idempotent pin or conflict fault
 rust/crates/history/src/lineage/restore.rs	both_stated	shell	Words the refusal of the field that both finds absent.
+rust/crates/history/src/lineage/restore.rs	check_marker_time	shell	Maps restore_step::marker_time to success or the typed invalid restore refusal.
+rust/crates/history/src/lineage/restore.rs	check_scope	shell	Maps restore_step::advances_scope to success or malformed_scope.
 rust/crates/history/src/lineage/restore.rs	decode_exact	shell	Hands digest, seal and frame of an exact cut to exact_cut.
-rust/crates/history/src/lineage/restore.rs	decode_kept	shell	Takes child and name of a kept fork through both_stated.
 rust/crates/history/src/lineage/restore.rs	decode_message	shell	prost::Message and Anomaly adapter delegating field mapping and checks to restore_fields, commitment, and contracted check_scope/check_marker_time
 rust/crates/history/src/lineage/restore.rs	decode_proof	shell	Maps each wire arm of a cut proof to the record arm of the same name.
-rust/crates/history/src/lineage/restore.rs	decode_scope	shell	Takes the scope fields through whole_scope, check_scope, whole_identity and kept_database.
+rust/crates/history/src/lineage/restore.rs	decode_scope	shell	Takes the scope fields through whole_scope, check_scope, whole_identity and decode_proof.
 rust/crates/history/src/lineage/restore.rs	encode	shell	prost::Message and Anomaly adapter delegating field mapping and checks to restore_fields, commitment, and contracted check_scope/check_marker_time
 rust/crates/history/src/lineage/restore.rs	encode_message	shell	prost::Message and Anomaly adapter delegating field mapping and checks to restore_fields, commitment, and contracted check_scope/check_marker_time
 rust/crates/history/src/lineage/restore.rs	encode_scope	shell	prost::Message and Anomaly adapter delegating field mapping and checks to restore_fields, commitment, and contracted check_scope/check_marker_time
 rust/crates/history/src/lineage/restore.rs	exact_bytes	shell	Converts bytes to an array of the length that its type states.
+rust/crates/history/src/lineage/restore.rs	invalid	shell	Attaches INVALID_RESTORE to the supplied wording.
+rust/crates/history/src/lineage/restore.rs	malformed_scope	shell	Supplies the fixed wording for a malformed scope to invalid.
 rust/crates/history/src/lineage/restore.rs	try_decode	shell	prost::Message and Anomaly adapter delegating field mapping and checks to restore_fields, commitment, and contracted check_scope/check_marker_time
 rust/crates/history/src/lineage/restore.rs	try_from	shell	Takes the stored fields in order, each pair through both_stated, and refuses an absent one by name.
 rust/crates/history/src/lineage/statement_text.rs	from_slice	shell	hex and byte-slice parsing wrapper ending in verified BirthStatement::new

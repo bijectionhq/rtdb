@@ -169,7 +169,7 @@ fn malformed_scope() -> Anomaly { invalid("A restore scope change is malformed")
     out matches Err(refusal) ==> refusal.raised_by(crate::errors::INVALID_RESTORE),
 ))]
 fn check_scope(predecessor_epoch: u64, successor_epoch: u64, pool: &str, cell: &str) -> Result<()> {
-    if predecessor_epoch == 0 || successor_epoch <= predecessor_epoch || pool.is_empty() || cell.is_empty() {
+    if !restore_step::advances_scope(predecessor_epoch, successor_epoch, pool, cell) {
         return Err(malformed_scope());
     }
     Ok(())
@@ -253,7 +253,7 @@ fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     out matches Err(refusal) ==> refusal.raised_by(crate::errors::INVALID_RESTORE),
 ))]
 fn check_marker_time(cap: i64, marker_commit_micros: i64) -> Result<()> {
-    if marker_commit_micros <= cap || marker_commit_micros == i64::MAX {
+    if !restore_step::marker_time(cap, marker_commit_micros) {
         return Err(invalid("A restore's commit instant must be addressable and later than its cap"));
     }
     Ok(())
@@ -308,6 +308,8 @@ mod tests {
         let mut missing_commit = proto::Restored::decode(base.encode().unwrap().as_slice()).unwrap();
         missing_commit.marker_commit_micros = None;
         assert!(Restored::try_decode(&missing_commit.encode_to_vec()).is_err());
+        assert!(Restored { marker_commit_micros: i64::MAX - 1, ..base.clone() }.encode().is_ok());
+        assert_eq!(Restored { marker_commit_micros: i64::MAX, ..base.clone() }.encode().unwrap_err().code, crate::errors::INVALID_RESTORE);
         assert!(Restored { marker_commit_micros: base.cap, ..base }.encode().is_err());
     }
 

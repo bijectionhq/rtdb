@@ -47,12 +47,20 @@ pub(super) fn both<A, B>(first: Option<A>, second: Option<B>) -> Stated<A, B> {
     }
 }
 
-/// The control plane binds a kept fork by its name, so it has one.
+/// A scope names both parts of its place and advances an existing writer epoch.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> bytes > 0,
+    ensures out <==> 0 < predecessor < successor && pool@.len() > 0 && cell@.len() > 0,
 ))]
-pub(super) fn names_fork(bytes: usize) -> bool {
-    bytes > 0
+pub(super) fn advances_scope(predecessor: u64, successor: u64, pool: &str, cell: &str) -> bool {
+    predecessor != 0 && successor > predecessor && !pool.is_empty() && !cell.is_empty()
+}
+
+/// The marker must follow its cap and leave the reserved upper bound unused.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> cap < commit < i64::MAX,
+))]
+pub(super) fn marker_time(cap: i64, commit: i64) -> bool {
+    commit > cap && commit != i64::MAX
 }
 
 /// Whether the writer may record an exact cut with a frame of so many bytes.
