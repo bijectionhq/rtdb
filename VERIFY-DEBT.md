@@ -897,6 +897,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- `fix(verification): check shared storage calls and direct SDK senders (unverified)`
+  By hand, compare the pinned object client’s multipart, deletion and retention requests with the data policy envelope. The Python check sees the RTDB port calls and the grants, while the external SDK implementation requires separate qualification.
+
 - `build: prune unused normal dependencies and preserve index simulation (unverified)`
   Run `cargo check --locked --all-targets -p rtdb-pgwire -p rtdb-database -p rtdb-adapter-services -p rtdb-typed-engine -p rtdb-host -p rtdb-fold-persisted -p rtdb-record-payload -p rtdb-engine -p rtdb-sql-indexes -p rtdb-query-scan` and `cargo check --locked -p rtdb-engine --features sim,verus`. Qualify the database and record-payload Verus feature closures in the proof sweep.
 

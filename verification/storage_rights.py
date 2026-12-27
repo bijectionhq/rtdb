@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Compares what the code can send to storage, keys and the witness with what the Terraform text grants.
 
-- The acts are in `rust/crates/iam/src/acts.rs`, the table beside them in `storage_rights.rs`. `rtdb-s3` and `rtdb-aws-dr` each send
-  theirs from one file, `acts.rs`.
+- The acts are in `rust/crates/iam/src/acts.rs`, the table beside them in `storage_rights.rs`. Direct SDK requests come from
+  each adapter's `acts.rs`. For the shared client we check the local port calls and the IAM envelope of each operation.
+  We cannot see which requests the external implementation makes within that envelope.
 - An act without a grant is an error: the call is refused for ever. A grant without an act is an error: it is more right than
   the process needs. `KNOWN` holds the differences that stay, each with its reason. A known difference that is gone is an error.
 - The Terraform text is read by `terraform_text.py` for one cell, its partner cell and one member account. Terraform does not run.
@@ -39,9 +40,27 @@ OUTSIDE = {
     ("rust/crates/s3/src/registers.rs", "get_object"): "the issuer reads the registers bucket, whose table is iam.rs",
 }
 
-# Logkeeper's client sends its own requests, so `SENDERS` do not see them. Each place that makes such a client or asks a bucket's
+# The shared object client sends its own requests, so `SENDERS` do not see them. Each place that makes such a client or asks a bucket's
 # versioning through one is here, with the rows of the table that hold what it sends. A new one is an error until it is here.
+PROVIDER = "rust/crates/blob/src/provider.rs"
+OPEN = "rust/crates/s3/src/open.rs"
+# A change of port requires reviewing the corresponding IAM rows. The envelope includes
+# multipart cleanup and version/retention rights even where a bucket rejects those operations.
+PORT_ACTS = {
+    "get": {"GetObject"},
+    "get_if_changed": {"GetObject"},
+    "range_get": {"GetObject"},
+    "put_if": {"CreateObject", "ReplaceObject"},
+    "list_prefix": {"ListObjects"},
+    "put_if_none_match": {"CreateObject"},
+    "put_if_match": {"ReplaceObject"},
+    "delete": {"DeleteObjectTagged", "ListObjectVersions", "DeleteObjectVersion", "GetObjectRetention"},
+    "multipart_upload": {"CreateMultipartUpload", "UploadPart", "CompleteMultipartUpload", "AbortMultipartUpload", "ListParts"},
+}
 WRAPPED = {
+    (OPEN, "S3Objects::new"): (1, "Data: READ_STORE, WRITE_STORE and ERASE_STORE"),
+    (OPEN, ".versioning"): (1, "OPEN_STORE"),
+    ("rust/crates/cell-custody/src/recovery_key_bucket.rs", ".versioning"): (1, "delegates to MemoryKeyBucket in tests"),
     ("rust/crates/deploy/src/providers/key_home.rs", "S3Objects::new"): (2, "History and the buckets of both key homes"),
     ("rust/crates/deploy/src/providers/key_home/companion.rs", "S3Objects::new"): (1, "the key buckets, for BucketKeyService"),
     ("rust/crates/deploy/src/providers/recovery.rs", "S3Objects::new"): (2, "SourceHistory, ServingRecovery and History"),
@@ -58,7 +77,7 @@ SIMULATED = {
 }
 
 # An act that no role sends, with its reason.
-NOWHERE = {"PutObjectRetention": "nothing calls `place_hold`, and no bucket of a cell has Object Lock"}
+NOWHERE = {"PutObjectRetention": "the data opener refuses buckets with Object Lock"}
 
 # (role, act or right, place or statement): the reason why the difference stays. A right that no act needs has its statement here.
 KNOWN = {
@@ -99,16 +118,33 @@ def code_faults(root, rights, variants, functions, rows):
     """Every SDK call is an act, and every act is sent and has its rows."""
     snake = {act: re.sub(r"(?<!^)(?=[A-Z])", "_", act).lower() for act in variants}
     faults = [f"{ACTS}: {act} has no right" for act in variants if act not in rights]
-    faults += [f"{ACTS}: {act} has no function {name}" for act, name in snake.items() if name not in functions]
+    # Keeper labels and bucket posture use the shared client too. Keep checking
+    # every direct sender, including GetObject which also has a port implementation.
+    delegated = {"HeadObject", "GetBucketVersioning"}.union(*PORT_ACTS.values()) - {"GetObject"}
+    for act in sorted((delegated | NOWHERE.keys()) - snake.keys()):
+        faults.append(f"{ACTS}: no act for {act} in the shared client policy")
+    for act, name in snake.items():
+        if act in delegated or act in NOWHERE:
+            if name in functions:
+                faults.append(f"{ACTS}: {act} has a direct sender outside its shared client policy")
+        elif name not in functions:
+            faults.append(f"{ACTS}: {act} has no function {name}")
     faults += [f"{ACTS}: the function {name} of {' or '.join(SENDERS)} has no act" for name in functions if name not in snake.values()]
     calls = {name for name in re.findall(r"client\.(\w+)\(\)", senders(root))}
+    # A direct SDK call must not bypass the port just because its adapter disappeared.
+    calls.update({"head_object", "list_objects_v2", "list_object_versions", "put_object", "delete_object",
+                  "create_multipart_upload", "upload_part", "complete_multipart_upload", "abort_multipart_upload",
+                  "list_parts", "get_object_retention", "put_object_retention", "get_bucket_versioning"})
     pattern = re.compile(rf"\.\s*({'|'.join(sorted(calls))})\(\)")
     used, outside, wrapped = set(), set(), Counter()
+    port_calls = set()
     for path in sorted((root / "rust/crates").glob("*/src/**/*.rs")):
         name = str(path.relative_to(root))
         if name in SENDERS or "/tests" in name or "contract" in path.name:
             continue
         text = re.split(r"^\s*#\[cfg\(test\)\]\s*\n\s*(?:pub(?:\([^)]*\))? )?mod ", path.read_text(), maxsplit=1, flags=re.M)[0]
+        if name == PROVIDER:
+            port_calls.update(re.findall(r"\bstore\.(\w+)\(", text))
         if name not in SIMULATED:
             wrapped.update((name, call) for call in re.findall(r"(S3Objects::new|\.versioning)\(", text))
         if "aws_sdk_" not in text and "acts::" not in text:
@@ -119,6 +155,10 @@ def code_faults(root, rights, variants, functions, rows):
             if (name, call) not in OUTSIDE:
                 faults.append(f"{name}: `{call}` is sent outside {' and '.join(SENDERS)}")
     faults += [f"{name}: `{call}` is listed in OUTSIDE and is gone" for name, call in OUTSIDE if (name, call) not in outside]
+    for method in sorted(port_calls - PORT_ACTS.keys() - {"as_ref"}):
+        faults.append(f"{PROVIDER}: review the storage acts of store.{method}")
+    for method in sorted(PORT_ACTS.keys() - port_calls):
+        faults.append(f"{PROVIDER}: no call to {method} for {', '.join(sorted(PORT_ACTS[method]))}")
     for name, call in sorted(set(wrapped) | set(WRAPPED)):
         expected = WRAPPED.get((name, call), (0, ""))[0]
         if wrapped[name, call] != expected:

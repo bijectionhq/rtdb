@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT / "verification"))
 import storage_rights  # noqa: E402
 
 CELL, POOL = "aws/terraform/rtdb-cell", "aws/terraform/rtdb-pool"
-STORE = "rust/crates/s3/src/blob_store.rs"
+STORE = storage_rights.OPEN
 KEYS = "key-home-policy.generated.json.tftpl"
 _KEY = '${jsonencode([for bucket in key_buckets : "${bucket}/keys/${domain}/'
 LINEAGE = '"Sid": "LineageTombstone", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ' + _KEY + 'lineage/*"])}, "Condition": '
@@ -47,8 +47,13 @@ PLANTED = [
     (f"{POOL}/{KEYS}", SESSION + "session-state", SESSION + "sessions", "Node GetObject SessionStateKeys"),
     (storage_rights.TABLE, "    (Role::Node, Place::Data, ERASE_STORE),\n", "", "Node s3:DeleteObjectVersion DisposalAndDestroy"),
     (storage_rights.TABLE, "Place::DueSigningKeys, CREATE),", "Place::DueSigningKeys, REPLACE),", "Control ReplaceObject DueSigningKeys"),
-    (storage_rights.SENDERS[0], "pub fn list_parts(", "pub fn list_all_parts(", "ListParts has no function"),
-    (STORE, "acts::list_parts(", "list_parts(", "nothing sends ListParts"),
+    (storage_rights.SENDERS[0], "pub fn get_bucket_lifecycle_configuration(", "pub fn lifecycle(", "GetBucketLifecycleConfiguration has no function"),
+    (STORE, "acts::get_bucket_lifecycle_configuration(", "lifecycle(", "nothing sends GetBucketLifecycleConfiguration"),
+    (storage_rights.PROVIDER, "store.range_get(", "store.read_extra(", "review the storage acts of store.read_extra"),
+    (storage_rights.PROVIDER, "store.multipart_upload(", "store.upload(", "no call to multipart_upload"),
+    (STORE, "probe.versioning()", "probe.posture()", "`.versioning` stands 0 times"),
+    (STORE, "S3Objects::new(", "S3Objects::open(", "`S3Objects::new` stands 0 times"),
+    (STORE, "use ", "fn planted(client: &aws_sdk_s3::Client) { client.list_parts(); }\nuse ", "`list_parts` is sent outside"),
     (STORE, "use ", "fn planted(client: &aws_sdk_s3::Client) { client.get_object(); }\nuse ", "`get_object` is sent outside"),
     ("rust/crates/log/src/recovery_history.rs", "self.bucket.versioning()", "self.bucket.posture()", "`.versioning` stands 0 times"),
     (f"{CELL}/grants.tf", 'Action   = ["s3:GetBucketVersioning", "s3:ListBucket"]', 'Action   = "s3:ListBucket"', "Node GetBucketVersioning History"),
@@ -62,7 +67,7 @@ PLANTED = [
 
 
 def copy(target):
-    paths = [ROOT / storage_rights.TABLE, ROOT / storage_rights.ACTS, *(ROOT / name for name in storage_rights.SENDERS), *(ROOT / name for name, _ in storage_rights.OUTSIDE)]
+    paths = [ROOT / storage_rights.PROVIDER, ROOT / storage_rights.TABLE, ROOT / storage_rights.ACTS, *(ROOT / name for name in storage_rights.SENDERS), *(ROOT / name for name, _ in storage_rights.OUTSIDE)]
     for directory in (CELL, POOL, f"{CELL}/keeper-fleet"):
         paths += [path for path in (ROOT / directory).iterdir() if path.is_file()]
     paths += [path for path in (ROOT / "rust/crates").glob("*/src/**/*.rs") if "acts::" in path.read_text()]

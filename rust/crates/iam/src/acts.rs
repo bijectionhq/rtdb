@@ -1,8 +1,8 @@
 //! Every act that this product sends to S3, KMS and DynamoDB for its storage, its keys and its recovery witness.
 //!
-//! [`Act::right`] is the AWS right that an act needs. `rtdb_s3::acts` and `rtdb_aws_dr::acts` send them, by a function of the
-//! same name for each, and [`crate::storage_rights`] says which process sends which act on which path.
-//! `verification/storage_rights.py` compares the functions with this list, and the table with the Terraform grants.
+//! [`Act::right`] is the AWS right that an act needs.
+//! Direct SDK calls live in the adapters' `acts.rs` files. Shared object operations go through the storage port.
+//! `verification/storage_rights.py` checks both boundaries and compares [`crate::storage_rights`] with the Terraform grants.
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
