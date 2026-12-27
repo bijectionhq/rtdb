@@ -32,6 +32,7 @@
     "proof::batch_keys_step::projection_width": "rust/crates/query-operators/src/batch_keys_step.rs",
     "proof::batch_keys_step::plain_list_cell_eligible": "rust/crates/query-operators/src/batch_keys_step.rs",
     "proof::batch_keys_step::plain_list_reader_allowed": "rust/crates/query-operators/src/batch_keys_step.rs",
+    "proof::batch_keys_step::distinct_bit": "rust/crates/query-operators/src/batch_keys_step.rs",
     "proof::batch_keys_step::fixed_list_range": "rust/crates/query-operators/src/batch_keys_step.rs",
     "proof::batch_keys_step::positions_allocation_bound": "rust/crates/query-operators/src/batch_keys_step.rs",
     "proof::batch_keys_step::key_read_bound_add": "rust/crates/query-operators/src/batch_keys_step.rs",
@@ -110,6 +111,11 @@
     "proof::laws::decorrelate_bounds_and_lift_safety_hold": "verification/verus/w7_query_plan_steps/laws.rs"
   },
   "controls": {
+    "distinct_repeats_a_key": {
+      "defect": "A later occurrence of a key is selected unconditionally.",
+      "mutate": [{"file": "rust/crates/query-operators/src/batch_keys_step.rs", "find": "if first { accept() } else { Ok(false) }", "replace": "if first { accept() } else { Ok(true) }"}],
+      "expect": [{"file": "rust/crates/query-operators/src/batch_keys_step.rs", "function": "distinct_bit", "category": "postcondition not satisfied"}]
+    },
     "snapshot_merge_oid_ignores_shared": {
       "defect": "Shared partition returns Accept instead of ReturnImmediate.",
       "mutate": [

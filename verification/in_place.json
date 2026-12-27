@@ -78617,6 +78617,7 @@
         "rtdb_query_operators::batch_keys_step::decoded_entry_bytes": "rust/crates/query-operators/src/batch_keys_step.rs",
         "rtdb_query_operators::batch_keys_step::direct_decoded_eligible": "rust/crates/query-operators/src/batch_keys_step.rs",
         "rtdb_query_operators::batch_keys_step::distinct_arg_should_compact": "rust/crates/query-operators/src/batch_keys_step.rs",
+        "rtdb_query_operators::batch_keys_step::distinct_bit": "rust/crates/query-operators/src/batch_keys_step.rs",
         "rtdb_query_operators::batch_keys_step::fixed_list_range": "rust/crates/query-operators/src/batch_keys_step.rs",
         "rtdb_query_operators::batch_keys_step::identify_row_index": "rust/crates/query-operators/src/batch_keys_step.rs",
         "rtdb_query_operators::batch_keys_step::key_read_bound_add": "rust/crates/query-operators/src/batch_keys_step.rs",
@@ -79673,6 +79674,12 @@
           "file": "rust/crates/query-operators/src/batch_keys_step.rs",
           "find": "    count <= source_len / 2 && has_typed_reader\n}",
           "replace": "    count <= source_len / 2\n}"
+        },
+        "batch_keys_accepts_duplicate": {
+          "function": "rtdb_query_operators::batch_keys_step::distinct_bit",
+          "file": "rust/crates/query-operators/src/batch_keys_step.rs",
+          "find": "if first { accept() } else { Ok(false) }",
+          "replace": "if first { accept() } else { Ok(true) }"
         },
         "batch_keys_fixed_list_range_wrong_end": {
           "function": "rtdb_query_operators::batch_keys_step::fixed_list_range",

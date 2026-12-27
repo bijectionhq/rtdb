@@ -1515,13 +1515,9 @@
     "rust/crates/outbound/src/refresh.rs::get_or_refresh": {
       "test": "rust/crates/outbound/src/refresh.rs::concurrent_callers_share_the_first_unfinished_refresh"
     },
-    "rust/crates/query-operators/src/keys/batch.rs::distinct": {
-      "model": "QueryAndMaintenanceConcurrency",
-      "test": "rust/crates/query-operators/src/keys/batch.rs::grouping_and_distinct_keep_high_cardinality_keys_within_the_budget"
-    },
     "rust/crates/query-operators/src/materialized.rs::replay": {
       "model": "QueryAndMaintenanceConcurrency",
-      "test": "rust/crates/query-operators/src/spill.rs::cancelled_spill_body_stops_before_the_next_chunk"
+      "test": "rust/crates/query/src/materialized_tests.rs::dropping_materialization_future_closes_input_and_deletes_partial_spill"
     },
     "rust/crates/query-scan/src/partition.rs::finish_scan_workers": {
       "model": "QueryAndMaintenanceConcurrency",

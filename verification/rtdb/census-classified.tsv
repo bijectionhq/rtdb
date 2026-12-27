@@ -27505,6 +27505,7 @@ rust/crates/query-operators/src/keys/batch.rs	direct	shell	thin batch key index/
 rust/crates/query-operators/src/keys/batch.rs	direct_bloom_hashes	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
 rust/crates/query-operators/src/keys/batch.rs	direct_key_equal	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
 rust/crates/query-operators/src/keys/batch.rs	direct_parts	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
+rust/crates/query-operators/src/keys/batch.rs	distinct	shell	Appends the bit from distinct_bit for each identified key and forwards predicate failures
 rust/crates/query-operators/src/keys/batch.rs	distinct_arg_present	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
 rust/crates/query-operators/src/keys/batch.rs	distinct_arg_reserve_and_page	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
 rust/crates/query-operators/src/keys/batch.rs	equal	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step

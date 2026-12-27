@@ -1059,10 +1059,10 @@ impl BatchKeyIndex {
         bits: &mut BooleanBufferBuilder,
         context: &dyn KeyWork,
         schema: &rtdb_plan::Schema,
-        mut select: impl FnMut(u32, &Key<'_>) -> Result<bool>,
+        mut accept: impl FnMut(u32, &Key<'_>) -> Result<bool>,
     ) -> Result<()> {
         self.identify_keys(batch, shape, context, schema, |_, _, first, hash, key| {
-            bits.append(first && select(hash, key)?);
+            bits.append(batch_keys_step::distinct_bit(first, || accept(hash, key))?);
             Ok(true)
         })
     }

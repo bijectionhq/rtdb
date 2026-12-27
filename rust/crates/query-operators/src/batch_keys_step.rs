@@ -179,6 +179,26 @@ pub(crate) fn decoded_entry_bytes(payload: usize, entry_size: usize) -> Option<u
     Some(payload + overhead)
 }
 
+/// Only the first occurrence of a key can consult the set predicate or propagate its error.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires first ==> call_requires(accept, ()),
+    ensures
+        !first ==> out == Ok(false),
+        first ==> call_ensures(accept, (), out),
+))]
+pub(crate) fn distinct_bit<E, F: FnOnce() -> Result<bool, E>>(first: bool, accept: F) -> Result<bool, E> {
+    if first { accept() } else { Ok(false) }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn duplicates_skip_the_predicate_and_first_keys_keep_its_answer() {
+    assert_eq!(distinct_bit(false, || panic!("duplicate key")), Ok::<_, u8>(false));
+    for answer in [Ok(true), Ok(false), Err(7u8)] {
+        assert_eq!(distinct_bit(true, || answer), answer);
+    }
+}
+
 /// Whether `finish_distinct_argument` should compact the retained source page (`count <= source_len / 2` and typed).
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (count <= source_len / 2 && has_typed_reader),
