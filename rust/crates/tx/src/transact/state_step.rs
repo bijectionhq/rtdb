@@ -11,6 +11,40 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A trailing cut with no recorded timestamp takes the origin of the time domain.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        recorded is None ==> out == origin,
+        recorded matches Some(time) ==> out == time,
+))]
+pub(crate) fn trailing_time<T>(recorded: Option<T>, origin: T) -> T {
+    match recorded { Some(time) => time, None => origin }
+}
+
+/// Only the first frame uses the installed head.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        previous is None ==> out == installed,
+        previous matches Some(head) ==> out == head,
+))]
+pub(crate) fn group_predecessor<'a, T>(previous: Option<&'a T>, installed: &'a T) -> &'a T {
+    match previous { Some(head) => head, None => installed }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (at + 1 < count),
+))]
+pub(crate) fn has_successor(at: usize, count: usize) -> bool {
+    at < count && count - at > 1
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if key_matches { Some(write) } else { None },
+))]
+pub(crate) fn bound_write<T>(key_matches: bool, write: T) -> Option<T> {
+    if key_matches { Some(write) } else { None }
+}
+
 /// Whether an adapter submission carries no spans, EDEP, lease, fences, work counter, or publication state.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

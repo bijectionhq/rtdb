@@ -105632,6 +105632,10 @@
         "rtdb_tx::transact::row_step::RowStep::at": "rust/crates/tx/src/transact/row_step.rs",
         "rtdb_tx::transact::state::state_w41_step::keeps_grant": "rust/crates/tx/src/transact/state/state_w41_step.rs",
         "rtdb_tx::transact::state::state_w41_step::stands_on": "rust/crates/tx/src/transact/state/state_w41_step.rs",
+        "rtdb_tx::transact::state_step::trailing_time": "rust/crates/tx/src/transact/state_step.rs",
+        "rtdb_tx::transact::state_step::group_predecessor": "rust/crates/tx/src/transact/state_step.rs",
+        "rtdb_tx::transact::state_step::has_successor": "rust/crates/tx/src/transact/state_step.rs",
+        "rtdb_tx::transact::state_step::bound_write": "rust/crates/tx/src/transact/state_step.rs",
         "rtdb_tx::transact::state_step::adapter_head_rebind_eligible": "rust/crates/tx/src/transact/state_step.rs",
         "rtdb_tx::transact::state_step::adapter_ledger_batch_valid": "rust/crates/tx/src/transact/state_step.rs",
         "rtdb_tx::transact::state_step::adapter_rebind_preconditions_ok": "rust/crates/tx/src/transact/state_step.rs",
@@ -105757,6 +105761,30 @@
         "rtdb_tx::unexplained::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs"
       },
       "controls": {
+        "tx_trailing_time": {
+          "function": "rtdb_tx::transact::state_step::trailing_time",
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "match recorded { Some(time) => time, None => origin }",
+          "replace": "match recorded { Some(_) => origin, None => origin }"
+        },
+        "tx_group_predecessor": {
+          "function": "rtdb_tx::transact::state_step::group_predecessor",
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "match previous { Some(head) => head, None => installed }",
+          "replace": "match previous { Some(_) => installed, None => installed }"
+        },
+        "tx_has_successor": {
+          "function": "rtdb_tx::transact::state_step::has_successor",
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "at < count && count - at > 1",
+          "replace": "at < count && count - at >= 1"
+        },
+        "tx_bound_write": {
+          "function": "rtdb_tx::transact::state_step::bound_write",
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "if key_matches { Some(write) } else { None }\n",
+          "replace": "if !key_matches { Some(write) } else { None }\n"
+        },
         "tx_empty_loss_origin": {
           "function": "rtdb_tx::log_entry_step::empty_loss_origin",
           "file": "rust/crates/tx/src/log_entry_step.rs",

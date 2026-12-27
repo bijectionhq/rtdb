@@ -89,6 +89,10 @@
     "proof::derive_step::begun_text_table_eligible": "rust/crates/tx/src/typed/derive_step.rs",
     "proof::derive_step::place_after_erase_takes_event": "rust/crates/tx/src/typed/derive_step.rs",
     "proof::derive_step::event_replaces_newest": "rust/crates/tx/src/typed/derive_step.rs",
+    "proof::state_step::trailing_time": "rust/crates/tx/src/transact/state_step.rs",
+    "proof::state_step::group_predecessor": "rust/crates/tx/src/transact/state_step.rs",
+    "proof::state_step::has_successor": "rust/crates/tx/src/transact/state_step.rs",
+    "proof::state_step::bound_write": "rust/crates/tx/src/transact/state_step.rs",
     "proof::state_step::plain_adapter_fences_and_pub": "rust/crates/tx/src/transact/state_step.rs",
     "proof::state_step::plain_adapter_guards_and_holds": "rust/crates/tx/src/transact/state_step.rs",
     "proof::state_step::rebindable_header_matches": "rust/crates/tx/src/transact/state_step.rs",
@@ -123,6 +127,74 @@
     "proof::laws::state_rebind_order_advances_cut_and_matches_batch": "verification/verus/w8_tx_steps/laws.rs"
   },
   "controls": {
+    "tx_trailing_time": {
+      "defect": "Lose a trailing cut's retained time.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "match recorded { Some(time) => time, None => origin }",
+          "replace": "match recorded { Some(_) => origin, None => origin }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "function": "trailing_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_group_predecessor": {
+      "defect": "Check every frame against the original head.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "match previous { Some(head) => head, None => installed }",
+          "replace": "match previous { Some(_) => installed, None => installed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "function": "group_predecessor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_has_successor": {
+      "defect": "Build a provisional predecessor even for the final frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "at < count && count - at > 1",
+          "replace": "at < count && count - at >= 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "function": "has_successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_bound_write": {
+      "defect": "Keep a staged write under a different transaction key.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "if key_matches { Some(write) } else { None }\n",
+          "replace": "if !key_matches { Some(write) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "function": "bound_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "tx_empty_loss_origin": {
       "defect": "Open an empty loss after the first position.",
       "mutate": [

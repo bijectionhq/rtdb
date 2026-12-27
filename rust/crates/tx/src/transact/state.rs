@@ -1480,22 +1480,7 @@ fn named_cut(reads: &Reads<'_>, head: Cut, basis: Basis, undone: Option<Anomaly>
     match claim_source(same_database, undone, basis.position(), head.basis.position(), applied.0, below_root)? {
         CutSource::Unknown => Err(unknown("The basis is not an applied cut of this history")),
         CutSource::Head => Ok(head),
-        CutSource::Trailing => {
-            let version_floor = observed.meta.floor_version();
-            let history = rtdb_history::basis::History::new(Basis::new(head.basis.database_id(), applied.0),
-                version_floor, Some(observed.catalog().fold().read_floor()));
-            let restores = observed.meta.restore_links().collect::<Vec<_>>();
-            let latest = restores.iter().copied().find(|restore| stands_on(restore.marker.0, basis.version().0));
-            let opened = history.open_basis(rtdb_history::basis::BasisSelector::Exact(basis.version()), &restores,
-                |cut| {
-                    let time = match rtdb_fold_persisted::persisted::trailing_data_time(head, latest, below_root) {
-                        Some(time) => time,
-                        None => reads.batch_time(cut.position())?,
-                    };
-                    Ok((time, ()))
-                })?;
-            Ok(Cut { basis: opened.cut(), system_time: opened.recorded_time().unwrap_or(Timestamp::MIN) })
-        }
+        CutSource::Trailing => trailing_cut(reads, head, basis, applied.0, below_root),
         CutSource::Recorded => {
             let position = basis.position();
             let found = reads.batch_time(position)?.map(|time| time.0);
@@ -1504,6 +1489,24 @@ fn named_cut(reads: &Reads<'_>, head: Cut, basis: Basis, undone: Option<Anomaly>
             Ok(Cut { basis, system_time: Timestamp(time) })
         }
     }
+}
+
+fn trailing_cut(reads: &Reads<'_>, head: Cut, basis: Basis, applied: u64, below_root: bool) -> Result<Cut> {
+    let observed = reads.head();
+    let version_floor = observed.meta.floor_version();
+    let history = rtdb_history::basis::History::new(Basis::new(head.basis.database_id(), applied),
+        version_floor, Some(observed.catalog().fold().read_floor()));
+    let restores = observed.meta.restore_links().collect::<Vec<_>>();
+    let latest = restores.iter().copied().find(|restore| stands_on(restore.marker.0, basis.version().0));
+    let opened = history.open_basis(rtdb_history::basis::BasisSelector::Exact(basis.version()), &restores,
+        |cut| {
+            let time = match rtdb_fold_persisted::persisted::trailing_data_time(head, latest, below_root) {
+                Some(time) => time,
+                None => reads.batch_time(cut.position())?,
+            };
+            Ok((time, ()))
+        })?;
+    Ok(Cut { basis: opened.cut(), system_time: state_step::trailing_time(opened.recorded_time(), Timestamp::MIN) })
 }
 
 /// The cut a claim's basis names. A basis of this database that an in-place restore undid is refused first
@@ -2070,13 +2073,11 @@ impl TransactState {
             let tx = frame.batch.transaction();
             let cut = tx.receipt.timed_cut();
             let position = cut.basis.position();
-            let before = left.as_ref().unwrap_or(&self.head);
+            let before = state_step::group_predecessor(left.as_ref(), &self.head);
             let checked = Checked::after(before, position, tx)?;
-            left = if at + 1 < frames.len() { Some(checked.left(before, frame.meta)?) } else { None };
+            left = if state_step::has_successor(at, frames.len()) { Some(checked.left(before, frame.meta)?) } else { None };
             let write = *rows.as_slice().get(at).ok_or_else(invalid_record)?;
-            if db_writer::tx_key(cut)? != write.tx_key() {
-                return Err(invalid_record());
-            }
+            let write = state_step::bound_write(db_writer::tx_key(cut)? == write.tx_key(), write).ok_or_else(invalid_record)?;
             let change = self.change(checked, write, Arc::clone(frame.meta))?;
             group = Some(match group {
                 Some(earlier) => earlier.then(change, Records::then).ok_or_else(invalid_record)?,

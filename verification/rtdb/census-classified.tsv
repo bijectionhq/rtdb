@@ -35599,6 +35599,7 @@ rust/crates/tx/src/transact/state.rs	admission_bytes	shell	thin transaction stat
 rust/crates/tx/src/transact/state.rs	adopt	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	adopt_prepared	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	adopt_staged	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
+rust/crates/tx/src/transact/state.rs	adopt_staged_group	shell	Pass each predecessor to Checked::after, bind the staged write to its receipt key and install the chained group only after all frames pass.
 rust/crates/tx/src/transact/state.rs	append_adapter_counted_census	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	apply	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	apply_prefetched	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
@@ -35689,6 +35690,7 @@ rust/crates/tx/src/transact/state.rs	matches_request	shell	thin transaction stat
 rust/crates/tx/src/transact/state.rs	measure_adapter_table_rows	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	measure_census_event	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	measure_plain_rebind_rows	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
+rust/crates/tx/src/transact/state.rs	named_cut	shell	Dispatch claim_source and look up the batch timestamp for recorded_time when the cut is recorded.
 rust/crates/tx/src/transact/state.rs	needs_erase_statistics_reads	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	needs_legacy_typed_erase	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	newest_batch_time	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
@@ -35747,6 +35749,7 @@ rust/crates/tx/src/transact/state.rs	take_adapter_change	shell	thin transaction 
 rust/crates/tx/src/transact/state.rs	target_needs_epoch_bootstrap	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	tells_an_erase	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	text_index_names	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
+rust/crates/tx/src/transact/state.rs	trailing_cut	shell	Open the exact history basis using its restore links, obtain any missing time from the batch and select the timestamp through trailing_time.
 rust/crates/tx/src/transact/state.rs	verify_one_plain_claim	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	verify_one_plain_region	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	verify_plain_rebind_cut	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
