@@ -11139,7 +11139,7 @@
         "rtdb_cell::lifecycle::desk::genesis::genesis_w34_step::home": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
         "rtdb_cell::lifecycle::desk::genesis::genesis_w34_step::is_declared_birth": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
         "rtdb_cell::lifecycle::desk::genesis::genesis_w34_step::is_distinct": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
-        "rtdb_cell::lifecycle::desk::genesis::genesis_w34_step::is_granted": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
+        "rtdb_cell::lifecycle::desk::genesis::genesis_w34_step::named_creator": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
         "rtdb_cell::lifecycle::desk::genesis::genesis_w34_step::need": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
         "rtdb_cell::lifecycle::desk::genesis::genesis_w34_step::progress": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
         "rtdb_cell::lifecycle::desk::loss::loss_step::custody_word": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
@@ -18282,11 +18282,11 @@
           "find": "    !nil && new_name && new_id\n",
           "replace": "    !nil && new_name\n"
         },
-        "w34_c05_genesis_is_granted": {
-          "function": "rtdb_cell::lifecycle::desk::genesis::genesis_w34_step::is_granted",
+        "w34_c05_genesis_named_creator": {
+          "function": "rtdb_cell::lifecycle::desk::genesis::genesis_w34_step::named_creator",
           "file": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
-          "find": "        None => unextended,\n",
-          "replace": "        None => true,\n"
+          "find": "    !blank && !has_nul\n",
+          "replace": "    !blank\n"
         },
         "w34_c05_genesis_need": {
           "function": "rtdb_cell::lifecycle::desk::genesis::genesis_w34_step::need",

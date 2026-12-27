@@ -6512,18 +6512,19 @@ rust/crates/cell/src/lifecycle/desk/admission.rs	suspend_database	shell	Checks c
 rust/crates/cell/src/lifecycle/desk/admission.rs	with_receipt	shell	Checks both watermarks, handles replay and marks repeated orders before dispatching and recording work.
 rust/crates/cell/src/lifecycle/desk/genesis.rs	audience	shell	resolves the local tenant selectors for the declared account and incarnation
 rust/crates/cell/src/lifecycle/desk/genesis.rs	awaited_in	shell	reads the parsed name and exact declaration, then genesis_step::awaited selects the unfinished pool
-rust/crates/cell/src/lifecycle/desk/genesis.rs	birth_access	shell	applies the tenant ceiling check to the declared audience and wraps the resulting grant
+rust/crates/cell/src/lifecycle/desk/genesis.rs	birth_access	shell	Builds restricted access from the declared local audience and default key grants.
 rust/crates/cell/src/lifecycle/desk/genesis.rs	conflict	shell	formats the genesis conflict for this name and database
 rust/crates/cell/src/lifecycle/desk/genesis.rs	create_genesis	shell	orders the declared birth and asks is_declared_birth about the answer
 rust/crates/cell/src/lifecycle/desk/genesis.rs	declared	shell	reads the permanent declaration and resolves its grant only after genesis_step::check_access matches both identifiers
 rust/crates/cell/src/lifecycle/desk/genesis.rs	finish_genesis	shell	home chooses the pool and need the act, with one arm for each
+rust/crates/cell/src/lifecycle/desk/genesis.rs	for_account	shell	Forwards the subject through Wording::worded and keeps the supplied incarnation in GenesisCreator::Granted.
 rust/crates/cell/src/lifecycle/desk/genesis.rs	genesis_database	shell	progress decides after the declaration and the route are read; records the birth last
 rust/crates/cell/src/lifecycle/desk/genesis.rs	genesis_declaration	shell	reads the declaration or creates it, and reads again after a lost race
 rust/crates/cell/src/lifecycle/desk/genesis.rs	is_moving	shell	formats the refusal of a name that is moving
-rust/crates/cell/src/lifecycle/desk/genesis.rs	matches_birth	shell	projects the eight observations of the named record into genesis_step::matches_birth
+rust/crates/cell/src/lifecycle/desk/genesis.rs	matches_birth	shell	Projects the seven observations of the named record into genesis_step::matches_birth.
 rust/crates/cell/src/lifecycle/desk/genesis.rs	name_of	shell	names the state of a name record
 rust/crates/cell/src/lifecycle/desk/genesis.rs	require_pending	shell	reads the declaration and maps the pool, required-record and pending decisions of genesis_step to typed errors
-rust/crates/cell/src/lifecycle/desk/genesis.rs	validate_access	shell	refuses a blank account and asks is_granted about the explicit ceilings
+rust/crates/cell/src/lifecycle/desk/genesis.rs	validate_access	shell	Passes trimmed emptiness and NUL presence to named_creator and reports a configuration refusal on rejection.
 rust/crates/cell/src/lifecycle/desk/genesis.rs	validate_all	shell	is_distinct decides on each name and id; the pool name is parsed twice
 rust/crates/cell/src/lifecycle/desk/loss.rs	declare_loss	shell	loads or creates the plan under the receipt and dispatches the recorded successor
 rust/crates/cell/src/lifecycle/desk/loss.rs	digest	shell	feeds length-framed statement fields and ordered keeper words to SHA-256

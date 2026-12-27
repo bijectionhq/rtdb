@@ -68,7 +68,7 @@ impl GenesisDatabase {
 
     fn validate_access(database: &Self) -> Result<()> {
         let GenesisCreator::Granted { subject, .. } = &database.access;
-        if subject.trim().is_empty() || subject.contains('\0') {
+        if !genesis_w34_step::named_creator(subject.trim().is_empty(), subject.contains('\0')) {
             return Err(Anomaly::from_code(rtdb_cell_registers::errors::CONFIGURATION,
                 "A genesis database requires a named creating account"));
         }
@@ -95,7 +95,6 @@ impl GenesisDatabase {
     pub(crate) fn matches_birth(name: &DatabaseName, access: &TenantAccess, statement: BirthStatement, birth: &NamedRecord) -> bool {
         genesis_step::matches_birth(genesis_step::Birth {
             same_name: birth.name.as_deref() == Some(name.as_str()),
-            mutable: true,
             standalone: birth.custody == rtdb_history::disposal::Custody::Standalone,
             same_access: birth.birth_access.as_ref() == Some(access),
             same_statement: birth.statement == Some(statement),

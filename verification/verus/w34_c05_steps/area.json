@@ -13,7 +13,7 @@
   ],
   "required_functions": {
     "proof::genesis_w34_step::is_distinct": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
-    "proof::genesis_w34_step::is_granted": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
+    "proof::genesis_w34_step::named_creator": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
     "proof::genesis_w34_step::progress": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
     "proof::genesis_w34_step::home": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
     "proof::genesis_w34_step::need": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
@@ -43,19 +43,19 @@
         }
       ]
     },
-    "w34_c05_genesis_is_granted": {
-      "defect": "Takes a ceiling for a key without a grant.",
+    "w34_c05_genesis_named_creator": {
+      "defect": "Accepts a nonblank creator containing a NUL.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
-          "find": "        None => unextended,\n",
-          "replace": "        None => true,\n"
+          "find": "    !blank && !has_nul\n",
+          "replace": "    !blank\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
-          "function": "is_granted",
+          "function": "named_creator",
           "category": "postcondition not satisfied"
         }
       ]

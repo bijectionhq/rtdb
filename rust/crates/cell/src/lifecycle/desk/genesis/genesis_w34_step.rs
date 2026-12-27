@@ -64,13 +64,19 @@ pub(super) fn is_distinct(nil: bool, new_name: bool, new_id: bool) -> bool {
     !nil && new_name && new_id
 }
 
-/// Whether the explicit ceilings extend only keys that the declaration grants. `within` is none for one without grants.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (unextended || within == Some(true))))]
-pub(super) fn is_granted(unextended: bool, within: Option<bool>) -> bool {
-    match within {
-        Some(within) => unextended || within,
-        None => unextended,
-    }
+/// The declared creator must have a nonblank subject with no embedded NUL.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !(blank || has_nul)))]
+pub(super) fn named_creator(blank: bool, has_nul: bool) -> bool {
+    !blank && !has_nul
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_genesis_creator_requires_text_and_excludes_nul() {
+    assert!(named_creator(false, false));
+    assert!(!named_creator(true, false));
+    assert!(!named_creator(false, true));
+    assert!(!named_creator(true, true));
 }
 
 /// A route to another database refuses even a declaration that was finished.
