@@ -841,7 +841,7 @@ The new writer appends a beacon if its segment is empty, giving its own tenure a
 The signed bucket time is the floor of a keeper round at the park capture and preserves the actual recorded cut time separately.
 A routed Cold head with no matching eligible certificate takes the same refresh path.
 If a refresh fails, the census rereads the routed head and may reuse an eligible certificate only when the head is still Cold at a matching checkpoint.
-Each serving database enters at its committed cut from durable state (`DatabaseOpener::committed_cut`), read through its log in the pool its route names (`CellDatabaseLogs`), so the holder's export at that cut reaches it exactly under the same writer epoch, and the witness numbers the barrier, so every later barrier advances the current publication.
+Each serving database enters at its committed cut from durable state (`rtdb_dr_export::image_export::Exporter::committed_cut`), read through its log in the pool its route names (`CellDatabaseLogs`), so the holder's export at that cut reaches it exactly under the same writer epoch, and the witness numbers the barrier, so every later barrier advances the current publication.
 `RecoveryBuckets` reads each database's head the same way.
 After the Cell manifest commits, the shipper records each database's cut as its family's newest publication for its writer generation (`record_publication` through the `PublicationJournal` port), which the surviving-certificate read selects.
 `ImportedHistory` and `RegionalReplacementInstaller` refuse only an immutable lineage: a Cell-pool mutable database, such as the catalog root Control imports before the installation databases, is born and admitted like any other data database.

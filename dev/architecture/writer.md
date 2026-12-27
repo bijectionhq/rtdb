@@ -1,10 +1,15 @@
 # Writer subsystem
 
-Spec: [writer.allium](../../spec/writer.allium) · Lean namespace: `RTDB.Writer` · Crates: `rtdb-writer`, `rtdb-tx`, `rtdb-tx-contract`, `rtdb-resolve`.
+Spec: [writer.allium](../../spec/writer.allium) · Lean namespace: `RTDB.Writer` · Crates: `rtdb-writer`, `rtdb-writer-index`, `rtdb-writer-retention`, `rtdb-flush-cut`, `rtdb-dr-export`, `rtdb-tx`, `rtdb-tx-contract`, `rtdb-resolve`.
 
 ## Scope and invariants
 
-`rtdb-writer` sequences, applies, stages, flushes, and publishes database writes under bounded memory and derivation-work capacity.
+`rtdb-writer` sequences, applies and publishes database writes under bounded memory and derivation-work capacity.
+`rtdb-writer-index` prepares directory edits and allocates their pages while the writer owns append authority and installation of the resulting prefix.
+`rtdb-flush-cut` prepares files from frozen tables for flush and fork projection.
+`rtdb-writer-retention` projects a floor from a captured prefix and reads parked floors independently.
+The active seat compares the current stream, holds, restore links, window and suspension fence against the capture before committing a raise.
+Speculation, ordering and publication of the new head remain together because they share the writer's mutable prefix.
 `rtdb-tx` owns transaction admission, `decide_kernel`, keeper-witnessed time assignment, retry receipts, and replay; `rtdb-tx-contract` owns the requests, receipts and refusals that they exchange with a caller; `rtdb_database::resolution` declares the resolution port, and `rtdb-resolve` implements it: it evaluates SQL and document writes against the captured read view and returns `Resolution = Accepted { writes } | Refused(Refusal)` so a refused resolution structurally carries no writes.
 
 ## Ordered history and its representations
@@ -895,7 +900,9 @@ An open that is refused for another reason, such as a bucket that does not answe
 
 ## Recovery image export
 
-`DatabaseOpener::export_image` (`image_export.rs`) is the data plane of the source Cell's recovery `ImageSource`.
+`rtdb_dr_export::image_export::Exporter::export_image` supplies the source Cell's recovery `ImageSource`.
+`DatabaseOpener` implements `rtdb_tx::replay::source::ReplaySource` and keeps the reader seat alive for the scan.
+Only the segment log is accessible through that seat.
 It selects the newest root object that opens at or below the barrier cut, reads every catalog page and file that root reaches in plaintext, and reads the committed records above it through a reader seat of its own, so it neither stalls nor races the serving writer.
 A record above the root can carry a `CatalogPublish` of a flush or compaction whose root object is not the newest at or below the cut (a pending flush's, whose root object is written after its publications); the closure ships every file such a publication names (`PublishRecord::object_names`) beside the root's, read from the store the publication committed them to, so the import's suffix fold never names a file outside the image.
 The export cannot instead cut the suffix at a published root: the barrier fixes the cut, and a busy database can always have a flush in flight.

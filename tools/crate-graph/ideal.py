@@ -140,7 +140,7 @@ USES = {
     'seal-history': 'cell-registers',
     'cell-bridge': 'cell-registers',  # It answers the ports of the write path from the registers.
     'cell-membership': 'cell-registers',
-    'cell': 'pool-feed adapter-feeds cell-bridge cell-records cell-registers cell-membership database head-look seal-history typed-engine',
+    'cell': 'pool-feed adapter-feeds cell-bridge cell-records cell-registers cell-membership database head-look seal-history',
     'auth': 'outbound trust',
     'session': 'adapter-feeds database trust',
     'adapter-api': 'trust',  # A client verifies a recovery receipt without key custody or storage.

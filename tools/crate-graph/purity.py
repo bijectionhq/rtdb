@@ -474,6 +474,14 @@ def selftest():
     ]
 
     failures = []
+    # Each split inherits both constraints, even if a future change moves it to another band.
+    for crate in (
+        'rtdb-cell-ingress', 'rtdb-cell-custody', 'rtdb-pool-feed', 'rtdb-dr-export',
+        'rtdb-writer-index', 'rtdb-writer-retention', 'rtdb-flush-cut',
+    ):
+        if crate not in DECIDING or crate not in CLOCKLESS:
+            failures.append(f'{crate} must remain deciding and clockless')
+
     for label, crate_name, rel_path, source, expected_kind in mutants:
         hits = _check_snippet(crate_name, rel_path, source)
         if not any(kind == expected_kind for _, _, _, kind, _ in hits):

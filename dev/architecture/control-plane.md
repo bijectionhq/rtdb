@@ -1,6 +1,23 @@
 # Control-plane subsystem
 
-Spec: [control-plane.allium](../../spec/control-plane.allium) · Lean namespace: `RTDB.ControlPlane` · Crates: `rtdb-cell`, `rtdb-cell-records`, `rtdb-cell-registers`, `rtdb-seal-history`, `rtdb-cell-membership`, `rtdb-cell-due`, `rtdb-head-look`.
+Spec: [control-plane.allium](../../spec/control-plane.allium) · Lean namespace: `RTDB.ControlPlane` · Crates: `rtdb-cell`, `rtdb-cell-ingress`, `rtdb-cell-custody`, `rtdb-pool-feed`, `rtdb-cell-records`, `rtdb-cell-registers`, `rtdb-seal-history`, `rtdb-cell-membership`, `rtdb-head-look`.
+
+## Process boundaries
+
+`rtdb-cell-ingress` accepts TLS connections and routes them through membership and the `IngressDialer` port.
+`rtdb-pool-feed` follows keeper advances through `KeeperAdvanceSource`.
+`rtdb-cell-custody` implements that port, `PoolLogs` and `PoolKeks` and owns the read-only reclaim implementation.
+The host still assembles multiple roles in one process crate.
+
+The agent constructs lifecycle seats and acts, and wake, parking and handoff use the same residency tenancies and tenure evidence.
+Regional recovery calls back into `NodeServing::wake` before it releases a replacement.
+Moving the agent and residency together across the lifecycle boundary would create a dependency in both directions.
+Pool reads and cut views also share head access, which alone constructs a `SealedHold` after checking the terminal evidence.
+The analytical reader directory is a separate monitor consumed by the host and has no writer tenancy.
+
+The authority still uses `rtdb-reclaim` for suspension and drop decisions and for an imported database's recovery window.
+The node's due runner drives `rtdb-erasure` collection and archive progress, and disposal implements its ordered drop and owed erase ports.
+Moving these decisions into the keeper adapter would give that adapter authority over lifecycle transitions.
 
 ## Scope and invariants
 

@@ -3941,7 +3941,6 @@ dependencies = [
  "rtdb-trust",
  "rtdb-tx",
  "rtdb-tx-contract",
- "rtdb-typed-engine",
  "rtdb-typed-model",
  "rtdb-unit-store",
  "rtdb-value",

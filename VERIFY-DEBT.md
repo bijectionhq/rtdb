@@ -12013,3 +12013,10 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Delete the parent while a child still reads its pinned snapshot, then delete the child and verify final collection and key retirement.
   Verify census snapshot round trips, parent index coverage and pool admission for all database births.
   All execution was deferred by the implementation-only instruction.
+
+
+- tidy(graph): narrow cell and writer production dependencies (unverified)
+  Run the purity self-test, locked Cargo checks for the seven extracted crates and their cell, writer, adapter-services, host and deploy consumers, and the targeted tests and proof checks recorded with each extraction.
+  Verify the writer differential fixtures with test-only schema vocabulary and JSON support.
+  The node and lifecycle remain coupled through tenancy, wake and terminal hold checks.
+  The shared host still assembles ingress and custody, and the cell still drives active erasure and reclaim.
