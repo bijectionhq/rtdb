@@ -1258,7 +1258,8 @@ class StorageShellTests(ShellCase):
             ("catalog sketch merges hand both byte slices to the register union and preserve the damage kind",
              "registers::union_of(left, right)", "registers::union_of(left, left)"),
             ("catalog sketch merges hand both byte slices to the register union and preserve the damage kind",
-             "Anomaly::from_code(crate::errors::CORRUPT_HLL, why.reason())", "Anomaly::from_code(crate::errors::CORRUPT_BLOOM, why.reason())"),
+             "registers::union_of(left, right).map_err(|why| Anomaly::from_code(crate::errors::CORRUPT_HLL, why.reason()))",
+             "registers::union_of(left, right).map_err(|why| Anomaly::from_code(crate::errors::ALLOCATION_FAILED, why.reason()))"),
         ):
             self.check_rejected_replacements("format-tags", law, original, (mutant,))
 
