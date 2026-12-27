@@ -7,6 +7,6 @@ mod pause_step;
 
 /// The pause after `previous`: `first`, then twice the last one, up to `longest`.
 pub fn next_pause(previous: Option<Duration>, first: Duration, longest: Duration) -> Duration {
-    let nanos = |pause: Duration| u64::try_from(pause.as_nanos()).unwrap_or(u64::MAX);
+    let nanos = |pause: Duration| pause_step::bounded_nanos(pause.as_nanos());
     Duration::from_nanos(pause_step::pause_after(previous.map(nanos), nanos(first), nanos(longest)))
 }

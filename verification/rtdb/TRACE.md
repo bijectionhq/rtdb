@@ -1503,7 +1503,7 @@ The table says what is registered. A run record says what passed.
 | [`patch_groups`](../verus/patch_groups/area.json) | 3 | 3 | `rust/crates/resolve/src/resolver/patch_groups.rs` |
 | [`patch_room`](../verus/patch_room/area.json) | 4 | 4 | `rust/crates/ipc/src/patch_room.rs` |
 | [`patch_timeline`](../verus/patch_timeline/area.json) | 5 | 5 | `rust/crates/query-operators/src/patch/timeline.rs` |
-| [`pause_step`](../verus/pause_step/area.json) | 3 | 3 | `rust/crates/domain/src/pause/pause_step.rs` |
+| [`pause_step`](../verus/pause_step/area.json) | 4 | 4 | `rust/crates/domain/src/pause/pause_step.rs` |
 | [`peer_admission`](../verus/peer_admission/area.json) | 8 | 4 | `rust/crates/cell-membership/src/membership/peer_step.rs` |
 | [`peer_identity`](../verus/peer_identity/area.json) | 13 | 14 | `rust/crates/identity/src/peer_step.rs` |
 | [`peer_opening`](../verus/peer_opening/area.json) | 9 | 8 | `rust/crates/cell/src/edge/opening_step.rs`, `rust/crates/cell/src/peer/ask_step.rs`, `rust/crates/cell/src/peer/open_step.rs` |

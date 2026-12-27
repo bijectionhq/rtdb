@@ -14,6 +14,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::pause_step::bounded_nanos": "rust/crates/domain/src/pause/pause_step.rs",
     "proof::pause_step::pause_after": "rust/crates/domain/src/pause/pause_step.rs",
     "proof::laws::a_pause_grows_to_the_longest": "verification/verus/pause_step/laws.rs",
     "proof::laws::a_step_never_spins": "verification/verus/pause_step/laws.rs"
@@ -66,6 +67,23 @@
         {
           "file": "rust/crates/domain/src/pause/pause_step.rs",
           "function": "pause_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_long_pause_wraps_to_zero": {
+      "defect": "A delay of 2^64 nanoseconds wraps to zero and the retry spins.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pause/pause_step.rs",
+          "find": "if nanos > u64::MAX as u128 { u64::MAX } else { nanos as u64 }",
+          "replace": "nanos as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pause/pause_step.rs",
+          "function": "bounded_nanos",
           "category": "postcondition not satisfied"
         }
       ]

@@ -10832,6 +10832,7 @@ rust/crates/domain/src/names.rs	fmt	shell	operator-names checks that each format
 rust/crates/domain/src/names.rs	new	shell	operator-names checks that names_node decides and NodeId preserves the UUID or returns INVALID_NODE_ID
 rust/crates/domain/src/names.rs	parse	shell	operator-names binds the zone grammar to the original bytes and optional zone
 rust/crates/domain/src/names.rs	try_from	shell	operator-names checks that each conversion forwards its input and admission result intact
+rust/crates/domain/src/pause.rs	next_pause	shell	converts Duration to and from nanoseconds while pause_step::bounded_nanos saturates and pause_after selects the delay
 rust/crates/domain/src/placement.rs	fmt	shell	writes the domain and the name
 rust/crates/domain/src/placement.rs	same_database	shell	placement_step::is_one_database decides; compares the names
 rust/crates/domain/src/pool.rs	corrected	shell	copies the answer into a hint and keeps it by envelope_step::corrects

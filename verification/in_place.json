@@ -33179,6 +33179,7 @@
         "rtdb_domain::names::syntax::valid_data_pool": "rust/crates/domain/src/names/syntax.rs",
         "rtdb_domain::names::syntax::valid_root_id": "rust/crates/domain/src/names/syntax.rs",
         "rtdb_domain::names::syntax::valid_segment": "rust/crates/domain/src/names/syntax.rs",
+        "rtdb_domain::pause::pause_step::bounded_nanos": "rust/crates/domain/src/pause/pause_step.rs",
         "rtdb_domain::pause::pause_step::pause_after": "rust/crates/domain/src/pause/pause_step.rs",
         "rtdb_domain::placement::placement_step::is_one_database": "rust/crates/domain/src/placement/placement_step.rs",
         "rtdb_domain::pool::envelope_step::birth_generation": "rust/crates/domain/src/pool/envelope_step.rs",

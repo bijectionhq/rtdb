@@ -19,6 +19,15 @@ pub open spec fn paused(previous: Option<u64>, first: u64, longest: u64) -> int 
 
 } // verus!
 
+/// Cap a duration at the largest delay that can be passed to Duration::from_nanos.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    nanos <= u64::MAX ==> out == nanos,
+    nanos > u64::MAX ==> out == u64::MAX,
+))]
+pub(super) fn bounded_nanos(nanos: u128) -> u64 {
+    if nanos > u64::MAX as u128 { u64::MAX } else { nanos as u64 }
+}
+
 /// The pause after `previous`, in the unit of the three arguments.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == paused(previous, first, longest)))]
 pub(super) fn pause_after(previous: Option<u64>, first: u64, longest: u64) -> u64 {
