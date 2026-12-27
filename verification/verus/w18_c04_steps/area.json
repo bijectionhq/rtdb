@@ -75,7 +75,8 @@
     "proof::laws::the_two_overlays_part_the_first_operand": "verification/verus/w18_c04_steps/laws.rs",
     "proof::laws::a_ring_parts_two_in_either_order": "verification/verus/w18_c04_steps/laws.rs",
     "proof::laws::a_text_spells_one_key": "verification/verus/w18_c04_steps/laws.rs",
-    "proof::laws::charges_ignore_their_order": "verification/verus/w18_c04_steps/laws.rs"
+    "proof::laws::charges_ignore_their_order": "verification/verus/w18_c04_steps/laws.rs",
+    "proof::page_step::entity_key": "rust/crates/file-rewrite/src/page_values/page_step.rs"
   },
   "controls": {
     "w18_c04_text_occurs": {
@@ -975,6 +976,23 @@
         {
           "file": "rust/crates/geometry/src/overlay/overlay_step.rs",
           "function": "bound_together",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retain_slotted_entity_key": {
+      "defect": "Retains the entity key when the slot already supplies it.",
+      "mutate": [
+        {
+          "file": "rust/crates/file-rewrite/src/page_values/page_step.rs",
+          "find": "if slotted { &[] } else { own }",
+          "replace": "own"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/file-rewrite/src/page_values/page_step.rs",
+          "function": "entity_key",
           "category": "postcondition not satisfied"
         }
       ]

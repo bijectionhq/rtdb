@@ -76,7 +76,10 @@
     "proof::laws::a_later_version_covers_the_same_erase": "verification/verus/w23_c13_steps/laws.rs",
     "proof::laws::both_regions_identify_one_database": "verification/verus/w23_c13_steps/laws.rs",
     "proof::laws::validity_is_visited_before_any_child": "verification/verus/w23_c13_steps/laws.rs",
-    "proof::laws::scan_and_aggregate_accounting_saturate_at_the_same_boundary": "verification/verus/w23_c13_steps/laws.rs"
+    "proof::laws::scan_and_aggregate_accounting_saturate_at_the_same_boundary": "verification/verus/w23_c13_steps/laws.rs",
+    "proof::row_groups_step::page_to_write": "rust/crates/fold-persisted/src/row_groups_step.rs",
+    "proof::row_groups_step::same_page_count": "rust/crates/fold-persisted/src/row_groups_step.rs",
+    "proof::row_groups_step::accepted_page": "rust/crates/fold-persisted/src/row_groups_step.rs"
   },
   "controls": {
     "w23_c13_row_groups_page_bytes": {
@@ -891,6 +894,57 @@
         {
           "file": "rust/crates/query-scan/src/observation_step.rs",
           "function": "decoded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_page_patch": {
+      "defect": "Writes the original page despite a supplied patch.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/row_groups_step.rs",
+          "find": "match patched { Some(page) => page, None => original }\n}",
+          "replace": "match patched { Some(_) => original, None => original }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/row_groups_step.rs",
+          "function": "page_to_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "allow_dropped_page": {
+      "defect": "Accepts fewer pages written than read.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/row_groups_step.rs",
+          "find": "read == written\n}",
+          "replace": "read >= written\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/row_groups_step.rs",
+          "function": "same_page_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "discard_settled_page": {
+      "defect": "Rejects a matching page without consulting settlement.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/row_groups_step.rs",
+          "find": "if same_rows { settled() } else { Ok(false) }",
+          "replace": "Ok(false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/row_groups_step.rs",
+          "function": "accepted_page",
           "category": "postcondition not satisfied"
         }
       ]

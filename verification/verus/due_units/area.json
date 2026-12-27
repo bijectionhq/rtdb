@@ -10,7 +10,10 @@
   "required_functions": {
     "proof::held_step::earliest_due": "rust/crates/file-rewrite/src/unit_search/held_step.rs",
     "proof::laws::a_file_without_evidence_is_owed_by_the_first_deadline": "verification/verus/due_units/laws.rs",
-    "proof::laws::one_unit_keeps_a_file_owed": "verification/verus/due_units/laws.rs"
+    "proof::laws::one_unit_keeps_a_file_owed": "verification/verus/due_units/laws.rs",
+    "proof::held_step::candidate": "rust/crates/file-rewrite/src/unit_search/held_step.rs",
+    "proof::held_step::has_hit": "rust/crates/file-rewrite/src/unit_search/held_step.rs",
+    "proof::held_step::receipt_probe": "rust/crates/file-rewrite/src/unit_search/held_step.rs"
   },
   "controls": {
     "the_last_unit_sets_the_deadline": {
@@ -94,6 +97,57 @@
         {
           "file": "verification/verus/due_units/laws.rs",
           "function": "one_unit_keeps_a_file_owed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "invert_exact_membership": {
+      "defect": "Reverses the exact membership result after the filter passes.",
+      "mutate": [
+        {
+          "file": "rust/crates/file-rewrite/src/unit_search/held_step.rs",
+          "find": "Some(held) => held,",
+          "replace": "Some(held) => !held,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/file-rewrite/src/unit_search/held_step.rs",
+          "function": "candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "miss_present_deadline": {
+      "defect": "Reports a hit only when the deadline is absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/file-rewrite/src/unit_search/held_step.rs",
+          "find": "deadline.is_some()",
+          "replace": "deadline.is_none()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/file-rewrite/src/unit_search/held_step.rs",
+          "function": "has_hit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "probe_anonymous_unit": {
+      "defect": "Checks a zero identifier instead of the requested unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/file-rewrite/src/unit_search/held_step.rs",
+          "find": "Due { unit, erase_by: 0 }",
+          "replace": "Due { unit: [0u8; 32], erase_by: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/file-rewrite/src/unit_search/held_step.rs",
+          "function": "receipt_probe",
           "category": "postcondition not satisfied"
         }
       ]

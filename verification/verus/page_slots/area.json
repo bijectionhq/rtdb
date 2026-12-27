@@ -10,7 +10,9 @@
     "proof::slot_step::slot_for": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
     "proof::laws::a_version_that_no_erase_names_stays": "verification/verus/page_slots/laws.rs",
     "proof::laws::a_version_that_is_left_reads_as_the_erase_says": "verification/verus/page_slots/laws.rs",
-    "proof::laws::evidence_does_not_outlast_the_erase": "verification/verus/page_slots/laws.rs"
+    "proof::laws::evidence_does_not_outlast_the_erase": "verification/verus/page_slots/laws.rs",
+    "proof::slot_step::erase_slot": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
+    "proof::slot_step::slot_masks": "rust/crates/file-rewrite/src/page_values/slot_step.rs"
   },
   "controls": {
     "a_named_put_stays": {
@@ -128,6 +130,40 @@
         {
           "file": "verification/verus/page_slots/laws.rs",
           "function": "evidence_does_not_outlast_the_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erase_visible_slot": {
+      "defect": "Reports an erased slot even when the value is visible.",
+      "mutate": [
+        {
+          "file": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
+          "find": "if hidden { Some(Slot::Erased) } else { None }\n}",
+          "replace": "Some(Slot::Erased)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
+          "function": "erase_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "treat_tombstone_as_erasure": {
+      "defect": "Marks a tombstone as erased.",
+      "mutate": [
+        {
+          "file": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
+          "find": "Some(Slot::Tombstone) => (true, false),",
+          "replace": "Some(Slot::Tombstone) => (true, true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
+          "function": "slot_masks",
           "category": "postcondition not satisfied"
         }
       ]
