@@ -293,9 +293,9 @@ impl PoolLifecycle {
             });
         }
         if principal.authorize_control("*").is_ok() {
-            let realm = self.api.installation_realm().ok()?;
+            let realm = self.api.administrator_realm().ok()?;
             let creator = principal.stable_actor(&realm)?;
-            let principal = rtdb_trust::actor::installation_principal(&creator);
+            let principal = rtdb_trust::actor::administrator_principal(&creator);
             return Some(BoundLifecycle {
                 api: Arc::clone(&self.api),
                 caller: CallerScope::Pool { principal, pool: self.pool.clone() },
@@ -308,71 +308,71 @@ impl PoolLifecycle {
     }
 }
 
-/// CreateInstallation and DeleteInstallation once admitted: the cell's lifecycle create and drop, which the control plane
+/// CreateDatabase and DeleteDatabase once admitted: the cell's lifecycle create and drop, which the control plane
 /// decides under retry keys derived from the request.
 #[async_trait::async_trait]
-pub trait InstallationLifecycle: Send + Sync {
+pub trait DatabaseLifecycle: Send + Sync {
     fn realm(&self) -> Result<rtdb_domain::names::CellName>;
 
-    async fn create_installation(
-        &self, request: admin::CreateInstallationRequest, actor: &rtdb_domain::tenant::TenantSelector,
-    ) -> rtdb_value::error::Result<admin::Installation>;
+    async fn create_database(
+        &self, request: admin::CreateDatabaseRequest, actor: &rtdb_domain::tenant::TenantSelector,
+    ) -> rtdb_value::error::Result<admin::NamedDatabase>;
 
-    async fn delete_installation(
-        &self, request: admin::DeleteInstallationRequest, actor: &rtdb_domain::tenant::TenantSelector,
+    async fn delete_database(
+        &self, request: admin::DeleteDatabaseRequest, actor: &rtdb_domain::tenant::TenantSelector,
     ) -> rtdb_value::error::Result<admin::ErasureProof>;
 }
 
-impl fmt::Debug for dyn InstallationLifecycle {
+impl fmt::Debug for dyn DatabaseLifecycle {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("InstallationLifecycle")
+        formatter.write_str("DatabaseLifecycle")
     }
 }
 
 #[async_trait::async_trait]
-impl InstallationLifecycle for PoolLifecycle {
+impl DatabaseLifecycle for PoolLifecycle {
     fn realm(&self) -> Result<rtdb_domain::names::CellName> {
-        self.api.installation_realm()
+        self.api.administrator_realm()
     }
 
-    async fn create_installation(
-        &self, request: admin::CreateInstallationRequest, actor: &rtdb_domain::tenant::TenantSelector,
-    ) -> Result<admin::Installation> {
-        self.api.require_current_installation_actor(actor).await?;
-        let caller = CallerScope::Pool { principal: rtdb_trust::actor::installation_principal(actor), pool: self.pool.clone() };
-        let response = match self.api.create_installation(&caller, &request, actor).await {
-            Ok(Done::Created(created)) => installation(request, created),
+    async fn create_database(
+        &self, request: admin::CreateDatabaseRequest, actor: &rtdb_domain::tenant::TenantSelector,
+    ) -> Result<admin::NamedDatabase> {
+        self.api.require_current_administrator(actor).await?;
+        let caller = CallerScope::Pool { principal: rtdb_trust::actor::administrator_principal(actor), pool: self.pool.clone() };
+        let response = match self.api.create_database(&caller, &request, actor).await {
+            Ok(Done::Created(created)) => named_database(request, created),
             Ok(_) => Err(admin_refusal(&unavailable())),
             Err(refused) => Err(admin_refusal(refused.reason())),
         };
-        self.api.require_current_installation_actor(actor).await?;
+        self.api.require_current_administrator(actor).await?;
         response
     }
 
-    async fn delete_installation(&self, request: admin::DeleteInstallationRequest, actor: &rtdb_domain::tenant::TenantSelector) -> Result<admin::ErasureProof> {
-        self.api.require_current_installation_actor(actor).await?;
-        let caller = CallerScope::Pool { principal: rtdb_trust::actor::installation_principal(actor), pool: self.pool.clone() };
+    async fn delete_database(&self, request: admin::DeleteDatabaseRequest, actor: &rtdb_domain::tenant::TenantSelector) -> Result<admin::ErasureProof> {
+        self.api.require_current_administrator(actor).await?;
+        let caller = CallerScope::Pool { principal: rtdb_trust::actor::administrator_principal(actor), pool: self.pool.clone() };
         if !lifecycle_step::names_writer(request.writer_epoch) { return Err(rtdb_cell_records::records::DropOrigin::without_writer()); }
         let holds = hold_decision(request.holds.clone()).map_err(|_| admin_refusal(&Reason::InvalidRequest(Default::default())))?;
-        let response = match self.api.delete_installation(&caller, &request, holds).await {
-            Ok(Done::Dropped(dropped)) => Ok(erasure_proof(request.installation, &dropped)),
+        let response = match self.api.delete_database(&caller, &request, holds).await {
+            Ok(Done::Dropped(dropped)) => Ok(erasure_proof(request.name, &dropped)),
             Ok(_) => Err(admin_refusal(&unavailable())),
             Err(refused) => Err(admin_refusal(refused.reason())),
         };
-        self.api.require_current_installation_actor(actor).await?;
+        self.api.require_current_administrator(actor).await?;
         response
     }
 }
 
-/// The `Installation` a create answers: the database it created, which is the request's id when it named one.
-fn installation(request: admin::CreateInstallationRequest, created: proto::Created) -> Result<admin::Installation> {
+/// The `NamedDatabase` a create answers: the database it created, which is the request's id when it named one.
+fn named_database(request: admin::CreateDatabaseRequest, created: proto::Created) -> Result<admin::NamedDatabase> {
     if !lifecycle_step::made_as_asked(request.database_id.as_deref(), &created.database_id) {
         return Err(Anomaly::from_code(crate::protocol::errors::CREATED_DATABASE_ID, "The pool created another database than the id asked"));
     }
-    let scope = created.scope.ok_or_else(|| Anomaly::from_code(crate::protocol::errors::CREATE_SCOPE, "The created installation has no serving scope"))?;
-    let reference = scope.r#ref.ok_or_else(|| Anomaly::from_code(crate::protocol::errors::CREATE_SCOPE, "The created installation has no scope reference"))?;
-    Ok(admin::Installation {
-        installation: request.installation,
+    let scope = created.scope.ok_or_else(|| Anomaly::from_code(crate::protocol::errors::CREATE_SCOPE, "The created database has no serving scope"))?;
+    let reference = scope.r#ref.ok_or_else(|| Anomaly::from_code(crate::protocol::errors::CREATE_SCOPE, "The created database has no scope reference"))?;
+    Ok(admin::NamedDatabase {
+        name: request.name,
         basis: None,
         database_id: created.database_id.to_vec(),
         scope: Some(admin::ServingScope {
@@ -384,8 +384,8 @@ fn installation(request: admin::CreateInstallationRequest, created: proto::Creat
 }
 
 /// The `ErasureProof` a delete answers: the recorded `Dropped`, encoded, and its deadline.
-fn erasure_proof(installation: String, dropped: &proto::Dropped) -> admin::ErasureProof {
-    admin::ErasureProof { installation, proof: dropped.encode_to_vec(), unreadable_by_micros: dropped.unreadable_by_micros }
+fn erasure_proof(name: String, dropped: &proto::Dropped) -> admin::ErasureProof {
+    admin::ErasureProof { name, proof: dropped.encode_to_vec(), unreadable_by_micros: dropped.unreadable_by_micros }
 }
 
 /// The anomaly an admin call answers for the control process's refusal.
@@ -403,9 +403,9 @@ fn binding_refusal(reason: &Reason) -> Option<Anomaly> {
     Some(match reason {
         Reason::NameTaken(taken) => Anomaly::from_code(crate::protocol::errors::NAME_TAKEN, format!("{} binds another database", taken.name))
             .with_taken_name(&taken.name),
-        Reason::KeyConflict(_) => Anomaly::from_code(crate::protocol::errors::RETRY_KEY_REUSED, "The database id was asked for another installation"),
+        Reason::KeyConflict(_) => Anomaly::from_code(crate::protocol::errors::RETRY_KEY_REUSED, "The database id was asked for under another name"),
         Reason::Moved(moved) => Anomaly::moved(moved.pool.clone(), moved.route_generation),
-        Reason::Gone(_) => Anomaly::from_code(crate::protocol::errors::INSTALLATION_GONE, "The installation, or the database its id names, no longer exists"),
+        Reason::Gone(_) => Anomaly::from_code(crate::protocol::errors::DATABASE_GONE, "The database that the name or the id names no longer exists"),
         _ => return None,
     })
 }
@@ -424,7 +424,7 @@ fn founder_refusal(reason: &Reason) -> Option<Anomaly> {
 fn grant_refusal(reason: &Reason) -> Option<Anomaly> {
     Some(match reason {
         Reason::Unauthorized(_) => Anomaly::from_code(crate::protocol::errors::UNAUTHORIZED, "This node's authority does not cover the request"),
-        Reason::Forbidden(_) => Anomaly::from_code(crate::protocol::errors::INSTALLATION_FORBIDDEN, "The database id is another installation's, or the installation is in a pool this node may not administer"),
+        Reason::Forbidden(_) => Anomaly::from_code(crate::protocol::errors::DATABASE_FORBIDDEN, "The database id is taken, or the database is in a pool this node may not administer"),
         Reason::Unsupported(unsupported) => Anomaly::from_code(crate::protocol::errors::POOL_UNSUPPORTED, format!("The pool refused {}", unsupported.feature))
             .with_context("feature", unsupported.feature.clone().into()),
         Reason::KeyMissing(_) => Anomaly::from_code(Kind::Unavailable(rtdb_value::error::UnavailableKind::KeyMissing).code(), "Missing unit key"),

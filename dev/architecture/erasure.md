@@ -990,7 +990,7 @@ It needs all of these:
   The proof assumes the premise, RTDB cannot check it, and nothing here depends on which of the two carries it.
   Every order names the writer epoch that was frozen before the holds were read (`DropOrigin::scope_epoch`), and an order without one is refused at once (`rtdb.cell/drop-writer`).
   Whoever orders the drop of an original does three things in this order: suspend the database, look at the holds, then order the drop with the suspended epoch.
-  Bijection does so when an installation retires, and an operator's `Drop` and `DeleteInstallation` need the same.
+  Bijection does so when an installation retires, and an operator's `Drop` and `DeleteDatabase` need the same.
   `drop_selected` refuses the drop if that epoch has moved (`kernel_step::drop_writer_step`).
   A decision that read a list of holds also carries the version of the suspension's fence (`HoldDecision`), and the drop is refused if another suspension stands (`kernel_step::drop_fence_step`).
   Without it a decision from an earlier suspension would pass if its order named the new epoch.

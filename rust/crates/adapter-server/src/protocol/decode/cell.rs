@@ -1409,7 +1409,7 @@ mod tests {
             database_id: database_id.clone(),
             retry_key: retry_key.clone(),
             name: "orders".into(),
-            pool_class: "installation".into(),
+            pool_class: "data".into(),
             class: proto::DatabaseClass::Ledger.into(),
             window_micros: Some(23),
             stale_work_bound_micros: Some(2_592_000_000_000),
@@ -1423,7 +1423,7 @@ mod tests {
         assert_eq!(decoded.placement.database, database);
         assert_eq!(decoded.retry_key, retry_key);
         assert_eq!(decoded.placement.name.as_str(), "orders");
-        assert_eq!(decoded.placement.pool_class, PoolClass::parse("installation").unwrap());
+        assert_eq!(decoded.placement.pool_class, PoolClass::parse("data").unwrap());
         assert_eq!(decoded.placement.class, DatabaseClass::Ledger);
         assert_eq!(decoded.placement.custody, rtdb_history::disposal::Custody::Managed);
         let standalone = DecodedCreate::try_from(proto::CreateRequest { standalone: true, ..request.clone() }).unwrap();

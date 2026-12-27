@@ -4,21 +4,21 @@ use rtdb_domain::tenant::TenantSelector;
 use tonic::Status;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InstallationAdminAction<'a> {
+pub enum DatabaseAdminAction<'a> {
     Create {
-        installation: &'a str,
+        name: &'a str,
     },
     Delete {
-        installation: &'a str,
+        name: &'a str,
     },
 }
 
-/// Installation authorization supplied by the host that serves `rtdb.admin.v1.Admin`.
-pub trait InstallationAdminAuthority: std::fmt::Debug + Send + Sync {
+/// Database administration authorization supplied by the host that serves `rtdb.admin.v1.Admin`.
+pub trait DatabaseAdminAuthority: std::fmt::Debug + Send + Sync {
     fn authorize(
         &self,
         actor: &TenantSelector,
-        action: InstallationAdminAction<'_>,
+        action: DatabaseAdminAction<'_>,
     ) -> rtdb_value::error::Result<()>;
 }
 

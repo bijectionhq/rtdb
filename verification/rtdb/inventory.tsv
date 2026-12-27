@@ -168,7 +168,7 @@ rust/crates/adapter-api/src/typed_step.rs	w7_db_cell_sql_steps	verus	keep	r-w1-c
 rust/crates/adapter-api/src/whole_stream.rs	whole_stream	verus	keep	r-w11-adapter	When the end of a gRPC stream is the end of a whole one [spec/transaction.allium; rtdb-adapter-api]	inferred	active
 rust/crates/adapter-api/src/whole_stream/step.rs	whole_stream	verus	keep	r-w11-adapter	When the end of a gRPC stream is the end of a whole one [spec/transaction.allium; rtdb-adapter-api]	design	active
 rust/crates/adapter-server/src/admin/account_state_step.rs	account_state	verus	keep	r-w1-core	A member account opens only by the number that says Open [rtdb-adapter-server]	design	active
-rust/crates/adapter-server/src/admin/admin_step.rs	w21_c03_steps	verus	keep	r-w1-core	Installation path, message limit and exact proved account selection excluding capability bearers (w21_c03_steps)	design	active
+rust/crates/adapter-server/src/admin/admin_step.rs	w21_c03_steps	verus	keep	r-w1-core	Database administration path, message limit and exact proved account selection excluding capability bearers (w21_c03_steps)	design	active
 rust/crates/adapter-server/src/admin/cell_operator.rs	account_state	verus	keep	r-w1-core	A member account opens only by the number that says Open [rtdb-adapter-server]	design	active
 rust/crates/adapter-server/src/admin/cell_operator.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
 rust/crates/adapter-server/src/admin/cell_operator.rs	w18_c01_steps	verus	keep	r-w1-core	W18-C01: Pure decisions for pin records, metric export, place occupancy, Cell orders, sealed ranges and unit removal. (w18_c01_steps)	inferred	active
@@ -177,7 +177,7 @@ rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild_step.rs	w21_c17
 rust/crates/adapter-server/src/admin/cell_operator/order_step.rs	w18_c01_steps	verus	keep	r-w1-core	W18-C01: Pure decisions for pin records, metric export, place occupancy, Cell orders, sealed ranges and unit removal. (w18_c01_steps)	design	active
 rust/crates/adapter-server/src/admin/grant_roots.rs	w24_c12_steps	verus	keep	r-w1-core	W24-C12: Pure decisions for pool bindings, recent frames, key homes, deadline reads, transaction scans and grant edits. (w24_c12_steps)	inferred	active
 rust/crates/adapter-server/src/admin/grant_roots_step.rs	w24_c12_steps	verus	keep	r-w1-core	W24-C12: Pure decisions for pool bindings, recent frames, key homes, deadline reads, transaction scans and grant edits. (w24_c12_steps)	design	active
-rust/crates/adapter-server/src/admin/installation.rs	w24_c08_steps	verus	keep	r-w1-core	Installation admission decodes exactly one non-nil database UUID (w24_c08_steps)	inferred	active
+rust/crates/adapter-server/src/admin/database.rs	w24_c08_steps	verus	keep	r-w1-core	Database administration decodes exactly one non-nil database UUID (w24_c08_steps)	inferred	active
 rust/crates/adapter-server/src/admin/maintenance.rs	w24_c08_steps	verus	keep	r-w1-core	W24-C08: Pure decisions for whole digits, vector declarations, pool move controls, held answer names, maintenance orders and forwarded change feeds. (w24_c08_steps)	inferred	active
 rust/crates/adapter-server/src/admin/maintenance.rs	whole_stream	verus	keep	r-w11-adapter	Caller of whole_stream: When the end of a gRPC stream is the end of a whole one [spec/transaction.allium; rtdb-adapter-api]	inferred	active
 rust/crates/adapter-server/src/admin/maintenance_step.rs	w24_c08_steps	verus	keep	r-w1-core	M59 preserves each named non-nil database byte through installation, operator admission and transfer (w24_c08_steps)	design	active
@@ -13398,7 +13398,7 @@ verification/rtdb/shells/fork-reaction-version.json	-	shell	keep	eg-multi-route	
 verification/rtdb/shells/fork-settles-holders-before-rest.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/format-tags.json	-	shell	keep	r-w1-core	every reader of a tagged object checks its tag before it decodes [rtdb-log, rtdb-unit-store, rtdb-erase-ledger, rtdb-erasure, rtdb-reclaim-ledger]	design	active
 verification/rtdb/shells/founder-authority.json	-	shell	keep	eg-w8-access	Founder authority reopens and compares authenticated predecessors [rtdb-cell]	design	active
-verification/rtdb/shells/founder-installation-create.json	-	shell	keep	eg-w8-access	Admitted founder creation crosses Control placement before birth [rtdb-adapter-server]	design	active
+verification/rtdb/shells/founder-database-create.json	-	shell	keep	eg-w8-access	Admitted founder creation crosses Control placement before birth [rtdb-adapter-server]	design	active
 verification/rtdb/shells/frame-address.json	-	shell	keep	r-w1-log-link	a frame's version is its log position plus its signed offset [rtdb-writer, rtdb-tx, rtdb-history, rtdb-unit-store, rtdb-log]	design	active
 verification/rtdb/shells/frame-commitment.json	-	shell	keep	r-w3-reclaim	genesis requires the signed filter opening [rtdb-history, rtdb-keys, rtdb-unit-store, rtdb-writer, rtdb-log, rtdb-tx, rtdb-maintenance, rtdb-format, rtdb-adapter-server]	design	active
 verification/rtdb/shells/frame-extension.json	-	shell	keep	r-w1-log-link	opaque frame refusal, typed replay handover and private restore evidence [rtdb-log, rtdb-tx, rtdb-writer]	design	active

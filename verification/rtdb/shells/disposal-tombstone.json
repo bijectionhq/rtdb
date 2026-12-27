@@ -276,7 +276,7 @@
         "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
-        "an installation delete checks its hold decision against the named database": "let holds = DropHolds::ordered\\(holds, db\\)\\.map_err\\(\\|e\\| before\\(refusal\\(&e\\)\\)\\)\\?;\\s*let lo_micros"
+        "an admin delete checks its hold decision against the named database": "let holds = DropHolds::ordered\\(holds, db\\)\\.map_err\\(\\|e\\| before\\(refusal\\(&e\\)\\)\\)\\?;\\s*let lo_micros"
       }
     },
     {

@@ -58,7 +58,7 @@ pub(super) fn database_bytes(bytes: &[u8]) -> Option<[u8; 16]> {
     Some(id)
 }
 
-/// Installation and operator requests must name a database, even when the field is present.
+/// Admin and operator requests must name a database, even when the field is present.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> bytes@.len() == 16 && (exists|i: int| 0 <= i < 16 && #[trigger] bytes@[i] != 0),
     out matches Some(id) ==> id@ == bytes@,

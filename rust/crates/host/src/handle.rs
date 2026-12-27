@@ -14,7 +14,7 @@ use rtdb_cell::peer::Verdict;
 use rtdb_cell_records::records::ServingScope;
 use rtdb_cell_due::due_store::DueStore;
 #[cfg(feature = "servers")]
-use rtdb_adapter_server::cell::lifecycle::{InstallationLifecycle, PoolLifecycle};
+use rtdb_adapter_server::cell::lifecycle::{DatabaseLifecycle, PoolLifecycle};
 #[cfg(feature = "servers")]
 use rtdb_wire::admin::v1 as admin;
 use rtdb_store::register::Pool;
@@ -273,25 +273,25 @@ pub(crate) async fn bound(registers: &DueStore, pool: &Pool, name: &str) -> Resu
     Ok(observed.and_then(|observed| observed.value.serving()).map(|db| DatabaseId::from(db.0)))
 }
 
-/// What the birth of an embedded node's own installation states: a digest of its name, so every process that creates it
+/// What the birth of an embedded node's own database states: a digest of its name, so every process that creates it
 /// states the same bytes.
 #[cfg(feature = "servers")]
 fn embedded_statement(name: &str) -> [u8; 32] {
     use sha2::Digest as _;
-    sha2::Sha256::digest(handle_step::statement(b"rtdb.host/embedded-installation/v1\0", name.as_bytes())).into()
+    sha2::Sha256::digest(handle_step::statement(b"rtdb.host/embedded-database/v1\0", name.as_bytes())).into()
 }
 
 /// Creates `name` in the node's pool. A create another process won first answers the database it bound.
 #[cfg(feature = "servers")]
 async fn create(node: &NodeParts, name: &str) -> Result<DatabaseId> {
-    let request = admin::CreateInstallationRequest {
-        installation: name.to_owned(), database_id: None, statement: embedded_statement(name).to_vec(),
+    let request = admin::CreateDatabaseRequest {
+        name: name.to_owned(), database_id: None, statement: embedded_statement(name).to_vec(),
     };
     let operator = rtdb_domain::tenant::TenantSelector::Local {
         realm: node.lifecycle.realm()?, subject: rtdb_auth::ROOT_USERNAME.into(),
         incarnation: rtdb_auth::AccountIncarnation::ROOT,
     };
-    let created = node.lifecycle.create_installation(request, &operator).await;
+    let created = node.lifecycle.create_database(request, &operator).await;
     if handle_step::finds_other(created.as_ref().err().map(|error| error.is(&Kind::Conflict(ConflictKind::NameTaken)))) {
         return bound(&node.registers, node.agent.pool(), name).await?
             .ok_or_else(|| not_served(name, "another pool binds the name, or its dropped database is not disposed yet"));

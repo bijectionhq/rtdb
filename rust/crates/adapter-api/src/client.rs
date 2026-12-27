@@ -1,4 +1,4 @@
-//! The client-facing gRPC contract of `rtdb.data.v1`, `rtdb.cell.v1` and `rtdb.admin.v1`'s installation administration
+//! The client-facing gRPC contract of `rtdb.data.v1`, `rtdb.cell.v1` and `rtdb.admin.v1`'s database administration
 //! (Pass N §3.3, DEVIATIONS item 10).
 //!
 //! Pool services share an HTTP/2 connection per pool.
@@ -112,8 +112,8 @@ pub mod cell_paths {
 /// gRPC paths of `rtdb.admin.v1.Admin`.
 pub mod admin_paths {
     pub const SERVICE: &str = "rtdb.admin.v1.Admin";
-    pub const CREATE_INSTALLATION: &str = "/rtdb.admin.v1.Admin/CreateInstallation";
-    pub const DELETE_INSTALLATION: &str = "/rtdb.admin.v1.Admin/DeleteInstallation";
+    pub const CREATE_DATABASE: &str = "/rtdb.admin.v1.Admin/CreateDatabase";
+    pub const DELETE_DATABASE: &str = "/rtdb.admin.v1.Admin/DeleteDatabase";
 }
 
 pub mod operator_paths {
@@ -448,7 +448,7 @@ where
 }
 
 client!(
-    /// The client of `rtdb.admin.v1.Admin`'s installation administration, on a pool's listener.
+    /// The client of `rtdb.admin.v1.Admin`'s database administration, on a pool's listener.
     AdminClient, CheckedReplyCodec, CheckedReplyCodec::new
 );
 
@@ -459,8 +459,8 @@ where
     T::ResponseBody: Body<Data = Bytes> + Send + 'static,
     <T::ResponseBody as Body>::Error: Into<StdError> + Send,
 {
-    unary!(create_installation, admin_paths::CREATE_INSTALLATION, admin::CreateInstallationRequest, admin::Installation);
-    unary!(delete_installation, admin_paths::DELETE_INSTALLATION, admin::DeleteInstallationRequest, admin::ErasureProof);
+    unary!(create_database, admin_paths::CREATE_DATABASE, admin::CreateDatabaseRequest, admin::NamedDatabase);
+    unary!(delete_database, admin_paths::DELETE_DATABASE, admin::DeleteDatabaseRequest, admin::ErasureProof);
 }
 
 client!(
@@ -632,9 +632,9 @@ mod tests {
     async fn every_deployment_rpc_travels_on_its_own_path() {
         let (paths, service) = recording();
         let mut client = AdminClient::new(service);
-        client.create_installation(admin::CreateInstallationRequest::default()).await.unwrap_err();
-        client.delete_installation(admin::DeleteInstallationRequest::default()).await.unwrap_err();
-        assert_eq!(*paths.lock().unwrap(), [admin_paths::CREATE_INSTALLATION, admin_paths::DELETE_INSTALLATION]);
+        client.create_database(admin::CreateDatabaseRequest::default()).await.unwrap_err();
+        client.delete_database(admin::DeleteDatabaseRequest::default()).await.unwrap_err();
+        assert_eq!(*paths.lock().unwrap(), [admin_paths::CREATE_DATABASE, admin_paths::DELETE_DATABASE]);
     }
 
     #[tokio::test]
@@ -707,7 +707,7 @@ mod tests {
         for path in [cell_paths::HEADS, cell_paths::WATCH_SESSION, cell_paths::RESUME] {
             assert!(path.starts_with(&format!("/{}/", cell_paths::SERVICE)));
         }
-        for path in [admin_paths::CREATE_INSTALLATION, admin_paths::DELETE_INSTALLATION] {
+        for path in [admin_paths::CREATE_DATABASE, admin_paths::DELETE_DATABASE] {
             assert!(path.starts_with(&format!("/{}/", admin_paths::SERVICE)));
         }
     }

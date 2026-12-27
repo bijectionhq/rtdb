@@ -86,7 +86,7 @@ pub fn retirement_principal(proved_key: ActorDigest) -> String {
     format!("retire-pool.{}", rtdb_value::ordered_hex::hex_bytes(&proved_key))
 }
 
-pub fn installation_principal(actor: &TenantSelector) -> String {
+pub fn administrator_principal(actor: &TenantSelector) -> String {
     let digest: ActorDigest = Sha256::new_with_prefix(b"rtdb.authz/installed-administrator/v1\0")
         .chain_update(digest(Purpose::ReceiptOwner, actor)).finalize().into();
     format!("installed-admin.{}", rtdb_value::ordered_hex::hex_bytes(&digest))

@@ -1,4 +1,4 @@
-//! Which part of the installation administration is absent, and how a handed-on call ended.
+//! Which part of the database administration is absent, and how a handed-on call ended.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

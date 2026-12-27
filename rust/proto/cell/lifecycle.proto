@@ -88,7 +88,7 @@ message CreateRequest {
   CensusRegister census_register = 9;
   // Required. The database's class, fixed at birth and never changed.
   DatabaseClass class = 10;
-  // The placement class of the serving pools. The release classes are "cell" and "installation".
+  // The placement class of the serving pools. The deployment names its own classes, and RTDB gives none a meaning.
   // RTDB chooses an Open pool of the requested class.
   string pool_class = 11;
   reserved 12;

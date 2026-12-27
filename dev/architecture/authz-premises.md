@@ -44,8 +44,8 @@ The actor of an account, and the issued key, are supplied by the authenticated i
 The register provider supplies authoritative point reads and atomic create-if-absent, including across simultaneous Control replicas.
 The same Control row selects the exact birth and immutable Native key horizon.
 A later request body supplies no evidence for retiring that row.
-Installation configuration binds Local identities to the desk's actual realm and OIDC identities to their exact proved issuers.
-The host assembly protects the installation lifecycle port and does not expose it independently of proved administrative admission.
+The database administration configuration binds Local identities to the desk's actual realm and OIDC identities to their exact proved issuers.
+The host assembly protects the database lifecycle port and does not expose it independently of proved administrative admission.
 Deployment grants this directory's object access to Control and excludes it from pool-role listings.
 
 Each old owner authenticates the complete inventory of its authority, including empty scopes and recoverable backups.

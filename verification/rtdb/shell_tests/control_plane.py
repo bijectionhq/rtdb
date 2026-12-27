@@ -1099,7 +1099,7 @@ class ControlPlaneShellTests(ShellCase):
             "RegisterGrantRoot", "RemoveGrantRoot", "WidenGrantRoot",
         } <= commands)
         self.assertEqual(commands & (methods("admin") | methods("data") | methods("cell")), {"SwapFenceLineage"})
-        self.assertEqual(methods("admin"), {"CreateInstallation", "DeleteInstallation"})
+        self.assertEqual(methods("admin"), {"CreateDatabase", "DeleteDatabase"})
         self.assertTrue({"Create", "Drop", "Fork", "DiscardFork", "Attach", "Restore", "SealTerminal",
                          "Suspend", "Resume"} <= methods("cell"))
         client = (ROOT / "rust/crates/adapter-api/src/client.rs").read_text()
@@ -3880,8 +3880,8 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "drop-deadline", "the erasure proof encodes the drop reply and preserves its deadline",
-            "Ok(Done::Dropped(dropped)) => Ok(erasure_proof(request.installation, &dropped)),",
-            ("Ok(Done::Dropped(_)) => Ok(erasure_proof(request.installation, &proto::Dropped::default())),",),
+            "Ok(Done::Dropped(dropped)) => Ok(erasure_proof(request.name, &dropped)),",
+            ("Ok(Done::Dropped(_)) => Ok(erasure_proof(request.name, &proto::Dropped::default())),",),
         )
 
     def test_drop_paging_covers_every_unfinished_disposal_outcome(self):

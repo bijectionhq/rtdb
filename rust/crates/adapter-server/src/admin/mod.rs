@@ -1,8 +1,8 @@
-//! The passive tonic gRPC service `rtdb.admin.v1.Admin` on the pool's one HTTP/2 listener (Pass N §3.3): installation
-//! creation and deletion through the cell's lifecycle route, behind the shared admission
+//! The passive tonic gRPC service `rtdb.admin.v1.Admin` on the pool's one HTTP/2 listener (Pass N §3.3): the
+//! creation and deletion of named databases through the cell's lifecycle route, behind the shared admission
 //! ([`rtdb_grpc::admission`]). Its client is [`rtdb_adapter_api::AdminClient`].
 //!
-//! Each call is authorized by the host's installation administration grant ([`InstallationAdminAuthority`]) before it
+//! Each call is authorized by the host's database administration grant ([`DatabaseAdminAuthority`]) before it
 //! reaches the cell.
 
 use crate::dispatch::unary_route;
@@ -19,7 +19,7 @@ mod service_step;
 mod cell_operator;
 pub mod maintenance;
 
-pub mod installation;
+pub mod database;
 pub mod grant_roots;
 
 use std::{
@@ -27,8 +27,8 @@ use std::{
 };
 
 use rtdb_domain::tenant::TenantSelector;
-use crate::admin::installation::{InstallationAdminAction, InstallationAdminAuthority, database_id};
-use crate::cell::lifecycle::InstallationLifecycle;
+use crate::admin::database::{DatabaseAdminAction, DatabaseAdminAuthority, database_id};
+use crate::cell::lifecycle::DatabaseLifecycle;
 use rtdb_grpc::admission::{Admitted, AdmittedRoutes, Route};
 use rtdb_value::{ending::{Stop, WriteState}, error::Anomaly};
 use rtdb_wire::admin::v1 as proto;
@@ -48,13 +48,13 @@ use crate::protocol::{
 const MAX_MESSAGE_BYTES: usize = admin_step::message_limit();
 
 
-/// What the installation administration drives; an absent part refuses its calls `Unsupported`.
+/// What the database administration drives; an absent part refuses its calls `Unsupported`.
 #[derive(Clone, Default)]
 pub struct AdminRoutes {
-    /// The cell lifecycle route used to create and drop installations.
-    pub lifecycle: Option<Arc<dyn InstallationLifecycle>>,
-    /// The host's installation administration grant.
-    pub authority: Option<Arc<dyn InstallationAdminAuthority>>,
+    /// The cell lifecycle route used to create and drop databases.
+    pub lifecycle: Option<Arc<dyn DatabaseLifecycle>>,
+    /// The host's database administration grant.
+    pub authority: Option<Arc<dyn DatabaseAdminAuthority>>,
 }
 
 /// The passive tonic service of `rtdb.admin.v1.Admin`. The listener serves it only behind its admission
@@ -68,43 +68,43 @@ impl AdminService {
     }
 
     /// The lifecycle route, once the host's grant admits `action` for the call's principal.
-    fn admit(&self, admitted: &Admitted, action: InstallationAdminAction<'_>) -> Result<(Arc<dyn InstallationLifecycle>, TenantSelector), Status> {
+    fn admit(&self, admitted: &Admitted, action: DatabaseAdminAction<'_>) -> Result<(Arc<dyn DatabaseLifecycle>, TenantSelector), Status> {
         let (authority, lifecycle) = service_step::both_parts(self.0.authority.as_ref(), self.0.lifecycle.clone()).map_err(unserved)?;
         let principal = admitted.principal();
-        let deny = || crate::protocol::status::forbidden_status("Installation administration requires proved configured authority");
+        let deny = || crate::protocol::status::forbidden_status("Database administration requires proved configured authority");
         admin_step::configured_account(principal.capability(), principal.proved_account()).ok_or_else(deny)?;
         let realm = lifecycle.realm().map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
         let actor = principal.stable_actor(&realm).ok_or_else(deny)?;
         authority.authorize(&actor, action).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
-        if let InstallationAdminAction::Delete { installation } = action {
-            principal.require_erasure(installation).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
+        if let DatabaseAdminAction::Delete { name } = action {
+            principal.require_erasure(name).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
         }
         Ok((lifecycle, actor))
     }
 
-    async fn create_installation(&self, request: Request<proto::CreateInstallationRequest>) -> Result<Response<proto::Installation>, WriteStatus> {
-        let before = |status| WriteStatus::before(Verb::CreateInstallation, status);
+    async fn create_database(&self, request: Request<proto::CreateDatabaseRequest>) -> Result<Response<proto::NamedDatabase>, WriteStatus> {
+        let before = |status| WriteStatus::before(Verb::CreateDatabase, status);
         let admitted = Admitted::of(&request).map_err(before)?;
         let request = request.into_inner();
-        let (lifecycle, actor) = self.admit(&admitted, InstallationAdminAction::Create { installation: &request.installation }).map_err(before)?;
+        let (lifecycle, actor) = self.admit(&admitted, DatabaseAdminAction::Create { name: &request.name }).map_err(before)?;
         request.database_id.as_deref().map(database_id).transpose().map_err(before)?;
-        let created = admitted.cancellation().run_until_cancelled(lifecycle.create_installation(request, &actor)).await;
-        written(Verb::CreateInstallation, created)
+        let created = admitted.cancellation().run_until_cancelled(lifecycle.create_database(request, &actor)).await;
+        written(Verb::CreateDatabase, created)
     }
 
-    async fn delete_installation(&self, request: Request<proto::DeleteInstallationRequest>) -> Result<Response<proto::ErasureProof>, WriteStatus> {
-        let before = |status| WriteStatus::before(Verb::DeleteInstallation, status);
+    async fn delete_database(&self, request: Request<proto::DeleteDatabaseRequest>) -> Result<Response<proto::ErasureProof>, WriteStatus> {
+        let before = |status| WriteStatus::before(Verb::DeleteDatabase, status);
         let admitted = Admitted::of(&request).map_err(before)?;
         let request = request.into_inner();
-        let (lifecycle, actor) = self.admit(&admitted, InstallationAdminAction::Delete { installation: &request.installation }).map_err(before)?;
-        let proof = admitted.cancellation().run_until_cancelled(lifecycle.delete_installation(request, &actor)).await;
-        written(Verb::DeleteInstallation, proof)
+        let (lifecycle, actor) = self.admit(&admitted, DatabaseAdminAction::Delete { name: &request.name }).map_err(before)?;
+        let proof = admitted.cancellation().run_until_cancelled(lifecycle.delete_database(request, &actor)).await;
+        written(Verb::DeleteDatabase, proof)
     }
 }
 
 fn unserved(absent: Absent) -> Status {
-    unsupported_status("admin.installations", match absent {
-        Absent::Authority => "Installation administration is not granted on this listener",
+    unsupported_status("admin.databases", match absent {
+        Absent::Authority => "Database administration is not granted on this listener",
         Absent::Lifecycle => "The cell lifecycle is not served on this listener",
     })
 }
@@ -143,11 +143,11 @@ impl AdmittedRoutes for AdminService {
 
 /// The one reading of a path, by which a call is both admitted and dispatched.
 fn call_at(path: &str) -> Option<admin_step::Call> {
-    admin_step::call_named(path == admin_paths::CREATE_INSTALLATION, path == admin_paths::DELETE_INSTALLATION)
+    admin_step::call_named(path == admin_paths::CREATE_DATABASE, path == admin_paths::DELETE_DATABASE)
 }
 
 fn unimplemented() -> http::Response<Body> {
-    unsupported_status("admin.method", "Unknown installation method").into_http()
+    unsupported_status("admin.method", "Unknown database administration method").into_http()
 }
 
 crate::dispatch::http_service!(AdminService);
@@ -160,9 +160,9 @@ impl AdminService {
         let service = self.clone();
         match call_at(request.uri().path()) {
             Some(admin_step::Call::Create) =>
-                unary_route!(service, request, create_installation, proto::CreateInstallationRequest, proto::Installation, CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
+                unary_route!(service, request, create_database, proto::CreateDatabaseRequest, proto::NamedDatabase, CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
             Some(admin_step::Call::Delete) =>
-                unary_route!(service, request, delete_installation, proto::DeleteInstallationRequest, proto::ErasureProof, CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
+                unary_route!(service, request, delete_database, proto::DeleteDatabaseRequest, proto::ErasureProof, CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
             None => {
                 let answer = unimplemented();
                 Box::pin(async move { Ok(answer) })
@@ -176,12 +176,12 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn an_installation_call_that_requires_an_unknown_feature_is_refused_by_its_name() {
+    async fn a_database_call_that_requires_an_unknown_feature_is_refused_by_its_name() {
         use crate::protocol::{proto::refusal::Reason, status::decode_status_refusal};
         use rtdb_adapter_api::requirement::REQUIRE_HEADER;
 
         let service = AdminService::new(AdminRoutes::default());
-        for path in [admin_paths::CREATE_INSTALLATION, admin_paths::DELETE_INSTALLATION] {
+        for path in [admin_paths::CREATE_DATABASE, admin_paths::DELETE_DATABASE] {
             let request = http::Request::post(path).header(REQUIRE_HEADER, "typed.describe, typed.future").body(Body::empty()).unwrap();
             let response = service.dispatch(request).await.unwrap();
             let status = Status::from_header_map(response.headers()).expect("a refused call has its status in the headers");
@@ -192,7 +192,7 @@ mod tests {
     }
 
     #[test]
-    fn a_proved_bearer_cannot_act_as_an_installation_administrator() {
+    fn a_proved_bearer_cannot_act_as_a_database_administrator() {
         use admin_step::configured_account;
         assert_eq!(configured_account(Some(7), Some(3)), None);
         assert_eq!(configured_account(Some(7), None::<u8>), None);
@@ -201,9 +201,9 @@ mod tests {
     }
 
     #[test]
-    fn only_the_installation_rpcs_are_admitted_on_the_pool_listener() {
-        assert_eq!(AdminService::route(admin_paths::CREATE_INSTALLATION), Some(Route::Ordinary));
-        assert_eq!(AdminService::route(admin_paths::DELETE_INSTALLATION), Some(Route::Ordinary));
+    fn only_the_database_rpcs_are_admitted_on_the_pool_listener() {
+        assert_eq!(AdminService::route(admin_paths::CREATE_DATABASE), Some(Route::Ordinary));
+        assert_eq!(AdminService::route(admin_paths::DELETE_DATABASE), Some(Route::Ordinary));
         assert_eq!(AdminService::route(rtdb_adapter_api::operator_paths::READ_GRANT_ROOTS), None);
     }
 }

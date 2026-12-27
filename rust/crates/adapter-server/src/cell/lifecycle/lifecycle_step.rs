@@ -1,4 +1,4 @@
-//! What a request for an installation names, and which limit a refusal names.
+//! What a request for a database names, and which limit a refusal names.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

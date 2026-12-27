@@ -74,6 +74,6 @@ pub(super) fn held_right<T>(held: bool, right: T) -> Option<T> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (administrators > 0 || creators > 0),
 ))]
-pub(super) fn installation_enabled(administrators: usize, creators: usize) -> bool {
+pub(super) fn database_admin_enabled(administrators: usize, creators: usize) -> bool {
     administrators != 0 || creators != 0
 }

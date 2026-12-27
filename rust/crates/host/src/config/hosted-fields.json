@@ -20,9 +20,9 @@
   }},
   "censusClientRoots": [true],
   "compactor": {"threads": true},
+  "databaseAdminPrincipals": [true],
+  "databaseCreatePrincipals": [true],
   "defaultTz": true,
-  "installationAdminPrincipals": [true],
-  "installationCreatePrincipals": [true],
   "diskCache": {"path": true, "maxSizeBytes": true, "maxSizeRatio": true},
   "domainStorage": {
     "collectionInterval": true, "jobInterval": true,

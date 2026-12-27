@@ -1064,7 +1064,7 @@ rust/crates/adapter-server/src/admin/grant_roots.rs	invalid	shell	renders the in
 rust/crates/adapter-server/src/admin/grant_roots.rs	published	shell	serializes the ordered root entries and maps encoding failures
 rust/crates/adapter-server/src/admin/grant_roots.rs	read	shell	fetches the published set from the read port and encodes it
 rust/crates/adapter-server/src/admin/grant_roots.rs	transition	shell	translates the wire edit and decodes its requested fields in order
-rust/crates/adapter-server/src/admin/installation.rs	database_id	shell	maps named_database rejection to the installation RPC status
+rust/crates/adapter-server/src/admin/database.rs	database_id	shell	maps named_database rejection to the admin RPC status
 rust/crates/adapter-server/src/admin/maintenance.rs	alpn	shell	names the maintenance protocol of the peer listener
 rust/crates/adapter-server/src/admin/maintenance.rs	apply	shell	rechecks the Control registration before the one named effect; reports_flush decides the answer; open callees: transfer (this file)
 rust/crates/adapter-server/src/admin/maintenance.rs	dispatch	shell	the node refuses unknown features and paths before it routes Apply; Control rechecks the operator permit before the one unary call
@@ -1072,8 +1072,8 @@ rust/crates/adapter-server/src/admin/maintenance.rs	serve	shell	admits the regis
 rust/crates/adapter-server/src/admin/maintenance.rs	transfer	shell	database_bytes and transfer decide; moves or parks the database
 rust/crates/adapter-server/src/admin/mod.rs	admit	shell	configured_account checks the principal before lifecycle actor lookup, host authorization and the additional erasure check on delete
 rust/crates/adapter-server/src/admin/mod.rs	call_at	shell	compares the path with the two served paths and hands them to call_named
-rust/crates/adapter-server/src/admin/mod.rs	create_installation	shell	admits the call, runs the lifecycle route until cancelled and maps its answer
-rust/crates/adapter-server/src/admin/mod.rs	delete_installation	shell	admits the call, runs the lifecycle route until cancelled and maps its answer
+rust/crates/adapter-server/src/admin/mod.rs	create_database	shell	admits the call, runs the lifecycle route until cancelled and maps its answer
+rust/crates/adapter-server/src/admin/mod.rs	delete_database	shell	admits the call, runs the lifecycle route until cancelled and maps its answer
 rust/crates/adapter-server/src/admin/mod.rs	dispatch	shell	refuses unknown features, then runs the handler of the call that call_named names
 rust/crates/adapter-server/src/admin/mod.rs	refusal	shell	picks the wire form of a refusal by whether the path names a write verb
 rust/crates/adapter-server/src/admin/mod.rs	route	shell	call_named decides; both calls take the ordinary route
@@ -1443,9 +1443,9 @@ rust/crates/adapter-server/src/cell/lifecycle.rs	bind	shell	binds a capability o
 rust/crates/adapter-server/src/cell/lifecycle.rs	binding_refusal	shell	maps each refusal of its group to its anomaly
 rust/crates/adapter-server/src/cell/lifecycle.rs	busy_refusal	shell	maps each refusal of its group to its anomaly
 rust/crates/adapter-server/src/cell/lifecycle.rs	create	shell	one order; another kind of answer is refused
-rust/crates/adapter-server/src/cell/lifecycle.rs	create_installation	shell	one create between two checks of the actor
+rust/crates/adapter-server/src/cell/lifecycle.rs	create_database	shell	one create between two checks of the actor
 rust/crates/adapter-server/src/cell/lifecycle.rs	custody_seal	shell	decodes a seal where there is one; exact_evidence decides
-rust/crates/adapter-server/src/cell/lifecycle.rs	delete_installation	shell	certified: names_writer decides; one drop between two checks of the actor
+rust/crates/adapter-server/src/cell/lifecycle.rs	delete_database	shell	certified: names_writer decides; one drop between two checks of the actor
 rust/crates/adapter-server/src/cell/lifecycle.rs	discard_fork	shell	one order; another kind of answer is refused
 rust/crates/adapter-server/src/cell/lifecycle.rs	drop_database	shell	one order; another kind of answer is refused
 rust/crates/adapter-server/src/cell/lifecycle.rs	erasure_proof	shell	puts each value in the field that names it
@@ -1470,8 +1470,8 @@ rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	authorize_copy_parent	sh
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	birth_seed	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	caller_proof	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	chosen_id	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	create_installation	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	delete_installation	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
+rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	create_database	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
+rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	delete_database	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	desk_refusal	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	discard_of_ended	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	dispatch	shell	Builds each desk request under its own order and reach checks, replays through replay_parent, replay_end and fork_replay_terms_conflict, and renders the selected receipt
@@ -1480,7 +1480,7 @@ rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	fork_discard_order	shell
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	fork_end_fate	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	fork_time_lower	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	fresh_receipt_key	shell	builds the value from its own arguments; open callees: now_millis (this file)
-rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	installation_realm	shell	passes the call on with its own arguments; open callees: cell (adapter-server/src/data/adapter/publication.rs)
+rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	administrator_realm	shell	passes the call on with its own arguments; open callees: cell (adapter-server/src/data/adapter/publication.rs)
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	installed	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	kept_evidence	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	new	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
@@ -1509,7 +1509,7 @@ rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	render_terminal_replay	s
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	render_terminal_sealed	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	replay_refusal	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	require_copy_parent	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	require_current_installation_actor	shell	the records' require_current_actor decides; open callees: require_current_actor (cell-records/src/records/terminal_principal_revocations.rs), cell (adapter-server/src/data/adapter/publication.rs)
+rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	require_current_administrator	shell	the records' require_current_actor decides; open callees: require_current_actor (cell-records/src/records/terminal_principal_revocations.rs), cell (adapter-server/src/data/adapter/publication.rs)
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	require_own_birth	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	require_own_name	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	require_own_order	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
@@ -5391,7 +5391,7 @@ rust/crates/cell/src/control.rs	choose_pool	shell	thin control wrapper delegatin
 rust/crates/cell/src/control.rs	claim_route	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	commission	shell	opens the founder authority and passes a missing one on to found
 rust/crates/cell/src/control.rs	commission_genesis_database	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
-rust/crates/cell/src/control.rs	create_installation	shell	data_pool and require_live_node decide; then the request is admitted; open callees: require_live_node (this file), wall_millis (cell-records/src/timing.rs)
+rust/crates/cell/src/control.rs	create_database	shell	data_pool and require_live_node decide; then the request is admitted; open callees: require_live_node (this file), wall_millis (cell-records/src/timing.rs)
 rust/crates/cell/src/control.rs	create_placed	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	created_reply	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	declared_bound	shell	reads the birth record and the genesis declaration; control_w34_step judges both answers
@@ -7294,7 +7294,7 @@ rust/crates/cell/src/peer/control_client.rs	bind_original_receipt_birth	shell	pe
 rust/crates/cell/src/peer/control_client.rs	birth_key	shell	peer calls to Control and the pairing of answers; control_client_step and heard_step decide what is asked, known and told
 rust/crates/cell/src/peer/control_client.rs	claim_route	shell	peer calls to Control and the pairing of answers; control_client_step and heard_step decide what is asked, known and told
 rust/crates/cell/src/peer/control_client.rs	create	shell	peer calls to Control and the pairing of answers; control_client_step and heard_step decide what is asked, known and told
-rust/crates/cell/src/peer/control_client.rs	create_installation	shell	peer calls to Control and the pairing of answers; control_client_step and heard_step decide what is asked, known and told
+rust/crates/cell/src/peer/control_client.rs	create_database	shell	peer calls to Control and the pairing of answers; control_client_step and heard_step decide what is asked, known and told
 rust/crates/cell/src/peer/control_client.rs	from	shell	peer calls to Control and the pairing of answers; control_client_step and heard_step decide what is asked, known and told
 rust/crates/cell/src/peer/control_client.rs	hear_swept	shell	peer calls to Control and the pairing of answers; control_client_step and heard_step decide what is asked, known and told
 rust/crates/cell/src/peer/control_client.rs	new	shell	peer calls to Control and the pairing of answers; control_client_step and heard_step decide what is asked, known and told
@@ -19355,9 +19355,9 @@ rust/crates/host/src/config/authentication.rs	edit_membership	shell	Resolves SQL
 rust/crates/host/src/config/authentication.rs	endpoint_host	shell	parses one exact host name or IP literal
 rust/crates/host/src/config/authentication.rs	grant_access	shell	Maps the four YAML access spellings to the grant enum.
 rust/crates/host/src/config/authentication.rs	grant_scope	shell	Decodes nonempty label strings and rejects unused fields.
-rust/crates/host/src/config/authentication.rs	installation_administrators	shell	Builds the installation authority when either selector set is populated.
-rust/crates/host/src/config/authentication.rs	installation_selector	shell	Parses a typed local or issuer identity from YAML.
-rust/crates/host/src/config/authentication.rs	installation_selectors	shell	Collects configured principals for TenantSelectors validation.
+rust/crates/host/src/config/authentication.rs	database_administrators	shell	Builds the database administration authority when either selector set is populated.
+rust/crates/host/src/config/authentication.rs	administrator_selector	shell	Parses a typed local or issuer identity from YAML.
+rust/crates/host/src/config/authentication.rs	administrator_selectors	shell	Collects configured principals for TenantSelectors validation.
 rust/crates/host/src/config/authentication.rs	issuer_anchors	shell	reads the pinned certificates; bundle_fits bounds them
 rust/crates/host/src/config/authentication.rs	issuer_url	shell	parses the issuer URL and passes its parts to issuer_admitted
 rust/crates/host/src/config/authentication.rs	local_account	shell	Parses the incarnation and constructs the password hash selected by password_kind.
@@ -31925,7 +31925,7 @@ rust/crates/trust/src/access.rs	try_from	shell	base64-decodes SPKI bytes and del
 rust/crates/trust/src/actor.rs	authority_revocation	shell	projects PermitOrigin and delegates to verified actor::layout::of_authority
 rust/crates/trust/src/actor.rs	configured_grant	shell	projects LabelCoverage and delegates to verified actor::layout::of_grant
 rust/crates/trust/src/actor.rs	digest	shell	selects domain prefix and delegates to verified actor::layout::of_actor
-rust/crates/trust/src/actor.rs	installation_principal	shell	hashes actor digest with Sha256 and formats hex
+rust/crates/trust/src/actor.rs	administrator_principal	shell	hashes actor digest with Sha256 and formats hex
 rust/crates/trust/src/actor.rs	lifecycle_principal	shell	hashes stable member and actor digest with Sha256 and formats hex
 rust/crates/trust/src/admin.rs	activate_signer	shell	checks verified root_change::activation and signer_custody_matches around custody stage/open
 rust/crates/trust/src/admin.rs	apply	shell	checks verified root_change::follows and publishes conditional RootSet transition

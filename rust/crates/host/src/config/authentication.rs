@@ -320,54 +320,54 @@ fn login_method(name: &str) -> Result<Method> {
 
 #[cfg(feature = "servers")]
 #[derive(Debug)]
-struct InstallationAdministrators {
+struct DatabaseAdministrators {
     administrators: BTreeSet<rtdb_domain::tenant::TenantSelector>,
     creators: BTreeSet<rtdb_domain::tenant::TenantSelector>,
 }
 
 #[cfg(feature = "servers")]
-impl rtdb_adapter_server::admin::installation::InstallationAdminAuthority for InstallationAdministrators {
+impl rtdb_adapter_server::admin::database::DatabaseAdminAuthority for DatabaseAdministrators {
     fn authorize(
-        &self, actor: &rtdb_domain::tenant::TenantSelector, action: rtdb_adapter_server::admin::installation::InstallationAdminAction<'_>,
+        &self, actor: &rtdb_domain::tenant::TenantSelector, action: rtdb_adapter_server::admin::database::DatabaseAdminAction<'_>,
     ) -> Result<()> {
         if self.administrators.contains(actor)
-            || matches!(action, rtdb_adapter_server::admin::installation::InstallationAdminAction::Create { .. }) && self.creators.contains(actor)
+            || matches!(action, rtdb_adapter_server::admin::database::DatabaseAdminAction::Create { .. }) && self.creators.contains(actor)
         {
             return Ok(());
         }
-        Err(rtdb_value::error::Anomaly::from_code(crate::errors::INSTALLATION_ADMIN_PRINCIPAL, "The authenticated principal has no installation administration grant"))
+        Err(rtdb_value::error::Anomaly::from_code(crate::errors::DATABASE_ADMIN_PRINCIPAL, "The authenticated principal has no database administration grant"))
     }
 }
 
 /// Parses an explicit host grant. Flight verifies the credential and scope before applying it.
 #[cfg(feature = "servers")]
-pub(super) fn installation_administrators(
+pub(super) fn database_administrators(
     administrators: Option<Vec<Yaml>>,
     creators: Option<Vec<Yaml>>,
-) -> Result<Option<std::sync::Arc<dyn rtdb_adapter_server::admin::installation::InstallationAdminAuthority>>> {
-    let administrators = installation_selectors("installationAdminPrincipals", administrators)?;
-    let creators = installation_selectors("installationCreatePrincipals", creators)?;
-    Ok(step::installation_enabled(administrators.len(), creators.len()).then(|| {
-        std::sync::Arc::new(InstallationAdministrators { administrators, creators }) as std::sync::Arc<dyn rtdb_adapter_server::admin::installation::InstallationAdminAuthority>
+) -> Result<Option<std::sync::Arc<dyn rtdb_adapter_server::admin::database::DatabaseAdminAuthority>>> {
+    let administrators = administrator_selectors("databaseAdminPrincipals", administrators)?;
+    let creators = administrator_selectors("databaseCreatePrincipals", creators)?;
+    Ok(step::database_admin_enabled(administrators.len(), creators.len()).then(|| {
+        std::sync::Arc::new(DatabaseAdministrators { administrators, creators }) as std::sync::Arc<dyn rtdb_adapter_server::admin::database::DatabaseAdminAuthority>
     }))
 }
 
 #[cfg(feature = "servers")]
-fn installation_selectors(
+fn administrator_selectors(
     field: &str, values: Option<Vec<Yaml>>,
 ) -> Result<BTreeSet<rtdb_domain::tenant::TenantSelector>> {
     use rtdb_domain::tenant::TenantSelectors;
 
     let mut principals = BTreeSet::new();
     for value in values.into_iter().flatten() {
-        principals.insert(installation_selector(field, value)?);
+        principals.insert(administrator_selector(field, value)?);
     }
     if principals.is_empty() { return Ok(principals); }
     TenantSelectors::try_from(principals).map(BTreeSet::from)
 }
 
 #[cfg(feature = "servers")]
-fn installation_selector(field: &str, value: Yaml) -> Result<rtdb_domain::tenant::TenantSelector> {
+fn administrator_selector(field: &str, value: Yaml) -> Result<rtdb_domain::tenant::TenantSelector> {
     use rtdb_domain::{names::CellName, tenant::TenantSelector};
 
     let mut selector = YamlFields::new(value, field)?;
@@ -390,13 +390,13 @@ fn installation_selector(field: &str, value: Yaml) -> Result<rtdb_domain::tenant
 }
 
 #[cfg(all(test, feature = "servers"))]
-mod installation_tests {
+mod administration_tests {
     use super::*;
-    use rtdb_adapter_server::admin::installation::InstallationAdminAction::{Create, Delete};
+    use rtdb_adapter_server::admin::database::DatabaseAdminAction::{Create, Delete};
     use rtdb_domain::tenant::TenantSelector;
 
     #[test]
-    fn installation_grants_distinguish_issuer_realm_and_action() {
+    fn administration_grants_distinguish_issuer_realm_and_action() {
         let issuer = |issuer: &str| TenantSelector::Oidc { issuer: issuer.into(), subject: "operator".into() };
         let reassigned = |realm: &str, incarnation| TenantSelector::Local {
             realm: realm.to_owned().try_into().unwrap(), subject: "operator".into(), incarnation: AccountIncarnation::from_bytes([incarnation; 16]),
@@ -404,9 +404,9 @@ mod installation_tests {
         let local = |realm: &str| reassigned(realm, 1);
         let Yaml::Sequence(admins) = serde_yaml::from_str("[{kind: oidc, issuer: 'https://one.example', subject: operator}]").unwrap() else { panic!() };
         let Yaml::Sequence(creators) = serde_yaml::from_str("[{kind: local, realm: one, subject: operator, incarnation: 01010101-0101-0101-0101-010101010101}]").unwrap() else { panic!() };
-        let authority = installation_administrators(Some(admins), Some(creators)).unwrap().unwrap();
-        let create = Create { installation: "ledger" };
-        let delete = Delete { installation: "ledger" };
+        let authority = database_administrators(Some(admins), Some(creators)).unwrap().unwrap();
+        let create = Create { name: "ledger" };
+        let delete = Delete { name: "ledger" };
         assert!(authority.authorize(&issuer("https://one.example"), delete).is_ok());
         assert!(authority.authorize(&issuer("https://two.example"), create).is_err());
         assert!(authority.authorize(&local("one"), create).is_ok());

@@ -114,7 +114,7 @@ pub(super) fn created_id(bytes: &[u8]) -> Option<[u8; 16]> {
     Some(id)
 }
 
-/// What an installation states before its digest: the domain, and then the name.
+/// What a database states before its digest: the domain, and then the name.
 #[cfg_attr(not(feature = "servers"), allow(dead_code))]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == domain@ + name@))]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

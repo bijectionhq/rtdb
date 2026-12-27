@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for Parquet page spans, sealed read bindings, checkpoint rotations, certificate issuance, column charges and installation calls.",
+  "summary": "Pure decisions for Parquet page spans, sealed read bindings, checkpoint rotations, certificate issuance, column charges and database administration calls.",
   "caller_sources": [
     "rust/crates/format/src/parquet/pages.rs",
     "rust/crates/adapter-api/src/evidence/read_selection.rs",
@@ -68,7 +68,7 @@
     "proof::laws::a_certificate_answers_one_kind_of_read": "verification/verus/w22_c09_steps/laws.rs",
     "proof::laws::a_seal_keeps_its_digest": "verification/verus/w22_c09_steps/laws.rs",
     "proof::laws::a_reused_oid_retains_its_name": "verification/verus/w22_c09_steps/laws.rs",
-    "proof::laws::installation_cancellation_is_never_an_answer": "verification/verus/w22_c09_steps/laws.rs",
+    "proof::laws::admin_cancellation_is_never_an_answer": "verification/verus/w22_c09_steps/laws.rs",
     "proof::laws::what_was_told_is_read": "verification/verus/w22_c09_steps/laws.rs",
     "proof::laws::coverage_requires_held_decisions": "verification/verus/w22_c09_steps/laws.rs",
     "proof::laws::each_allocation_is_charged": "verification/verus/w22_c09_steps/laws.rs",

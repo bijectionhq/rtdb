@@ -633,7 +633,7 @@ message Refusal {
   // NOT_APPLIED therefore requires that the writer compared the key's receipt. A refusal raised before that comparison,
   // whatever its reason, is MAY_HAVE_APPLIED: resolve it by retrying the same request under the same key and principal.
   // A lifecycle order (Create, Drop, Fork, DiscardFork, Attach, Restore, SealTerminal, Suspend, Resume, RetirePool and the
-  // two installation orders) also speaks of every attempt at it. NOT_APPLIED there means that RTDB knows that no attempt was
+  // two orders of rtdb.admin.v1) also speaks of every attempt at it. NOT_APPLIED there means that RTDB knows that no attempt was
   // ever recorded, or that the recorded decision is that the order did nothing. In every other case, whatever the reason, it
   // is MAY_HAVE_APPLIED: the caller, its grant or the pool can have changed after an earlier attempt took effect. Send the
   // same request again under the same key with a chain that admits it. A replay (LIFECYCLE_MODE_REPLAY_ONLY) orders nothing,

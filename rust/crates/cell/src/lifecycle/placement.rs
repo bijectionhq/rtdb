@@ -56,13 +56,13 @@ impl<A> PlacedCreate<A> {
 pub trait BirthPlacement: Send + Sync {
     async fn create(&self, order: &ReceiptKey, request: PlacedCreate, proof: CallerProof) -> std::result::Result<LifecycleOutcome, OrderRefused>;
     /// Its receipt has a key of its own for every call, so a refusal says nothing about an earlier call.
-    async fn create_installation(&self, order: &ReceiptKey, request: InstallationCreate) -> Result<LifecycleOutcome>;
+    async fn create_database(&self, order: &ReceiptKey, request: DatabaseCreate) -> Result<LifecycleOutcome>;
     async fn attach(&self, request: PlacedAttach) -> std::result::Result<LifecycleOutcome, OrderRefused>;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct InstallationCreate {
+pub struct DatabaseCreate {
     pub name: DatabaseName,
     pub database: Db,
     /// The caller named `database`. Otherwise the pool planned it for this call alone.
@@ -71,16 +71,16 @@ pub struct InstallationCreate {
     pub statement: BirthStatement,
 }
 
-impl InstallationCreate {
+impl DatabaseCreate {
     /// Admits the exact founder request that `node`, a live member of `pool`, brought. The certificate proves the pool. The
     /// account is the node's word, because it proved itself to the node alone.
     pub async fn admit(self, desk: &LifecycleDesk, pool: Pool, node: NodeId, order: &ReceiptKey, now: i64) -> Result<LifecycleOutcome> {
         if !placement_step::names_database(self.database.0.as_u128()) {
-            return Err(Anomaly::from_code(rtdb_head_look::errors::DATABASE_ID, "An installation needs a nonzero database ID"));
+            return Err(Anomaly::from_code(rtdb_head_look::errors::DATABASE_ID, "A database needs a nonzero database ID"));
         }
-        let principal = rtdb_trust::actor::installation_principal(&self.actor);
+        let principal = rtdb_trust::actor::administrator_principal(&self.actor);
         if matches!(self.actor, TenantSelector::CapabilityKey { .. }) || order.principal != principal {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "The installation authority is unavailable"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "The administration authority is unavailable"));
         }
         let records = desk.records();
         let cell = desk.cell();
@@ -99,7 +99,7 @@ impl InstallationCreate {
             census: CensusRegister::ungrouped(),
             custody_edep: None,
             audience,
-            // An installation's audience is its proved account, which takes Erase and Export from configured grants.
+            // The audience is the administrator's proved account, which takes Erase and Export from configured grants.
             ceilings: rtdb_domain::tenant::ExplicitCeilings::NONE,
         };
         let outcome = desk.admit_placed(&caller, order, now, request, node).await;

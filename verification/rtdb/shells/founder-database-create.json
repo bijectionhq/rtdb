@@ -1,0 +1,34 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"],
+      "require": {
+        "The admitted Admin Create goes to the Control placement port": "(?s)async fn create_database\\(.*?let req = DatabaseCreate \\{\\s*name, database: planned, id_chosen: request\\.database_id\\.is_some\\(\\), actor: actor\\.clone\\(\\), statement,\\s*\\};\\s*match self\\.placement\\.create_database\\(&key, req\\)\\.await"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/control.rs"],
+      "require": {
+        "The receiving Control requires a live node and selects the pool from its certified identity": "(?s)async fn create_database\\(&self, peer: Certified,.*?let pool = rtdb_cell_records::pool_name::data_pool\\(peer\\.scope\\.pool\\(\\)\\)\\?;\\s*self\\.plane\\.require_live_node\\(&peer, &pool\\)\\.await\\?;.*?request\\.admit\\(&self\\.plane\\.desk, pool, NodeId::new\\(peer\\.node\\.to_string\\(\\)\\), &order, now\\)\\.await"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/lifecycle/placement.rs"],
+      "require": {
+        "The receiving Control binds founder access and settlement to the same current receipt actor": "(?s)impl DatabaseCreate \\{.*?let principal = rtdb_trust::actor::administrator_principal\\(&self\\.actor\\);\\s*if matches!\\(self\\.actor, TenantSelector::CapabilityKey \\{ \\.\\. \\}\\) \\|\\| order\\.principal != principal \\{\\s*return Err.*?records\\.require_current_actor\\(cell, &self\\.actor\\)\\.await\\?;\\s*let audience = TenantSelectors::provision\\(self\\.actor\\.clone\\(\\), None\\)\\?;\\s*let caller = CallerScope::Pool \\{ principal, pool: pool\\.clone\\(\\) \\};.*?let outcome = desk\\.admit_placed\\(&caller, order, now, request, node\\)\\.await;\\s*records\\.require_current_actor\\(cell, &self\\.actor\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*outcome"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/agent/pool_acts.rs"],
+      "require": {
+        "A pool desk refuses Create before local dispatch": "(?s)fn only_control\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(rtdb_cell_records::errors::CONTROL_POOL,.*?async fn dispatch\\(.*?if matches!\\(&act, LifecycleAct::Create \\{ \\.\\. \\}\\) \\{\\s*return Err\\(only_control\\(\\)\\);.*?let \\(acts, presence\\) = self\\.local\\(pool\\)\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/lifecycle/desk.rs"],
+      "require": {
+        "Create never participates in same-pool writer forwarding": "(?s)fn follows_pool_writer\\(&self\\) -> bool \\{\\s*match self \\{\\s*Self::RetirePool \\{ \\.\\. \\} \\| Self::Create \\{ \\.\\. \\}[^=]*=> false,"
+      }
+    }
+  ]
+}

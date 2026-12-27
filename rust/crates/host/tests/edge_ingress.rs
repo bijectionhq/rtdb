@@ -323,7 +323,7 @@ async fn one_edge_port_splices_pgwire_and_relays_authorized_http2_rpcs() {
     settings.configuration.grpc = Some(Default::default());
     settings.configuration.pgwire = Some(Default::default());
     settings.configuration.auth = rtdb_auth::AuthConfig::SingleRootUser { password: rtdb_auth::Secret::new("secret") };
-    settings.pool_class = Some(rtdb_cell_records::pool_class::PoolClass::parse("installation").unwrap());
+    settings.pool_class = Some(rtdb_cell_records::pool_class::PoolClass::parse("data").unwrap());
     let (node, driver) = assemble(node, media.providers("pool-a").await.unwrap()).await.unwrap();
     let node_run = tokio::spawn(driver.run());
     for handle in [&control, &node] {

@@ -62043,7 +62043,7 @@
         "rtdb_host::config::authentication::authentication_step::disjoint": "rust/crates/host/src/config/authentication_step.rs",
         "rtdb_host::config::authentication::authentication_step::enabled": "rust/crates/host/src/config/authentication_step.rs",
         "rtdb_host::config::authentication::authentication_step::held_right": "rust/crates/host/src/config/authentication_step.rs",
-        "rtdb_host::config::authentication::authentication_step::installation_enabled": "rust/crates/host/src/config/authentication_step.rs",
+        "rtdb_host::config::authentication::authentication_step::database_admin_enabled": "rust/crates/host/src/config/authentication_step.rs",
         "rtdb_host::config::authentication::authentication_step::local_method": "rust/crates/host/src/config/authentication_step.rs",
         "rtdb_host::config::authentication::authentication_step::password_kind": "rust/crates/host/src/config/authentication_step.rs",
         "rtdb_host::config::authentication::authentication_step::role_edit": "rust/crates/host/src/config/authentication_step.rs",
@@ -63625,8 +63625,8 @@
           "find": "    if held { Some(right) } else { None }\n",
           "replace": "    if !held { Some(right) } else { None }\n"
         },
-        "w20_c15_authentication_installation_enabled": {
-          "function": "rtdb_host::config::authentication::authentication_step::installation_enabled",
+        "w20_c15_authentication_database_admin_enabled": {
+          "function": "rtdb_host::config::authentication::authentication_step::database_admin_enabled",
           "file": "rust/crates/host/src/config/authentication_step.rs",
           "find": "    administrators != 0 || creators != 0\n",
           "replace": "    administrators != 0\n"

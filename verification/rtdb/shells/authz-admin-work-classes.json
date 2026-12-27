@@ -5,20 +5,20 @@
         "rust/crates/adapter-server/src/admin/mod.rs"
       ],
       "require": {
-        "Admin checks the exact proved actor and erasure before dispatch": "(?s)fn admit\\(.*?let principal = admitted\\.principal\\(\\);\\s*let deny = [^;]+;\\s*admin_step::configured_account\\(principal\\.capability\\(\\), principal\\.proved_account\\(\\)\\)\\.ok_or_else\\(deny\\)\\?;\\s*let realm = lifecycle\\.realm\\(\\).*?let actor = principal\\.stable_actor\\(&realm\\)\\.ok_or_else\\(deny\\)\\?;\\s*authority\\.authorize\\(&actor, action\\)\\.map_err\\(\\|error\\| status_from_anomaly\\(error, RefusalEffect::NotApplied\\)\\)\\?;\\s*if let InstallationAdminAction::Delete \\{ installation \\} = action \\{\\s*principal\\.require_erasure\\(installation\\).*?Ok\\(\\(lifecycle, actor\\)\\)",
-        "Admin Create and Delete both obtain their lifecycle and actor through admission": "(?s)let \\(lifecycle, actor\\) = self\\.admit\\(&admitted, InstallationAdminAction::Create \\{ installation: &request\\.installation \\}\\)\\.map_err\\(before\\)\\?;.*?lifecycle\\.create_installation\\(request, &actor\\).*?let \\(lifecycle, actor\\) = self\\.admit\\(&admitted, InstallationAdminAction::Delete \\{ installation: &request\\.installation \\}\\)\\.map_err\\(before\\)\\?;.*?lifecycle\\.delete_installation\\(request, &actor\\)"
+        "Admin checks the exact proved actor and erasure before dispatch": "(?s)fn admit\\(.*?let principal = admitted\\.principal\\(\\);\\s*let deny = [^;]+;\\s*admin_step::configured_account\\(principal\\.capability\\(\\), principal\\.proved_account\\(\\)\\)\\.ok_or_else\\(deny\\)\\?;\\s*let realm = lifecycle\\.realm\\(\\).*?let actor = principal\\.stable_actor\\(&realm\\)\\.ok_or_else\\(deny\\)\\?;\\s*authority\\.authorize\\(&actor, action\\)\\.map_err\\(\\|error\\| status_from_anomaly\\(error, RefusalEffect::NotApplied\\)\\)\\?;\\s*if let DatabaseAdminAction::Delete \\{ name \\} = action \\{\\s*principal\\.require_erasure\\(name\\).*?Ok\\(\\(lifecycle, actor\\)\\)",
+        "Admin Create and Delete both obtain their lifecycle and actor through admission": "(?s)let \\(lifecycle, actor\\) = self\\.admit\\(&admitted, DatabaseAdminAction::Create \\{ name: &request\\.name \\}\\)\\.map_err\\(before\\)\\?;.*?lifecycle\\.create_database\\(request, &actor\\).*?let \\(lifecycle, actor\\) = self\\.admit\\(&admitted, DatabaseAdminAction::Delete \\{ name: &request\\.name \\}\\)\\.map_err\\(before\\)\\?;.*?lifecycle\\.delete_database\\(request, &actor\\)"
       }
     },
     {
       "paths": ["rust/crates/adapter-server/src/cell/lifecycle.rs"],
       "require": {
-        "both lifecycle verbs settle under the same current exact actor": "(?s)impl InstallationLifecycle for PoolLifecycle.*?async fn create_installation.*?self\\.api\\.require_current_installation_actor\\(actor\\)\\.await\\?;.*?principal: rtdb_trust::actor::installation_principal\\(actor\\).*?match self\\.api\\.create_installation.*?self\\.api\\.require_current_installation_actor\\(actor\\)\\.await\\?;\\s*response.*?async fn delete_installation.*?self\\.api\\.require_current_installation_actor\\(actor\\)\\.await\\?;.*?principal: rtdb_trust::actor::installation_principal\\(actor\\).*?match self\\.api\\.delete_installation.*?self\\.api\\.require_current_installation_actor\\(actor\\)\\.await\\?;\\s*response"
+        "both lifecycle verbs settle under the same current exact actor": "(?s)impl DatabaseLifecycle for PoolLifecycle.*?async fn create_database.*?self\\.api\\.require_current_administrator\\(actor\\)\\.await\\?;.*?principal: rtdb_trust::actor::administrator_principal\\(actor\\).*?match self\\.api\\.create_database.*?self\\.api\\.require_current_administrator\\(actor\\)\\.await\\?;\\s*response.*?async fn delete_database.*?self\\.api\\.require_current_administrator\\(actor\\)\\.await\\?;.*?principal: rtdb_trust::actor::administrator_principal\\(actor\\).*?match self\\.api\\.delete_database.*?self\\.api\\.require_current_administrator\\(actor\\)\\.await\\?;\\s*response"
       }
     },
     {
       "paths": ["rust/crates/host/src/config/authentication.rs"],
       "require": {
-        "installation authority compares typed actors and keeps the creator verb separate": "(?s)struct InstallationAdministrators \\{\\s*administrators: BTreeSet<rtdb_domain::tenant::TenantSelector>,\\s*creators: BTreeSet<rtdb_domain::tenant::TenantSelector>,.*?if self\\.administrators\\.contains\\(actor\\)\\s*\\|\\| matches!\\(action, rtdb_adapter_server::admin::installation::InstallationAdminAction::Create \\{ \\.\\. \\}\\) && self\\.creators\\.contains\\(actor\\)"
+        "database authority compares typed actors and keeps the creator verb separate": "(?s)struct DatabaseAdministrators \\{\\s*administrators: BTreeSet<rtdb_domain::tenant::TenantSelector>,\\s*creators: BTreeSet<rtdb_domain::tenant::TenantSelector>,.*?if self\\.administrators\\.contains\\(actor\\)\\s*\\|\\| matches!\\(action, rtdb_adapter_server::admin::database::DatabaseAdminAction::Create \\{ \\.\\. \\}\\) && self\\.creators\\.contains\\(actor\\)"
       }
     },
     {
@@ -26,7 +26,7 @@
         "rust/crates/host/tests/noninterference/admin.rs"
       ],
       "require": {
-        "the Admin pair compares refused replies and all work classes": "(?s)async fn denied_admin_requests_observe_the_same_reply_and_work_with_a_private_installation.*?let missing_erase = client\\.delete_installation\\(authenticated\\(OWNER, write_only\\)\\)\\.await\\.unwrap_err\\(\\);.*?assert_eq!\\(denied, WorkSnapshot \\{ admission: 3, lookup: 0, effect: 0 \\}\\);.*?assert_eq!\\(work\\.snapshot\\(\\), WorkSnapshot \\{ admission: 4, lookup: 1, effect: usize::from\\(present\\) \\}\\);.*?assert_eq!\\(observe\\(false\\)\\.await, observe\\(true\\)\\.await\\);"
+        "the Admin pair compares refused replies and all work classes": "(?s)async fn denied_admin_requests_observe_the_same_reply_and_work_with_a_private_database.*?let missing_erase = client\\.delete_database\\(authenticated\\(OWNER, write_only\\)\\)\\.await\\.unwrap_err\\(\\);.*?assert_eq!\\(denied, WorkSnapshot \\{ admission: 3, lookup: 0, effect: 0 \\}\\);.*?assert_eq!\\(work\\.snapshot\\(\\), WorkSnapshot \\{ admission: 4, lookup: 1, effect: usize::from\\(present\\) \\}\\);.*?assert_eq!\\(observe\\(false\\)\\.await, observe\\(true\\)\\.await\\);"
       }
     }
   ]

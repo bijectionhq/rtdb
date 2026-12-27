@@ -187,7 +187,7 @@ pub struct NodeConfiguration {
     /// The gRPC services, absent only for an ingest configuration, which serves nothing.
     pub grpc: Option<GrpcSettings>,
     #[cfg(feature = "servers")]
-    pub(crate) installation_admin: Option<std::sync::Arc<dyn rtdb_adapter_server::admin::installation::InstallationAdminAuthority>>,
+    pub(crate) database_admin: Option<std::sync::Arc<dyn rtdb_adapter_server::admin::database::DatabaseAdminAuthority>>,
     #[cfg(feature = "servers")]
     pub(crate) adapter_lifecycle: Option<std::sync::Arc<rtdb_adapter_server::cell::lifecycle::PoolLifecycle>>,
     #[cfg(feature = "servers")]
@@ -324,7 +324,7 @@ fn decode_ingest_config(shared: SharedConfigFields, environment: &impl Fn(&str) 
     Ok(NodeConfiguration {
         playground: false, pgwire: None, grpc: None,
         #[cfg(feature = "servers")]
-        installation_admin: None,
+        database_admin: None,
         #[cfg(feature = "servers")]
         adapter_lifecycle: None,
         #[cfg(feature = "servers")]
@@ -388,17 +388,17 @@ fn decode_serving_config(
         None => authentication::default_auth(environment),
     };
     #[cfg(feature = "servers")]
-    let installation_admin = authentication::installation_administrators(
-        fields.sequence("installationAdminPrincipals")?, fields.sequence("installationCreatePrincipals")?,
+    let database_admin = authentication::database_administrators(
+        fields.sequence("databaseAdminPrincipals")?, fields.sequence("databaseCreatePrincipals")?,
     )?;
     #[cfg(not(feature = "servers"))]
-    let _ = (fields.sequence("installationAdminPrincipals")?, fields.sequence("installationCreatePrincipals")?);
+    let _ = (fields.sequence("databaseAdminPrincipals")?, fields.sequence("databaseCreatePrincipals")?);
     let tracing = tracing(fields.take("tracer"))?;
     let (modules, read_only_databases, census_client_roots) = decode_serving_modules(fields)?;
     let config = NodeConfiguration {
         playground: false, pgwire, grpc,
         #[cfg(feature = "servers")]
-        installation_admin,
+        database_admin,
         #[cfg(feature = "servers")]
         adapter_lifecycle: None,
         #[cfg(feature = "servers")]

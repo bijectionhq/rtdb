@@ -6,7 +6,7 @@
     "rust/crates/cell/src/lifecycle/move_fence.rs",
     "rust/crates/reclaim-ledger/src/held_answers.rs",
     "rust/crates/adapter-server/src/admin/maintenance.rs",
-    "rust/crates/adapter-server/src/admin/installation.rs",
+    "rust/crates/adapter-server/src/admin/database.rs",
     "rust/crates/adapter-server/src/admin/operator.rs",
     "rust/crates/adapter-server/src/ingress.rs"
   ],

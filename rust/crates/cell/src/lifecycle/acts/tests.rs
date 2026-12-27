@@ -1283,7 +1283,7 @@ fn harness_for_pool(
     (trace, acts, residency)
 }
 
-/// An operator's order to restore `db`, a database of no installation, to `position`. The operator saw the commit at 10.
+/// An operator's order to restore `db`, a standalone database, to `position`. The operator saw the commit at 10.
 fn restore_to(db: Db, position: u64, retry: u8) -> super::RestoreOrder {
     super::RestoreOrder {
         target: TerminalCut { position, time_micros: None },

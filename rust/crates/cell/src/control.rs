@@ -54,7 +54,7 @@ use crate::lifecycle::dispatch_unavailable;
 use crate::lifecycle::key_holder::KeyCaller;
 use crate::lifecycle::placed_caller::{CallerProof, ChainJudge, Placed, PlacedOrder, covers_only, covers_pool, uncovered};
 use crate::lifecycle::placed_step::{Room, goes_on, may_bear};
-use crate::lifecycle::placement::{InstallationCreate, PlacedAttach, PlacedAttachAudience, PlacedCreate};
+use crate::lifecycle::placement::{DatabaseCreate, PlacedAttach, PlacedAttachAudience, PlacedCreate};
 use crate::lifecycle::desk::{
     ActDispatcher, CallerScope, DropScope, FounderProvision, GenesisDatabase, IdClaim, LifecycleAct, LifecycleDesk,
     LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest, LifecycleRequest, LossDeclaration, OrderRefused, PoolRetirement,
@@ -1562,7 +1562,7 @@ pub struct ControlHandler {
 }
 
 impl ControlHandler {
-    async fn create_installation(&self, peer: Certified, order: ReceiptKey, request: InstallationCreate) -> Result<LifecycleOutcome> {
+    async fn create_database(&self, peer: Certified, order: ReceiptKey, request: DatabaseCreate) -> Result<LifecycleOutcome> {
         let pool = rtdb_cell_records::pool_name::data_pool(peer.scope.pool())?;
         self.plane.require_live_node(&peer, &pool).await?;
         let now = rtdb_cell_records::timing::wall_millis(self.plane.wall.as_ref());
@@ -1738,7 +1738,7 @@ impl ControlHandler {
 
     async fn handle_birth_or_policy(&self, peer: Certified, request: peer::Request) -> Answer {
         match request {
-            peer::Request::CreateInstallation { order, request } => Self::answer_or_refused(boxed_send(self.create_installation(peer, order, request)).await, Answer::Acted),
+            peer::Request::CreateDatabase { order, request } => Self::answer_or_refused(boxed_send(self.create_database(peer, order, request)).await, Answer::Acted),
             peer::Request::ReadReceiptBirth { caller, key } => Self::answer_or_refused(self.receipt_birth(peer, caller, key).await, Answer::ReceiptBirth),
             peer::Request::BindReceiptBirth { caller, key, birth } => Self::answer_or_refused(self.bind_receipt_birth(peer, caller, key, birth).await, |b| Answer::ReceiptBirth(Some(b))),
             peer::Request::RegisterReceiptPolicy(bounds) => Self::answer_or_refused(self.plane.register_receipt_policy(peer, bounds).await, |()| Answer::Done),
@@ -1781,7 +1781,7 @@ impl Handler for ControlHandler {
     async fn handle(&self, request: peer::Request, mut channel: CellChannel) {
         let peer = channel.peer().clone();
         let answer = match request {
-            peer::Request::CreateInstallation { .. }
+            peer::Request::CreateDatabase { .. }
             | peer::Request::ReadReceiptBirth { .. }
             | peer::Request::BindReceiptBirth { .. }
             | peer::Request::RegisterReceiptPolicy(_)

@@ -1467,7 +1467,7 @@ mod pool_desk {
     pub struct AnsweringPool {
         records: ControlRecords,
         pub acts: Mutex<Vec<LifecycleAct>>,
-        pub installations_at_control: Mutex<Vec<rtdb_cell::lifecycle::placement::InstallationCreate>>,
+        pub creates_at_control: Mutex<Vec<rtdb_cell::lifecycle::placement::DatabaseCreate>>,
     }
 
     #[async_trait::async_trait]
@@ -1521,10 +1521,10 @@ mod pool_desk {
             }).await
         }
 
-        async fn create_installation(
-            &self, order: &rtdb_cell_records::standing::ReceiptKey, request: rtdb_cell::lifecycle::placement::InstallationCreate,
+        async fn create_database(
+            &self, order: &rtdb_cell_records::standing::ReceiptKey, request: rtdb_cell::lifecycle::placement::DatabaseCreate,
         ) -> Result<LifecycleOutcome> {
-            self.1.installations_at_control.lock().unwrap().push(request.clone());
+            self.1.creates_at_control.lock().unwrap().push(request.clone());
             let pool = Pool::new("p");
             let now = rtdb_effects::system::wall().now().as_millis();
             request.admit(&self.0, pool, rtdb_store::register::NodeId::new("n"), order, now).await
@@ -1539,7 +1539,7 @@ mod pool_desk {
 
     fn desk() -> (Arc<LifecycleDesk>, Arc<AnsweringPool>) {
         let records = ControlRecords::on(RegisterStore::in_memory());
-        let pool = Arc::new(AnsweringPool { records: records.clone(), acts: Mutex::default(), installations_at_control: Mutex::default() });
+        let pool = Arc::new(AnsweringPool { records: records.clone(), acts: Mutex::default(), creates_at_control: Mutex::default() });
         let desk = Arc::new(LifecycleDesk::new(
             &rtdb_effects::system::effects(),
             Cell::new("c"), records, HistoryPolicy::default(), 60_000, pool.clone(),
@@ -1556,19 +1556,19 @@ mod pool_desk {
     }
 
     #[tokio::test]
-    async fn control_installation_refuses_a_receipt_for_another_actor() {
-        use rtdb_cell::lifecycle::placement::InstallationCreate;
+    async fn control_create_refuses_a_receipt_for_another_actor() {
+        use rtdb_cell::lifecycle::placement::DatabaseCreate;
         use rtdb_domain::tenant::TenantSelector;
 
         let (desk, pool) = desk();
         let now = rtdb_effects::system::wall().now().as_millis();
         let actor = |issuer: &str| TenantSelector::Oidc { issuer: issuer.into(), subject: "operator".into() };
-        let request = InstallationCreate {
+        let request = DatabaseCreate {
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             name: DatabaseName::parse("ledger").unwrap(), database: Db(uuid::Uuid::from_u128(8)), id_chosen: true, actor: actor("https://one.example"),
         };
         let order = rtdb_cell_records::standing::ReceiptKey {
-            issued_at_millis: now, principal: rtdb_trust::actor::installation_principal(&actor("https://two.example")), key: "key".into(),
+            issued_at_millis: now, principal: rtdb_trust::actor::administrator_principal(&actor("https://two.example")), key: "key".into(),
         };
         let error = request.admit(&desk, Pool::new("p"), rtdb_store::register::NodeId::new("n"), &order, now).await.unwrap_err();
         assert_eq!(error.code, rtdb_cell_records::errors::ACCESS_DENIED);
@@ -1619,18 +1619,18 @@ mod pool_desk {
 #[derive(Debug)]
 struct Administrators;
 
-impl rtdb_adapter_server::admin::installation::InstallationAdminAuthority for Administrators {
-    fn authorize(&self, actor: &rtdb_domain::tenant::TenantSelector, action: rtdb_adapter_server::admin::installation::InstallationAdminAction<'_>) -> rtdb_value::error::Result<()> {
+impl rtdb_adapter_server::admin::database::DatabaseAdminAuthority for Administrators {
+    fn authorize(&self, actor: &rtdb_domain::tenant::TenantSelector, action: rtdb_adapter_server::admin::database::DatabaseAdminAction<'_>) -> rtdb_value::error::Result<()> {
         assert!(matches!(actor, rtdb_domain::tenant::TenantSelector::Local { realm, subject, incarnation }
             if realm.as_str() == "c" && subject == "rtdb" && *incarnation == rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16])));
         assert!(matches!(action,
-            rtdb_adapter_server::admin::installation::InstallationAdminAction::Create { installation: "ledger" } | rtdb_adapter_server::admin::installation::InstallationAdminAction::Delete { installation: "ledger" }));
+            rtdb_adapter_server::admin::database::DatabaseAdminAction::Create { name: "ledger" } | rtdb_adapter_server::admin::database::DatabaseAdminAction::Delete { name: "ledger" }));
         Ok(())
     }
 }
 
 #[tokio::test]
-async fn installations_are_administered_through_the_lifecycle_desk_over_admin_grpc() {
+async fn databases_are_administered_through_the_lifecycle_desk_over_admin_grpc() {
     use rtdb_adapter_api::AdminClient;
     use rtdb_cell::lifecycle::desk::LifecycleAct;
     use rtdb_adapter_server::admin::AdminRoutes;
@@ -1652,24 +1652,24 @@ async fn installations_are_administered_through_the_lifecycle_desk_over_admin_gr
     let channel = running.server.channel().await;
     let mut client = AdminClient::new(channel);
 
-    let create = admin::CreateInstallationRequest { installation: "ledger".into(), database_id: Some(TENANT.0.to_vec()), statement: vec![0x5a; 32] };
-    let created = client.create_installation(cell.request(create.clone())).await.unwrap().into_inner();
-    let control = pool.installations_at_control.lock().unwrap().clone();
+    let create = admin::CreateDatabaseRequest { name: "ledger".into(), database_id: Some(TENANT.0.to_vec()), statement: vec![0x5a; 32] };
+    let created = client.create_database(cell.request(create.clone())).await.unwrap().into_inner();
+    let control = pool.creates_at_control.lock().unwrap().clone();
     let actor = rtdb_domain::tenant::TenantSelector::Local { realm: "c".to_owned().try_into().unwrap(), subject: "rtdb".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) };
     assert!(matches!(control.as_slice(), [request] if request.name.as_str() == "ledger" && request.database.0.as_bytes() == &TENANT.0 && request.actor == actor));
-    assert_eq!(created, admin::Installation {
-        installation: "ledger".into(), basis: None, database_id: TENANT.0.to_vec(),
+    assert_eq!(created, admin::NamedDatabase {
+        name: "ledger".into(), basis: None, database_id: TENANT.0.to_vec(),
         scope: Some(admin::ServingScope {
             r#ref: Some(admin::ScopeRef { database_id: TENANT.0.to_vec(), writer_epoch: 1 }),
             pool: "p".into(), cell: "c".into(),
         }),
     });
-    let unnamed = client.delete_installation(cell.request(admin::DeleteInstallationRequest { installation: "ledger".into(), ..Default::default() }))
+    let unnamed = client.delete_database(cell.request(admin::DeleteDatabaseRequest { name: "ledger".into(), ..Default::default() }))
         .await.unwrap_err();
     assert_eq!(unnamed.code(), tonic::Code::InvalidArgument, "a drop names the writer it suspended");
-    let deleted = client.delete_installation(cell.request(admin::DeleteInstallationRequest { installation: "ledger".into(), writer_epoch: 1, owed_counters_abandoned: true, holds: Some(rtdb_wire::admission::v1::HoldDecision { dropped_database_id: TENANT.0.to_vec(), listed_database_id: TENANT.0.to_vec(), hidden_restore_id: None, decision: Some(rtdb_wire::admission::v1::hold_decision::Decision::TargetOnly(Default::default())) }) }))
+    let deleted = client.delete_database(cell.request(admin::DeleteDatabaseRequest { name: "ledger".into(), writer_epoch: 1, owed_counters_abandoned: true, holds: Some(rtdb_wire::admission::v1::HoldDecision { dropped_database_id: TENANT.0.to_vec(), listed_database_id: TENANT.0.to_vec(), hidden_restore_id: None, decision: Some(rtdb_wire::admission::v1::hold_decision::Decision::TargetOnly(Default::default())) }) }))
         .await.unwrap().into_inner();
-    assert_eq!(deleted.installation, "ledger");
+    assert_eq!(deleted.name, "ledger");
     let bound = i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
     assert_eq!(deleted.unreadable_by_micros, Some(1_000 + bound), "the erasure deadline is the fork-time floor plus the legal bound");
     let proof = proto::Dropped::decode(deleted.proof.as_slice()).unwrap();
@@ -1677,17 +1677,17 @@ async fn installations_are_administered_through_the_lifecycle_desk_over_admin_gr
     let acts = pool.acts.lock().unwrap().clone();
     assert!(matches!(acts.as_slice(), [LifecycleAct::Create { .. }, LifecycleAct::Drop { .. }]), "{acts:?}");
 
-    let nil = admin::CreateInstallationRequest { database_id: Some(vec![0; 16]), ..create.clone() };
-    assert_eq!(client.create_installation(cell.request(nil)).await.unwrap_err().code(), Code::InvalidArgument);
+    let nil = admin::CreateDatabaseRequest { database_id: Some(vec![0; 16]), ..create.clone() };
+    assert_eq!(client.create_database(cell.request(nil)).await.unwrap_err().code(), Code::InvalidArgument);
     for statement in [Vec::new(), vec![0; 32], vec![0x5a; 31]] {
-        let unstated = admin::CreateInstallationRequest { statement, ..create.clone() };
-        assert_eq!(client.create_installation(cell.request(unstated)).await.unwrap_err().code(), Code::InvalidArgument);
+        let unstated = admin::CreateDatabaseRequest { statement, ..create.clone() };
+        assert_eq!(client.create_database(cell.request(unstated)).await.unwrap_err().code(), Code::InvalidArgument);
     }
     let anonymous = Cell::connect(&running.server, None).await;
-    assert_eq!(client.create_installation(anonymous.request(create.clone())).await.unwrap_err().code(), Code::Unauthenticated);
+    assert_eq!(client.create_database(anonymous.request(create.clone())).await.unwrap_err().code(), Code::Unauthenticated);
 
     let mut flight = Client::connect_with_database(&running.server, Some("rtdb:fixture-password"), Some("tenant")).await;
-    let refused = flight.action("rtdb.admin.v1.CreateInstallation", create.encode_to_vec().into()).await.unwrap_err();
+    let refused = flight.action("rtdb.admin.v1.CreateDatabase", create.encode_to_vec().into()).await.unwrap_err();
     assert_eq!(refused.code(), Code::Unimplemented);
     assert_eq!(pool.acts.lock().unwrap().len(), 2, "no refused call reached the pool");
     running.stop().await;
@@ -1713,7 +1713,7 @@ async fn an_account_without_control_cannot_submit_cell_lifecycle_orders() {
         &["tenant"],
     ).await;
     let create = proto::CreateRequest {
-        name: "ledger".into(), pool_class: "installation".into(), retry_key: vec![7; 16].into(),
+        name: "ledger".into(), pool_class: "data".into(), retry_key: vec![7; 16].into(),
         database_id: Bytes::from_static(&TENANT.0), statement: Bytes::from_static(&[0x5a; 32]), class: proto::DatabaseClass::Data.into(), ..Default::default()
     };
     for credentials in [Some("reader:secret"), None] {
@@ -1726,7 +1726,7 @@ async fn an_account_without_control_cannot_submit_cell_lifecycle_orders() {
 }
 
 #[tokio::test]
-async fn installation_administration_without_a_grant_is_unimplemented_and_is_not_served_on_flight_sql() {
+async fn database_administration_without_a_grant_is_unimplemented_and_is_not_served_on_flight_sql() {
     use rtdb_adapter_api::AdminClient;
     use rtdb_adapter_server::admin::AdminRoutes;
 
@@ -1737,11 +1737,11 @@ async fn installation_administration_without_a_grant_is_unimplemented_and_is_not
     let cell = Cell::connect(&running.server, Some("rtdb:secret")).await;
     let channel = running.server.channel().await;
     let mut client = AdminClient::new(channel);
-    let create = admin::CreateInstallationRequest { installation: "ledger".into(), database_id: None, statement: vec![0x5a; 32] };
-    assert_eq!(client.create_installation(cell.request(create.clone())).await.unwrap_err().code(), Code::Unimplemented);
+    let create = admin::CreateDatabaseRequest { name: "ledger".into(), database_id: None, statement: vec![0x5a; 32] };
+    assert_eq!(client.create_database(cell.request(create.clone())).await.unwrap_err().code(), Code::Unimplemented);
 
     let mut flight = Client::connect_with_database(&running.server, Some("rtdb:secret"), Some("tenant")).await;
-    let refused = flight.action("rtdb.admin.v1.CreateInstallation", create.encode_to_vec().into()).await.unwrap_err();
+    let refused = flight.action("rtdb.admin.v1.CreateDatabase", create.encode_to_vec().into()).await.unwrap_err();
     assert_eq!(refused.code(), Code::Unimplemented);
     running.stop().await;
 }
@@ -1757,7 +1757,7 @@ async fn a_cell_lifecycle_action_is_unimplemented_where_no_lifecycle_route_is_se
     )
     .await;
     let mut client = Cell::connect(&running.server, Some("rtdb:secret")).await;
-    let create = proto::CreateRequest { name: "ledger".into(), pool_class: "installation".into(), retry_key: vec![7; 16].into(), database_id: Bytes::from_static(&TENANT.0), statement: Bytes::from_static(&[0x5a; 32]), class: proto::DatabaseClass::Data.into(), ..Default::default() };
+    let create = proto::CreateRequest { name: "ledger".into(), pool_class: "data".into(), retry_key: vec![7; 16].into(), database_id: Bytes::from_static(&TENANT.0), statement: Bytes::from_static(&[0x5a; 32]), class: proto::DatabaseClass::Data.into(), ..Default::default() };
     let refused = client.client.create(client.request(create)).await.unwrap_err();
     assert_eq!(refused.code(), Code::Unimplemented);
     assert!(decode_status_refusal(&refused).is_some(), "the refusal is typed");

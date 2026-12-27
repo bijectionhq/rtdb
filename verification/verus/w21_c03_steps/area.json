@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for call admission, masked row evidence, rank certificates, cell numbers and installation calls.",
+  "summary": "Pure decisions for call admission, masked row evidence, rank certificates, cell numbers and database administration calls.",
   "caller_sources": [
     "rust/crates/grpc/src/admission.rs",
     "rust/crates/fold-persisted/src/head/row_lookup.rs",
@@ -419,17 +419,17 @@
       ]
     },
     "admin_promotes_a_bearer": {
-      "defect": "A capability backed by an account receives configured installation authority.",
+      "defect": "A capability backed by an account receives configured administration authority.",
       "mutate": [{"file":"rust/crates/adapter-server/src/admin/admin_step.rs","find":"Some(_) => None,","replace":"Some(_) => proved,"}],
       "expect": [{"file":"rust/crates/adapter-server/src/admin/admin_step.rs","function":"configured_account","category":"postcondition not satisfied"}]
     },
     "admin_discards_the_proved_account": {
-      "defect": "A configured and proved account loses the right to apply for an installation grant.",
+      "defect": "A configured and proved account loses the right to apply for an administration grant.",
       "mutate": [{"file":"rust/crates/adapter-server/src/admin/admin_step.rs","find":"None => proved,","replace":"None => None,"}],
       "expect": [{"file":"rust/crates/adapter-server/src/admin/admin_step.rs","function":"configured_account","category":"postcondition not satisfied"}]
     },
     "w21_c03_admin_call_named": {
-      "defect": "Creates the installation that a call deletes.",
+      "defect": "Creates the database that a call deletes.",
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/admin/admin_step.rs",

@@ -96,7 +96,7 @@ impl From<&SurvivingCertificateRequest> for PartnerCertificateRequest {
             source_cell: request.source_cell.as_str().to_owned(),
             source_database: request.source_database,
             manifest_digest: request.manifest_digest,
-            replacement: request.installation.as_ref().map(|proof| proof.binding.replacement_database),
+            replacement: request.replacement.as_ref().map(|proof| proof.binding.replacement_database),
         }
     }
 }

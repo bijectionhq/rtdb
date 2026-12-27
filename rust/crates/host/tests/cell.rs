@@ -3543,7 +3543,7 @@ async fn a_dropped_parent_is_reclaimed_around_what_its_live_fork_child_still_rea
     node.kill().await;
 }
 
-/// Ends the frozen `db` as an installation that deletes itself does: the order names the frozen writer and its hold decision.
+/// Ends the frozen `db` as its owner does: the order names the frozen writer and its hold decision.
 async fn drop_frozen(
     node: &Node, db: Db, name: &str, writer_epoch: u64, decision: rtdb_cell_records::records::HoldDecision,
 ) -> rtdb_value::error::Result<LifecycleOutcome> {
@@ -3626,7 +3626,7 @@ async fn an_order_at_another_cut_or_suspension_tells_its_caller_what_stands() {
     node.kill().await;
 }
 
-// A living fork whose parent is dropped first, as an installation that deletes itself orders it.
+// A living fork whose parent is dropped first, as an owner that deletes the whole family orders it.
 // Actions and assertions:
 // 1. The parent is frozen and dropped by its writer. Its disposal waits while the fork lives.
 // 2. The fork is read and written, frozen, resumed, written, and frozen again.
@@ -3745,7 +3745,7 @@ async fn uncertify(cell: &Cell, db: Db, end: u64) {
     cell.plant(&ObjectKey::new(format!("{archive}/manifest")).unwrap(), bytes::Bytes::from(empty)).await;
 }
 
-// An installation that deletes itself: its original was restored in place while a branch stood, and part of the branch's history
+// An owner that deletes a whole family: its original was restored in place while a branch stood, and part of the branch's history
 // can never be certified.
 // Actions and assertions:
 // 1. A branch and a copy are forked, and the parent is then restored to a position below both cuts and written again.

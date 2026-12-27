@@ -148,7 +148,7 @@ pub enum Request {
     /// The pool's due owner reports a superseded upstream lease that it released.
     /// One control process forwards an exact pending route intent or retirement to the pool's appender.
     AppendRoutes { pool: Pool, request: rtdb_cell_records::records::JournalRequest },
-    CreateInstallation { order: rtdb_cell_records::standing::ReceiptKey, request: crate::lifecycle::placement::InstallationCreate },
+    CreateDatabase { order: rtdb_cell_records::standing::ReceiptKey, request: crate::lifecycle::placement::DatabaseCreate },
     CreatePlaced {
         order: rtdb_cell_records::standing::ReceiptKey,
         request: crate::lifecycle::placement::PlacedCreate,
@@ -342,7 +342,7 @@ fn asks(request: &Request, peer: &Certified) -> Asks {
         Request::SealHandoff { last_writer, .. } => Asks::Handoff { by_writer: peer.key == *last_writer },
         Request::ProbeKeys(_) | Request::ProbeKeepers | Request::Maintain { .. } | Request::RunScopeJob { .. } => Asks::PoolWork,
         Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)
-        | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::CreateInstallation { .. }
+        | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::CreateDatabase { .. }
         | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
         | Request::ReadReceiptBirth { .. } | Request::BindReceiptBirth { .. } | Request::RegisterReceiptPolicy(_)
         | Request::ReclaimReceiptBirths { .. } => Asks::Records,

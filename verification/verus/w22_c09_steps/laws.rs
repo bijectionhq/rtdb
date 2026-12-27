@@ -126,7 +126,7 @@ fn a_reused_oid_retains_its_name(oid: u32, same: bool, names: usize, ids: usize)
     assert((allowed && complete) <==> (oid > 0 && same && names == ids));
 }
 
-fn installation_cancellation_is_never_an_answer<T, E>() {
+fn admin_cancellation_is_never_an_answer<T, E>() {
     let outcome = service_step::ending::<T, E>(None);
     assert(outcome is Lost);
 }

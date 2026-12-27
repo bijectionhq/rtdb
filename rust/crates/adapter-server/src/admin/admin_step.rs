@@ -1,4 +1,4 @@
-//! Installation call routing, configured authority and message size.
+//! Database administration call routing, configured authority and message size.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

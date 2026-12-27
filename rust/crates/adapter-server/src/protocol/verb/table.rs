@@ -103,8 +103,8 @@ pub enum Verb {
     Resume,
     ReadLossHolds,
     DecideLossHolds,
-    CreateInstallation,
-    DeleteInstallation,
+    CreateDatabase,
+    DeleteDatabase,
     ReadGrantRoots,
     RegisterGrantRoot,
     RemoveGrantRoot,
@@ -137,8 +137,8 @@ pub(crate) fn work(verb: Verb) -> Work {
         | Verb::DisposeFenceRebuildMember | Verb::RotateGrantRoot | Verb::DecideLossHolds
         | Verb::RegisterGrantRoot | Verb::RemoveGrantRoot | Verb::WidenGrantRoot | Verb::RevokePrincipal => Work::Changes,
         Verb::RetirePool | Verb::Create | Verb::Drop | Verb::Fork | Verb::DiscardFork | Verb::Attach | Verb::Restore
-        | Verb::SealTerminal | Verb::Suspend | Verb::Resume | Verb::CreateInstallation
-        | Verb::DeleteInstallation => Work::ChangesByOrder,
+        | Verb::SealTerminal | Verb::Suspend | Verb::Resume | Verb::CreateDatabase
+        | Verb::DeleteDatabase => Work::ChangesByOrder,
         Verb::ReadFences | Verb::OwnerCounterPage | Verb::ReadGlobalGenerations | Verb::ObserveTransitions | Verb::SubscribeGlobalChanges
         | Verb::ListFenceEnrollments | Verb::ReadFenceActor | Verb::Read | Verb::PlanJoinOrder | Verb::ReadIndex
         | Verb::FamilyRelayCapabilities | Verb::FamilyScan | Verb::FamilyMemberPage | Verb::DescendantBindingProbe

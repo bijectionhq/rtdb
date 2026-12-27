@@ -50,8 +50,8 @@
 -- Lifecycle receipt owners occupy one register key component each.
 -- Assigned members, installed administrators and pool retirement holders use distinct prefixes followed by a dot and the full hexadecimal digest.
 -- An assigned owner binds the stable member and authenticated actor, while retirement binds the stable named operator digest and admission separately checks the current holder key.
--- The pool Admin endpoint authorizes the creator and sends installation Create to Control with the original receipt key and exact typed actor.
--- Control admits installation Create in the authenticated live member's own pool.
+-- The pool Admin endpoint authorizes the creator and sends the database Create to Control with the original receipt key and exact typed actor.
+-- Control admits an Admin database Create in the authenticated live member's own pool.
 -- Control derives the restricted founder audience from the current actor whose canonical identity owns the supplied receipt key.
 -- Control claims the same current actor again before releasing the outcome.
 -- A pool desk cannot dispatch or forward Create.
@@ -1577,7 +1577,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The local pool desk executes its admitted seal without issuing or consuming peer authority.
 -- The desk records the request and its retry under the grant subject key.
 -- A first Create may wait for the pool’s published view within the act deadline when a member is already eligible and the view has not been loaded.
--- The pool's rtdb.admin.v1.Admin listener admits CreateInstallation and DeleteInstallation under the host's installation administration grants and dispatches lifecycle create and drop.
+-- The pool's rtdb.admin.v1.Admin listener admits CreateDatabase and DeleteDatabase under the host's database administration grants and dispatches lifecycle create and drop.
 -- An account credential carries no public cell lifecycle authority.
 -- An admitted Drop decodes its serving scope and checks its retry key and caller label length before lifecycle dispatch.
 -- The owner of the holds decides whether a named or census database may be dropped.
@@ -1591,7 +1591,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- An operator's act on a name reads the route of the name and its binding in that pool from the registers, never from a cache.
 -- A name that a move just left is read again through its new route, and one whose move has no published route yet answers move-in-flight.
 -- So only a name that serves no database answers as gone, and only then does an operator's drop answer as done.
--- DeleteInstallation reads the same route and binding. A name that another pool binds answers Moved with that pool and its route generation.
+-- DeleteDatabase reads the same route and binding. A name that another pool binds answers Moved with that pool and its route generation.
 -- A name that is moving, retiring or not bound yet answers Unavailable while the birth record of its database stands, because a birth binds its name last and a disposal deletes that record last. Gone is answered only without that record.
 -- A suspension read, a fork list, a terminal replay, a serving scope and a writer continuation that find no head answer by the birth record in the same way.
 -- One rule decides this at every door. A database is gone by its End, or without a birth record and a live head. A route to another pool answers Moved, and every other state asks the caller to try again.
@@ -1614,7 +1614,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- A Gone that names a scope leads to an end in one step while the head stays as it is: the receipt of the suspension, the serving writer, or the refusal of a quarantined writer. The named epoch is always a later one. The end of a database is told for every epoch.
 -- While a suspension stands or its resume is under way, only the suspended epoch reads the receipt. Another epoch that no resume retired is refused Suspended.
 -- An erase under a suspension writes with an epoch of its own and ends no suspension. That epoch and every other later than the suspended one is refused Suspended with the scope and the fence that stand.
--- An order without a hold decision is refused before it reads or changes the database: the scoped Drop, DeleteInstallation, the operator's drop and the disposal of a fence rebuild member.
+-- An order without a hold decision is refused before it reads or changes the database: the scoped Drop, DeleteDatabase, the operator's drop and the disposal of a fence rebuild member.
 -- An order also names the writer epoch that was suspended before the holds were read, and one without it is refused in the same places. The drop is refused unless the epoch is the one that the suspension names. Only a quarantined head, and one without a version left for a park, may be named by its own epoch: nothing can suspend them.
 -- That refusal is WriterEpochStale with the suspended scope, or the head's scope if nothing suspends it.
 -- A quarantine requires evidence that covers the unreadable head. An owner that cannot establish clearance orders no Drop.
@@ -1635,7 +1635,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The order is a digest that tells nothing by itself. For an order that stands on a signed release of the legal holds it is computed from that release, the restore over which it was given and the quarantine that the order named. For every other order it is a digest of the whole kept record. Nobody without the release learns from it whether holds stood.
 -- Cell/DatabaseEnd states the same digest, and rtdb head-look prints it. An End of an ordered drop that shows no order is not signed.
 -- What is kept of a disposed database says that time, and whether its drop was ordered or RTDB ended a database that no name served.
--- DeleteInstallation returns an ErasureProof containing the encoded Dropped reply and that same reply's recorded unreadability deadline.
+-- DeleteDatabase returns an ErasureProof containing the encoded Dropped reply and that same reply's recorded unreadability deadline.
 
 -- Control opens cell accounts in the cell's region and residency regime as quota headroom requires.
 -- A member pool shares the cell's storage domain and runs in its own account's private VPC and ECS cluster in the cell region.
@@ -1748,8 +1748,8 @@ rule ListCellAccounts {
 
 rule CommissionGenesisDatabase {
     -- R19: the deployment supplies a distinct name and non-nil database id for each genesis database, plus its initial data pool and one creating principal.
-    -- In the Terraform cell module, the caller supplies the initial pool of each release pool class, cell or installation.
-    -- Each distinct role and class pair gets a UUID retained in Terraform state under its fixed namespace, and that namespace also fixes its commissioned database name.
+    -- In the Terraform cell module, the caller supplies its own pool classes and the initial pool and namespace of each.
+    -- Each distinct role and class pair gets a UUID retained in Terraform state under the namespace that the caller states for the class, and that namespace also fixes its commissioned database name.
     -- Only the control process under its own certified control tenure records the declaration, keyed by cell and name, before it dispatches the create.
     -- The declaration pins the id, initial pool, creator and initial stale-work bound permanently and survives ordinary receipt expiry, drop and disposal.
     -- Terraform passes the initial bound or an explicit null to Control.
@@ -2539,7 +2539,7 @@ rule CreateChoosesOnePoolInTheRequestedClass {
     -- Open: a chain that an account bears proves the member key and not the account, which stays the word of the node.
     -- Open: a node can hold an order back.
     -- A caller without a chain, such as a configured account, orders no Create and no Attach. It is refused LifecycleCapabilityRequired at the node.
-    -- CreateInstallation has no chain. The certificate proves the pool, and the name of the account is the word of the node. The operator proves its own certificate to Control.
+    -- CreateDatabase has no chain. The certificate proves the pool, and the name of the account is the word of the node. The operator proves its own certificate to Control.
     -- After a Control process that did not answer, another one's refusal of the caller is told as Unavailable, because the first can have acted.
     -- The refusal of a lifecycle order speaks of every attempt under its key. It is NOT_APPLIED only if RTDB knows that no attempt was ever recorded, or if the recorded decision is that the order did nothing.
     -- No attempt was recorded if this attempt wrote the first receipt of the key, was refused for certain, finds that receipt without an outcome and without another attempt, and no other pool can hold one.
@@ -2550,7 +2550,7 @@ rule CreateChoosesOnePoolInTheRequestedClass {
     -- A move that has its reservation is MAY_HAVE_APPLIED on every failure, because Control settles it without its client.
     -- Every other refusal is MAY_HAVE_APPLIED with the same reason, also for a caller that lost its grant. A key conflict and an expired key never say that nothing applied.
     -- An order on a database that moved is never told as unrecorded, because its receipt can lie in the former pool.
-    -- The order of an installation has a new receipt for every call, so its refusal is always MAY_HAVE_APPLIED.
+    -- An order of CreateDatabase or DeleteDatabase has a new receipt for every call, so its refusal is always MAY_HAVE_APPLIED.
     -- ForkIdSpent is final for the id and says nothing of the attempts. It is NOT_APPLIED only where no attempt was recorded, and a replay tells it as MAY_HAVE_APPLIED.
     -- The control desk chooses an eligible Open pool by bounded-load rendezvous on the database id.
     -- It chooses only among the pools that the pool ceiling of the caller's chain covers. The chosen pool is always one of them.
@@ -2578,7 +2578,7 @@ rule CreateChoosesOnePoolInTheRequestedClass {
     -- The pool is read again after the timer is armed. A pool that drains or is closed by then is refused PoolClosed, and nothing is recorded.
     -- A first claim that meets a birth of its own reservation is dispatched again as a retry.
     -- It ends a born database whose name is taken, and any unnamed birth whose pool is closed or whose caller did not choose the id.
-    -- CreateInstallation with a chosen id is continued in the same way. Without one, and for the operator's create, each order plans a new id and is given again.
+    -- CreateDatabase with a chosen id is continued in the same way. Without one, and for the operator's create, each order plans a new id and is given again.
     -- A Create or an Attach that is refused for its caller, before or at Control, says that an earlier attempt may have applied. The refusal is the same whether one did, so it tells nobody that a database was born.
     -- That covers an expired chain, a revoked root or actor, a caller out of the audience, and a grant without the right or the coverage.
     -- The caller whose birth ended unborn is refused BirthEndedUnborn when it repeats its request under any retry key, and nobody else is told.
@@ -4119,7 +4119,7 @@ entity ScopeDueAdvance {
 
 -- Only Control serves rtdb.operator.v1, on process.control.operator and separately from process.control.peer.
 -- A package belongs to exactly one plane.
--- Tenant lifecycle under configured account or capability authority stays on the client plane, including installation creation and deletion.
+-- Tenant lifecycle under configured account or capability authority stays on the client plane, including CreateDatabase and DeleteDatabase.
 -- Operator JSON administration, grant-root edits and reads, terminal revocations, cell accounts, fence recovery, forced swaps, region loss and recovery, retirement, reservation limits and store admission require operator authority.
 -- StoreAdmission: Control alone records which RTDB commits may write in a cell, as a generation, a set of one to eight commits and a floor.
 -- An absent record is generation 0 and admits every build; a build that states no commit is in no set.

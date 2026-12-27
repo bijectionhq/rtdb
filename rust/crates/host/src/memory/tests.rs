@@ -107,7 +107,7 @@ fn lifecycle_receipt_owners_select_distinct_register_keys_for_the_same_retry() {
     use rtdb_cell_records::{records::ControlRecords, standing::ReceiptKey};
     use rtdb_domain::{names::CellName, tenant::TenantSelector};
     use rtdb_store::register::{Pool, RegisterStore};
-    use rtdb_trust::actor::{installation_principal, lifecycle_principal, retirement_principal};
+    use rtdb_trust::actor::{administrator_principal, lifecycle_principal, retirement_principal};
 
     let records = ControlRecords::on(RegisterStore::in_memory());
     let pool = Pool::new("pool-a");
@@ -119,10 +119,10 @@ fn lifecycle_receipt_owners_select_distinct_register_keys_for_the_same_retry() {
     }).unwrap();
     let assigned = address(lifecycle_principal([7; 32], &actor));
     let retirement = address(retirement_principal([7; 32]));
-    let installation = address(installation_principal(&actor));
+    let administrator = address(administrator_principal(&actor));
     assert_ne!(assigned, retirement);
-    assert_ne!(assigned, installation);
-    assert_ne!(retirement, installation);
+    assert_ne!(assigned, administrator);
+    assert_ne!(retirement, administrator);
     assert_ne!(assigned, address(lifecycle_principal([8; 32], &actor)));
     assert_ne!(retirement, address(retirement_principal([8; 32])));
 }
@@ -224,7 +224,7 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
     let (control, control_driver) = assemble(control, media.control_providers().await.unwrap()).await.unwrap();
     let control_run = tokio::spawn(control_driver.run());
     let cache = tempfile::tempdir().unwrap();
-    let spec = hosted_node_spec(&media, cache.path(), "installation");
+    let spec = hosted_node_spec(&media, cache.path(), "data");
     let (node, node_driver) = assemble(spec, media.providers("pool-a").await.unwrap()).await.unwrap();
     let node_run = tokio::spawn(node_driver.run());
     let serving = tokio::time::timeout(Duration::from_secs(45), node.lifecycle().serving()).await.unwrap().unwrap();
@@ -352,7 +352,7 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     }).await.unwrap();
 
     let target_cache = tempfile::tempdir().unwrap();
-    let spec = hosted_node_spec(&media, target_cache.path(), "installation");
+    let spec = hosted_node_spec(&media, target_cache.path(), "data");
     let (target, target_driver) = assemble(spec, media.providers("pool-b").await.unwrap()).await.unwrap();
     let target_run = tokio::spawn(target_driver.run());
     let caller_cache = tempfile::tempdir().unwrap();
@@ -409,7 +409,7 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     let initial_bound = 2_592_000_000_000;
     let create = proto::CreateRequest {
         name: "commissioned".into(),
-        pool_class: "installation".into(),
+        pool_class: "data".into(),
         database_id: database.0.as_bytes().to_vec().into(),
         retry_key: retry_key.into(),
         stale_work_bound_micros: Some(initial_bound),
@@ -833,7 +833,7 @@ async fn one_cell_ingress_tls_session_serves_two_authorized_pools_and_refuses_th
     }).await;
 }
 
-/// The account beside each chain owns the installation, so a refusal here is about the chain alone.
+/// The account beside each chain owns the database, so a refusal here is about the chain alone.
 #[tokio::test]
 async fn a_hosted_chain_swaps_a_fence_lineage_only_with_write_on_the_next_ledger() {
     use rtdb_adapter_api::data::v1::{SwapFenceLineageRequest, swap_fence_lineage_reply::Outcome};
@@ -954,7 +954,7 @@ async fn surviving_recovery_read_reaches_control_without_a_writer_and_reports_di
         source_cell: "lost".into(),
         source_database_id: vec![1; 16].into(),
         manifest_digest: vec![2; 31].into(),
-        installation: None,
+        replacement: None,
     };
     assert_eq!(client.read_surviving_recovery_certificate(request.clone()).await.unwrap_err().code(), tonic::Code::InvalidArgument);
     request.manifest_digest = vec![2; 32].into();

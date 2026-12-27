@@ -67,7 +67,7 @@ proof fn every_box_is_narrower_than_the_last(
     assert(counts::radius(value, next) <= counts::radius(value, first));
 }
 
-/// A proved bearer cannot exercise configured authority through either installation RPC.
+/// A proved bearer cannot exercise configured authority through either admin RPC.
 fn a_capability_excludes_configured_authority<C, A>(grant: C, bearer: A, account: A) {
     let delegated = admin_step::configured_account(Some(grant), Some(bearer));
     let configured = admin_step::configured_account(None::<C>, Some(account));

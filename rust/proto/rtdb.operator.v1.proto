@@ -212,8 +212,8 @@ message ReadSurvivingRecoveryCertificateRequest {
   string source_cell = 1;
   bytes source_database_id = 2;
   bytes manifest_digest = 3;
-  // Reopen this settled installation against the current surviving image.
-  rtdb.cell.v1.DeclaredLossBirth installation = 4;
+  // Reopen this settled replacement database against the current surviving image.
+  rtdb.cell.v1.DeclaredLossBirth replacement = 4;
 }
 
 // Accept the observation only on the authenticated surviving operator connection.
@@ -224,9 +224,9 @@ message SurvivingRecoveryCertificate {
   rtdb.data.v1.RecoveryCertifiedHead certified_head = 3;
   rtdb.data.v1.RecoveryFamilyHead checked_family_head = 4;
   int64 witnessed_now_micros = 5;
-  // Only for a settled installation, on the pinned operator connection.
+  // Only for a settled replacement database, on the pinned operator connection.
   optional bytes checked_root = 6;
-  // The key that signed the installation of the request, or this Control's key where the request names none.
+  // The key that signed the replacement birth of the request, or this Control's key where the request names none.
   bytes control_spki = 7;
 }
 

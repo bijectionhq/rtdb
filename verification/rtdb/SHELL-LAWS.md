@@ -152,7 +152,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`fork-reaction-version`](shells/fork-reaction-version.json) | 4 | 0 | - | `cell`, `row-deadlines`, `writer` |
 | [`format-tags`](shells/format-tags.json) | 17 | 0 | - | `blob`, `erase-ledger`, `erasure`, `log`, `query-scan`, `reclaim-ledger`, `unit-store` |
 | [`founder-authority`](shells/founder-authority.json) | 25 | 0 | - | `cell-records`, `cell`, `log`, `tx` |
-| [`founder-installation-create`](shells/founder-installation-create.json) | 5 | 0 | - | `adapter-server`, `cell` |
+| [`founder-database-create`](shells/founder-database-create.json) | 5 | 0 | - | `adapter-server`, `cell` |
 | [`frame-address`](shells/frame-address.json) | 19 | 0 | - | `fold-persisted`, `history`, `log`, `tx`, `unit-store`, `writer` |
 | [`frame-commitment`](shells/frame-commitment.json) | 68 | 1 | - | `adapter-api`, `adapter-server`, `format`, `history`, `keys`, `log`, `maintenance`, `tx`, `unit-store`, `writer` |
 | [`frame-extension`](shells/frame-extension.json) | 9 | 0 | - | `log`, `tx`, `writer` |
@@ -2141,12 +2141,12 @@ No shared descriptor source changed in S3E.
 | `persisted-carrier-freeze` · the frozen standalone Stage fixture proves time advances without a root change | ADDED BINDING | A timed singleton keeps the exact old and new roots and moves the ordered publication clock. The control expects the initial clock. |
 | `persisted-carrier-freeze` · receipt freeze compares the stored bytes and checks redacted key occupancy | ADDED BINDING | The canonical redacted receipt preserves its key and has no fingerprint. The control drops the check for the original receipt. |
 
-## Erase B E1 · installation Create authority
+## Erase B E1 · database Create authority
 
 | Binding | Disposition | Check |
 | --- | --- | --- |
-| `founder-installation-create` · installation Create crosses Control | ADDED BINDING | The admitted Admin request goes through the Control peer into the same lifecycle dispatcher as genesis and granted Create. The authenticated live member determines the installation's pool. |
-| `founder-installation-create` · pool peers cannot dispatch Create | ADDED BINDING | The pool desk refuses local dispatch and the peer gate excludes Create from writer forwarding. |
+| `founder-database-create` · database Create crosses Control | ADDED BINDING | The admitted Admin request goes through the Control peer into the same lifecycle dispatcher as genesis and granted Create. The authenticated live member determines the database's pool. |
+| `founder-database-create` · pool peers cannot dispatch Create | ADDED BINDING | The pool desk refuses local dispatch and the peer gate excludes Create from writer forwarding. |
 
 ## PC-D5 Wave 4 · census exclusion from index stage gates
 
@@ -2523,13 +2523,13 @@ Every failure was a stale control; no law was loosened and none was a code regre
 
 ## One stable-actor derivation at the adapter (`refactor(adapter)`, lane gate-debt3)
 
-Installation administration and pool lifecycle binding now call `rtdb_auth::Principal::stable_actor(realm)` (`7dc55e9ad1`) instead of deriving the selector inline from `tenant_member()`.
+Database administration and pool lifecycle binding now call `rtdb_auth::Principal::stable_actor(realm)` (`7dc55e9ad1`) instead of deriving the selector inline from `tenant_member()`.
 The behaviour is unchanged: `stable_actor` is exactly `TenantSelector::from_member(realm, self.tenant_member()?)`, and both call sites keep their refusal.
 
 | Prior law | Disposition | Binding and mutation controls |
 | --- | --- | --- |
 | `authz-admin-work-classes` · Admin checks the exact proved actor and erasure before dispatch | REBOUND, STRENGTHENED. | Binds `principal.stable_actor(&realm).ok_or_else(deny)?` immediately followed by `authority.authorize(&actor, …)`. Mutants restore the inline derivation or name another realm. |
-| `authz-deny-by-default` · installation creation carries the receipt owner and the authenticated tenant member | REBOUND. | Binds the same call. Mutants restore the inline derivation or name another realm. |
+| `authz-deny-by-default` · database creation carries the receipt owner and the authenticated tenant member | REBOUND. | Binds the same call. Mutants restore the inline derivation or name another realm. |
 | `authz-deny-by-default` · Cell lifecycle derives the creator from the same proved tenant member used by reads | REBOUND. | Binds `principal.stable_actor(capability.cell())?`. Mutants derive from a local user, restore the inline derivation, or name another cell. |
 
 ## Explicit Erase/Export ceilings (authz root item 5)

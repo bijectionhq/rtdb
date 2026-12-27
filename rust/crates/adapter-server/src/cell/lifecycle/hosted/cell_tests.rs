@@ -186,7 +186,7 @@ impl rtdb_cell::lifecycle::placement::BirthPlacement for PlaceInPool {
         }).await
     }
 
-    async fn create_installation(&self, _: &ReceiptKey, _: rtdb_cell::lifecycle::placement::InstallationCreate) -> Result<LifecycleOutcome> {
+    async fn create_database(&self, _: &ReceiptKey, _: rtdb_cell::lifecycle::placement::DatabaseCreate) -> Result<LifecycleOutcome> {
         panic!("expected a tenant lifecycle operation")
     }
 
@@ -251,7 +251,7 @@ async fn create_and_replay_via_hosted_desk_produce_identical_proto_replies() {
     let db = Uuid::from_u128(42);
     let req = proto::CreateRequest {
         name: "orders".into(),
-        pool_class: "installation".into(),
+        pool_class: "data".into(),
         database_id: Bytes::copy_from_slice(db.as_bytes()),
         retry_key: issued_key(7),
         statement: Bytes::from_static(&[0x5a; 32]),
@@ -438,7 +438,7 @@ fn assigned(
         trust_roots::TrustRootFreshness,
     };
 
-    let realm = api.installation_realm().unwrap();
+    let realm = api.administrator_realm().unwrap();
     let pool = PoolName::try_from(api.pool.as_str().to_owned()).unwrap();
     let signer = PoolSigner::new(1, &[19; 32]);
     let root = RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap();
@@ -927,7 +927,7 @@ async fn a_grant_over_one_database_creates_only_the_database_that_it_names() {
     let over = |birth_key: Vec<u8>, access| assigned(&api, 8, RightSet::only(Right::Read), access,
         Coverage::Database { id: own.into_bytes(), birth_key, labels: LabelCoverage::All });
     let create = |database: Uuid, feed_key: &'static [u8], name: String| DecodedCreate::try_from(proto::CreateRequest {
-        name, pool_class: "installation".into(), database_id: Bytes::copy_from_slice(database.as_bytes()),
+        name, pool_class: "data".into(), database_id: Bytes::copy_from_slice(database.as_bytes()),
         retry_key: issued_key(7), feed_key: Bytes::from_static(feed_key), statement: Bytes::from_static(&[0x5a; 32]),
         class: proto::DatabaseClass::Data.into(), ..Default::default()
     }).unwrap();
@@ -984,7 +984,7 @@ async fn a_create_without_a_feed_key_is_compared_under_the_id() {
     let grant = assigned(&api, 8, RightSet::only(Right::Read), Access::RECOVER,
         Coverage::Database { id: own.into_bytes(), birth_key: own.as_bytes().to_vec(), labels: LabelCoverage::All });
     let create = DecodedCreate::try_from(proto::CreateRequest {
-        name: format!("{}.data", own.simple()), pool_class: "installation".into(),
+        name: format!("{}.data", own.simple()), pool_class: "data".into(),
         database_id: Bytes::copy_from_slice(own.as_bytes()), retry_key: issued_key(7),
         statement: Bytes::from_static(&[0x5a; 32]), class: proto::DatabaseClass::Data.into(), ..Default::default()
     }).unwrap();
@@ -998,7 +998,7 @@ async fn an_id_that_another_birth_holds_is_told_only_to_a_caller_that_reaches_it
     let (api, dispatcher, _) = api_harness();
     let own = Uuid::from_u128(1);
     let create = |key: u8| DecodedCreate::try_from(proto::CreateRequest {
-        name: format!("{}.data", own.simple()), pool_class: "installation".into(),
+        name: format!("{}.data", own.simple()), pool_class: "data".into(),
         database_id: Bytes::copy_from_slice(own.as_bytes()), retry_key: issued_key(key),
         statement: Bytes::from_static(&[0x5a; 32]), class: proto::DatabaseClass::Data.into(), ..Default::default()
     }).unwrap();
@@ -1023,7 +1023,7 @@ async fn a_birth_that_ended_unborn_is_told_only_to_the_hosted_caller_that_ordere
     let own = Uuid::from_u128(1);
     let (cell, db) = (Cell::new("cell-1"), Db(own));
     let create = |key: u8| DecodedCreate::try_from(proto::CreateRequest {
-        name: format!("{}.data", own.simple()), pool_class: "installation".into(),
+        name: format!("{}.data", own.simple()), pool_class: "data".into(),
         database_id: Bytes::copy_from_slice(own.as_bytes()), retry_key: issued_key(key),
         statement: Bytes::from_static(&[0x5a; 32]), class: proto::DatabaseClass::Data.into(), ..Default::default()
     }).unwrap();
@@ -1355,13 +1355,13 @@ async fn an_account_orders_no_birth_and_no_attach() {
 
     let (api, dispatcher, records) = api_harness();
     let account = rtdb_domain::tenant::TenantSelector::Local {
-        realm: api.installation_realm().unwrap(), subject: "alice".into(),
+        realm: api.administrator_realm().unwrap(), subject: "alice".into(),
         incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
     };
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("pool-1") };
     let db = Db(Uuid::from_u128(42));
     let create = DecodedCreate::try_from(proto::CreateRequest {
-        name: "orders".into(), pool_class: "installation".into(), database_id: Bytes::copy_from_slice(db.0.as_bytes()),
+        name: "orders".into(), pool_class: "data".into(), database_id: Bytes::copy_from_slice(db.0.as_bytes()),
         retry_key: issued_key(7), statement: Bytes::from_static(&[0x5a; 32]), class: proto::DatabaseClass::Data.into(), ..Default::default()
     }).unwrap();
     let attach = DecodedAttach {
@@ -1397,7 +1397,7 @@ impl rtdb_cell::lifecycle::placement::BirthPlacement for AskedAttaches {
         panic!("expected an attach")
     }
 
-    async fn create_installation(&self, _: &ReceiptKey, _: rtdb_cell::lifecycle::placement::InstallationCreate) -> Result<LifecycleOutcome> {
+    async fn create_database(&self, _: &ReceiptKey, _: rtdb_cell::lifecycle::placement::DatabaseCreate) -> Result<LifecycleOutcome> {
         panic!("expected an attach")
     }
 
@@ -1563,7 +1563,7 @@ async fn a_caller_that_only_copies_hears_its_own_fork_and_discard_after_the_pare
 }
 
 #[tokio::test]
-async fn a_delete_answers_gone_only_by_the_end_or_without_a_record_of_the_installation() {
+async fn a_delete_answers_gone_only_by_the_end_or_without_a_record_of_the_database() {
     use rtdb_cell_records::records::{HoldDecision, NameRecord, NamedRecord, RouteClaim};
 
     let (api, dispatcher, records) = api_harness();
@@ -1571,10 +1571,10 @@ async fn a_delete_answers_gone_only_by_the_end_or_without_a_record_of_the_instal
     let caller = CallerScope::Pool { principal: "alice".into(), pool: here.clone() };
     let id = |id| Db(Uuid::from_u128(id));
     let delete = |name: &str, db| {
-        let request = admin::DeleteInstallationRequest { installation: name.into(), holds: None, writer_epoch: 2, owed_counters_abandoned: false };
+        let request = admin::DeleteDatabaseRequest { name: name.into(), holds: None, writer_epoch: 2, owed_counters_abandoned: false };
         let (api, caller) = (&api, &caller);
         async move {
-            reason_of(api.delete_installation(caller, &request, HoldStatement { dropped: db, listed: db, restore: None, decision: HoldDecision::TargetOnly }).await)
+            reason_of(api.delete_database(caller, &request, HoldStatement { dropped: db, listed: db, restore: None, decision: HoldDecision::TargetOnly }).await)
         }
     };
     let retry = Err(Reason::Unavailable(Empty {}));
@@ -1754,7 +1754,7 @@ async fn a_repeated_create_refused_for_its_caller_may_have_applied() {
     let lapsed = Lapsed::new().await;
     let db = Uuid::from_u128(42);
     let create = DecodedCreate::try_from(proto::CreateRequest {
-        name: "orders".into(), pool_class: "installation".into(), database_id: Bytes::copy_from_slice(db.as_bytes()),
+        name: "orders".into(), pool_class: "data".into(), database_id: Bytes::copy_from_slice(db.as_bytes()),
         retry_key: issued_key(7), statement: Bytes::from_static(&[0x5a; 32]), class: proto::DatabaseClass::Data.into(), ..Default::default()
     }).unwrap();
     let _ = lapsed.before.create(create.clone()).await;

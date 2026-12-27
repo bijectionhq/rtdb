@@ -446,7 +446,7 @@ class StorageShellTests(ShellCase):
             ("control surviving evidence checks the exact settled loss and reopens its Cell witness after the partner check",
              "checked.database.bucket == bucket", ("true",)),
             ("control surviving evidence checks the exact settled loss and reopens its Cell witness after the partner check",
-             "checked.checked_root == request.installation.as_ref().map(|proof| proof.binding.replacement_birth_digest)",
+             "checked.checked_root == request.replacement.as_ref().map(|proof| proof.binding.replacement_birth_digest)",
              ("true", "checked.checked_root == checked.checked_root")),
             ("control surviving evidence checks the exact settled loss and reopens its Cell witness after the partner check",
              "proof.verify(current.cell_cut(), &view, &self.cell, proof.binding.replacement_database, root, signer)?;", ("",)),

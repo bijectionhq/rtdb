@@ -60,7 +60,7 @@ pub struct SurvivingCertificateRequest {
     pub source_cell: CellName,
     pub source_database: Uuid,
     pub manifest_digest: [u8; 32],
-    pub installation: Option<DeclaredLossBirth>,
+    pub replacement: Option<DeclaredLossBirth>,
 }
 
 pub struct SurvivingCertificate {
@@ -69,7 +69,7 @@ pub struct SurvivingCertificate {
     /// The checked database certificate, as this Cell's designated recovery node opened it.
     pub database: CertificateReadReport,
     pub checked_root: Option<[u8; 32]>,
-    /// The key that signed the named installation. Without one it is the key of this Control now.
+    /// The key that signed the birth of the named replacement. Without one it is the key of this Control now.
     pub control_spki: Vec<u8>,
 }
 
@@ -272,7 +272,7 @@ impl RegionalRecovery for RecoveryLifecycle {
         self.destination(&selected.fence().loss)?;
         let bucket = selected.database().bucket.clone();
         let mut installed = None;
-        if let Some(proof) = &request.installation {
+        if let Some(proof) = &request.replacement {
             let intent = ImportIntent {
                 fence: selected.fence().clone(), source: request.source_database,
                 replacement: proof.binding.replacement_database,
@@ -281,13 +281,13 @@ impl RegionalRecovery for RecoveryLifecycle {
                 database_certificate_digest: selected.database().certificate_digest,
             };
             let signer = self.installer.signer_of(&intent, proof).await?
-                .ok_or_else(|| out_of_scope("The requested installation is not the settled regional birth"))?;
+                .ok_or_else(|| out_of_scope("The requested replacement is not the settled regional birth"))?;
             installed = Some((proof, signer));
         }
         let checked = self.partner.read_certificate(&partner::PartnerCertificateRequest::from(&request)).await?;
         let evidence = loss_step::pair_evidence(
             checked.database.bucket == bucket, installed.as_ref(), checked.checked_root,
-            checked.checked_root == request.installation.as_ref().map(|proof| proof.binding.replacement_birth_digest),
+            checked.checked_root == request.replacement.as_ref().map(|proof| proof.binding.replacement_birth_digest),
         ).ok_or_else(|| CertificateReadRefusal::Integrity(Anomaly::from_code(
             rtdb_keys::errors::KEY_HOME_FAULT, "The recovery node checked another bucket or replacement root",
         )))?;
@@ -366,7 +366,7 @@ impl RegionalRecovery for RecoveryLifecycle {
             let reopened = self.read_surviving_certificate(SurvivingCertificateRequest {
                 source_cell: CellName::try_from(intent.fence.loss.source_cell.clone())?,
                 source_database: source, manifest_digest: intent.fence.loss.manifest_digest,
-                installation: Some(proof.clone()),
+                replacement: Some(proof.clone()),
             }).await.map_err(|error| match error {
                 CertificateReadRefusal::Unavailable(error) | CertificateReadRefusal::Integrity(error) => error,
             })?;

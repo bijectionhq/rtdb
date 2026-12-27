@@ -524,9 +524,9 @@ fn an_order_is_not_applied_only_where_nothing_was_recorded_or_its_end_is_decided
 }
 
 #[test]
-fn a_refused_installation_order_or_pool_retirement_may_have_applied() {
+fn a_refused_admin_order_or_pool_retirement_may_have_applied() {
     let refused = Anomaly::from_code(Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied).code(), "the grant lapsed");
-    for verb in [Verb::CreateInstallation, Verb::DeleteInstallation, Verb::RetirePool] {
+    for verb in [Verb::CreateDatabase, Verb::DeleteDatabase, Verb::RetirePool] {
         for after_handoff in [false, true] {
             let status = status_from_verb_anomaly(verb, refused.clone(), after_handoff);
             assert_eq!(decode_status_refusal(&status).unwrap().effect(), Effect::MayHaveApplied, "{verb:?}");

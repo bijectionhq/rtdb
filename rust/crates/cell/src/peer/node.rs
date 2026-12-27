@@ -297,7 +297,7 @@ impl Handler for NodeHandler {
             },
             Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)
             | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::AppendRoutes { .. }
-            | Request::CreateInstallation { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
+            | Request::CreateDatabase { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
             | Request::ReadReceiptBirth { .. } | Request::BindReceiptBirth { .. } | Request::RegisterReceiptPolicy(_) | Request::ReclaimReceiptBirths { .. } => {
                 Answer::refused(&refusal(asks))
             }
@@ -414,7 +414,7 @@ impl Handler for FollowerHandler {
             }
             Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)
             | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::AppendRoutes { .. }
-            | Request::CreateInstallation { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
+            | Request::CreateDatabase { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
             | Request::ReadReceiptBirth { .. } | Request::BindReceiptBirth { .. } | Request::RegisterReceiptPolicy(_) | Request::ReclaimReceiptBirths { .. } => {
                 Answer::refused(&for_control())
             }
@@ -443,7 +443,7 @@ impl Handler for AnalyticalReaderHandler {
             }
             Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)
             | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::AppendRoutes { .. }
-            | Request::CreateInstallation { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
+            | Request::CreateDatabase { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
             | Request::ReadReceiptBirth { .. } | Request::BindReceiptBirth { .. } | Request::RegisterReceiptPolicy(_) | Request::ReclaimReceiptBirths { .. } => {
                 Answer::refused(&for_control())
             }

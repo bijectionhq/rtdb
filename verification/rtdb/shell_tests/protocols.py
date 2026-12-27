@@ -435,7 +435,7 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements('strict-scan-producer', law, original, (mutant,))
 
-    def test_installation_placement_authority_mutants(self):
+    def test_database_placement_authority_mutants(self):
         for law, original, mutant in (
             ("The admitted Admin Create goes to the Control placement port",
              "actor: actor.clone(), statement,\n        };", "actor: default_actor, statement,\n        };"),
@@ -451,7 +451,7 @@ class ProtocolsShellTests(ShellCase):
             ("Create never participates in same-pool writer forwarding",
              "Self::RetirePool { .. } | Self::Create { .. } | Self::ClearQuarantine", "Self::RetirePool { .. } | Self::ClearQuarantine"),
         ):
-            self.check_rejected_replacements("founder-installation-create", law, original, (mutant,))
+            self.check_rejected_replacements("founder-database-create", law, original, (mutant,))
 
     def test_admin_work_classes_mutants(self):
         for law, original, mutant in (
@@ -464,7 +464,7 @@ class ProtocolsShellTests(ShellCase):
              "admin_step::configured_account(principal.capability(), principal.proved_account()).ok_or_else(deny)?;",
              "principal.proved_account().ok_or_else(deny)?;"),
             ("Admin checks the exact proved actor and erasure before dispatch",
-             "principal.require_erasure(installation)", "principal.authorize_whole(installation, Right::Write)"),
+             "principal.require_erasure(name)", "principal.authorize_whole(name, Right::Write)"),
             ("Admin checks the exact proved actor and erasure before dispatch",
              "let actor = principal.stable_actor(&realm).ok_or_else(deny)?;",
              "let actor = TenantSelector::from_member(&realm, principal.tenant_member().ok_or_else(deny)?).ok_or_else(deny)?;"),
@@ -472,16 +472,16 @@ class ProtocolsShellTests(ShellCase):
              "let actor = principal.stable_actor(&realm).ok_or_else(deny)?;",
              "let actor = principal.stable_actor(&admitted_cell).ok_or_else(deny)?;"),
             ("Admin Create and Delete both obtain their lifecycle and actor through admission",
-             "self.admit(&admitted, InstallationAdminAction::Delete { installation: &request.installation }).map_err(before)?",
+             "self.admit(&admitted, DatabaseAdminAction::Delete { name: &request.name }).map_err(before)?",
              "(self.0.lifecycle.clone().unwrap(), fallback_actor)"),
             ("both lifecycle verbs settle under the same current exact actor",
-             "self.api.require_current_installation_actor(actor).await?;\n        response\n    }\n\n    async fn delete_installation",
-             "response\n    }\n\n    async fn delete_installation"),
+             "self.api.require_current_administrator(actor).await?;\n        response\n    }\n\n    async fn delete_database",
+             "response\n    }\n\n    async fn delete_database"),
             ("both lifecycle verbs settle under the same current exact actor",
-             "self.api.require_current_installation_actor(actor).await?;\n        response\n    }\n}",
+             "self.api.require_current_administrator(actor).await?;\n        response\n    }\n}",
              "response\n    }\n}"),
-            ("installation authority compares typed actors and keeps the creator verb separate",
-             "matches!(action, rtdb_adapter_server::admin::installation::InstallationAdminAction::Create { .. }) && self.creators.contains(actor)",
+            ("database authority compares typed actors and keeps the creator verb separate",
+             "matches!(action, rtdb_adapter_server::admin::database::DatabaseAdminAction::Create { .. }) && self.creators.contains(actor)",
              "self.creators.contains(actor)"),
             ("the Admin pair compares refused replies and all work classes",
              "WorkSnapshot { admission: 3, lookup: 0, effect: 0 }", "WorkSnapshot { admission: 3, lookup: 1, effect: 0 }"),

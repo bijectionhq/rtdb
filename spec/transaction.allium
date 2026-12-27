@@ -269,7 +269,7 @@
 -- An ordered adapter submission binds to the log identity derived from its database.
 -- Transaction claims carry the bounded union of reads from the base and its staged overlays.
 -- Data RPCs parse x-rtdb-traffic-lane (interactive, bulk or background, defaulting to interactive when absent and rejecting invalid or duplicate values) and incoming grpc-timeout deadlines, fast-rejecting expired deadlines before acquiring scan concurrency permits and forwarding the lane and tightened remaining timeout across peer relays.
--- The listener's admission reads that deadline once for every admitted Data, Cell, installation and native call, counts it from the arrival of the request head, and refuses a call whose deadline cannot be read or has already passed before the call reaches its service.
+-- The listener's admission reads that deadline once for every admitted Data, Cell, Admin and native call, counts it from the arrival of the request head, and refuses a call whose deadline cannot be read or has already passed before the call reaches its service.
 -- The `statementTimeout` of the node ends each native Query and Transact and each Flight SQL statement in the same way, counted from the arrival of the request head and through the last row of the answer; the shorter of it and the call's own deadline ends the call.
 -- A watch, a change feed, the lookup of a receipt, a login and every typed Data call run no statement, and that time never ends them.
 -- The `typedReadTimeout` of the node ends each typed Data call that reads rows and answers: a Read, a join plan, a sealed read, a family member page, a placement and its census, a page of owner counters, the global generations and the lookups of a reaction. The default is five minutes and it cannot be switched off, because such a call holds memory, its cut and a scan permit until it ends, and its caller may state no deadline.
@@ -288,7 +288,7 @@
 -- That holds for the open of a change feed too, whose effect is that of the cursor pin it asked for.
 -- A stream ends with the deadline of its call, wherever it is served or relayed, and so does a read that one member asks of another for a call.
 -- A Data RPC judges each name in x-rtdb-require in every process that relays or serves it, before that process does the work.
--- A Cell, installation or Maintenance call that names a feature which the serving process does not have is refused by that name before it is read, and so is one that names an admission.served-revision set.
+-- A Cell, Admin or Maintenance call that names a feature which the serving process does not have is refused by that name before it is read, and so is one that names an admission.served-revision set.
 -- A relay forwards the names of a call, may add the feature that the relay itself needs on a Data call, returns a refusal of a name as it is, and never repeats the call without the name.
 -- An admission.served-revision set lists the accepted RTDB commits and admits only a process whose compiled commit is in it; a process that states no commit is refused.
 -- Each analytical PrimaryRows request requires its selected revision and its projection features, including probes, continuations and retries.

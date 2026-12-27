@@ -204,8 +204,8 @@ impl OperatorReads<'_> {
             .ok_or_else(|| invalid_request_status("A nonzero source database UUID is required"))?;
         let manifest_digest = body.manifest_digest.as_slice().try_into()
             .map_err(|_| invalid_request_status("A 32-byte manifest digest is required"))?;
-        let installation = body.installation.as_ref().map(recovery_certificate::decode_birth).transpose().map_err(invalid_evidence)?;
-        let request = SurvivingCertificateRequest { source_cell, source_database, manifest_digest, installation };
+        let replacement = body.replacement.as_ref().map(recovery_certificate::decode_birth).transpose().map_err(invalid_evidence)?;
+        let request = SurvivingCertificateRequest { source_cell, source_database, manifest_digest, replacement };
 
         let outcome = match self.surviving_certificate(request).await {
             Ok(opened) => Outcome::Certificate(encode_surviving(opened)),

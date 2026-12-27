@@ -16,8 +16,8 @@ There is no way back to the earlier build once this one has recorded a drop, the
 . *Upgrade the hosts of reactions first*, before any process of this release writes: a host that does not know the wake of a whole enrollment can stop reading every wake of its pool ("A restore tells a reaction what no place names any more").
 . *Look at the open erases.*
 Start only if the release can finish well before the deadline of the earliest one, because the purge of such an erase can stand still while both builds run.
-. *Hold back drops, fork discards, installation deletes and the disposal of census members* until the last step.
-. *Change the settings that the new build refuses*: `process.control.listen`, `healthz` and the principals ("Operator connections", "Authorization defaults and tenant cutover").
+. *Hold back drops, fork discards, database deletes and the disposal of census members* until the last step.
+. *Change the settings that the new build refuses*: `process.control.listen`, `healthz` and the principals ("Operator connections", "Authorization defaults and tenant cutover"), and `installationAdminPrincipals` and `installationCreatePrincipals` ("The admin service creates and deletes databases").
 Leave `retired_ca_pem` empty, and keep a former CA in `identity.ca_trust_pem`.
 . *Set the source of the cell module and of every pool module to this release.*
 Upgrade the two kinds of root together: a pool root of this release needs `grants.node_keys` in the contract of the cell root.
@@ -130,6 +130,17 @@ Until the last Control process is replaced, the caller of a birth that ended unb
 A client of an earlier build reads `ERROR_KIND_CONFLICT_BIRTH_ENDED_UNBORN` as an internal fault, and the refusal `birth_ended_unborn` as a refusal without a reason.
 It does not retry either.
 
+=== The admin service creates and deletes databases
+
+`rtdb.admin.v1` named the owner's concept of an installation. It names the database now. The field numbers and the behaviour are unchanged, and no former name is accepted.
+
+* `Admin/CreateInstallation` and `Admin/DeleteInstallation` are `Admin/CreateDatabase` and `Admin/DeleteDatabase`, with `CreateDatabaseRequest` and `DeleteDatabaseRequest`. The answer `Installation` is `NamedDatabase`.
+* The field `installation` of both requests, of the answer and of `ErasureProof` is `name`.
+* `rtdb.operator.v1.ReadSurvivingRecoveryCertificateRequest.installation` is `replacement`.
+* The node settings `installationAdminPrincipals` and `installationCreatePrincipals` are `databaseAdminPrincipals` and `databaseCreatePrincipals`. The new build refuses the former ones.
+* The codes `rtdb.multi/installation-forbidden`, `rtdb.multi/installation-gone` and `rtdb/installation-admin-principal` are `rtdb.multi/database-forbidden`, `rtdb.multi/database-gone` and `rtdb/database-admin-principal`.
+* A data node asks Control for the create under a new name. `CreateDatabase` fails until Control and the node are both of this build.
+
 === The C interface is v7
 
 The library exports `rtdb_abi_v7` and no longer `rtdb_abi_v6`, so a binding for v6 does not load.
@@ -229,7 +240,7 @@ Until now a watch went on under its capability chain alone after the issuer had 
 
 === A refused lifecycle order says that nothing happened only where RTDB knows it
 
-Drop, Fork, DiscardFork, Restore, SealTerminal, Suspend, Resume, RetirePool, CreateInstallation and DeleteInstallation now follow the rule of Create and Attach, and the rule covers every reason.
+Drop, Fork, DiscardFork, Restore, SealTerminal, Suspend, Resume, RetirePool, CreateDatabase and DeleteDatabase now follow the rule of Create and Attach, and the rule covers every reason.
 A refusal carries `EFFECT_NOT_APPLIED` only if no attempt at the order was ever recorded, or if the order was decided to do nothing.
 Every other refusal carries `EFFECT_MAY_HAVE_APPLIED`.
 An earlier release said `EFFECT_NOT_APPLIED` to a caller whose chain expired after its Drop or its Restore had been done.
@@ -1888,7 +1899,7 @@ Control now verifies the caller of every hosted `Create` and `Attach` by its cap
 A password account has no chain. It gets the new refusal `lifecycle_capability_required` (170) with `NOT_APPLIED`, and nothing is recorded.
 Another account does not help. Present a chain with lifecycle access: Recover over the cell or over the database for `Create`, and Shape or Recover over the cell or Recover over the parent for `Attach`.
 For an installation without an authority of its own, commission a lifecycle authority under the assignment root and let it issue the chains.
-`CreateInstallation` and the operator's calls keep working as before.
+`CreateDatabase` and the operator's calls keep working as before.
 
 A `Create` or `Attach` whose chain expired is repeated under the same retry key with a new chain of the same key.
 A client of an earlier build reads the new refusal as one without a reason.
@@ -1946,7 +1957,7 @@ Processes of an earlier release refuse a document with this field, so add it wit
 
 === Required features on Cell calls
 
-A Cell or installation call that names an unknown feature in `x-rtdb-require` is now refused with `FAILED_PRECONDITION` and that name.
+A Cell or Admin call that names an unknown feature in `x-rtdb-require` is now refused with `FAILED_PRECONDITION` and that name.
 Earlier releases ignored the name.
 A malformed `admission.served-revision` set on a Cell call is refused with `INVALID_ARGUMENT`, as on a Data call, instead of `FAILED_PRECONDITION`.
 

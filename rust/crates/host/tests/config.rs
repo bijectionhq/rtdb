@@ -252,18 +252,18 @@ fn the_retired_reader_scope_grant_field_is_refused() {
 }
 
 #[test]
-fn installation_administration_grants_require_explicit_principals() {
-    let local = "installationAdminPrincipals: [{kind: local, realm: cell, subject: automation, incarnation: 01010101-0101-0101-0101-010101010101}]";
-    let issuer = "installationCreatePrincipals: [{kind: oidc, issuer: 'https://issuer.example/team/', subject: automation}]";
+fn database_administration_grants_require_explicit_principals() {
+    let local = "databaseAdminPrincipals: [{kind: local, realm: cell, subject: automation, incarnation: 01010101-0101-0101-0101-010101010101}]";
+    let issuer = "databaseCreatePrincipals: [{kind: oidc, issuer: 'https://issuer.example/team/', subject: automation}]";
     assert!(decode(local).is_ok());
     assert!(decode(&format!("{local}\nflightSql: null")).is_ok());
-    assert!(decode("installationAdminPrincipals: [{kind: local, realm: cell, subject: automation}]").is_err());
-    assert!(decode("installationAdminPrincipals: [automation]").is_err());
-    assert!(decode("installationAdminPrincipals: [123]").is_err());
-    assert!(decode("installationAdminPrincipals: [' ']").is_err());
+    assert!(decode("databaseAdminPrincipals: [{kind: local, realm: cell, subject: automation}]").is_err());
+    assert!(decode("databaseAdminPrincipals: [automation]").is_err());
+    assert!(decode("databaseAdminPrincipals: [123]").is_err());
+    assert!(decode("databaseAdminPrincipals: [' ']").is_err());
     assert!(decode(issuer).is_ok());
-    assert!(decode("installationCreatePrincipals: [{kind: oidc, subject: automation}]").is_err());
-    assert!(decode("installationCreatePrincipals: [123]").is_err());
+    assert!(decode("databaseCreatePrincipals: [{kind: oidc, subject: automation}]").is_err());
+    assert!(decode("databaseCreatePrincipals: [123]").is_err());
 }
 
 #[test]

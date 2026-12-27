@@ -18,7 +18,7 @@ use rtdb_effects::HeldSince;
 use rtdb_store::register::{Cell, Db};
 use rtdb_value::{error::{Anomaly, Result}, ordered_hex::hex_bytes, retry_identity::{BoundedIdentity, RetryIdentity}};
 
-use crate::lifecycle::{desk::OrderRefused, dispatch_unavailable, key_holder::KeyCaller, placed_caller::CallerProof, placement::{BirthPlacement, InstallationCreate, PlacedAttach, PlacedCreate}};
+use crate::lifecycle::{desk::OrderRefused, dispatch_unavailable, key_holder::KeyCaller, placed_caller::CallerProof, placement::{BirthPlacement, DatabaseCreate, PlacedAttach, PlacedCreate}};
 use crate::peer::{self, Answer, CANDIDATES, Dialer, heard_step::{Doubt, Heard, Reply}};
 
 #[path = "control_client_step.rs"]
@@ -224,9 +224,9 @@ impl BirthPlacement for ControlLifecycleClient {
         self.place(request.database, peer::Request::CreatePlaced { order: order.clone(), request, proof }).await
     }
 
-    async fn create_installation(&self, order: &ReceiptKey, request: InstallationCreate) -> Result<LifecycleOutcome> {
+    async fn create_database(&self, order: &ReceiptKey, request: DatabaseCreate) -> Result<LifecycleOutcome> {
         let key = request.database.to_string();
-        match self.ask(&key, peer::Request::CreateInstallation { order: order.clone(), request }).await? {
+        match self.ask(&key, peer::Request::CreateDatabase { order: order.clone(), request }).await? {
             Answer::Acted(outcome) => Ok(outcome),
             other => Err(unexpected_control_answer(&other)),
         }

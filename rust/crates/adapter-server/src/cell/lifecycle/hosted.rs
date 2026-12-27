@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use rtdb_cell::lifecycle::placed_caller::CallerProof;
-use rtdb_cell::lifecycle::placement::InstallationCreate;
+use rtdb_cell::lifecycle::placement::DatabaseCreate;
 use rtdb_cell::lifecycle::desk::{
     CallerScope, DeskReads, DropScope, ForkEntry, ForkResolution, ForkState, ForksView, LifecycleDesk, LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest,
     LifecycleRequest, OrderRefused, OutsiderStep, OwnOrder, TerminalReplay,
@@ -173,47 +173,47 @@ impl LifecycleApi {
 
     pub(super) fn pool(&self) -> &Pool { &self.pool }
 
-    pub(super) fn installation_realm(&self) -> Result<rtdb_domain::names::CellName> {
+    pub(super) fn administrator_realm(&self) -> Result<rtdb_domain::names::CellName> {
         rtdb_domain::names::CellName::try_from(self.desk.cell().as_str().to_owned())
     }
 
-    pub(super) async fn require_current_installation_actor(&self, actor: &rtdb_domain::tenant::TenantSelector) -> Result<()> {
+    pub(super) async fn require_current_administrator(&self, actor: &rtdb_domain::tenant::TenantSelector) -> Result<()> {
         self.desk.records().require_current_actor(self.desk.cell(), actor).await
     }
 
-    pub(super) async fn create_installation(
+    pub(super) async fn create_database(
         &self,
         caller: &CallerScope,
-        request: &admin::CreateInstallationRequest,
+        request: &admin::CreateDatabaseRequest,
         actor: &rtdb_domain::tenant::TenantSelector,
     ) -> Ordered<Done> {
         let before = Refused::before_order;
-        let name = DatabaseName::parse(&request.installation).map_err(|e| before(refusal(&e)))?;
+        let name = DatabaseName::parse(&request.name).map_err(|e| before(refusal(&e)))?;
         let planned = match request.database_id.as_deref() {
             Some(bytes) => chosen_id(bytes).map_err(|e| before(refusal(&e)))?,
             None => Db(uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes())),
         };
         let statement = rtdb_history::lineage::BirthStatement::from_slice(&request.statement).ok_or_else(|| before(refusal(&Anomaly::from_code(
-            rtdb_cell_records::errors::CONFIGURATION, "An installation's birth statement is exactly 32 bytes, not all zero",
+            rtdb_cell_records::errors::CONFIGURATION, "A database's birth statement is exactly 32 bytes, not all zero",
         ))))?;
         let (_, key) = self.fresh_receipt_key(caller);
-        let req = InstallationCreate {
+        let req = DatabaseCreate {
             name, database: planned, id_chosen: request.database_id.is_some(), actor: actor.clone(), statement,
         };
-        match self.placement.create_installation(&key, req).await {
+        match self.placement.create_database(&key, req).await {
             Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(Refused::open(refusal(&e)))),
             Err(error) => Err(Refused::open(refusal(&error))),
         }
     }
 
-    pub(super) async fn delete_installation(
+    pub(super) async fn delete_database(
         &self,
         caller: &CallerScope,
-        request: &admin::DeleteInstallationRequest,
+        request: &admin::DeleteDatabaseRequest,
         holds: HoldStatement,
     ) -> Ordered<Done> {
         let before = Refused::before_order;
-        let name = DatabaseName::parse(&request.installation).map_err(|e| before(refusal(&e)))?;
+        let name = DatabaseName::parse(&request.name).map_err(|e| before(refusal(&e)))?;
         let db = self.installed(&name, holds.dropped).await.map_err(before)?;
         let holds = DropHolds::ordered(holds, db).map_err(|e| before(refusal(&e)))?;
         let lo_micros = self.fork_time_lower(caller).await.map_err(|e| before(refusal(&e)))?;
@@ -1258,7 +1258,7 @@ fn chosen_id(bytes: &[u8]) -> Result<Db> {
         .ok()
         .filter(|id| !id.is_nil())
         .map(Db)
-        .ok_or_else(|| Anomaly::from_code(crate::protocol::errors::DATABASE_ID, "A installation's database id is 16 nonzero bytes"))
+        .ok_or_else(|| Anomaly::from_code(crate::protocol::errors::DATABASE_ID, "A database id is 16 nonzero bytes"))
 }
 
 fn salt_wire(salt: rtdb_history::lineage::AudienceSalt) -> Bytes { Bytes::copy_from_slice(&salt.bytes()) }

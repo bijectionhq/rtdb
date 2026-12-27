@@ -61,7 +61,7 @@
     "proof::authentication_step::enabled": "rust/crates/host/src/config/authentication_step.rs",
     "proof::authentication_step::valid_label": "rust/crates/host/src/config/authentication_step.rs",
     "proof::authentication_step::held_right": "rust/crates/host/src/config/authentication_step.rs",
-    "proof::authentication_step::installation_enabled": "rust/crates/host/src/config/authentication_step.rs",
+    "proof::authentication_step::database_admin_enabled": "rust/crates/host/src/config/authentication_step.rs",
     "proof::regex_step::bytes_like": "rust/crates/lang/src/regex_step.rs",
     "proof::regex_step::split_starts": "rust/crates/lang/src/regex_step.rs",
     "proof::regex_step::exhausted": "rust/crates/lang/src/regex_step.rs",
@@ -797,8 +797,8 @@
         }
       ]
     },
-    "w20_c15_authentication_installation_enabled": {
-      "defect": "Disables an installation with only creator grants.",
+    "w20_c15_authentication_database_admin_enabled": {
+      "defect": "Disables database administration with only creator grants.",
       "mutate": [
         {
           "file": "rust/crates/host/src/config/authentication_step.rs",
@@ -809,7 +809,7 @@
       "expect": [
         {
           "file": "rust/crates/host/src/config/authentication_step.rs",
-          "function": "installation_enabled",
+          "function": "database_admin_enabled",
           "category": "postcondition not satisfied"
         }
       ]

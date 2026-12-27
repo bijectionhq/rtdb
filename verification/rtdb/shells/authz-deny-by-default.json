@@ -263,7 +263,7 @@
         "rust/crates/adapter-server/src/admin/mod.rs"
       ],
       "require": {
-        "installation creation carries the receipt owner and the authenticated tenant member": "(?s)let actor = principal\\.stable_actor\\(&realm\\)\\.ok_or_else\\(deny\\)\\?;.*?Ok\\(\\(lifecycle, actor\\)\\).*?let \\(lifecycle, actor\\) = self\\.admit\\(&admitted, InstallationAdminAction::Create.*?lifecycle\\.create_installation\\(request, &actor\\)"
+        "database creation carries the receipt owner and the authenticated tenant member": "(?s)let actor = principal\\.stable_actor\\(&realm\\)\\.ok_or_else\\(deny\\)\\?;.*?Ok\\(\\(lifecycle, actor\\)\\).*?let \\(lifecycle, actor\\) = self\\.admit\\(&admitted, DatabaseAdminAction::Create.*?lifecycle\\.create_database\\(request, &actor\\)"
       }
     },
     {

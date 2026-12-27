@@ -985,12 +985,12 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- A keyed firing authenticates its pending UUID, lane generation, revision and consumed cursor before resolving its event set.
 -- An omitted firing cursor refuses the edit before it can order effects.
 
--- Installation administration evaluates the caller's grant on the requested effect before accessing the installation lifecycle.
--- Denied Admin Create and Delete disclose the same refusal for an absent installation and a private installation.
--- A denied Admin request performs its admission check and performs no installation lookup or effect.
--- Configured installation grants select a proved Local realm and subject or a proved OIDC issuer and subject exactly.
--- A name admitted without proof and a proved account attached to an ordinary capability confer no installation grant.
--- A Create grant admits only Create, and Delete requires the administrative grant and explicit Erase over the whole requested installation.
+-- Database administration evaluates the caller's grant on the requested effect before accessing the database lifecycle.
+-- Denied Admin Create and Delete disclose the same refusal for an absent database and a private database.
+-- A denied Admin request performs its admission check and performs no database lookup or effect.
+-- Configured database administration grants select a proved Local realm and subject or a proved OIDC issuer and subject exactly.
+-- A name admitted without proof and a proved account attached to an ordinary capability confer no database administration grant.
+-- A Create grant admits only Create, and Delete requires the administrative grant and explicit Erase over the whole requested database.
 -- The lifecycle and its retry and audit identity carry the same canonical actor from application of the grant through the outward outcome.
 -- The lifecycle claims the actor against the accepted Control tombstones at dispatch and again before releasing its result.
 

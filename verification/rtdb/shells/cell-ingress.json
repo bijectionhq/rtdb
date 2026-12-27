@@ -29,7 +29,7 @@
         "rust/crates/adapter-server/src/admin/mod.rs"
       ],
       "require": {
-        "an installation call that names an unknown feature is refused before its path is read": "fn dispatch\\([^{]*\\{\\s*if let Err\\(status\\) = require_known_features\\(request\\.headers\\(\\)\\)"
+        "an admin call that names an unknown feature is refused before its path is read": "fn dispatch\\([^{]*\\{\\s*if let Err\\(status\\) = require_known_features\\(request\\.headers\\(\\)\\)"
       }
     },
     {

@@ -45,4 +45,4 @@ A client whose TLS key cannot sign application data needs another key in its cha
 
 A node can hold an order back or delay it until the retry key expires.
 A node can still lie about the account of a chain that an account bears.
-`CreateInstallation` has no chain and gets nothing from this.
+`CreateDatabase` has no chain and gets nothing from this.

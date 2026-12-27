@@ -16,7 +16,7 @@ The requests are the variants of `Request` in `rust/crates/cell/src/peer.rs`, un
 | Call | What the sender names | What proves it | Finding |
 |---|---|---|---|
 | `CreatePlaced`, `AttachPlaced` | Principal, audience, order | The caller's signed capability chain, which Control verifies and binds to the order | Closed. Open: a node that holds the chain can withhold the order or repeat it for up to 300 s, and orders another birth within the pools that the chain covers ([proposal](placement-consent-proposal.md)). Control puts the database only into a covered pool |
-| `CreateInstallation` | Pool, account, terms | The pool: certificate and live entry. The account and the terms: nothing | **Open.** The account is the node's word |
+| `CreateDatabase` | Pool, account, terms | The pool: certificate and live entry. The account and the terms: nothing | **Open.** The account is the node's word |
 | `ReadReceiptBirth` | The caller and the retry key | Live entry. A caller with a chain: the chain, which Control verifies, and it takes the actor from it. An account: nothing | Closed for chains, except that a node holds the chain for up to 300 s. **Small, open** for accounts: a node that knows an account and its key learns the binding if the database is or ended in its own pool. Of a binding elsewhere it learns that the key can have been used |
 | `BindReceiptBirth` | The caller, the retry key, the database | The same, and the chain covers the database. The database routes to the sender's pool; the feed key, the tenant's access, the horizon and revocations are checked | Closed for chains, with the same 300 s. **Open** for accounts: a node can bind an account's key, before the account uses it, to a database of its own pool that admits the account. The account's write under that key elsewhere is then answered as unknown |
 | `ClaimRoute` | Name, database, whether the name is vacant | The pool: certificate and live entry. A name that another pool holds is refused | Small, open. A node can take a free name of the cell for a database of its own pool that no caller ordered |
@@ -154,8 +154,8 @@ The configured operator of the control plane reaches every database, but decides
 
 | Call | Who | What proves it | What another caller learns |
 |---|---|---|---|
-| `Admin.CreateInstallation` | An account in `installationCreatePrincipals` or `installationAdminPrincipals` | The configuration | `NameTaken`, `Moved` with the pool, or `Gone`, and only such an account |
-| `Admin.DeleteInstallation` | An account in `installationAdminPrincipals` | The configuration, and its right to erase the name | The same |
+| `Admin.CreateDatabase` | An account in `databaseCreatePrincipals` or `databaseAdminPrincipals` | The configuration | `NameTaken`, `Moved` with the pool, or `Gone`, and only such an account |
+| `Admin.DeleteDatabase` | An account in `databaseAdminPrincipals` | The configuration, and its right to erase the name | The same |
 | `rtdb.operator.v1.Operator`, all calls | A process with an operator's certificate | The certificate, and `authorize_operator` | It sees the whole cell and serves no tenant |
 
 ### Data

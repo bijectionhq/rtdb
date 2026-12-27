@@ -93,7 +93,7 @@ The source marker removes only the invitation generations, fired entry tags, and
 `rtdb-cell-records` records each database's `DatabaseClass` (`Data` or `Ledger`) immutably in its create-only name-binding `NamedRecord`, from `CreateRequest.class`.
 The first writer signs the same class in the database's birth header, which `Birth::Created` carries.
 Every signed birth also carries a statement: 32 bytes, not all zero, that the creator chooses, RTDB never interprets, and `Birth::statement` returns.
-`CreateRequest`, `CreateInstallationRequest`, operator `create` and each genesis declaration must supply it, and a replay with another statement conflicts.
+`CreateRequest`, `CreateDatabaseRequest`, operator `create` and each genesis declaration must supply it, and a replay with another statement conflicts.
 The class and the statement are recorded in the same `NamedRecord`.
 Every signed birth carries a second value: the SHA-256 digest of the database's audience and explicit ceilings (`rtdb_history::lineage::Audience::digest`) under a salt of 32 bytes (`AdmittedDigest::salted`). `Birth::audience` returns it.
 An audience is easy to guess, and the signed birth is handed on as evidence. The salt follows from a secret seed in `NamedRecord.audience_seed`. Only a reply that opens the database tells the salt, and no reply tells the seed.
@@ -263,7 +263,7 @@ Every read that finds a database ended answers what its End says: `Dropped`, `Lo
 A drop record goes about a day after the legal erasure bound, and register disposal then deletes the birth record.
 Before it does, it records the end for good (`EndedDatabase`, written once by the control process and never deleted), so an owner who asks years later still learns it.
 A stop between the two leaves the birth record, and the repeat finds the same record.
-That record is what stays of a database after its deletion, also when an installation is deleted.
+That record is what stays of a database after its deletion, also when `DeleteDatabase` ends it.
 It holds the id, the id of the database it was forked from, a digest of the birth key, the end, and who may hear it (`EndedAccess`): the pool of the End, and the audience of the birth as one digest for each member. It holds no database name, label or key, and no erase reaches it.
 Somebody who can read the registers and guesses a member can check the guess against its digest.
 It also says where and when the database ended (`EndedAt`): the version of the head that holds the End, the last position, the drop's `unreadable_by`, and when the control process recorded the end by its own clock.
@@ -593,7 +593,7 @@ After the 7 days, or at the next review once the pool drains, the timer fences t
 It still ends a born database whose name another one holds, or whose pool is closed.
 Control arms that timer before it writes the birth record, so no record is left without an end. It reads the pool again between the two: a pool drains before the scan that lets it retire, so either that scan finds the timer or the reservation finds the drain. It takes the timer's deadline from the time of the pool's keepers. It refuses a taken name before the record. A name that is taken after that read leaves a record with the same end.
 It also refuses an id whose head slot is used or fenced before it writes a record (`ActDispatcher::arm_birth`).
-`CreateInstallation` with a `database_id` follows the same rule. The same administrator repeats the call and gets the installation.
+`CreateDatabase` with a `database_id` follows the same rule. The same administrator repeats the call and gets the database.
 Without a `database_id`, and for the operator's `create`, every order plans a new id, so no later order can ask for the first one. The caller orders the create again. If the name is then taken, an earlier attempt has finished or can still finish.
 Once an attempt that never bound its name has ended, the name is free, although the disposal of what it left can wait for days or for a legal hold.
 A genesis declaration fixes its name, id and pool for good, so the timer names a born genesis database and leaves an unborn one to the control process, which repeats the declaration at every start.
@@ -883,7 +883,7 @@ At cell genesis, the control process commissions the deployment's declared datab
 The Terraform cell root keeps one UUID per declared role and pool class in its state and receives each class's name, initial pool and database namespace from the caller.
 Each name pins its exact deployment-supplied UUID, initial data pool, creator access and initial stale-work bound in a permanent cell-admin declaration.
 An authorized operator Create records the requested bound, or an explicit absence, in its exact founder birth reservation before dispatch.
-The pool's Admin installation Create uses the same Control dispatcher as genesis and tenant Create.
+The pool's Admin `CreateDatabase` uses the same Control dispatcher as genesis and tenant Create.
 The peer certificate selects the pool and the original Admin admission supplies the creator and receipt key.
 The birth writer opens the exact founder entry for that pool before writing its first root or keeper head, including on resumed birth claims.
 The founder entry and the linked anchor history use Control-only conditional writes, with read access for pool members.
@@ -1287,7 +1287,7 @@ So the caller reads the list once more after the Drop, and that answer is final.
 SealTerminal with a single successor stays refused for everybody: it ends a database without a decision about its legal holds, and a Drop carries one.
 
 Drop receives the admitted scope and records its writer epoch with the original caller label.
-An operator's `Drop` and `DeleteInstallation` name the writer epoch too (`writer_epoch`), and an order without one is refused (`rtdb.cell/drop-writer`).
+An operator's `Drop` and `DeleteDatabase` name the writer epoch too (`writer_epoch`), and an order without one is refused (`rtdb.cell/drop-writer`).
 The operator suspends the database with `rtdb.cell.v1` `Suspend`, looks at its legal holds, and then orders the drop with the epoch in the suspension receipt.
 A database that was resumed or replaced in between refuses the drop, and the operator starts again ([erasure](erasure.md)).
 That refusal is `WriterEpochStale` with the scope that is suspended, or the scope of the head if nothing suspends it, and the same order is refused again.
@@ -1315,7 +1315,7 @@ Every order that drops a database carries a `HoldDecision`, what the owner of th
 `DiscardFork` is the one order that ends a database without such a decision, and it ends only a fork that was never attached. It says nothing about holds, so it excuses no wait of the disposal for them.
 The decision names the database it allows to drop (`dropped_database_id`), and an order that drops another one is refused (`rtdb.cell/drop-statement`).
 The issuer states that id where it decides, because an id copied from the order proves nothing.
-It also names the database that its own records list for the decision (`listed_database_id`), such as the original of the installation, a branch or a custody ledger.
+It also names the database that its own records list for the decision (`listed_database_id`), such as the original of the family, a branch or a custody ledger.
 The head is ended only if the dropped database is that one or continues it, and the order is refused with the same code otherwise (`LifecycleActs::require_listed`).
 A database continues another one only if the signed birth of each successor, from the last back to the listed one, says that it succeeds the declared loss of the one before it. A birth that cannot be read shows nothing, so the order is refused and the end stays owed.
 An issuer learns the successor of a lost database from an answer of RTDB, and without this comparison a wrong answer would end a living database of another owner under a decision that never looked at its holds.
@@ -1335,7 +1335,7 @@ The same native deadline rule as an erase applies to each new drop, including an
 It rounds the configured bound up to whole microseconds and refuses overflow before sealing.
 The order for a branch names the end that the branch's parent recorded (`ParentEnd`), and it is refused if it names another parent than the birth record.
 For the successor of a declared loss it names the successor and the parent of the branch that was lost.
-`rtdb.admin.v1.Admin/DeleteInstallation` returns the installation name, the encoded `rtdb.cell.v1.Dropped` reply and the unreadability deadline copied from that reply.
+`rtdb.admin.v1.Admin/DeleteDatabase` returns the database name, the encoded `rtdb.cell.v1.Dropped` reply and the unreadability deadline copied from that reply.
 Row deadlines run in store-microseconds, rewind on in-place restore with a new event id derived from the restore marker, defer without dropping while suspended, fire once after `Resume`, and fire destination-only after a pool move.
 The slot index binds each rekeyed event to its original arming and the restore marker that rekeyed it.
 A later restore preserves a rekeyed event when its marker survives at the cap, and preserves a pending fire when its fire time is also at or below the cap.
@@ -1911,7 +1911,7 @@ Reservation limits use the dedicated database's immutable birth ceiling and an e
 - One process binds one peer listener; every mutual TLS protocol between cell processes is an ALPN on it, so no protocol has a dedicated port.
 - No gRPC package is served by more than one plane, so a package's full method set answers on its plane and no listener answers a partial subset with `UNIMPLEMENTED`.
 - Operator-only RPCs live in `rtdb.operator.v1`: the cell accounts, fence actor resolution and fence register rebuild, region loss and recovery reads, the forced `SwapFenceLineage`, grant-root administration, `RevokePrincipal`, `RetirePool`, `Move`, `Drain`, reservation limits, store admission and `finish-block`.
-- Tenant lifecycle authorized by the tenant's own capability or configured account stays on the client plane: `Create`, `Drop`, `Fork`, `DiscardFork`, `Attach`, `Restore`, `SealTerminal`, `Suspend`, `Resume`, `CreateInstallation` and `DeleteInstallation`.
+- Tenant lifecycle authorized by the tenant's own capability or configured account stays on the client plane: `Create`, `Drop`, `Fork`, `DiscardFork`, `Attach`, `Restore`, `SealTerminal`, `Suspend`, `Resume`, `CreateDatabase` and `DeleteDatabase`.
 - A capability that covers the whole cell orders a `Drop`, `Restore`, `Suspend`, `ReadSuspension` or `Resume` only for a database whose audience holds its assigned key or account. Another tenant's database and an unknown one get the same `Forbidden`. A repeat of the caller's own admitted order is answered from its receipt after disposal deleted the birth record.
 - Read-only access is authorization only: a principal whose grant or capability lacks write is refused writes with `rtdb.auth/read-only-grant` on every protocol, and no listener carries a read-only mode.
 - Metrics leave the process only through its push exporters; the probe plane serves no metrics and no action.
