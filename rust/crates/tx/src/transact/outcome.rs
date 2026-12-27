@@ -622,7 +622,7 @@ fn bound_kind(effect: &Effect) -> Option<proto::effect::Kind> {
             subject: Some(point.subject.to_vec()),
             unit: Some(decision.unit().bytes()),
             created: Some(matches!(decision, rtdb_typed::erase::binding::BindingDecision::Create(_))),
-            carrier_cell: match carrier { rtdb_value::cell::Cell::Home => None, rtdb_value::cell::Cell::At(cell) => Some(*cell) },
+            carrier_cell: match carrier { rtdb_domain::cell::Cell::Home => None, rtdb_domain::cell::Cell::At(cell) => Some(*cell) },
             adopted_from: adopted_from.map(|id| id.0.to_vec()),
         }),
         Effect::LineageAttach(attach) => Kind::LineageAttach(lineage_attach_message(attach)),
@@ -831,7 +831,7 @@ fn held_copies_of(copies: proto::effect::HeldCopies) -> Result<Effect> {
 
 fn binding_premise_of(premise: proto::effect::BindingPremise) -> Result<Effect> {
     use rtdb_typed::erase::binding::{BindingDecision, BindingPoint, BoundUnit};
-    use rtdb_value::cell::Cell;
+    use rtdb_domain::cell::Cell;
     let point = BindingPoint {
         cell: required(premise.binding_cell, "a binding premise's cell")?,
         subject: array(required(premise.subject, "a binding premise's subject")?, "binding premise subject")?,
@@ -1233,7 +1233,7 @@ mod tests {
     #[test]
     fn ordered_binding_share_codec_binds_point_verdict_and_carrier_cell() {
         use rtdb_typed::erase::binding::{BindingDecision, BindingPoint, BoundUnit};
-        use rtdb_value::cell::Cell;
+        use rtdb_domain::cell::Cell;
         let point = BindingPoint { cell: 0x3000_0000_0000_0000, subject: [42; 32] };
         let created = BindingDecision::Create(BoundUnit::new_dated(point.cell, 0, [3; 10]).unwrap());
         let effects = vec![
@@ -1613,7 +1613,7 @@ mod tests {
 
         let address = |cell| RowAddress { table: rtdb_value::id::TableRef::new("public", "docs"), cell, owner: 1, governed: false };
         let addresses = RowAddresses::from_writer([7; 16], rtdb_value::coord::Version(3), vec![
-            (address(rtdb_value::cell::Cell::At(1)), [1; 32]), (address(rtdb_value::cell::Cell::At(2)), [2; 32]),
+            (address(rtdb_domain::cell::Cell::At(1)), [1; 32]), (address(rtdb_domain::cell::Cell::At(2)), [2; 32]),
         ]).unwrap();
         let mut record = proto::TransactionRecord::decode(payload.payload.as_slice()).unwrap();
         record.row_addresses = Some(proto::OwnerSection {

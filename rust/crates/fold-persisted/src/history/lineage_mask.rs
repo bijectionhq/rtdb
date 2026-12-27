@@ -112,7 +112,7 @@ fn masked_row_to_proto(row: &MaskedRow) -> proto::MaskedRowEntry {
     fields::masked_row_message(MaskedFacts {
         schema: row.table.schema.clone(), table: row.table.table.clone(), generation: row.generation,
         place: row.place.clone(),
-        cell: match row.cell { rtdb_value::cell::Cell::Home => None, rtdb_value::cell::Cell::At(cell) => Some(cell) },
+        cell: match row.cell { rtdb_domain::cell::Cell::Home => None, rtdb_domain::cell::Cell::At(cell) => Some(cell) },
         row: row.row.to_vec(), version: stored_mark(&row.version), deadline: row.deadline,
         projections: row.projections.iter().map(|projection| projection.to_vec()).collect(),
         groups: row.groups.iter().map(|group| proto::MaskedGroupEntry {
@@ -186,7 +186,7 @@ fn masked_row_of_proto(row: proto::MaskedRowEntry) -> Result<MaskedRow> {
         table: rtdb_value::id::TableRef::new(schema.ok_or_else(missing)?, table.ok_or_else(missing)?),
         generation: generation.ok_or_else(missing)?,
         place,
-        cell: cell.map_or(rtdb_value::cell::Cell::Home, rtdb_value::cell::Cell::At),
+        cell: cell.map_or(rtdb_domain::cell::Cell::Home, rtdb_domain::cell::Cell::At),
         row: row.and_then(|bytes| bytes.try_into().ok()).ok_or_else(missing)?,
         version,
         deadline,
@@ -204,7 +204,7 @@ mod tests {
         let mask = LineageMask {
             erases: vec![(DatabaseId([1; 16]), Version(5)), (DatabaseId([2; 16]), Version(9))],
             rows: vec![MaskedRow {
-                table: rtdb_value::id::TableRef::new("app", "rows"), generation: 2, place: b"eu".to_vec(), cell: rtdb_value::cell::Cell::At(7),
+                table: rtdb_value::id::TableRef::new("app", "rows"), generation: 2, place: b"eu".to_vec(), cell: rtdb_domain::cell::Cell::At(7),
                 row: [3; 16], version: rtdb_fold_core::erasure::EraseMark { time: rtdb_value::timestamp::Timestamp(90), version: 8, ordinal: 1 }, deadline: Some(500), projections: vec![[7; 32], [8; 32]],
                 groups: vec![MaskedGroup {
                     projection: [8; 32], expiry_folded: true,

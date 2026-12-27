@@ -12,9 +12,9 @@ mod id { pub use crate::Place; }
 mod placed;
 #[path = "../../../rust/crates/value/src/id/row_address.rs"]
 mod row_address;
-#[path = "../../../rust/crates/value/src/cell/number.rs"]
+#[path = "../../../rust/crates/domain/src/cell/number.rs"]
 mod number;
-#[path = "../../../rust/crates/value/src/cell/routing.rs"]
+#[path = "../../../rust/crates/domain/src/cell/routing.rs"]
 mod routing;
 
 #[path = "../../../rust/crates/domain/src/cell/interval.rs"]

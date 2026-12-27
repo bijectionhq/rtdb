@@ -3839,6 +3839,7 @@ dependencies = [
  "parking_lot",
  "rtdb-value",
  "serde",
+ "serde_json",
  "sha2 0.10.9",
  "uuid",
 ]
@@ -3851,6 +3852,7 @@ dependencies = [
  "fault-sites",
  "futures-util",
  "libc",
+ "logkeeper-law",
  "rtdb-value",
  "tokio",
 ]

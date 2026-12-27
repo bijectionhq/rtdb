@@ -18,7 +18,7 @@ use rtdb_value::{
     rows::climbs,
     schema::{Schema, SchemaId},
 };
-use rtdb_value::cell::{Cell};
+use rtdb_domain::cell::Cell;
 
 use crate::{proto, schemas::{ROW_ADDRESSES_ID, ROW_ADDRESSES_NAME}};
 

@@ -4,7 +4,7 @@
 #![allow(unexpected_cfgs)]
 
 use super::routing::Cell;
-use crate::id::Place;
+use rtdb_value::id::Place;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

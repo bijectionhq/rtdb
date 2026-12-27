@@ -2010,7 +2010,7 @@ mod tests {
     fn signed_row_addresses_survive_checkpoint_without_the_entry_and_trim_below_the_floor() {
         use crate::sections::RowAddress;
         use rtdb_value::{coord::Version};
-        use rtdb_value::cell::{Cell};
+        use rtdb_domain::cell::Cell;
 
         let inventory = crate::catalog::roots::base_inventory();
         let address = RowAddress {

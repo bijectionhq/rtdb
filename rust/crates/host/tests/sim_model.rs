@@ -2088,7 +2088,7 @@ async fn typed_batches(world: &World) {
     let mut at = submit(world, next_key(), Batches::define_shared(), None).await.expect("the bindings and the series have their tables");
     let head = world.placed.seat(DB).maintenance().applied_head().await.unwrap();
     let subject = rtdb_tx::typed::placer::place_row(&head, &binding::table(), &Batches::subject_key()).unwrap();
-    let rtdb_value::cell::Cell::At(cell) = subject else { panic!("a binding has a cell") };
+    let rtdb_domain::cell::Cell::At(cell) = subject else { panic!("a binding has a cell") };
     batches.cell = cell;
 
     let mut drawn = vec![Batch::Bind, Batch::Fence, Batch::Hold, Batch::Count];

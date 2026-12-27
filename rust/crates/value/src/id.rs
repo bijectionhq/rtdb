@@ -10,6 +10,30 @@ impl Iid {
             Anomaly::from_code(crate::errors::INVALID_IID, fault.text()).with_context("length", bytes.len().into())
         })
     }
+
+    /// The 64-bit cell number a placed iid starts with (`iid[0..8]`, big-endian): its place, then its coordinate.
+    pub fn cell(&self) -> u64 {
+        let mut bytes = [0; 8];
+        bytes.copy_from_slice(&self.0[..8]);
+        u64::from_be_bytes(bytes)
+    }
+
+    /// The iid of a row derived from a base row that has its own iid (a held copy, a witness row): the base row's cell
+    /// `iid[0..8]`, then eight bytes of the derived row's own digest, so routing the iid by its cell reaches the base
+    /// row's owner.
+    ///
+    /// **Uniqueness.** Within a place the iid carries 96 bits of identity, as a base row's does: the 32 bits of coordinate
+    /// the row shares with its base row, and 64 bits of its own digest. Two derived rows can collide only if their base rows
+    /// share a coordinate (probability `2^-32` per pair) and their own digests agree on all 64 bits (`2^-64` per pair), so a
+    /// pair collides with probability `2^-96`, the odds of two base rows of one place colliding on their 96 bits; the
+    /// derived rows of one base row share the cell and are told apart by the 64 bits alone, of which a base row has a handful.
+    #[allow(clippy::indexing_slicing, reason = "A digest of fewer than eight bytes must not become an identity.")]
+    pub fn derived(base: &Iid, digest: &[u8]) -> Self {
+        let mut bytes = [0; 16];
+        bytes[..8].copy_from_slice(&base.0[..8]);
+        bytes[8..].copy_from_slice(&digest[..8]);
+        Self(bytes)
+    }
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -350,15 +374,6 @@ impl RowIids {
     /// The place of a row whose locality value is `locality`: `Home` for a home table (SHARD-v1 §7).
     pub fn place(&self, locality: &EntityId) -> Place { self.iids.place_of(&self.class, locality) }
 
-    /// The cell of the row `id` whose locality value is `locality` (SHARD-v2 R57 §1): `Cell::Home` for a home table, otherwise
-    /// the first eight bytes of [`Self::of`]. `None` where [`Self::of`] is.
-    pub fn cell(&self, id: &EntityId, locality: Option<&EntityId>) -> Option<crate::cell::Cell> {
-        if self.class.is_home() {
-            return Some(crate::cell::Cell::Home);
-        }
-        self.of(id, locality).map(|iid| crate::cell::Cell::At(iid.cell()))
-    }
-
     /// The iid of the row `id` whose locality value is `locality`. `None` only where the table is placed by another
     /// column and `locality` is `None`; a home table and a table placed by id ignore `locality`.
     pub fn of(&self, id: &EntityId, locality: Option<&EntityId>) -> Option<Iid> {
@@ -386,6 +401,20 @@ impl RowIids {
         if self.locality_column().is_none() { return false; }
         let place = locality.map(|locality| self.place(locality));
         row_address::is_stated(place, &self.iids.of(id).0, &stated.0)
+    }
+}
+
+#[cfg(test)]
+mod derived_tests {
+    use super::Iid;
+
+    #[test]
+    fn a_derived_iid_takes_its_base_row_s_cell_and_eight_bytes_of_its_own_digest() {
+        let base = Iid([1, 2, 3, 4, 5, 6, 7, 8, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee]);
+        let derived = Iid::derived(&base, &[9; 12]);
+        assert_eq!(derived.cell(), base.cell());
+        assert_eq!(derived.cell(), 0x0102_0304_0506_0708);
+        assert_eq!(derived.0[8..], [9; 8]);
     }
 }
 

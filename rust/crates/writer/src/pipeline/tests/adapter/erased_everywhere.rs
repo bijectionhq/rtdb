@@ -503,7 +503,7 @@ async fn write(schedule: Schedule) -> Written {
 
     let (claim, subject) = (b"singleton".to_vec(), *markers.bytes("claim.subject").first_chunk::<32>().unwrap());
     let key = rtdb_value::place::row_key(&claim, &subject);
-    let rtdb_value::cell::Cell::At(at) = rtdb_tx::typed::placer::place_row(&root.head(), &binding::table(), &key).unwrap()
+    let rtdb_domain::cell::Cell::At(at) = rtdb_tx::typed::placer::place_row(&root.head(), &binding::table(), &key).unwrap()
         else { panic!("a binding has a numeric cell") };
     let claimed = BoundUnit::new_dated(at, (10 * DAY / 1_000) as u64, markers.claimed_unit()).unwrap();
     let adapter::Mutation::Put { table, row } = put_value(b"carrier", &markers.bytes("claim.carrier")) else { unreachable!() };

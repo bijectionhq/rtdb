@@ -53,7 +53,7 @@ use rtdb_value::{
     value::Value,
 };
 use rtdb_domain::{cell::{CellRange}};
-use rtdb_value::cell::{Cell};
+use rtdb_domain::cell::Cell;
 use tokio_util::sync::CancellationToken;
 
 use crate::feeds::{AdapterChanges, AdapterChangesRequest, adapter_read_step};

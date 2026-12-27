@@ -267,7 +267,7 @@ impl Schema for RowAddressHistory {
 mod tests {
     use super::*;
     use crate::sections::{RowAddress, RowSlot};
-    use rtdb_value::cell::Cell;
+    use rtdb_domain::cell::Cell;
 
     #[test]
     fn address_checkpoint_preserves_local_slots_and_positioned_routes() -> Result<()> {

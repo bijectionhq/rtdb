@@ -6,6 +6,7 @@
 //! [`act`] carries what the runner of a long act asks of it.
 //! [`actor`] owns the loop of an Active Object over a pure core.
 //! [`plan`] owns the loop of a decision that needs answers from I/O.
+//! [`relay`] judges a relayed answer by the counted time of this host since it asked.
 //! This crate defines no clock, timer or randomness port of its own.
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
@@ -37,6 +38,7 @@ pub mod panics;
 pub mod plan;
 pub mod plaintext_hold;
 pub mod recent_counts;
+pub mod relay;
 pub mod system;
 pub mod errors;
 

@@ -8,10 +8,11 @@ pub mod big_endian;
 #[path = "../../../rust/crates/value/src/id/place.rs"]
 mod place;
 mod id { pub use crate::place::Place; }
-#[path = "../../../rust/crates/value/src/cell/number.rs"]
+#[path = "../../../rust/crates/domain/src/cell/number.rs"]
 mod number;
-#[path = "../../../rust/crates/value/src/cell/routing.rs"]
+#[path = "../../../rust/crates/domain/src/cell/routing.rs"]
 mod routing;
+pub use routing::Cell;
 mod cell {
     pub use crate::routing::Cell;
     pub use crate::interval::{CellRange, end_of};

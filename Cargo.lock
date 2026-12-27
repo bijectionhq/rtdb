@@ -4305,6 +4305,7 @@ dependencies = [
  "fault-sites",
  "futures-util",
  "libc",
+ "logkeeper-law",
  "rtdb-value",
  "tokio",
 ]

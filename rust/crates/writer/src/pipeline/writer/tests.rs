@@ -1572,7 +1572,7 @@ async fn staged_binding_conflict_names_the_reference_without_settling_the_part()
         submit::PutRow,
     };
     use rtdb_value::{scope::{ScopeFilter, ScopeTagColumn, WriteLabels}};
-    use rtdb_value::cell::{Cell as CellAddress};
+    use rtdb_domain::cell::Cell as CellAddress;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;

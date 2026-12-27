@@ -9584,7 +9584,7 @@ rust/crates/delivery/src/delivery.rs	poll_shutdown	shell	the handoff's check dec
 rust/crates/delivery/src/delivery.rs	poll_write	shell	the handoff's check decides; then the call goes to the inner stream; open callees: check (this file)
 rust/crates/delivery/src/delivery.rs	poll_write_vectored	shell	the handoff's check decides; then the call goes to the inner stream; open callees: check (this file)
 rust/crates/delivery/src/delivery.rs	relay_witness	shell	caps RelayWitness from remaining() microseconds
-rust/crates/delivery/src/delivery.rs	relayed	shell	observes RelayAnchor and delegates hop allowance to verified rtdb_value::relay::hop_allowance
+rust/crates/delivery/src/delivery.rs	relayed	shell	observes RelayAnchor and delegates hop allowance to verified rtdb_effects::relay::hop_allowance
 rust/crates/delivery/src/delivery.rs	relayed_window	shell	samples monotonic clocks for one relayed GRANT_WINDOW
 rust/crates/delivery/src/delivery.rs	release_deadline	shell	DeliveryDeadline::from_sample decides; open callees: from_sample (this file)
 rust/crates/delivery/src/delivery.rs	remaining	shell	samples clocks and delegates remaining-time computation to verified window_step::time_left and delivery_step::ns_to_duration_parts
@@ -9968,7 +9968,11 @@ rust/crates/domain/src/cell.rs	checked	shell	builds the range and reports a type
 rust/crates/domain/src/cell.rs	checked_end	shell	checks the coordinate limit before canonical encodes the exclusive bound
 rust/crates/domain/src/cell.rs	end_bound	shell	adds the original coordinate to the typed refusal returned by checked_end
 rust/crates/domain/src/cell.rs	new	shell	adds the original start to the typed refusal returned by checked
+rust/crates/domain/src/cell.rs	of	shell	one-placer checks that the place and the same iid reach both prefix checking and cell routing
+rust/crates/domain/src/cell.rs	of_row	shell	of gives the iid of a placed row; a home table has one cell
+rust/crates/domain/src/cell.rs	of_unit_prefix	shell	maps the reserved prefix to Home and any other to its cell
 rust/crates/domain/src/cell.rs	try_from	shell	serde tuple adapter that maps an absent KeyHashRange from new to its decode error
+rust/crates/domain/src/cell.rs	unit_prefix	shell	the prefix of Home or the number of the cell (shells/home-unit-prefix.json)
 rust/crates/domain/src/cell_account.rs	parse	shell	operator-names checks the account grammar, unmodified text and ACCOUNT_ID refusal
 rust/crates/domain/src/cell_account.rs	try_from	shell	operator-names checks the entire account is handed to parse
 rust/crates/domain/src/claim.rs	default	shell	constructs an empty bounded footprint under the transaction mutex
@@ -9988,6 +9992,9 @@ rust/crates/domain/src/pool.rs	newer_than	shell	compares the pool names and pass
 rust/crates/domain/src/pool.rs	placed	shell	copies the pool name and takes envelope_step::birth_generation
 rust/crates/domain/src/pool.rs	retain_fresh	shell	compares the pool names and stores what pool_w38_step::retention says; fresh judges the envelope that is held
 rust/crates/domain/src/pool.rs	valid	shell	passes the text rule of a pool name and the published figures to PoolName::accepts and envelope_step::envelope_usable
+rust/crates/domain/src/pool/need.rs	of	shell	reads and deserializes the optional refusal context
+rust/crates/domain/src/pool/need.rs	on	shell	serializes the refusal and applies the admitted context entry
+rust/crates/domain/src/pool/need.rs	without_database	shell	rebuilds the refusal from the projected public fields
 rust/crates/domain/src/pool/roster.rs	births	shell	charter_serves admits and BirthPool::order sorts; collects the names
 rust/crates/domain/src/pool/roster.rs	chartered	shell	the live rows of the charter; for a BirthPool, pool_places and the row give the rank
 rust/crates/domain/src/pool/roster.rs	commissioned_of	shell	commissioned_stands decides for each name
@@ -10225,6 +10232,12 @@ rust/crates/effects/src/plaintext_hold.rs	within	shell	samples suspend-inclusive
 rust/crates/effects/src/recent_counts.rs	default	shell	recent-counts checks the two constructors install only zero totals and empty maps in every slot
 rust/crates/effects/src/recent_counts.rs	observe	shell	recent-counts binds the complete live bucket total to contribute, folds each retained key with add and passes the count-then-key ordering to retain_ranked
 rust/crates/effects/src/recent_counts.rs	record	shell	recent-counts binds the slot, reset and total to advance, gives victim the ordered entries and hit verdict at capacity, and adds demand only to the incoming key
+rust/crates/effects/src/relay.rs	available_us	shell	captured-erasure checks that Logkeeper receives the post-handoff time and the X-5 rate
+rust/crates/effects/src/relay.rs	counted_within	shell	captured-erasure checks that converted microseconds become the public duration unchanged
+rust/crates/effects/src/relay.rs	elapsed_bound_us	shell	captured-erasure checks the rounded duration and host rate passed to Logkeeper
+rust/crates/effects/src/relay.rs	hop_allowance	shell	captured-erasure checks that the remaining witness window reaches the count conversion and positive count check
+rust/crates/effects/src/relay.rs	micros_up	shell	captured-erasure checks that both duration components reach counted_us
+rust/crates/effects/src/relay.rs	release_allowance	shell	captured-erasure checks that the joint credential and witness margin reaches the count conversion and positive count check
 rust/crates/effects/src/system.rs	effects	shell	wires one Host to the timeline, wall clock and entropy ports with the platform CPU meter
 rust/crates/effects/src/system.rs	entropy	shell	opens the host entropy port
 rust/crates/effects/src/system.rs	monotonic	shell	opens the host timeline port
@@ -32010,7 +32023,7 @@ rust/crates/trust/src/receipt_namespace/f2.rs	check_birth	shell	projects Account
 rust/crates/trust/src/receipt_namespace/f2.rs	digest	shell	hashes domain-separated receipt field bytes with Sha256
 rust/crates/trust/src/receipt_namespace/f2.rs	selector	shell	converts Account to TenantSelector
 rust/crates/trust/src/release.rs	applies_to	shell	compares optional relay monotonic port identity with Arc::ptr_eq
-rust/crates/trust/src/release.rs	relayed	shell	observes RelayAnchor and bounds allowance by verified rtdb_value::relay::release_allowance and 30s cap
+rust/crates/trust/src/release.rs	relayed	shell	observes RelayAnchor and bounds allowance by verified rtdb_effects::relay::release_allowance and 30s cap
 rust/crates/trust/src/rights.rs	deserialize	shell	deserializes Vec<Right> and delegates duplicate check to verified RightSet::from_distinct
 rust/crates/trust/src/rights.rs	from_iter	shell	folds iterator of Right using verified RightSet::with
 rust/crates/trust/src/rights.rs	iter	shell	iterates Right::ALL filtered by verified RightSet::contains
@@ -39548,10 +39561,6 @@ rust/crates/value/src/canonical_size.rs	unsigned_number	shell	widens each unsign
 rust/crates/value/src/canonical_size.rs	value_bytes	shell	measures from depth zero
 rust/crates/value/src/canonical_size.rs	value_to_diagnostic_json	shell	renders from depth zero
 rust/crates/value/src/canonical_size.rs	value_to_diagnostic_json_inner	shell	size_step::child_depth decides the depth; tries the leaf forms, then renders the content
-rust/crates/value/src/cell.rs	cell	shell	reads the first eight bytes of the iid as a big-endian number (shells/one-placer.json)
-rust/crates/value/src/cell.rs	derived	shell	joins the cell of the base row and eight bytes of the digest (shells/one-placer.json)
-rust/crates/value/src/cell.rs	of	shell	one-placer checks that the place and the same iid reach both prefix checking and cell routing
-rust/crates/value/src/cell.rs	unit_prefix	shell	the prefix of Home or the number of the cell (shells/home-unit-prefix.json)
 rust/crates/value/src/claim.rs	encoded_len	shell	claim-reads checks that JSON writes into scratch storage complete before measuring the bytes
 rust/crates/value/src/claim.rs	finish_footprint	shell	claim-reads binds the precise and the coarse claims to claim_step::bounded after each was measured
 rust/crates/value/src/claim.rs	fits_footprint	shell	claim-reads binds the serialized length or failure to footprint_fits
@@ -39701,9 +39710,6 @@ rust/crates/value/src/error/facts.rs	time	shell	reads the signed number under a 
 rust/crates/value/src/error/facts.rs	undone	shell	all_of_three of the verified facts_step decides
 rust/crates/value/src/error/facts.rs	with_missing_evidence	shell	tells the kind as a text
 rust/crates/value/src/error/facts.rs	with_table	shell	tells the table as a text
-rust/crates/value/src/error/pool_need.rs	pool_need	shell	reads and deserializes the optional refusal context
-rust/crates/value/src/error/pool_need.rs	with_pool_need	shell	serializes the refusal and applies the admitted context entry
-rust/crates/value/src/error/pool_need.rs	without_pool_database	shell	rebuilds the refusal from the projected public fields
 rust/crates/value/src/error/remedy.rs	remedy	shell	reads and deserializes the optional context entry through remedy_step
 rust/crates/value/src/error/remedy.rs	with_remedy	shell	serializes the remedy and applies the entry that remedy_step gives
 rust/crates/value/src/error/storage.rs	ended	shell	ended decides; reads whether a fate is open
@@ -39740,7 +39746,8 @@ rust/crates/value/src/hashing.rs	new	shell	Begins a SHA-256 hash of sha2 with th
 rust/crates/value/src/hashing.rs	part	shell	Hands the bytes to sha2 unchanged. The area reply_inputs states its contract on a stand-in.
 rust/crates/value/src/id.rs	as_value	shell	maps each kind of id to its value
 rust/crates/value/src/id.rs	between	shell	certified: among decides; words the refusal
-rust/crates/value/src/id.rs	cell	shell	of gives the iid of a placed row; a home table has one cell
+rust/crates/value/src/id.rs	cell	shell	reads the first eight bytes of the iid as a big-endian number (shells/one-placer.json)
+rust/crates/value/src/id.rs	derived	shell	joins the cell of the base row and eight bytes of the digest (shells/one-placer.json)
 rust/crates/value/src/id.rs	eq	shell	certified: keys_alike decides; compares the tables and the keyings
 rust/crates/value/src/id.rs	fmt	shell	writes the text of the value
 rust/crates/value/src/id.rs	from_handle_bytes	shell	certified: split and uuid_bytes decide; reads the text of a name
@@ -39774,7 +39781,6 @@ rust/crates/value/src/instant_text.rs	parse_offset	shell	reads Z or the offset t
 rust/crates/value/src/instant_text.rs	to_iso_string	shell	formats the parts that iso_step::civil_parts, time_of_day, year_form and shown_fraction give
 rust/crates/value/src/instant_text.rs	try_from	shell	hands both parts to Instant::new
 rust/crates/value/src/key_id.rs	attached	shell	reads the listed units; key_id_step::carried decides what the cell says of its row
-rust/crates/value/src/key_id.rs	cell	shell	maps the reserved prefix to Home and any other to its cell
 rust/crates/value/src/key_id.rs	from_iter	shell	records each purged generation unit
 rust/crates/value/src/key_id.rs	get	shell	one lookup by digest; key_id_step::can_answer skips an empty ledger
 rust/crates/value/src/key_id.rs	held_source	shell	one digest; key_id_step::tagged lays the unit out
@@ -39789,7 +39795,6 @@ rust/crates/value/src/key_id.rs	of	shell	one digest of the unit under its domain
 rust/crates/value/src/key_id.rs	of_marker_id	shell	takes an id of 32 bytes as the digest that it is
 rust/crates/value/src/key_id.rs	record	shell	keeps the greater generation of one entry
 rust/crates/value/src/key_id.rs	require_application_column	shell	one comparison with the reserved name, then its refusal
-rust/crates/value/src/key_id.rs	unit_anchor_cell	shell	maps the reserved prefix to Home and any other to its cell
 rust/crates/value/src/key_id.rs	unit_id_too_short	shell	one fixed refusal
 rust/crates/value/src/key_id.rs	unit_prefix_number	shell	reads the first eight bytes, or refuses a shorter unit
 rust/crates/value/src/key_id.rs	untyped_row_keeps_units	shell	one fixed refusal
@@ -40140,12 +40145,6 @@ rust/crates/value/src/record_reader.rs	once	shell	attaches the record diagnostic
 rust/crates/value/src/record_reader.rs	refused	shell	formats the selected field failure under the record code
 rust/crates/value/src/record_reader.rs	required	shell	attaches the record diagnostic to the required field verdict
 rust/crates/value/src/record_reader.rs	set	shell	once decides on the insertion of each member
-rust/crates/value/src/relay.rs	available_us	shell	captured-erasure checks that Logkeeper receives the post-handoff time and the X-5 rate
-rust/crates/value/src/relay.rs	counted_within	shell	captured-erasure checks that converted microseconds become the public duration unchanged
-rust/crates/value/src/relay.rs	elapsed_bound_us	shell	captured-erasure checks the rounded duration and host rate passed to Logkeeper
-rust/crates/value/src/relay.rs	hop_allowance	shell	captured-erasure checks that the remaining witness window reaches the count conversion and positive count check
-rust/crates/value/src/relay.rs	micros_up	shell	captured-erasure checks that both duration components reach counted_us
-rust/crates/value/src/relay.rs	release_allowance	shell	captured-erasure checks that the joint credential and witness margin reaches the count conversion and positive count check
 rust/crates/value/src/retry_identity.rs	bounded	shell	hands the horizon and the nonce to BoundedIdentity::new
 rust/crates/value/src/retry_identity.rs	cmp	shell	compares the canonical bytes
 rust/crates/value/src/retry_identity.rs	decode_ledger_bytes	shell	hands the bytes to decode of the ledger

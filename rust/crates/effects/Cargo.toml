@@ -13,12 +13,13 @@ verify = true
 deterministic = ["tokio/test-util"]
 buggify = []
 sancov = []
-verus = ["bijection-effects/verus", "rtdb-value/verus"]
+verus = ["bijection-effects/verus", "logkeeper-law/verus", "rtdb-value/verus"]
 
 [dependencies]
 fault-sites.workspace = true
 bijection-effects = { workspace = true, features = ["host"] }
 libc = "0.2"
+logkeeper-law.workspace = true
 rtdb-value.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 # The passive effects need only the runtime and timer on WASI. The actor loop adds `select!`, which needs no more of it.

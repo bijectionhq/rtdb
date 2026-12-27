@@ -1663,7 +1663,7 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
         filter::{Predicate, ValidSelect},
     };
     use rtdb_value::{coord::{DatabaseId, LogId}, scope::{ProtectedRowUnreadable, ScopeFilter, ScopeTagColumn}};
-    use rtdb_value::cell::Cell as RowCell;
+    use rtdb_domain::cell::Cell as RowCell;
     use tokio_util::sync::CancellationToken;
 
     struct Grant(ScopeFilter);

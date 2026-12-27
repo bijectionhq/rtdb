@@ -4,7 +4,7 @@
     "rust/crates/grpc/src/admission.rs",
     "rust/crates/fold-persisted/src/head/row_lookup.rs",
     "rust/crates/text/src/score/stability.rs",
-    "rust/crates/value/src/cell.rs",
+    "rust/crates/domain/src/cell.rs",
     "rust/crates/adapter-server/src/admin/mod.rs"
   ],
   "flags": [
@@ -41,9 +41,9 @@
     "proof::counts::TextStatistics::inhabited": "rust/crates/text/src/score/counts.rs",
     "proof::counts::TextBounds::least_documents": "rust/crates/text/src/score/counts.rs",
     "proof::counts::TextBounds::scoreable": "rust/crates/text/src/score/counts.rs",
-    "proof::routing::Cell::place": "rust/crates/value/src/cell/routing.rs",
-    "proof::routing::Cell::is_home": "rust/crates/value/src/cell/routing.rs",
-    "proof::place::Place::anchor_cell": "rust/crates/value/src/cell/routing.rs",
+    "proof::routing::Cell::place": "rust/crates/domain/src/cell/routing.rs",
+    "proof::routing::Cell::is_home": "rust/crates/domain/src/cell/routing.rs",
+    "proof::routing::Cell::anchor": "rust/crates/domain/src/cell/routing.rs",
     "proof::admin_step::call_named": "rust/crates/adapter-server/src/admin/admin_step.rs",
     "proof::admin_step::configured_account": "rust/crates/adapter-server/src/admin/admin_step.rs",
     "proof::laws::a_capability_excludes_configured_authority": "verification/verus/w21_c03_steps/laws.rs",
@@ -99,18 +99,18 @@
     },
     "a_placed_cell_goes_home": {
       "defect": "The stored prefix is ignored.",
-      "mutate": [{"file":"rust/crates/value/src/cell/routing.rs","find":"Place::At(number::place(cell))","replace":"Place::Home"}],
-      "expect": [{"file":"rust/crates/value/src/cell/routing.rs","function":"place","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/domain/src/cell/routing.rs","find":"Place::At(number::place(cell))","replace":"Place::Home"}],
+      "expect": [{"file":"rust/crates/domain/src/cell/routing.rs","function":"place","category":"postcondition not satisfied"}]
     },
     "the_last_cell_is_home": {
       "defect": "The last placed cell aliases Home.",
-      "mutate": [{"file":"rust/crates/value/src/cell/routing.rs","find":"matches!(self, Self::Home)","replace":"matches!(self, Self::Home | Self::At(u64::MAX))"}],
-      "expect": [{"file":"rust/crates/value/src/cell/routing.rs","function":"is_home","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/domain/src/cell/routing.rs","find":"matches!(self, Self::Home)","replace":"matches!(self, Self::Home | Self::At(u64::MAX))"}],
+      "expect": [{"file":"rust/crates/domain/src/cell/routing.rs","function":"is_home","category":"postcondition not satisfied"}]
     },
     "a_place_anchors_at_its_end": {
       "defect": "A split place uses the last coordinate as coordinator.",
-      "mutate": [{"file":"rust/crates/value/src/cell/routing.rs","find":"Cell::in_place(self, 0)","replace":"Cell::in_place(self, u32::MAX)"}],
-      "expect": [{"file":"rust/crates/value/src/cell/routing.rs","function":"anchor_cell","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/domain/src/cell/routing.rs","find":"Self::in_place(place, 0)","replace":"Self::in_place(place, u32::MAX)"}],
+      "expect": [{"file":"rust/crates/domain/src/cell/routing.rs","function":"anchor","category":"postcondition not satisfied"}]
     },
     "w21_c03_admission_relay_refused": {
       "defect": "Lets a peer relay carry a call of any route.",

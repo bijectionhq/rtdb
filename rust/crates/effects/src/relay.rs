@@ -76,13 +76,14 @@ mod tests {
     }
 
     #[test]
-    fn relay_rounding_agrees_with_lease_precision_at_carries_and_overflow() {
+    fn relay_rounding_is_up_to_whole_microseconds_at_carries_and_overflow() {
         for counted in [
             Duration::ZERO, Duration::from_nanos(1), Duration::from_nanos(1_000),
             Duration::new(1, 999_999_999), Duration::from_micros(u64::MAX),
             Duration::from_micros(u64::MAX) + Duration::from_nanos(1), Duration::MAX,
         ] {
-            assert_eq!(micros_up(counted), crate::lapse::micros_up(counted));
+            let rounded_up = counted.as_nanos().div_ceil(1_000).min(u128::from(u64::MAX));
+            assert_eq!(u128::from(micros_up(counted)), rounded_up);
         }
     }
 

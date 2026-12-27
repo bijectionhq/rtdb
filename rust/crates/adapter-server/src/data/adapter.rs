@@ -1024,7 +1024,7 @@ impl WriteCall {
 
     pub(crate) async fn place_row(
         &self, table: &rtdb_typed::model::TableName, key: &[u8],
-    ) -> Outcome<rtdb_value::cell::Cell> {
+    ) -> Outcome<rtdb_domain::cell::Cell> {
         self.bound_scope().await?;
         let head = self.attachment().linearizable_head().await.map_err(|error| refusal_of(&error))?;
         let cell = head.place_row(table, key).map_err(|error| refusal_of(&error))?;

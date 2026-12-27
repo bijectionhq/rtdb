@@ -1,8 +1,9 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_domain;
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/value/src/erase_observation.rs"]
+#[path = "../../../rust/crates/domain/src/erase_observation.rs"]
 pub mod erase_observation;
 #[path = "../../../rust/crates/value/src/outcome.rs"]
 pub mod outcome;

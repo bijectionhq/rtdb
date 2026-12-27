@@ -2,8 +2,9 @@
 //! An exact durable intent connects that slot to a pool's journal.
 
 use futures::{StreamExt, TryStreamExt, stream};
+use rtdb_domain::pool::need::{PoolNeed, PoolWork};
 use rtdb_store::{removable_family, register::{CasOutcome, Cell, Db, Expected, Pool, RegisterKey, RegisterPrefix, Tagged}};
-use rtdb_value::error::{AfterApply, Anomaly, PoolNeed, PoolWork, Result, behind_what_stands};
+use rtdb_value::error::{AfterApply, Anomaly, Result, behind_what_stands};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -881,7 +882,7 @@ impl ControlRecords {
         let draining = self.route_pool_draining(cell, pool).await?.is_some();
         if let Some(left) = self.pool_still_needed(cell, pool).await? {
             tracing::warn!(pool = pool.as_str(), ?left, draining, "A pool cannot retire yet. A draining pool takes nothing new and cannot be opened again");
-            return Err(Anomaly::from_code(crate::errors::POOL_NOT_EMPTY, "A node of the pool still has work to do").with_pool_need(left.need(draining)));
+            return Err(left.need(draining).on(Anomaly::from_code(crate::errors::POOL_NOT_EMPTY, "A node of the pool still has work to do")));
         }
         if !draining {
             *drained |= self.drain_route_pool_at(cell, pool, observed, tenure).await?.is_some();

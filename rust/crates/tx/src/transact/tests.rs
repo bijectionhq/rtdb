@@ -1386,7 +1386,7 @@ async fn a_claim_basis_past_the_applied_version_or_undone_is_refused() -> Result
 
 /// One record's held copy of the row `r1` at `place`, keyed `key`, with its unit posting (its own source columns), its changes
 /// and places entries (naming the copy by their `row` cell alone) and the payload-free address of each, authored at `cell`.
-fn held_record(place: &[u8], key: &[u8], cell: rtdb_value::cell::Cell) -> Result<(ResolvedTransact, Vec<Effect>)> {
+fn held_record(place: &[u8], key: &[u8], cell: rtdb_domain::cell::Cell) -> Result<(ResolvedTransact, Vec<Effect>)> {
     use rtdb_fold_persisted::sections::{RowAddress, RowAddresses};
     use rtdb_typed::{model::retention_hold_definition, seek::{Index, ROW_CELL}};
     let held = retention_hold_definition().table;

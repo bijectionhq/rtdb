@@ -706,7 +706,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
                 binding.place.len(),
                 rtdb_typed::model::MAX_KEY_BYTES,
                 self.bindings.contains_key(*binding),
-                matches!(locator.cell(&table_ref, &binding.key()), rtdb_value::cell::Cell::At(_)),
+                matches!(locator.cell(&table_ref, &binding.key()), rtdb_domain::cell::Cell::At(_)),
             ))
             .collect();
         if bindings.is_empty() { return Ok(()); }
@@ -772,7 +772,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         rtdb_typed::erase::binding::BindingEvidence,
     )> {
         use rtdb_typed::erase::binding::{self, BindingEvidence, BindingState};
-        use rtdb_value::cell::Cell;
+        use rtdb_domain::cell::Cell;
 
         let table = binding::table();
         let table_ref = table.table_ref();

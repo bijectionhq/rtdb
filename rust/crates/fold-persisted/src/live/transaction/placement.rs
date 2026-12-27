@@ -59,11 +59,11 @@ pub fn sql_place_key(
 /// within it, from the one derivation the iid uses. Refuses [`PLACEMENT_LOCALITY`] as [`row_iid`] does.
 pub fn sql_cell(
     keys: &rtdb_keys::lineage::LineageKeys, table: &TableRef, class: &PlacementClass, id: &EntityId, document: Option<&StructFields<Value>>,
-) -> Result<rtdb_value::cell::Cell> {
+) -> Result<rtdb_domain::cell::Cell> {
     if class.is_home() {
-        return Ok(rtdb_value::cell::Cell::Home);
+        return Ok(rtdb_domain::cell::Cell::Home);
     }
-    Ok(rtdb_value::cell::Cell::At(row_iid(keys, table, class, id, document)?.cell()))
+    Ok(rtdb_domain::cell::Cell::At(row_iid(keys, table, class, id, document)?.cell()))
 }
 
 /// A SQL row's canonical place key and its cell, from the one derivation of its locality value (SHARD-v2 R57 §1): what
@@ -71,13 +71,13 @@ pub fn sql_cell(
 /// copy) lies at the cell this gives, so its place key and its owner never disagree.
 pub fn sql_placed(
     keys: &rtdb_keys::lineage::LineageKeys, table: &TableRef, class: &PlacementClass, id: &EntityId, document: Option<&StructFields<Value>>,
-) -> Result<(Vec<u8>, rtdb_value::cell::Cell)> {
+) -> Result<(Vec<u8>, rtdb_domain::cell::Cell)> {
     let placed = locality_value(table, class, id, document)?.map(|locality| {
         let place = keys.place_of(class, &locality);
         let iid = keys.table(table).at(place, id);
-        (locality.handle_bytes(), rtdb_value::cell::Cell::of(place, &iid))
+        (locality.handle_bytes(), rtdb_domain::cell::Cell::of(place, &iid))
     });
-    Ok(placement_step::placed_or_home(placed, rtdb_value::cell::Cell::Home))
+    Ok(placement_step::placed_or_home(placed, rtdb_domain::cell::Cell::Home))
 }
 
 /// Locates the row IID place named by a canonical SQL place key.

@@ -16,7 +16,8 @@ use rtdb_value::{
     error::{FaultKind, Kind, Result}, id::{EntityId, Iid, TableRef}, logical::TimeUnit, ordered::StructFields, time::Interval, timestamp::Timestamp,
     value::Value,
 };
-use rtdb_value::{cell::Cell, coord::TimedCut as Cut, time::EventOp};
+use rtdb_domain::cell::Cell;
+use rtdb_value::{coord::TimedCut as Cut, time::EventOp};
 
 use crate::{history::{MaskedGroup, MaskedRow}, persisted::{ReadKey, ReadSet, read_with_limit}};
 

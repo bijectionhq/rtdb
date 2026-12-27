@@ -1,8 +1,9 @@
+//! What still needs a pool that is asked to retire, carried in the context of its refusal.
+
 use serde::{Deserialize, Serialize};
 
-use super::Anomaly;
+use rtdb_value::error::Anomaly;
 
-#[path = "pool_need_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pool_need_step;
 
@@ -33,26 +34,28 @@ pub struct PoolNeed {
     pub draining: bool,
 }
 
-impl Anomaly {
-    pub fn with_pool_need(self, need: PoolNeed) -> Self {
-        match pool_need_step::context_entry(POOL_NEED, serde_json::to_value(need)) {
-            Some((key, value)) => self.with_context(key, value),
-            None => self,
+impl PoolNeed {
+    /// `refusal`, carrying this need.
+    pub fn on(self, refusal: Anomaly) -> Anomaly {
+        match pool_need_step::context_entry(POOL_NEED, serde_json::to_value(self)) {
+            Some((key, value)) => refusal.with_context(key, value),
+            None => refusal,
         }
     }
 
-    pub fn pool_need(&self) -> Option<PoolNeed> {
-        pool_need_step::decoded(self.context.get(POOL_NEED).map(PoolNeed::deserialize))
+    /// The need that `refusal` carries.
+    pub fn of(refusal: &Anomaly) -> Option<Self> {
+        pool_need_step::decoded(refusal.context.get(POOL_NEED).map(Self::deserialize))
     }
 
     /// The same refusal for a caller that may not learn which database needs the pool.
-    pub fn without_pool_database(self) -> Self {
-        let fields = self.pool_need().map(|need| (need.work, need.database, need.next_at_micros, need.draining));
+    pub fn without_database(refusal: Anomaly) -> Anomaly {
+        let fields = Self::of(&refusal).map(|need| (need.work, need.database, need.next_at_micros, need.draining));
         match pool_need_step::redacted(fields) {
             Some((work, database, next_at_micros, draining)) => {
-                self.with_pool_need(PoolNeed { work, database, next_at_micros, draining })
+                Self { work, database, next_at_micros, draining }.on(refusal)
             }
-            None => self,
+            None => refusal,
         }
     }
 }
@@ -60,19 +63,19 @@ impl Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::{ConflictKind, Kind};
+    use rtdb_value::error::{ConflictKind, Kind};
 
     #[test]
     fn a_pool_need_crosses_between_control_processes_and_loses_only_its_database() {
         let refusal = Anomaly::from_code(Kind::Conflict(ConflictKind::PoolNotEmpty).code(), "refused");
-        assert_eq!(refusal.pool_need(), None);
-        assert_eq!(refusal.clone().without_pool_database(), refusal);
+        assert_eq!(PoolNeed::of(&refusal), None);
+        assert_eq!(PoolNeed::without_database(refusal.clone()), refusal);
         for work in [PoolWork::Route, PoolWork::Attach, PoolWork::Timer, PoolWork::Segments] {
             let need = PoolNeed { work, database: Some([7; 16]), next_at_micros: Some(9), draining: true };
-            let sent = serde_json::to_vec(&refusal.clone().with_pool_need(need)).unwrap();
+            let sent = serde_json::to_vec(&need.on(refusal.clone())).unwrap();
             let received: Anomaly = serde_json::from_slice(&sent).unwrap();
-            assert_eq!(received.pool_need(), Some(need));
-            assert_eq!(received.without_pool_database().pool_need(), Some(PoolNeed { database: None, ..need }));
+            assert_eq!(PoolNeed::of(&received), Some(need));
+            assert_eq!(PoolNeed::of(&PoolNeed::without_database(received)), Some(PoolNeed { database: None, ..need }));
         }
     }
 }

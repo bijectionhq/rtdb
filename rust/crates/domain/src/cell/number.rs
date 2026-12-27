@@ -5,9 +5,9 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use crate::big_endian::word32;
+use rtdb_value::big_endian::word32;
 #[cfg(verus_keep_ghost)]
-use crate::big_endian::{bytes, bytes32, bytes_value32, value32};
+use rtdb_value::big_endian::{bytes, bytes32, bytes_value32, value32};
 
 #[cfg(verus_keep_ghost)]
 verus! {

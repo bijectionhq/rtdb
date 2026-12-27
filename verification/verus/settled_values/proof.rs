@@ -3,6 +3,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_catalog;
+extern crate self as rtdb_domain;
 extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]

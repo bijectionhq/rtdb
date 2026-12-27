@@ -8,7 +8,7 @@ use vstd::prelude::*;
 /// Every row of a database that never placed a table is at `Home`, and its iid is the whole 16-byte keyed digest.
 ///
 /// **Ownership is decided by a cell, not by a place** (SHARD-v2 R57 §1): a place is the unit of locality, and the unit of
-/// ownership is the 64-bit [`Cell`](crate::cell::Cell) a row's iid starts with (`iid[0..4] ‖ iid[4..8]`). A place with one
+/// ownership is the 64-bit `rtdb_domain::cell::Cell` a row's iid starts with (`iid[0..4] ‖ iid[4..8]`). A place with one
 /// owner at a cut is read by asking that owner (`sole_owner_at`); a place several shards own is read by asking each of
 /// `owners_at`. `Home` has no cells and cannot be split.
 #[cfg_attr(verus_keep_ghost, verus_verify)]

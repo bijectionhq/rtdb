@@ -45,7 +45,7 @@ fn a_place_ends_where_the_next_one_starts(prefix: [u8; 4], next: [u8; 4]) {
     let next_place = Place::At(next);
     let here = CellRange::of_place(place);
     let there = CellRange::of_place(next_place);
-    let anchor = next_place.anchor_cell();
+    let anchor = Cell::anchor(next_place);
     match (here, there, anchor) {
         (Some(left), Some(right), Cell::At(first)) => {
             let end = left.end_wide();

@@ -52,7 +52,7 @@ impl ConfirmedHead {
     }
 
     /// The cell a new row of `table` takes at `key`, by the declared placement alone.
-    pub fn place_row(&self, table: &TableName, key: &[u8]) -> Result<rtdb_value::cell::Cell> {
+    pub fn place_row(&self, table: &TableName, key: &[u8]) -> Result<rtdb_domain::cell::Cell> {
         rtdb_tx::typed::placer::place_row(self.0.registers().fold(), table, key)
     }
 }

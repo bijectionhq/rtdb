@@ -1,5 +1,6 @@
 //! A refused order, and what is known of its key.
 
+use rtdb_domain::pool::need::PoolNeed;
 use rtdb_store::register::Db;
 use rtdb_value::error::{Anomaly, MayStand, OutcomeEffect};
 
@@ -39,7 +40,7 @@ impl OrderRefused {
 
     /// The same refusal for a caller that may not learn which database still needs a pool.
     pub fn without_pool_database(self) -> Self {
-        let (error, without_effect) = step::concealed(self.error.without_pool_database(), self.without_effect);
+        let (error, without_effect) = step::concealed(PoolNeed::without_database(self.error), self.without_effect);
         Self { error, without_effect }
     }
 

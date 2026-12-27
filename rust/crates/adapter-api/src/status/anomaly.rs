@@ -1,9 +1,10 @@
 //! The adapter refusals a route's anomaly names (Logkeeper endgame SPEC §11.1 and §9.2).
 
+use rtdb_domain::pool::need::{PoolNeed, PoolWork};
 use rtdb_history::history_pin::{earliest_until, latest_until};
 use rtdb_value::error::{
     Anomaly, AnomalyCategory, BusyKind, ConflictKind, FaultKind, ForbiddenKind, HeldScope, IncorrectKind, Kind, LimitKind as AnomalyLimit, NotFoundKind,
-    InterruptedKind, PoolNeed, PoolWork, Remedy, RouteRefusal, UnavailableKind,
+    InterruptedKind, Remedy, RouteRefusal, UnavailableKind,
 };
 use rtdb_wire::error_codec::table::{self, RemedyForm};
 
@@ -156,7 +157,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
             | ConflictKind::StagedRestored { position, .. }) => conflict(Some(Standing::Version(position))),
         Kind::Conflict(ConflictKind::RetryUnverifiable { position }) =>
             Reason::RetryUnverifiable(proto::refusal::RetryUnverifiable { position }),
-        Kind::Conflict(ConflictKind::PoolNotEmpty) => Reason::PoolNotEmpty(error.pool_need().map(wire_pool_need).unwrap_or_default()),
+        Kind::Conflict(ConflictKind::PoolNotEmpty) => Reason::PoolNotEmpty(PoolNeed::of(error).map(wire_pool_need).unwrap_or_default()),
         Kind::Conflict(ConflictKind::PoolClosed) => Reason::PoolClosed(Empty {}),
         Kind::Conflict(ConflictKind::GrantRootRotationStale) => conflict(error.current_root_version().map(Standing::Version)),
         Kind::Forbidden(ForbiddenKind::GrantRootRotationNotAuthorized) => Reason::GrantRootRotationNotAuthorized(Empty {}),
@@ -420,8 +421,8 @@ mod tests {
             let named = PoolNotEmpty {
                 kind: Some(kind.into()), database_id: Some(vec![7; 16].into()), next_at_micros: Some(9_000), draining: Some(true),
             };
-            assert_eq!(told(&refusal.clone().with_pool_need(need)), named);
-            assert_eq!(told(&refusal.clone().with_pool_need(need).without_pool_database()), PoolNotEmpty { database_id: None, ..named });
+            assert_eq!(told(&need.on(refusal.clone())), named);
+            assert_eq!(told(&PoolNeed::without_database(need.on(refusal.clone()))), PoolNotEmpty { database_id: None, ..named });
         }
     }
 

@@ -2,12 +2,12 @@
 
 use rtdb_value::error::{Anomaly, Result};
 
-use rtdb_value::erase_observation::{Flaw, looked_to, observed};
+use rtdb_domain::erase_observation::{Flaw, looked_to, observed};
 use crate::data::v1::custody::{check_footprints, sent};
 use super::certificate::{CERTIFICATE_INVALID, unsupported_extension};
 use crate::data::v1::{self as wire, CutCertificate, EdepEvidence, cut_certificate, edep_evidence};
 
-pub use rtdb_value::erase_observation as observation;
+pub use rtdb_domain::erase_observation as observation;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod edep_opening_step;

@@ -11,6 +11,7 @@ use crate::names::PoolName;
 mod envelope_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod lifecycle;
+pub mod need;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pool_w38_step;
 pub mod roster;

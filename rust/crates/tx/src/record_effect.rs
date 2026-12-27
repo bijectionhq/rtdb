@@ -110,7 +110,7 @@ pub enum Effect {
     },
     /// The binding point and verdict the carrier owner folds with its registered write.
     BindingPremise {
-        carrier: rtdb_value::cell::Cell,
+        carrier: rtdb_domain::cell::Cell,
         point: rtdb_typed::erase::binding::BindingPoint,
         decision: rtdb_typed::erase::binding::BindingDecision,
         adopted_from: Option<rtdb_value::coord::DatabaseId>,

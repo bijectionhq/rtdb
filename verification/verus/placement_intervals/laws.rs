@@ -35,7 +35,7 @@ pub fn lifting_preserves_membership(window: KeyHashRange, prefix: [u8; 4], coord
     let admitted = window.contains(coordinate);
     let cells = window.in_place(prefix);
     let routed = Cell::in_place(Place::At(prefix), coordinate);
-    let anchor = Place::At(prefix).anchor_cell();
+    let anchor = Cell::anchor(Place::At(prefix));
     match (routed, anchor) {
         (Cell::At(cell), Cell::At(first)) => {
             assert(cell == first + coordinate);

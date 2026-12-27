@@ -11,6 +11,8 @@ pub mod audience_step;
 pub mod cell;
 pub mod cell_account;
 pub mod claim;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod erase_observation;
 pub mod erasure_assurance;
 pub mod names;
 pub mod placement;

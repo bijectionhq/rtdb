@@ -1,6 +1,6 @@
 //! The anchor's sample publication of a shared place's text statistics, as a durable record (SHARD-v2 R57 §3.1).
 //!
-//! The owner of `Place::anchor_cell` is the only publisher of a place several shards own: it sums every owner's exact partial
+//! The owner of `Cell::anchor` is the only publisher of a place several shards own: it sums every owner's exact partial
 //! at one pinned complete cut and advances the place's published history with the unchanged band. That publication is a
 //! control entry of its own stream, [`TextSamplePublished`]: the cut, the sum and the digest of the history it publishes. A
 //! replay of the stream, a follower and a failover fold the record through the same [`PlaceEpochs::publish_sum`] and refuse

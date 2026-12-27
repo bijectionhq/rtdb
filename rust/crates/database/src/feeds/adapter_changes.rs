@@ -1047,7 +1047,7 @@ struct OwnerAddressPage {
     exhausted: bool,
 }
 
-fn row_matches_owner_scan(table: &TableRef, cells: Option<rtdb_domain::cell::CellRange>, row_table: &TableRef, cell: rtdb_value::cell::Cell) -> bool {
+fn row_matches_owner_scan(table: &TableRef, cells: Option<rtdb_domain::cell::CellRange>, row_table: &TableRef, cell: rtdb_domain::cell::Cell) -> bool {
     row_table == table && cells.is_none_or(|cells| cells.contains(cell))
 }
 
@@ -1293,7 +1293,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     for (lo, hi) in ranges {
         if !requested(lo, hi.as_deref()).is_proper() { continue; }
         for (iid, at, _) in erasures.boundaries(feed_iid_bounds(&row_iids, lo, hi.as_deref())) {
-            let held = cells.map(|cells| cells.contains(rtdb_value::cell::Cell::At(iid.cell())));
+            let held = cells.map(|cells| cells.contains(rtdb_domain::cell::Cell::At(iid.cell())));
             if !erase_step::reads_erased_row(at, told.since, held) { continue; }
             if erased.insert(iid) { scratch.charge((8 * size_of::<Iid>()) as u64)?; }
             if includes(at) { ended.insert(iid); }
@@ -1325,7 +1325,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     let mut latest_erasures = BTreeMap::<&[u8], Option<u64>>::new();
     let withheld = false;
     for (key, events) in all {
-        if cells.is_some_and(|cells| events.first().is_none_or(|event| !cells.contains(rtdb_value::cell::Cell::At(event.iid.cell())))) {
+        if cells.is_some_and(|cells| events.first().is_none_or(|event| !cells.contains(rtdb_domain::cell::Cell::At(event.iid.cell())))) {
             continue;
         }
         let latest = project_row_touches(
@@ -1346,14 +1346,14 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         for (iid, at, line) in erasures.boundaries(possible_iids.clone()) {
             let erase = RowErase {
                 named: named.contains(&iid), in_page: includes(at),
-                in_lane: cells.is_none_or(|cells| cells.contains(rtdb_value::cell::Cell::At(iid.cell()))),
+                in_lane: cells.is_none_or(|cells| cells.contains(rtdb_domain::cell::Cell::At(iid.cell()))),
             };
             if erase.ends_range() {
                 if !range_erases.contains_key(&at) { range_memory.charge(96)?; }
                 note(&mut range_erases, at, NotedErase { repair: false, line });
             }
         }
-        let ends = cells.map(|cells| [possible_iids.start(), possible_iids.end()].map(|iid| cells.contains(rtdb_value::cell::Cell::At(iid.cell()))));
+        let ends = cells.map(|cells| [possible_iids.start(), possible_iids.end()].map(|iid| cells.contains(rtdb_domain::cell::Cell::At(iid.cell()))));
         if erase_step::passes_owner(ends.map(|[first, last]| (first, last)), !range_erases.is_empty()) {
             return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "An erased range has no retained key within the certified owner scope"));
         }
@@ -1380,7 +1380,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             }
             if !puts_range_again(point, visible) { continue; }
             for (key, events) in set.selected(lo, range_end) {
-                if cells.is_some_and(|cells| events.first().is_none_or(|event| !cells.contains(rtdb_value::cell::Cell::At(event.iid.cell())))) {
+                if cells.is_some_and(|cells| events.first().is_none_or(|event| !cells.contains(rtdb_domain::cell::Cell::At(event.iid.cell())))) {
                     continue;
                 }
                 // The erase clears the key over all valid time, so each slice it still holds is put again.
@@ -1821,7 +1821,7 @@ fn named_erases(
     let cap = mark.position;
     boundaries.boundaries(iids)
         .filter(|(iid, at, _)| (cap + 1..=mark.at).contains(at)
-            && cells.is_none_or(|cells| cells.contains(rtdb_value::cell::Cell::At(iid.cell()))))
+            && cells.is_none_or(|cells| cells.contains(rtdb_domain::cell::Cell::At(iid.cell()))))
         .map(|(_, at, line)| (at, line)).collect()
 }
 
@@ -3823,7 +3823,7 @@ mod tests {
     #[test]
     fn signed_address_markers_use_original_positions_and_require_governed_table_coverage() {
         use rtdb_fold_persisted::sections::RowAddress;
-        use rtdb_value::cell::Cell;
+        use rtdb_domain::cell::Cell;
 
         let table = TableRef::new("app", "rows");
         let other_table = TableRef::new("app", "different");

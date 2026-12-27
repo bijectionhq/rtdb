@@ -9,7 +9,7 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_typed::{erase::binding::BindingRef, judge::stage_rights::UnitWrite, fence::FenceIncarnation, model::TableName, submit::{Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, Guard, HistoryWindow, Mutation, Submit}};
 use rtdb_value::{coord::LogId, hash::Digest, id::{KEY_PLACE_COLUMN, PlacementClass, TableRef}, retry_identity::RetryIdentity, key_id::{UnitAnchorKey, KeyId}};
 use rtdb_domain::{cell::{CellRange}};
-use rtdb_value::cell::{Cell};
+use rtdb_domain::cell::Cell;
 use rtdb_value::timestamp::Timestamp;
 use sha2::{Digest as _, Sha256};
 

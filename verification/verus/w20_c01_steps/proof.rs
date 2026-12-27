@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/value/src/erase_observation.rs"]
+#[path = "../../../rust/crates/domain/src/erase_observation.rs"]
 mod erase_observation;
 #[path = "../../../rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs"]
 mod edep_opening_step;

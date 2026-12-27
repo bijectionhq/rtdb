@@ -432,11 +432,11 @@ async fn a_pool_does_not_retire_over_an_armed_timer() {
         work: PoolWork::Timer, database: Some(*fork.0.as_bytes()), next_at_micros, draining,
     });
     let refused = records.retire_route_pool(&cell, &pool).await.unwrap_err();
-    assert_eq!((refused.pool_need(), refused.code), (need(None, false), crate::errors::POOL_NOT_EMPTY));
+    assert_eq!((PoolNeed::of(&refused), refused.code), (need(None, false), crate::errors::POOL_NOT_EMPTY));
     records.store().create(queued.as_str(), Vec::new()).await.unwrap().applied().unwrap();
     records.drain_route_pool(&cell, &pool).await.unwrap();
     let refused = records.retire_route_pool(&cell, &pool).await.unwrap_err();
-    assert_eq!((refused.pool_need(), refused.code), (need(Some(9_000), true), crate::errors::POOL_NOT_EMPTY));
+    assert_eq!((PoolNeed::of(&refused), refused.code), (need(Some(9_000), true), crate::errors::POOL_NOT_EMPTY));
     records.due_items().delete_tagged(&armed).await.unwrap();
     assert_eq!(records.retire_route_pool(&cell, &pool).await.unwrap(), RoutePosition(2));
 }

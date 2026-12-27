@@ -119,6 +119,7 @@ Its module `archive` is the facade over `rtdb-derivation` and `rtdb-history::arc
 `rtdb-codec-derive` is the derive of `rtdb_value::codec::CanonicalCodec`. A new stored record of fixed fields, lists and variants derives it, and its owner checks after the read what else it demands.
 `rtdb-domain` owns cluster, deployment cell, tenancy and authorization identities, including the account states shared by cell administration and certificate admission, and the erasure assurances that the key service states and a purge receipt repeats.
 Its `claim` module owns the `ClaimReads` accumulator for one transaction's reads.
+Its `cell` module owns the ownership key of a row (`Cell`) and the ranges over it, `pool::need` what still needs a pool that is asked to retire, and `erase_observation` what a caller may conclude from the erase dependency beside an answer.
 `rtdb-budget` owns memory admission, allocation lifetimes and allocation-shaped containers.
 `rtdb-arrow-ipc` is RTDB's reader and writer of Arrow IPC: Apache's `arrow-ipc` 58.4.1 with the changes that its [RTDB-PATCHES.adoc](../../rust/crates/arrow-ipc/RTDB-PATCHES.adoc) lists.
 It allocates what it decodes through its caller's `BufferAllocator`, and a corrupt message is an error in it and not a panic.
@@ -129,6 +130,7 @@ It has a name of its own, so a workspace that links RTDB keeps the `arrow-ipc` o
 `rtdb-crypto` owns canonical public keys, deterministic signed envelopes, AES-GCM, AES-SIV and HKDF-SHA256.
 The shared crate `bijection_effects` owns the one runtime port every core crate takes: timers and waits (`Monotonic`, `Tick`), CPU offload, owned tasks and joins that poll in argument order, randomness draws (`Entropy`), the boot-clock reading that keeps counting through suspend, and host wall readings (`WallClock`, `WallTime`), which decide nothing.
 `rtdb-effects` owns RTDB's assembly of that port: the root-assembled `Effects` bundle, the thread CPU meter (`CpuMeter`), the production bundle (`system`, over Logkeeper's `Host`, the only code that names it), and the paused-runtime builder `DeterministicEffects`.
+Its `relay` module judges a relayed answer by the count of this host's clock since it asked, over Logkeeper's `RelayWitness`.
 Its `actor` module owns the one loop of an Active Object over a pure core: `contract::ActorCore` (one message in, the next state and the effects to start out), `drive`, which holds the state and every running effect, `run_passes`, which drives the `passes` core for work that falls due and is taken up one pass at a time, `exclusive::ExclusiveCore` and `drive_exclusive` for an actor that does one act at a time on what it alone holds, where the state orders the sources it listens to and says which of them end an act early, and for tests `tla`, which writes the transitions of a core as a TLA+ module.
 `rtdb-derivation` owns passive population maintenance, checkpoint images, the private closure protocol, portable archive objects, and the custody inventory and lifecycle of derived copies. It is [internal to RTDB](#internal-crates).
 No engine crate holds derived-copy custody: `rtdb-typed` keeps only the observation contract that a copy reads, and `rtdb-database` follows the physical log.
@@ -169,7 +171,7 @@ A crate that also denies `clippy::unwrap_used`, `expect_used`, `indexing_slicing
 Observation recorders and exporters belong at the roots.
 
 **Allowed dependencies.** `rtdb-scalar` takes no crate at all, for tests as well.
-The others take Foundation only, plus Logkeeper's pure `logkeeper-law` for `rtdb-value`'s `lapse` and `settle` modules, `bijection-primitives` for budgets and `bijection-effects` for runtime capabilities.
+The others take Foundation only, plus Logkeeper's pure `logkeeper-law` for `rtdb-value`'s `lapse` and `settle` modules and `rtdb-effects`' `relay` module, `bijection-primitives` for budgets and `bijection-effects` for runtime capabilities.
 `lapse` keeps only RTDB's typed adapters (`Timestamp`, `Duration`) over the one copy of each X-7 lease and clock rule.
 `settle` keeps only the `Timestamp` adapter over the one copy of the record that waits for its evidence (`logkeeper_law::record_at`, `Logkeeper.Settlement`).
 

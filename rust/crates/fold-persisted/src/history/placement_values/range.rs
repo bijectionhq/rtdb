@@ -2,7 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::cell::Cell;
+use rtdb_domain::cell::Cell;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

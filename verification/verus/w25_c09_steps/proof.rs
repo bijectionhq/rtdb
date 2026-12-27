@@ -7,11 +7,11 @@ pub mod big_endian;
 #[path = "../../../rust/crates/value/src/id/place.rs"]
 mod place;
 mod id { pub use crate::place::Place; }
-#[path = "../../../rust/crates/value/src/cell/number.rs"]
+#[path = "../../../rust/crates/domain/src/cell/number.rs"]
 mod number;
-#[path = "../../../rust/crates/value/src/cell/routing.rs"]
+#[path = "../../../rust/crates/domain/src/cell/routing.rs"]
 mod routing;
-#[path = "../../../rust/crates/value/src/cell_step.rs"]
+#[path = "../../../rust/crates/domain/src/cell_step.rs"]
 mod cell_step;
 #[path = "../../../rust/crates/effects/src/certificate_end_step.rs"]
 mod certificate_end_step;

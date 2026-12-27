@@ -92,7 +92,7 @@ pub use db_writer::HeadState;
 use rtdb_fold_core::temporal::time_map::receipts_table;
 use rtdb_value::coord::TimedCut as Cut;
 /// The ownership key of a row (SHARD-v2 R57), under a name that leaves this module's `Cell` the value of a column.
-pub use rtdb_value::cell::Cell as RowCell;
+pub use rtdb_domain::cell::Cell as RowCell;
 pub(crate) use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 pub mod peer;

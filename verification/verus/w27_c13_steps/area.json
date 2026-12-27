@@ -2,7 +2,7 @@
   "summary": "Native change charges, pool refusal redaction, fresh probe reuse, evaluator stack budgets, page key framing and node metric bounds.",
   "caller_sources": [
     "rust/crates/typed/src/changes/page.rs",
-    "rust/crates/value/src/error/pool_need.rs",
+    "rust/crates/domain/src/pool/need.rs",
     "rust/crates/cell/src/fresh.rs",
     "rust/crates/eval/src/lib.rs",
     "rust/crates/keys/src/keyrings/page.rs",
@@ -24,14 +24,14 @@
     "proof::change_page_step::base_bytes": "rust/crates/typed/src/changes/change_page_step.rs",
     "proof::change_page_step::retain_image": "rust/crates/typed/src/changes/change_page_step.rs",
     "proof::change_page_step::finish_change": "rust/crates/typed/src/changes/change_page_step.rs",
-    "proof::pool_need_step::successful": "rust/crates/value/src/error/pool_need_step.rs",
-    "proof::pool_need_step::named": "rust/crates/value/src/error/pool_need_step.rs",
-    "proof::pool_need_step::context_entry": "rust/crates/value/src/error/pool_need_step.rs",
-    "proof::pool_need_step::decoded": "rust/crates/value/src/error/pool_need_step.rs",
-    "proof::pool_need_step::hide_database": "rust/crates/value/src/error/pool_need_step.rs",
-    "proof::pool_need_step::public_status": "rust/crates/value/src/error/pool_need_step.rs",
-    "proof::pool_need_step::redact": "rust/crates/value/src/error/pool_need_step.rs",
-    "proof::pool_need_step::redacted": "rust/crates/value/src/error/pool_need_step.rs",
+    "proof::pool_need_step::successful": "rust/crates/domain/src/pool/need/pool_need_step.rs",
+    "proof::pool_need_step::named": "rust/crates/domain/src/pool/need/pool_need_step.rs",
+    "proof::pool_need_step::context_entry": "rust/crates/domain/src/pool/need/pool_need_step.rs",
+    "proof::pool_need_step::decoded": "rust/crates/domain/src/pool/need/pool_need_step.rs",
+    "proof::pool_need_step::hide_database": "rust/crates/domain/src/pool/need/pool_need_step.rs",
+    "proof::pool_need_step::public_status": "rust/crates/domain/src/pool/need/pool_need_step.rs",
+    "proof::pool_need_step::redact": "rust/crates/domain/src/pool/need/pool_need_step.rs",
+    "proof::pool_need_step::redacted": "rust/crates/domain/src/pool/need/pool_need_step.rs",
     "proof::fresh_step::initial_capacity": "rust/crates/cell/src/fresh_step.rs",
     "proof::fresh_step::vacant": "rust/crates/cell/src/fresh_step.rs",
     "proof::fresh_step::expired": "rust/crates/cell/src/fresh_step.rs",
@@ -216,14 +216,14 @@
       "defect": "Discards every successfully converted value.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "file": "rust/crates/domain/src/pool/need/pool_need_step.rs",
           "find": "    match result {\n        Ok(value) => Some(value),\n        Err(_) => None,\n    }\n",
           "replace": "    None\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "file": "rust/crates/domain/src/pool/need/pool_need_step.rs",
           "function": "successful",
           "category": "postcondition not satisfied"
         }
@@ -233,14 +233,14 @@
       "defect": "Drops the key and value from a present entry.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "file": "rust/crates/domain/src/pool/need/pool_need_step.rs",
           "find": "    match value {\n        Some(v) => Some((key, v)),\n        None => None,\n    }\n",
           "replace": "    None\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "file": "rust/crates/domain/src/pool/need/pool_need_step.rs",
           "function": "named",
           "category": "postcondition not satisfied"
         }
@@ -250,14 +250,14 @@
       "defect": "Suppresses the context update after serialization.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "file": "rust/crates/domain/src/pool/need/pool_need_step.rs",
           "find": "    named(key, successful(encoded))\n",
           "replace": "    named(key, None)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "file": "rust/crates/domain/src/pool/need/pool_need_step.rs",
           "function": "context_entry",
           "category": "postcondition not satisfied"
         }
@@ -267,14 +267,14 @@
       "defect": "Loses a valid need read from context.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "file": "rust/crates/domain/src/pool/need/pool_need_step.rs",
           "find": "    match entry {\n        Some(result) => successful(result),\n        None => None,\n    }\n",
           "replace": "    None\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "file": "rust/crates/domain/src/pool/need/pool_need_step.rs",
           "function": "decoded",
           "category": "postcondition not satisfied"
         }
@@ -284,14 +284,14 @@
       "defect": "Reveals the private database identifier.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "file": "rust/crates/domain/src/pool/need/pool_need_step.rs",
           "find": "    None\n",
           "replace": "    _database\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "file": "rust/crates/domain/src/pool/need/pool_need_step.rs",
           "function": "hide_database",
           "category": "postcondition not satisfied"
         }
@@ -301,14 +301,14 @@
       "defect": "Loses a reported firing time.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "file": "rust/crates/domain/src/pool/need/pool_need_step.rs",
           "find": "    (next, draining)\n",
           "replace": "    (None, draining)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "file": "rust/crates/domain/src/pool/need/pool_need_step.rs",
           "function": "public_status",
           "category": "postcondition not satisfied"
         }
@@ -318,14 +318,14 @@
       "defect": "Inverts the draining bit during redaction.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "file": "rust/crates/domain/src/pool/need/pool_need_step.rs",
           "find": "    let (work, database, next, draining) = fields;\n    let status = public_status(next, draining);\n    (work, hide_database(database), status.0, status.1)\n",
           "replace": "    let (work, database, next, draining) = fields;\n    let status = public_status(next, draining);\n    (work, hide_database(database), status.0, !status.1)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "file": "rust/crates/domain/src/pool/need/pool_need_step.rs",
           "function": "redact",
           "category": "postcondition not satisfied"
         }
@@ -335,14 +335,14 @@
       "defect": "Forwards an unredacted need to a restricted caller.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "file": "rust/crates/domain/src/pool/need/pool_need_step.rs",
           "find": "    match need {\n        Some(fields) => Some(redact(fields)),\n        None => None,\n    }\n",
           "replace": "    need\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/error/pool_need_step.rs",
+          "file": "rust/crates/domain/src/pool/need/pool_need_step.rs",
           "function": "redacted",
           "category": "postcondition not satisfied"
         }

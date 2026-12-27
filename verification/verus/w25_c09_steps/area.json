@@ -6,7 +6,7 @@
     "rust/crates/geometry/src/predicates/evaluation.rs",
     "rust/crates/geometry/src/predicates/operation.rs",
     "rust/crates/reclaim-ledger/src/segment_description.rs",
-    "rust/crates/value/src/cell.rs",
+    "rust/crates/domain/src/cell.rs",
     "rust/crates/catalog/src/derived/entity_history.rs"
   ],
   "flags": [
@@ -42,8 +42,8 @@
     "proof::segment_description_step::asks_archive": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
     "proof::segment_description_step::segment_of": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
     "proof::segment_description_step::or_keepers": "rust/crates/reclaim-ledger/src/segment_description_step.rs",
-    "proof::cell_step::at_place": "rust/crates/value/src/cell_step.rs",
-    "proof::cell_step::cell_of": "rust/crates/value/src/cell_step.rs",
+    "proof::cell_step::at_place": "rust/crates/domain/src/cell_step.rs",
+    "proof::cell_step::cell_of": "rust/crates/domain/src/cell_step.rs",
     "proof::entity_history_step::format_generation": "rust/crates/catalog/src/derived/entity_history_step.rs",
     "proof::entity_history_step::ended_early": "rust/crates/catalog/src/derived/entity_history_step.rs"
   },
@@ -457,14 +457,14 @@
       "defect": "Compares three bytes of a place.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/cell_step.rs",
+          "file": "rust/crates/domain/src/cell_step.rs",
           "find": " && row[3] == prefix[3]\n",
           "replace": "\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/cell_step.rs",
+          "file": "rust/crates/domain/src/cell_step.rs",
           "function": "at_place",
           "category": "postcondition not satisfied"
         }
@@ -474,14 +474,14 @@
       "defect": "Sends every placed row to the first cell.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/cell_step.rs",
+          "file": "rust/crates/domain/src/cell_step.rs",
           "find": "pub(super) fn cell_of(place: Place, number: u64) -> Cell {\n    match place {\n        Place::Home => Cell::Home,\n        Place::At(_) => Cell::At(number),",
           "replace": "pub(super) fn cell_of(place: Place, number: u64) -> Cell {\n    match place {\n        Place::Home => Cell::Home,\n        Place::At(_) => Cell::At(0),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/cell_step.rs",
+          "file": "rust/crates/domain/src/cell_step.rs",
           "function": "cell_of",
           "category": "postcondition not satisfied"
         }

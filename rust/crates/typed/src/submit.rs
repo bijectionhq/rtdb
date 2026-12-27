@@ -1190,12 +1190,12 @@ pub fn validate_unit_ids<'a>(
     ops: impl IntoIterator<Item = &'a Mutation>, condition_adds: &'a [BoundedAdd],
 ) -> rtdb_value::error::Result<()> {
     for op in ops {
-        for unit in supplied_units(op).into_iter().flatten() { rtdb_value::key_id::unit_anchor_cell(unit)?; }
+        for unit in supplied_units(op).into_iter().flatten() { rtdb_value::key_id::unit_prefix_number(unit)?; }
         if let Mutation::Erase(EraseUnits { hold: Some(hold), .. }) = op {
-            for unit in hold.on.keys() { rtdb_value::key_id::unit_anchor_cell(unit)?; }
+            for unit in hold.on.keys() { rtdb_value::key_id::unit_prefix_number(unit)?; }
         }
     }
-    for unit in condition_adds.iter().flat_map(|add| &add.units_on_create) { rtdb_value::key_id::unit_anchor_cell(unit)?; }
+    for unit in condition_adds.iter().flat_map(|add| &add.units_on_create) { rtdb_value::key_id::unit_prefix_number(unit)?; }
     Ok(())
 }
 

@@ -35,7 +35,6 @@ pub mod byte_reader;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod byte_sum;
 pub mod cbor_record;
-pub mod cell;
 pub mod admission;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod built_in_schema;
@@ -94,8 +93,6 @@ pub mod schema;
 pub mod demand;
 pub mod diagnostics;
 pub mod domain_hash;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod erase_observation;
 pub mod error;
 pub mod errors;
 pub mod exact_sum;
@@ -144,7 +141,6 @@ pub mod lapse;
 pub mod lawful_keys;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod tally;
-pub mod relay;
 #[cfg(feature = "arrow")]
 pub mod list_value;
 #[cfg(feature = "arrow")]

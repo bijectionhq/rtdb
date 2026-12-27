@@ -122,6 +122,7 @@ impl ControlRecords {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_domain::pool::need::{PoolNeed, PoolWork};
 
     #[tokio::test]
     async fn a_pool_with_segments_left_behind_does_not_retire() {
@@ -132,8 +133,8 @@ mod tests {
         let held = records.held_pool_segments(&pool, None, 16).await.unwrap().0.pop().unwrap();
         assert_eq!(held.database(), db);
         let refused = records.retire_route_pool(&cell, &pool).await.unwrap_err();
-        assert_eq!((refused.pool_need(), refused.code), (Some(rtdb_value::error::PoolNeed {
-            work: rtdb_value::error::PoolWork::Segments, database: Some(*db.0.as_bytes()), next_at_micros: None, draining: false,
+        assert_eq!((PoolNeed::of(&refused), refused.code), (Some(PoolNeed {
+            work: PoolWork::Segments, database: Some(*db.0.as_bytes()), next_at_micros: None, draining: false,
         }), crate::errors::POOL_NOT_EMPTY));
         assert!(records.route_pool_retired(&cell, &pool).await.unwrap().is_none());
         assert!(records.release_pool_segments(&held).await.unwrap());

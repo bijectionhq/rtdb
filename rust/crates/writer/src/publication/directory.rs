@@ -714,7 +714,8 @@ mod tests {
     use rtdb_cow_tree::PackedPageStore;
     use rtdb_value::{coord::{DatabaseId, LogId}};
     use rtdb_tx::publication::PartCell;
-    use rtdb_value::{cell::Cell, retry_identity::RetryIdentity};
+    use rtdb_domain::cell::Cell;
+    use rtdb_value::retry_identity::RetryIdentity;
 
     fn with_staging(root: &StagingRoot) -> DbHead {
         let edit = StagingRootEdit::new(StagingRoot::EMPTY, root.clone());

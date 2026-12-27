@@ -23,7 +23,6 @@ pub use after_apply::{AfterApply, MayStand, behind_what_stands};
 mod write_end;
 pub use write_end::WriteEnd;
 mod facts;
-mod pool_need;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reading;
@@ -34,7 +33,6 @@ use same_kind::same_kind;
 use same_kind::{a_clone_is_of_one_kind, one_kind};
 use facts::ROOT_VERSION;
 pub use facts::{CurrentLineage, HeldScope, HeldSuspension, MovedHead, UndoneBy};
-pub use pool_need::{PoolNeed, PoolWork};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cure;
 mod remedy;

@@ -4,7 +4,7 @@
 //! df, in the R35 types (i64 counts). A delta goes to the label its row is stored under, a label change is a subtraction
 //! under the old label and an addition under the new, and a row moved to this owner may retract here what another owner
 //! asserted, so a partial and its per-row source records may be negative. A partial is never published, banded or
-//! validated as a corpus: only the sum over every owner at one pinned cut is. The owner of `Place::anchor_cell` holds the
+//! validated as a corpus: only the sum over every owner at one pinned cut is. The owner of `Cell::anchor` holds the
 //! place's published history ([`PlaceEpochs`] without sources) and advances it from that sum through
 //! [`PlaceEpochs::publish_sum`], so caps, `validate` and label or term retirement are judged on the sum. At N = 1 the one
 //! owner is the anchor and its own set is its partial and its history at once: nothing here runs.

@@ -20,7 +20,7 @@ pub async fn probe_single_log_descendant_bindings(
     bindings: &[BindingRef], birth: Version, basis: &ProbeBasis,
 ) -> Result<Vec<DescendantBindingProbe>> {
     use rtdb_typed::erase::binding;
-    use rtdb_value::cell::Cell;
+    use rtdb_domain::cell::Cell;
 
     let member = u128::from_be_bytes(head.cut().basis.database_id());
     if bindings.iter().any(|binding| {

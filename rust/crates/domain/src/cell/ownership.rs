@@ -2,13 +2,13 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{big_endian::word32, cell::Cell, id::Place};
+use rtdb_value::{big_endian::word32, id::Place};
 #[cfg(verus_keep_ghost)]
 use rtdb_value::big_endian::value32;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use super::{CellRange, PLACE_CELLS};
+use super::{Cell, CellRange, PLACE_CELLS};
 #[cfg(verus_keep_ghost)]
 use super::interval::end_of;
 

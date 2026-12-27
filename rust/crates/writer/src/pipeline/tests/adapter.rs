@@ -44,7 +44,7 @@ async fn ordered_binding_survives_retry_and_refuses_the_erased_incarnation() {
     let place = b"singleton".to_vec();
     let subject = [42; 32];
     let key = rtdb_value::place::row_key(&place, &subject);
-    let rtdb_value::cell::Cell::At(binding_cell) =
+    let rtdb_domain::cell::Cell::At(binding_cell) =
             rtdb_tx::typed::placer::place_row(&writer.head(), &binding::table(), &key).unwrap()
         else { panic!("the binding has a numeric cell"); };
     let old = BoundUnit::new_dated(binding_cell, 0, [1; 10]).unwrap();

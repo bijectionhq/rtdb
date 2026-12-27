@@ -23,7 +23,7 @@ use rtdb_value::{
     error::{Anomaly, Result},
     id::{EntityId, Iid, KEY_PLACE_COLUMN, Place, PlacementClass, RowIids, TableRef},
 };
-use rtdb_value::cell::{Cell};
+use rtdb_domain::cell::Cell;
 
 use rtdb_fold_persisted::head::HeadState;
 

@@ -12,8 +12,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/cell.rs",
-        "rust/crates/domain/src/cell.rs"
+        "rust/crates/value/src/id.rs"
       ],
       "require": {
         "a derived row's iid is its base row's first eight iid bytes then eight bytes of its own digest, so its cell is its base row's": "bytes\\[\\.\\.8\\]\\.copy_from_slice\\(&base\\.0\\[\\.\\.8\\]\\);\\s*bytes\\[8\\.\\.\\]\\.copy_from_slice\\(&digest\\[\\.\\.8\\]\\);",
@@ -21,7 +20,7 @@
       }
     },
     {
-      "paths": ["rust/crates/value/src/cell.rs"],
+      "paths": ["rust/crates/domain/src/cell.rs"],
       "require": {
         "the placement check and row routing use the same iid and place": "pub fn of\\(place: Place, iid: &Iid\\) -> Self \\{\\s*debug_assert!\\(cell_step::at_place\\(&iid\\.0, place\\), \"a placed iid starts with its place\"\\);\\s*cell_step::cell_of\\(place, iid\\.cell\\(\\)\\)\\s*\\}"
       }

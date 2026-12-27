@@ -92,7 +92,7 @@ pub struct MaskedRow {
     /// The row's logical place.
     pub place: Vec<u8>,
     /// The row's cell: the ownership key the settling owner is read from at the record's cut.
-    pub cell: rtdb_value::cell::Cell,
+    pub cell: rtdb_domain::cell::Cell,
     /// The row's iid.
     pub row: [u8; 16],
     /// The visible version that the mask ends.
@@ -644,7 +644,8 @@ mod tests {
     #[test]
     fn an_inherited_mask_settles_each_row_once_at_the_unchanged_row_cut() {
         use rtdb_index::{kept_total::KeptGroup, projection::{Kind, Ordered}};
-        use rtdb_value::{cell::Cell, index_key::{ordered_field, ordered_place, FieldValue}};
+        use rtdb_domain::cell::Cell;
+        use rtdb_value::index_key::{ordered_field, ordered_place, FieldValue};
 
         let table = TableRef::new("app", "events");
         let projection = |group_by: Vec<String>, folds| Projection {

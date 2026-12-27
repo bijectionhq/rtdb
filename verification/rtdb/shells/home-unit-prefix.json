@@ -6,8 +6,6 @@
       ],
       "require": {
         "the Home unit prefix is the published all-ones value (HP-1)": "pub const HOME_UNIT_PREFIX: u64 = 0xFFFF_FFFF_FFFF_FFFF;",
-        "a raw unit decodes Home and preserves every other numeric prefix (HP-1)": "pub fn unit_anchor_cell\\(unit: &\\[u8\\]\\) -> Result<Cell> \\{\\s*Ok\\(match unit_prefix_number\\(unit\\)\\? \\{\\s*HOME_UNIT_PREFIX => Cell::Home,\\s*cell => Cell::At\\(cell\\),",
-        "an anchor key decodes Home and preserves every other numeric prefix (HP-1)": "pub fn cell\\(self\\) -> Cell \\{\\s*match self\\.cell \\{\\s*HOME_UNIT_PREFIX => Cell::Home,\\s*cell => Cell::At\\(cell\\),",
         "the anchor key stores the raw prefix beside the unit digest (HP-3)": "pub fn of\\(unit: &\\[u8\\]\\) -> Result<Self> \\{\\s*Ok\\(Self::from_parts\\(unit_prefix_number\\(unit\\)\\?, KeyId::of\\(unit\\)\\)\\)"
       }
     },
@@ -30,10 +28,10 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/cell.rs",
         "rust/crates/domain/src/cell.rs"
       ],
       "require": {
+        "a unit prefix decodes Home and preserves every other numeric prefix (HP-1)": "pub fn of_unit_prefix\\(prefix: u64\\) -> Self \\{\\s*match prefix \\{\\s*HOME_UNIT_PREFIX => Self::Home,\\s*cell => Self::At\\(cell\\),",
         "a minter writes the Home prefix or the exact row cell (HP-4)": "pub fn unit_prefix\\(self\\) -> u64 \\{\\s*match self \\{\\s*Self::Home => HOME_UNIT_PREFIX,\\s*Self::At\\(cell\\) => cell,"
       }
     },

@@ -763,7 +763,7 @@ fn inherited_erases(view: &View<'_>, table: &TableRef, selection: &Predicate, si
     rows.iter().filter(|(iid, _)| {
         witness_step::in_selection(
             pinned.as_ref().map(|pinned| pinned.contains(*iid)),
-            places.as_ref().map(|places| places.contains(&rtdb_value::cell::Cell::At(iid.cell()).place())),
+            places.as_ref().map(|places| places.contains(&rtdb_domain::cell::Cell::At(iid.cell()).place())),
         )
     }).flat_map(|(_, boundaries)| boundaries.iter()).filter(|boundary| inherited(boundary.issuer, boundary.version.0))
         .map(|boundary| erase_position(meta, boundary.issuer, boundary.version.0)).collect()

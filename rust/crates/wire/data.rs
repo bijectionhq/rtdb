@@ -11,7 +11,7 @@ impl Cut {
 
 /// What a message says of the custody of the keys that its rows are sealed under.
 pub mod custody {
-    use rtdb_value::erase_observation::{Sent, agrees};
+    use rtdb_domain::erase_observation::{Sent, agrees};
     use super::{EdepEvidence, edep_evidence};
 
     pub fn sent(evidence: Option<&EdepEvidence>) -> Sent {

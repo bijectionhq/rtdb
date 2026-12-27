@@ -153,7 +153,7 @@ Not every word that sounds like Bijection is Bijection's. These stay.
 Each step is a hard cutover that lands alone, and none leaves an alias.
 
 1. **Neutral names where no wire message changes (built, unverified).**
-   `duty` is `wakeup` in `rtdb-typed` and `rtdb-adapter-api`, and `custody_observation` is `erase_observation` in `rtdb-value`.
+   `duty` is `wakeup` in `rtdb-typed` and `rtdb-adapter-api`, and `custody_observation` is `erase_observation` in `rtdb-domain`.
    The ingress reads membership through `PoolRouter`.
    `tools/crate-graph/kernel_vocabulary.py` stops new application terms in the storage crates.
    Beside it, `Submit` takes every batch, and the four staging calls are gone. The staging directory of the writer is left.

@@ -133,7 +133,7 @@ impl Pairs {
     /// A unit that `subject` can bind at [`PLACE`].
     fn unit(&self, subject: [u8; 32], random: [u8; 10]) -> Result<BoundUnit> {
         let place = crate::typed::placer::place_row(self.seats.author.head(), &binding::table(), &row_key(PLACE, &subject))?;
-        let rtdb_value::cell::Cell::At(cell) = place else { panic!("a binding has a cell") };
+        let rtdb_domain::cell::Cell::At(cell) = place else { panic!("a binding has a cell") };
         Ok(BoundUnit::new_dated(cell, 0, random).expect("a dated unit"))
     }
 
@@ -311,7 +311,7 @@ impl Pairs {
         let request = pairs.submission(Batches::define_shared());
         assert!(pairs.decide(&request).await?.is_some(), "the bindings and the series have their tables");
         let subject = crate::typed::placer::place_row(pairs.seats.author.head(), &binding::table(), &Batches::subject_key())?;
-        let rtdb_value::cell::Cell::At(cell) = subject else { panic!("a binding has a cell") };
+        let rtdb_domain::cell::Cell::At(cell) = subject else { panic!("a binding has a cell") };
         pairs.batches.cell = cell;
         pairs.define().await?;
         Ok(pairs)

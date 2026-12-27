@@ -2,7 +2,6 @@
   "summary": "Pure decisions for cell ranges, the carriers of an erase, log record operations, producer names, clock bounds evidence and the passive log follower.",
   "caller_sources": [
     "rust/crates/domain/src/cell.rs",
-    "rust/crates/value/src/cell.rs",
     "rust/crates/fold-persisted/src/history/placement_values.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/carriers.rs",
     "rust/crates/format/src/log_record.rs",
@@ -21,12 +20,12 @@
   ],
   "required_functions": {
     "proof::big_endian::word32": "rust/crates/scalar/src/big_endian.rs",
-    "proof::place::Place::anchor_cell": "rust/crates/value/src/cell/routing.rs",
-    "proof::number::joined": "rust/crates/value/src/cell/number.rs",
-    "proof::number::place": "rust/crates/value/src/cell/number.rs",
-    "proof::routing::Cell::in_place": "rust/crates/value/src/cell/routing.rs",
-    "proof::routing::Cell::place": "rust/crates/value/src/cell/routing.rs",
-    "proof::routing::Cell::number": "rust/crates/value/src/cell/routing.rs",
+    "proof::routing::Cell::anchor": "rust/crates/domain/src/cell/routing.rs",
+    "proof::number::joined": "rust/crates/domain/src/cell/number.rs",
+    "proof::number::place": "rust/crates/domain/src/cell/number.rs",
+    "proof::routing::Cell::in_place": "rust/crates/domain/src/cell/routing.rs",
+    "proof::routing::Cell::place": "rust/crates/domain/src/cell/routing.rs",
+    "proof::routing::Cell::number": "rust/crates/domain/src/cell/routing.rs",
     "proof::interval::CellRange::of_place": "rust/crates/domain/src/cell/ownership.rs",
     "proof::interval::CellRange::contains": "rust/crates/domain/src/cell/ownership.rs",
     "proof::interval::CellRange::end_wide": "rust/crates/domain/src/cell/interval.rs",
@@ -99,18 +98,18 @@
     },
     "w21_c02_anchor_starts_at_one": {
       "defect": "The coordinator misses the first cell of its place.",
-      "mutate": [{"file":"rust/crates/value/src/cell/routing.rs","find":"Cell::in_place(self, 0)","replace":"Cell::in_place(self, 1)"}],
-      "expect": [{"file":"rust/crates/value/src/cell/routing.rs","function":"anchor_cell","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/domain/src/cell/routing.rs","find":"Self::in_place(place, 0)","replace":"Self::in_place(place, 1)"}],
+      "expect": [{"file":"rust/crates/domain/src/cell/routing.rs","function":"anchor","category":"postcondition not satisfied"}]
     },
     "w21_c02_coordinate_is_lost": {
       "defect": "The joined number drops a coordinate bit.",
-      "mutate": [{"file":"rust/crates/value/src/cell/number.rs","find":"    cell\n}","replace":"    cell & !1\n}"}],
-      "expect": [{"file":"rust/crates/value/src/cell/number.rs","function":"joined","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/domain/src/cell/number.rs","find":"    cell\n}","replace":"    cell & !1\n}"}],
+      "expect": [{"file":"rust/crates/domain/src/cell/number.rs","function":"joined","category":"postcondition not satisfied"}]
     },
     "w21_c02_wrong_place": {
       "defect": "A routed cell names place zero regardless of its prefix.",
-      "mutate": [{"file":"rust/crates/value/src/cell/routing.rs","find":"Place::At(number::place(cell))","replace":"Place::At([0; 4])"}],
-      "expect": [{"file":"rust/crates/value/src/cell/routing.rs","function":"place","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/domain/src/cell/routing.rs","find":"Place::At(number::place(cell))","replace":"Place::At([0; 4])"}],
+      "expect": [{"file":"rust/crates/domain/src/cell/routing.rs","function":"place","category":"postcondition not satisfied"}]
     },
     "w21_c02_top_loses_the_last_cell": {
       "defect": "Widening the top bound omits the last representable cell.",
@@ -119,8 +118,8 @@
     },
     "w21_c02_home_has_a_number": {
       "defect": "Home and physical cell zero report the same number.",
-      "mutate": [{"file":"rust/crates/value/src/cell/routing.rs","find":"Self::Home => None,\n            Self::At(cell) => Some(cell),","replace":"Self::Home => Some(0),\n            Self::At(cell) => Some(cell),"}],
-      "expect": [{"file":"rust/crates/value/src/cell/routing.rs","function":"number","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/domain/src/cell/routing.rs","find":"Self::Home => None,\n            Self::At(cell) => Some(cell),","replace":"Self::Home => Some(0),\n            Self::At(cell) => Some(cell),"}],
+      "expect": [{"file":"rust/crates/domain/src/cell/routing.rs","function":"number","category":"postcondition not satisfied"}]
     },
     "w21_c02_intersection_takes_the_later_end": {
       "defect": "The common part extends beyond one input range.",

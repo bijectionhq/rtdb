@@ -4,7 +4,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_value::{erase_observation::{Sent, observed}, lex};
+use rtdb_domain::erase_observation::{Sent, observed};
+use rtdb_value::lex;
 use std::cmp::Ordering;
 
 use super::request_step::Scalar;
@@ -139,7 +140,7 @@ pub(super) open spec fn page_evidence_spec(
     ensures
         out is UnknownOpening <==> certificate == Some(false),
         out is Insufficient <==> certificate != Some(false)
-            && !rtdb_value::erase_observation::covers(sent, position),
+            && !rtdb_domain::erase_observation::covers(sent, position),
         (out is Observed) == page_evidence_spec(certificate, position,
             match sent { Sent::Version(v) => Some(v), _ => None },
             match sent { Sent::NoneThrough(n) => Some(n), _ => None }),

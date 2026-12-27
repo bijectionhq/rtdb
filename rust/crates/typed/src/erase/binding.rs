@@ -556,7 +556,7 @@ impl CarrierBindingVerdict {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::key_id::{GenerationUnit, unit_anchor_cell};
+    use rtdb_value::key_id::{GenerationUnit, unit_prefix_number};
 
     const POINT: BindingPoint = BindingPoint { cell: 0x1234_5678_aabb_ccdd, subject: [9; 32] };
 
@@ -567,7 +567,7 @@ mod tests {
         let other_cell = BoundUnit::new_dated(POINT.cell + 1, 0, [0; 10]).unwrap();
         assert_eq!(&dated.bytes()[..22], b"\x12\x34\x56\x78\xaa\xbb\xcc\xddRTDBIND2\x01\x02\x03\x04\x05\x06");
         assert_eq!(dated.mint_ms(), 0x0102_0304_0506);
-        assert_eq!(dated.anchor().cell(), unit_anchor_cell(&dated.bytes()).unwrap());
+        assert_eq!(dated.anchor().cell_number(), unit_prefix_number(&dated.bytes()).unwrap());
         assert!(BoundUnit::new_dated(POINT.cell, 1 << 48, [0; 10]).is_none());
         for unit in [dated, next, other_cell] {
             assert_eq!(BoundUnit::from_bytes(&unit.bytes()), Some(unit));
@@ -698,7 +698,7 @@ mod tests {
         assert_eq!(POINT.decide(BindingIntent::Propose(competitor), BindingState::Live(unit)),
             Err(BindingRefusal::Conflict { current: unit }));
         assert_eq!(BoundUnit::from_bytes(&unit.bytes()), Some(unit));
-        assert_eq!(unit.anchor().cell(), unit_anchor_cell(&unit.bytes()).unwrap());
+        assert_eq!(unit.anchor().cell_number(), unit_prefix_number(&unit.bytes()).unwrap());
         assert_eq!(unit.anchor(), UnitAnchorKey::of(&unit.bytes()).unwrap());
         assert_eq!(GenerationUnit::from_unit(&unit.bytes()), None);
     }
@@ -720,13 +720,14 @@ mod tests {
 
     #[test]
     fn a_binding_at_the_numeric_home_prefix_keeps_its_point_and_anchors_at_home() {
-        use rtdb_value::{key_id::HOME_UNIT_PREFIX};
-        use rtdb_value::cell::{Cell};
+        use rtdb_domain::cell::Cell;
+        use rtdb_value::key_id::HOME_UNIT_PREFIX;
 
         let unit = BoundUnit::new_dated(HOME_UNIT_PREFIX, 0, [1; 10]).unwrap();
         let point = BindingPoint { cell: HOME_UNIT_PREFIX, ..POINT };
-        assert_eq!(unit.anchor().cell(), Cell::Home);
-        assert_ne!(Cell::At(point.cell), unit.anchor().cell());
+        let anchor = Cell::of_unit_prefix(unit.anchor().cell_number());
+        assert_eq!(anchor, Cell::Home);
+        assert_ne!(Cell::At(point.cell), anchor);
         assert_eq!(point.decide(BindingIntent::Propose(unit), BindingState::Vacant),
             Ok(BindingDecision::Create(unit)));
     }

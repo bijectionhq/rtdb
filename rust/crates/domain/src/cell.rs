@@ -19,11 +19,15 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, Place, RowIids}, key_id::HOME_UNIT_PREFIX};
 
 #[path = "cell_bound_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cell_bound_step;
+
+#[path = "cell_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cell_step;
 
 mod hash_range;
 pub use hash_range::KeyHashRange;
@@ -35,7 +39,48 @@ pub use interval::{CellRange, PLACE_CELLS};
 pub use interval::{end_of, top};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod number;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ownership;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod routing;
+pub use routing::Cell;
+
+impl Cell {
+    /// The cell of the row with `iid` at `place`: `Home` at `Home` (a home iid is a whole 16-byte digest, which names no
+    /// cell), otherwise `iid[0..8]`. A placed iid starts with its place's four bytes.
+    pub fn of(place: Place, iid: &Iid) -> Self {
+        debug_assert!(cell_step::at_place(&iid.0, place), "a placed iid starts with its place");
+        cell_step::cell_of(place, iid.cell())
+    }
+
+    /// The cell of the row `id` whose locality value is `locality` (SHARD-v2 R57 §1): `Home` for a home table, otherwise
+    /// the first eight bytes of [`RowIids::of`]. `None` where [`RowIids::of`] is.
+    pub fn of_row(rows: &RowIids, id: &EntityId, locality: Option<&EntityId>) -> Option<Self> {
+        if rows.class().is_home() {
+            return Some(Self::Home);
+        }
+        rows.of(id, locality).map(|iid| Self::At(iid.cell()))
+    }
+
+    /// The cell that anchors a unit whose first eight bytes are `prefix`, as a big-endian number (R97).
+    pub fn of_unit_prefix(prefix: u64) -> Self {
+        match prefix {
+            HOME_UNIT_PREFIX => Self::Home,
+            cell => Self::At(cell),
+        }
+    }
+
+    /// The first eight bytes a unit minter writes, as a big-endian number.
+    pub fn unit_prefix(self) -> u64 {
+        match self {
+            Self::Home => HOME_UNIT_PREFIX,
+            Self::At(cell) => cell,
+        }
+    }
+}
 
 impl TryFrom<(u32, u64)> for KeyHashRange {
     type Error = &'static str;
@@ -97,7 +142,54 @@ impl CellRange {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::{cell::Cell, id::Place};
+    use rtdb_value::key_id::unit_prefix_number;
+
+    fn iid(prefix: [u8; 4], coordinate: [u8; 4]) -> Iid {
+        let mut bytes = [0xee; 16];
+        bytes[..4].copy_from_slice(&prefix);
+        bytes[4..8].copy_from_slice(&coordinate);
+        Iid(bytes)
+    }
+
+    #[test]
+    fn a_placed_row_s_cell_is_its_first_eight_iid_bytes_and_a_home_row_has_none() {
+        let row = iid([0, 0, 0, 7], [0x80, 0, 0, 1]);
+        assert_eq!(Cell::of(Place::At([0, 0, 0, 7]), &row), Cell::At(7 << 32 | 0x8000_0001));
+        assert_eq!(row.cell(), 7 << 32 | 0x8000_0001);
+        assert_eq!(Cell::of(Place::Home, &row), Cell::Home);
+        let cell = Cell::At(7 << 32 | 0x8000_0001);
+        assert_eq!(cell.place(), Place::At([0, 0, 0, 7]));
+        assert_eq!(cell.coordinate(), Some(0x8000_0001));
+        assert_eq!(Cell::in_place(Place::At([0, 0, 0, 7]), 0x8000_0001), cell);
+        assert_eq!(Cell::Home.place(), Place::Home);
+    }
+
+    #[test]
+    fn home_and_the_last_place_route_at_both_ends() {
+        let last = Place::At([0xff; 4]);
+        assert_eq!(Cell::anchor(Place::Home), Cell::Home);
+        assert!(Cell::in_place(Place::Home, u32::MAX).is_home());
+        assert_eq!(Cell::Home.coordinate(), None);
+        assert_eq!(Cell::Home.number(), None);
+        assert_eq!(Cell::anchor(last).coordinate(), Some(0));
+        let end = Cell::in_place(last, u32::MAX);
+        assert!(!end.is_home());
+        assert_eq!(end.number(), Some(u64::MAX));
+        assert_eq!(end.place(), last);
+        assert_eq!(end.coordinate(), Some(u32::MAX));
+    }
+
+    #[test]
+    fn a_home_unit_prefix_names_home_and_every_other_prefix_names_its_cell() {
+        let prefix = [0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf0];
+        for (unit, cell) in [([0xff; 8], Cell::Home), ([0; 8], Cell::At(0)), (prefix, Cell::At(0x1234_5678_9abc_def0))] {
+            let number = unit_prefix_number(&unit).unwrap();
+            assert_eq!(Cell::of_unit_prefix(number), cell);
+            assert_eq!(cell.unit_prefix(), number);
+        }
+        assert_eq!(Cell::anchor(Place::At([0; 4])).unit_prefix(), 0);
+        assert_ne!(Cell::anchor(Place::At([0xff; 4])).unit_prefix(), HOME_UNIT_PREFIX);
+    }
 
     #[test]
     fn a_place_s_cells_are_the_two_to_the_thirty_two_cells_after_its_prefix() {
@@ -108,8 +200,8 @@ mod tests {
         assert!(!range.contains(Cell::Home));
         assert_eq!(CellRange::of_place(Place::At([0xff; 4])).unwrap(), CellRange { start: 0xffff_ffff << 32, end: None });
         assert_eq!(CellRange::of_place(Place::Home), None, "home has no cells and cannot be split");
-        assert_eq!(Place::At([0, 0, 0, 3]).anchor_cell(), Cell::At(3 << 32), "an anchor routes by the first cell of its place");
-        assert_eq!(Place::Home.anchor_cell(), Cell::Home);
+        assert_eq!(Cell::anchor(Place::At([0, 0, 0, 3])), Cell::At(3 << 32), "an anchor routes by the first cell of its place");
+        assert_eq!(Cell::anchor(Place::Home), Cell::Home);
         assert!(range.is_place_aligned());
         assert!(!CellRange { start: 3 << 32 | 5, end: Some(4 << 32) }.is_place_aligned());
     }
