@@ -16,6 +16,7 @@ use page_admission_step as step;
 #[derive(Clone, Copy)]
 pub enum Ranking {
     Text,
+    SpatialDistance,
     Vector { near: Option<Nearness>, within: Option<F64> },
 }
 
@@ -28,7 +29,7 @@ pub struct Component<'a> {
 impl Component<'_> {
     fn answered(&self, report: Option<&VectorServed>) -> bool {
         match self.ranking {
-            Ranking::Text => step::leg_answered(false, report.map(|_| false)),
+            Ranking::Text | Ranking::SpatialDistance => step::leg_answered(false, report.map(|_| false)),
             Ranking::Vector { near, within } => step::leg_answered(true, report.map(|report| report.answers(near, within))),
         }
     }
@@ -311,12 +312,17 @@ mod tests {
         assert!(!fused_rows(&tables, &reports, [first, Hit { ranks: next.ranks, ..first }]));
         assert!(!fused_rows(&tables, &reports, [Hit { ranks: &[None, Some(1)], ..first }]));
         let components = [
-            Component { table: &table, weight: F64(61.0), ranking: Ranking::Text },
+            Component { table: &table, weight: F64(61.0), ranking: Ranking::SpatialDistance },
             Component { table: &other, weight: F64(1.0), ranking: Ranking::Text },
         ];
         let query = Fusion { components: &components, limit: 3, after: None };
         let rows = [first];
         assert!(query.admits(&rows, &reports, &[false; 2], None, |hit| *hit, |_, i| i == 0));
+        let vector = VectorServed {
+            mode: Nearness::Exact, route: crate::query::VectorRoute::Flat, exact: true,
+            examined: 1, beyond: 0, bound: F64(2.0), after_approximate: false,
+        };
+        assert!(!query.admits(&rows, &[Some(vector), None], &[false; 2], None, |hit| *hit, |_, _| true));
         assert!(!query.admits(&rows, &reports, &[false; 2], None, |hit| *hit, |_, _| false));
         let bad = [Hit { key: RankedHitKey { score: F64(0.1), ..first.key }, ..first }];
         assert!(!query.admits(&bad, &reports, &[false; 2], None, |hit| *hit, |_, _| true));

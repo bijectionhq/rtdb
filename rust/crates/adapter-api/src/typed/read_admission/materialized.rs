@@ -62,6 +62,7 @@ impl Slot<'_> {
                     table: &leg.predicate.table, weight: leg.weight,
                     ranking: match &leg.rank {
                         FuseRank::Text { .. } => Ranking::Text,
+                        FuseRank::Spatial { .. } => Ranking::SpatialDistance,
                         FuseRank::Vector { near, within, .. } => Ranking::Vector { near: *near, within: *within },
                     },
                 }).collect();

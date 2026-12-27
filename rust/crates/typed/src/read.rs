@@ -1980,7 +1980,7 @@ async fn answer_at<S: SectionSource>(
                     (answer, Some(footprint))
                 } else {
                     match &query.shape {
-                        Shape::Text { .. } | Shape::Vector { .. } => {
+                        Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } => {
                             let places = section_places(&query.predicate, members);
                             let source = ServingRanked(&*captured);
                             let boundary = RankBoundary::Captured(&page_cut);
@@ -1988,17 +1988,12 @@ async fn answer_at<S: SectionSource>(
                             let answer = match &query.shape {
                                 Shape::Text { .. } => text_page(&source, boundary, defined, query, &places, admission, access,
                                     additions, telemetry.as_deref_mut(), max_page_bytes).await?,
+                                Shape::Spatial { .. } => spatial_answer(&source, boundary, defined, query, &places, admission, access,
+                                    additions, telemetry.as_deref_mut(), max_page_bytes).await?,
                                 Shape::Vector { .. } => vector_page(&source, boundary, defined, query, &places, admission, access,
                                     additions, telemetry.as_deref_mut(), max_page_bytes).await?,
                                 _ => return Err(crate::query::other_shape()),
                             };
-                            (answer, None)
-                        }
-                        Shape::Spatial { .. } => {
-                            let places = section_places(&query.predicate, members);
-                            let answer = spatial_answer(
-                                captured, &page_cut, defined, query, &places, admission, access, &staged_additions[number], telemetry.as_deref_mut(), max_page_bytes,
-                            ).await?;
                             (answer, None)
                         }
                         Shape::Total { index, group, frame } => {
@@ -2840,14 +2835,14 @@ fn spatial_misses<'a>(held: &mut SpatialTimelines, mut keys: BTreeSet<&'a [u8]>)
 /// A net posting nominates one version at its canonical cover meeting.
 /// Consume all disjoint pieces together, leaving sibling versions in
 /// place across a batch boundary without walking their rows again.
-async fn spatial_rows<S: SectionSource>(
+async fn spatial_rows<S: RankedPageSource>(
     captured: &S, defined: &Defined, valid: ValidSelect, keys: BTreeSet<&[u8]>,
     held: &mut SpatialTimelines, budget: &mut S::Budget,
 ) -> Result<()> {
     let keys = spatial_misses(held, keys);
     if keys.is_empty() { return Ok(()); }
     let points = keys.iter().copied().map(index::row_point).collect();
-    let groups = captured.rows(defined, points, None, budget).await?;
+    let groups = captured.rows(defined, points, budget).await?;
     require_point_groups(keys.iter().copied(), &groups)?;
     for (key, group) in keys.into_iter().zip(groups) {
         let timeline = held.entry(key.to_vec()).or_default();
@@ -2861,21 +2856,29 @@ async fn spatial_rows<S: SectionSource>(
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn spatial_answer<S: SectionSource>(
-    captured: &S, at: &SectionPageCut, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
+async fn spatial_answer<S: RankedPageSource>(
+    captured: &S, boundary: RankBoundary<'_>, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
     budget: &mut S::Budget, access: RowAccess<'_>,
     additions: &[&Row], mut work: Option<&mut QueryWork>, max_page_bytes: Option<u64>,
 ) -> Result<Answer<AdapterRow>> {
     let Shape::Spatial { index, .. } = &query.shape else { return Err(crate::query::other_shape()) };
     if let Some(work) = &mut work { work.path(AccessPath::Spatial, Some(index)); }
+    if let RankBoundary::Recorded(cut) = boundary && access == RowAccess::Hidden {
+        return Ok(Answer::Ranked(query.spatial_replay_window(cut.basis, &defined.def)?.finish()?));
+    }
     let table = defined.def.table.table_ref();
     let (places, access) = RankedAccess::scope(places.clone(), captured.visibility_column(&table), access);
     let places = &places;
     let key = section_key(&defined.def, index, captured.generation(&table)).ok_or_else(|| invalid_predicate("No spatial projection"))?;
-    let generation = Sha256::new_with_prefix(b"rtdb.typed-spatial.cursor.generation\0")
-        .chain_update(joined(&key.identity, &key.generation.to_be_bytes())).finalize().into();
-    let mut window = query.spatial_window(at.cut, at.ranked_generation(generation))?
-        .with_max_page_bytes(max_page_bytes);
+    let now = boundary.cut().system_time.0;
+    let mut window = match boundary {
+        RankBoundary::Captured(at) => {
+            let generation = Sha256::new_with_prefix(b"rtdb.typed-spatial.cursor.generation\0")
+                .chain_update(joined(&key.identity, &key.generation.to_be_bytes())).finalize().into();
+            query.spatial_window(at.cut, at.ranked_generation(generation))?
+        }
+        RankBoundary::Recorded(cut) => query.spatial_replay_window(cut.basis, &defined.def)?,
+    }.with_max_page_bytes(max_page_bytes);
     let mut probe = SpatialProbe::new(&defined.def, query).map_err(invalid_predicate)?;
     if let Some(work) = &mut work {
         let allow_cost = table_allow_cost_alternatives(
@@ -2920,7 +2923,7 @@ async fn spatial_answer<S: SectionSource>(
         let reads = held.reads();
         if probe.is_region() {
             ended = region_entries(
-                captured, defined, query, places, budget, (&reads, at.cut.system_time.0), &mut probe, &mut window,
+                captured, defined, query, places, budget, (&reads, now), &mut probe, &mut window,
                 &mut work, &mut sought,
             ).await?;
         } else {
@@ -2935,7 +2938,7 @@ async fn spatial_answer<S: SectionSource>(
                 }
                 ranges.sort_unstable();
                 for range in &ranges {
-                    let mut entries = probe.entries(reads.at(range)?, range, at.cut.system_time.0).peekable();
+                    let mut entries = probe.entries(reads.at(range)?, range, now).peekable();
                     while entries.peek().is_some() {
                         let mut candidates = BTreeSet::new();
                         for entry in entries.by_ref().take(128) {
@@ -3006,7 +3009,7 @@ async fn spatial_answer<S: SectionSource>(
 /// the residual so even a page of misses can advance its logical cut. A read that spends its work gives that cut and the cell of
 /// the first entry behind it.
 #[allow(clippy::too_many_arguments)]
-async fn region_entries<'section, S: SectionSource>(
+async fn region_entries<'section, S: RankedPageSource>(
     captured: &S, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>, budget: &mut S::Budget,
     (reads, now): (&Reads<'section>, i64), probe: &mut SpatialProbe<'_>, window: &mut RankedWindow<'_, AdapterOrigin>,
     work: &mut Option<&mut QueryWork>, sought: &mut Vec<KeyRange>,
@@ -3586,6 +3589,7 @@ pub(crate) async fn replay_ranked<S: RankedPageSource>(
                 let staged: Vec<_> = admitted_staged_rows(&component.staged, cut.system_time, access, visibility).collect();
                 answers.push(match component.shape {
                     Shape::Text { .. } => text_page(source, boundary, defined, &component, places, budget, access, &staged, None, None).await?,
+                    Shape::Spatial { .. } => spatial_answer(source, boundary, defined, &component, places, budget, access, &staged, None, None).await?,
                     Shape::Vector { .. } => vector_page(source, boundary, defined, &component, places, budget, access, &staged, None, None).await?,
                     _ => return Err(crate::query::other_shape()),
                 });

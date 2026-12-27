@@ -386,25 +386,28 @@ fn join_area_to_wire(area: &SpatialArea) -> Result<proto::query::spatial_join::A
     })
 }
 
-fn rank_to_wire(rank: &FuseRank) -> proto::query::fuse::component::Rank {
+fn rank_to_wire(rank: &FuseRank) -> Result<proto::query::fuse::component::Rank, Status> {
     use proto::query::{self as q, fuse::component::Rank};
-    match rank {
+    Ok(match rank {
         FuseRank::Text { index, query } => Rank::Text(q::Text {
             index: index.clone(), query: query.clone(), limit: 0, project: None, after: None,
+        }),
+        FuseRank::Spatial { index, area } => Rank::Spatial(q::Spatial {
+            index: index.clone(), area: Some(area_to_wire(area)?), limit: 0, project: None, after: None,
         }),
         FuseRank::Vector { index, vector, near, within } => Rank::Vector(q::Vector {
             index: index.clone(), vector: vector.iter().map(|value| value.0).collect(),
             limit: 0, nearness: near.map(nearness_to_wire), project: None, after: None,
             within: within.map(|within| within.0),
         }),
-    }
+    })
 }
 
 fn component_to_wire(component: &FuseComponent) -> Result<proto::query::fuse::Component, Status> {
     let p = predicate_to_wire(&component.predicate);
     Ok(proto::query::fuse::Component {
         table: p.table, places: p.places, families: p.families, valid: p.valid, filter: p.filter,
-        project: Some(projection_to_wire(&component.project)), rank: Some(rank_to_wire(&component.rank)),
+        project: Some(projection_to_wire(&component.project)), rank: Some(rank_to_wire(&component.rank)?),
         weight: Some(component.weight.0), staged: staged_to_wire(&component.staged)?,
     })
 }

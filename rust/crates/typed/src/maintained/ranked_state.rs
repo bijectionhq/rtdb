@@ -4,7 +4,7 @@
 //! * `Spatial` (`Within`, `Intersects`, `Near`, `NearGeometry`, `Knn`)
 //! * `Vector` (explicitly exact cosine distance, `Nearness::Exact` / `recall == 1.0`)
 //! * `Text` (exact pattern-free BM25 under `Exact` or `PublishedEpoch` corpus statistics)
-//! * `Fused` (exact weighted RRF over `2..=32` exact vector/text legs)
+//! * `Fused` (exact weighted RRF over `2..=32` exact vector, text or spatial distance legs)
 //! * `Joined` (partner-aware exact ranked join guard over a left exact ranked state)
 //!
 //! Seeding and refill operate exclusively over native RTDB indexed queries (`Shape::Spatial`,
@@ -338,6 +338,7 @@ impl SpatialLegSpec {
 pub enum FusedLegSpecKind {
     Vector(VectorLegSpec),
     Text(TextLegSpec),
+    Spatial(SpatialLegSpec),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -351,6 +352,7 @@ impl FusedLegSpec {
         match &self.kind {
             FusedLegSpecKind::Vector(v) => &v.predicate,
             FusedLegSpecKind::Text(t) => &t.predicate,
+            FusedLegSpecKind::Spatial(s) => &s.predicate,
         }
     }
 }
@@ -669,6 +671,7 @@ impl RankedStateSpec {
             let size = match &leg.kind {
                 FusedLegSpecKind::Vector(v) => vector_bytes(v)?,
                 FusedLegSpecKind::Text(t) => text_bytes(t)?,
+                FusedLegSpecKind::Spatial(s) => spatial_bytes(s)?,
             };
             bytes = sum_bytes(&[bytes, size])?;
         }
@@ -761,6 +764,10 @@ impl RankedStateSpec {
             match &leg.kind {
                 FusedLegSpecKind::Vector(v) => validate_vector_leg(v)?,
                 FusedLegSpecKind::Text(t) => validate_text_leg(t)?,
+                FusedLegSpecKind::Spatial(s) => {
+                    validate_predicate(&s.predicate)?;
+                    if s.scorer()?.is_region() { return Err(RefillReason::InvalidSeed); }
+                }
             }
         }
         Ok(())
@@ -857,6 +864,7 @@ impl RankedStateSpec {
             Self::Fused { legs, .. } => legs.iter().try_for_each(|leg| match &leg.kind {
                 FusedLegSpecKind::Vector(v) => self.require_leg(sources, &v.predicate, &v.column, v.predicate.row_filter(), v.within),
                 FusedLegSpecKind::Text(t) => self.require_leg(sources, &t.predicate, &t.column, None, None),
+                FusedLegSpecKind::Spatial(s) => self.require_leg(sources, &s.predicate, &s.column, s.predicate.row_filter(), None),
             }),
             Self::Joined { left, partner } => {
                 left.collect_requirements(sources)?;
@@ -1798,8 +1806,8 @@ fn joined_shown<R>(
     }
 }
 
-fn check_spatial_versions(
-    operator: &mut MaintainedTopK<Rank, RankedRowKey, RankedEntry<Row>>, held: &RankedIndexVersion,
+pub(super) fn check_spatial_versions<R: Clone + PartialEq>(
+    operator: &mut MaintainedTopK<Rank, RankedRowKey, R>, held: &RankedIndexVersion,
     versions: &[RankedIndexVersion],
 ) -> Result<(), RefillReason> {
     match ranked_state_step::check_spatial_version(
@@ -1967,6 +1975,11 @@ struct FusedCeiling {
 }
 
 enum FusedLegRuntime {
+    Spatial {
+        leg: SpatialLegSpec,
+        scorer: SpatialRowScorer,
+        retained_projection: Projection,
+    },
     Vector {
         leg: VectorLegSpec,
         query_f32: Vec<f32>,
@@ -2246,6 +2259,7 @@ impl RankedInner {
             Self::Fused { legs, .. } => legs.iter().any(|leg| match leg {
                 FusedLegRuntime::Vector { leg, .. } => &leg.predicate.table == table,
                 FusedLegRuntime::Text { leg, .. } => &leg.predicate.table == table,
+                FusedLegRuntime::Spatial { leg, .. } => &leg.predicate.table == table,
             }),
             Self::Joined { left, partner, .. } => {
                 &partner.predicate.table == table || left.watches_table(table)
@@ -2305,14 +2319,14 @@ impl RankedInner {
     }
 }
 
-type SpatialChange = TopKChange<Rank, RankedRowKey, RankedEntry<Row>>;
+type SpatialChange<R> = TopKChange<Rank, RankedRowKey, R>;
 type JoinState = MaintainedRankedJoinState<Arc<RankedEntry<Row>>>;
 
 fn step_spatial(
     leg: &SpatialLegSpec, scorer: &SpatialRowScorer, projection: &Projection,
     operator: &mut MaintainedTopK<Rank, RankedRowKey, RankedEntry<Row>>, events: &[RankedChangeEvent],
 ) -> Result<bool, RefillReason> {
-    let changes = spatial_changes(leg, scorer, projection, operator, events)?;
+    let changes = spatial_changes(leg, scorer, operator, events, |_, after| projected(projection, after))?;
     if changes.is_empty() {
         return Ok(false);
     }
@@ -2323,12 +2337,12 @@ fn step_spatial(
     }
 }
 
-fn spatial_changes(
-    leg: &SpatialLegSpec, scorer: &SpatialRowScorer, projection: &Projection,
-    operator: &MaintainedTopK<Rank, RankedRowKey, RankedEntry<Row>>, events: &[RankedChangeEvent],
-) -> Result<Vec<SpatialChange>, RefillReason> {
+fn spatial_changes<R: Clone + PartialEq>(
+    leg: &SpatialLegSpec, scorer: &SpatialRowScorer, operator: &MaintainedTopK<Rank, RankedRowKey, R>,
+    events: &[RankedChangeEvent], mut kept: impl FnMut(usize, &RankedEntry<Row>) -> R,
+) -> Result<Vec<SpatialChange<R>>, RefillReason> {
     let mut changes = Vec::new();
-    for event in events {
+    for (ordinal, event) in events.iter().enumerate() {
         let Some((seen, images)) = seen(&leg.predicate, event)? else { continue };
         match told(seen) {
             Told::Nothing => {}
@@ -2341,7 +2355,7 @@ fn spatial_changes(
             }
             Told::Put(after, prior) => {
                 let held = operator.contains_key(&(after.row.id.clone(), after.row.place.clone()));
-                changes.extend(spatial_put(leg, scorer, projection, after, prior, held, &images)?);
+                changes.extend(spatial_put(leg, scorer, after, prior, held, &images, || kept(ordinal, after))?);
             }
         }
     }
@@ -2349,15 +2363,15 @@ fn spatial_changes(
 }
 
 /// The deletions of the rows that left, each of them by its own image.
-fn spatial_departures(images: &[&Row]) -> Vec<SpatialChange> {
+fn spatial_departures<R>(images: &[&Row]) -> Vec<SpatialChange<R>> {
     images.iter().map(|prior| TopKChange::Delete { key: (prior.id.clone(), prior.place.clone()) }).collect()
 }
 
 /// What a covered put does, after the departure of a row that it moved. `held` says that the window has a row at its address.
-fn spatial_put(
-    leg: &SpatialLegSpec, scorer: &SpatialRowScorer, projection: &Projection,
-    after: &RankedEntry<Row>, prior: Prior, held: bool, images: &[&Row],
-) -> Result<Vec<SpatialChange>, RefillReason> {
+fn spatial_put<R>(
+    leg: &SpatialLegSpec, scorer: &SpatialRowScorer, after: &RankedEntry<Row>,
+    prior: Prior, held: bool, images: &[&Row], kept: impl FnOnce() -> R,
+) -> Result<Vec<SpatialChange<R>>, RefillReason> {
     // A held row contradicts the event that says no row was there.
     if ranked_state_w29_step::contradicts_absence(prior == Prior::Absent, held) {
         return Err(RefillReason::MissingPriorImage);
@@ -2370,7 +2384,7 @@ fn spatial_put(
     };
     let key = (after.row.id.clone(), after.row.place.clone());
     changes.push(match rank {
-        Some(rank) => TopKChange::Upsert { key, score: rank, row: projected(projection, after) },
+        Some(rank) => TopKChange::Upsert { key, score: rank, row: kept() },
         None => TopKChange::Delete { key },
     });
     Ok(changes)
@@ -2412,9 +2426,16 @@ fn step_text(
 
 /// The changes of one fused leg, and how many there are.
 fn fused_leg_change(
-    leg: &FusedLegRuntime, events: &[RankedChangeEvent], shared: &mut SharedEntries,
+    leg: &FusedLegRuntime, slot: usize, operator: &MaintainedExactFusedTopK<Arc<RankedEntry<Row>>>,
+    events: &[RankedChangeEvent], shared: &mut SharedEntries,
 ) -> Result<(FusedLegChange<Arc<RankedEntry<Row>>>, usize), RefillReason> {
     match leg {
+        FusedLegRuntime::Spatial { leg, scorer, retained_projection } => {
+            let batch = spatial_changes(leg, scorer, operator.spatial_window(slot)?, events,
+                |ordinal, after| shared.entry(&leg.predicate.table, ordinal, retained_projection, after))?;
+            let changes = batch.len();
+            Ok((FusedLegChange::Spatial(batch), changes))
+        }
         FusedLegRuntime::Vector { leg, query_f32, retained_projection } => {
             let batch = row_changes(
                 &leg.predicate, events, |row| eval_vector_row(leg, query_f32, row),
@@ -2441,8 +2462,8 @@ fn step_fused(
     let mut shared = SharedEntries::default();
     let mut leg_batches = Vec::with_capacity(legs.len());
     let mut any_non_empty = false;
-    for leg in legs {
-        let (change, changes) = fused_leg_change(leg, events, &mut shared)?;
+    for (slot, leg) in legs.iter().enumerate() {
+        let (change, changes) = fused_leg_change(leg, slot, operator, events, &mut shared)?;
         any_non_empty = ranked_state_w29_step::any_change(any_non_empty, changes);
         leg_batches.push(change);
     }
@@ -3541,6 +3562,7 @@ fn fused_seeds(
         out.push(match &leg.kind {
             FusedLegSpecKind::Vector(vector) => vector_seed(vector, columns, window),
             FusedLegSpecKind::Text(text) => text_seed(text, text.analysis()?, columns, window),
+            FusedLegSpecKind::Spatial(spatial) => spatial_seed(spatial, spatial.scorer()?, columns, window),
         });
     }
     Ok(())
@@ -3680,7 +3702,10 @@ fn fused_left_keys(
     let mut candidates = FusedCandidates::new();
     for (slot, seed_leg) in seed_legs.iter().enumerate() {
         match seed_leg {
-            SeedLegState::Vector { exhausted: false, .. } | SeedLegState::Text { exhausted: false, .. } => return Ok(None),
+            SeedLegState::Spatial { exhausted: false, .. } | SeedLegState::Vector { exhausted: false, .. }
+            | SeedLegState::Text { exhausted: false, .. } => return Ok(None),
+            SeedLegState::Spatial { leg, limit, items, .. } =>
+                add_candidates(&mut candidates, &leg.predicate.table, items, *limit, legs, slot)?,
             SeedLegState::Vector { leg, limit, items, .. } =>
                 add_candidates(&mut candidates, &leg.predicate.table, items, *limit, legs, slot)?,
             SeedLegState::Text { leg, limit, items, .. } =>
@@ -3764,6 +3789,21 @@ fn text_inner(seed: Option<SeedLegState>, max_bytes: u64) -> Result<RankedInner,
 /// One leg of a fused ranking: how it reads a change, and what it holds.
 type FusedPart = (FusedLegRuntime, FusedLeg<Arc<RankedEntry<Row>>>);
 
+fn fused_spatial_part(seed: SeedLegState, weight: F64, max_bytes: u64) -> Result<FusedPart, RefillReason> {
+    let SeedLegState::Spatial {
+        leg, scorer, retained_projection, limit, lookahead, version: Some(index_version), items, unseen_cutoff, exhausted, ..
+    } = seed else {
+        return Err(RefillReason::InvalidSeed);
+    };
+    let operator = MaintainedTopK::seed(
+        TopKOrder::Ascending, limit, lookahead, max_bytes, items, exhausted, unseen_cutoff, arc_ranked_entry_row_bytes,
+    )?;
+    let table = leg.predicate.table.clone();
+    let kind = FusedLegKind::Spatial { index_version, operator };
+    let held = FusedLeg { table, weight, has_vector_ceiling: false, kind };
+    Ok((FusedLegRuntime::Spatial { leg, scorer, retained_projection }, held))
+}
+
 fn fused_vector_part(seed: SeedLegState, weight: F64, max_bytes: u64) -> Result<FusedPart, RefillReason> {
     let SeedLegState::Vector {
         leg, query_f32, retained_projection, limit, lookahead, version: Some(index_version), served: Some(served), items,
@@ -3812,6 +3852,7 @@ fn fused_inner(
     for spec in leg_specs {
         let seed = seeds.next().ok_or(RefillReason::InvalidSeed)?;
         let (leg, part) = match seed {
+            SeedLegState::Spatial { .. } => fused_spatial_part(seed, spec.weight, max_bytes)?,
             SeedLegState::Vector { .. } => fused_vector_part(seed, spec.weight, max_bytes)?,
             SeedLegState::Text { .. } => fused_text_part(seed, spec.weight, max_bytes)?,
             _ => return Err(RefillReason::InvalidSeed),
@@ -4524,6 +4565,42 @@ mod tests {
                 "body".to_owned(),
             ]))
         );
+    }
+
+    #[test]
+    fn fused_spatial_legs_require_distance_order_and_fetch_geometry_without_retaining_it() {
+        let predicate = pred("places", &["p1"], None);
+        let spatial = |area| FusedLegSpec {
+            weight: F64(1.0),
+            kind: FusedLegSpecKind::Spatial(SpatialLegSpec {
+                predicate: predicate.clone(), index: "geo".into(), column: "loc".into(), area,
+            }),
+        };
+        let spec = |area| RankedStateSpec::Fused {
+            legs: vec![spatial(SpatialArea::Knn { lon: F64(0.0), lat: F64(0.0) }), spatial(area)],
+            limit: 2, lookahead: 1, require_all: false, projection: RankedProjection::columns(["name".into()].into()),
+        };
+        let region = SpatialArea::Within { west: F64(0.0), south: F64(0.0), east: F64(1.0), north: F64(1.0) };
+        assert_eq!(spec(region).validate(), Err(RefillReason::InvalidSeed));
+        let distance = spec(SpatialArea::Near { lon: F64(1.0), lat: F64(1.0), radius_m: F64(100.0) });
+        let requirements = distance.requirements().unwrap();
+        let columns = requirements[&predicate.table].ranked.as_ref().unwrap();
+        assert_eq!(columns.fetch, Projection::Columns(["loc".into(), "name".into()].into()));
+        assert_eq!(columns.retained, Projection::Columns(["name".into()].into()));
+        let mut session = RankedSeedSession::new(distance, 1 << 20).unwrap();
+        for index in 0..2 {
+            let RankedSeedStep::Read { leg_index, query, .. } = session.next_step() else { panic!() };
+            assert_eq!(leg_index, index);
+            assert!(matches!(query.shape, Shape::Spatial { limit: MAX_FUSE_WINDOW, .. }));
+            session.ingest_ranked_page(index, RankedSeedPage {
+                rows: Vec::new(), resume: None,
+                meta: Some(crate::query::RankedPageMeta { index_version: ver(1, 1), text_served: None }),
+            }, None).unwrap();
+        }
+        let mut state = session.finish().unwrap();
+        state.check_index_versions(&[ver(1, 1), ver(1, 1)]).unwrap();
+        assert_eq!(state.check_index_versions(&[ver(1, 1), ver(2, 1)]), Err(RefillReason::IndexVersionChanged));
+        assert!(state.is_poisoned());
     }
 
     #[test]

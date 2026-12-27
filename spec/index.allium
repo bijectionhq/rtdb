@@ -610,7 +610,7 @@ rule RankLearnedVectorsAtCut {
 }
 
 rule FuseRankedSections {
-    -- Each of 2 to 32 text or vector projection windows supplies one component's ranks.
+    -- Each of 2 to 32 text, vector or spatial distance projection windows supplies one component's ranks.
     -- Every window holds its ranking's best 128 rows, whatever the fused limit or page, so each page and limit cuts one ranking.
     -- The answer reports, for each component, whether its ranking continued past its window.
     -- Every window uses the same pinned cut, and each window its own table's selected places.
@@ -622,9 +622,10 @@ rule FuseRankedSections {
     -- Equal scores are ordered by ascending table, then place bytes, then id bytes within the place, then effective valid-time start.
     -- A ranked continuation binds every component rank and resumes strictly after its last score and slice key in that order.
     -- The fused candidates are the union of the bounded windows, so paging ends once every candidate is returned.
-    when: SectionRanksFused(text_cut, vector_cut, answer_cut)
+    when: SectionRanksFused(component_cuts, answer_cut)
     ensures:
-        text_cut = vector_cut and answer_cut = text_cut
+        for component_cut in component_cuts:
+            component_cut = answer_cut
 }
 
 rule CombineTextStatistics {

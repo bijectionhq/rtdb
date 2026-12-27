@@ -1222,7 +1222,7 @@ entity TypedRead {
     -- The signed range includes the next prefix because its presence can determine the continuation.
     -- When that observation can change, ordering runs the same bounded prefix walk over the signed predecessor with the assigned expiry clock.
     -- The flat read refuses an approximate request above its small filtered population bound until committed calibration is available.
-    -- Fuse takes 2 to 32 text or vector windows at one cut, with each table's read authority, predicate and staged overlay.
+    -- Fuse takes 2 to 32 text, vector or spatial distance windows at one cut, with each table's read authority, predicate and staged overlay.
     -- Overlapping windows must admit the same full row image and origin for each table, place, row ID and valid-time start.
     -- Different images refuse FusionImageConflict before projecting columns, including an overlap with a zero-weight window.
     -- Data capability typed.fuse-source-projection requires a live projection on each component, validated against its own table.

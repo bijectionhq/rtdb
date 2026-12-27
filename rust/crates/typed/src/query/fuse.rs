@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::workspace;
 use rtdb_budget::admission::Admission;
-use super::{Answer, Nearness, Projection, Query, RankedPage, ReadFootprint, Shape, Staged};
+use super::{Answer, Nearness, Projection, Query, RankedPage, RankedPageOrder, ReadFootprint, Shape, SpatialArea, Staged};
 use crate::{filter::Predicate, model::{F32, F64, Row, TableName}};
 use rtdb_index::router::cosine_distance;
 
@@ -27,7 +27,7 @@ pub const MAX_FUSE_COMPONENTS: usize = 32;
 pub const MAX_FUSE_WINDOW: u32 = super::ranked::MAX_RANKED_HITS as u32;
 const RANK_OFFSET: f64 = 60.0;
 
-/// Every component occupies a report slot, including text legs with no vector service.
+/// Every component occupies a report slot, including text and spatial legs without vector service.
 pub fn checked_fused_report_bytes(served: &[Option<super::VectorServed>], truncated: &[bool]) -> Option<u64> {
     let bytes = step::report_bytes(std::mem::size_of_val(served), std::mem::size_of_val(truncated))?;
     u64::try_from(bytes).ok()
@@ -41,12 +41,14 @@ pub enum FuseRank {
         #[serde(default)]
         within: Option<F64>,
     },
+    /// Distance order only. A radius restricts this window alone.
+    Spatial { index: String, area: SpatialArea },
 }
 
 impl FuseRank {
     pub fn index(&self) -> &str {
         match self {
-            Self::Text { index, .. } | Self::Vector { index, .. } => index,
+            Self::Text { index, .. } | Self::Vector { index, .. } | Self::Spatial { index, .. } => index,
         }
     }
 }
@@ -68,6 +70,9 @@ impl FuseComponent {
         let shape = match &self.rank {
             FuseRank::Text { index, query } => Shape::Text {
                 index: index.clone(), query: query.clone(), project, limit, after: None,
+            },
+            FuseRank::Spatial { index, area } => Shape::Spatial {
+                index: index.clone(), area: area.clone(), project, limit, after: None,
             },
             FuseRank::Vector { index, vector, near, within } => Shape::Vector {
                 index: index.clone(), vector: vector.clone(), near: *near, project, limit, after: None, within: *within,
@@ -146,6 +151,8 @@ pub(super) fn collect_fuse_legs<'k, 'a: 'k, R: Clone + Eq + 'a>(
     for (index, component) in components.iter().enumerate() {
         let (page, vector) = match (&component.rank, answers.next()) {
             (FuseRank::Text { .. }, Some(Answer::Ranked(page))) => (page, None),
+            (FuseRank::Spatial { area, .. }, Some(Answer::Ranked(page)))
+                if RankedPageOrder::spatial(area) == RankedPageOrder::SpatialDistance => (page, None),
             (FuseRank::Vector { .. }, Some(Answer::Nearest { page, served })) => (page, Some(*served)),
             _ => return Err(invalid()),
         };
@@ -272,8 +279,15 @@ impl Query {
             if component.project.admits_expired() {
                 return Err("A fused page cannot read expired rows".into());
             }
-            if let FuseRank::Vector { within, .. } = &component.rank {
-                super::checked_within(within.map(|d| d.0))?;
+            match &component.rank {
+                FuseRank::Text { .. } => {}
+                FuseRank::Vector { within, .. } => { super::checked_within(within.map(|d| d.0))?; }
+                FuseRank::Spatial { area, .. } => {
+                    if RankedPageOrder::spatial(area) != RankedPageOrder::SpatialDistance {
+                        return Err("Spatial fusion requires Near, NearGeometry or Knn distance order".into());
+                    }
+                    area.prepare()?;
+                }
             }
         }
         if !valid_weights(components.iter().map(|component| component.weight)) {
@@ -735,6 +749,42 @@ mod tests {
         assert!(error.is(&Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidPredicate)));
         let error = query.fuse_rank(cut, Some([2; 32]), unranked, inputs()).unwrap_err();
         assert!(error.is(&Kind::Conflict(ConflictKind::RankedContinuationStale)));
+    }
+
+    #[test]
+    fn only_valid_distance_areas_supply_spatial_ranks_even_at_zero_weight() {
+        let docs = predicate("docs");
+        let probe = |area| fused(vec![
+            component(&docs, 1.0),
+            FuseComponent { rank: FuseRank::Spatial { index: "geo".into(), area }, ..component(&docs, 0.0) },
+        ], 1);
+        let zero = F64(0.0);
+        for area in [
+            SpatialArea::Knn { lon: zero, lat: zero },
+            SpatialArea::Near { lon: zero, lat: zero, radius_m: zero },
+            SpatialArea::NearGeometry { wkb: vec![1, 7, 0, 0, 0, 0, 0, 0, 0], radius_m: Some(zero) },
+            SpatialArea::NearGeometry { wkb: vec![1, 7, 0, 0, 0, 0, 0, 0, 0], radius_m: None },
+        ] {
+            let query = probe(area.clone());
+            query.check_fuse().unwrap();
+            let leg = query.fuse_queries().unwrap().nth(1).unwrap();
+            assert_eq!(leg.shape, Shape::Spatial {
+                index: "geo".into(), area, project: Projection::All, limit: MAX_FUSE_WINDOW, after: None,
+            });
+        }
+        for area in [
+            SpatialArea::Within { west: zero, south: zero, east: F64(1.0), north: F64(1.0) },
+            SpatialArea::CoveredByBox { west: zero, south: zero, east: F64(1.0), north: F64(1.0) },
+            SpatialArea::Intersects {
+                relation: super::SpatialRelation::Intersects,
+                wkb: vec![1, 7, 0, 0, 0, 0, 0, 0, 0], distance_m: Some(F64(1.0)),
+            },
+            SpatialArea::Near { lon: zero, lat: zero, radius_m: F64(-1.0) },
+            SpatialArea::NearGeometry { wkb: vec![1], radius_m: Some(zero) },
+            SpatialArea::Knn { lon: zero, lat: F64(91.0) },
+        ] {
+            assert!(probe(area).check_fuse().is_err());
+        }
     }
 
     #[test]

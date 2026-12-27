@@ -505,6 +505,7 @@ rust/crates/adapter-api/src/typed.rs	ranked_cursor_to_wire	shell	thin wire-codec
 rust/crates/adapter-api/src/typed.rs	said	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	scalar_composite_to_wire	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	sealed	shell	thin wire-codec wrapper delegating pure validation to typed_step
+rust/crates/adapter-api/src/typed.rs	spatial_area	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	spatial_shape	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	speculative_generation	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	speculative_generation_to_wire	shell	thin wire-codec wrapper delegating pure validation to typed_step
@@ -36041,6 +36042,7 @@ rust/crates/typed/src/maintained/fused_top_k.rs	score_fused_candidates	shell	thi
 rust/crates/typed/src/maintained/fused_top_k.rs	served	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
 rust/crates/typed/src/maintained/fused_top_k.rs	snapshot	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
 rust/crates/typed/src/maintained/fused_top_k.rs	snapshot_bytes_checked	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
+rust/crates/typed/src/maintained/fused_top_k.rs	spatial_window	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
 rust/crates/typed/src/maintained/fused_top_k.rs	step_all_fused_legs	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
 rust/crates/typed/src/maintained/fused_top_k.rs	step_guard_only_partner_changes	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
 rust/crates/typed/src/maintained/fused_top_k.rs	step_one_fused_leg	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
@@ -36129,6 +36131,7 @@ rust/crates/typed/src/maintained/ranked_state.rs	fused_leg_change	shell	gives th
 rust/crates/typed/src/maintained/ranked_state.rs	fused_seeds	shell	row_is_shared of the verified ranked_state_w29_step decides for each leg, whose empty seed is added in order
 rust/crates/typed/src/maintained/ranked_state.rs	fused_shown	shell	copies the fused window into its snapshot
 rust/crates/typed/src/maintained/ranked_state.rs	fused_snapshot_bytes	shell	sums entries through ranked_change_step::fused_entry_bytes and entry_added
+rust/crates/typed/src/maintained/ranked_state.rs	fused_spatial_part	shell	requires a spatial seed with a version and gives its shared rows to the operator of the leg
 rust/crates/typed/src/maintained/ranked_state.rs	fused_text_part	shell	requires a text seed with a version and corpus and gives its shared rows to the operator of the leg
 rust/crates/typed/src/maintained/ranked_state.rs	fused_vector_part	shell	requires a vector seed with a version and evidence and gives its shared rows to the operator of the leg
 rust/crates/typed/src/maintained/ranked_state.rs	fused_visible_keys	shell	walks the candidates by ranked_change_step::presence, fused_row and counted

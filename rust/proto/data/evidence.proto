@@ -348,7 +348,8 @@ message QueryWork {
   }
 
   AccessPath access = 1;
-  // Declared projection names. A fused read names its text and vector indexes.
+  // Declared projection names.
+  // A fused read reports the first component's index and the first named index among later components.
   optional string index = 2;
   optional string secondary_index = 3;
   // Admitted logical entries used, with at most one per examined version slice per index leg.

@@ -463,7 +463,7 @@ A total's live matcher also includes each admitted kept count recorded at that c
 A candidate change must meet its key range.
 Vector pages record the flat candidate ranges and their section identity.
 Section-served counts, groups and totals record their signed ranges, including when those ranges contain no entries.
-Fuse keeps a dependency for each text or vector component at the same commit, under that component's table and projection.
+Fuse keeps a dependency for each text, vector or spatial distance component at the same commit, under that component's table and projection.
 It orders fused hits by descending weighted reciprocal-rank score, then ascending table, place bytes, row ID bytes and effective valid-time start.
 Place and ID identify the stored row across owners, and valid-time start distinguishes the effective slices visible at a cut.
 The origin records the commit shared by all rows it wrote.

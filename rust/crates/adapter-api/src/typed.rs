@@ -1030,6 +1030,9 @@ fn decode_fuse_rank(rank: Option<&proto::query::fuse::component::Rank>) -> Resul
                 near: nearness(probe.nearness.as_ref())?, within: probe.within.map(F64),
             })
         }
+        Rank::Spatial(probe) if step::fuse_probe_shape_valid(probe.after.is_none(), probe.project.is_none(), probe.limit.into()) => {
+            Ok(FuseRank::Spatial { index: probe.index.clone(), area: spatial_area(probe)? })
+        }
         _ => Err(invalid("fusion probes leave projection, cut and depth unset")),
     }
 }
@@ -1313,18 +1316,22 @@ fn vector_shape(vector: &proto::query::Vector) -> Result<Shape, Status> {
     })
 }
 
-fn spatial_shape(spatial: &proto::query::Spatial) -> Result<Shape, Status> {
+fn spatial_area(spatial: &proto::query::Spatial) -> Result<SpatialArea, Status> {
     use proto::query::spatial::Area;
+    match spatial.area.as_ref().ok_or_else(|| invalid("missing spatial area"))? {
+        Area::Within(area) => within(area),
+        Area::CoveredByBox(area) => covered_by_box(area),
+        Area::Near(area) => near(area),
+        Area::NearGeometry(area) => near_geometry(area),
+        Area::Intersects(area) => intersects(area),
+        Area::Knn(area) => knn(area),
+    }
+}
+
+fn spatial_shape(spatial: &proto::query::Spatial) -> Result<Shape, Status> {
     Ok(Shape::Spatial {
         index: spatial.index.clone(),
-        area: match spatial.area.as_ref().ok_or_else(|| invalid("missing spatial area"))? {
-            Area::Within(area) => within(area)?,
-            Area::CoveredByBox(area) => covered_by_box(area)?,
-            Area::Near(area) => near(area)?,
-            Area::NearGeometry(area) => near_geometry(area)?,
-            Area::Intersects(area) => intersects(area)?,
-            Area::Knn(area) => knn(area)?,
-        },
+        area: spatial_area(spatial)?,
         project: projection(spatial.project.as_ref()),
         limit: spatial.limit,
         after: spatial.after.as_ref().map(ranked_cursor).transpose()?,

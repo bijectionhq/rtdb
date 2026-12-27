@@ -793,8 +793,8 @@ impl RecordedAnswer {
         }
         if self.replays_sections(def, access, visibility) { return Err(AnswerReadToken::invalid()); }
         if self.query.section_after.is_some() { return Ok(false); }
-        let additions = admitted_staged_rows(&self.query.staged, time, access, visibility);
         let rows = rows.map(|(row, _)| row);
+        let additions = admitted_staged_rows(&self.query.staged, time, access, visibility);
         let answer = row_answer_with_staged(&self.query, def, rows.map(|row| (row, &())), additions, &(), self.spans_places, &mut Workspace::unlimited())?;
         Ok(digest(&answer)? == Some(self.digest))
     }

@@ -195,7 +195,7 @@
         "rust/crates/typed/src/read.rs"
       ],
       "require": {
-        "vector and fused replay use the signed serving scorers and the original logical cursor": "(?s)vector_ann_answer\\(\\s*captured, boundary, defined, query.*?let \\(plan, ranking\\) = boundary\\.vector_rank\\(query, &defined\\.def, generation\\.finalize\\(\\)\\.into\\(\\)\\)\\?;.*?let boundary = RankBoundary::Recorded\\(cut\\);\\s*match &query\\.shape \\{\\s*Shape::Text \\{ \\.\\. \\} => text_page\\(source, boundary, defined, query, places, budget, access, &additions, None, None\\)\\.await,\\s*Shape::Vector \\{ \\.\\. \\} => vector_page\\(source, boundary, defined, query, places, budget, access, &additions, None, None\\)\\.await,\\s*Shape::Fuse \\{ \\.\\. \\} if query\\.shares_fuse_selection\\(\\) => \\{\\s*let mut answers = Vec::new\\(\\);\\s*for component in query\\.fuse_queries\\(\\)\\.ok_or_else\\([^)]*\\)\\? \\{\\s*let staged: Vec<_> = admitted_staged_rows\\(&component\\.staged, cut\\.system_time, access, visibility\\)\\.collect\\(\\);\\s*answers\\.push\\(match component\\.shape \\{\\s*Shape::Text \\{ \\.\\. \\} => text_page\\(source, boundary, defined, &component, places, budget, access, &staged, None, None\\)\\.await\\?,\\s*Shape::Vector \\{ \\.\\. \\} => vector_page\\(source, boundary, defined, &component, places, budget, access, &staged, None, None\\)\\.await\\?,.*?\\}\\);\\s*\\}\\s*query\\.fuse_rank_bounded\\(cut, None, .*?&answers, None,.*?Self::Recorded\\(cut\\) => query\\.vector_replay_rank\\(def, cut\\),"
+        "vector and fused replay use the signed serving scorers and the original logical cursor": "(?s)vector_ann_answer\\(\\s*captured, boundary, defined, query.*?let \\(plan, ranking\\) = boundary\\.vector_rank\\(query, &defined\\.def, generation\\.finalize\\(\\)\\.into\\(\\)\\)\\?;.*?let boundary = RankBoundary::Recorded\\(cut\\);\\s*match &query\\.shape \\{\\s*Shape::Text \\{ \\.\\. \\} => text_page\\(source, boundary, defined, query, places, budget, access, &additions, None, None\\)\\.await,\\s*Shape::Vector \\{ \\.\\. \\} => vector_page\\(source, boundary, defined, query, places, budget, access, &additions, None, None\\)\\.await,\\s*Shape::Fuse \\{ \\.\\. \\} if query\\.shares_fuse_selection\\(\\) => \\{\\s*let mut answers = Vec::new\\(\\);\\s*for component in query\\.fuse_queries\\(\\)\\.ok_or_else\\([^)]*\\)\\? \\{\\s*let staged: Vec<_> = admitted_staged_rows\\(&component\\.staged, cut\\.system_time, access, visibility\\)\\.collect\\(\\);\\s*answers\\.push\\(match component\\.shape \\{\\s*Shape::Text \\{ \\.\\. \\} => text_page\\(source, boundary, defined, &component, places, budget, access, &staged, None, None\\)\\.await\\?,\\s*Shape::Spatial \\{ \\.\\. \\} => spatial_answer\\(source, boundary, defined, &component, places, budget, access, &staged, None, None\\)\\.await\\?,\\s*Shape::Vector \\{ \\.\\. \\} => vector_page\\(source, boundary, defined, &component, places, budget, access, &staged, None, None\\)\\.await\\?,.*?\\}\\);\\s*\\}\\s*query\\.fuse_rank_bounded\\(cut, None, .*?&answers, None,.*?Self::Recorded\\(cut\\) => query\\.vector_replay_rank\\(def, cut\\),"
       }
     },
     {
@@ -469,7 +469,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/query/fuse.rs"
+        "rust/crates/typed/src/query/rank_windows.rs"
       ],
       "require": {
         "a fused guard resumes at its original logical cursor": "None => RankedWindow::replay\\(RankOrder::Fused, cut\\.basis, after\\.as_ref\\(\\), project, \\*limit, \\(&self\\.predicate\\)\\.into\\(\\), self\\.predicate\\.valid\\),"

@@ -18,6 +18,7 @@ mod interests;
 mod pending_due;
 mod relational_reads;
 mod snapshot_edits;
+mod spatial_fusion;
 mod spatial_replay;
 mod stepped_pages;
 

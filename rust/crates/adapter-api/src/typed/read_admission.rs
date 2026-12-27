@@ -131,8 +131,7 @@ impl<'a> Page<'a> {
                 _ => false,
             };
         let resumed = after.is_some() && matches!(query.shape, Shape::Count | Shape::Aggregate { .. });
-        let eligible = self.record && recordable_page(query, aggregate || resumed)
-            && !(def.valid_time() && matches!(query.shape, Shape::Spatial { .. }));
+        let eligible = self.record && recordable_page(query, aggregate || resumed);
         check_record(eligible, may_stop, &wire.recorded_answer, &wire.answer_recipe)?;
         scope(wire.summary_footprint.as_ref(), &query.predicate)?;
         self.match_shape(query, def, answer)?;
@@ -186,6 +185,7 @@ impl<'a> Page<'a> {
                 rows.footprint.is_some() && served.answers(*near, *within)
             }
             (Shape::Fuse { after, components, .. }, Wire::Fused(page)) => {
+                query.check_fuse().map_err(Status::invalid_argument)?;
                 ranked(cut, after.as_ref(), page.resume.as_ref())?;
                 scope(page.footprint.as_ref(), predicate)?;
                 let split = !query.shares_fuse_selection();
@@ -197,7 +197,7 @@ impl<'a> Page<'a> {
                     check_record(self.record && split && !leg.predicate.every_place(), false,
                         &reply.recorded_answer, &reply.answer_recipe)?;
                     match &leg.rank {
-                        FuseRank::Text { .. } if reply.served.is_none() => {}
+                        FuseRank::Text { .. } | FuseRank::Spatial { .. } if reply.served.is_none() => {}
                         FuseRank::Vector { near, within, .. } if super::vector_served(reply.served.as_ref())?.answers(*near, *within) => {}
                         _ => return Err(invalid("wrong fusion report")),
                     }

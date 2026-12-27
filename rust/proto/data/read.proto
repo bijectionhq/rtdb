@@ -350,6 +350,9 @@ message Query {
       oneof rank {
         Text text = 3;
         Vector vector = 4;
+        // Only Near, NearGeometry and Knn rank by distance.
+        // A radius limits this component alone.
+        Spatial spatial = 11;
       }
       // Finite and nonnegative. At least one component has positive weight.
       optional double weight = 5;

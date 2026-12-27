@@ -149,6 +149,23 @@ rule TypedPointCoverSeeksEveryRankedMatch {
             sought_leaves.contains(leaf)
 }
 
+rule TypedSpatialFusionRanksByDistance {
+    -- A spatial fusion component admits Near, NearGeometry and Knn.
+    -- Within and Intersects rank by leaf cell with a constant score and are refused even at zero weight.
+    -- The component reads its own selection and staged overlay at the common cut under ordinary spatial visibility, erasure and work limits.
+    -- Its closed radius, if present, limits that component alone.
+    -- Its first 128 hits supply one-based ranks, and a further hit sets its truncation flag.
+    -- A positive weight contributes weight / (60 + rank), with no vector service report for this component.
+    -- The fused cursor binds the index, area, selection, overlay, projection, weight and component ranks.
+    -- A shared recorded answer replays the spatial window from signed sections and keeps its range dependencies.
+    -- A maintained fusion seeds the same distance order with lookahead and scores changed rows with the same exact predicate.
+    -- A rank shift recomputes the fused scores, and loss of a certified window requires a refill of the whole fusion.
+    when: SpatialWindowFused(spatial_cut, answer_cut, window_size)
+    ensures:
+        spatial_cut = answer_cut
+        window_size <= 128
+}
+
 rule TypedSpatialJoinPairsEachLeftFactWithItsRightMatches {
     -- A join reads one left spatial page of at most 32 facts, every column, by its own area, labels, staged edits and continuation.
     -- Each left fact's stored geometry becomes the region of one ordinary right spatial read at the same cut.

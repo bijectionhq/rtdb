@@ -418,6 +418,13 @@ fn codec_round_trips_every_typed_query_shape() {
                         near: Some(Nearness::Approximate { recall: F64(0.75) }), within: None },
                     weight: F64(0.75), staged: Default::default(),
                 },
+                FuseComponent {
+                    project: project.clone(), predicate: selection_predicate(),
+                    rank: FuseRank::Spatial { index: "points".into(), area: SpatialArea::NearGeometry {
+                        wkb: vec![1, 7, 0, 0, 0, 0, 0, 0, 0], radius_m: Some(F64(25.0)),
+                    } },
+                    weight: F64(2.0), staged: Staged::new(vec![row()], vec![]).unwrap(),
+                },
             ],
             limit: 3,
             after: Some(fused_cursor(&selection_predicate().table)),
@@ -436,6 +443,25 @@ fn codec_round_trips_every_typed_query_shape() {
         if let Some(proto::query::Shape::Fuse(fuse)) = &mut malformed.shape {
             fuse.components[1].project = None;
             assert!(query(&malformed).is_err());
+        }
+        if let Some(proto::query::Shape::Fuse(fuse)) = &encoded.shape {
+            use proto::query::{fuse::component::Rank, spatial::Area};
+            let Some(Rank::Spatial(probe)) = &fuse.components[2].rank else { panic!() };
+            assert!(probe.project.is_none() && probe.after.is_none() && probe.limit == 0);
+            for bad in [
+                proto::query::Spatial { limit: 1, ..probe.clone() },
+                proto::query::Spatial { project: Some(Default::default()), ..probe.clone() },
+                proto::query::Spatial { after: fuse.after.clone(), ..probe.clone() },
+                proto::query::Spatial { area: None, ..probe.clone() },
+                proto::query::Spatial { area: Some(Area::Within(proto::query::Within {
+                    west: Some(0.0), south: Some(0.0), east: Some(1.0), north: Some(1.0),
+                })), ..probe.clone() },
+            ] {
+                let mut wire = encoded.clone();
+                let Some(proto::query::Shape::Fuse(fuse)) = &mut wire.shape else { unreachable!() };
+                fuse.components[2].rank = Some(Rank::Spatial(bad));
+                assert!(query(&wire).is_err());
+            }
         }
         assert_eq!(
             query(&encoded).unwrap(),

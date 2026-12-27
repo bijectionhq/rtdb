@@ -1024,7 +1024,7 @@ For a table without valid-time slices, replay compares the new page from the rec
 The single-log signed replay also serves approximate vector and fused observations over explicit places on those tables.
 It loads the predecessor's router lifecycle, models and calibration when the query uses learned routing.
 It compares the vector serving evidence and each nullable component rank along with the page.
-Fuse takes 2 to 32 bounded text or vector windows at one cut, with each component's table, predicate, staged overlay and read authority.
+Fuse takes 2 to 32 bounded text, vector or spatial distance windows at one cut, with each component's table, predicate, staged overlay and read authority.
 With Data capability `typed.fuse-source-projection`, each component supplies an explicit live projection checked against its own table.
 All legs on one schema-qualified table contribute to its output column union, including legs with distinct places or filters.
 An all-columns leg widens that table alone.

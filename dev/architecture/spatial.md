@@ -155,6 +155,28 @@ The cover is made of cells, so a row a little past the lookahead can still reche
 Vector pages have no such bound: a flat posting carries a one-bit code and no distance, and the reported examined count includes every ranked candidate.
 Over a geometry column a region first drops, by the payload alone, every posting not where it meets its row (`SpatialProbe::meets_here`): another cell of a shape, or a point a cell seek passes.
 
+### Spatial distance in reciprocal-rank fusion
+
+`Shape::Fuse` accepts `FuseRank::Spatial` with `Near`, `NearGeometry` or `Knn`.
+Both query admission and maintained seed validation refuse `Within` and `Intersects` because leaf order measures traversal and their scores are all zero.
+Each spatial component opens an ordinary `Shape::Spatial` read at the shared cut with its own selection, visibility, erasure mask and staged edits.
+`SpatialProbe` and `RankedWindow` keep the nearest 128 hits in distance order and a lookahead for truncation.
+A closed radius limits just the spatial window, so a row outside it can still contribute through text or vector.
+A vector ceiling still applies to every candidate of its table.
+A positive spatial weight contributes `weight / (60 + rank)` using the one-based position in that window.
+The component reports its footprint and truncation with no vector service report.
+Every page rebuilds the same windows from their start, and the fused cursor binds the probe and ranking along with the other components.
+A shared observation replays the spatial leg through the same signed section reader at the ordering clock.
+Split observations record each component separately, so a spatial leg on a valid-time table has no standalone answer token.
+
+`FusedLegSpecKind::Spatial` seeds a committed distance window and its lookahead through indexed pages.
+The shared fetch projection includes the geometry and filter columns, and legs of one table share the retained image.
+`SpatialRowScorer` evaluates changed rows and the ascending top-k operator updates membership and rank.
+When a window changes, the fused operator recomputes scores over the certified windows.
+An index version change or insufficient lookahead requires a refill of the entire fusion.
+
+### Spatial joins
+
 A spatial join (`Shape::SpatialJoin`, `crates/typed/src/query/spatial_join.rs`) pairs a left spatial page with a right spatial index at one cut.
 The evaluator reads up to 32 left facts with all columns and uses each geometry as a right probe's region.
 The join relation is independent of the left area's relation and defaults to `Intersects`.

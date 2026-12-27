@@ -91,3 +91,52 @@ fn both_ends_of_a_section_must_share_the_cut_and_progress() {
     page.answers[0].answer = Some(fragment(prior));
     assert!(admit(&query, &page, false, None).is_err());
 }
+
+#[test]
+fn split_fusion_checks_spatial_reports_and_recording() {
+    use rtdb_typed::{model::F64, query::{FuseComponent, Projection, SpatialArea}};
+    let (mut query, mut page) = count();
+    let mut def = crate::typed::definition(&page.definitions[0]).unwrap().def;
+    let mut predicate = query.predicate.clone();
+    predicate.places = [b"archive".to_vec()].into();
+    query.shape = Shape::Fuse {
+        components: vec![
+            FuseComponent {
+                predicate: query.predicate.clone(), project: Projection::All, weight: F64(1.0), staged: Default::default(),
+                rank: FuseRank::Text { index: "words".into(), query: "fox".into() },
+            },
+            FuseComponent {
+                predicate, project: Projection::All, weight: F64(1.0), staged: Default::default(),
+                rank: FuseRank::Spatial { index: "geo".into(), area: SpatialArea::Knn { lon: F64(0.0), lat: F64(0.0) } },
+            },
+        ],
+        limit: 1, after: None,
+    };
+    let footprint = page.answers[0].summary_footprint.take().unwrap();
+    let mut archive = footprint.clone();
+    archive.places = vec![Bytes::from_static(b"archive")];
+    let mut fused = proto::answer::Fused {
+        footprint: Some(footprint.clone()),
+        components: vec![
+            proto::answer::fused::Component {
+                footprint: Some(footprint), truncated: Some(false),
+                recorded_answer: Bytes::from_static(b"held"), answer_recipe: Bytes::from_static(b"recipe"),
+                ..Default::default()
+            },
+            proto::answer::fused::Component { footprint: Some(archive), truncated: Some(false), ..Default::default() },
+        ],
+        ..Default::default()
+    };
+    page.answers[0].answer = Some(Wire::Fused(fused.clone()));
+    assert!(admit(&query, &page, true, None).is_err());
+    def.valid_mode = ValidMode::Period;
+    page.definitions[0] = crate::typed::definition_to_wire(&def, None);
+    assert!(admit(&query, &page, true, None).is_err());
+    fused.components[1].recorded_answer = Bytes::from_static(b"held");
+    fused.components[1].answer_recipe = Bytes::from_static(b"recipe");
+    page.answers[0].answer = Some(Wire::Fused(fused.clone()));
+    admit(&query, &page, true, None).unwrap();
+    fused.components[1].served = Some(Default::default());
+    page.answers[0].answer = Some(Wire::Fused(fused));
+    assert!(admit(&query, &page, true, None).is_err());
+}

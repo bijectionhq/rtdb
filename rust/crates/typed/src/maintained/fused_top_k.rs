@@ -1,7 +1,7 @@
 //! Exact multi-component fused (RRF) incremental maintenance and partner-aware
 //! ranked-join guard.
 //!
-//! * [`MaintainedExactFusedTopK`] composes `2..=MAX_FUSE_COMPONENTS` exact vector/text
+//! * [`MaintainedExactFusedTopK`] composes `2..=MAX_FUSE_COMPONENTS` exact vector, text or spatial distance
 //!   leg maintainers, each tracking its certified top-`MAX_FUSE_WINDOW` (`128`) window
 //!   with lookahead. Approximate or router-dependent legs are excluded by
 //!   [`super::top_k::classify_ranked_maintenance`] (`RecomputeOnly` / `WakeOnlyWitness`).
@@ -26,7 +26,7 @@ use crate::{
     filter::Keyset,
     model::{F64, TableName, Value},
     query::{
-        ComponentRanks, MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW, equijoin::Mode, fused_order, fusion_score,
+        ComponentRanks, MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW, Rank, equijoin::Mode, fused_order, fusion_score,
         tuple_expr::WrittenValue, valid_weights,
     },
 };
@@ -39,15 +39,20 @@ use super::{
     joined_page::JoinedPage,
     text_top_k::{ExactTextStep, MaintainedExactTextTopK, TextRowAnalysis},
     top_k::{
-        ExactVectorCounter, PriorRowState, RankedIndexVersion, RankedRowChange, RankedRowKey, RefillReason, ranked_index_bytes,
+        ExactVectorCounter, MaintainedTopK, PriorRowState, RankedIndexVersion, RankedRowChange, RankedRowKey,
+        RefillReason, TopKChange, TopKStep, ranked_index_bytes,
     },
     vector_top_k::{ExactVectorStep, MaintainedExactVectorTopK, VectorRowState},
 };
 
-/// One leg inside [`MaintainedExactFusedTopK`]: either an exact vector or exact text operator.
+/// One exact ranked window inside [`MaintainedExactFusedTopK`].
 pub enum FusedLegKind<R> {
     Vector(MaintainedExactVectorTopK<R>),
     Text(MaintainedExactTextTopK<R>),
+    Spatial {
+        index_version: RankedIndexVersion,
+        operator: MaintainedTopK<Rank, RankedRowKey, R>,
+    },
 }
 
 impl<R: Clone + PartialEq> FusedLegKind<R> {
@@ -55,6 +60,7 @@ impl<R: Clone + PartialEq> FusedLegKind<R> {
         match self {
             Self::Vector(v) => v.limit(),
             Self::Text(t) => t.limit(),
+            Self::Spatial { operator, .. } => operator.limit(),
         }
     }
 
@@ -62,6 +68,7 @@ impl<R: Clone + PartialEq> FusedLegKind<R> {
         match self {
             Self::Vector(v) => v.retained_bytes(),
             Self::Text(t) => t.retained_bytes(),
+            Self::Spatial { operator, .. } => operator.retained_bytes(),
         }
     }
 
@@ -69,6 +76,7 @@ impl<R: Clone + PartialEq> FusedLegKind<R> {
         match self {
             Self::Vector(v) => v.is_complete(),
             Self::Text(t) => t.is_complete(),
+            Self::Spatial { operator, .. } => operator.is_complete(),
         }
     }
 
@@ -76,6 +84,7 @@ impl<R: Clone + PartialEq> FusedLegKind<R> {
         match self {
             Self::Vector(v) => v.is_poisoned(),
             Self::Text(t) => t.is_poisoned(),
+            Self::Spatial { operator, .. } => operator.is_poisoned(),
         }
     }
 
@@ -83,13 +92,14 @@ impl<R: Clone + PartialEq> FusedLegKind<R> {
         match self {
             Self::Vector(v) => v.truncated(),
             Self::Text(t) => t.truncated(),
+            Self::Spatial { operator, .. } => operator.truncated(),
         }
     }
 
     pub fn served(&self) -> Option<ExactVectorCounter> {
         match self {
             Self::Vector(v) => Some(v.counter()),
-            Self::Text(_) => None,
+            Self::Text(_) | Self::Spatial { .. } => None,
         }
     }
 
@@ -97,6 +107,8 @@ impl<R: Clone + PartialEq> FusedLegKind<R> {
         match self {
             Self::Vector(v) => v.snapshot(),
             Self::Text(t) => t.snapshot(),
+            Self::Spatial { operator, .. } => operator.top_entries()
+                .map(|(key, rank, row)| (key.clone(), rank.score, row.clone())).collect(),
         }
     }
 
@@ -104,6 +116,8 @@ impl<R: Clone + PartialEq> FusedLegKind<R> {
         match self {
             Self::Vector(v) => v.check_index_version(current),
             Self::Text(t) => t.check_index_version(current),
+            Self::Spatial { index_version, operator } =>
+                super::ranked_state::check_spatial_versions(operator, index_version, std::slice::from_ref(current)),
         }
     }
 
@@ -111,6 +125,7 @@ impl<R: Clone + PartialEq> FusedLegKind<R> {
         match self {
             Self::Vector(v) => v.invalidate_with(reason),
             Self::Text(t) => t.invalidate_with(reason),
+            Self::Spatial { operator, .. } => operator.invalidate_with(reason),
         }
     }
 }
@@ -127,6 +142,7 @@ pub struct FusedLeg<R> {
 pub enum FusedLegChange<R> {
     Vector(Vec<RankedRowChange<VectorRowState, R>>),
     Text(Vec<RankedRowChange<TextRowAnalysis, R>>),
+    Spatial(Vec<TopKChange<Rank, RankedRowKey, R>>),
 }
 
 /// One ranked entry in a fused top-`limit` snapshot, ordered by `RankOrder::Fused`.
@@ -296,6 +312,14 @@ impl<R: Clone + PartialEq> MaintainedExactFusedTopK<R> {
 
     pub fn leg_served(&self) -> &[Option<ExactVectorCounter>] { &self.current_leg_served }
 
+    /// The spatial window checks prior row presence before a batch changes any leg.
+    pub(super) fn spatial_window(&self, slot: usize) -> Result<&MaintainedTopK<Rank, RankedRowKey, R>, RefillReason> {
+        match self.legs.get(slot).map(|leg| &leg.kind) {
+            Some(FusedLegKind::Spatial { operator, .. }) => Ok(operator),
+            _ => Err(RefillReason::InvalidSeed),
+        }
+    }
+
     /// Visit every resident row across all legs without cloning.
     pub fn visit_resident_rows(&self, mut visit: impl FnMut(&TableName, &R)) {
         if self.poisoned.is_some() {
@@ -305,6 +329,11 @@ impl<R: Clone + PartialEq> MaintainedExactFusedTopK<R> {
             match &leg.kind {
                 FusedLegKind::Vector(v) => {
                     for (_, _, row) in v.resident_entries() {
+                        visit(&leg.table, row);
+                    }
+                }
+                FusedLegKind::Spatial { operator, .. } => {
+                    for (_, _, row) in operator.resident_entries() {
                         visit(&leg.table, row);
                     }
                 }
@@ -444,6 +473,13 @@ fn step_one_fused_leg<R: Clone + PartialEq, M: Fn(&RankedRowKey, &F64, &R) -> u6
                 ExactVectorStep::NeedsRefill(reason) => Err(reason),
             }
         }
+        (FusedLegKind::Spatial { operator, .. }, FusedLegChange::Spatial(batch)) => {
+            match operator.apply_batch(batch, |key, rank, row| measure_bytes(key, &rank.score, row)) {
+                TopKStep::Quiet => Ok((false, false)),
+                TopKStep::Changed { .. } => Ok((true, false)),
+                TopKStep::NeedsRefill(reason) => Err(reason),
+            }
+        }
         (FusedLegKind::Text(text_op), FusedLegChange::Text(batch)) => {
             match text_op.apply_batch(batch, measure_bytes) {
                 ExactTextStep::Quiet => Ok((false, false)),
@@ -473,6 +509,10 @@ impl<T: Clone + PartialEq> MaintainedExactFusedTopK<Arc<T>> {
                 FusedLegKind::Vector(v) => (
                     ranked_index_bytes(v.resident_entries(), v.cutoff())?,
                     shared.of_leg(v.resident_entries().map(|(_, _, row)| row), &payload_bytes)?,
+                ),
+                FusedLegKind::Spatial { operator, .. } => (
+                    ranked_index_bytes(operator.resident_entries(), operator.cutoff())?,
+                    shared.of_leg(operator.resident_entries().map(|(_, _, row)| row), &payload_bytes)?,
                 ),
                 FusedLegKind::Text(t) => (
                     sum_bytes(&[

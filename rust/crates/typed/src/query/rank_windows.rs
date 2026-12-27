@@ -15,7 +15,7 @@ pub trait RankQuery {
     /// A page of a spatial read, bound to the cut and the generation of its source.
     fn spatial_window<R: Clone>(&self, cut: TimedCut, generation: [u8; 32]) -> Result<RankedWindow<'_, R>>;
     /// The window of a recorded spatial page, at its logical boundary.
-    fn spatial_replay_window(&self, cut: Cut, def: &TableDef) -> Result<RankedWindow<'_, ()>>;
+    fn spatial_replay_window<R: Clone>(&self, cut: Cut, def: &TableDef) -> Result<RankedWindow<'_, R>>;
     /// A page of a text read.
     fn text_window<R: Clone>(
         &self, cut: TimedCut, generation: [u8; 32], candidates: [u8; 32],
@@ -46,7 +46,7 @@ impl RankQuery for Query {
         RankedWindow::new(RankOrder::Spatial, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())
     }
 
-    fn spatial_replay_window(&self, cut: Cut, def: &TableDef) -> Result<RankedWindow<'_, ()>> {
+    fn spatial_replay_window<R: Clone>(&self, cut: Cut, def: &TableDef) -> Result<RankedWindow<'_, R>> {
         let Shape::Spatial { project, limit, after, .. } = &self.shape else { return Err(other_shape()) };
         let valid = self.predicate.valid;
         let footprint = (&self.predicate).into();
