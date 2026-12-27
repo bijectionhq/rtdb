@@ -1,5 +1,8 @@
 use std::sync::{Arc, Mutex, atomic::Ordering};
 
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
 mod turns;
 use turns::{Turn, Turns};
 
@@ -348,8 +351,6 @@ struct Counters;
 
 /// The opening sheet is a parameter of the walk proof. No facts about the live counters follow from construction.
 fn journal() -> Journal<Counters> {
-    #[cfg(verus_keep_ghost)]
-    use vstd::prelude::*;
     Journal::start(Counters, #[cfg(verus_keep_ghost)] verus_exec_expr!(Ghost(arbitrary())))
 }
 

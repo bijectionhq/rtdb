@@ -356,6 +356,9 @@
       "model": "StorageAndEffectsConcurrency",
       "test": "rust/crates/blob/src/spaces.rs::a_completion_that_names_another_object_is_corrupt_and_never_absent"
     },
+    "rust/crates/budget/src/memory/turns.rs::wait": {
+      "test": "rust/crates/budget/src/memory/turns.rs::cancelling_the_woken_replay_passes_its_place_to_the_next"
+    },
     "rust/crates/cell-due/src/due_queue.rs::armed_row_deadlines": {
       "model": "Tenure",
       "test": "rust/crates/cell-due/src/due_queue.rs::armed_row_deadlines_page_the_pool_by_due_time_and_selection_and_skip_other_kinds_and_cleared_ones"

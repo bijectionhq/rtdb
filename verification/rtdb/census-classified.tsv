@@ -3171,18 +3171,20 @@ rust/crates/budget/src/lru.rs	insert	shell	budget-counters checks that insertion
 rust/crates/budget/src/lru.rs	remove	shell	budget-counters checks that removing the entry releases its age and its stored charge through used_without
 rust/crates/budget/src/lru.rs	retain	shell	budget-counters checks the predicate and releases only rejected ages and their stored charges through used_without
 rust/crates/budget/src/memory.rs	absorb	shell	budget-counters binds both balances, budget identity and source backing to move_charge and maps each refusal
+rust/crates/budget/src/memory.rs	account	shell	hands the reservation balance and a fresh counter journal to levels.account
 rust/crates/budget/src/memory.rs	available_bytes	shell	reads settlement without changing the grant and passes usage and share readings to memory_step for each hop
 rust/crates/budget/src/memory.rs	cause	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 3 <= 8)
 rust/crates/budget/src/memory.rs	cover	shell	Held.cover takes the minimum requested and the current charge on this budget
 rust/crates/budget/src/memory.rs	drop	shell	Paid returns the final funding balance to its payer and a dropped MemoryReservation keeps zero of its remaining charge
 rust/crates/budget/src/memory.rs	empty_reservation	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 0 <= 8)
 rust/crates/budget/src/memory.rs	extend	shell	Held.extend receives the increment and the account for the original charge
-rust/crates/budget/src/memory.rs	give_share	shell	returns the same byte count to TenantShare.release
 rust/crates/budget/src/memory.rs	grant	shell	forwards the charge to TenantShare.admit under the pool policy in share_step
 rust/crates/budget/src/memory.rs	hold	shell	locks the overdraft, acquires the permit requested by needs_turn and maps both refusals from overdraft.hold
 rust/crates/budget/src/memory.rs	into_anomaly	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 5 <= 8)
 rust/crates/budget/src/memory.rs	into_refusal	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 3 <= 8)
 rust/crates/budget/src/memory.rs	is_prepaid	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 0 <= 8)
+rust/crates/budget/src/memory.rs	journal	shell	opens Journal.start over the physical counters with the proof-only opening sheet
+rust/crates/budget/src/memory.rs	keep	shell	forwards the retention target to Held.keep on the account of the current balance
 rust/crates/budget/src/memory.rs	lease	shell	Held starts empty and extends on this budget before the reservation takes ownership
 rust/crates/budget/src/memory.rs	lease_of	shell	forwards the settlement request to Lease.open and returns its guard and funding together
 rust/crates/budget/src/memory.rs	lower	shell	fetch_sub returns the pre-subtraction byte count using acquire-release ordering
@@ -3204,11 +3206,12 @@ rust/crates/budget/src/memory.rs	reserve_turn	shell	thin wrapper delegating pure
 rust/crates/budget/src/memory.rs	reserve_with_backing	shell	budget-counters checks pointer storage before leasing and retains exactly the supplied backing
 rust/crates/budget/src/memory.rs	root	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 1 <= 8)
 rust/crates/budget/src/memory.rs	scope_of_read	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 0 <= 8)
-rust/crates/budget/src/memory.rs	set_lease	shell	forwards the new funding amount through the held guard to Funding.record
+rust/crates/budget/src/memory.rs	settle_prepaid	shell	passes this level and a fresh counter journal to levels.settle_at
 rust/crates/budget/src/memory.rs	settle_to	shell	Held.settle receives the exact target and the account for the original charge
 rust/crates/budget/src/memory.rs	shown	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 0 <= 8)
 rust/crates/budget/src/memory.rs	snapshot_budget	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 4 <= 8)
 rust/crates/budget/src/memory.rs	split_off	shell	budget-counters gives the independent split the original budget and no backing
+rust/crates/budget/src/memory.rs	trim_room	shell	passes the current charge and its account to Room.trim for the requested entry count
 rust/crates/budget/src/memory.rs	try_reserve	shell	takes the same lease as reserve and maps only its refusal to absence
 rust/crates/budget/src/memory.rs	turns	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 0 <= 8)
 rust/crates/budget/src/memory.rs	up_kind	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 5 <= 8)
@@ -3220,6 +3223,9 @@ rust/crates/budget/src/memory/need.rs	out_of_reach	shell	adds both context field
 rust/crates/budget/src/memory/need.rs	owner_need	shell	walks the chain and passes each exclusive scope's atomic count to need_at_level
 rust/crates/budget/src/memory/need.rs	refused	shell	forwards the reservation and reports the resulting demand on its anomaly
 rust/crates/budget/src/memory/need.rs	sizes	shell	reads two unsigned context fields as one pair
+rust/crates/budget/src/memory/turns.rs	drop	shell	removes the cancelled request or releases its turn and wakes the successor selected by pass_wake or release after unlocking
+rust/crates/budget/src/memory/turns.rs	queue	shell	recovers the queue guard from the mutex even after poisoning
+rust/crates/budget/src/memory/turns.rs	take	shell	asks claim with no queue position and returns a guard only on success
 rust/crates/budget/src/paid.rs	append	shell	pays for the entries by room_for, then copies them
 rust/crates/budget/src/paid.rs	contains	shell	forwards to the set
 rust/crates/budget/src/paid.rs	drain	shell	forwards to the vector
@@ -3237,6 +3243,7 @@ rust/crates/budget/src/paid.rs	size_hint	shell	forwards to the iterator
 rust/crates/budget/src/paid.rs	too_large	shell	names one error
 rust/crates/budget/src/paid.rs	truncate	shell	forwards to the vector
 rust/crates/budget/src/paid.rs	with_capacity	shell	an empty vector and one move to its capacity
+rust/crates/budget/src/prefetch.rs	prefetch_read_l1	shell	issues the architecture-specific read hint for the supplied live reference
 rust/crates/budget/src/qos.rs	admit_request	shell	wraps the locked RequestSlots::take result in a lease for the same database or a typed refusal
 rust/crates/budget/src/qos.rs	refusal	shell	formats the two RequestSlots refusal reasons as a connections overload for that database
 rust/crates/budget/src/shares.rs	drop	shell	applies return_place to the locked holder entry and removes it when no place remains
