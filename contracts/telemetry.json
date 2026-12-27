@@ -373,6 +373,18 @@
       ]
     },
     {
+      "name": "rtdb_compaction_failed_total",
+      "kind": "counter",
+      "emitted": "rtdb_compaction_failed_total",
+      "otlp_unit": "",
+      "labels": {
+        "code": []
+      },
+      "sources": [
+        "rust/crates/maintenance/src/incidents.rs"
+      ]
+    },
+    {
       "name": "rtdb_database_end_disagrees_total",
       "kind": "counter",
       "emitted": "rtdb_database_end_disagrees_total",
@@ -418,10 +430,7 @@
           "collect",
           "dispose",
           "erasure",
-          "fork",
           "fork_edge",
-          "fork_staging",
-          "held_copies",
           "index_expiry",
           "late_birth",
           "maintenance",
@@ -1486,7 +1495,7 @@
         "code": []
       },
       "sources": [
-        "rust/crates/writer/src/incidents.rs"
+        "rust/crates/dr-recovery/src/family_head/recovery/image.rs"
       ]
     },
     {
