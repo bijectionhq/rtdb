@@ -686,6 +686,16 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_opaque_keys_and_table_names_have_no_held_copy_routing(self):
+        self.check_forbidden_replacements(
+            "held-image-erasure", "unit identity has no held image or generation selector",
+            "mod stored;", ("mod stored; mod generation_name;", "mod stored; mod held_form;"),
+        )
+        self.check_forbidden_replacements(
+            "shard-holder-reads", "table identity has no special routing for retired held copies",
+            "table.table.as_str() == RECEIPTS_NAME", ("table.table.as_str() == RECEIPTS_NAME || table.stores_retention_holds()",),
+        )
+
     def test_held_erasure_preserves_subject_copies_and_masks_holds_and_exact_generations(self):
         for law, original, mutant in (
             ("a new held image drops only the generations its decision closes",
@@ -705,9 +715,6 @@ class TransactionShellTests(ShellCase):
              "table.is_retention_hold().then(|| &*HELD)", "Some(&*HELD)"),
             ("held reads are governed by hold ID",
              "table.is_retention_hold().then(|| &*HELD)", 'table.table.starts_with("held").then(|| &*HELD)'),
-            ("generation selection binds both the protection and the exact generation",
-             "let named = image(&self);",
-             "let named = self.protection;"),
             ("a row has one generation per protection and bounds both attachment kinds",
              "if !protections.insert(generation.protection) { return false; }",
              "protections.insert(generation.protection);"),
@@ -1900,13 +1907,9 @@ class TransactionShellTests(ShellCase):
     def test_r97_unit_anchor_and_admission(self):
         self.check_rejected_replacements(
             "erased-units",
-            "R97 reads the raw big-endian prefix from a unit id and rejects missing bytes",
-            "let prefix = unit.first_chunk::<8>().ok_or_else(unit_id_too_short)?;\n    Ok(u64::from_be_bytes(*prefix))",
-            (
-                "let prefix = unit.last_chunk::<8>().ok_or_else(unit_id_too_short)?;\n    Ok(u64::from_be_bytes(*prefix))",
-                "let prefix = unit.first_chunk::<8>().unwrap_or(&[0; 8]);\n    Ok(u64::from_be_bytes(*prefix))",
-                "let prefix = unit.first_chunk::<8>().ok_or_else(unit_id_too_short)?;\n    Ok(u64::from_le_bytes(*prefix))",
-            ),
+            "a marker id names a unit only when its binary value is exactly one digest",
+            "<[u8; 32]>::try_from(bytes.as_slice()).ok().map(Self)",
+            ("bytes.first_chunk::<32>().copied().map(Self)", "Some(Self([0; 32]))"),
         )
         self.check_rejected_replacements(
             "erased-units",
@@ -1915,8 +1918,8 @@ class TransactionShellTests(ShellCase):
             ("validate_unit_ids([])",),
         )
         for law, original, mutant in (
-            ("R97 binds the raw prefix to the complete closure digest of the same unit",
-             "Self::from_parts(unit_prefix_number(unit)?, KeyId::of(unit)))", "Self::from_parts(unit_prefix_number(unit)?, KeyId::of(&unit[..8])))"),
+            ("the unit key is the complete finalized digest",
+             "Self(digest.finalize().into())", "Self([0; 32])"),
             ("registration reads the units column before the table is available",
              "encoded_unit_digests(event, &[UNITS], memory)", "encoded_unit_digests(event, &[], memory)"),
             ("erasure reads the unit columns of the selected table",
@@ -5559,10 +5562,10 @@ class TransactionShellTests(ShellCase):
             ".including_purge(self.family_erasures.purged_generation(protection))",
             ("",),
         )
-        self.check_rejected_replacements(
-            shell, "merging family purges keeps the highest generation closed for each protection",
-            "*closed = (*closed).max(generation);",
-            ("*closed = generation;", "*closed = (*closed).min(generation);"),
+        self.check_forbidden_replacements(
+            shell, "opaque unit keys do not also maintain a generation purge ledger",
+            "pub use stored::KeyId;",
+            ("pub use stored::{KeyId, PurgedGenerations};",),
         )
         self.check_rejected_replacements(
             shell, "the committed erase ledger restores the purged generations",

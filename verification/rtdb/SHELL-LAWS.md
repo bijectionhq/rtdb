@@ -161,7 +161,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`frame-facts`](shells/frame-facts.json) | 9 | 5 | - | `**`, `adapter-api`, `adapter-services`, `frame-evidence`, `log`, `pool-feed`, every crate |
 | [`frame-overhead`](shells/frame-overhead.json) | 6 | 0 | - | `frame-evidence`, `history`, `log` |
 | [`funded-clock-range`](shells/funded-clock-range.json) | 51 | 1 | - | `database`, `fold-persisted`, `native-api`, `resolve`, `session`, `tx`, `writer` |
-| [`generation-floor`](shells/generation-floor.json) | 28 | 0 | - | `adapter-api`, `adapter-services`, `erase-ledger`, `fold-persisted`, `rust/proto`, `tx-contract`, `tx`, `typed-memory`, `typed-model`, `value`, `wire`, `writer` |
+| [`generation-floor`](shells/generation-floor.json) | 27 | 1 | - | `adapter-api`, `adapter-services`, `erase-ledger`, `fold-persisted`, `rust/proto`, `tx-contract`, `tx`, `typed-memory`, `typed-model`, `value`, `wire`, `writer` |
 | [`geometry-evaluation`](shells/geometry-evaluation.json) | 7 | 0 | - | `geometry` |
 | [`geometry-heights`](shells/geometry-heights.json) | 3 | 0 | - | `geometry` |
 | [`geometry-spatial`](shells/geometry-spatial.json) | 73 | 0 | - | `geometry` |
@@ -171,7 +171,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`head-decisions`](shells/head-decisions.json) | 2 | 0 | - | `fold-persisted`, `value` |
 | [`held-copy-subject-erase`](shells/held-copy-subject-erase.json) | 56 | 6 | - | `adapter-feeds`, `catalog`, `database`, `erase-ledger`, `fold-persisted`, `tx`, `typed-engine`, `typed-model`, `writer` |
 | [`held-data-frame-reader`](shells/held-data-frame-reader.json) | 2 | 0 | - | `tx`, `writer` |
-| [`held-image-erasure`](shells/held-image-erasure.json) | 27 | 0 | - | `catalog`, `domain`, `erasure`, `fold-persisted`, `maintenance`, `resolve`, `tx`, `typed-engine`, `typed-memory`, `typed-model`, `value` |
+| [`held-image-erasure`](shells/held-image-erasure.json) | 26 | 1 | - | `catalog`, `domain`, `erasure`, `fold-persisted`, `maintenance`, `resolve`, `tx`, `typed-engine`, `typed-memory`, `typed-model`, `value` |
 | [`history-evidence-requests`](shells/history-evidence-requests.json) | 9 | 0 | - | `adapter-services` |
 | [`history-window-policy`](shells/history-window-policy.json) | 11 | 0 | - | `cell-registers`, `cell`, `fold-persisted`, `tx` |
 | [`hold-after-older-erase`](shells/hold-after-older-erase.json) | 1 | 0 | - | `typed-engine`, `typed-model` |
@@ -382,7 +382,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`shard-disposal`](shells/shard-disposal.json) | 6 | 0 | - | `erasure`, `reclaim-ledger`, `writer` |
 | [`shard-expiry`](shells/shard-expiry.json) | 2 | 0 | - | `tx` |
 | [`shard-flush-erasure`](shells/shard-flush-erasure.json) | 13 | 0 | - | `reclaim`, `tx`, `writer` |
-| [`shard-holder-reads`](shells/shard-holder-reads.json) | 6 | 0 | - | `domain`, `tx`, `typed-model`, `value` |
+| [`shard-holder-reads`](shells/shard-holder-reads.json) | 5 | 1 | - | `domain`, `tx`, `typed-model`, `value` |
 | [`shard-lifecycle-guard`](shells/shard-lifecycle-guard.json) | 6 | 1 | - | `cell`, `fold-persisted`, `writer` |
 | [`shard-placement`](shells/shard-placement.json) | 2 | 0 | - | `history` |
 | [`shard-ranked-merge`](shells/shard-ranked-merge.json) | 4 | 1 | - | `index`, `typed-engine`, `typed-model` |

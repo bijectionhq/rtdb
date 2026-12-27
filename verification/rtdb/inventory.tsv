@@ -13669,7 +13669,7 @@ verification/rtdb/shells/hold-trail-floor.json	-	shell	keep	r-w2-fold	HT trail t
 verification/rtdb/shells/hold-undone-everywhere.json	-	shell	keep	r-shard-xact	the signed version of every history boundary is checked for undo [rtdb-writer, rtdb-cell, rtdb-unit-store]	design	active
 verification/rtdb/shells/home-mark.json	-	shell	keep	r-shard-xact	no shard writer or home appends an idle marker, and no replay or read knows one (SHARD-v2 §3) [rtdb-fold-persisted, rtdb-tx, rtdb-writer, rtdb-database]	design	active
 verification/rtdb/shells/home-resume.json	-	shell	keep	r-shard-xact	a home resumed below the home epoch its log names is refused [rtdb-writer]	design	active
-verification/rtdb/shells/home-unit-prefix.json	-	shell	keep	r-w2-fold	the Home unit prefix is the published all-ones value (HP-1) [rtdb-fold-persisted, rtdb-value, rtdb-tx, rtdb-adapter-services, RTDB release, RTDB protobuf]	design	active
+verification/rtdb/shells/home-unit-prefix.json	-	shell	keep	r-w2-fold	Opaque unit identities contain only the digest of the complete unit [rtdb-fold-persisted, rtdb-value, rtdb-tx, rtdb-adapter-services, RTDB release, RTDB protobuf]	design	active
 verification/rtdb/shells/host-effects.json	-	shell	keep	r-w1-core	Clock, CPU, entropy, task watch and fault site forwarding [rtdb-effects]	design	active
 verification/rtdb/shells/host-maintenance-authority.json	-	shell	keep	eg-w8-access	Expiry authority is exact to the nominated database and request on a settled prefix [rtdb-writer]	design	active
 verification/rtdb/shells/hosted-history-basis.json	-	shell	keep	r-w4-temporal	Hosted history admits the first inclusive version in the surviving span [rtdb-history]	design	active

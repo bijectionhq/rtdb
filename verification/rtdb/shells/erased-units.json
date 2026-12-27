@@ -176,8 +176,8 @@
         "rust/crates/value/src/key_id.rs"
       ],
       "require": {
-        "R97 reads the raw big-endian prefix from a unit id and rejects missing bytes": "fn unit_prefix_number\\(unit: &\\[u8\\]\\) -> Result<u64> \\{\\s*let prefix = unit\\.first_chunk::<8>\\(\\)\\.ok_or_else\\(unit_id_too_short\\)\\?;\\s*Ok\\(u64::from_be_bytes\\(\\*prefix\\)\\)",
-        "R97 binds the raw prefix to the complete closure digest of the same unit": "Ok\\(Self::from_parts\\(unit_prefix_number\\(unit\\)\\?, KeyId::of\\(unit\\)\\)\\)",
+        "a marker id names a unit only when its binary value is exactly one digest": "pub fn of_marker_id\\(id: &EntityId\\) -> Option<Self> \\{\\s*match id \\{\\s*EntityId::Binary\\(bytes\\) => <\\[u8; 32\\]>::try_from\\(bytes\\.as_slice\\(\\)\\)\\.ok\\(\\)\\.map\\(Self\\),\\s*_ => None,\\s*\\}\\s*\\}",
+        "the unit key is the complete finalized digest": "digest\\.update\\(unit\\);\\s*Self\\(digest\\.finalize\\(\\)\\.into\\(\\)\\)\\s*\\}",
         "the unit digest hashes the unit under its dedicated domain": "digest\\.update\\(b\\\"rtdb\\.erased-unit\\.v1\\\\0\\\"\\);\\s*digest\\.update\\(unit\\);"
       }
     },

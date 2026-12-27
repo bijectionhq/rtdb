@@ -2,19 +2,21 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/value/src/key_id.rs"
+        "rust/crates/value/src/key_id/stored.rs"
       ],
       "require": {
-        "the Home unit prefix is the published all-ones value (HP-1)": "pub const HOME_UNIT_PREFIX: u64 = 0xFFFF_FFFF_FFFF_FFFF;",
-        "the anchor key stores the raw prefix beside the unit digest (HP-3)": "pub fn of\\(unit: &\\[u8\\]\\) -> Result<Self> \\{\\s*Ok\\(Self::from_parts\\(unit_prefix_number\\(unit\\)\\?, KeyId::of\\(unit\\)\\)\\)"
+        "a stored key contains only the opaque unit digest": "pub struct KeyId\\(pub \\[u8; 32\\]\\);"
       }
     },
     {
       "paths": [
         "rust/crates/value/src/key_id.rs"
       ],
+      "require": {
+        "key construction accepts the whole unit without a routing prefix": "pub fn of\\(unit: &\\[u8\\]\\) -> Self \\{\\s*let mut digest = Sha256::new\\(\\);\\s*digest\\.update\\(b\"rtdb\\.erased-unit\\.v1\\\\0\"\\);\\s*digest\\.update\\(unit\\);"
+      },
       "forbid": {
-        "the numeric-only R97 assertion is obsolete (HP-1)": "unreachable!\\(\"R97 cells are numeric\"\\)"
+        "unit identity carries no retired Home or numeric cell routing": "\\b(?:HOME_UNIT_PREFIX|unit_prefix_number|UnitAnchorKey)\\b"
       }
     },
     {

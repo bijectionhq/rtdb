@@ -20,8 +20,8 @@
       "paths": [
         "rust/crates/value/src/id/table.rs"
       ],
-      "require": {
-        "held-copy routing uses the canonical rtdb.held identity (SHARD-v2 R33, R75)": "pub const RETENTION_HOLD_SCHEMA: &str = \"rtdb\";\\s*pub const RETENTION_HOLD_NAME: &str = \"held\";[\\s\\S]*?pub fn matches_retention_hold_table\\(schema: &str, table: &str\\) -> bool \\{ schema == RETENTION_HOLD_SCHEMA && table == RETENTION_HOLD_NAME \\}[\\s\\S]*?pub fn is_retention_hold\\(&self\\) -> bool \\{ matches_retention_hold_table\\(self\\.schema\\.as_str\\(\\), self\\.table\\.as_str\\(\\)\\) \\}"
+      "forbid": {
+        "table identity has no special routing for retired held copies": "\\b(?:RETENTION_HOLD_SCHEMA|RETENTION_HOLD_NAME|matches_retention_hold_table|is_retention_hold|stores_retention_holds)\\b"
       }
     },
     {

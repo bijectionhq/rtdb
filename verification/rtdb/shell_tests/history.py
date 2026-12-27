@@ -347,14 +347,13 @@ class HistoryShellTests(ShellCase):
     def test_home_unit_prefix(self):
         shell = "home-unit-prefix"
         for law, original, mutants in (
-            ("the Home unit prefix is the published all-ones value (HP-1)",
-             "pub const HOME_UNIT_PREFIX: u64 = 0xFFFF_FFFF_FFFF_FFFF;",
-             ("pub const HOME_UNIT_PREFIX: u64 = 0;",)),
+            ("a stored key contains only the opaque unit digest",
+             "pub struct KeyId(pub [u8; 32]);", ("pub struct KeyId(pub u64, pub [u8; 32]);",)),
             ("a unit prefix decodes Home and preserves every other numeric prefix (HP-1)",
              "match prefix {\n            HOME_UNIT_PREFIX => Self::Home,",
              ("match prefix {\n            HOME_UNIT_PREFIX => Self::At(u64::MAX),",)),
-            ("the anchor key stores the raw prefix beside the unit digest (HP-3)",
-             "Self::from_parts(unit_prefix_number(unit)?, KeyId::of(unit))", ("Self::from_parts(0, KeyId::of(unit))",)),
+            ("key construction accepts the whole unit without a routing prefix",
+             "digest.update(unit);", ("digest.update(&unit[8..]);",)),
             ("a minter writes the Home prefix or the exact row cell (HP-4)",
              "Self::Home => HOME_UNIT_PREFIX,", ("Self::Home => 0,",)),
             ("Place publishes the prefix from the same authorized cell capture (HP-4)",
@@ -375,9 +374,10 @@ class HistoryShellTests(ShellCase):
         self.check_forbidden_replacements(shell, "routing cannot reconstruct a numeric cell from a durable anchor prefix (HP-3)",
             ".filter(|unit| unit.anchor().cell_number() == point.cell)",
             (".filter(|unit| Cell::At(unit.anchor().cell_number()) == Cell::At(point.cell))",))
-        self.check_forbidden_replacements(shell, "the numeric-only R97 assertion is obsolete (HP-1)",
-            "Ok(Self::from_parts(unit_prefix_number(unit)?, KeyId::of(unit)))",
-            ('unreachable!("R97 cells are numeric")',))
+        self.check_forbidden_replacements(shell, "unit identity carries no retired Home or numeric cell routing",
+            "digest.update(unit);",
+            ("digest.update(unit_prefix_number(unit));", "digest.update(HOME_UNIT_PREFIX);"))
+
 
     def test_no_row_is_answered_without_a_reading_of_the_erase_ledgers(self):
         for law, original, mutant in (
