@@ -154,7 +154,8 @@ Fork deadline preparation checks the exact pinned Home catalog against the retai
 The cell adapter decodes `Heads` and `ForkFilterOpening` to database identities before dispatching to the directory.
 The heads batch preserves request order and refuses duplicate identities or more than 1024 entries.
 Entries of one table select disjoint, non-adjacent rows; raw key ranges are not accepted.
-`rtdb-cell::edge` (the client splice and front) and `rtdb-adapter-server::ingress` (the cell ingress) route through `rtdb-cell-membership::routing::CellRouter`, which resolves `route/` and ranks a pool's published `PoolView`; no second routing port or pool-membership monitor exists.
+`rtdb-cell::edge` (the client splice and front) and `rtdb-adapter-server::ingress` (the cell ingress) route through `rtdb-cell-membership::routing::CellRouter`, which resolves `route/` and ranks a pool's published `PoolView`.
+The cell ingress sees it through the port `rtdb_adapter_server::ingress::PoolRouter`, which answers only which members can take a call; no second pool-membership monitor exists.
 A node's client front (`rtdb_cell::edge::front`) terminates TLS for its pool's SNI name and speaks the protocol the client's ALPN offers that the node serves, pgwire (`postgresql`) before its gRPC listener (`h2`), which serves Flight SQL beside RTDB's gRPC services.
 The shared `rtdb.error.v1.Error` codec carries the producer's RTDB code for every non-overload Busy in `busy_code`, including through a relay.
 The decoded kind determines retry and effect and holds its own local code.

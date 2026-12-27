@@ -8,7 +8,7 @@ use hyper::{body::Incoming, server::conn::http2, service::service_fn};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use parking_lot::Mutex;
 use rtdb_cell::peer::Dialer;
-use rtdb_cell_membership::routing::{Candidate, CellRouter};
+use rtdb_cell_membership::routing::Candidate;
 use rtdb_database::delivery::egress::StreamEgress;
 use rtdb_identity::network_caps::RelaySession;
 use crate::data::service::{MAX_MESSAGE_BYTES, RelayAnswer, deadline_exceeded_status, forwarded_commands, from_wire_witness, relay_witness, relayed_feed, relayed_globals, set_relay_witness, to_wire_witness};
@@ -36,6 +36,8 @@ use crate::protocol::{Verb, ingress_step::{self, KeyClaim, Loss, RouteRefusal, W
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ingress_call_step;
 mod family;
+mod pool_router;
+pub use pool_router::PoolRouter;
 
 const MAX_CHANNELS: usize = 1024;
 const MAX_STREAMS_PER_CLIENT: u32 = 128;
@@ -44,7 +46,7 @@ const DATA_READ: &str = "/rtdb.data.v1.Data/Read";
 
 /// A passive RPC router. Backend channels are shared by all clients of this ingress.
 pub struct RoutedIngress {
-    router: Arc<CellRouter>,
+    router: Arc<dyn PoolRouter>,
     dialer: Dialer,
     clients: Arc<ClientPoolTrust>,
     effects: Effects,
@@ -97,7 +99,7 @@ impl RoutedIngress {
     /// Routes over `router`'s pool members, dialled through `dialer`, for the clients `clients` admits; each call tries
     /// at most `candidates` members of its pool.
     pub fn new(
-        router: Arc<CellRouter>, dialer: Dialer, clients: ClientPoolTrust, effects: Effects, candidates: usize,
+        router: Arc<dyn PoolRouter>, dialer: Dialer, clients: ClientPoolTrust, effects: Effects, candidates: usize,
     ) -> Arc<Self> {
         Arc::new(Self { router, dialer, clients: Arc::new(clients), effects, candidates, channels: Mutex::default() })
     }
@@ -324,8 +326,7 @@ impl RoutedIngress {
 
     fn channel(self: Arc<Self>, pool: PoolName, hint: Arc<str>, watch: bool) -> BoxFuture<'static, std::result::Result<PoolChannel, Status>> {
         Box::pin(async move {
-            let candidates = self.router.ranked_members(pool.as_str(), &hint).take(self.candidates).collect::<Vec<_>>();
-            for member in candidates {
+            for member in self.router.candidates(&pool, &hint, self.candidates) {
                 let Some(key) = member.record.writer_key() else { continue };
                 let upstream = Upstream {
                     pool: pool.clone(), address: member.record.addr().to_owned(),
