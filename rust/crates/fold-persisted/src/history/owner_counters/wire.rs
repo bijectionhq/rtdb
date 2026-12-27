@@ -175,6 +175,38 @@ impl Schema for OwnerCounterEdit {
     }
 }
 
+fn decode_image(wire: proto::owner_counter_snapshot::Image, close_at_micros: i64) -> Result<Image> {
+    use proto::owner_counter_snapshot::image::State;
+    let state = match wire.state {
+        Some(State::Pending(pending)) => {
+            let attempt = SNAPSHOT.required(pending.attempt, "the attempt of a pending counter")?;
+            Some(step::Stored::Pending(pending.due_micros, attempt))
+        }
+        Some(State::Parked(cause)) => Some(step::Stored::Parked(cause)),
+        Some(State::Retired(mark)) => Some(step::Stored::Retired(mark)),
+        None => None,
+    };
+    let image = step::read_image(&wire.amount, state, close_at_micros, rtdb_typed_model::model::MAX_KEY_BYTES)
+        .map_err(|fault| match fault {
+            step::ImageFault::State => invalid("Invalid owner counter snapshot state"),
+            step::ImageFault::Total => invalid("Invalid owner counter total"),
+        })?;
+    Ok(image)
+}
+
+fn decode_images(entries: Vec<proto::owner_counter_snapshot::Image>, close_at_micros: i64) -> Result<ValueLine<Image>> {
+    let mut images: ValueLine<Image> = ValueLine::new();
+    for wire in entries {
+        let previous = images.last().map(|(version, image)| (version.0, matches!(image, Image::Pending { .. })));
+        if !step::follows(previous, wire.version) {
+            return Err(invalid("Invalid owner counter snapshot revision"));
+        }
+        let version = Version(wire.version);
+        images.enter(version, decode_image(wire, close_at_micros)?);
+    }
+    Ok(images)
+}
+
 impl Schema for OwnerCounterSnapshot {
     const NAME: &'static str = OWNER_COUNTER_SNAPSHOT_NAME;
     const ID: SchemaId = OWNER_COUNTER_SNAPSHOT_ID;
@@ -217,7 +249,6 @@ impl Schema for OwnerCounterSnapshot {
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        use proto::owner_counter_snapshot::image::State;
         let wire = proto::OwnerCounterSnapshot::decode(bytes).map_err(malformed)?;
         let mut counters: BTreeMap<Address, History> = BTreeMap::new();
         for counter in wire.counters {
@@ -229,28 +260,7 @@ impl Schema for OwnerCounterSnapshot {
                     step::HistoryFault::Address => invalid("Invalid owner counter snapshot address"),
                     step::HistoryFault::Empty => invalid("Empty owner counter snapshot history"),
                 })?;
-            let mut images: ValueLine<Image> = ValueLine::new();
-            for wire in counter.images {
-                let previous = images.last().map(|(version, image)| (version.0, matches!(image, Image::Pending { .. })));
-                if !step::follows(previous, wire.version) {
-                    return Err(invalid("Invalid owner counter snapshot revision"));
-                }
-                let state = match wire.state {
-                    Some(State::Pending(pending)) => {
-                        let attempt = SNAPSHOT.required(pending.attempt, "the attempt of a pending counter")?;
-                        Some(step::Stored::Pending(pending.due_micros, attempt))
-                    }
-                    Some(State::Parked(cause)) => Some(step::Stored::Parked(cause)),
-                    Some(State::Retired(mark)) => Some(step::Stored::Retired(mark)),
-                    None => None,
-                };
-                let image = step::read_image(&wire.amount, state, close_at_micros, rtdb_typed_model::model::MAX_KEY_BYTES)
-                    .map_err(|fault| match fault {
-                        step::ImageFault::State => invalid("Invalid owner counter snapshot state"),
-                        step::ImageFault::Total => invalid("Invalid owner counter total"),
-                    })?;
-                images.enter(Version(wire.version), image);
-            }
+            let images = decode_images(counter.images, close_at_micros)?;
             counters.insert(
                 address,
                 History {

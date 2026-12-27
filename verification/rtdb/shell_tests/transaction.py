@@ -578,7 +578,7 @@ class TransactionShellTests(ShellCase):
              "buffer.append_funded_put_document(table, &EntityId::Binary(key.clone()), Some(cells), document, *valid, admission)?;",
              "buffer.append_funded_put_document(table, &EntityId::Binary(key.clone()), Some(cells), document, *valid, None)?;"),
             ("a write admission section cannot be replayed as a standalone operation",
-             "entry.any_in(SectionFamily::needs_transaction) || ", ""),
+             "entry.any_in(SectionFamily::needs_transaction)", "false"),
         ):
             self.check_rejected_replacements("authz-ordered-admission", law, original, (mutant,))
 

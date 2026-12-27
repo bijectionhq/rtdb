@@ -247,6 +247,12 @@ impl IndexFamily {
             SectionFamily::HistoryFloorRaised => Ok(Some(Self::HistoryFloorRaised(section.decode()?))),
             SectionFamily::Punctured => Ok(Some(Self::Punctured(section.decode()?))),
             SectionFamily::LineageMask => Ok(Some(Self::LineageMask(section.decode()?))),
+            _ => Self::decode_publication(family, section),
+        }
+    }
+
+    fn decode_publication(family: SectionFamily, section: &Section) -> Result<Option<Self>> {
+        match family {
             SectionFamily::CatalogPublish => Ok(Some(Self::CatalogPublish(section.decode()?))),
             SectionFamily::RootPublish => Ok(Some(Self::RootPublish(section.decode()?))),
             _ => Ok(None),

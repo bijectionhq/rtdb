@@ -36,7 +36,7 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
-        "a write admission section cannot be replayed as a standalone operation": "if\\s*entry\\.any_in\\(SectionFamily::needs_transaction\\)\\s*\\|\\|\\s*entry\\.section\\(GenerationFloorSection::NAME\\)\\.is_some\\(\\)\\s*\\{\\s*return\\s*Err\\(invalid\\(\"Transaction\\s*edits\\s*require\\s*typed\\s*replay"
+        "a write admission section cannot be replayed as a standalone operation": "if entry\\.any_in\\(SectionFamily::needs_transaction\\) \\{\\s*return Err\\(invalid\\(\"Transaction edits require typed replay and generation snapshots require restore\"\\)\\);\\s*\\}"
       }
     },
     {

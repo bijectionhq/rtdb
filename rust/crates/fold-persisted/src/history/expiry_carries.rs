@@ -71,12 +71,16 @@ impl GroupedExpiryCarries {
         for keys in runs.values() {
             let Some((older, newest)) = checkpoint::fold_run(keys) else { continue; };
             // Keep every original admission until the whole run fits in one checkpoint entry.
-            let mut held = keys.iter().map(|key| self.0.get(key));
-            let Some(first) = held.next().flatten() else { continue; };
-            let Some(summary) = held.try_fold(first.clone(), |total, next| total.add_expiry(next?).ok()) else { continue; };
+            let Some(summary) = self.run_summary(keys) else { continue; };
             for key in older { self.0.remove(key); }
             self.0.insert(newest.clone(), summary);
         }
+    }
+
+    fn run_summary(&self, keys: &[Admission]) -> Option<WideSummary> {
+        let mut held = keys.iter().map(|key| self.0.get(key));
+        let first = held.next().flatten()?;
+        held.try_fold(first.clone(), |total, next| total.add_expiry(next?).ok())
     }
 
     pub(crate) fn validate(&self, cut: TimedCut) -> Result<()> {

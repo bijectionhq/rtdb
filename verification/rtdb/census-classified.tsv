@@ -14767,8 +14767,9 @@ rust/crates/fold-persisted/src/history.rs	declares_accelerators	shell	thin index
 rust/crates/fold-persisted/src/history.rs	decode	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	decode_custody_series	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	decode_evidence_definitions	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
-rust/crates/fold-persisted/src/history.rs	decode_history_catalog	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
+rust/crates/fold-persisted/src/history.rs	decode_history_catalog	shell	Decodes pin refusals, history limits, punctures and masks by SectionFamily and forwards publications.
 rust/crates/fold-persisted/src/history.rs	decode_lineage_retention	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
+rust/crates/fold-persisted/src/history.rs	decode_publication	shell	Dispatches the catalog and root publication tags to their respective section decoders.
 rust/crates/fold-persisted/src/history.rs	decode_staging_state	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	defined_at	shell	gives back what `defined_at` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history.rs	definition	shell	gives back what `definition`, `lookup_basis` answer for its own arguments and fields
@@ -14954,10 +14955,11 @@ rust/crates/fold-persisted/src/history/evidence.rs	archived_frame	shell	one read
 rust/crates/fold-persisted/src/history/evidence.rs	live_frame	shell	one read of the observed frame; open callees: observed_frame (log/src/segment_log/commitment.rs), into_option_or_loss (log/src/database_scope.rs)
 rust/crates/fold-persisted/src/history/evidence.rs	segment_frame	shell	one read of the retained frame; open callees: retained_frame (log/src/segment_log/commitment.rs), into_option_or_loss (log/src/database_scope.rs)
 rust/crates/fold-persisted/src/history/expiry_carries.rs	admit	shell	Adds a widened summary at the local key and propagates an accumulation failure before insertion.
-rust/crates/fold-persisted/src/history/expiry_carries.rs	compact_below	shell	Groups admissions selected by folds, adds every summary before removing the fold_run prefix and installs the total at its last coordinate.
+rust/crates/fold-persisted/src/history/expiry_carries.rs	compact_below	shell	Groups admissions selected by folds and replaces a fold_run only after run_summary accumulates every key.
 rust/crates/fold-persisted/src/history/expiry_carries.rs	encode	shell	packs each carry with write_rows and write_origin, copying the signed wide coefficients in big-endian order
 rust/crates/fold-persisted/src/history/expiry_carries.rs	grouped_carries_at	shell	Reads one ordered prefix through its cut and folds qualifying summaries and the next boundary.
 rust/crates/fold-persisted/src/history/expiry_carries.rs	invalid	shell	attaches the corrupt section code to the supplied refusal
+rust/crates/fold-persisted/src/history/expiry_carries.rs	run_summary	shell	Traverses the original admissions with add_expiry, yielding no replacement if a key or representable sum is missing.
 rust/crates/fold-persisted/src/history/expiry_carries.rs	settle_erased_contribution	shell	gives back what `settle_erased_contribution_at`, `head` answer for its own arguments and fields
 rust/crates/fold-persisted/src/history/expiry_carries.rs	settle_erased_contribution_at	shell	Checks the live erase ending before settlement at its application coordinate.
 rust/crates/fold-persisted/src/history/expiry_carries.rs	settle_expiry_contribution	shell	gives back what `settle_expiry_contribution_at`, `head` answer for its own arguments and fields
@@ -15090,6 +15092,8 @@ rust/crates/fold-persisted/src/history/owner_counters.rs	trim_below	shell	trims 
 rust/crates/fold-persisted/src/history/owner_counters.rs	with_owner_counter_edit	shell	admits the families and folds the edit on a copy
 rust/crates/fold-persisted/src/history/owner_counters/wire.rs	decode_actor	shell	checks the fixed digest width before constructing the actor
 rust/crates/fold-persisted/src/history/owner_counters/wire.rs	decode_address	shell	requires the address and delegates to key validation and the tenure and actor readers
+rust/crates/fold-persisted/src/history/owner_counters/wire.rs	decode_image	shell	Requires the pending attempt and converts the wire state and amount through read_image.
+rust/crates/fold-persisted/src/history/owner_counters/wire.rs	decode_images	shell	Checks each revision with follows before entering the decoded image at its own version.
 rust/crates/fold-persisted/src/history/owner_counters/wire.rs	decode_owner_counter_add	shell	rebuilds the key and add from protobuf fields and calls Add::valid
 rust/crates/fold-persisted/src/history/owner_counters/wire.rs	decode_owner_counter_settlement	shell	Projects the oneof into read_action, requires the address and serving owner and calls Settlement::valid.
 rust/crates/fold-persisted/src/history/owner_counters/wire.rs	decode_tenure	shell	Maps the wire fields through read_tenure, reports its typed refusal and requires the owner with SNAPSHOT.required.
@@ -15098,7 +15102,7 @@ rust/crates/fold-persisted/src/history/owner_counters/wire.rs	encode_address	she
 rust/crates/fold-persisted/src/history/owner_counters/wire.rs	encode_owner_counter_add	shell	copies the window, scope, close time and amount into the protobuf
 rust/crates/fold-persisted/src/history/owner_counters/wire.rs	encode_owner_counter_settlement	shell	Projects the action through write_action and copies the address, revision and serving owner.
 rust/crates/fold-persisted/src/history/owner_counters/wire.rs	encode_tenure	shell	Packs the database, owner and epoch supplied by write_tenure.
-rust/crates/fold-persisted/src/history/owner_counters/wire.rs	try_decode	shell	the edit reader follows edit and the field decoders, the snapshot reader rebuilds histories through snapshot_address, follows and read_image
+rust/crates/fold-persisted/src/history/owner_counters/wire.rs	try_decode	shell	Decodes edits through step::edit and snapshot histories through snapshot_address and decode_images.
 rust/crates/fold-persisted/src/history/pins.rs	apply_cursor_pin	shell	expires the register, leaves a closed name out as `rejects` says, and enters what `fold_cursor_pin` answers
 rust/crates/fold-persisted/src/history/pins.rs	apply_pin	shell	refuses a window with `check_window`, expires the register, and has one arm for each answer of `judge`; `fold_pin` judges the rest
 rust/crates/fold-persisted/src/history/pins.rs	arm_fence	shell	register_step::is_earlier_fence decides; walks the arms of the request
