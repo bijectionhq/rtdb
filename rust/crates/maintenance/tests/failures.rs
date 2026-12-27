@@ -56,8 +56,7 @@ fn failure_json_has_typed_identity_and_sha256_without_raw_messages_or_arbitrary_
     let table = TableRef::new("public", "foo"); let output: TrieKey = "l01-rc-b00".parse().unwrap();
     let error = denied().with_context("endpoint", "https://user:secret@provider.invalid".into());
     let event = CompactionFailure::new(&table, &output, &error);
-    let mut bytes = Vec::new(); event.write_json_line(&mut bytes).unwrap();
-    assert_eq!(bytes.last(), Some(&b'\n'));
+    let bytes = serde_json::to_vec(&event).unwrap();
     let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(json["event"], "compaction_failed"); assert_eq!(json["table"], "public/foo");
     assert_eq!(json["output_trie_key"], "l01-rc-b00");
@@ -89,17 +88,6 @@ fn absent_messages_have_no_digest_and_empty_messages_hash_empty_bytes() {
     assert!(json.get("message").is_none());
     let empty = CompactionFailure::new(&table, &output, &Anomaly::from_code(rtdb_value::error::Code::new("test/error", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), ""));
     assert_eq!(empty.message_sha256.as_deref(), Some("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"));
-}
-
-#[test]
-fn json_sink_reports_write_errors_to_its_caller() {
-    struct Broken;
-    impl std::io::Write for Broken {
-        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> { Err(std::io::Error::other("sink closed")) }
-        fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
-    }
-    let event = CompactionFailure::new(&TableRef::new("public", "foo"), &"l01-rc-b00".parse().unwrap(), &denied());
-    assert!(event.write_json_line(Broken).is_err());
 }
 
 struct DenyUpload { local: bool, armed: AtomicBool, uploads: Mutex<Vec<ObjectKey>> }
@@ -200,7 +188,7 @@ async fn actual_metadata_upload_failure_preserves_storage_anomaly_and_emits_the_
         assert_eq!(event.table, "public/foo"); assert_eq!(event.output_trie_key, output.to_string());
         assert_eq!(event.object_key.as_deref(), Some(metadata_key.as_str())); assert_eq!(event.operation.as_deref(), Some("put_file"));
         assert!(event.permission_denied); assert_eq!(event.anomaly_category, AnomalyCategory::Forbidden);
-        let mut encoded = Vec::new(); event.write_json_line(&mut encoded).unwrap();
+        let encoded = serde_json::to_vec(&event).unwrap();
         assert!(!String::from_utf8(encoded).unwrap().contains("secret"));
         assert_eq!(memory.used_bytes(), 0); assert_eq!(std::fs::read_dir(temporary.path()).unwrap().count(), 0);
     }

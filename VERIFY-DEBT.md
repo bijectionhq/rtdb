@@ -896,6 +896,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- **refactor(maintenance): remove job owner and report failures through observe (unverified)**
+  Owes `cargo test --locked -p rtdb-maintenance --test failures`, JobRoot decoding tests and host incident registration checks and the affected static and proof gates.
+
 - **build(outbound): opt into Smithy and pin the workspace KMS SDK (unverified)**
   Owes  `cargo test --locked -p rtdb-outbound --features aws`, the default feature build, and the AWS provider builds and the affected static and proof gates.
 

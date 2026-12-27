@@ -51,8 +51,11 @@ pub const REWRITE_METRICS: [(&str, Code); 3] = [
     (UNREAD_CELL_TOTAL, crate::errors::UNREAD_CELL),
 ];
 
+const JOB_FAILED_TOTAL: &str = "rtdb_compaction_failed_total";
+
 /// Metric name and anomaly code of each other series, which the node that plans maintenance raises.
-pub const PLANNING_METRICS: [(&str, Code); 9] = [
+pub const PLANNING_METRICS: [(&str, Code); 10] = [
+    (JOB_FAILED_TOTAL, crate::errors::JOB_FAILED),
     (REWRITE_UNACCOUNTED_TOTAL, crate::errors::UNACCOUNTED),
     (PATCH_OUTGROWN_TOTAL, rtdb_ipc::errors::PATCHED_PAGE_OUTGROWN),
     (JOB_UNUSABLE_REPLY_TOTAL, crate::errors::UNUSABLE_REPLY),
@@ -74,7 +77,12 @@ impl CompactionIncidents {
 }
 
 impl CompactionObserver for CompactionIncidents {
-    fn failed(&self, failure: &CompactionFailure) { LoggingCompactionObserver.failed(failure); }
+    fn failed(&self, failure: &CompactionFailure) {
+        LoggingCompactionObserver.failed(failure);
+        self.0.record(Incident::new(JOB_FAILED_TOTAL, crate::errors::JOB_FAILED.name, format!(
+            "Compaction of {} into {} failed with {}", failure.table, failure.output_trie_key, failure.anomaly_code,
+        )));
+    }
 
     fn refused(&self, refused: &Refused) {
         let (metric, code) = match refused {

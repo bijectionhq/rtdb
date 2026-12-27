@@ -1,4 +1,3 @@
-use std::io::Write;
 use rtdb_catalog::PublishRecord;
 use rtdb_file_rewrite::findings::{MissedUnits, OutsideBounds};
 use rtdb_fold_persisted::catalog::BoundedCatalog;
@@ -46,11 +45,6 @@ impl CompactionFailure {
             permission_denied: error.is(&rtdb_blob::error::PERMISSION_DENIED.kind), message_sha256 }
     }
 
-    /// Writes one JSON object followed by a newline; write failures are returned to the caller.
-    pub fn write_json_line(&self, mut output: impl Write) -> std::io::Result<()> {
-        serde_json::to_writer(&mut output, self).map_err(std::io::Error::other)?;
-        output.write_all(b"\n")
-    }
 }
 
 /// A stored row with a cell that cannot be read, by its page in the file and its internal id.

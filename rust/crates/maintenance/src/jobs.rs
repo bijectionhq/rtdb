@@ -18,7 +18,6 @@
 //! `Renewed` once each upload has a claim to that end, and with nothing where it could not. A worker of an older build
 //! answers none, and its job is stopped before the first end.
 
-use rtdb_value::coord::HOME_OWNER;
 use async_trait::async_trait;
 use rtdb_value::schema::Schema;
 use rtdb_value::stated::Stated;
@@ -99,6 +98,7 @@ impl PlanningTurns {
 
 /// The published root a job was planned at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct JobRoot {
     /// Scheduling only. Workers replay this turn over the authenticated catalog.
     turn: u64,
@@ -113,21 +113,10 @@ pub struct JobRoot {
     /// see [`JobRoot::frontier`]. A request without it, every request of a database of one stream, reads as `None`.
     #[serde(default)]
     pub frontier: Option<u64>,
-    /// Preserves the legacy wire field of a Home job.
-    #[serde(default, deserialize_with = "home_job_owner")]
-    owner: Option<u32>,
     /// Keeper-witnessed microsecond expiry for live-epoch upload claims created while building this job.
     /// Zero means unbounded (reclaimed only once the writer epoch ends).
     #[serde(default)]
     pub upload_expires: u64,
-}
-
-fn home_job_owner<'de, D: serde::Deserializer<'de>>(source: D) -> std::result::Result<Option<u32>, D::Error> {
-    let owner = Option::<u32>::deserialize(source)?;
-    if owner.is_some_and(|owner| owner != HOME_OWNER) {
-        return Err(serde::de::Error::custom("The job root must name Home"));
-    }
-    Ok(owner)
 }
 
 impl JobRoot {
@@ -151,7 +140,6 @@ impl JobRoot {
         Self {
             turn: 0, through, digest, horizon, epoch,
             frontier: jobs_step::write_frontier(frontier, through),
-            owner: None,
             upload_expires: 0,
         }
     }
@@ -654,15 +642,14 @@ use std::sync::Mutex;
     }
 
     #[test]
-    fn a_home_job_root_keeps_its_wire_field_and_refuses_another_owner() {
+    fn job_roots_have_no_owner_field() {
         use rtdb_catalog::page_names::{database_id, root_name};
 
         let db = uuid::Uuid::from_bytes([5; 16]);
         let home = JobRoot::covering(9, 9, [2; 32], Timestamp::MIN, 1);
         assert_eq!(home.top_page(db), root_name(database_id(db), rtdb_value::coord::Lsn(9)));
         let mut wire = serde_json::to_value(home).unwrap();
-        assert!(wire["owner"].is_null());
-        wire.as_object_mut().unwrap().remove("owner");
+        assert!(wire.get("owner").is_none());
         assert_eq!(serde_json::from_value::<JobRoot>(wire.clone()).unwrap(), home);
         wire["owner"] = serde_json::json!(2);
         assert!(serde_json::from_value::<JobRoot>(wire).is_err());
