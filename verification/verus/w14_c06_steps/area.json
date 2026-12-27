@@ -52,17 +52,17 @@
     "proof::bucket_step::stacks_charge": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
     "proof::bucket_step::answer_charge": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
     "proof::bucket_step::answer_release": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
-    "proof::served_step::needs_claim": "rust/crates/log/src/served/served_step.rs",
-    "proof::served_step::standing_lapsed": "rust/crates/log/src/served/served_step.rs",
-    "proof::served_step::same_segment": "rust/crates/log/src/served/served_step.rs",
-    "proof::served_step::left_to_settler": "rust/crates/log/src/served/served_step.rs",
-    "proof::served_step::cancelled": "rust/crates/log/src/served/served_step.rs",
-    "proof::served_step::owes": "rust/crates/log/src/served/served_step.rs",
-    "proof::served_step::takes_log": "rust/crates/log/src/served/served_step.rs",
-    "proof::served_step::waits_again": "rust/crates/log/src/served/served_step.rs",
-    "proof::served_step::wait_budget": "rust/crates/log/src/served/served_step.rs",
-    "proof::served_step::fits_wait_budget": "rust/crates/log/src/served/served_step.rs",
-    "proof::served_step::database_bytes": "rust/crates/log/src/served/served_step.rs",
+    "proof::served_step::needs_claim": "rust/crates/served/src/served/served_step.rs",
+    "proof::served_step::standing_lapsed": "rust/crates/served/src/served/served_step.rs",
+    "proof::served_step::same_segment": "rust/crates/served/src/served/served_step.rs",
+    "proof::served_step::left_to_settler": "rust/crates/served/src/served/served_step.rs",
+    "proof::served_step::cancelled": "rust/crates/served/src/served/served_step.rs",
+    "proof::served_step::owes": "rust/crates/served/src/served/served_step.rs",
+    "proof::served_step::takes_log": "rust/crates/served/src/served/served_step.rs",
+    "proof::served_step::waits_again": "rust/crates/served/src/served/served_step.rs",
+    "proof::served_step::wait_budget": "rust/crates/served/src/served/served_step.rs",
+    "proof::served_step::fits_wait_budget": "rust/crates/served/src/served/served_step.rs",
+    "proof::served_step::database_bytes": "rust/crates/served/src/served/served_step.rs",
     "proof::registry_step::shard_of": "rust/crates/telemetry/src/metrics/registry_step.rs",
     "proof::registry_step::has_room": "rust/crates/telemetry/src/metrics/registry_step.rs",
     "proof::registry_step::sample_bytes": "rust/crates/telemetry/src/metrics/registry_step.rs",
@@ -642,14 +642,14 @@
       "defect": "Serves the first position of a segment without a claim.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/served/served_step.rs",
+          "file": "rust/crates/served/src/served/served_step.rs",
           "find": "{ position >= base }",
           "replace": "{ position > base }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/served/served_step.rs",
+          "file": "rust/crates/served/src/served/served_step.rs",
           "function": "needs_claim",
           "category": "postcondition not satisfied"
         }
@@ -659,14 +659,14 @@
       "defect": "Lets a claim that this process keeps lapse.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/served/served_step.rs",
+          "file": "rust/crates/served/src/served/served_step.rs",
           "find": "{ !own && !leased }",
           "replace": "{ !leased }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/served/served_step.rs",
+          "file": "rust/crates/served/src/served/served_step.rs",
           "function": "standing_lapsed",
           "category": "postcondition not satisfied"
         }
@@ -676,14 +676,14 @@
       "defect": "Takes an earlier segment for the one asked.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/served/served_step.rs",
+          "file": "rust/crates/served/src/served/served_step.rs",
           "find": "{ named == asked }",
           "replace": "{ named <= asked }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/served/served_step.rs",
+          "file": "rust/crates/served/src/served/served_step.rs",
           "function": "same_segment",
           "category": "postcondition not satisfied"
         }
@@ -693,14 +693,14 @@
       "defect": "Wakes the settler after an answer that was taken.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/served/served_step.rs",
+          "file": "rust/crates/served/src/served/served_step.rs",
           "find": "{ refused && broken }",
           "replace": "{ broken }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/served/served_step.rs",
+          "file": "rust/crates/served/src/served/served_step.rs",
           "function": "left_to_settler",
           "category": "postcondition not satisfied"
         }
@@ -710,14 +710,14 @@
       "defect": "Leaves a cancelled open to nobody.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/served/served_step.rs",
+          "file": "rust/crates/served/src/served/served_step.rs",
           "find": "{ !judged }",
           "replace": "{ judged }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/served/served_step.rs",
+          "file": "rust/crates/served/src/served/served_step.rs",
           "function": "cancelled",
           "category": "postcondition not satisfied"
         }
@@ -727,14 +727,14 @@
       "defect": "Forgets a walk that is owed.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/served/served_step.rs",
+          "file": "rust/crates/served/src/served/served_step.rs",
           "find": "{ records != 0 || walks != 0 }",
           "replace": "{ records != 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/served/served_step.rs",
+          "file": "rust/crates/served/src/served/served_step.rs",
           "function": "owes",
           "category": "postcondition not satisfied"
         }
@@ -744,14 +744,14 @@
       "defect": "Leaves a break on a node that owes nothing.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/served/served_step.rs",
+          "file": "rust/crates/served/src/served/served_step.rs",
           "find": "{ broken || records != 0 }",
           "replace": "{ records != 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/served/served_step.rs",
+          "file": "rust/crates/served/src/served/served_step.rs",
           "function": "takes_log",
           "category": "postcondition not satisfied"
         }
@@ -761,14 +761,14 @@
       "defect": "Waits a fifth time.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/served/served_step.rs",
+          "file": "rust/crates/served/src/served/served_step.rs",
           "find": "{ waited < SILENT_WAITS }",
           "replace": "{ waited <= SILENT_WAITS }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/served/served_step.rs",
+          "file": "rust/crates/served/src/served/served_step.rs",
           "function": "waits_again",
           "category": "postcondition not satisfied"
         }
@@ -778,14 +778,14 @@
       "defect": "Leaves no budget for the last of the allowed waits.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/served/served_step.rs",
+          "file": "rust/crates/served/src/served/served_step.rs",
           "find": "{ full_us as u128 * 4 }",
           "replace": "{ full_us as u128 * 3 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/served/served_step.rs",
+          "file": "rust/crates/served/src/served/served_step.rs",
           "function": "wait_budget",
           "category": "postcondition not satisfied"
         }
@@ -795,14 +795,14 @@
       "defect": "Refuses the full keeper interval when it exactly fits the sleep budget.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/served/served_step.rs",
+          "file": "rust/crates/served/src/served/served_step.rs",
           "find": "wait <= budget - spent",
           "replace": "wait < budget - spent"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/served/served_step.rs",
+          "file": "rust/crates/served/src/served/served_step.rs",
           "function": "fits_wait_budget",
           "category": "postcondition not satisfied"
         }
@@ -812,14 +812,14 @@
       "defect": "Gives every node the same served log.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/served/served_step.rs",
+          "file": "rust/crates/served/src/served/served_step.rs",
           "find": "    id\n}",
           "replace": "    [0u8; 16]\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/served/served_step.rs",
+          "file": "rust/crates/served/src/served/served_step.rs",
           "function": "database_bytes",
           "category": "postcondition not satisfied"
         }

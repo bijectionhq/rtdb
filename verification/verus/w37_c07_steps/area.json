@@ -2,8 +2,8 @@
   "summary": "Pure decisions for the replies of a hosted database, the seat and the record shapes of a served log, and the key of a request.",
   "caller_sources": [
     "rust/crates/client/src/answers.rs",
-    "rust/crates/log/src/served/journal/rule.rs",
-    "rust/crates/log/src/served/ledger/codec.rs",
+    "rust/crates/served/src/served/journal/rule.rs",
+    "rust/crates/served/src/served/ledger/codec.rs",
     "rust/crates/domain/src/retry_identity/idempotency.rs"
   ],
   "flags": [
@@ -20,21 +20,21 @@
     "proof::answers_step::ruling": "rust/crates/client/src/answers/answers_step.rs",
     "proof::answers_step::stands": "rust/crates/client/src/answers/answers_step.rs",
     "proof::answers_step::fate": "rust/crates/client/src/answers/answers_step.rs",
-    "proof::rule_step::owns": "rust/crates/log/src/served/journal/rule/rule_step.rs",
-    "proof::rule_step::takes": "rust/crates/log/src/served/journal/rule/rule_step.rs",
-    "proof::rule_step::asks_nothing": "rust/crates/log/src/served/journal/rule/rule_step.rs",
-    "proof::rule_step::room": "rust/crates/log/src/served/journal/rule/rule_step.rs",
-    "proof::rule_step::seat_after": "rust/crates/log/src/served/journal/rule/rule_step.rs",
-    "proof::rule_step::takes_seat": "rust/crates/log/src/served/journal/rule/rule_step.rs",
-    "proof::codec_step::kind": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
-    "proof::codec_step::length": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
-    "proof::codec_step::holds_fields": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
-    "proof::codec_step::is_served": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
-    "proof::codec_step::shape": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
-    "proof::codec_step::put_word": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
-    "proof::codec_step::put_id": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
-    "proof::codec_step::read_word": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
-    "proof::codec_step::read_id": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
+    "proof::rule_step::owns": "rust/crates/served/src/served/journal/rule/rule_step.rs",
+    "proof::rule_step::takes": "rust/crates/served/src/served/journal/rule/rule_step.rs",
+    "proof::rule_step::asks_nothing": "rust/crates/served/src/served/journal/rule/rule_step.rs",
+    "proof::rule_step::room": "rust/crates/served/src/served/journal/rule/rule_step.rs",
+    "proof::rule_step::seat_after": "rust/crates/served/src/served/journal/rule/rule_step.rs",
+    "proof::rule_step::takes_seat": "rust/crates/served/src/served/journal/rule/rule_step.rs",
+    "proof::codec_step::kind": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
+    "proof::codec_step::length": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
+    "proof::codec_step::holds_fields": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
+    "proof::codec_step::is_served": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
+    "proof::codec_step::shape": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
+    "proof::codec_step::put_word": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
+    "proof::codec_step::put_id": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
+    "proof::codec_step::read_word": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
+    "proof::codec_step::read_id": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
     "proof::idempotency_step::has_length": "rust/crates/domain/src/retry_identity/idempotency/idempotency_step.rs",
     "proof::idempotency_step::has_content": "rust/crates/domain/src/retry_identity/idempotency/idempotency_step.rs",
     "proof::idempotency_step::is_key": "rust/crates/domain/src/retry_identity/idempotency/idempotency_step.rs",
@@ -155,14 +155,14 @@
       "defect": "Takes a writer of another pool.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/served/journal/rule/rule_step.rs",
+          "file": "rust/crates/served/src/served/journal/rule/rule_step.rs",
           "find": "    consistent && database && pool && head\n}",
           "replace": "    consistent && database && head\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/served/journal/rule/rule_step.rs",
+          "file": "rust/crates/served/src/served/journal/rule/rule_step.rs",
           "function": "owns",
           "category": "postcondition not satisfied"
         }
@@ -172,14 +172,14 @@
       "defect": "Takes a writer whatever head it names.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/served/journal/rule/rule_step.rs",
+          "file": "rust/crates/served/src/served/journal/rule/rule_step.rs",
           "find": "    own && reported\n}",
           "replace": "    own\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/served/journal/rule/rule_step.rs",
+          "file": "rust/crates/served/src/served/journal/rule/rule_step.rs",
           "function": "takes",
           "category": "postcondition not satisfied"
         }
@@ -189,14 +189,14 @@
       "defect": "Skips an append that has records.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/served/journal/rule/rule_step.rs",
+          "file": "rust/crates/served/src/served/journal/rule/rule_step.rs",
           "find": "    records == 0\n}",
           "replace": "    records != 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/served/journal/rule/rule_step.rs",
+          "file": "rust/crates/served/src/served/journal/rule/rule_step.rs",
           "function": "asks_nothing",
           "category": "postcondition not satisfied"
         }
@@ -206,14 +206,14 @@
       "defect": "Leaves the next append at the position of this one.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/served/journal/rule/rule_step.rs",
+          "file": "rust/crates/served/src/served/journal/rule/rule_step.rs",
           "find": "        Room::Next(next + records)\n",
           "replace": "        Room::Next(next)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/served/journal/rule/rule_step.rs",
+          "file": "rust/crates/served/src/served/journal/rule/rule_step.rs",
           "function": "room",
           "category": "postcondition not satisfied"
         }
@@ -223,14 +223,14 @@
       "defect": "Keeps the seat after an append whose outcome is unknown.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/served/journal/rule/rule_step.rs",
+          "file": "rust/crates/served/src/served/journal/rule/rule_step.rs",
           "find": "pub(crate) fn seat_after(ended: Ended) -> Seat {\n    match ended {\n        Ended::Acknowledged => Seat::Advance,\n        Ended::Expired => Seat::Reseal,\n        Ended::Unproved | Ended::Failed => Seat::Gone,",
           "replace": "pub(crate) fn seat_after(ended: Ended) -> Seat {\n    match ended {\n        Ended::Acknowledged => Seat::Advance,\n        Ended::Expired | Ended::Unproved => Seat::Reseal,\n        Ended::Failed => Seat::Gone,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/served/journal/rule/rule_step.rs",
+          "file": "rust/crates/served/src/served/journal/rule/rule_step.rs",
           "function": "seat_after",
           "category": "postcondition not satisfied"
         }
@@ -240,14 +240,14 @@
       "defect": "Takes a segment that begins at another position.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/served/journal/rule/rule_step.rs",
+          "file": "rust/crates/served/src/served/journal/rule/rule_step.rs",
           "find": "    own && base == next\n}",
           "replace": "    own\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/served/journal/rule/rule_step.rs",
+          "file": "rust/crates/served/src/served/journal/rule/rule_step.rs",
           "function": "takes_seat",
           "category": "postcondition not satisfied"
         }
@@ -257,14 +257,14 @@
       "defect": "Writes a revocation as a keep.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
+          "file": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
           "find": "        Shape::Revoked => REVOKED,",
           "replace": "        Shape::Revoked => KEPT,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
+          "file": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
           "function": "kind",
           "category": "postcondition not satisfied"
         }
@@ -274,14 +274,14 @@
       "defect": "Leaves the position out of the length of a claim.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
+          "file": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
           "find": "        Shape::Claim => CLAIM_LEN,",
           "replace": "        Shape::Claim => END_LEN,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
+          "file": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
           "function": "length",
           "category": "postcondition not satisfied"
         }
@@ -291,14 +291,14 @@
       "defect": "Reads a record that ends within its fields.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
+          "file": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
           "find": "    len >= END_LEN\n",
           "replace": "    len >= HEADER_LEN\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
+          "file": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
           "function": "holds_fields",
           "category": "postcondition not satisfied"
         }
@@ -308,14 +308,14 @@
       "defect": "Reads a record of another format.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
+          "file": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
           "find": "    format == SERVED_FORMAT\n",
           "replace": "    format <= SERVED_FORMAT\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
+          "file": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
           "function": "is_served",
           "category": "postcondition not satisfied"
         }
@@ -325,14 +325,14 @@
       "defect": "Reads a revocation as a keep.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
+          "file": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
           "find": "        (REVOKED, END_LEN) => Some(Shape::Revoked),",
           "replace": "        (REVOKED, END_LEN) => Some(Shape::Kept),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
+          "file": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
           "function": "shape",
           "category": "postcondition not satisfied"
         }
@@ -342,14 +342,14 @@
       "defect": "Writes the lowest byte twice.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
+          "file": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
           "find": "        ((n >> 8) & 0xff) as u8,",
           "replace": "        (n & 0xff) as u8,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
+          "file": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
           "function": "put_word",
           "category": "postcondition not satisfied"
         }
@@ -359,14 +359,14 @@
       "defect": "Writes the low half of an ID twice.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
+          "file": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
           "find": "    put_word(out, (id >> 64) as u64);",
           "replace": "    put_word(out, id as u64);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
+          "file": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
           "function": "put_id",
           "category": "postcondition not satisfied"
         }
@@ -376,14 +376,14 @@
       "defect": "Reads every word as zero.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
+          "file": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
           "find": "    field.copy_from_slice(bytes);\n    u64::from_le_bytes(field)",
           "replace": "    field.copy_from_slice(bytes);\n    0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
+          "file": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
           "function": "read_word",
           "category": "postcondition not satisfied"
         }
@@ -393,14 +393,14 @@
       "defect": "Drops the high half of an ID.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
+          "file": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
           "find": "    (low as u128) | ((high as u128) << 64)\n}",
           "replace": "    low as u128\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
+          "file": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
           "function": "read_id",
           "category": "postcondition not satisfied"
         }

@@ -2813,8 +2813,8 @@ mod tests {
 
     #[test]
     fn scoped_reopen_replays_served_records_without_opening_them_as_frames() {
-        use crate::served::{Revocations, node_served_log};
-        use crate::served::ServedClaim;
+        use crate::served::node_served_log;
+        use rtdb_served::served::ServedClaim;
 
         with_scoped_cell(async |cell| {
             let scope = cell.scope();
@@ -2823,7 +2823,7 @@ mod tests {
                 let (log, registers) = cell.scoped_handle(1);
                 let address = registers.served_database(&log, NodeId(1)).unwrap();
                 assert_eq!(address, served);
-                (Revocations::over(
+                (rtdb_served::served::Revocations::<crate::served::LogDomain>::over(
                     log.clone(), log.clone(), address, cell.verifier(), log.monotonic().clone(), logkeeper_contract::ClockBounds::DEFAULT,
                 ), registers)
             };
@@ -2869,26 +2869,26 @@ mod tests {
 
     #[test]
     fn replacing_the_node_cannot_carry_an_opaque_cut_across_an_empty_roll() {
-        use crate::served::ServedClaim;
+        use rtdb_served::served::ServedClaim;
 
         with_scoped_cell(async |cell| {
             let (log, registers) = cell.scoped_handle(1);
             let served = registers.served_database(&log, NodeId(1)).unwrap();
-            let ledger = crate::served::Revocations::over(
+            let ledger = rtdb_served::served::Revocations::<crate::served::LogDomain>::over(
                 log.clone(), log.clone(), served.clone(), cell.verifier(), log.monotonic().clone(), logkeeper_contract::ClockBounds::DEFAULT,
             );
             ledger.serve(Uuid::from_u128(42), SegmentId(5), Lsn(1), ServedClaim { position: Lsn(3) }).await.unwrap();
             drop(ledger);
             tokio::time::advance(cell.quiet() * 2).await;
             let (owner, _) = cell.scoped_handle(1);
-            let reopened = crate::served::Revocations::over(
+            let reopened = rtdb_served::served::Revocations::<crate::served::LogDomain>::over(
                 owner.clone(), owner.clone(), served.clone(), cell.verifier(), owner.monotonic().clone(), logkeeper_contract::ClockBounds::DEFAULT,
             );
             assert_eq!(reopened.open().await.unwrap(), vec![Uuid::from_u128(42)]);
             drop(reopened);
             tokio::time::advance(cell.quiet() * 2).await;
             let (owner, _) = cell.scoped_handle(1);
-            let rolled = crate::served::Revocations::over(
+            let rolled = rtdb_served::served::Revocations::<crate::served::LogDomain>::over(
                 owner.clone(), owner.clone(), served.clone(), cell.verifier(), owner.monotonic().clone(), logkeeper_contract::ClockBounds::DEFAULT,
             );
             assert_eq!(rolled.open().await.unwrap(), vec![Uuid::from_u128(42)]);
@@ -2920,7 +2920,7 @@ mod tests {
             let (log, registers) = cell.scoped_handle(1);
             let served = registers.served_database(&log, NodeId(1)).unwrap();
             let probe = crate::probe::node_probe_log(scope.cell.clone(), scope.pool.clone(), NodeId(1));
-            let ledger = crate::served::Revocations::over(
+            let ledger = rtdb_served::served::Revocations::<crate::served::LogDomain>::over(
                 log.clone(), log.clone(), served.clone(), cell.verifier(), log.monotonic().clone(), logkeeper_contract::ClockBounds::DEFAULT,
             );
             ledger.open().await.unwrap();

@@ -18,7 +18,7 @@ pub(super) fn walks_on(steps: usize, limit: usize) -> Option<usize> {
 }
 
 /// The claims of a node after its settlements.
-pub(crate) enum Open {
+pub enum Open {
     Settled,
     /// Every open claim is on a segment that its database's head still names, so nothing decides it yet.
     Waiting,
@@ -32,7 +32,7 @@ pub(crate) enum Open {
         out is Settled <==> open_count == 0,
         out is Waiting <==> open_count > 0 && unended == open_count,
 ))]
-pub(crate) fn open(open_count: usize, unended: usize) -> Open {
+pub fn open(open_count: usize, unended: usize) -> Open {
     if open_count == 0 {
         Open::Settled
     } else if unended >= open_count {

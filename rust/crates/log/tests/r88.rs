@@ -96,7 +96,17 @@ async fn a_returning_quorum_cannot_serve_above_a_recorded_loss_after_restart() {
     use logkeeper_contract::{
         Birth, EndCause, Ending, Head, LossEvidence, Lsn, Next, Record, Refusal, SealEnvelope, WriteError, root_digest,
     };
-    use rtdb_log::{log_address, served::{Revocations, ServedClaim, node_served_log}};
+    use rtdb_log::{log_address, served::{LogDomain, node_served_log}};
+    use rtdb_served::served::{ClaimDomain, Failure, Revocations, ServedClaim};
+    use rtdb_domain::placement::DbRef;
+
+    struct Harness;
+    impl ClaimDomain for Harness {
+        type Checked<'a> = (&'a DbRef, &'a Head);
+        fn checked<'a>(checked: Self::Checked<'a>) -> (&'a DbRef, &'a Head) { checked }
+        fn address(db: &DbRef) -> logkeeper_contract::LogRef { LogDomain::address(db) }
+        fn failure(error: Failure) -> rtdb_value::error::Anomaly { LogDomain::failure(error) }
+    }
 
     let data = KeeperHarness::new();
     let log = data.log_ref(71);
@@ -116,7 +126,7 @@ async fn a_returning_quorum_cannot_serve_above_a_recorded_loss_after_restart() {
     let reopen = || {
         let log = Arc::new(journal.node(2));
         let served = node_served_log(place.cell.clone(), place.pool.clone(), log.node());
-        Revocations::over(
+        Revocations::<Harness>::over(
             log.clone(), log.clone(), served, journal.verifier(), log.monotonic().clone(), logkeeper_contract::ClockBounds::DEFAULT,
         )
     };
@@ -136,7 +146,7 @@ async fn a_returning_quorum_cannot_serve_above_a_recorded_loss_after_restart() {
     else { panic!("a declared loss ends the log as lost") };
     assert_eq!(ended.value.recorded(), Lsn(0), "nothing before a checkpoint is durable");
     certificate.verify(&segment, hot.version, data.verifier().now()).unwrap();
-    process.settle(&db, &ended.value);
+    process.settle((&db, &ended.value));
     assert!(process.raised().is_empty());
     process.settle_owed(&client).await.unwrap();
     let raised = process.raised();
@@ -151,7 +161,7 @@ async fn a_returning_quorum_cannot_serve_above_a_recorded_loss_after_restart() {
     assert!(restarted.open().await.unwrap().is_empty());
     let observed = data.node(3).head(&log).await.unwrap().unwrap();
     assert_eq!(observed, ended);
-    restarted.settle(&db, &observed.value);
+    restarted.settle((&db, &observed.value));
     restarted.settle_owed(&client).await.unwrap();
     let refused = restarted.serve(db.db, segment.id, segment.genesis.base, claim).await.unwrap_err();
     assert_eq!(refused.code, rtdb_log::errors::REFUSED_FORBIDDEN);

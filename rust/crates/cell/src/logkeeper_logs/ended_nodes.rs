@@ -19,7 +19,8 @@ use rtdb_effects::HeldSince;
 use rtdb_effects::plan::{drive, lent};
 use rtdb_log::PoolLog;
 use rtdb_log::ended_node::{Claims, EndedNodeLogs, NodeLog, Standing};
-use rtdb_log::served::Revocations;
+use rtdb_log::served::LogDomain;
+use rtdb_served::served::Revocations;
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_store::register::{Cell, NodeId, Pool};
 use rtdb_unit_store::unit_store::UnitStore;
@@ -46,7 +47,7 @@ const TOLD_AFTER: Duration = Duration::from_secs(3600);
 struct Ended {
     since: HeldSince,
     /// Opened once, so a pass that only waits rolls no log.
-    logs: Option<(EndedNodeLogs, Revocations)>,
+    logs: Option<(EndedNodeLogs, Revocations<LogDomain>)>,
     stuck: Option<HeldSince>,
     told: bool,
     /// Reconsider a permanent refusal only under a new assignment or operator decision.
@@ -201,7 +202,7 @@ impl EndedNodes {
         ended_nodes_step::settled(end, failure)
     }
 
-    async fn carry_out(&self, node: &NodeId, logs: &EndedNodeLogs, claims: &Revocations, act: Act) -> Result<Told> {
+    async fn carry_out(&self, node: &NodeId, logs: &EndedNodeLogs, claims: &Revocations<LogDomain>, act: Act) -> Result<Told> {
         Ok(match act {
             Act::Look { log } => found(logs.standing(named(log)).await?),
             Act::Spend { log } => ended_nodes_step::answer(logs.spend(named(log)).await?, Told::Spent, Told::Open),
@@ -258,7 +259,7 @@ fn claimed(claims: Claims) -> Told {
     }
 }
 
-async fn end_served(node: &NodeId, logs: &EndedNodeLogs, claims: &Revocations, given_up: bool) -> Result<Told> {
+async fn end_served(node: &NodeId, logs: &EndedNodeLogs, claims: &Revocations<LogDomain>, given_up: bool) -> Result<Told> {
     if given_up {
         let open = claims.open_databases();
         tracing::warn!(node = %node.as_str(), databases = ?open, "An operator gave up what the served log of an ended node still held");

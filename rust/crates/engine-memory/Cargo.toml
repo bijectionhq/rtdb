@@ -12,6 +12,7 @@ description = "One SQL database in the memory of its process, over in-process ke
 sim = ["rtdb-engine/sim", "rtdb-log/sim"]
 
 [dependencies]
+rtdb-served.workspace = true
 rtdb-recovery-proof.workspace = true
 rtdb-store.workspace = true
 rtdb-attachment.workspace = true

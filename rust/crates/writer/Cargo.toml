@@ -71,6 +71,7 @@ uuid.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+rtdb-served.workspace = true
 rtdb-erase-ledger = { workspace = true, features = ["test-support"] }
 rtdb-catalog = { workspace = true, features = ["test-support"] }
 rtdb-schema-vocab.workspace = true

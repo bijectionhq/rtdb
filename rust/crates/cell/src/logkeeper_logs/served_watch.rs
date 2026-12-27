@@ -16,7 +16,8 @@ use logkeeper_contract::SegmentId;
 use logkeeper_effects::Monotonic;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_effects::HeldSince;
-use rtdb_log::served::{Break, Revocations};
+use rtdb_log::served::LogDomain;
+use rtdb_served::served::{Break, Revocations};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_value::error::Result;
 
@@ -39,13 +40,13 @@ struct Seen {
 /// Active Object: the breaks of this node's served log, by its own clock.
 pub struct ServedLogWatch {
     node: String,
-    revocations: Arc<Revocations>,
+    revocations: Arc<Revocations<LogDomain>>,
     clock: Arc<dyn Monotonic>,
     seen: parking_lot::Mutex<Option<Seen>>,
 }
 
 impl ServedLogWatch {
-    pub fn new(node: String, revocations: Arc<Revocations>, clock: Arc<dyn Monotonic>) -> Self {
+    pub fn new(node: String, revocations: Arc<Revocations<LogDomain>>, clock: Arc<dyn Monotonic>) -> Self {
         Self { node, revocations, clock, seen: parking_lot::Mutex::new(None) }
     }
 

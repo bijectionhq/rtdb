@@ -425,7 +425,7 @@ pub fn write_error(error: WriteError) -> Anomaly {
 ///
 /// An open head must name this database, its exact segment and the writer of that genesis.
 /// Checks `head`, a head of `log`'s database, and settles by it every tail of the database this process served before
-/// its end was recorded ([`crate::served::Revocations::settle`]): only a checked head names a loss's frontier.
+/// its end was recorded ([`rtdb_served::served::Revocations::settle`]): only a checked head names a loss's frontier.
 pub fn checked_head(log: &DatabaseLog, head: &Head) -> Result<()> {
     log.check_head(head).map_err(basis_refused)?;
     log.claims().settle(&log.db, head);

@@ -3914,6 +3914,7 @@ dependencies = [
  "rtdb-recovery-proof",
  "rtdb-row-deadlines",
  "rtdb-seal-history",
+ "rtdb-served",
  "rtdb-store",
  "rtdb-trust",
  "rtdb-tx",
@@ -4560,6 +4561,7 @@ dependencies = [
  "rtdb-reclaim-ledger",
  "rtdb-recovery-proof",
  "rtdb-row-deadlines",
+ "rtdb-served",
  "rtdb-session",
  "rtdb-store",
  "rtdb-trust",
@@ -5504,6 +5506,7 @@ dependencies = [
  "rtdb-history",
  "rtdb-reclaim",
  "rtdb-scratch",
+ "rtdb-served",
  "rtdb-store",
  "rtdb-value",
  "serde",
@@ -6143,6 +6146,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-served"
+version = "0.1.0"
+dependencies = [
+ "bijection-effects",
+ "bytes",
+ "futures",
+ "logkeeper-contract",
+ "logkeeper-law",
+ "logkeeper-testkit",
+ "parking_lot",
+ "rtdb-domain",
+ "rtdb-effects",
+ "rtdb-value",
+ "sha2 0.10.9",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "rtdb-session"
 version = "0.1.0"
 dependencies = [
@@ -6749,6 +6772,7 @@ dependencies = [
  "rtdb-row-deadlines",
  "rtdb-schema-vocab",
  "rtdb-scratch",
+ "rtdb-served",
  "rtdb-store",
  "rtdb-text-epochs",
  "rtdb-token-issuer",

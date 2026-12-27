@@ -27,7 +27,8 @@ use crate::log_address::{log_id, log_ref};
 use crate::node_heads::NodeHeads;
 use crate::probe::node_probe_log;
 use crate::scoped_head::ScopedHeadRegisters;
-use crate::served::{Revocations, Silence, fence_wait, node_served_log, served_step, settle_step};
+use crate::served::{CheckedHead, LogDomain, node_served_log};
+use rtdb_served::served::{Revocations, Silence, fence_wait, served_step, settle_step};
 use crate::unborn::{RetireUnborn, RetireUnbornOutcome};
 use covered_end::covered_end;
 
@@ -122,8 +123,8 @@ impl EndedNodeLogs {
     }
 
     /// The node's claims. Opening them takes the served log over from the ended node, and tells every incident in it.
-    pub fn claims(&self) -> Revocations {
-        Revocations::over(
+    pub fn claims(&self) -> Revocations<LogDomain> {
+        Revocations::<LogDomain>::over(
             self.heads.clone(), Arc::clone(&self.client) as Arc<dyn HeadReads>, self.heads.served().clone(), self.client.shared_evidence_verifier(),
             self.client.monotonic().clone(), self.silence.bounds,
         )
@@ -132,7 +133,7 @@ impl EndedNodeLogs {
 
     /// Decides the open claims of `claims` by the heads of their databases, which `pool` reads. An error says that the log
     /// itself could not be opened or written.
-    pub async fn settle(&self, claims: &Revocations, pool: &crate::PoolLog) -> Result<Claims> {
+    pub async fn settle(&self, claims: &Revocations<LogDomain>, pool: &crate::PoolLog) -> Result<Claims> {
         let unended = self.read_claims(claims, pool).await?;
         self.settle_history(claims, pool).await?;
         let open = claims.open_databases();
@@ -144,7 +145,7 @@ impl EndedNodeLogs {
         })
     }
 
-    async fn read_claims(&self, claims: &Revocations, pool: &crate::PoolLog) -> Result<std::collections::BTreeSet<uuid::Uuid>> {
+    async fn read_claims(&self, claims: &Revocations<LogDomain>, pool: &crate::PoolLog) -> Result<std::collections::BTreeSet<uuid::Uuid>> {
         let mut unended = std::collections::BTreeSet::new();
         for db in claims.open().await? {
             let log = pool.database(db);
@@ -155,7 +156,7 @@ impl EndedNodeLogs {
             match read {
                 Ok(head) => {
                     if claims.only_unended(log_id(db), &head.value) { unended.insert(db); }
-                    claims.settle(&log.db, &head.value);
+                    claims.settle(CheckedHead(&log.db, &head.value));
                 }
                 Err(refusal) => tracing::warn!(%db, %refusal, "The head of a database that an ended node read could not be read"),
             }
@@ -163,7 +164,7 @@ impl EndedNodeLogs {
         Ok(unended)
     }
 
-    async fn settle_history(&self, claims: &Revocations, pool: &crate::PoolLog) -> Result<()> {
+    async fn settle_history(&self, claims: &Revocations<LogDomain>, pool: &crate::PoolLog) -> Result<()> {
         let mut round = 0;
         while ended_node_step::settle_more(round, SETTLE_ROUNDS) {
             if !claims.owes() { break; }
@@ -183,7 +184,7 @@ impl EndedNodeLogs {
     ///
     /// The seal names the version that was read and the last position that was replayed, so a claim that another process
     /// added after the replay refuses it.
-    pub async fn end_served(&self, claims: &Revocations, given_up: bool) -> Result<bool> {
+    pub async fn end_served(&self, claims: &Revocations<LogDomain>, given_up: bool) -> Result<bool> {
         if !ended_node_step::same_served_log(claims.database().as_u128(), self.heads.served().db.as_u128()) {
             return Err(crate::log_error(Refusal::InvalidBasis));
         }

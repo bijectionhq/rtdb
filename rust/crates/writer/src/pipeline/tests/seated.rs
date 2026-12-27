@@ -102,7 +102,7 @@ impl Mem {
         let claims = self.1.lock().unwrap().entry(key).or_insert_with(|| {
             let log = Arc::new(self.handle(key));
             let served = rtdb_log::served::node_served_log(scope().cell, scope().pool, NodeId(u128::from(key[0])));
-            rtdb_log::served::ClaimKeeper::Own(Arc::new(rtdb_log::served::Revocations::over(
+            rtdb_log::served::ClaimKeeper::Own(Arc::new(rtdb_served::served::Revocations::<rtdb_log::served::LogDomain>::over(
                 log.clone(), log, served, verifier.clone(), monotonic.clone(), clock_bounds,
             )))
         }).clone();

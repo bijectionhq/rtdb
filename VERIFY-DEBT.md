@@ -978,6 +978,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - **refactor(identity): inject deployment entropy for process and issuer keys (unverified)**
   Owes crypto P-256 import and signing, identity entropy replay, issuance, TLS and renewal contract tests and the affected static and proof gates.
+
+- **refactor(served): own revocation replay behind checked head evidence (unverified)**
+  Owes targeted served journal, replay, loss, R88 and ended-node tests and the affected static and proof gates.
 - **refactor(maintenance): remove job owner and report failures through observe (unverified)**
   Owes `cargo test --locked -p rtdb-maintenance --test failures`, JobRoot decoding tests and host incident registration checks and the affected static and proof gates.
 

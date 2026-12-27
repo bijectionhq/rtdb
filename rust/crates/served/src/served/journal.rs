@@ -234,7 +234,7 @@ mod tests {
     use logkeeper_contract::{EvidenceVerifier, LogId, NodeId, SegmentId, UnknownCause};
     use logkeeper_testkit::MemoryLog;
 
-    use crate::{log_address, memory::named};
+    use crate::served::{ClaimDomain, tests::{Memory, named}};
 
     use super::{Arc, Bytes, HeadReads, Heads, LogRef, Lsn, Record, Refusal, Replay, ServedLedger, ServedLog, ServedLogError, ServedRecord, WriteError, commitment, fold_page, record};
 
@@ -247,7 +247,7 @@ mod tests {
     }
 
     fn handle(world: &Arc<std::sync::Mutex<logkeeper_testkit::MemoryLogWorld>>) -> (Arc<dyn Heads>, Arc<dyn HeadReads>, LogRef) {
-        let address = log_address::log_ref(&named("c", "p").db(uuid::Uuid::from_u128(77)));
+        let address = Memory::address(&named("c", "p").db(uuid::Uuid::from_u128(77)));
         let log = Arc::new(MemoryLog::handle(world, [1; 32], NodeId(1), address.cluster.clone(), address.owner.clone()));
         (Arc::clone(&log) as Arc<dyn Heads>, log as Arc<dyn HeadReads>, address)
     }

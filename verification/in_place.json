@@ -68399,8 +68399,8 @@
         "like_forgets_dotless_i": {
           "function": "rtdb_lang::like_step::i_variant",
           "file": "rust/crates/lang/src/like_step.rs",
-          "find": "matches!(ch, 'I' | 'i' | '\u0130' | '\u0131')",
-          "replace": "matches!(ch, 'I' | 'i' | '\u0130')"
+          "find": "matches!(ch, 'I' | 'i' | 'İ' | 'ı')",
+          "replace": "matches!(ch, 'I' | 'i' | 'İ')"
         },
         "like_rejects_case_member": {
           "function": "rtdb_lang::like_step::in_class",
@@ -70019,8 +70019,8 @@
         "w21_c14_like_i_variant": {
           "function": "rtdb_lang::like_step::i_variant",
           "file": "rust/crates/lang/src/like_step.rs",
-          "find": "matches!(ch, 'I' | 'i' | '\u0130' | '\u0131')",
-          "replace": "matches!(ch, 'i' | '\u0130' | '\u0131')"
+          "find": "matches!(ch, 'I' | 'i' | 'İ' | 'ı')",
+          "replace": "matches!(ch, 'i' | 'İ' | 'ı')"
         },
         "w21_c14_like_in_class": {
           "function": "rtdb_lang::like_step::in_class",
@@ -71971,102 +71971,6 @@
         "rtdb_log::segment_step::silence_micros": "rust/crates/log/src/segment_step.rs",
         "rtdb_log::segment_step::silence_millis": "rust/crates/log/src/segment_step.rs",
         "rtdb_log::segment_step::trimmed_page_step": "rust/crates/log/src/segment_step.rs",
-        "rtdb_log::served::breaks::Breaks::begin": "rust/crates/log/src/served/breaks.rs",
-        "rtdb_log::served::breaks::Breaks::new": "rust/crates/log/src/served/breaks.rs",
-        "rtdb_log::served::breaks::Breaks::now": "rust/crates/log/src/served/breaks.rs",
-        "rtdb_log::served::breaks::Breaks::refused": "rust/crates/log/src/served/breaks.rs",
-        "rtdb_log::served::breaks::Breaks::succeeded": "rust/crates/log/src/served/breaks.rs",
-        "rtdb_log::served::breaks::Breaks::works": "rust/crates/log/src/served/breaks.rs",
-        "rtdb_log::served::journal::journal_step::rows_taken": "rust/crates/log/src/served/journal/journal_step.rs",
-        "rtdb_log::served::journal::laws::replay_bytes": "rust/crates/log/src/served/journal/laws.rs",
-        "rtdb_log::served::journal::replay::Replay::accept": "rust/crates/log/src/served/journal/replay.rs",
-        "rtdb_log::served::journal::replay::Replay::finish": "rust/crates/log/src/served/journal/replay.rs",
-        "rtdb_log::served::journal::replay::Replay::fold_rows": "rust/crates/log/src/served/journal/replay.rs",
-        "rtdb_log::served::journal::replay::Replay::needed": "rust/crates/log/src/served/journal/replay.rs",
-        "rtdb_log::served::journal::replay::Replay::remaining": "rust/crates/log/src/served/journal/replay.rs",
-        "rtdb_log::served::journal::replay::Replay::start": "rust/crates/log/src/served/journal/replay.rs",
-        "rtdb_log::served::journal::replay::replay_step::is_next": "rust/crates/log/src/served/journal/replay/replay_step.rs",
-        "rtdb_log::served::journal::replay::replay_step::is_rooted": "rust/crates/log/src/served/journal/replay/replay_step.rs",
-        "rtdb_log::served::journal::replay::replay_step::is_whole": "rust/crates/log/src/served/journal/replay/replay_step.rs",
-        "rtdb_log::served::journal::replay::replay_step::left": "rust/crates/log/src/served/journal/replay/replay_step.rs",
-        "rtdb_log::served::journal::replay::replay_step::wants": "rust/crates/log/src/served/journal/replay/replay_step.rs",
-        "rtdb_log::served::journal::rule::ended": "rust/crates/log/src/served/journal/rule.rs",
-        "rtdb_log::served::journal::rule::failed": "rust/crates/log/src/served/journal/rule.rs",
-        "rtdb_log::served::journal::rule::is_own": "rust/crates/log/src/served/journal/rule.rs",
-        "rtdb_log::served::journal::rule::is_raced": "rust/crates/log/src/served/journal/rule.rs",
-        "rtdb_log::served::journal::rule::reported": "rust/crates/log/src/served/journal/rule.rs",
-        "rtdb_log::served::journal::rule::rule_step::asks_nothing": "rust/crates/log/src/served/journal/rule/rule_step.rs",
-        "rtdb_log::served::journal::rule::rule_step::owns": "rust/crates/log/src/served/journal/rule/rule_step.rs",
-        "rtdb_log::served::journal::rule::rule_step::room": "rust/crates/log/src/served/journal/rule/rule_step.rs",
-        "rtdb_log::served::journal::rule::rule_step::seat_after": "rust/crates/log/src/served/journal/rule/rule_step.rs",
-        "rtdb_log::served::journal::rule::rule_step::takes": "rust/crates/log/src/served/journal/rule/rule_step.rs",
-        "rtdb_log::served::journal::rule::rule_step::takes_seat": "rust/crates/log/src/served/journal/rule/rule_step.rs",
-        "rtdb_log::served::journal::rule::takes_writer": "rust/crates/log/src/served/journal/rule.rs",
-        "rtdb_log::served::ledger::codec::codec_step::holds_fields": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
-        "rtdb_log::served::ledger::codec::codec_step::is_served": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
-        "rtdb_log::served::ledger::codec::codec_step::kind": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
-        "rtdb_log::served::ledger::codec::codec_step::length": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
-        "rtdb_log::served::ledger::codec::codec_step::put_id": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
-        "rtdb_log::served::ledger::codec::codec_step::put_word": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
-        "rtdb_log::served::ledger::codec::codec_step::read_id": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
-        "rtdb_log::served::ledger::codec::codec_step::read_word": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
-        "rtdb_log::served::ledger::codec::codec_step::shape": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
-        "rtdb_log::served::ledger::rows::Row::observe": "rust/crates/log/src/served/ledger/rows.rs",
-        "rtdb_log::served::ledger::rows::Row::open": "rust/crates/log/src/served/ledger/rows.rs",
-        "rtdb_log::served::ledger::rows::Row::state": "rust/crates/log/src/served/ledger/rows.rs",
-        "rtdb_log::served::ledger::rows::ServedLedger::above_loss": "rust/crates/log/src/served/ledger/rows.rs",
-        "rtdb_log::served::ledger::rows::ServedLedger::apply": "rust/crates/log/src/served/ledger/rows.rs",
-        "rtdb_log::served::ledger::rows::ServedLedger::claim": "rust/crates/log/src/served/ledger/rows.rs",
-        "rtdb_log::served::ledger::rows::ServedLedger::empty": "rust/crates/log/src/served/ledger/rows.rs",
-        "rtdb_log::served::ledger::rows::ServedLedger::incidents": "rust/crates/log/src/served/ledger/rows.rs",
-        "rtdb_log::served::ledger::rows::ServedLedger::lookup": "rust/crates/log/src/served/ledger/rows.rs",
-        "rtdb_log::served::ledger::rows::ServedLedger::replay": "rust/crates/log/src/served/ledger/rows.rs",
-        "rtdb_log::served::ledger::rows::ServedRecord::db": "rust/crates/log/src/served/ledger/rows.rs",
-        "rtdb_log::served::ledger::rows::ServedRecord::decode": "rust/crates/log/src/served/ledger/codec.rs",
-        "rtdb_log::served::ledger::rows::ServedRecord::encode": "rust/crates/log/src/served/ledger/codec.rs",
-        "rtdb_log::served::ledger::rows::ServedRecord::segment": "rust/crates/log/src/served/ledger/rows.rs",
-        "rtdb_log::served::ledger::rows::ServedTail::is_final": "rust/crates/log/src/served/ledger/rows.rs",
-        "rtdb_log::served::ledger::rows::ServedTail::segment": "rust/crates/log/src/served/ledger/rows.rs",
-        "rtdb_log::served::ledger::rows::ServedTail::standing": "rust/crates/log/src/served/ledger/rows.rs",
-        "rtdb_log::served::ledger::rows::State::claimed": "rust/crates/log/src/served/ledger/rows.rs",
-        "rtdb_log::served::ledger::rows::State::judge_loss": "rust/crates/log/src/served/ledger/rows.rs",
-        "rtdb_log::served::ledger::rows::State::kept": "rust/crates/log/src/served/ledger/rows.rs",
-        "rtdb_log::served::ledger::rows::State::loss": "rust/crates/log/src/served/ledger/rows.rs",
-        "rtdb_log::served::ledger::rows::State::owes_claim": "rust/crates/log/src/served/ledger/rows.rs",
-        "rtdb_log::served::ledger::rows::State::phase": "rust/crates/log/src/served/ledger/rows.rs",
-        "rtdb_log::served::ledger::rows::State::position": "rust/crates/log/src/served/ledger/rows.rs",
-        "rtdb_log::served::ledger::rows::State::step": "rust/crates/log/src/served/ledger/rows.rs",
-        "rtdb_log::served::ledger::rows::rows_step::cell": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
-        "rtdb_log::served::ledger::rows::rows_step::each_once": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
-        "rtdb_log::served::ledger::rows::rows_step::first_base": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
-        "rtdb_log::served::ledger::rows::rows_step::is_final": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
-        "rtdb_log::served::ledger::rows::rows_step::is_open": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
-        "rtdb_log::served::ledger::rows::rows_step::keeps": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
-        "rtdb_log::served::ledger::rows::rows_step::owes": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
-        "rtdb_log::served::ledger::rows::rows_step::span": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
-        "rtdb_log::served::ledger::tail_end::TailEnd::in_checkpoint": "rust/crates/log/src/served/ledger/tail_end.rs",
-        "rtdb_log::served::ledger::tail_end::TailEnd::in_durable": "rust/crates/log/src/served/ledger/tail_end.rs",
-        "rtdb_log::served::ledger::tail_end::TailEnd::in_head": "rust/crates/log/src/served/ledger/tail_end.rs",
-        "rtdb_log::served::ledger::tail_end::TailEnd::in_loss": "rust/crates/log/src/served/ledger/tail_end.rs",
-        "rtdb_log::served::ledger::tail_end::TailEnd::in_predecessor": "rust/crates/log/src/served/ledger/tail_end.rs",
-        "rtdb_log::served::ledger::tail_end::TailEnd::judged": "rust/crates/log/src/served/ledger/tail_end.rs",
-        "rtdb_log::served::ledger::tail_end::TailEnd::judged_for": "rust/crates/log/src/served/ledger/tail_end.rs",
-        "rtdb_log::served::ledger::tail_end::TailSettled::recorded": "rust/crates/log/src/served/ledger/tail_end.rs",
-        "rtdb_log::served::ledger::tail_end::tail_end_step::covers": "rust/crates/log/src/served/ledger/tail_end/tail_end_step.rs",
-        "rtdb_log::served::ledger::tail_end::tail_end_step::names_served": "rust/crates/log/src/served/ledger/tail_end/tail_end_step.rs",
-        "rtdb_log::served::served_step::cancelled": "rust/crates/log/src/served/served_step.rs",
-        "rtdb_log::served::served_step::database_bytes": "rust/crates/log/src/served/served_step.rs",
-        "rtdb_log::served::served_step::fits_wait_budget": "rust/crates/log/src/served/served_step.rs",
-        "rtdb_log::served::served_step::left_to_settler": "rust/crates/log/src/served/served_step.rs",
-        "rtdb_log::served::served_step::needs_claim": "rust/crates/log/src/served/served_step.rs",
-        "rtdb_log::served::served_step::owes": "rust/crates/log/src/served/served_step.rs",
-        "rtdb_log::served::served_step::same_segment": "rust/crates/log/src/served/served_step.rs",
-        "rtdb_log::served::served_step::standing_lapsed": "rust/crates/log/src/served/served_step.rs",
-        "rtdb_log::served::served_step::takes_log": "rust/crates/log/src/served/served_step.rs",
-        "rtdb_log::served::served_step::wait_budget": "rust/crates/log/src/served/served_step.rs",
-        "rtdb_log::served::served_step::waits_again": "rust/crates/log/src/served/served_step.rs",
-        "rtdb_log::served::settle_step::open": "rust/crates/log/src/served/settle_step.rs",
-        "rtdb_log::served::settle_step::walks_on": "rust/crates/log/src/served/settle_step.rs",
         "rtdb_log::settled_children::settled_children_step::is_among": "rust/crates/log/src/settled_children/settled_children_step.rs",
         "rtdb_log::settled_children::settled_children_step::is_exact": "rust/crates/log/src/settled_children/settled_children_step.rs",
         "rtdb_log::settled_children::settled_children_step::verdict": "rust/crates/log/src/settled_children/settled_children_step.rs",
@@ -72324,13 +72228,6 @@
           "file": "rust/crates/log/src/deadline/pending.rs",
           "find": "match end { Some(limit) => last <= limit, None => true }\n}",
           "replace": "match end { Some(limit) => last < limit, None => true }\n}"
-        },
-        "durable_ignores_checkpoint": {
-          "function": "rtdb_log::served::ledger::tail_end::TailEnd::in_durable",
-          "file": "rust/crates/log/src/served/ledger/tail_end.rs",
-          "find": "DurablePoint::Checkpoint(cp) => Self::in_checkpoint(segment, &**cp, name, roster),",
-          "replace": "DurablePoint::Checkpoint(_) => TailEnd::Unrelated,",
-          "defect": "Treats a durable checkpoint for the served segment as unrelated."
         },
         "ended_node_inverts_statement": {
           "function": "rtdb_log::ended_node::covered_end::covered_end",
@@ -72922,13 +72819,6 @@
           "find": "if consistent && cut.covers(log, at) { Some(Self { at }) } else { None }",
           "replace": "if consistent && cut.covers(log, at) { None } else { None }"
         },
-        "replay_discards_complete_ledger": {
-          "function": "rtdb_log::served::journal::laws::replay_bytes",
-          "file": "rust/crates/log/src/served/journal/laws.rs",
-          "find": "    Some(ledger)\n}",
-          "replace": "    None\n}",
-          "defect": "Discards the finished ledger after an exact replay."
-        },
         "reserve_an_idle_head": {
           "function": "rtdb_log::database_scope::database_scope_w31_step::reservation_version",
           "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
@@ -73366,72 +73256,6 @@
           "file": "rust/crates/log/src/time/time_step.rs",
           "find": "        None => true,",
           "replace": "        None => false,"
-        },
-        "w14_c06_served_cancelled": {
-          "function": "rtdb_log::served::served_step::cancelled",
-          "file": "rust/crates/log/src/served/served_step.rs",
-          "find": "{ !judged }",
-          "replace": "{ judged }"
-        },
-        "w14_c06_served_database_bytes": {
-          "function": "rtdb_log::served::served_step::database_bytes",
-          "file": "rust/crates/log/src/served/served_step.rs",
-          "find": "    id\n}",
-          "replace": "    [0u8; 16]\n}"
-        },
-        "w14_c06_served_fits_wait_budget": {
-          "function": "rtdb_log::served::served_step::fits_wait_budget",
-          "file": "rust/crates/log/src/served/served_step.rs",
-          "find": "wait <= budget - spent",
-          "replace": "wait < budget - spent"
-        },
-        "w14_c06_served_left_to_settler": {
-          "function": "rtdb_log::served::served_step::left_to_settler",
-          "file": "rust/crates/log/src/served/served_step.rs",
-          "find": "{ refused && broken }",
-          "replace": "{ broken }"
-        },
-        "w14_c06_served_needs_claim": {
-          "function": "rtdb_log::served::served_step::needs_claim",
-          "file": "rust/crates/log/src/served/served_step.rs",
-          "find": "{ position >= base }",
-          "replace": "{ position > base }"
-        },
-        "w14_c06_served_owes": {
-          "function": "rtdb_log::served::served_step::owes",
-          "file": "rust/crates/log/src/served/served_step.rs",
-          "find": "{ records != 0 || walks != 0 }",
-          "replace": "{ records != 0 }"
-        },
-        "w14_c06_served_same_segment": {
-          "function": "rtdb_log::served::served_step::same_segment",
-          "file": "rust/crates/log/src/served/served_step.rs",
-          "find": "{ named == asked }",
-          "replace": "{ named <= asked }"
-        },
-        "w14_c06_served_standing_lapsed": {
-          "function": "rtdb_log::served::served_step::standing_lapsed",
-          "file": "rust/crates/log/src/served/served_step.rs",
-          "find": "{ !own && !leased }",
-          "replace": "{ !leased }"
-        },
-        "w14_c06_served_takes_log": {
-          "function": "rtdb_log::served::served_step::takes_log",
-          "file": "rust/crates/log/src/served/served_step.rs",
-          "find": "{ broken || records != 0 }",
-          "replace": "{ records != 0 }"
-        },
-        "w14_c06_served_wait_budget": {
-          "function": "rtdb_log::served::served_step::wait_budget",
-          "file": "rust/crates/log/src/served/served_step.rs",
-          "find": "{ full_us as u128 * 4 }",
-          "replace": "{ full_us as u128 * 3 }"
-        },
-        "w14_c06_served_waits_again": {
-          "function": "rtdb_log::served::served_step::waits_again",
-          "file": "rust/crates/log/src/served/served_step.rs",
-          "find": "{ waited < SILENT_WAITS }",
-          "replace": "{ waited <= SILENT_WAITS }"
         },
         "w14_c08_seal_preparations_drafts_changed": {
           "function": "rtdb_log::scoped_head::seal_preparations::seal_preparations_step::drafts_changed",
@@ -74975,487 +74799,11 @@
           "replace": "        None => 0,\n    }\n}",
           "defect": "Takes a wait without an upper bound for none, so a true time is refused."
         },
-        "w37_c01_tail_in_checkpoint": {
-          "function": "rtdb_log::served::ledger::tail_end::TailEnd::in_checkpoint",
-          "file": "rust/crates/log/src/served/ledger/tail_end.rs",
-          "find": "            TailEnd::Through { end: checkpoint.through }\n",
-          "replace": "            TailEnd::Survives\n",
-          "defect": "Keeps every claim above the end that a checkpoint records."
-        },
-        "w37_c01_tail_in_head": {
-          "function": "rtdb_log::served::ledger::tail_end::TailEnd::in_head",
-          "file": "rust/crates/log/src/served/ledger/tail_end.rs",
-          "find": "                        TailEnd::Survives\n",
-          "replace": "                        TailEnd::Open\n",
-          "defect": "Leaves a segment open that was sealed for good."
-        },
-        "w37_c01_tail_in_loss": {
-          "function": "rtdb_log::served::ledger::tail_end::TailEnd::in_loss",
-          "file": "rust/crates/log/src/served/ledger/tail_end.rs",
-          "find": "return TailEnd::Lost { frontier: durable.through() };",
-          "replace": "return TailEnd::Survives;",
-          "defect": "Keeps every claim above the end that a checkpoint records."
-        },
-        "w37_c01_tail_in_predecessor": {
-          "function": "rtdb_log::served::ledger::tail_end::TailEnd::in_predecessor",
-          "file": "rust/crates/log/src/served/ledger/tail_end.rs",
-          "find": "TailEnd::Through { end: *end }",
-          "replace": "TailEnd::Unrelated",
-          "defect": "Loses the recorded end of the segment that a predecessor names."
-        },
-        "w37_c01_tail_judged": {
-          "function": "rtdb_log::served::ledger::tail_end::TailEnd::judged",
-          "file": "rust/crates/log/src/served/ledger/tail_end.rs",
-          "find": "TailSettled::Revoked { frontier: *frontier }",
-          "replace": "TailSettled::Open",
-          "defect": "Leaves a claim open that a declared loss judges."
-        },
-        "w37_c01_tail_judged_for": {
-          "function": "rtdb_log::served::ledger::tail_end::TailEnd::judged_for",
-          "file": "rust/crates/log/src/served/ledger/tail_end.rs",
-          "find": "Some(claim) if !settled => self.judged(claim),",
-          "replace": "Some(claim) => self.judged(claim),",
-          "defect": "Settles a tail twice."
-        },
-        "w37_c01_tail_recorded": {
-          "function": "rtdb_log::served::ledger::tail_end::TailSettled::recorded",
-          "file": "rust/crates/log/src/served/ledger/tail_end.rs",
-          "find": "Some(revoked(frontier))",
-          "replace": "None",
-          "defect": "Records no revocation."
-        },
         "w37_c04_sealed_joined": {
           "function": "rtdb_log::segment_log::sealed::sealed_w37_step::joined",
           "file": "rust/crates/log/src/segment_log/sealed_w37_step.rs",
           "find": "        return Kept::Neither;\n",
           "replace": "        return Kept::First;\n"
-        },
-        "w37_c05_replay_body_accept": {
-          "function": "rtdb_log::served::journal::replay::Replay::accept",
-          "file": "rust/crates/log/src/served/journal/replay.rs",
-          "find": "return Err(Rejected::Gap);",
-          "replace": "return Err(Rejected::Malformed);"
-        },
-        "w37_c05_replay_body_finish": {
-          "function": "rtdb_log::served::journal::replay::Replay::finish",
-          "file": "rust/crates/log/src/served/journal/replay.rs",
-          "find": "{ Some(self.ledger) }",
-          "replace": "{ None }"
-        },
-        "w37_c05_replay_body_fold_rows": {
-          "function": "rtdb_log::served::journal::replay::Replay::fold_rows",
-          "file": "rust/crates/log/src/served/journal/replay.rs",
-          "find": "return Err(Unfolded::Empty);",
-          "replace": "return Err(Unfolded::Gap);"
-        },
-        "w37_c05_replay_body_needed": {
-          "function": "rtdb_log::served::journal::replay::Replay::needed",
-          "file": "rust/crates/log/src/served/journal/replay.rs",
-          "find": "{ Some(self.next) }",
-          "replace": "{ Some(self.base) }"
-        },
-        "w37_c05_replay_body_remaining": {
-          "function": "rtdb_log::served::journal::replay::Replay::remaining",
-          "file": "rust/crates/log/src/served/journal/replay.rs",
-          "find": "replay_step::left(self.next.0, self.base.0) as usize",
-          "replace": "0"
-        },
-        "w37_c05_replay_body_start": {
-          "function": "rtdb_log::served::journal::replay::Replay::start",
-          "file": "rust/crates/log/src/served/journal/replay.rs",
-          "find": "if !replay_step::is_rooted(base.0) {",
-          "replace": "if true {"
-        },
-        "w37_c05_replay_is_next": {
-          "function": "rtdb_log::served::journal::replay::replay_step::is_next",
-          "file": "rust/crates/log/src/served/journal/replay/replay_step.rs",
-          "find": "    at == next\n",
-          "replace": "    at >= next\n"
-        },
-        "w37_c05_replay_is_rooted": {
-          "function": "rtdb_log::served::journal::replay::replay_step::is_rooted",
-          "file": "rust/crates/log/src/served/journal/replay/replay_step.rs",
-          "find": "    base > 0\n",
-          "replace": "    true\n"
-        },
-        "w37_c05_replay_is_whole": {
-          "function": "rtdb_log::served::journal::replay::replay_step::is_whole",
-          "file": "rust/crates/log/src/served/journal/replay/replay_step.rs",
-          "find": "    next == base\n",
-          "replace": "    next <= base\n"
-        },
-        "w37_c05_replay_left": {
-          "function": "rtdb_log::served::journal::replay::replay_step::left",
-          "file": "rust/crates/log/src/served/journal/replay/replay_step.rs",
-          "find": "    base - next\n}",
-          "replace": "    0\n}"
-        },
-        "w37_c05_replay_wants": {
-          "function": "rtdb_log::served::journal::replay::replay_step::wants",
-          "file": "rust/crates/log/src/served/journal/replay/replay_step.rs",
-          "find": "    next < base\n}",
-          "replace": "    next <= base\n}"
-        },
-        "w37_c06_ledger_above_loss": {
-          "function": "rtdb_log::served::ledger::rows::ServedLedger::above_loss",
-          "file": "rust/crates/log/src/served/ledger/rows.rs",
-          "find": "Some(f) if !claim_survives_loss(f.0, position.0) => Some(f),",
-          "replace": "Some(f) if claim_survives_loss(f.0, position.0) => Some(f),",
-          "defect": "A position above a loss is served."
-        },
-        "w37_c06_ledger_apply": {
-          "function": "rtdb_log::served::ledger::rows::ServedLedger::apply",
-          "file": "rust/crates/log/src/served/ledger/rows.rs",
-          "find": "            self.incidents.push(item);",
-          "replace": "            let _ = item;",
-          "defect": "An incident is raised and not kept."
-        },
-        "w37_c06_ledger_claim": {
-          "function": "rtdb_log::served::ledger::rows::ServedLedger::claim",
-          "file": "rust/crates/log/src/served/ledger/rows.rs",
-          "find": "            Some(ServedRecord::Claim { db, segment, base, position })\n        } else {\n",
-          "replace": "            Some(ServedRecord::Claim { db, segment, base: position, position })\n        } else {\n",
-          "defect": "A claim states its position as the base."
-        },
-        "w37_c06_ledger_claimed": {
-          "function": "rtdb_log::served::ledger::rows::State::claimed",
-          "file": "rust/crates/log/src/served/ledger/rows.rs",
-          "find": "Self::Lost(_, f) => Self::judge_loss(Some(position), f),",
-          "replace": "Self::Lost(_, f) => (Self::Lost(Some(position), f), None),",
-          "defect": "A claim after a loss stands without its judgement."
-        },
-        "w37_c06_ledger_empty": {
-          "function": "rtdb_log::served::ledger::rows::ServedLedger::empty",
-          "file": "rust/crates/log/src/served/ledger/rows.rs",
-          "find": "        Self { tails: BTreeMap::new(), incidents: Vec::new() }",
-          "replace": "        let mut tails = BTreeMap::new();\n        tails.insert((0u128, 0u128), Row::BeforeClaim(Lsn(0)));\n        Self { tails, incidents: Vec::new() }",
-          "defect": "A new ledger holds a loss."
-        },
-        "w37_c06_ledger_incidents": {
-          "function": "rtdb_log::served::ledger::rows::ServedLedger::incidents",
-          "file": "rust/crates/log/src/served/ledger/rows.rs",
-          "find": "        self.incidents.as_slice()",
-          "replace": "        vstd::slice::slice_subrange(self.incidents.as_slice(), 0, 0)",
-          "defect": "The feed is empty."
-        },
-        "w37_c06_ledger_is_final": {
-          "function": "rtdb_log::served::ledger::rows::ServedTail::is_final",
-          "file": "rust/crates/log/src/served/ledger/rows.rs",
-          "find": "rows_step::is_final(self.state.phase())",
-          "replace": "!rows_step::is_open(self.state.phase())",
-          "defect": "A tail without a claim is final."
-        },
-        "w37_c06_ledger_judge_loss": {
-          "function": "rtdb_log::served::ledger::rows::State::judge_loss",
-          "file": "rust/crates/log/src/served/ledger/rows.rs",
-          "find": "return (Self::Revoked(frontier), Some((position, frontier)));",
-          "replace": "return (Self::Lost(claim, frontier), None);",
-          "defect": "A loss keeps a claim above its frontier."
-        },
-        "w37_c06_ledger_kept": {
-          "function": "rtdb_log::served::ledger::rows::State::kept",
-          "file": "rust/crates/log/src/served/ledger/rows.rs",
-          "find": "{ Self::Kept(p, through) } else { Self::Open(p) }",
-          "replace": "{ Self::Kept(p, through) } else { Self::Empty }",
-          "defect": "An end below the claim closes the tail."
-        },
-        "w37_c06_ledger_lookup": {
-          "function": "rtdb_log::served::ledger::rows::ServedLedger::lookup",
-          "file": "rust/crates/log/src/served/ledger/rows.rs",
-          "find": "            Some(row) => row.state(),",
-          "replace": "            Some(_) => State::Empty,",
-          "defect": "A stored row is not found."
-        },
-        "w37_c06_ledger_loss": {
-          "function": "rtdb_log::served::ledger::rows::State::loss",
-          "file": "rust/crates/log/src/served/ledger/rows.rs",
-          "find": "    fn loss(self) -> Option<Lsn> {\n        match self {\n            Self::Lost(_, f) | Self::Revoked(f) => Some(f),",
-          "replace": "    fn loss(self) -> Option<Lsn> {\n        match self {\n            Self::Lost(_, f) => Some(f),",
-          "defect": "A revoked tail bounds no position."
-        },
-        "w37_c06_ledger_observe": {
-          "function": "rtdb_log::served::ledger::rows::Row::observe",
-          "file": "rust/crates/log/src/served/ledger/rows.rs",
-          "find": "Some(Self::BeforeClaim(f)) => (None, State::Lost(None, f)),",
-          "replace": "Some(Self::BeforeClaim(_)) => (None, State::Empty),",
-          "defect": "The first claim after a loss is not judged by it."
-        },
-        "w37_c06_ledger_open": {
-          "function": "rtdb_log::served::ledger::rows::Row::open",
-          "file": "rust/crates/log/src/served/ledger/rows.rs",
-          "find": "if rows_step::is_open(tail.state.phase()) => Some(tail)",
-          "replace": "if rows_step::is_final(tail.state.phase()) => Some(tail)",
-          "defect": "An open tail is not found."
-        },
-        "w37_c06_ledger_owes_claim": {
-          "function": "rtdb_log::served::ledger::rows::State::owes_claim",
-          "file": "rust/crates/log/src/served/ledger/rows.rs",
-          "find": "matches!(self, Self::Revoked(_)), position.0)",
-          "replace": "false, position.0)",
-          "defect": "A revoked tail takes a claim."
-        },
-        "w37_c06_ledger_phase": {
-          "function": "rtdb_log::served::ledger::rows::State::phase",
-          "file": "rust/crates/log/src/served/ledger/rows.rs",
-          "find": "Self::Lost(..) => Phase::Lost,",
-          "replace": "Self::Lost(..) => Phase::Revoked,",
-          "defect": "A lost tail passes for a revoked one."
-        },
-        "w37_c06_ledger_position": {
-          "function": "rtdb_log::served::ledger::rows::State::position",
-          "file": "rust/crates/log/src/served/ledger/rows.rs",
-          "find": "            Self::Lost(p, _) => p,\n            Self::Empty",
-          "replace": "            Self::Lost(..) => None,\n            Self::Empty",
-          "defect": "A claim under a loss is not standing."
-        },
-        "w37_c06_ledger_record_db": {
-          "function": "rtdb_log::served::ledger::rows::ServedRecord::db",
-          "file": "rust/crates/log/src/served/ledger/rows.rs",
-          "find": "ServedRecord::Revoked { db, .. } => *db,",
-          "replace": "ServedRecord::Revoked { db, .. } => DbId(db.0 / 2),",
-          "defect": "A record names no database."
-        },
-        "w37_c06_ledger_record_segment": {
-          "function": "rtdb_log::served::ledger::rows::ServedRecord::segment",
-          "file": "rust/crates/log/src/served/ledger/rows.rs",
-          "find": "            | ServedRecord::Revoked { segment, .. } => *segment,",
-          "replace": "            | ServedRecord::Revoked { segment, .. } => SegmentId(segment.0 / 2),",
-          "defect": "A record names another segment."
-        },
-        "w37_c06_ledger_replay": {
-          "function": "rtdb_log::served::ledger::rows::ServedLedger::replay",
-          "file": "rust/crates/log/src/served/ledger/rows.rs",
-          "find": "        ledger\n    }",
-          "replace": "        Self::empty()\n    }",
-          "defect": "A replay gives an empty ledger."
-        },
-        "w37_c06_ledger_standing": {
-          "function": "rtdb_log::served::ledger::rows::ServedTail::standing",
-          "file": "rust/crates/log/src/served/ledger/rows.rs",
-          "find": "    pub(crate) fn standing(&self) -> Option<Lsn> {\n        self.state.position()",
-          "replace": "    pub(crate) fn standing(&self) -> Option<Lsn> {\n        self.state.loss()",
-          "defect": "The frontier of a loss passes for the claim."
-        },
-        "w37_c06_ledger_state": {
-          "function": "rtdb_log::served::ledger::rows::Row::state",
-          "file": "rust/crates/log/src/served/ledger/rows.rs",
-          "find": "Self::BeforeClaim(f) => State::Lost(None, *f),",
-          "replace": "Self::BeforeClaim(_) => State::Empty,",
-          "defect": "A loss before the first claim bounds nothing."
-        },
-        "w37_c06_ledger_step": {
-          "function": "rtdb_log::served::ledger::rows::State::step",
-          "file": "rust/crates/log/src/served/ledger/rows.rs",
-          "find": "=> (self.kept(through), None),",
-          "replace": "=> (self, None),",
-          "defect": "A surviving end settles nothing."
-        },
-        "w37_c06_ledger_tail_segment": {
-          "function": "rtdb_log::served::ledger::rows::ServedTail::segment",
-          "file": "rust/crates/log/src/served/ledger/rows.rs",
-          "find": "{ self.segment }",
-          "replace": "{ SegmentId(self.segment.0 / 2) }",
-          "defect": "A tail names another segment."
-        },
-        "w37_c06_rows_cell": {
-          "function": "rtdb_log::served::ledger::rows::rows_step::cell",
-          "file": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
-          "find": "        (None, Some(frontier)) => Cell::BeforeClaim(frontier),\n        (None, None) => Cell::Absent,\n    }\n}\n\n/// Whether the tail",
-          "replace": "        (None, Some(_)) => Cell::Absent,\n        (None, None) => Cell::Absent,\n    }\n}\n\n/// Whether the tail",
-          "defect": "A loss before the first claim is forgotten."
-        },
-        "w37_c06_rows_each_once": {
-          "function": "rtdb_log::served::ledger::rows::rows_step::each_once",
-          "file": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
-          "find": "    out\n}",
-          "replace": "    let _ = out;\n    Vec::new()\n}",
-          "defect": "No database is owed a settlement."
-        },
-        "w37_c06_rows_first_base": {
-          "function": "rtdb_log::served::ledger::rows::rows_step::first_base",
-          "file": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
-          "find": "        Some(base) => Some(base),\n        None => claimed,\n",
-          "replace": "        Some(base) => if claimed.is_some() { claimed } else { Some(base) },\n        None => claimed,\n",
-          "defect": "A later claim moves the base of its segment."
-        },
-        "w37_c06_rows_is_final": {
-          "function": "rtdb_log::served::ledger::rows::rows_step::is_final",
-          "file": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
-          "find": "{ !matches!(phase, Phase::Empty | Phase::Open) }",
-          "replace": "{ !matches!(phase, Phase::Open) }",
-          "defect": "A tail without a claim passes for settled."
-        },
-        "w37_c06_rows_is_open": {
-          "function": "rtdb_log::served::ledger::rows::rows_step::is_open",
-          "file": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
-          "find": "{ matches!(phase, Phase::Open) }",
-          "replace": "{ matches!(phase, Phase::Open | Phase::Kept) }",
-          "defect": "A kept tail is settled again."
-        },
-        "w37_c06_rows_keeps": {
-          "function": "rtdb_log::served::ledger::rows::rows_step::keeps",
-          "file": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
-          "find": "{ position <= end }",
-          "replace": "{ position < end }",
-          "defect": "An end leaves the claim at its own position open."
-        },
-        "w37_c06_rows_owes": {
-          "function": "rtdb_log::served::ledger::rows::rows_step::owes",
-          "file": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
-          "find": "        Some(highest) => highest < position,\n        None => true,\n    }\n}\n\n/// Whether a surviving",
-          "replace": "        Some(highest) => highest <= position,\n        None => true,\n    }\n}\n\n/// Whether a surviving",
-          "defect": "A claim that already stands is written again."
-        },
-        "w37_c06_rows_span": {
-          "function": "rtdb_log::served::ledger::rows::rows_step::span",
-          "file": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
-          "find": "    ((db, 0), (db, u128::MAX))\n",
-          "replace": "    ((db, 1), (db, u128::MAX))\n",
-          "defect": "The first segment of a database is left out of its rows."
-        },
-        "w37_c07_codec_decode_kept": {
-          "function": "rtdb_log::served::ledger::rows::ServedRecord::decode",
-          "file": "rust/crates/log/src/served/ledger/codec.rs",
-          "find": "Some(Self::Kept { db, segment, through: first })",
-          "replace": "Some(Self::Revoked { db, segment, frontier: first })"
-        },
-        "w37_c07_codec_encode_kept": {
-          "function": "rtdb_log::served::ledger::rows::ServedRecord::encode",
-          "file": "rust/crates/log/src/served/ledger/codec.rs",
-          "find": "put_id(&mut out, self.segment().0);",
-          "replace": "put_id(&mut out, self.db().0);"
-        },
-        "w37_c07_codec_holds_fields": {
-          "function": "rtdb_log::served::ledger::codec::codec_step::holds_fields",
-          "file": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
-          "find": "    len >= END_LEN\n",
-          "replace": "    len >= HEADER_LEN\n"
-        },
-        "w37_c07_codec_is_served": {
-          "function": "rtdb_log::served::ledger::codec::codec_step::is_served",
-          "file": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
-          "find": "    format == SERVED_FORMAT\n",
-          "replace": "    format <= SERVED_FORMAT\n"
-        },
-        "w37_c07_codec_kind": {
-          "function": "rtdb_log::served::ledger::codec::codec_step::kind",
-          "file": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
-          "find": "        Shape::Revoked => REVOKED,",
-          "replace": "        Shape::Revoked => KEPT,"
-        },
-        "w37_c07_codec_length": {
-          "function": "rtdb_log::served::ledger::codec::codec_step::length",
-          "file": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
-          "find": "        Shape::Claim => CLAIM_LEN,",
-          "replace": "        Shape::Claim => END_LEN,"
-        },
-        "w37_c07_codec_put_id": {
-          "function": "rtdb_log::served::ledger::codec::codec_step::put_id",
-          "file": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
-          "find": "    put_word(out, (id >> 64) as u64);",
-          "replace": "    put_word(out, id as u64);"
-        },
-        "w37_c07_codec_put_word": {
-          "function": "rtdb_log::served::ledger::codec::codec_step::put_word",
-          "file": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
-          "find": "        ((n >> 8) & 0xff) as u8,",
-          "replace": "        (n & 0xff) as u8,"
-        },
-        "w37_c07_codec_read_id": {
-          "function": "rtdb_log::served::ledger::codec::codec_step::read_id",
-          "file": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
-          "find": "    (low as u128) | ((high as u128) << 64)\n}",
-          "replace": "    low as u128\n}"
-        },
-        "w37_c07_codec_read_word": {
-          "function": "rtdb_log::served::ledger::codec::codec_step::read_word",
-          "file": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
-          "find": "    field.copy_from_slice(bytes);\n    u64::from_le_bytes(field)",
-          "replace": "    field.copy_from_slice(bytes);\n    0"
-        },
-        "w37_c07_codec_shape": {
-          "function": "rtdb_log::served::ledger::codec::codec_step::shape",
-          "file": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
-          "find": "        (REVOKED, END_LEN) => Some(Shape::Revoked),",
-          "replace": "        (REVOKED, END_LEN) => Some(Shape::Kept),"
-        },
-        "w37_c07_rule_asks_nothing": {
-          "function": "rtdb_log::served::journal::rule::rule_step::asks_nothing",
-          "file": "rust/crates/log/src/served/journal/rule/rule_step.rs",
-          "find": "    records == 0\n}",
-          "replace": "    records != 0\n}"
-        },
-        "w37_c07_rule_ended_kept": {
-          "function": "rtdb_log::served::journal::rule::ended",
-          "file": "rust/crates/log/src/served/journal/rule.rs",
-          "find": "Err(unproved) => (Ended::Unproved,",
-          "replace": "Err(unproved) => (Ended::Acknowledged,"
-        },
-        "w37_c07_rule_failed_kept": {
-          "function": "rtdb_log::served::journal::rule::failed",
-          "file": "rust/crates/log/src/served/journal/rule.rs",
-          "find": "Some(Refusal::Expired) => Ended::Expired,",
-          "replace": "Some(Refusal::Expired) => Ended::Failed,"
-        },
-        "w37_c07_rule_is_own_kept": {
-          "function": "rtdb_log::served::journal::rule::is_own",
-          "file": "rust/crates/log/src/served/journal/rule.rs",
-          "find": "same(held.owner, owner), same_h)",
-          "replace": "true, same_h)"
-        },
-        "w37_c07_rule_is_raced_kept": {
-          "function": "rtdb_log::served::journal::rule::is_raced",
-          "file": "rust/crates/log/src/served/journal/rule.rs",
-          "find": "matches!(refused, Some(Refusal::Exists))",
-          "replace": "refused.is_some()"
-        },
-        "w37_c07_rule_owns": {
-          "function": "rtdb_log::served::journal::rule::rule_step::owns",
-          "file": "rust/crates/log/src/served/journal/rule/rule_step.rs",
-          "find": "    consistent && database && pool && head\n}",
-          "replace": "    consistent && database && head\n}"
-        },
-        "w37_c07_rule_reported_kept": {
-          "function": "rtdb_log::served::journal::rule::reported",
-          "file": "rust/crates/log/src/served/journal/rule.rs",
-          "find": "Unfolded::Empty => read(Refusal::Busy),",
-          "replace": "Unfolded::Empty => read(Refusal::Corrupted),"
-        },
-        "w37_c07_rule_room": {
-          "function": "rtdb_log::served::journal::rule::rule_step::room",
-          "file": "rust/crates/log/src/served/journal/rule/rule_step.rs",
-          "find": "        Room::Next(next + records)\n",
-          "replace": "        Room::Next(next)\n"
-        },
-        "w37_c07_rule_seat_after": {
-          "function": "rtdb_log::served::journal::rule::rule_step::seat_after",
-          "file": "rust/crates/log/src/served/journal/rule/rule_step.rs",
-          "find": "pub(crate) fn seat_after(ended: Ended) -> Seat {\n    match ended {\n        Ended::Acknowledged => Seat::Advance,\n        Ended::Expired => Seat::Reseal,\n        Ended::Unproved | Ended::Failed => Seat::Gone,",
-          "replace": "pub(crate) fn seat_after(ended: Ended) -> Seat {\n    match ended {\n        Ended::Acknowledged => Seat::Advance,\n        Ended::Expired | Ended::Unproved => Seat::Reseal,\n        Ended::Failed => Seat::Gone,"
-        },
-        "w37_c07_rule_takes": {
-          "function": "rtdb_log::served::journal::rule::rule_step::takes",
-          "file": "rust/crates/log/src/served/journal/rule/rule_step.rs",
-          "find": "    own && reported\n}",
-          "replace": "    own\n}"
-        },
-        "w37_c07_rule_takes_seat": {
-          "function": "rtdb_log::served::journal::rule::rule_step::takes_seat",
-          "file": "rust/crates/log/src/served/journal/rule/rule_step.rs",
-          "find": "    own && base == next\n}",
-          "replace": "    own\n}"
-        },
-        "w37_c07_rule_takes_writer_kept": {
-          "function": "rtdb_log::served::journal::rule::takes_writer",
-          "file": "rust/crates/log/src/served/journal/rule.rs",
-          "find": "rule_step::takes(own, same_v)",
-          "replace": "rule_step::takes(true, same_v)"
-        },
-        "w37_c08_journal_rows_taken": {
-          "function": "rtdb_log::served::journal::journal_step::rows_taken",
-          "file": "rust/crates/log/src/served/journal/journal_step.rs",
-          "find": "fn rows_taken(most: usize, left: usize) -> usize {\n    if most <= left { most } else { left }",
-          "replace": "fn rows_taken(most: usize, left: usize) -> usize {\n    if most <= left { most } else { most }"
         },
         "w37_c08_read_keys_act_of": {
           "function": "rtdb_log::keeper::read_keys::read_keys_step::act_of",
@@ -75469,20 +74817,6 @@
           "find": "{ held } else { other }\n}\n",
           "replace": "{ held } else { held }\n}\n",
           "defect": "Forgets a wider rate that a later pool has."
-        },
-        "w38_c07_tail_covers": {
-          "function": "rtdb_log::served::ledger::tail_end::tail_end_step::covers",
-          "file": "rust/crates/log/src/served/ledger/tail_end/tail_end_step.rs",
-          "find": "pub(super) fn covers(claim: u64, end: u64) -> bool {\n    claim <= end\n",
-          "replace": "pub(super) fn covers(claim: u64, end: u64) -> bool {\n    claim < end\n",
-          "defect": "Leaves the claim at the very end open."
-        },
-        "w38_c07_tail_names_served": {
-          "function": "rtdb_log::served::ledger::tail_end::tail_end_step::names_served",
-          "file": "rust/crates/log/src/served/ledger/tail_end/tail_end_step.rs",
-          "find": "    named == served\n}\n\n/// Whether an end",
-          "replace": "    true\n}\n\n/// Whether an end",
-          "defect": "Takes the end of another segment for that of the served one."
         },
         "w39_c02_annex_stamp": {
           "function": "rtdb_log::head_annex::head_annex_w39_step::stamp",
@@ -103261,8 +102595,8 @@
         "a_final_sigma_uses_the_medial_character": {
           "function": "rtdb_text::letters::letters_step::sigma",
           "file": "rust/crates/text/src/letters/letters_step.rs",
-          "find": "if ends_word(cased_before, cased_after) { '\u03c2' }",
-          "replace": "if ends_word(cased_before, cased_after) { '\u03c3' }"
+          "find": "if ends_word(cased_before, cased_after) { 'ς' }",
+          "replace": "if ends_word(cased_before, cased_after) { 'σ' }"
         },
         "a_frequency_band_excludes_its_first_count": {
           "function": "rtdb_text::score::counts::CountBand::contains",
@@ -146476,6 +145810,678 @@
         "rust/crates/typed/src/submit/erase_only.rs"
       ],
       "controls": {}
+    },
+    "rust/crates/served": {
+      "required": {
+        "rtdb_served::served::breaks::Breaks::begin": "rust/crates/served/src/served/breaks.rs",
+        "rtdb_served::served::breaks::Breaks::new": "rust/crates/served/src/served/breaks.rs",
+        "rtdb_served::served::breaks::Breaks::now": "rust/crates/served/src/served/breaks.rs",
+        "rtdb_served::served::breaks::Breaks::refused": "rust/crates/served/src/served/breaks.rs",
+        "rtdb_served::served::breaks::Breaks::succeeded": "rust/crates/served/src/served/breaks.rs",
+        "rtdb_served::served::breaks::Breaks::works": "rust/crates/served/src/served/breaks.rs",
+        "rtdb_served::served::journal::journal_step::rows_taken": "rust/crates/served/src/served/journal/journal_step.rs",
+        "rtdb_served::served::journal::laws::replay_bytes": "rust/crates/served/src/served/journal/laws.rs",
+        "rtdb_served::served::journal::replay::Replay::accept": "rust/crates/served/src/served/journal/replay.rs",
+        "rtdb_served::served::journal::replay::Replay::finish": "rust/crates/served/src/served/journal/replay.rs",
+        "rtdb_served::served::journal::replay::Replay::fold_rows": "rust/crates/served/src/served/journal/replay.rs",
+        "rtdb_served::served::journal::replay::Replay::needed": "rust/crates/served/src/served/journal/replay.rs",
+        "rtdb_served::served::journal::replay::Replay::remaining": "rust/crates/served/src/served/journal/replay.rs",
+        "rtdb_served::served::journal::replay::Replay::start": "rust/crates/served/src/served/journal/replay.rs",
+        "rtdb_served::served::journal::replay::replay_step::is_next": "rust/crates/served/src/served/journal/replay/replay_step.rs",
+        "rtdb_served::served::journal::replay::replay_step::is_rooted": "rust/crates/served/src/served/journal/replay/replay_step.rs",
+        "rtdb_served::served::journal::replay::replay_step::is_whole": "rust/crates/served/src/served/journal/replay/replay_step.rs",
+        "rtdb_served::served::journal::replay::replay_step::left": "rust/crates/served/src/served/journal/replay/replay_step.rs",
+        "rtdb_served::served::journal::replay::replay_step::wants": "rust/crates/served/src/served/journal/replay/replay_step.rs",
+        "rtdb_served::served::journal::rule::ended": "rust/crates/served/src/served/journal/rule.rs",
+        "rtdb_served::served::journal::rule::failed": "rust/crates/served/src/served/journal/rule.rs",
+        "rtdb_served::served::journal::rule::is_own": "rust/crates/served/src/served/journal/rule.rs",
+        "rtdb_served::served::journal::rule::is_raced": "rust/crates/served/src/served/journal/rule.rs",
+        "rtdb_served::served::journal::rule::reported": "rust/crates/served/src/served/journal/rule.rs",
+        "rtdb_served::served::journal::rule::rule_step::asks_nothing": "rust/crates/served/src/served/journal/rule/rule_step.rs",
+        "rtdb_served::served::journal::rule::rule_step::owns": "rust/crates/served/src/served/journal/rule/rule_step.rs",
+        "rtdb_served::served::journal::rule::rule_step::room": "rust/crates/served/src/served/journal/rule/rule_step.rs",
+        "rtdb_served::served::journal::rule::rule_step::seat_after": "rust/crates/served/src/served/journal/rule/rule_step.rs",
+        "rtdb_served::served::journal::rule::rule_step::takes": "rust/crates/served/src/served/journal/rule/rule_step.rs",
+        "rtdb_served::served::journal::rule::rule_step::takes_seat": "rust/crates/served/src/served/journal/rule/rule_step.rs",
+        "rtdb_served::served::journal::rule::takes_writer": "rust/crates/served/src/served/journal/rule.rs",
+        "rtdb_served::served::ledger::codec::codec_step::holds_fields": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
+        "rtdb_served::served::ledger::codec::codec_step::is_served": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
+        "rtdb_served::served::ledger::codec::codec_step::kind": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
+        "rtdb_served::served::ledger::codec::codec_step::length": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
+        "rtdb_served::served::ledger::codec::codec_step::put_id": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
+        "rtdb_served::served::ledger::codec::codec_step::put_word": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
+        "rtdb_served::served::ledger::codec::codec_step::read_id": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
+        "rtdb_served::served::ledger::codec::codec_step::read_word": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
+        "rtdb_served::served::ledger::codec::codec_step::shape": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
+        "rtdb_served::served::ledger::rows::Row::observe": "rust/crates/served/src/served/ledger/rows.rs",
+        "rtdb_served::served::ledger::rows::Row::open": "rust/crates/served/src/served/ledger/rows.rs",
+        "rtdb_served::served::ledger::rows::Row::state": "rust/crates/served/src/served/ledger/rows.rs",
+        "rtdb_served::served::ledger::rows::ServedLedger::above_loss": "rust/crates/served/src/served/ledger/rows.rs",
+        "rtdb_served::served::ledger::rows::ServedLedger::apply": "rust/crates/served/src/served/ledger/rows.rs",
+        "rtdb_served::served::ledger::rows::ServedLedger::claim": "rust/crates/served/src/served/ledger/rows.rs",
+        "rtdb_served::served::ledger::rows::ServedLedger::empty": "rust/crates/served/src/served/ledger/rows.rs",
+        "rtdb_served::served::ledger::rows::ServedLedger::incidents": "rust/crates/served/src/served/ledger/rows.rs",
+        "rtdb_served::served::ledger::rows::ServedLedger::lookup": "rust/crates/served/src/served/ledger/rows.rs",
+        "rtdb_served::served::ledger::rows::ServedLedger::replay": "rust/crates/served/src/served/ledger/rows.rs",
+        "rtdb_served::served::ledger::rows::ServedRecord::db": "rust/crates/served/src/served/ledger/rows.rs",
+        "rtdb_served::served::ledger::rows::ServedRecord::decode": "rust/crates/served/src/served/ledger/codec.rs",
+        "rtdb_served::served::ledger::rows::ServedRecord::encode": "rust/crates/served/src/served/ledger/codec.rs",
+        "rtdb_served::served::ledger::rows::ServedRecord::segment": "rust/crates/served/src/served/ledger/rows.rs",
+        "rtdb_served::served::ledger::rows::ServedTail::is_final": "rust/crates/served/src/served/ledger/rows.rs",
+        "rtdb_served::served::ledger::rows::ServedTail::segment": "rust/crates/served/src/served/ledger/rows.rs",
+        "rtdb_served::served::ledger::rows::ServedTail::standing": "rust/crates/served/src/served/ledger/rows.rs",
+        "rtdb_served::served::ledger::rows::State::claimed": "rust/crates/served/src/served/ledger/rows.rs",
+        "rtdb_served::served::ledger::rows::State::judge_loss": "rust/crates/served/src/served/ledger/rows.rs",
+        "rtdb_served::served::ledger::rows::State::kept": "rust/crates/served/src/served/ledger/rows.rs",
+        "rtdb_served::served::ledger::rows::State::loss": "rust/crates/served/src/served/ledger/rows.rs",
+        "rtdb_served::served::ledger::rows::State::owes_claim": "rust/crates/served/src/served/ledger/rows.rs",
+        "rtdb_served::served::ledger::rows::State::phase": "rust/crates/served/src/served/ledger/rows.rs",
+        "rtdb_served::served::ledger::rows::State::position": "rust/crates/served/src/served/ledger/rows.rs",
+        "rtdb_served::served::ledger::rows::State::step": "rust/crates/served/src/served/ledger/rows.rs",
+        "rtdb_served::served::ledger::rows::rows_step::cell": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
+        "rtdb_served::served::ledger::rows::rows_step::each_once": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
+        "rtdb_served::served::ledger::rows::rows_step::first_base": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
+        "rtdb_served::served::ledger::rows::rows_step::is_final": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
+        "rtdb_served::served::ledger::rows::rows_step::is_open": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
+        "rtdb_served::served::ledger::rows::rows_step::keeps": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
+        "rtdb_served::served::ledger::rows::rows_step::owes": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
+        "rtdb_served::served::ledger::rows::rows_step::span": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
+        "rtdb_served::served::ledger::tail_end::TailEnd::in_checkpoint": "rust/crates/served/src/served/ledger/tail_end.rs",
+        "rtdb_served::served::ledger::tail_end::TailEnd::in_durable": "rust/crates/served/src/served/ledger/tail_end.rs",
+        "rtdb_served::served::ledger::tail_end::TailEnd::in_head": "rust/crates/served/src/served/ledger/tail_end.rs",
+        "rtdb_served::served::ledger::tail_end::TailEnd::in_loss": "rust/crates/served/src/served/ledger/tail_end.rs",
+        "rtdb_served::served::ledger::tail_end::TailEnd::in_predecessor": "rust/crates/served/src/served/ledger/tail_end.rs",
+        "rtdb_served::served::ledger::tail_end::TailEnd::judged": "rust/crates/served/src/served/ledger/tail_end.rs",
+        "rtdb_served::served::ledger::tail_end::TailEnd::judged_for": "rust/crates/served/src/served/ledger/tail_end.rs",
+        "rtdb_served::served::ledger::tail_end::TailSettled::recorded": "rust/crates/served/src/served/ledger/tail_end.rs",
+        "rtdb_served::served::ledger::tail_end::tail_end_step::covers": "rust/crates/served/src/served/ledger/tail_end/tail_end_step.rs",
+        "rtdb_served::served::ledger::tail_end::tail_end_step::names_served": "rust/crates/served/src/served/ledger/tail_end/tail_end_step.rs",
+        "rtdb_served::served::served_step::cancelled": "rust/crates/served/src/served/served_step.rs",
+        "rtdb_served::served::served_step::database_bytes": "rust/crates/served/src/served/served_step.rs",
+        "rtdb_served::served::served_step::fits_wait_budget": "rust/crates/served/src/served/served_step.rs",
+        "rtdb_served::served::served_step::left_to_settler": "rust/crates/served/src/served/served_step.rs",
+        "rtdb_served::served::served_step::needs_claim": "rust/crates/served/src/served/served_step.rs",
+        "rtdb_served::served::served_step::owes": "rust/crates/served/src/served/served_step.rs",
+        "rtdb_served::served::served_step::same_segment": "rust/crates/served/src/served/served_step.rs",
+        "rtdb_served::served::served_step::standing_lapsed": "rust/crates/served/src/served/served_step.rs",
+        "rtdb_served::served::served_step::takes_log": "rust/crates/served/src/served/served_step.rs",
+        "rtdb_served::served::served_step::wait_budget": "rust/crates/served/src/served/served_step.rs",
+        "rtdb_served::served::served_step::waits_again": "rust/crates/served/src/served/served_step.rs",
+        "rtdb_served::served::settle_step::open": "rust/crates/served/src/served/settle_step.rs",
+        "rtdb_served::served::settle_step::walks_on": "rust/crates/served/src/served/settle_step.rs"
+      },
+      "controls": {
+        "durable_ignores_checkpoint": {
+          "function": "rtdb_served::served::ledger::tail_end::TailEnd::in_durable",
+          "file": "rust/crates/served/src/served/ledger/tail_end.rs",
+          "find": "DurablePoint::Checkpoint(cp) => Self::in_checkpoint(segment, &**cp, name, roster),",
+          "replace": "DurablePoint::Checkpoint(_) => TailEnd::Unrelated,",
+          "defect": "Treats a durable checkpoint for the served segment as unrelated."
+        },
+        "replay_discards_complete_ledger": {
+          "function": "rtdb_served::served::journal::laws::replay_bytes",
+          "file": "rust/crates/served/src/served/journal/laws.rs",
+          "find": "    Some(ledger)\n}",
+          "replace": "    None\n}",
+          "defect": "Discards the finished ledger after an exact replay."
+        },
+        "w14_c06_served_cancelled": {
+          "function": "rtdb_served::served::served_step::cancelled",
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "{ !judged }",
+          "replace": "{ judged }"
+        },
+        "w14_c06_served_database_bytes": {
+          "function": "rtdb_served::served::served_step::database_bytes",
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "    id\n}",
+          "replace": "    [0u8; 16]\n}"
+        },
+        "w14_c06_served_fits_wait_budget": {
+          "function": "rtdb_served::served::served_step::fits_wait_budget",
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "wait <= budget - spent",
+          "replace": "wait < budget - spent"
+        },
+        "w14_c06_served_left_to_settler": {
+          "function": "rtdb_served::served::served_step::left_to_settler",
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "{ refused && broken }",
+          "replace": "{ broken }"
+        },
+        "w14_c06_served_needs_claim": {
+          "function": "rtdb_served::served::served_step::needs_claim",
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "{ position >= base }",
+          "replace": "{ position > base }"
+        },
+        "w14_c06_served_owes": {
+          "function": "rtdb_served::served::served_step::owes",
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "{ records != 0 || walks != 0 }",
+          "replace": "{ records != 0 }"
+        },
+        "w14_c06_served_same_segment": {
+          "function": "rtdb_served::served::served_step::same_segment",
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "{ named == asked }",
+          "replace": "{ named <= asked }"
+        },
+        "w14_c06_served_standing_lapsed": {
+          "function": "rtdb_served::served::served_step::standing_lapsed",
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "{ !own && !leased }",
+          "replace": "{ !leased }"
+        },
+        "w14_c06_served_takes_log": {
+          "function": "rtdb_served::served::served_step::takes_log",
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "{ broken || records != 0 }",
+          "replace": "{ records != 0 }"
+        },
+        "w14_c06_served_wait_budget": {
+          "function": "rtdb_served::served::served_step::wait_budget",
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "{ full_us as u128 * 4 }",
+          "replace": "{ full_us as u128 * 3 }"
+        },
+        "w14_c06_served_waits_again": {
+          "function": "rtdb_served::served::served_step::waits_again",
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "{ waited < SILENT_WAITS }",
+          "replace": "{ waited <= SILENT_WAITS }"
+        },
+        "w37_c01_tail_in_checkpoint": {
+          "function": "rtdb_served::served::ledger::tail_end::TailEnd::in_checkpoint",
+          "file": "rust/crates/served/src/served/ledger/tail_end.rs",
+          "find": "            TailEnd::Through { end: checkpoint.through }\n",
+          "replace": "            TailEnd::Survives\n",
+          "defect": "Keeps every claim above the end that a checkpoint records."
+        },
+        "w37_c01_tail_in_head": {
+          "function": "rtdb_served::served::ledger::tail_end::TailEnd::in_head",
+          "file": "rust/crates/served/src/served/ledger/tail_end.rs",
+          "find": "                        TailEnd::Survives\n",
+          "replace": "                        TailEnd::Open\n",
+          "defect": "Leaves a segment open that was sealed for good."
+        },
+        "w37_c01_tail_in_loss": {
+          "function": "rtdb_served::served::ledger::tail_end::TailEnd::in_loss",
+          "file": "rust/crates/served/src/served/ledger/tail_end.rs",
+          "find": "return TailEnd::Lost { frontier: durable.through() };",
+          "replace": "return TailEnd::Survives;",
+          "defect": "Keeps every claim above the end that a checkpoint records."
+        },
+        "w37_c01_tail_in_predecessor": {
+          "function": "rtdb_served::served::ledger::tail_end::TailEnd::in_predecessor",
+          "file": "rust/crates/served/src/served/ledger/tail_end.rs",
+          "find": "TailEnd::Through { end: *end }",
+          "replace": "TailEnd::Unrelated",
+          "defect": "Loses the recorded end of the segment that a predecessor names."
+        },
+        "w37_c01_tail_judged": {
+          "function": "rtdb_served::served::ledger::tail_end::TailEnd::judged",
+          "file": "rust/crates/served/src/served/ledger/tail_end.rs",
+          "find": "TailSettled::Revoked { frontier: *frontier }",
+          "replace": "TailSettled::Open",
+          "defect": "Leaves a claim open that a declared loss judges."
+        },
+        "w37_c01_tail_judged_for": {
+          "function": "rtdb_served::served::ledger::tail_end::TailEnd::judged_for",
+          "file": "rust/crates/served/src/served/ledger/tail_end.rs",
+          "find": "Some(claim) if !settled => self.judged(claim),",
+          "replace": "Some(claim) => self.judged(claim),",
+          "defect": "Settles a tail twice."
+        },
+        "w37_c01_tail_recorded": {
+          "function": "rtdb_served::served::ledger::tail_end::TailSettled::recorded",
+          "file": "rust/crates/served/src/served/ledger/tail_end.rs",
+          "find": "Some(revoked(frontier))",
+          "replace": "None",
+          "defect": "Records no revocation."
+        },
+        "w37_c05_replay_body_accept": {
+          "function": "rtdb_served::served::journal::replay::Replay::accept",
+          "file": "rust/crates/served/src/served/journal/replay.rs",
+          "find": "return Err(Rejected::Gap);",
+          "replace": "return Err(Rejected::Malformed);"
+        },
+        "w37_c05_replay_body_finish": {
+          "function": "rtdb_served::served::journal::replay::Replay::finish",
+          "file": "rust/crates/served/src/served/journal/replay.rs",
+          "find": "{ Some(self.ledger) }",
+          "replace": "{ None }"
+        },
+        "w37_c05_replay_body_fold_rows": {
+          "function": "rtdb_served::served::journal::replay::Replay::fold_rows",
+          "file": "rust/crates/served/src/served/journal/replay.rs",
+          "find": "return Err(Unfolded::Empty);",
+          "replace": "return Err(Unfolded::Gap);"
+        },
+        "w37_c05_replay_body_needed": {
+          "function": "rtdb_served::served::journal::replay::Replay::needed",
+          "file": "rust/crates/served/src/served/journal/replay.rs",
+          "find": "{ Some(self.next) }",
+          "replace": "{ Some(self.base) }"
+        },
+        "w37_c05_replay_body_remaining": {
+          "function": "rtdb_served::served::journal::replay::Replay::remaining",
+          "file": "rust/crates/served/src/served/journal/replay.rs",
+          "find": "replay_step::left(self.next.0, self.base.0) as usize",
+          "replace": "0"
+        },
+        "w37_c05_replay_body_start": {
+          "function": "rtdb_served::served::journal::replay::Replay::start",
+          "file": "rust/crates/served/src/served/journal/replay.rs",
+          "find": "if !replay_step::is_rooted(base.0) {",
+          "replace": "if true {"
+        },
+        "w37_c05_replay_is_next": {
+          "function": "rtdb_served::served::journal::replay::replay_step::is_next",
+          "file": "rust/crates/served/src/served/journal/replay/replay_step.rs",
+          "find": "    at == next\n",
+          "replace": "    at >= next\n"
+        },
+        "w37_c05_replay_is_rooted": {
+          "function": "rtdb_served::served::journal::replay::replay_step::is_rooted",
+          "file": "rust/crates/served/src/served/journal/replay/replay_step.rs",
+          "find": "    base > 0\n",
+          "replace": "    true\n"
+        },
+        "w37_c05_replay_is_whole": {
+          "function": "rtdb_served::served::journal::replay::replay_step::is_whole",
+          "file": "rust/crates/served/src/served/journal/replay/replay_step.rs",
+          "find": "    next == base\n",
+          "replace": "    next <= base\n"
+        },
+        "w37_c05_replay_left": {
+          "function": "rtdb_served::served::journal::replay::replay_step::left",
+          "file": "rust/crates/served/src/served/journal/replay/replay_step.rs",
+          "find": "    base - next\n}",
+          "replace": "    0\n}"
+        },
+        "w37_c05_replay_wants": {
+          "function": "rtdb_served::served::journal::replay::replay_step::wants",
+          "file": "rust/crates/served/src/served/journal/replay/replay_step.rs",
+          "find": "    next < base\n}",
+          "replace": "    next <= base\n}"
+        },
+        "w37_c06_ledger_above_loss": {
+          "function": "rtdb_served::served::ledger::rows::ServedLedger::above_loss",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "Some(f) if !claim_survives_loss(f.0, position.0) => Some(f),",
+          "replace": "Some(f) if claim_survives_loss(f.0, position.0) => Some(f),",
+          "defect": "A position above a loss is served."
+        },
+        "w37_c06_ledger_apply": {
+          "function": "rtdb_served::served::ledger::rows::ServedLedger::apply",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "            self.incidents.push(item);",
+          "replace": "            let _ = item;",
+          "defect": "An incident is raised and not kept."
+        },
+        "w37_c06_ledger_claim": {
+          "function": "rtdb_served::served::ledger::rows::ServedLedger::claim",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "            Some(ServedRecord::Claim { db, segment, base, position })\n        } else {\n",
+          "replace": "            Some(ServedRecord::Claim { db, segment, base: position, position })\n        } else {\n",
+          "defect": "A claim states its position as the base."
+        },
+        "w37_c06_ledger_claimed": {
+          "function": "rtdb_served::served::ledger::rows::State::claimed",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "Self::Lost(_, f) => Self::judge_loss(Some(position), f),",
+          "replace": "Self::Lost(_, f) => (Self::Lost(Some(position), f), None),",
+          "defect": "A claim after a loss stands without its judgement."
+        },
+        "w37_c06_ledger_empty": {
+          "function": "rtdb_served::served::ledger::rows::ServedLedger::empty",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "        Self { tails: BTreeMap::new(), incidents: Vec::new() }",
+          "replace": "        let mut tails = BTreeMap::new();\n        tails.insert((0u128, 0u128), Row::BeforeClaim(Lsn(0)));\n        Self { tails, incidents: Vec::new() }",
+          "defect": "A new ledger holds a loss."
+        },
+        "w37_c06_ledger_incidents": {
+          "function": "rtdb_served::served::ledger::rows::ServedLedger::incidents",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "        self.incidents.as_slice()",
+          "replace": "        vstd::slice::slice_subrange(self.incidents.as_slice(), 0, 0)",
+          "defect": "The feed is empty."
+        },
+        "w37_c06_ledger_is_final": {
+          "function": "rtdb_served::served::ledger::rows::ServedTail::is_final",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "rows_step::is_final(self.state.phase())",
+          "replace": "!rows_step::is_open(self.state.phase())",
+          "defect": "A tail without a claim is final."
+        },
+        "w37_c06_ledger_judge_loss": {
+          "function": "rtdb_served::served::ledger::rows::State::judge_loss",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "return (Self::Revoked(frontier), Some((position, frontier)));",
+          "replace": "return (Self::Lost(claim, frontier), None);",
+          "defect": "A loss keeps a claim above its frontier."
+        },
+        "w37_c06_ledger_kept": {
+          "function": "rtdb_served::served::ledger::rows::State::kept",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "{ Self::Kept(p, through) } else { Self::Open(p) }",
+          "replace": "{ Self::Kept(p, through) } else { Self::Empty }",
+          "defect": "An end below the claim closes the tail."
+        },
+        "w37_c06_ledger_lookup": {
+          "function": "rtdb_served::served::ledger::rows::ServedLedger::lookup",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "            Some(row) => row.state(),",
+          "replace": "            Some(_) => State::Empty,",
+          "defect": "A stored row is not found."
+        },
+        "w37_c06_ledger_loss": {
+          "function": "rtdb_served::served::ledger::rows::State::loss",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "    fn loss(self) -> Option<Lsn> {\n        match self {\n            Self::Lost(_, f) | Self::Revoked(f) => Some(f),",
+          "replace": "    fn loss(self) -> Option<Lsn> {\n        match self {\n            Self::Lost(_, f) => Some(f),",
+          "defect": "A revoked tail bounds no position."
+        },
+        "w37_c06_ledger_observe": {
+          "function": "rtdb_served::served::ledger::rows::Row::observe",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "Some(Self::BeforeClaim(f)) => (None, State::Lost(None, f)),",
+          "replace": "Some(Self::BeforeClaim(_)) => (None, State::Empty),",
+          "defect": "The first claim after a loss is not judged by it."
+        },
+        "w37_c06_ledger_open": {
+          "function": "rtdb_served::served::ledger::rows::Row::open",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "if rows_step::is_open(tail.state.phase()) => Some(tail)",
+          "replace": "if rows_step::is_final(tail.state.phase()) => Some(tail)",
+          "defect": "An open tail is not found."
+        },
+        "w37_c06_ledger_owes_claim": {
+          "function": "rtdb_served::served::ledger::rows::State::owes_claim",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "matches!(self, Self::Revoked(_)), position.0)",
+          "replace": "false, position.0)",
+          "defect": "A revoked tail takes a claim."
+        },
+        "w37_c06_ledger_phase": {
+          "function": "rtdb_served::served::ledger::rows::State::phase",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "Self::Lost(..) => Phase::Lost,",
+          "replace": "Self::Lost(..) => Phase::Revoked,",
+          "defect": "A lost tail passes for a revoked one."
+        },
+        "w37_c06_ledger_position": {
+          "function": "rtdb_served::served::ledger::rows::State::position",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "            Self::Lost(p, _) => p,\n            Self::Empty",
+          "replace": "            Self::Lost(..) => None,\n            Self::Empty",
+          "defect": "A claim under a loss is not standing."
+        },
+        "w37_c06_ledger_record_db": {
+          "function": "rtdb_served::served::ledger::rows::ServedRecord::db",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "ServedRecord::Revoked { db, .. } => *db,",
+          "replace": "ServedRecord::Revoked { db, .. } => DbId(db.0 / 2),",
+          "defect": "A record names no database."
+        },
+        "w37_c06_ledger_record_segment": {
+          "function": "rtdb_served::served::ledger::rows::ServedRecord::segment",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "            | ServedRecord::Revoked { segment, .. } => *segment,",
+          "replace": "            | ServedRecord::Revoked { segment, .. } => SegmentId(segment.0 / 2),",
+          "defect": "A record names another segment."
+        },
+        "w37_c06_ledger_replay": {
+          "function": "rtdb_served::served::ledger::rows::ServedLedger::replay",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "        ledger\n    }",
+          "replace": "        Self::empty()\n    }",
+          "defect": "A replay gives an empty ledger."
+        },
+        "w37_c06_ledger_standing": {
+          "function": "rtdb_served::served::ledger::rows::ServedTail::standing",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "    pub(crate) fn standing(&self) -> Option<Lsn> {\n        self.state.position()",
+          "replace": "    pub(crate) fn standing(&self) -> Option<Lsn> {\n        self.state.loss()",
+          "defect": "The frontier of a loss passes for the claim."
+        },
+        "w37_c06_ledger_state": {
+          "function": "rtdb_served::served::ledger::rows::Row::state",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "Self::BeforeClaim(f) => State::Lost(None, *f),",
+          "replace": "Self::BeforeClaim(_) => State::Empty,",
+          "defect": "A loss before the first claim bounds nothing."
+        },
+        "w37_c06_ledger_step": {
+          "function": "rtdb_served::served::ledger::rows::State::step",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "=> (self.kept(through), None),",
+          "replace": "=> (self, None),",
+          "defect": "A surviving end settles nothing."
+        },
+        "w37_c06_ledger_tail_segment": {
+          "function": "rtdb_served::served::ledger::rows::ServedTail::segment",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "{ self.segment }",
+          "replace": "{ SegmentId(self.segment.0 / 2) }",
+          "defect": "A tail names another segment."
+        },
+        "w37_c06_rows_cell": {
+          "function": "rtdb_served::served::ledger::rows::rows_step::cell",
+          "file": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
+          "find": "        (None, Some(frontier)) => Cell::BeforeClaim(frontier),\n        (None, None) => Cell::Absent,\n    }\n}\n\n/// Whether the tail",
+          "replace": "        (None, Some(_)) => Cell::Absent,\n        (None, None) => Cell::Absent,\n    }\n}\n\n/// Whether the tail",
+          "defect": "A loss before the first claim is forgotten."
+        },
+        "w37_c06_rows_each_once": {
+          "function": "rtdb_served::served::ledger::rows::rows_step::each_once",
+          "file": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
+          "find": "    out\n}",
+          "replace": "    let _ = out;\n    Vec::new()\n}",
+          "defect": "No database is owed a settlement."
+        },
+        "w37_c06_rows_first_base": {
+          "function": "rtdb_served::served::ledger::rows::rows_step::first_base",
+          "file": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
+          "find": "        Some(base) => Some(base),\n        None => claimed,\n",
+          "replace": "        Some(base) => if claimed.is_some() { claimed } else { Some(base) },\n        None => claimed,\n",
+          "defect": "A later claim moves the base of its segment."
+        },
+        "w37_c06_rows_is_final": {
+          "function": "rtdb_served::served::ledger::rows::rows_step::is_final",
+          "file": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
+          "find": "{ !matches!(phase, Phase::Empty | Phase::Open) }",
+          "replace": "{ !matches!(phase, Phase::Open) }",
+          "defect": "A tail without a claim passes for settled."
+        },
+        "w37_c06_rows_is_open": {
+          "function": "rtdb_served::served::ledger::rows::rows_step::is_open",
+          "file": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
+          "find": "{ matches!(phase, Phase::Open) }",
+          "replace": "{ matches!(phase, Phase::Open | Phase::Kept) }",
+          "defect": "A kept tail is settled again."
+        },
+        "w37_c06_rows_keeps": {
+          "function": "rtdb_served::served::ledger::rows::rows_step::keeps",
+          "file": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
+          "find": "{ position <= end }",
+          "replace": "{ position < end }",
+          "defect": "An end leaves the claim at its own position open."
+        },
+        "w37_c06_rows_owes": {
+          "function": "rtdb_served::served::ledger::rows::rows_step::owes",
+          "file": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
+          "find": "        Some(highest) => highest < position,\n        None => true,\n    }\n}\n\n/// Whether a surviving",
+          "replace": "        Some(highest) => highest <= position,\n        None => true,\n    }\n}\n\n/// Whether a surviving",
+          "defect": "A claim that already stands is written again."
+        },
+        "w37_c06_rows_span": {
+          "function": "rtdb_served::served::ledger::rows::rows_step::span",
+          "file": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
+          "find": "    ((db, 0), (db, u128::MAX))\n",
+          "replace": "    ((db, 1), (db, u128::MAX))\n",
+          "defect": "The first segment of a database is left out of its rows."
+        },
+        "w37_c07_codec_decode_kept": {
+          "function": "rtdb_served::served::ledger::rows::ServedRecord::decode",
+          "file": "rust/crates/served/src/served/ledger/codec.rs",
+          "find": "Some(Self::Kept { db, segment, through: first })",
+          "replace": "Some(Self::Revoked { db, segment, frontier: first })"
+        },
+        "w37_c07_codec_encode_kept": {
+          "function": "rtdb_served::served::ledger::rows::ServedRecord::encode",
+          "file": "rust/crates/served/src/served/ledger/codec.rs",
+          "find": "put_id(&mut out, self.segment().0);",
+          "replace": "put_id(&mut out, self.db().0);"
+        },
+        "w37_c07_codec_holds_fields": {
+          "function": "rtdb_served::served::ledger::codec::codec_step::holds_fields",
+          "file": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
+          "find": "    len >= END_LEN\n",
+          "replace": "    len >= HEADER_LEN\n"
+        },
+        "w37_c07_codec_is_served": {
+          "function": "rtdb_served::served::ledger::codec::codec_step::is_served",
+          "file": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
+          "find": "    format == SERVED_FORMAT\n",
+          "replace": "    format <= SERVED_FORMAT\n"
+        },
+        "w37_c07_codec_kind": {
+          "function": "rtdb_served::served::ledger::codec::codec_step::kind",
+          "file": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
+          "find": "        Shape::Revoked => REVOKED,",
+          "replace": "        Shape::Revoked => KEPT,"
+        },
+        "w37_c07_codec_length": {
+          "function": "rtdb_served::served::ledger::codec::codec_step::length",
+          "file": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
+          "find": "        Shape::Claim => CLAIM_LEN,",
+          "replace": "        Shape::Claim => END_LEN,"
+        },
+        "w37_c07_codec_put_id": {
+          "function": "rtdb_served::served::ledger::codec::codec_step::put_id",
+          "file": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
+          "find": "    put_word(out, (id >> 64) as u64);",
+          "replace": "    put_word(out, id as u64);"
+        },
+        "w37_c07_codec_put_word": {
+          "function": "rtdb_served::served::ledger::codec::codec_step::put_word",
+          "file": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
+          "find": "        ((n >> 8) & 0xff) as u8,",
+          "replace": "        (n & 0xff) as u8,"
+        },
+        "w37_c07_codec_read_id": {
+          "function": "rtdb_served::served::ledger::codec::codec_step::read_id",
+          "file": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
+          "find": "    (low as u128) | ((high as u128) << 64)\n}",
+          "replace": "    low as u128\n}"
+        },
+        "w37_c07_codec_read_word": {
+          "function": "rtdb_served::served::ledger::codec::codec_step::read_word",
+          "file": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
+          "find": "    field.copy_from_slice(bytes);\n    u64::from_le_bytes(field)",
+          "replace": "    field.copy_from_slice(bytes);\n    0"
+        },
+        "w37_c07_codec_shape": {
+          "function": "rtdb_served::served::ledger::codec::codec_step::shape",
+          "file": "rust/crates/served/src/served/ledger/codec/codec_step.rs",
+          "find": "        (REVOKED, END_LEN) => Some(Shape::Revoked),",
+          "replace": "        (REVOKED, END_LEN) => Some(Shape::Kept),"
+        },
+        "w37_c07_rule_asks_nothing": {
+          "function": "rtdb_served::served::journal::rule::rule_step::asks_nothing",
+          "file": "rust/crates/served/src/served/journal/rule/rule_step.rs",
+          "find": "    records == 0\n}",
+          "replace": "    records != 0\n}"
+        },
+        "w37_c07_rule_ended_kept": {
+          "function": "rtdb_served::served::journal::rule::ended",
+          "file": "rust/crates/served/src/served/journal/rule.rs",
+          "find": "Err(unproved) => (Ended::Unproved,",
+          "replace": "Err(unproved) => (Ended::Acknowledged,"
+        },
+        "w37_c07_rule_failed_kept": {
+          "function": "rtdb_served::served::journal::rule::failed",
+          "file": "rust/crates/served/src/served/journal/rule.rs",
+          "find": "Some(Refusal::Expired) => Ended::Expired,",
+          "replace": "Some(Refusal::Expired) => Ended::Failed,"
+        },
+        "w37_c07_rule_is_own_kept": {
+          "function": "rtdb_served::served::journal::rule::is_own",
+          "file": "rust/crates/served/src/served/journal/rule.rs",
+          "find": "same(held.owner, owner), same_h)",
+          "replace": "true, same_h)"
+        },
+        "w37_c07_rule_is_raced_kept": {
+          "function": "rtdb_served::served::journal::rule::is_raced",
+          "file": "rust/crates/served/src/served/journal/rule.rs",
+          "find": "matches!(refused, Some(Refusal::Exists))",
+          "replace": "refused.is_some()"
+        },
+        "w37_c07_rule_owns": {
+          "function": "rtdb_served::served::journal::rule::rule_step::owns",
+          "file": "rust/crates/served/src/served/journal/rule/rule_step.rs",
+          "find": "    consistent && database && pool && head\n}",
+          "replace": "    consistent && database && head\n}"
+        },
+        "w37_c07_rule_reported_kept": {
+          "function": "rtdb_served::served::journal::rule::reported",
+          "file": "rust/crates/served/src/served/journal/rule.rs",
+          "find": "Unfolded::Empty => read(Refusal::Busy),",
+          "replace": "Unfolded::Empty => read(Refusal::Corrupted),"
+        },
+        "w37_c07_rule_room": {
+          "function": "rtdb_served::served::journal::rule::rule_step::room",
+          "file": "rust/crates/served/src/served/journal/rule/rule_step.rs",
+          "find": "        Room::Next(next + records)\n",
+          "replace": "        Room::Next(next)\n"
+        },
+        "w37_c07_rule_seat_after": {
+          "function": "rtdb_served::served::journal::rule::rule_step::seat_after",
+          "file": "rust/crates/served/src/served/journal/rule/rule_step.rs",
+          "find": "pub(crate) fn seat_after(ended: Ended) -> Seat {\n    match ended {\n        Ended::Acknowledged => Seat::Advance,\n        Ended::Expired => Seat::Reseal,\n        Ended::Unproved | Ended::Failed => Seat::Gone,",
+          "replace": "pub(crate) fn seat_after(ended: Ended) -> Seat {\n    match ended {\n        Ended::Acknowledged => Seat::Advance,\n        Ended::Expired | Ended::Unproved => Seat::Reseal,\n        Ended::Failed => Seat::Gone,"
+        },
+        "w37_c07_rule_takes": {
+          "function": "rtdb_served::served::journal::rule::rule_step::takes",
+          "file": "rust/crates/served/src/served/journal/rule/rule_step.rs",
+          "find": "    own && reported\n}",
+          "replace": "    own\n}"
+        },
+        "w37_c07_rule_takes_seat": {
+          "function": "rtdb_served::served::journal::rule::rule_step::takes_seat",
+          "file": "rust/crates/served/src/served/journal/rule/rule_step.rs",
+          "find": "    own && base == next\n}",
+          "replace": "    own\n}"
+        },
+        "w37_c07_rule_takes_writer_kept": {
+          "function": "rtdb_served::served::journal::rule::takes_writer",
+          "file": "rust/crates/served/src/served/journal/rule.rs",
+          "find": "rule_step::takes(own, same_v)",
+          "replace": "rule_step::takes(true, same_v)"
+        },
+        "w37_c08_journal_rows_taken": {
+          "function": "rtdb_served::served::journal::journal_step::rows_taken",
+          "file": "rust/crates/served/src/served/journal/journal_step.rs",
+          "find": "fn rows_taken(most: usize, left: usize) -> usize {\n    if most <= left { most } else { left }",
+          "replace": "fn rows_taken(most: usize, left: usize) -> usize {\n    if most <= left { most } else { most }"
+        },
+        "w38_c07_tail_covers": {
+          "function": "rtdb_served::served::ledger::tail_end::tail_end_step::covers",
+          "file": "rust/crates/served/src/served/ledger/tail_end/tail_end_step.rs",
+          "find": "pub(super) fn covers(claim: u64, end: u64) -> bool {\n    claim <= end\n",
+          "replace": "pub(super) fn covers(claim: u64, end: u64) -> bool {\n    claim < end\n",
+          "defect": "Leaves the claim at the very end open."
+        },
+        "w38_c07_tail_names_served": {
+          "function": "rtdb_served::served::ledger::tail_end::tail_end_step::names_served",
+          "file": "rust/crates/served/src/served/ledger/tail_end/tail_end_step.rs",
+          "find": "    named == served\n}\n\n/// Whether an end",
+          "replace": "    true\n}\n\n/// Whether an end",
+          "defect": "Takes the end of another segment for that of the served one."
+        }
+      }
     }
   }
 }

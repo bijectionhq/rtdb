@@ -1919,7 +1919,7 @@ impl Observed {
             served_step::Standing::Ambiguous => Err(ambiguous_served(position)),
             served_step::Standing::Observed => seat.log.claims().serve(
                 seat.log.monotonic().as_ref(), seat.log.database(), segment.id, segment.genesis.base,
-                crate::served::ServedClaim { position },
+                rtdb_served::served::ServedClaim { position },
             ).await,
         }
     }

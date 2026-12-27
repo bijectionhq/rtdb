@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use bytes::Bytes;
 use logkeeper_contract::{LossEvidence, Lsn};
 use rtdb_log::{RootBasis, succession::Successor, terminal::LogEnding};
-use rtdb_log::served::ServedClaim;
+use rtdb_served::served::ServedClaim;
 use crate::PoolLogs as _;
 use rtdb_cell_membership::membership::PoolView;
 use rtdb_cell_registers::records::{MemberRecord, MemberRole};

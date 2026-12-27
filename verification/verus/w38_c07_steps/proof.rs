@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/log/src/served/ledger/tail_end/tail_end_step.rs"]
+#[path = "../../../rust/crates/served/src/served/ledger/tail_end/tail_end_step.rs"]
 mod tail_end_step;
 #[path = "../../../rust/crates/domain/src/pool/pool_w38_step.rs"]
 mod pool_w38_step;

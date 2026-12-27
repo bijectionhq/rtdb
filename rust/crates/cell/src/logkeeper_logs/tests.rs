@@ -727,7 +727,7 @@ async fn a_served_log_without_keepers_is_told_once_after_a_minute() {
     assert_eq!(gauge(), (0.0, false));
 
     for member in keepers.members() { keepers.stop(member.keeper); }
-    let claim = rtdb_log::served::ServedClaim { position: Lsn(2) };
+    let claim = rtdb_served::served::ServedClaim { position: Lsn(2) };
     let mut serving = Box::pin(revocations.serve(uuid::Uuid::from_u128(7), logkeeper_contract::SegmentId(5), Lsn(1), claim));
     // Without a keeper it is refused or waits. Either way it is a break, and so is what a cancelled claim leaves.
     assert!(!matches!(futures::poll!(serving.as_mut()), std::task::Poll::Ready(Ok(()))));
@@ -768,7 +768,7 @@ async fn a_probe_that_failed_answers_for_a_minute_and_leaves_the_node_serving() 
     assert!(probe.ask().await.is_err(), "the failed roll answers until its minute is over");
 
     assert!(revocations.works() && revocations.broken().is_none());
-    let claim = rtdb_log::served::ServedClaim { position: Lsn(2) };
+    let claim = rtdb_served::served::ServedClaim { position: Lsn(2) };
     revocations.serve(uuid::Uuid::from_u128(7), logkeeper_contract::SegmentId(5), Lsn(1), claim).await.unwrap();
 }
 
@@ -833,7 +833,7 @@ async fn the_own_logs_of_an_ended_node_end_only_without_an_open_claim() {
     let served = Arc::clone(gone.own_claims().unwrap());
     served.open().await.unwrap();
     // No database has this ID, so nobody can say what became of the claim.
-    let claim = rtdb_log::served::ServedClaim { position: Lsn(2) };
+    let claim = rtdb_served::served::ServedClaim { position: Lsn(2) };
     served.serve(uuid::Uuid::from_u128(7), logkeeper_contract::SegmentId(5), Lsn(1), claim).await.unwrap();
     assert!(stays.ended_node_logs(&node_of(&stays)).is_err(), "a node never settles its own logs this way");
 

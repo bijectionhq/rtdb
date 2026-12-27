@@ -402,7 +402,7 @@ pub struct ServedTailObservation {
     pub frontier: Option<u64>,
 }
 
-/// One incident a process raised, as its incident feed (`rtdb_log::served::Revocations::raised`, the Fold of its served
+/// One incident a process raised, as its incident feed (`rtdb_served::served::Revocations::raised`, the Fold of its served
 /// log, Lean `RTDB.Log.Served`) names it: the database, the position of the claim it revokes (`RevocationIncident::claim`) and the loss's frontier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RaisedIncident {

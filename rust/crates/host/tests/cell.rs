@@ -747,9 +747,9 @@ async fn a_declared_loss_answers_the_prefix_its_successor_shares() {
     node.kill().await;
 }
 
-/// The process's incident feed for `db` (`rtdb_log::served::Revocations::raised`, the one sink), as
+/// The process's incident feed for `db` (`rtdb_served::served::Revocations::raised`, the one sink), as
 /// `storage_law::revocations` reads it.
-/// The node's incident feed for `db`: the Fold of its served log (`rtdb_log::served::Revocations::raised`, Lean
+/// The node's incident feed for `db`: the Fold of its served log (`rtdb_served::served::Revocations::raised`, Lean
 /// `RTDB.Log.Served`). A checked read owes the served log a `Revoked` record; the node's settler appends it, and so does
 /// this read first (a record appended twice raises once, `RTDB.Log.Served.revoked_stays`).
 async fn incident_feed(node: &Node, db: Db) -> Vec<storage_law::RaisedIncident> {

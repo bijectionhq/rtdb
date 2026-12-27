@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for the end of a served segment, the envelope that is held of a pool, and the disposal that an ended database owes.",
   "caller_sources": [
-    "rust/crates/log/src/served/ledger/tail_end.rs",
+    "rust/crates/served/src/served/ledger/tail_end.rs",
     "rust/crates/domain/src/pool.rs",
     "rust/crates/reclaim/src/due.rs"
   ],
@@ -13,8 +13,8 @@
     "silent"
   ],
   "required_functions": {
-    "proof::tail_end_step::names_served": "rust/crates/log/src/served/ledger/tail_end/tail_end_step.rs",
-    "proof::tail_end_step::covers": "rust/crates/log/src/served/ledger/tail_end/tail_end_step.rs",
+    "proof::tail_end_step::names_served": "rust/crates/served/src/served/ledger/tail_end/tail_end_step.rs",
+    "proof::tail_end_step::covers": "rust/crates/served/src/served/ledger/tail_end/tail_end_step.rs",
     "proof::pool_w38_step::retention": "rust/crates/domain/src/pool/pool_w38_step.rs",
     "proof::pool_w38_step::room": "rust/crates/domain/src/pool/pool_w38_step.rs",
     "proof::due_step::undisposed": "rust/crates/reclaim/src/due/due_step.rs",
@@ -30,14 +30,14 @@
       "defect": "Takes the end of another segment for that of the served one.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/served/ledger/tail_end/tail_end_step.rs",
+          "file": "rust/crates/served/src/served/ledger/tail_end/tail_end_step.rs",
           "find": "    named == served\n}\n\n/// Whether an end",
           "replace": "    true\n}\n\n/// Whether an end"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/served/ledger/tail_end/tail_end_step.rs",
+          "file": "rust/crates/served/src/served/ledger/tail_end/tail_end_step.rs",
           "function": "names_served",
           "category": "postcondition not satisfied"
         }
@@ -47,14 +47,14 @@
       "defect": "Leaves the claim at the very end open.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/served/ledger/tail_end/tail_end_step.rs",
+          "file": "rust/crates/served/src/served/ledger/tail_end/tail_end_step.rs",
           "find": "pub(super) fn covers(claim: u64, end: u64) -> bool {\n    claim <= end\n",
           "replace": "pub(super) fn covers(claim: u64, end: u64) -> bool {\n    claim < end\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/served/ledger/tail_end/tail_end_step.rs",
+          "file": "rust/crates/served/src/served/ledger/tail_end/tail_end_step.rs",
           "function": "covers",
           "category": "postcondition not satisfied"
         }

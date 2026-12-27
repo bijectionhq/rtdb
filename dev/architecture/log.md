@@ -278,8 +278,8 @@ The passive scoped register binds once to the tier client and keeps its served d
 The host checks that client and certificate node before sharing its address with the routed revocation ledger.
 The served exception compares full placement, including the pool name omitted from a head key.
 A head lease can spare a seat a head read, but cannot select a record format or replace a fence.
-RTDB owns the served log's claim format, loss settlement and ordered incident feed in `log/src/served/ledger.rs`.
-The passive journal in `log/src/served/journal.rs` rolls Hot and replays through Logkeeper's feed below the new base.
+RTDB owns the served log's claim format, loss settlement and ordered incident feed in `served/src/served/ledger.rs`.
+The passive journal in `served/src/served/journal.rs` rolls Hot and replays through Logkeeper's feed below the new base.
 A failed or ambiguous append consumes its seat until a new writer fences and replays the prefix.
 Only a definite expiry permits resealing at the original cursor.
 A process whose certificate names no pool member (a read follower or a stateless analytical reader) writes no database.

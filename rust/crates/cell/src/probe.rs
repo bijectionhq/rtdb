@@ -15,7 +15,8 @@ use logkeeper_effects::Monotonic;
 use rtdb_effects::HeldSince;
 use rtdb_log::node_heads::NodeHeads;
 use rtdb_log::probe::probe_step;
-use rtdb_log::served::Revocations;
+use rtdb_log::served::LogDomain;
+use rtdb_served::served::Revocations;
 use rtdb_value::error::{Anomaly, Result};
 use pace::{LastRoll, Reply, reply};
 
@@ -47,7 +48,7 @@ type Rolled = (HeldSince, bool);
 /// Monitor Object: what this node answers when another one of its pool asks whether the keepers take a new segment.
 pub struct NodeProbe {
     log: ProbeLog,
-    served: Arc<Revocations>,
+    served: Arc<Revocations<LogDomain>>,
     clock: Arc<dyn Monotonic>,
     last: parking_lot::Mutex<Option<Rolled>>,
     turn: tokio::sync::Mutex<()>,
@@ -55,7 +56,7 @@ pub struct NodeProbe {
 
 impl NodeProbe {
     /// `served` is the node's own served log. The probe only looks whether it works.
-    pub fn new(log: ProbeLog, served: Arc<Revocations>, clock: Arc<dyn Monotonic>) -> Self {
+    pub fn new(log: ProbeLog, served: Arc<Revocations<LogDomain>>, clock: Arc<dyn Monotonic>) -> Self {
         Self { log, served, clock, last: parking_lot::Mutex::default(), turn: tokio::sync::Mutex::new(()) }
     }
 

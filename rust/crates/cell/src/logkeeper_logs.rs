@@ -25,7 +25,8 @@ use rtdb_log::keeper::{KeeperBoundary, LogTier, Scale};
 use crate::probe::{NodeProbe, ProbeLog};
 use rtdb_log::recovery_history::{RecoveryHistory, SegmentShipper};
 use rtdb_log::node_heads::NodeHeads;
-use rtdb_log::served::{ClaimKeeper, PoolClaims, Revocations};
+use rtdb_log::served::{ClaimKeeper, LogDomain, PoolClaims};
+use rtdb_served::served::Revocations;
 use rtdb_value::error::{Anomaly, Result};
 use futures::{FutureExt, future::BoxFuture};
 
@@ -156,7 +157,7 @@ const SERVED_SETTLER_RETRY_SECS: u64 = 5;
 /// What the served-log settler works on.
 struct SettlingDesk<'a> {
     logs: &'a LogkeeperLogs,
-    revocations: &'a Revocations,
+    revocations: &'a Revocations<LogDomain>,
     segments: Arc<dyn logkeeper_contract::SegmentReads>,
 }
 
@@ -234,7 +235,7 @@ impl LogkeeperLogs {
     pub fn keeper_probe(&self) -> Option<&Arc<NodeProbe>> { self.keeper_probe.as_ref() }
 
     /// A pool member's own served log. A reader that writes nothing has none to recover or settle.
-    fn own_claims(&self) -> Result<&Arc<Revocations>> {
+    fn own_claims(&self) -> Result<&Arc<Revocations<LogDomain>>> {
         self.claims.own().ok_or_else(|| Anomaly::from_code(
             crate::errors::CERTIFICATE_ROLE, "Only a pool member keeps a served log",
         ))
@@ -242,7 +243,7 @@ impl LogkeeperLogs {
 
     /// Reads the checked head of every database with a claim still open, which settles it
     /// ([`rtdb_log::checked_head`]). A head that cannot be read leaves its claims to the next pass.
-    async fn settle_open_claims(&self, revocations: &Revocations) -> Result<()> {
+    async fn settle_open_claims(&self, revocations: &Revocations<LogDomain>) -> Result<()> {
         let open = revocations.open_databases();
         if open.is_empty() {
             return Ok(());
@@ -263,7 +264,7 @@ impl LogkeeperLogs {
 
     /// The served-log settler: until cancelled, appends what settlements owe the node's served log, walking lineages
     /// back to each served segment's end, and raises each incident once its record is in the log
-    /// ([`rtdb_log::served::Revocations::settle_owed`]); when idle it reads the head of every database with a claim
+    /// ([`rtdb_served::served::Revocations::settle_owed`]); when idle it reads the head of every database with a claim
     /// still open, so a database this node never reads again is still settled.
     pub async fn run_served(&self, cancellation: tokio_util::sync::CancellationToken) -> Result<()> {
         let revocations = self.own_claims()?;
@@ -455,7 +456,7 @@ fn served_claims(
     };
     let heads = Arc::new(NodeHeads::running(roles.clone(), Arc::new(row), served.cell.clone(), served.pool.clone(), node));
     let probe = ProbeLog::of(Arc::clone(&heads), Arc::clone(&roles) as Arc<dyn logkeeper_contract::HeadReads>);
-    let revocations = Arc::new(Revocations::over(
+    let revocations = Arc::new(Revocations::<LogDomain>::over(
         heads, roles as Arc<dyn logkeeper_contract::HeadReads>, served, verifier,
         Arc::clone(&monotonic), limits.clock_bounds,
     ).with_quiet_ms(limits.quiet_ms()));

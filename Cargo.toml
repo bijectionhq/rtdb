@@ -22,6 +22,7 @@ default-members = [
     "rust/crates/cell-due",
     "rust/crates/cell-evidence",
     "rust/crates/seal-history",
+    "rust/crates/served",
     "rust/crates/cell-membership",
     "rust/crates/cell-records",
     "rust/crates/cell-registers",
@@ -273,6 +274,7 @@ rtdb-cell = { path = "rust/crates/cell" }
 rtdb-cell-due = { path = "rust/crates/cell-due" }
 rtdb-cell-evidence = { path = "rust/crates/cell-evidence" }
 rtdb-seal-history = { path = "rust/crates/seal-history" }
+rtdb-served = { path = "rust/crates/served" }
 rtdb-cell-membership = { path = "rust/crates/cell-membership" }
 rtdb-cell-bridge = { path = "rust/crates/cell-bridge" }
 rtdb-cell-records = { path = "rust/crates/cell-records" }

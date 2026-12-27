@@ -45,6 +45,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-served.workspace = true
 rtdb-adapter-feeds.workspace = true
 rtdb-cell-records.workspace = true
 rtdb-seal-history.workspace = true

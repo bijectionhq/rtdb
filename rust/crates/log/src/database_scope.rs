@@ -783,7 +783,7 @@ impl PoolLog {
         L: logkeeper_contract::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
         let served = crate::served::node_served_log(scope.cell.clone(), scope.pool.clone(), log.log_node());
-        let claims = ClaimKeeper::Own(Arc::new(crate::served::Revocations::over(
+        let claims = ClaimKeeper::Own(Arc::new(rtdb_served::served::Revocations::<crate::served::LogDomain>::over(
             Arc::clone(&log) as Arc<dyn Heads>, Arc::clone(&log) as Arc<dyn HeadReads>, served, Arc::clone(&verifier),
             Arc::clone(&monotonic), limits.clock_bounds,
         )));

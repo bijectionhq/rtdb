@@ -24,16 +24,16 @@ pub open spec fn unended(position: u64, base: u64) -> bool { base <= position }
 
 /// Whether a reader's position needs a claim. One below the base of the segment lies on sealed predecessors.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == unended(position, base)))]
-pub(super) fn needs_claim(position: u64, base: u64) -> bool { position >= base }
+pub fn needs_claim(position: u64, base: u64) -> bool { position >= base }
 
 /// Whether a reader stops serving a position: `own` says that this process keeps the claim, and `leased` that the lease of
 /// another node's answer still runs.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(own || leased)))]
-pub(super) fn standing_lapsed(own: bool, leased: bool) -> bool { !own && !leased }
+pub fn standing_lapsed(own: bool, leased: bool) -> bool { !own && !leased }
 
 /// Whether two names are of one segment.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (named == asked)))]
-pub(super) fn same_segment(named: u128, asked: u128) -> bool { named == asked }
+pub fn same_segment(named: u128, asked: u128) -> bool { named == asked }
 
 /// Whether a refusal leaves a break that the settler has to end.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (refused && broken)))]
@@ -53,7 +53,7 @@ pub(super) fn takes_log(broken: bool, records: usize) -> bool { broken || record
 
 /// Whether an open or a terminal seal waits once more for the previous process to fall silent.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (waited < 4)))]
-pub(crate) fn waits_again(waited: u8) -> bool { waited < SILENT_WAITS }
+pub fn waits_again(waited: u8) -> bool { waited < SILENT_WAITS }
 
 /// How long one opening or terminal seal sleeps in all: `SILENT_WAITS` whole intervals of `full_us`, the interval that
 /// Logkeeper asks for after a keeper heard the former writer just now.
@@ -72,7 +72,7 @@ pub(super) fn fits_wait_budget(spent: u128, wait: u128, budget: u128) -> bool {
     ensures out@ =~= digest@.subrange(0, 16),
 ))]
 #[allow(clippy::indexing_slicing, reason = "Both hold 16 bytes or more, and `at` stays below 16.")]
-pub(super) fn database_bytes(digest: &[u8]) -> [u8; 16] {
+pub fn database_bytes(digest: &[u8]) -> [u8; 16] {
     let mut id = [0u8; 16];
     let mut at: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(

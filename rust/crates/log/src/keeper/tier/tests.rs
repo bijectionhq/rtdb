@@ -304,11 +304,11 @@ async fn head_publication_keeps_the_fenced_predecessors_exact_cut() {
     let tier = open(1, &pool);
     let log = tier.log().unwrap();
     let served = tier.scoped_heads().served_database(&log, NodeId(1)).unwrap();
-    let ledger = || crate::served::Revocations::over(
+    let ledger = || rtdb_served::served::Revocations::<crate::served::LogDomain>::over(
         log.clone(), log.clone(), served.clone(), keepers.identities(), log.monotonic().clone(), logkeeper_contract::ClockBounds::DEFAULT,
     );
     let claim = uuid::Uuid::from_u128(52);
-    ledger().serve(claim, logkeeper_contract::SegmentId(5), Lsn(1), crate::served::ServedClaim { position: Lsn(3) })
+    ledger().serve(claim, logkeeper_contract::SegmentId(5), Lsn(1), rtdb_served::served::ServedClaim { position: Lsn(3) })
         .await.unwrap();
     tokio::time::advance(Q * 2).await;
     assert_eq!(ledger().open().await.unwrap(), vec![claim]);
@@ -359,7 +359,7 @@ async fn head_publication_keeps_the_fenced_predecessors_exact_cut() {
 async fn a_boundary_without_a_member_certificate_writes_nothing() {
     use logkeeper::locator::head_key;
     use logkeeper_contract::{Birth, Lsn, ObjectOperation, SealEnvelope, SegmentId};
-    use crate::served::ServedClaim;
+    use rtdb_served::served::ServedClaim;
 
     let cell = cell_named("cell");
     let pool = pool_named("pool");
@@ -380,7 +380,7 @@ async fn a_boundary_without_a_member_certificate_writes_nothing() {
     let reader = open(true);
     let log = reader.log().unwrap();
     let served = reader.scoped_heads().served_database(&log, NodeId(1)).unwrap();
-    let ledger = crate::served::Revocations::over(
+    let ledger = rtdb_served::served::Revocations::<crate::served::LogDomain>::over(
         log.clone(), log.clone(), served.clone(), keepers.identities(), log.monotonic().clone(), logkeeper_contract::ClockBounds::DEFAULT,
     );
     assert!(ledger.serve(uuid::Uuid::from_u128(52), SegmentId(5), Lsn(1), ServedClaim { position: Lsn(3) }).await.is_err());

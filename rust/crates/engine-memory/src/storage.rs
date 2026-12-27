@@ -19,8 +19,9 @@ use rtdb_keys::{
     lineage::LineageSecrets, memory::LocalKeyService,
 };
 use rtdb_domain::storage_domain::StorageDomain;
+use rtdb_served::served::Revocations;
 use rtdb_log::{
-    CellLimits, PoolLog, keeper::{LogTier, Scale, node_ports}, memory::{KeeperPorts, KeeperSet}, served::{ClaimKeeper, Revocations},
+    CellLimits, PoolLog, keeper::{LogTier, Scale, node_ports}, memory::{KeeperPorts, KeeperSet}, served::{ClaimKeeper, LogDomain},
 };
 use rtdb_maintenance::{MergeConfig, jobs::{DomainJobs, JobDispatcher, JobReply, JobRequest, JobWorkers, Renewals}};
 use rtdb_observe::{Incident, IncidentSink};
@@ -69,7 +70,7 @@ pub(super) struct Storage {
     pub(super) dispatcher: JobDispatcher,
     pub(super) entropy: Arc<dyn Entropy>,
     pub(super) monotonic: Arc<dyn Monotonic>,
-    claims: Arc<Revocations>,
+    claims: Arc<Revocations<LogDomain>>,
     segments: Arc<dyn SegmentReads>,
     /// The head registers and the clocks of the pool's log.
     _tier: Arc<LogTier>,
@@ -106,7 +107,7 @@ struct NodeLog {
     tier: Arc<LogTier>,
     parent_roots: Arc<ParentRoots>,
     pool: PoolLog,
-    claims: Arc<Revocations>,
+    claims: Arc<Revocations<LogDomain>>,
     segments: Arc<dyn SegmentReads>,
 }
 
@@ -152,7 +153,7 @@ impl NodeLog {
 
         let log = tier.log().map_err(unopened)?;
         let served = tier.scoped_heads().served_database(&log, node).map_err(rtdb_log::log_error)?;
-        let claims = Arc::new(Revocations::over(
+        let claims = Arc::new(Revocations::<LogDomain>::over(
             Arc::clone(&log) as Arc<dyn Heads>, Arc::clone(&log) as Arc<dyn HeadReads>, served, log.shared_evidence_verifier(),
             Arc::clone(effects.monotonic()), LIMITS.clock_bounds,
         ).with_quiet_ms(LIMITS.quiet_ms()));

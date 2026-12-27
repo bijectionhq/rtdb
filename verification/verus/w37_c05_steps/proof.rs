@@ -6,7 +6,7 @@ mod publication_step;
 mod decision_step;
 #[path = "../../../rust/crates/client/src/credentials/credentials_step.rs"]
 mod credentials_step;
-#[path = "../../../rust/crates/log/src/served/journal/replay/replay_step.rs"]
+#[path = "../../../rust/crates/served/src/served/journal/replay/replay_step.rs"]
 mod replay_step;
 
 mod laws;
