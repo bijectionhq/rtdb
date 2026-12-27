@@ -8,6 +8,14 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// An empty name record supplies no key for retiring an abandoned birth.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if bytes@.len() == 0 { None } else { Some(bytes) },
+))]
+pub(super) fn named_retirement_key(bytes: Vec<u8>) -> Option<Vec<u8>> {
+    if bytes.is_empty() { None } else { Some(bytes) }
+}
+
 /// Whether a sealed terminal decision's `retain_for` duration agrees with `retain_until_micros` presence.
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures
@@ -172,4 +180,12 @@ pub(super) fn loss_header(database: bool, follows: bool, predecessor: u64, cut: 
 ))]
 pub(super) fn predecessor_gone(missing: bool, retired: bool) -> bool {
     missing || retired
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn retirement_distinguishes_an_omitted_key_from_a_zero_byte() {
+    assert_eq!(named_retirement_key(vec![]), None);
+    assert_eq!(named_retirement_key(vec![0]), Some(vec![0]));
+    assert_eq!(named_retirement_key(vec![7, 0, 3]), Some(vec![7, 0, 3]));
 }

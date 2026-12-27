@@ -57,6 +57,7 @@
     "proof::data_step::read_is_strict_scan": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
     "proof::data_step::query_has_staged_edits": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
     "proof::data_step::clamp_read_wait_millis": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
+    "proof::pool_heads_step::named_retirement_key": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
     "proof::pool_heads_step::terminal_retention_consistent": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
     "proof::pool_heads_step::sealed_terminal_needs_evidence": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
     "proof::pool_heads_step::drop_envelope_header_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
@@ -712,6 +713,23 @@
         {
           "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
           "function": "clamp_read_wait_millis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_pool_heads_retirement_discards_single_byte": {
+      "defect": "Retirement drops a one-byte key as if omitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "    if bytes.is_empty() { None } else { Some(bytes) }",
+          "replace": "    if bytes.len() <= 1 { None } else { Some(bytes) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "function": "named_retirement_key",
           "category": "postcondition not satisfied"
         }
       ]

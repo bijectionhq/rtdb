@@ -1621,13 +1621,11 @@ impl PoolHeads {
     }
 
     async fn abandoned_birth_feed_key(&self, db: Db) -> Result<FeedKey> {
-        let feed_bytes = match self.records.named(&self.cell, db).await? {
-            Some(named) if !named.value.feed_key.is_empty() => named.value.feed_key,
-            _ => rtdb_log::feed_key::at_birth(b"rtdb-abandoned-birth", db.0),
-        };
-        FeedKey::new(feed_bytes)
+        self.records.named(&self.cell, db).await?
+            .and_then(|named| pool_heads_step::named_retirement_key(named.value.feed_key))
+            .and_then(FeedKey::new)
             .or_else(|| FeedKey::new(rtdb_log::feed_key::at_birth(b"rtdb-abandoned-birth", db.0)))
-            .ok_or_else(fork_conflict)
+            .ok_or_else(|| Anomaly::from_code(rtdb_cell_registers::errors::FEED_KEY, "The abandoned birth has no valid retirement feed key"))
     }
 
     /// Durably fences an abandoned birth that never created a Logkeeper head, by the create-only write of

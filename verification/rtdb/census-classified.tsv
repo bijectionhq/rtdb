@@ -6703,7 +6703,7 @@ rust/crates/cell/src/lifecycle/placed_caller.rs	require_unrevoked	shell	reads te
 rust/crates/cell/src/lifecycle/placed_caller.rs	serialize	shell	Delegates the signed token byte slice to the peer serializer.
 rust/crates/cell/src/lifecycle/placed_caller.rs	uncovered	shell	constructs BIRTH_POOL_UNCOVERED with prior use unknown
 rust/crates/cell/src/lifecycle/placement.rs	admit	shell	refuses an id that placement_step::names_database does not take and an actor that does not own the receipt, and checks the current actor before and after the desk admits the order
-rust/crates/cell/src/lifecycle/pool_heads.rs	abandoned_birth_feed_key	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
+rust/crates/cell/src/lifecycle/pool_heads.rs	abandoned_birth_feed_key	shell	Reads the name record, delegates omission to named_retirement_key and validates the named or abandoned-birth key with FeedKey::new.
 rust/crates/cell/src/lifecycle/pool_heads.rs	abandoned_birth_retirement	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	birth_slot	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	check_drop_freeze_and_writer	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step

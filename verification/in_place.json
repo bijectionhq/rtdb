@@ -11235,6 +11235,7 @@
         "rtdb_cell::lifecycle::placed_step::placed_step": "rust/crates/cell/src/lifecycle/placed_step.rs",
         "rtdb_cell::lifecycle::placement::placement_step::names_database": "rust/crates/cell/src/lifecycle/placement_step.rs",
         "rtdb_cell::lifecycle::pool_heads::pool_heads_w34_step::takes_no_mark": "rust/crates/cell/src/lifecycle/pool_heads_w34_step.rs",
+        "rtdb_cell::lifecycle::pool_heads_step::named_retirement_key": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
         "rtdb_cell::lifecycle::pool_heads_step::disputed_batch_candidate_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
         "rtdb_cell::lifecycle::pool_heads_step::drop_decided": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
         "rtdb_cell::lifecycle::pool_heads_step::drop_envelope_header_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
@@ -18669,6 +18670,12 @@
           "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
           "find": "    has_selected && is_cold\n}",
           "replace": "    has_selected\n}"
+        },
+        "w8_pool_heads_retirement_discards_single_byte": {
+          "function": "rtdb_cell::lifecycle::pool_heads_step::named_retirement_key",
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "    if bytes.is_empty() { None } else { Some(bytes) }",
+          "replace": "    if bytes.len() <= 1 { None } else { Some(bytes) }"
         },
         "w8_pool_heads_retention_allows_missing_deadline": {
           "function": "rtdb_cell::lifecycle::pool_heads_step::terminal_retention_consistent",
