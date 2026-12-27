@@ -77,7 +77,7 @@
         "rust/crates/engine/src/node_assembly.rs"
       ],
       "require": {
-        "a placed router read takes the routers of the pinned owner at the cut's time (SHARD-v2 ix-cut)": "let Some\\(cut\\) = context\\.partition\\.cut\\(\\)\\.timed\\(\\) else \\{ return Ok\\(Vec::new\\(\\)\\) \\};\\s*let cut = rtdb_value::coord::TimedCut \\{ basis: read\\.cut\\(\\)\\.basis, \\.\\.cut \\};"
+        "a placed router read takes the routers of the pinned owner at the cut's time (SHARD-v2 ix-cut)": "let Some\\(cut\\) = capture\\.partition\\.cut\\(\\)\\.timed\\(\\) else \\{ return Ok\\(Vec::new\\(\\)\\) \\};\\s*let cut = rtdb_value::coord::TimedCut \\{ basis: read\\.cut\\(\\)\\.basis, \\.\\.cut \\};"
       }
     },
     {
@@ -85,7 +85,7 @@
         "rust/crates/sql-indexes/src/vector/read.rs"
       ],
       "require": {
-        "a vector read judges its calibration against the pinned cut's time (SHARD-v2 ix-cut)": "partition\\.partition\\.cut\\(\\)\\.recorded_time == Some\\(partition\\.bounds\\.system_time\\.lower\\(\\)\\)"
+        "a vector read judges its calibration against the pinned cut's time (SHARD-v2 ix-cut)": "partition\\.partition\\.recorded_time\\(\\) == Some\\(partition\\.bounds\\.system_time\\.lower\\(\\)\\)"
       }
     },
     {
@@ -129,7 +129,15 @@
         "rust/crates/query-scan/src/side_index.rs"
       ],
       "require": {
-        "the index expiry clock uses the captured time or the scan's own lower bound": "pub fn index_clock\\(&self\\) -> i64 \\{\\s*self\\.partition\\.cut\\(\\)\\.recorded_time\\.unwrap_or\\(self\\.bounds\\.system_time\\.lower\\(\\)\\)\\.0\\s*\\}"
+        "the index expiry clock uses the captured time or the scan's own lower bound": "pub fn index_clock\\(&self\\) -> i64 \\{\\s*self\\.partition\\.recorded_time\\(\\)\\.unwrap_or\\(self\\.bounds\\.system_time\\.lower\\(\\)\\)\\.0\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query-scan/src/side_index/capture.rs"
+      ],
+      "require": {
+        "a side-index plug-in reads the version and the time of the pinned cut (SHARD-v2 ix-cut)": "fn version\\(&self\\) -> Version \\{ self\\.partition\\.cut\\(\\)\\.basis\\.version\\(\\) \\}\\s*fn recorded_time\\(&self\\) -> Option<Timestamp> \\{ self\\.partition\\.cut\\(\\)\\.recorded_time \\}"
       }
     }
   ]

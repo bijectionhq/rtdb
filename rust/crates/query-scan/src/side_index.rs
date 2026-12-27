@@ -3,16 +3,17 @@
 #[path = "side_index_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod side_index_step;
+mod capture;
+
+pub use capture::{HeldSections, PartitionCapture, ReadCharge, RouterRecords, SectionCapture};
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use futures::stream::BoxStream;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_persisted::read::Partition;
 use rtdb_format::derived::{IndexDeclaration, IndexSpec, KindId};
 use rtdb_plan::{AccessClaim, BoundParameters, ClaimProvider};
-use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
     error::Result,
     id::Iid,
@@ -65,8 +66,7 @@ impl IndexPopulation {
 /// Passive read-time context handed to [`IndexReader::read`] for one captured partition.
 pub struct PartitionReadContext<'a> {
     pub population: IndexPopulation,
-    pub partition: &'a Partition,
-    pub storage: &'a Arc<BufferPool>,
+    pub partition: &'a dyn SectionCapture,
     pub bounds: TemporalBounds,
     pub parameters: &'a BoundParameters,
     pub memory: &'a Arc<MemoryBudget>,
@@ -78,7 +78,7 @@ pub struct PartitionReadContext<'a> {
 impl PartitionReadContext<'_> {
     /// The clock for index expiration within this scan's admitted bounds.
     pub fn index_clock(&self) -> i64 {
-        self.partition.cut().recorded_time.unwrap_or(self.bounds.system_time.lower()).0
+        self.partition.recorded_time().unwrap_or(self.bounds.system_time.lower()).0
     }
 }
 

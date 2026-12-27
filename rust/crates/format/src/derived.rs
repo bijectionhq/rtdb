@@ -36,6 +36,9 @@ impl KindId {
     pub fn as_str(&self) -> &str { &self.0 }
 }
 
+/// The kind of a full-text side index.
+pub const SEARCH_KIND: KindId = KindId::literal("search");
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InvalidKindId;
 

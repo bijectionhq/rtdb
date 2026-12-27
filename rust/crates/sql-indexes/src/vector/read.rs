@@ -1,11 +1,9 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_catalog::Admission;
-use rtdb_fold_persisted::index::sql::{captured_router_sections, captured_target};
 use rtdb_format::{derived::{IndexDeclaration, KindId}, vector_index_spec::{VECTOR_KIND, VectorSpec, cosine_components}};
 use rtdb_plan::{AccessClaim, ClaimShape, Expr, ParameterIndex};
-use rtdb_query_scan::side_index::{IndexAnswer, IndexPopulation, IndexReader, PartitionReadContext};
+use rtdb_query_scan::side_index::{IndexAnswer, IndexPopulation, IndexReader, PartitionReadContext, RouterRecords};
 use rtdb_index::{projection::{SQL_VECTOR_EXCEPTIONS, SQL_VECTOR_NULL, SQL_VECTOR_RESIDUAL, vector_cell_prefix, vector_generation_prefix}, router::{CommittedRouter, FLAT_POPULATION, invalid_record}, section::SignedEntry};
 use rtdb_index::{projection::vector_flat_range, router::FirstPageRecall};
 use rtdb_value::{
@@ -21,11 +19,6 @@ use crate::common::{OrderedCandidates, capture, check_cancellation, entries};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_step;
 use read_step::Unscored;
-
-#[async_trait]
-pub trait RouterRecords: Send + Sync {
-    async fn committed(&self, context: &PartitionReadContext<'_>, admission: &mut Admission) -> Result<Vec<CommittedRouter>>;
-}
 
 pub(super) struct VectorReader(pub Arc<dyn RouterRecords>);
 
@@ -49,8 +42,7 @@ impl IndexReader for VectorReader {
         let spec = VectorSpec::decode(&declaration.spec)?;
         let null_probe = matches!(probe, Value::Null | Value::Undefined);
         let components = cosine_components(probe).filter(|(exact, _)| read_step::fits_index(exact.len(), spec.dimensions));
-        let read = partition.partition.read();
-        let target = captured_target(partition.partition, declaration, 0)?;
+        let section = partition.partition.section_key(declaration, 0)?;
         check_cancellation(partition)?;
         let mut candidates = OrderedCandidates::new(Direction::new(false, *nulls_first), partition.memory)?;
         let now = partition.index_clock();
@@ -58,23 +50,23 @@ impl IndexReader for VectorReader {
         let limits_match_cut = read_step::reads_pinned_cut(
             matches!(partition.population, IndexPopulation::Unfiltered(_)),
             partition.bounds.system_time.is_point(),
-            partition.partition.cut().recorded_time == Some(partition.bounds.system_time.lower()),
+            partition.partition.recorded_time() == Some(partition.bounds.system_time.lower()),
             partition.bounds.valid_time.is_point(),
-            read.snapshot().has_overlays(),
+            partition.partition.has_overlays(),
         );
         let routers = if read_step::asks_routers(limit, spec.recall < 1.0, limits_match_cut, components.is_some()) {
-            self.0.committed(partition, &mut candidates.admission).await?
+            partition.partition.routers(&*self.0, &mut candidates.admission).await?
         } else {
             Vec::new()
         };
 
         let calibrated = |place: &[u8]| {
-            let cut = partition.partition.cut().basis.version();
+            let cut = partition.partition.version();
             routers.iter().filter(|router| {
                 let scope = &router.generation.id().scope;
                 read_step::routes_index(
-                    scope.table == target.key.table, scope.projection == target.key.identity,
-                    scope.table_generation == target.key.generation, scope.place.as_slice() == place,
+                    scope.table == section.table, scope.projection == section.identity,
+                    scope.table_generation == section.generation, scope.place.as_slice() == place,
                 )
             }).fold(None, |held, router| if router.takes_over(held, cut) { Some(router) } else { held })
                 .filter(|router| router.calibration.is_some())
@@ -82,7 +74,7 @@ impl IndexReader for VectorReader {
         let all = (Vec::new(), Vec::new());
         let home_exceptions = prefix_range(vector_generation_prefix(b"", SQL_VECTOR_EXCEPTIONS));
         let check_home_exceptions = read_step::exceptions_first(
-            read.snapshot().placement(&declaration.table).is_home(), calibrated(b"").is_some(),
+            partition.partition.is_home(&declaration.table), calibrated(b"").is_some(),
         );
         let range = if check_home_exceptions { &home_exceptions } else { &all };
         let sections = capture(partition, declaration, 0, range).await?;
@@ -169,9 +161,7 @@ impl CalibratedProbe<'_> {
         &self, declaration: &IndexDeclaration, partition: &PartitionReadContext<'_>, candidates: &mut OrderedCandidates,
     ) -> Result<()> {
         let id = self.router.generation.id();
-        let sections = captured_router_sections(
-            partition.partition, partition.storage, partition.memory, declaration, self.router,
-        ).await?;
+        let sections = partition.partition.router_sections(declaration, self.router).await?;
         let view = sections.read();
         // SQL has no per-answer approximation marker. Calibration controls how
         // many cells to open at minimum, never how many rows may be missing.

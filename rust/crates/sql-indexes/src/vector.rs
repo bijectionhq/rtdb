@@ -3,7 +3,6 @@ mod read;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod vector_step;
 
-pub use read::RouterRecords;
 use read::VectorReader;
 
 use crate::common::{claim, declarations, ordered_shape};
@@ -16,7 +15,7 @@ use rtdb_format::{
     vector_index_spec::{Method, VECTOR_KIND, VectorSpec},
 };
 use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, Expr, ScalarId, SortExpr};
-use rtdb_query_scan::side_index::SideIndexPlugin;
+use rtdb_query_scan::side_index::{RouterRecords, SideIndexPlugin};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, numeric, value::Value};
 
 pub struct VectorSpecCodec;

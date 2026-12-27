@@ -24,7 +24,7 @@ The cutoff therefore converts the bound to the session's zone, and a tie with a 
 ## Boundaries
 
 `rtdb-sql-indexes` holds no object store, file system or async runtime, and depends on neither `rtdb-store` nor `tokio`; both edges are forbidden edges in [README.md](README.md#forbidden-edges).
-The read uses the shared `rtdb-fold-persisted::index` port over the captured partition and its residency buffer pool.
+The read uses the `rtdb-query-scan::side_index::SectionCapture` port, which opens the sections of the captured partition over its residency buffer pool.
 Cancellation arrives as the `tokio-util` token of the captured read.
 
 ## Ascending integer point reads

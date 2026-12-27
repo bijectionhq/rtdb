@@ -366,7 +366,7 @@ The writer takes a resolved transaction through the resolution port.
 `rtdb-plan` owns logical and physical plan shapes, relational rewrites, plan descriptions and the shared cursor contracts.
 `rtdb-query-operators` owns physical operators, including grouping, aggregation, sort, windows, key extraction, output materialization and spill cursors.
 `rtdb-query-scan` owns scan planning and row visibility resolution.
-`rtdb-query-scan::side_index` owns the passive plug-in contract.
+`rtdb-query-scan::side_index` owns the passive plug-in contract, and the `SectionCapture` port that gives a plug-in the facts and the signed sections of one captured partition.
 `rtdb-query` owns the registry and opens claims against the active declarations of the captured SQL partition.
 `rtdb-engine` assembles the registry from the installed plug-ins.
 `rtdb-query` executes physical plans over captured snapshots and drives injected scan ports.
@@ -379,7 +379,7 @@ Keep writer orchestration, lifecycle and provider implementations out of query e
 
 **Allowed dependencies.** Every crate in this layer may use Foundation and the contracts, and none uses the Write path.
 The executor, query operators, scans and side-index plug-ins may also use Index and their named storage ports for admitted page access, lineage IDs and always-sealed spill.
-`rtdb-sql-indexes` reads sections through the shared `rtdb-fold-persisted::index` port over the captured partition and its residency buffer pool (see [Forbidden edges](#forbidden-edges)).
+`rtdb-sql-indexes` reads sections through the `rtdb-query-scan::side_index::SectionCapture` port and links neither `rtdb-fold-persisted`, except in its tests, nor `rtdb-catalog` (see [Forbidden edges](#forbidden-edges)).
 Within this layer, the execution crates are `rtdb-eval`, `rtdb-lang`, `rtdb-plan`, `rtdb-query` and the `rtdb-query-*` crates listed above.
 
 - `rtdb-plan -> rtdb-lang` uses the single query-language definitions (`FunctionCatalog`, `CastPlan`, callable identities, and `Volatility`).
@@ -388,7 +388,7 @@ Within this layer, the execution crates are `rtdb-eval`, `rtdb-lang`, `rtdb-plan
 - `rtdb-sql` uses `rtdb-lang` for language definitions, `rtdb-plan` for plan binding and `rtdb-xtql` for embedded queries.
 - `rtdb-xtql` binds EDN forms using `rtdb-lang` and `rtdb-plan`.
 - `rtdb-sql` uses `rtdb-eval` in execution tests for bound expressions.
-- `rtdb-query-scan` uses `rtdb-plan` for scan contracts, `rtdb-columnar` for batch access and `rtdb-domain` for the expiry rule.
+- `rtdb-query-scan` uses `rtdb-plan` for scan contracts, `rtdb-index` for the signed sections that its capture port hands to a plug-in, `rtdb-columnar` for batch access and `rtdb-domain` for the expiry rule.
 - `rtdb-query-operators` may use `rtdb-eval`, `rtdb-lang` and `rtdb-plan` to build physical operator templates over `rtdb-columnar`.
 - `rtdb-query` and the side-index plug-ins may use the execution crates to run plans or implement execution and scan ports.
 

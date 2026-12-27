@@ -1528,7 +1528,7 @@ mod tests {
             staged_side_indexes: [("body_search".to_owned(), crate::side_index_stage::SideIndexStage::new(rtdb_format::derived::IndexDeclaration {
                 table: TableRef::new("public", "docs"),
                 name: "body_search".into(),
-                kind: crate::index::sql::SEARCH_KIND,
+                kind: rtdb_format::derived::SEARCH_KIND,
                 columns: vec!["body".into()],
                 partition_columns: vec![],
                 generation: 4,

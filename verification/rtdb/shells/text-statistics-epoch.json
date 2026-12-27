@@ -13,7 +13,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "exact SQL erase replay prefetches locality history only for legacy invalidation": "(?s)fn index_reads\\(.*?Effect::EraseVersions \\{ iid, \\.\\. \\} if class\\.column\\(\\)\\.is_some_and\\(\\|column\\| column != \"_id\"\\).*?tx\\.text_erase\\(\\)\\.is_none_or\\(\\|evidence\\| \\{\\s*evidence\\.has_sources\\(\\) && self\\.head\\.meta\\.has_unbacked_text_checkpoints\\(table\\)\\s*\\}\\).*?sql_indexes\\(\\)\\.any\\(\\|declaration\\| declaration\\.kind == rtdb_fold_persisted::index::sql::SEARCH_KIND\\) => Some\\(\\*iid\\)"
+        "exact SQL erase replay prefetches locality history only for legacy invalidation": "(?s)fn index_reads\\(.*?Effect::EraseVersions \\{ iid, \\.\\. \\} if class\\.column\\(\\)\\.is_some_and\\(\\|column\\| column != \"_id\"\\).*?tx\\.text_erase\\(\\)\\.is_none_or\\(\\|evidence\\| \\{\\s*evidence\\.has_sources\\(\\) && self\\.head\\.meta\\.has_unbacked_text_checkpoints\\(table\\)\\s*\\}\\).*?sql_indexes\\(\\)\\.any\\(\\|declaration\\| declaration\\.kind == rtdb_format::derived::SEARCH_KIND\\) => Some\\(\\*iid\\)"
       }
     },
     {

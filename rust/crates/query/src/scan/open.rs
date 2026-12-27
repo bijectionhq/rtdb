@@ -13,7 +13,7 @@ use rtdb_query_operators::join_filters::Pushdowns;
 use rtdb_query_scan::{BoundMerge, CandidateIids, JoinFilterBuild, JoinFilterObservation, OrderedHeadSource, PartitionRead, PartitionScan, ScanFragment, ScanObservation, ScanPart, ScanParts, basis::bounds_at};
 use rtdb_value::{error::Result, id::Iid, order::{Direction, OrderBound}, time::TemporalBounds};
 
-use rtdb_query_scan::side_index::{IndexAnswer, IndexPopulation, OrderedEntry, OrderedStream, PartitionReadContext};
+use rtdb_query_scan::side_index::{IndexAnswer, IndexPopulation, OrderedEntry, OrderedStream, PartitionCapture, PartitionReadContext};
 
 use crate::{
     point_read::{
@@ -134,10 +134,10 @@ impl ScanCursor {
                 } else {
                     IndexPopulation::Unfiltered(confined)
                 };
+                let capture = PartitionCapture { partition, storage, memory: &execution.context.memory };
                 let read_context = PartitionReadContext {
                     population,
-                    partition,
-                    storage,
+                    partition: &capture,
                     bounds,
                     parameters,
                     memory: &execution.context.memory,

@@ -1,11 +1,9 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_catalog::Admission;
-use rtdb_fold_persisted::index::sql::{CapturedSections, SEARCH_KIND};
-use rtdb_format::derived::{IndexDeclaration, IndexSpec, KindId};
+use rtdb_format::derived::{IndexDeclaration, IndexSpec, KindId, SEARCH_KIND};
 use rtdb_plan::{AccessClaim, BoundParameters, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ScalarId};
-use rtdb_query_scan::side_index::{IndexAnswer, IndexReader, PartitionReadContext, SideIndexPlugin};
+use rtdb_query_scan::side_index::{HeldSections, IndexAnswer, IndexReader, PartitionReadContext, ReadCharge, SideIndexPlugin};
 use rtdb_index::{projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId}, section::{IndexRead, SignedEntry}};
 use rtdb_text::{Analyzer, query::Query, score::weights::stored_length, spec::SearchSpec};
 use rtdb_value::{
@@ -256,7 +254,7 @@ impl VersionScore {
 
 /// The candidates of a narrowing query, by the postings where these say which versions can match.
 fn narrow_candidates(
-    held: &CapturedSections, partition: &PartitionReadContext<'_>, now: i64, admission: Admission, analyzer: Analyzer,
+    held: &dyn HeldSections, partition: &PartitionReadContext<'_>, now: i64, admission: ReadCharge, analyzer: Analyzer,
     query: &Fixed<String>,
 ) -> Result<IndexAnswer> {
     let read = held.read();
@@ -273,7 +271,7 @@ fn narrow_candidates(
 
 /// The versions that hold each of the `required` terms as often as the query needs it.
 fn posting_candidates<'query>(
-    read: &IndexRead<'_>, places: &[Vec<u8>], partition: &PartitionReadContext<'_>, now: i64, mut admission: Admission,
+    read: &IndexRead<'_>, places: &[Vec<u8>], partition: &PartitionReadContext<'_>, now: i64, mut admission: ReadCharge,
     required: impl ExactSizeIterator<Item = (&'query str, u32)>,
 ) -> Result<IndexAnswer> {
     let width = required.len();
@@ -297,7 +295,7 @@ fn posting_candidates<'query>(
 }
 
 /// Counts the term at `offset` for a version, which is charged when it is first met.
-fn meet_term(hits: &mut BTreeMap<VersionId, usize>, version: VersionId, offset: usize, admission: &mut Admission) -> Result<()> {
+fn meet_term(hits: &mut BTreeMap<VersionId, usize>, version: VersionId, offset: usize, admission: &mut ReadCharge) -> Result<()> {
     let held = hits.get_mut(&version);
     match (terms_met(held.as_deref().copied(), offset), held) {
         (Some(met), Some(held)) => *held = met,
@@ -312,7 +310,7 @@ fn meet_term(hits: &mut BTreeMap<VersionId, usize>, version: VersionId, offset: 
 
 /// The documents in the order of their scores, or all of them where the postings do not give each its score.
 fn ordered_candidates(
-    held: &CapturedSections, partition: &PartitionReadContext<'_>, now: i64, mut admission: Admission, nulls_first: bool,
+    held: &dyn HeldSections, partition: &PartitionReadContext<'_>, now: i64, mut admission: ReadCharge, nulls_first: bool,
 ) -> Result<IndexAnswer> {
     let (read, places) = (held.read(), held.places());
     let Some(rank) = partition.text_scorer.filter(|scorer| !scorer.query().has_patterns()) else {
@@ -338,7 +336,7 @@ fn ordered_candidates(
 /// The score of each version that holds a term of the query, charged to `admission`.
 fn version_scores(
     read: &IndexRead<'_>, places: &[Vec<u8>], partition: &PartitionReadContext<'_>, now: i64,
-    admission: &mut Admission, rank: &rtdb_text::score::Scorer,
+    admission: &mut ReadCharge, rank: &rtdb_text::score::Scorer,
 ) -> Result<BTreeMap<VersionId, VersionScore>> {
     let mut scores = BTreeMap::<VersionId, VersionScore>::new();
     for (offset, term) in rank.query().terms().iter().enumerate() {
@@ -379,11 +377,11 @@ impl IndexReader for SearchReader {
         let range = prefix_range(ordered_place(b""));
         let held = capture(partition, declaration, ordinal, &range).await?;
         let now = partition.index_clock();
-        let admission = Admission::read(partition.memory)?;
+        let admission = ReadCharge::new(partition.memory)?;
         match &claim.shape {
-            ClaimShape::Narrow => narrow_candidates(&held, partition, now, admission, spec.analyzer, &payload.query),
+            ClaimShape::Narrow => narrow_candidates(&*held, partition, now, admission, spec.analyzer, &payload.query),
             ClaimShape::Ordered { descending: true, nulls_first, .. } =>
-                ordered_candidates(&held, partition, now, admission, *nulls_first),
+                ordered_candidates(&*held, partition, now, admission, *nulls_first),
             ClaimShape::Ordered { .. } => Err(Anomaly::from_code(crate::errors::INVALID_CLAIM, "Search bounds require descending scores")),
         }
     }

@@ -27334,6 +27334,20 @@ rust/crates/query-scan/src/scan_tasks.rs	prefetch_one	shell	funds the optional q
 rust/crates/query-scan/src/scan_tasks.rs	size	shell	constructs the scan allocation anomaly
 rust/crates/query-scan/src/side_index.rs	index_clock	shell	Reads the captured timestamp or the system-time lower bound.
 rust/crates/query-scan/src/side_index.rs	may_contain	shell	Projects the captured IID bounds and candidate to big-endian integers.
+rust/crates/query-scan/src/side_index/capture.rs	budget	shell	gives the budget of its admission
+rust/crates/query-scan/src/side_index/capture.rs	charge	shell	passes the charge to its admission
+rust/crates/query-scan/src/side_index/capture.rs	has_overlays	shell	asks the snapshot of the partition
+rust/crates/query-scan/src/side_index/capture.rs	is_home	shell	asks the placement of a table in the snapshot
+rust/crates/query-scan/src/side_index/capture.rs	new	shell	opens the admission of a read
+rust/crates/query-scan/src/side_index/capture.rs	places	shell	names the places of the held sections
+rust/crates/query-scan/src/side_index/capture.rs	read	shell	reads the held sections at their cut
+rust/crates/query-scan/src/side_index/capture.rs	recorded_time	shell	reads the time of the pinned cut
+rust/crates/query-scan/src/side_index/capture.rs	release	shell	passes the release to its admission
+rust/crates/query-scan/src/side_index/capture.rs	router_sections	shell	opens the cells of one router and names its place
+rust/crates/query-scan/src/side_index/capture.rs	routers	shell	hands the partition and the admission to the records
+rust/crates/query-scan/src/side_index/capture.rs	section_key	shell	gives back the key of a captured target
+rust/crates/query-scan/src/side_index/capture.rs	sections	shell	passes the target to captured_sections
+rust/crates/query-scan/src/side_index/capture.rs	version	shell	reads the version of the pinned cut
 rust/crates/query-scan/src/source.rs	check_page_order	shell	reads adjacent headers and reports path and ordering violations
 rust/crates/query-scan/src/source.rs	clear	shell	drops all cached pages under the lock
 rust/crates/query-scan/src/source.rs	finish_reads	shell	drains pending reads before propagating memory exhaustion

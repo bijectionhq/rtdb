@@ -954,13 +954,13 @@ mod tests {
     /// ended.
     #[test]
     fn a_search_index_maintained_again_starts_without_the_statistics_of_its_earlier_life() -> Result<()> {
-        use crate::{index::sql::{SEARCH_KIND, maintained_targets}, meta::BranchTable, side_index_stage::SideIndexStage};
+        use crate::{index::sql::maintained_targets, meta::BranchTable, side_index_stage::SideIndexStage};
         use rtdb_format::derived::IndexDeclaration;
         use rtdb_index::lifecycle::StageLease;
 
         let table = TableRef::new("public", "docs");
         let declaration = IndexDeclaration {
-            table: table.clone(), name: "docs_body".into(), kind: SEARCH_KIND, columns: vec!["body".into()],
+            table: table.clone(), name: "docs_body".into(), kind: rtdb_format::derived::SEARCH_KIND, columns: vec!["body".into()],
             partition_columns: Vec::new(), generation: 1, spec: b"\x01\x01\x06simple".to_vec(),
         };
         let bare = BranchTable::default();

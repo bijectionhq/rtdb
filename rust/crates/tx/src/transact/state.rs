@@ -1660,7 +1660,7 @@ impl TransactState {
                 && tx.text_erase().is_none_or(|evidence| {
                     evidence.has_sources() && self.head.meta.has_unbacked_text_checkpoints(table)
                 })
-                && sql_indexes().any(|declaration| declaration.kind == rtdb_fold_persisted::index::sql::SEARCH_KIND) => Some(*iid),
+                && sql_indexes().any(|declaration| declaration.kind == rtdb_format::derived::SEARCH_KIND) => Some(*iid),
             other => written_effect_iid(other, table, class, snapshot),
         }
     }
@@ -1673,7 +1673,7 @@ impl TransactState {
     ) {
         let sql_indexes = || sql.into_iter().flat_map(|definition| definition.maintained_sql_indexes(tx.receipt.system_time.0));
         let locates = effect.is_erase() && !class.is_home()
-            && sql_indexes().any(|declaration| declaration.kind == rtdb_fold_persisted::index::sql::SEARCH_KIND);
+            && sql_indexes().any(|declaration| declaration.kind == rtdb_format::derived::SEARCH_KIND);
         let head_time = self.head.cut().system_time;
         let from = match effect {
             Effect::Put { valid, .. } | Effect::Delete { valid, .. } | Effect::DeletePlaced { valid, .. } => valid.lower().min(head_time),
@@ -1760,7 +1760,7 @@ impl TransactState {
         let time = tx.receipt.system_time.0;
         self.index_definition(tx, table).filter(|definition| {
             self.head.snapshot().contains_table(table)
-                && definition.maintained_sql_indexes(time).any(|declaration| declaration.kind == rtdb_fold_persisted::index::sql::SEARCH_KIND)
+                && definition.maintained_sql_indexes(time).any(|declaration| declaration.kind == rtdb_format::derived::SEARCH_KIND)
         })
     }
 

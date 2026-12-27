@@ -12,16 +12,16 @@ use node_assembly_step::BuiltIn;
 struct VectorRouterRecords;
 
 #[async_trait::async_trait]
-impl rtdb_sql_indexes::vector::RouterRecords for VectorRouterRecords {
+impl rtdb_query_scan::side_index::RouterRecords for VectorRouterRecords {
     async fn committed(
-        &self, context: &rtdb_query_scan::side_index::PartitionReadContext<'_>,
+        &self, capture: &rtdb_query_scan::side_index::PartitionCapture<'_>,
         admission: &mut rtdb_catalog::Admission,
     ) -> Result<Vec<rtdb_index::router::CommittedRouter>> {
-        let read = context.partition.read();
+        let read = capture.partition.read();
         // The routers of the owner's pinned head, read at the cut's version and its one time (SHARD-v2 ix-routers).
-        let Some(cut) = context.partition.cut().timed() else { return Ok(Vec::new()) };
+        let Some(cut) = capture.partition.cut().timed() else { return Ok(Vec::new()) };
         let cut = rtdb_value::coord::TimedCut { basis: read.cut().basis, ..cut };
-        rtdb_tx::typed::routers::committed_vector_routers(read.head(), context.storage, cut, admission).await
+        rtdb_tx::typed::routers::committed_vector_routers(read.head(), capture.storage, cut, admission).await
     }
 }
 
@@ -125,7 +125,7 @@ mod tests {
     #[test]
     fn the_assembly_registers_side_index_plugins_and_row_local_scalars() {
         let plugins = default_side_indexes().expect("default side-index plug-ins assemble cleanly");
-        assert!(plugins.get(&rtdb_fold_persisted::index::sql::SEARCH_KIND).is_some());
+        assert!(plugins.get(&rtdb_format::derived::SEARCH_KIND).is_some());
         assert!(plugins.get(&rtdb_format::vector_index_spec::VECTOR_KIND).is_some());
         assert!(plugins.get(&rtdb_format::spatial_index_spec::SPATIAL_KIND).is_some());
         assert!(plugins.get(&rtdb_format::ordered_index_key::ORDERED_KIND).is_some());

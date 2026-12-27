@@ -264,7 +264,7 @@ fn require_countable(
 fn counted_index(write: &StagedWrite, histories: &dyn RowHistories, meta: &DbHead, key: &SectionKey) -> Result<String> {
     let time = write.tx_key().system_time.0;
     if let Some(definition) = meta.table(&key.table) {
-        for declaration in definition.maintained_sql_indexes(time).filter(|declaration| declaration.kind == sql::SEARCH_KIND) {
+        for declaration in definition.maintained_sql_indexes(time).filter(|declaration| declaration.kind == rtdb_format::derived::SEARCH_KIND) {
             if sql::targets(declaration, definition.generation)?.iter().any(|target| target.key == *key) {
                 return Ok(declaration.name.clone());
             }
@@ -368,7 +368,7 @@ mod tests {
         let sql_decl = IndexDeclaration {
             table: sql_table.clone(),
             name: "docs_body".into(),
-            kind: sql::SEARCH_KIND,
+            kind: rtdb_format::derived::SEARCH_KIND,
             columns: vec!["body".into()],
             partition_columns: Vec::new(),
             generation: 1,

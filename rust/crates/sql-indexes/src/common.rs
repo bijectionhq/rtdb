@@ -3,12 +3,10 @@
 use std::{collections::{BTreeMap, BTreeSet, btree_map::Entry}, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_catalog::Admission;
-use rtdb_fold_persisted::index::sql::{CapturedSections, captured_sections};
 use rtdb_format::derived::{IndexDeclaration, KindId};
 use rtdb_index::{derive::sliced_entry_key, section::{IndexRead, ScanDirection, SignedEntry}};
 use rtdb_plan::{AccessClaim, BinaryOp, ClaimContext, ClaimShape, Expr, Fixed, ParameterIndex, SortExpr};
-use rtdb_query_scan::{CandidateIids, side_index::{IndexAnswer, OrderedEntry, PartitionReadContext}};
+use rtdb_query_scan::{CandidateIids, side_index::{HeldSections, IndexAnswer, OrderedEntry, PartitionReadContext, ReadCharge}};
 use rtdb_value::{
     error::{Anomaly, Result},
     id::Iid,
@@ -130,11 +128,9 @@ pub(crate) fn check_cancellation(partition: &PartitionReadContext<'_>) -> Result
 
 pub(crate) async fn capture(
     partition: &PartitionReadContext<'_>, declaration: &IndexDeclaration, ordinal: usize, home_range: &KeyRange,
-) -> Result<CapturedSections> {
+) -> Result<Box<dyn HeldSections>> {
     check_cancellation(partition)?;
-    let held = captured_sections(
-        partition.partition, partition.storage, partition.memory, declaration, ordinal, home_range,
-    ).await?;
+    let held = partition.partition.sections(declaration, ordinal, home_range).await?;
     // Empty runs have no entry at which the reader could observe cancellation.
     check_cancellation(partition)?;
     Ok(held)
@@ -169,7 +165,7 @@ pub(crate) fn posting_key(entry: &SignedEntry) -> Result<&[u8]> {
 }
 
 pub(crate) struct Candidates {
-    admission: Admission,
+    admission: ReadCharge,
     iids: BTreeSet<Iid>,
 }
 
@@ -186,7 +182,7 @@ impl Candidates {
     }
 
     pub(crate) fn new(memory: &Arc<MemoryBudget>) -> Result<Self> {
-        Ok(Self { admission: Admission::read(memory)?, iids: BTreeSet::new() })
+        Ok(Self { admission: ReadCharge::new(memory)?, iids: BTreeSet::new() })
     }
 
     pub(crate) fn contains(&self, iid: Iid) -> bool { self.iids.contains(&iid) }
@@ -204,19 +200,19 @@ impl Candidates {
     }
 
     pub(crate) fn finish(self) -> Result<IndexAnswer> {
-        Ok(IndexAnswer::Candidates(CandidateIids::from_set(self.iids, self.admission.reservation().budget())?))
+        Ok(IndexAnswer::Candidates(CandidateIids::from_set(self.iids, self.admission.budget())?))
     }
 }
 
 pub(crate) struct OrderedCandidates {
     pub(crate) direction: Direction,
-    pub(crate) admission: Admission,
+    pub(crate) admission: ReadCharge,
     keys: BTreeMap<Iid, (OwnedOrderKey, u64)>,
 }
 
 impl OrderedCandidates {
     pub(crate) fn new(direction: Direction, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        Ok(Self { direction, admission: Admission::read(memory)?, keys: BTreeMap::new() })
+        Ok(Self { direction, admission: ReadCharge::new(memory)?, keys: BTreeMap::new() })
     }
 
     pub(crate) fn len(&self) -> usize { self.keys.len() }
@@ -245,7 +241,7 @@ impl OrderedCandidates {
     /// Every nominated row without a claim about its order. The scan reads all of them before it consults a bound.
     pub(crate) fn nominate(self) -> Result<IndexAnswer> {
         let Self { admission, keys, .. } = self;
-        Ok(IndexAnswer::Candidates(CandidateIids::from_set(keys.into_keys().collect(), admission.reservation().budget())?))
+        Ok(IndexAnswer::Candidates(CandidateIids::from_set(keys.into_keys().collect(), admission.budget())?))
     }
 
     pub(crate) fn finish(self) -> IndexAnswer {

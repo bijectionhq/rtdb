@@ -9,7 +9,7 @@ use rtdb_catalog::Admission;
 use crate::{history::DbHead, live::{sql_place, sql_place_key}, read::Partition, snapshot::Snapshot};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::{
-    derived::{IndexDeclaration, KindId},
+    derived::{IndexDeclaration, KindId, SEARCH_KIND},
     event::{StoredEvent, StoredOperation, written_basis},
     ordered_index_key::{AtomRef, KeyCodec, ORDERED_KIND, float_order},
     spatial_index_spec::{SPATIAL_KIND, SpatialSpec},
@@ -31,8 +31,6 @@ use rtdb_value::{
 
 use self::sql_step::Maintained;
 use super::{IndexSections, Repair, SectionDerivation, derive::{derive_events, derive_file, piece, replay_events, version_of}, repaired_sections_at, section_missing};
-
-pub const SEARCH_KIND: KindId = KindId::literal("search");
 
 pub fn maintained_kind(kind: &KindId) -> bool {
     sql_step::is_kept(projection_of(kind))

@@ -3,7 +3,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::{
-    index::{section_missing, sql::{CapturedSections, SEARCH_KIND, captured_sections, captured_target}},
+    index::{section_missing, sql::{CapturedSections, captured_sections, captured_target}},
     persisted::label_index_versions,
     read::{Partition, published_text_statistics_at_clock},
 };
@@ -189,7 +189,7 @@ async fn bind(
     let first = database.partitions().first()
         .ok_or_else(|| section_missing(table))?;
     let (declaration, ordinal) = first.declarations(table).into_iter()
-        .filter(|declaration| declaration.kind == SEARCH_KIND)
+        .filter(|declaration| declaration.kind == rtdb_format::derived::SEARCH_KIND)
         .find_map(|declaration| {
             let spec = SearchSpec::decode(&declaration.spec).ok()?;
             if spec.analyzer != analyzer { return None; }
