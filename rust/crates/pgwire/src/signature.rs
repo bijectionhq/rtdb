@@ -4,7 +4,7 @@
 //! allowing `rtdb-session` to return logical `Schema`s without knowing `PgType`.
 
 use arrow_schema::Schema;
-use rtdb_pg_codec::PgType;
+use rtdb_value::pg_type::PgType;
 use rtdb_value::error::{Anomaly, Code, ConflictKind, Kind, Result};
 use serde::{Deserialize, Serialize};
 

@@ -3,9 +3,10 @@
 Encodes and decodes PostgreSQL values for RTDB's SQL frontend, query catalog and Transit codec.
 Its layer is `Data models and wire contracts`.
 
-`rtdb-pg-codec` owns the `PgType` catalog and OID helpers and supplies exact, checked native PostgreSQL text and binary conversions (`CellEncoder`, `decode`, `encode`, `read_text`).
-The PostgreSQL frontend uses it for Bind arguments and result values, and the query catalog uses its PostgreSQL type descriptors.
-The Transit codec (`transit`) shares its text conversions and the SQL expression engine shares its array parser.
+`rtdb-value` owns the `PgType` catalog and its OIDs, the array lexer and the reader of ISO-8601 intervals.
+`rtdb-pg-codec` supplies exact, checked native PostgreSQL text and binary conversions (`CellEncoder`, `decode`, `encode`, `read_text`).
+The PostgreSQL frontend uses it for Bind arguments and result values.
+The Transit codec (`transit`) shares its text conversions.
 Bijection Sources declares PostgreSQL CDC and Bijection's PostgreSQL gateway owns logical replication.
 See https://github.com/bijectionhq/bijection/blob/main/llm-wiki/wiki/connectors/postgres-cdc.md[Bijection's SQL change-data connectors].
 

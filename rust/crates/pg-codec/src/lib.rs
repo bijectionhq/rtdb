@@ -12,16 +12,14 @@ mod bind;
 mod codec_step;
 pub mod errors;
 mod float_array;
-mod interval;
 mod numeric;
 mod output;
-pub mod pg_type;
 mod text;
 pub mod transit;
 
 pub use output::{ArrowWrite, CellEncoder, Format, SessionEnvironment, encode, encode_arrow, encode_error, encode_timestamp, encode_value, integer_in_range, write_arrow_cell};
-pub use pg_type::{PgType, PgTypeDescriptor};
-pub use text::{read_text, read_text_column, visit_array};
+use rtdb_value::pg_type::PgType;
+pub use text::{read_text, read_text_column};
 pub use text::{read_tstzrange, text_value_reader, tstzrange_field};
 
 use std::sync::Arc;

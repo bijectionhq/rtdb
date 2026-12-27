@@ -104,6 +104,11 @@ pub const TABLE_VERSIONS_EXHAUSTED: Code = Code::new("rtdb.versions/exhausted", 
 /// An expected erasure version on a database with ancestors, whose masks can change it without a local commit.
 pub const TABLE_VERSIONS_ANCESTRY: Code = Code::new("rtdb.versions/ancestor-erasure", Kind::Unsupported(UnsupportedKind::Unsupported));
 
+/// A text that is no value of the PostgreSQL type it is read as.
+pub const INVALID_COLUMN_VALUE: Code = Code::new("rtdb.pg-codec/invalid-column-value", Kind::Incorrect(IncorrectKind::Invalid));
+/// A numeric width that no PostgreSQL type has.
+pub const UNSUPPORTED_NUMERIC_WIDTH: Code = Code::new("rtdb.pg-codec/unsupported-numeric-width", Kind::Unsupported(UnsupportedKind::Unsupported));
+
 /// A vector component that is no finite number.
 pub const VECTOR_COMPONENT: Code = Code::new("rtdb.vector/component", Kind::Incorrect(IncorrectKind::Invalid));
 /// A vector without a direction where a cosine distance to it is asked for, now or by an index.

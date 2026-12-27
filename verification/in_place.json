@@ -81402,13 +81402,11 @@
         "rtdb_pg_codec::codec_step::format_from_code": "rust/crates/pg-codec/src/codec_step.rs",
         "rtdb_pg_codec::codec_step::format_to_code": "rust/crates/pg-codec/src/codec_step.rs",
         "rtdb_pg_codec::codec_step::integer_fits_pg_width": "rust/crates/pg-codec/src/codec_step.rs",
-        "rtdb_pg_codec::codec_step::interval_component_order_ok": "rust/crates/pg-codec/src/codec_step.rs",
         "rtdb_pg_codec::codec_step::numeric_binary_alloc_bound": "rust/crates/pg-codec/src/codec_step.rs",
         "rtdb_pg_codec::codec_step::numeric_precision_layout": "rust/crates/pg-codec/src/codec_step.rs",
         "rtdb_pg_codec::codec_step::numeric_text_digits_within_limit": "rust/crates/pg-codec/src/codec_step.rs",
         "rtdb_pg_codec::codec_step::pg_date_to_arrow_days": "rust/crates/pg-codec/src/codec_step.rs",
         "rtdb_pg_codec::codec_step::pg_interval_micros_to_nanos": "rust/crates/pg-codec/src/codec_step.rs",
-        "rtdb_pg_codec::codec_step::pg_numeric_modifier_parts": "rust/crates/pg-codec/src/codec_step.rs",
         "rtdb_pg_codec::codec_step::pg_time_micros_to_nanos": "rust/crates/pg-codec/src/codec_step.rs",
         "rtdb_pg_codec::codec_step::pg_timestamp_to_arrow_micros": "rust/crates/pg-codec/src/codec_step.rs",
         "rtdb_pg_codec::errors::errors_step::allocation_class": "rust/crates/pg-codec/src/errors_step.rs",
@@ -81423,18 +81421,6 @@
         "rtdb_pg_codec::float_array::float_array_step::has_trailing": "rust/crates/pg-codec/src/float_array_step.rs",
         "rtdb_pg_codec::float_array::float_array_step::header": "rust/crates/pg-codec/src/float_array_step.rs",
         "rtdb_pg_codec::float_array::float_array_step::is_null": "rust/crates/pg-codec/src/float_array_step.rs",
-        "rtdb_pg_codec::interval::interval_step::add_seconds": "rust/crates/pg-codec/src/interval_step.rs",
-        "rtdb_pg_codec::interval::interval_step::all_digits": "rust/crates/pg-codec/src/interval_step.rs",
-        "rtdb_pg_codec::interval::interval_step::day_count": "rust/crates/pg-codec/src/interval_step.rs",
-        "rtdb_pg_codec::interval::interval_step::day_seconds": "rust/crates/pg-codec/src/interval_step.rs",
-        "rtdb_pg_codec::interval::interval_step::fraction_fits": "rust/crates/pg-codec/src/interval_step.rs",
-        "rtdb_pg_codec::interval::interval_step::has_component": "rust/crates/pg-codec/src/interval_step.rs",
-        "rtdb_pg_codec::interval::interval_step::month_count": "rust/crates/pg-codec/src/interval_step.rs",
-        "rtdb_pg_codec::interval::interval_step::negated": "rust/crates/pg-codec/src/interval_step.rs",
-        "rtdb_pg_codec::interval::interval_step::period_value": "rust/crates/pg-codec/src/interval_step.rs",
-        "rtdb_pg_codec::interval::interval_step::signed_fraction": "rust/crates/pg-codec/src/interval_step.rs",
-        "rtdb_pg_codec::interval::interval_step::total_micros": "rust/crates/pg-codec/src/interval_step.rs",
-        "rtdb_pg_codec::interval::interval_step::total_nanos": "rust/crates/pg-codec/src/interval_step.rs",
         "rtdb_pg_codec::output::arrow::arrow_step::admits_depth": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
         "rtdb_pg_codec::output::arrow::arrow_step::array_bytes": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
         "rtdb_pg_codec::output::arrow::arrow_step::coefficient_start": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
@@ -81465,17 +81451,6 @@
         "rtdb_pg_codec::output::output_w29_step::null_flag": "rust/crates/pg-codec/src/output_w29_step.rs",
         "rtdb_pg_codec::output::output_w29_step::omits_dimension": "rust/crates/pg-codec/src/output_w29_step.rs",
         "rtdb_pg_codec::output::output_w29_step::owes_null_flag": "rust/crates/pg-codec/src/output_w29_step.rs",
-        "rtdb_pg_codec::pg_type::pg_type_step::accepts_bind": "rust/crates/pg-codec/src/pg_type_step.rs",
-        "rtdb_pg_codec::pg_type::pg_type_step::array_io": "rust/crates/pg-codec/src/pg_type_step.rs",
-        "rtdb_pg_codec::pg_type::pg_type_step::array_member": "rust/crates/pg-codec/src/pg_type_step.rs",
-        "rtdb_pg_codec::pg_type::pg_type_step::array_oid": "rust/crates/pg-codec/src/pg_type_step.rs",
-        "rtdb_pg_codec::pg_type::pg_type_step::catalog_fields": "rust/crates/pg-codec/src/pg_type_step.rs",
-        "rtdb_pg_codec::pg_type::pg_type_step::display_name": "rust/crates/pg-codec/src/pg_type_step.rs",
-        "rtdb_pg_codec::pg_type::pg_type_step::element_oid": "rust/crates/pg-codec/src/pg_type_step.rs",
-        "rtdb_pg_codec::pg_type::pg_type_step::interval_precision": "rust/crates/pg-codec/src/pg_type_step.rs",
-        "rtdb_pg_codec::pg_type::pg_type_step::untyped_oid": "rust/crates/pg-codec/src/pg_type_step.rs",
-        "rtdb_pg_codec::pg_type::pg_type_step::varchar_length": "rust/crates/pg-codec/src/pg_type_step.rs",
-        "rtdb_pg_codec::pg_type::pg_type_step::widening": "rust/crates/pg-codec/src/pg_type_step.rs",
         "rtdb_pg_codec::text::column::column_step::child_nullable": "rust/crates/pg-codec/src/text/column_step.rs",
         "rtdb_pg_codec::text::column::column_step::layout": "rust/crates/pg-codec/src/text/column_step.rs",
         "rtdb_pg_codec::text::column::column_step::leg_slot": "rust/crates/pg-codec/src/text/column_step.rs",
@@ -81492,7 +81467,6 @@
         "rtdb_pg_codec::text::json_input::json_input_step::pack_floats": "rust/crates/pg-codec/src/text/json_input_step.rs",
         "rtdb_pg_codec::text::json_input::json_input_step::separator": "rust/crates/pg-codec/src/text/json_input_step.rs",
         "rtdb_pg_codec::text::json_input::json_input_step::token_end": "rust/crates/pg-codec/src/text/json_input_step.rs",
-        "rtdb_pg_codec::text::text_step::array_move": "rust/crates/pg-codec/src/text/text_step.rs",
         "rtdb_pg_codec::text::text_step::begins_word": "rust/crates/pg-codec/src/text/text_step.rs",
         "rtdb_pg_codec::text::text_step::boolean_word": "rust/crates/pg-codec/src/text/text_step.rs",
         "rtdb_pg_codec::text::text_step::escaped": "rust/crates/pg-codec/src/text/text_step.rs",
@@ -81503,11 +81477,9 @@
         "rtdb_pg_codec::text::text_step::infinity_from": "rust/crates/pg-codec/src/text/text_step.rs",
         "rtdb_pg_codec::text::text_step::interval_shape": "rust/crates/pg-codec/src/text/text_step.rs",
         "rtdb_pg_codec::text::text_step::json_decimal": "rust/crates/pg-codec/src/text/text_step.rs",
-        "rtdb_pg_codec::text::text_step::null_member": "rust/crates/pg-codec/src/text/text_step.rs",
         "rtdb_pg_codec::text::text_step::octal_byte": "rust/crates/pg-codec/src/text/text_step.rs",
         "rtdb_pg_codec::text::text_step::oid_family": "rust/crates/pg-codec/src/text/text_step.rs",
-        "rtdb_pg_codec::text::text_step::period_brackets": "rust/crates/pg-codec/src/text/text_step.rs",
-        "rtdb_pg_codec::text::text_step::unterminated": "rust/crates/pg-codec/src/text/text_step.rs"
+        "rtdb_pg_codec::text::text_step::period_brackets": "rust/crates/pg-codec/src/text/text_step.rs"
       },
       "controls": {
         "codec_arrow_date_to_pg_wrong_offset": {
@@ -81576,12 +81548,6 @@
           "find": "    if width_bytes == 2 {\n        (i16::MIN as i128) <= value && value <= (i16::MAX as i128)",
           "replace": "    if width_bytes == 2 {\n        (i32::MIN as i128) <= value && value <= (i32::MAX as i128)"
         },
-        "codec_interval_order_allows_equal": {
-          "function": "rtdb_pg_codec::codec_step::interval_component_order_ok",
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
-          "find": "    match previous {\n        None => true,\n        Some(prev) => prev < index,\n    }\n}",
-          "replace": "    match previous {\n        None => true,\n        Some(prev) => prev <= index,\n    }\n}"
-        },
         "codec_numeric_alloc_drops_header": {
           "function": "rtdb_pg_codec::codec_step::numeric_binary_alloc_bound",
           "file": "rust/crates/pg-codec/src/codec_step.rs",
@@ -81593,12 +81559,6 @@
           "file": "rust/crates/pg-codec/src/codec_step.rs",
           "find": "    if is_narrow { (32, 128) } else { (64, 256) }\n}",
           "replace": "    (32, 128)\n}"
-        },
-        "codec_numeric_modifier_drops_bias": {
-          "function": "rtdb_pg_codec::codec_step::pg_numeric_modifier_parts",
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
-          "find": "    let adjusted = modifier - 4;",
-          "replace": "    let adjusted = modifier;"
         },
         "codec_numeric_text_digits_too_high": {
           "function": "rtdb_pg_codec::codec_step::numeric_text_digits_within_limit",
@@ -81629,12 +81589,6 @@
           "file": "rust/crates/pg-codec/src/codec_step.rs",
           "find": "    Some(pg_micros + PG_EPOCH_MICROS_VAL)",
           "replace": "    Some(pg_micros)"
-        },
-        "w15_c07_text_array_move": {
-          "function": "rtdb_pg_codec::text::text_step::array_move",
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
-          "find": "} else if quoted {\n        ArrayMove::Text",
-          "replace": "} else if quoted {\n        ArrayMove::Separator"
         },
         "w15_c07_text_begins_word": {
           "function": "rtdb_pg_codec::text::text_step::begins_word",
@@ -81696,12 +81650,6 @@
           "find": "!fractional && digits <= 64\n}",
           "replace": "!fractional\n}"
         },
-        "w15_c07_text_null_member": {
-          "function": "rtdb_pg_codec::text::text_step::null_member",
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
-          "find": "&& (text[2] == b'L' || text[2] == b'l') && (text[3] == b'L' || text[3] == b'l')\n}",
-          "replace": "\n}"
-        },
         "w15_c07_text_octal_byte": {
           "function": "rtdb_pg_codec::text::text_step::octal_byte",
           "file": "rust/crates/pg-codec/src/text/text_step.rs",
@@ -81719,12 +81667,6 @@
           "file": "rust/crates/pg-codec/src/text/text_step.rs",
           "find": "pub(super) fn period_brackets(from_held: bool, from_open: bool, to_held: bool, to_open: bool) -> bool {\n    (from_held || from_open) && (!to_held || to_open)\n}",
           "replace": "pub(super) fn period_brackets(from_held: bool, from_open: bool, to_held: bool, to_open: bool) -> bool {\n    from_held || from_open\n}"
-        },
-        "w15_c07_text_unterminated": {
-          "function": "rtdb_pg_codec::text::text_step::unterminated",
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
-          "find": "quoted || escaped\n}",
-          "replace": "quoted\n}"
         },
         "w16_c08_arrow_admits_depth": {
           "function": "rtdb_pg_codec::output::arrow::arrow_step::admits_depth",
@@ -81893,72 +81835,6 @@
           "file": "rust/crates/pg-codec/src/text/json_input_step.rs",
           "find": "    start + bytes",
           "replace": "    start"
-        },
-        "w23_c18_pg_type_accepts_bind": {
-          "function": "rtdb_pg_codec::pg_type::pg_type_step::accepts_bind",
-          "file": "rust/crates/pg-codec/src/pg_type_step.rs",
-          "find": "    same || null || untyped || (array && empty)\n",
-          "replace": "    same || null || untyped || empty\n"
-        },
-        "w23_c18_pg_type_array_io": {
-          "function": "rtdb_pg_codec::pg_type::pg_type_step::array_io",
-          "file": "rust/crates/pg-codec/src/pg_type_step.rs",
-          "find": "    (Some(\"uuid_in\"), Some(\"uuid_out\"))",
-          "replace": "    (None, None)"
-        },
-        "w23_c18_pg_type_array_member": {
-          "function": "rtdb_pg_codec::pg_type::pg_type_step::array_member",
-          "file": "rust/crates/pg-codec/src/pg_type_step.rs",
-          "find": "    PgType::Float4s => Some(PgType::Float4),\n",
-          "replace": "    PgType::Float4s => Some(PgType::Float8),\n"
-        },
-        "w23_c18_pg_type_array_oid": {
-          "function": "rtdb_pg_codec::pg_type::pg_type_step::array_oid",
-          "file": "rust/crates/pg-codec/src/pg_type_step.rs",
-          "find": "if null { return None; }",
-          "replace": "if null { return Some(1009); }"
-        },
-        "w23_c18_pg_type_catalog_fields": {
-          "function": "rtdb_pg_codec::pg_type::pg_type_step::catalog_fields",
-          "file": "rust/crates/pg-codec/src/pg_type_step.rs",
-          "find": "(\"int4\", 23, 4,",
-          "replace": "(\"int4\", 20, 4,"
-        },
-        "w23_c18_pg_type_display_name": {
-          "function": "rtdb_pg_codec::pg_type::pg_type_step::display_name",
-          "file": "rust/crates/pg-codec/src/pg_type_step.rs",
-          "find": "PgType::Int8 => \"bigint\",",
-          "replace": "PgType::Int8 => \"integer\","
-        },
-        "w23_c18_pg_type_element_oid": {
-          "function": "rtdb_pg_codec::pg_type::pg_type_step::element_oid",
-          "file": "rust/crates/pg-codec/src/pg_type_step.rs",
-          "find": "    1007 => Some(23), 1016 => Some(20),",
-          "replace": "    1007 => Some(20), 1016 => Some(20),"
-        },
-        "w23_c18_pg_type_interval_precision": {
-          "function": "rtdb_pg_codec::pg_type::pg_type_step::interval_precision",
-          "file": "rust/crates/pg-codec/src/pg_type_step.rs",
-          "find": "precision == 0xffff { None }",
-          "replace": "precision == 0 { None }"
-        },
-        "w23_c18_pg_type_untyped_oid": {
-          "function": "rtdb_pg_codec::pg_type::pg_type_step::untyped_oid",
-          "file": "rust/crates/pg-codec/src/pg_type_step.rs",
-          "find": "    oid == 0\n",
-          "replace": "    oid < 0\n"
-        },
-        "w23_c18_pg_type_varchar_length": {
-          "function": "rtdb_pg_codec::pg_type::pg_type_step::varchar_length",
-          "file": "rust/crates/pg-codec/src/pg_type_step.rs",
-          "find": "    if modifier < 4 { None } else { Some(modifier - 4) }\n",
-          "replace": "    if modifier <= 4 { None } else { Some(modifier - 4) }\n"
-        },
-        "w23_c18_pg_type_widening": {
-          "function": "rtdb_pg_codec::pg_type::pg_type_step::widening",
-          "file": "rust/crates/pg-codec/src/pg_type_step.rs",
-          "find": "PgType::Int8s | PgType::Int4s => PgType::Int8s,",
-          "replace": "PgType::Int8s | PgType::Int4s => PgType::Int4s,"
         },
         "w23_c19_scalar_step_bounds": {
           "function": "rtdb_pg_codec::output::arrow::scalar::scalar_step::bounds",
@@ -82175,78 +82051,6 @@
           "file": "rust/crates/pg-codec/src/binary_step.rs",
           "find": "(places / 4) as usize",
           "replace": "(places % 4) as usize"
-        },
-        "w27_c19_interval_add_seconds": {
-          "function": "rtdb_pg_codec::interval::interval_step::add_seconds",
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
-          "find": "    let sum = left as i128 + right as i128;\n    if sum < i64::MIN as i128 || sum > i64::MAX as i128 { None } else { Some(sum as i64) }\n",
-          "replace": "    let sum = left as i128 + right as i128;\n    if sum < i64::MIN as i128 || sum > i64::MAX as i128 { None } else { Some(left) }\n"
-        },
-        "w27_c19_interval_all_digits": {
-          "function": "rtdb_pg_codec::interval::interval_step::all_digits",
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
-          "find": "    let mut at = 0usize;\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant at <= bytes@.len(), digits(bytes@, at as int),\n        decreases bytes@.len() - at,\n    ))]\n    while at < bytes.len() {\n        let byte = bytes[at];\n        if byte < 48 || byte > 57 {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(!digits(bytes@, bytes@.len() as int)); }\n            return false;\n        }\n        #[cfg(verus_keep_ghost)]\n        proof! {\n            assert forall|i: int| 0 <= i < at + 1 implies 48 <= #[trigger] bytes@[i] <= 57 by {\n                if i < at { assert(48 <= bytes@[i] <= 57); }\n            }\n        }\n        at += 1;\n    }\n    true\n",
-          "replace": "    let mut at = 0usize;\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant at <= bytes@.len(), digits(bytes@, at as int),\n        decreases bytes@.len() - at,\n    ))]\n    while at < bytes.len() {\n        let byte = bytes[at];\n        if byte < 48 || byte > 57 {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(!digits(bytes@, bytes@.len() as int)); }\n            return true;\n        }\n        #[cfg(verus_keep_ghost)]\n        proof! {\n            assert forall|i: int| 0 <= i < at + 1 implies 48 <= #[trigger] bytes@[i] <= 57 by {\n                if i < at { assert(48 <= bytes@[i] <= 57); }\n            }\n        }\n        at += 1;\n    }\n    true\n"
-        },
-        "w27_c19_interval_day_count": {
-          "function": "rtdb_pg_codec::interval::interval_step::day_count",
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
-          "find": "    let span = weeks as i64 * 7;\n    let total = span + days as i64;\n    if span < i32::MIN as i64 || span > i32::MAX as i64\n        || total < i32::MIN as i64 || total > i32::MAX as i64 {\n        None\n    } else {\n        Some(total as i32)\n    }\n",
-          "replace": "    let span = weeks as i64 * 7;\n    let total = span + days as i64;\n    if total < i32::MIN as i64 || total > i32::MAX as i64 {\n        None\n    } else {\n        Some(total as i32)\n    }\n"
-        },
-        "w27_c19_interval_day_seconds": {
-          "function": "rtdb_pg_codec::interval::interval_step::day_seconds",
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
-          "find": "    let seconds = days as i128 * 86_400;\n    if seconds < i64::MIN as i128 || seconds > i64::MAX as i128 { None } else { Some(seconds as i64) }\n",
-          "replace": "    let seconds = days as i128 * 86_400;\n    if seconds < i64::MIN as i128 || seconds > i64::MAX as i128 { None } else { Some(days) }\n"
-        },
-        "w27_c19_interval_fraction_fits": {
-          "function": "rtdb_pg_codec::interval::interval_step::fraction_fits",
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
-          "find": "    len <= 9\n",
-          "replace": "    len < 9\n"
-        },
-        "w27_c19_interval_has_component": {
-          "function": "rtdb_pg_codec::interval::interval_step::has_component",
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
-          "find": "    match time {\n        None => date,\n        Some(false) => date && !ends_upper_t,\n        Some(true) => true,\n    }\n",
-          "replace": "    match time {\n        None => date,\n        Some(false) => date,\n        Some(true) => true,\n    }\n"
-        },
-        "w27_c19_interval_month_count": {
-          "function": "rtdb_pg_codec::interval::interval_step::month_count",
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
-          "find": "    years as i64 * 12 + months as i64\n",
-          "replace": "    years as i64 * 10 + months as i64\n"
-        },
-        "w27_c19_interval_negated": {
-          "function": "rtdb_pg_codec::interval::interval_step::negated",
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
-          "find": "    if fraction == 0 { (-(seconds as i128), 0) }\n    else { (-(seconds as i128) - 1, 1_000_000_000 - fraction) }\n",
-          "replace": "    if fraction == 0 { (-(seconds as i128), 0) }\n    else { (-(seconds as i128), 1_000_000_000 - fraction) }\n"
-        },
-        "w27_c19_interval_period_value": {
-          "function": "rtdb_pg_codec::interval::interval_step::period_value",
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
-          "find": "    if !negative { Some(value) } else if value == i32::MIN { None } else { Some(-value) }\n",
-          "replace": "    if !negative { Some(value) } else if value == i32::MIN { Some(0) } else { Some(-value) }\n"
-        },
-        "w27_c19_interval_signed_fraction": {
-          "function": "rtdb_pg_codec::interval::interval_step::signed_fraction",
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
-          "find": "    if negative { -magnitude } else { magnitude }\n",
-          "replace": "    if negative { magnitude } else { -magnitude }\n"
-        },
-        "w27_c19_interval_total_micros": {
-          "function": "rtdb_pg_codec::interval::interval_step::total_micros",
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
-          "find": "    let whole = seconds as i128 * 1_000_000;\n    let total = whole + (fraction / 1000) as i128;\n    if whole < i64::MIN as i128 || total > i64::MAX as i128 { None } else { Some(total as i64) }\n",
-          "replace": "    let whole = seconds as i128 * 1_000_000;\n    let total = whole + (fraction / 1000) as i128;\n    if whole < i64::MIN as i128 || total > i64::MAX as i128 { None } else { Some(whole as i64) }\n"
-        },
-        "w27_c19_interval_total_nanos": {
-          "function": "rtdb_pg_codec::interval::interval_step::total_nanos",
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
-          "find": "    seconds as i128 * 1_000_000_000 + fraction as i128\n",
-          "replace": "    seconds as i128 * 1_000_000_000 - fraction as i128\n"
         },
         "w29_c02_output_boolean_byte": {
           "function": "rtdb_pg_codec::output::output_w29_step::boolean_byte",
@@ -126601,6 +126405,9 @@
         "rtdb_value::aligned::layout::read_entry": "rust/crates/value/src/aligned/layout.rs",
         "rtdb_value::aligned::layout::read_field": "rust/crates/value/src/aligned/layout.rs",
         "rtdb_value::aligned::layout::word": "rust/crates/value/src/aligned/layout.rs",
+        "rtdb_value::array_text::array_text_step::array_move": "rust/crates/value/src/array_text/array_text_step.rs",
+        "rtdb_value::array_text::array_text_step::null_member": "rust/crates/value/src/array_text/array_text_step.rs",
+        "rtdb_value::array_text::array_text_step::unterminated": "rust/crates/value/src/array_text/array_text_step.rs",
         "rtdb_value::bin_start::bin_start": "rust/crates/value/src/bin_start.rs",
         "rtdb_value::birth::ended_as_ordered": "rust/crates/value/src/birth.rs",
         "rtdb_value::birth::feed_key": "rust/crates/value/src/birth.rs",
@@ -127584,6 +127391,18 @@
         "rtdb_value::period_relation::narrow": "rust/crates/value/src/period_relation.rs",
         "rtdb_value::period_relation::nonempty": "rust/crates/value/src/period_relation.rs",
         "rtdb_value::period_relation::relates": "rust/crates/value/src/period_relation.rs",
+        "rtdb_value::pg_type::pg_type_step::accepts_bind": "rust/crates/value/src/pg_type/pg_type_step.rs",
+        "rtdb_value::pg_type::pg_type_step::array_io": "rust/crates/value/src/pg_type/pg_type_step.rs",
+        "rtdb_value::pg_type::pg_type_step::array_member": "rust/crates/value/src/pg_type/pg_type_step.rs",
+        "rtdb_value::pg_type::pg_type_step::array_oid": "rust/crates/value/src/pg_type/pg_type_step.rs",
+        "rtdb_value::pg_type::pg_type_step::catalog_fields": "rust/crates/value/src/pg_type/pg_type_step.rs",
+        "rtdb_value::pg_type::pg_type_step::display_name": "rust/crates/value/src/pg_type/pg_type_step.rs",
+        "rtdb_value::pg_type::pg_type_step::element_oid": "rust/crates/value/src/pg_type/pg_type_step.rs",
+        "rtdb_value::pg_type::pg_type_step::interval_precision": "rust/crates/value/src/pg_type/pg_type_step.rs",
+        "rtdb_value::pg_type::pg_type_step::pg_numeric_modifier_parts": "rust/crates/value/src/pg_type/pg_type_step.rs",
+        "rtdb_value::pg_type::pg_type_step::untyped_oid": "rust/crates/value/src/pg_type/pg_type_step.rs",
+        "rtdb_value::pg_type::pg_type_step::varchar_length": "rust/crates/value/src/pg_type/pg_type_step.rs",
+        "rtdb_value::pg_type::pg_type_step::widening": "rust/crates/value/src/pg_type/pg_type_step.rs",
         "rtdb_value::place::key::one_row": "rust/crates/value/src/place/key.rs",
         "rtdb_value::place::key::row_key_into": "rust/crates/value/src/place/key.rs",
         "rtdb_value::place::key::split_key": "rust/crates/value/src/place/key.rs",
@@ -127853,6 +127672,19 @@
         "rtdb_value::tally::one_leaves_the_listing": "rust/crates/value/src/tally.rs",
         "rtdb_value::tally::one_leaves_the_sum": "rust/crates/value/src/tally.rs",
         "rtdb_value::tally::take": "rust/crates/value/src/tally.rs",
+        "rtdb_value::temporal_text::iso_interval::interval_step::add_seconds": "rust/crates/value/src/temporal_text/interval_step.rs",
+        "rtdb_value::temporal_text::iso_interval::interval_step::all_digits": "rust/crates/value/src/temporal_text/interval_step.rs",
+        "rtdb_value::temporal_text::iso_interval::interval_step::day_count": "rust/crates/value/src/temporal_text/interval_step.rs",
+        "rtdb_value::temporal_text::iso_interval::interval_step::day_seconds": "rust/crates/value/src/temporal_text/interval_step.rs",
+        "rtdb_value::temporal_text::iso_interval::interval_step::fraction_fits": "rust/crates/value/src/temporal_text/interval_step.rs",
+        "rtdb_value::temporal_text::iso_interval::interval_step::has_component": "rust/crates/value/src/temporal_text/interval_step.rs",
+        "rtdb_value::temporal_text::iso_interval::interval_step::interval_component_order_ok": "rust/crates/value/src/temporal_text/interval_step.rs",
+        "rtdb_value::temporal_text::iso_interval::interval_step::month_count": "rust/crates/value/src/temporal_text/interval_step.rs",
+        "rtdb_value::temporal_text::iso_interval::interval_step::negated": "rust/crates/value/src/temporal_text/interval_step.rs",
+        "rtdb_value::temporal_text::iso_interval::interval_step::period_value": "rust/crates/value/src/temporal_text/interval_step.rs",
+        "rtdb_value::temporal_text::iso_interval::interval_step::signed_fraction": "rust/crates/value/src/temporal_text/interval_step.rs",
+        "rtdb_value::temporal_text::iso_interval::interval_step::total_micros": "rust/crates/value/src/temporal_text/interval_step.rs",
+        "rtdb_value::temporal_text::iso_interval::interval_step::total_nanos": "rust/crates/value/src/temporal_text/interval_step.rs",
         "rtdb_value::temporal_text::temporal_text_step::complete_duration": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
         "rtdb_value::temporal_text::temporal_text_step::date_byte": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
         "rtdb_value::temporal_text::temporal_text_step::digits_end": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
@@ -133369,6 +133201,174 @@
           "file": "rust/crates/value/src/zone.rs",
           "find": "pub fn seconds(self) -> i32 { self.0 }",
           "replace": "pub fn seconds(self) -> i32 { 0 }"
+        },
+        "w27_c19_interval_add_seconds": {
+          "function": "rtdb_value::temporal_text::iso_interval::interval_step::add_seconds",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
+          "find": "    let sum = left as i128 + right as i128;\n    if sum < i64::MIN as i128 || sum > i64::MAX as i128 { None } else { Some(sum as i64) }\n",
+          "replace": "    let sum = left as i128 + right as i128;\n    if sum < i64::MIN as i128 || sum > i64::MAX as i128 { None } else { Some(left) }\n"
+        },
+        "w27_c19_interval_all_digits": {
+          "function": "rtdb_value::temporal_text::iso_interval::interval_step::all_digits",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
+          "find": "    let mut at = 0usize;\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant at <= bytes@.len(), digits(bytes@, at as int),\n        decreases bytes@.len() - at,\n    ))]\n    while at < bytes.len() {\n        let byte = bytes[at];\n        if byte < 48 || byte > 57 {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(!digits(bytes@, bytes@.len() as int)); }\n            return false;\n        }\n        #[cfg(verus_keep_ghost)]\n        proof! {\n            assert forall|i: int| 0 <= i < at + 1 implies 48 <= #[trigger] bytes@[i] <= 57 by {\n                if i < at { assert(48 <= bytes@[i] <= 57); }\n            }\n        }\n        at += 1;\n    }\n    true\n",
+          "replace": "    let mut at = 0usize;\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant at <= bytes@.len(), digits(bytes@, at as int),\n        decreases bytes@.len() - at,\n    ))]\n    while at < bytes.len() {\n        let byte = bytes[at];\n        if byte < 48 || byte > 57 {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(!digits(bytes@, bytes@.len() as int)); }\n            return true;\n        }\n        #[cfg(verus_keep_ghost)]\n        proof! {\n            assert forall|i: int| 0 <= i < at + 1 implies 48 <= #[trigger] bytes@[i] <= 57 by {\n                if i < at { assert(48 <= bytes@[i] <= 57); }\n            }\n        }\n        at += 1;\n    }\n    true\n"
+        },
+        "w27_c19_interval_day_count": {
+          "function": "rtdb_value::temporal_text::iso_interval::interval_step::day_count",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
+          "find": "    let span = weeks as i64 * 7;\n    let total = span + days as i64;\n    if span < i32::MIN as i64 || span > i32::MAX as i64\n        || total < i32::MIN as i64 || total > i32::MAX as i64 {\n        None\n    } else {\n        Some(total as i32)\n    }\n",
+          "replace": "    let span = weeks as i64 * 7;\n    let total = span + days as i64;\n    if total < i32::MIN as i64 || total > i32::MAX as i64 {\n        None\n    } else {\n        Some(total as i32)\n    }\n"
+        },
+        "w27_c19_interval_day_seconds": {
+          "function": "rtdb_value::temporal_text::iso_interval::interval_step::day_seconds",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
+          "find": "    let seconds = days as i128 * 86_400;\n    if seconds < i64::MIN as i128 || seconds > i64::MAX as i128 { None } else { Some(seconds as i64) }\n",
+          "replace": "    let seconds = days as i128 * 86_400;\n    if seconds < i64::MIN as i128 || seconds > i64::MAX as i128 { None } else { Some(days) }\n"
+        },
+        "w27_c19_interval_fraction_fits": {
+          "function": "rtdb_value::temporal_text::iso_interval::interval_step::fraction_fits",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
+          "find": "    len <= 9\n",
+          "replace": "    len < 9\n"
+        },
+        "w27_c19_interval_has_component": {
+          "function": "rtdb_value::temporal_text::iso_interval::interval_step::has_component",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
+          "find": "    match time {\n        None => date,\n        Some(false) => date && !ends_upper_t,\n        Some(true) => true,\n    }\n",
+          "replace": "    match time {\n        None => date,\n        Some(false) => date,\n        Some(true) => true,\n    }\n"
+        },
+        "w27_c19_interval_month_count": {
+          "function": "rtdb_value::temporal_text::iso_interval::interval_step::month_count",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
+          "find": "    years as i64 * 12 + months as i64\n",
+          "replace": "    years as i64 * 10 + months as i64\n"
+        },
+        "w27_c19_interval_negated": {
+          "function": "rtdb_value::temporal_text::iso_interval::interval_step::negated",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
+          "find": "    if fraction == 0 { (-(seconds as i128), 0) }\n    else { (-(seconds as i128) - 1, 1_000_000_000 - fraction) }\n",
+          "replace": "    if fraction == 0 { (-(seconds as i128), 0) }\n    else { (-(seconds as i128), 1_000_000_000 - fraction) }\n"
+        },
+        "w27_c19_interval_period_value": {
+          "function": "rtdb_value::temporal_text::iso_interval::interval_step::period_value",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
+          "find": "    if !negative { Some(value) } else if value == i32::MIN { None } else { Some(-value) }\n",
+          "replace": "    if !negative { Some(value) } else if value == i32::MIN { Some(0) } else { Some(-value) }\n"
+        },
+        "w27_c19_interval_signed_fraction": {
+          "function": "rtdb_value::temporal_text::iso_interval::interval_step::signed_fraction",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
+          "find": "    if negative { -magnitude } else { magnitude }\n",
+          "replace": "    if negative { magnitude } else { -magnitude }\n"
+        },
+        "w27_c19_interval_total_micros": {
+          "function": "rtdb_value::temporal_text::iso_interval::interval_step::total_micros",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
+          "find": "    let whole = seconds as i128 * 1_000_000;\n    let total = whole + (fraction / 1000) as i128;\n    if whole < i64::MIN as i128 || total > i64::MAX as i128 { None } else { Some(total as i64) }\n",
+          "replace": "    let whole = seconds as i128 * 1_000_000;\n    let total = whole + (fraction / 1000) as i128;\n    if whole < i64::MIN as i128 || total > i64::MAX as i128 { None } else { Some(whole as i64) }\n"
+        },
+        "w27_c19_interval_total_nanos": {
+          "function": "rtdb_value::temporal_text::iso_interval::interval_step::total_nanos",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
+          "find": "    seconds as i128 * 1_000_000_000 + fraction as i128\n",
+          "replace": "    seconds as i128 * 1_000_000_000 - fraction as i128\n"
+        },
+        "w23_c18_pg_type_accepts_bind": {
+          "function": "rtdb_value::pg_type::pg_type_step::accepts_bind",
+          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "find": "    same || null || untyped || (array && empty)\n",
+          "replace": "    same || null || untyped || empty\n"
+        },
+        "w23_c18_pg_type_array_io": {
+          "function": "rtdb_value::pg_type::pg_type_step::array_io",
+          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "find": "    (Some(\"uuid_in\"), Some(\"uuid_out\"))",
+          "replace": "    (None, None)"
+        },
+        "w23_c18_pg_type_array_member": {
+          "function": "rtdb_value::pg_type::pg_type_step::array_member",
+          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "find": "    PgType::Float4s => Some(PgType::Float4),\n",
+          "replace": "    PgType::Float4s => Some(PgType::Float8),\n"
+        },
+        "w23_c18_pg_type_array_oid": {
+          "function": "rtdb_value::pg_type::pg_type_step::array_oid",
+          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "find": "if null { return None; }",
+          "replace": "if null { return Some(1009); }"
+        },
+        "w23_c18_pg_type_catalog_fields": {
+          "function": "rtdb_value::pg_type::pg_type_step::catalog_fields",
+          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "find": "(\"int4\", 23, 4,",
+          "replace": "(\"int4\", 20, 4,"
+        },
+        "w23_c18_pg_type_display_name": {
+          "function": "rtdb_value::pg_type::pg_type_step::display_name",
+          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "find": "PgType::Int8 => \"bigint\",",
+          "replace": "PgType::Int8 => \"integer\","
+        },
+        "w23_c18_pg_type_element_oid": {
+          "function": "rtdb_value::pg_type::pg_type_step::element_oid",
+          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "find": "    1007 => Some(23), 1016 => Some(20),",
+          "replace": "    1007 => Some(20), 1016 => Some(20),"
+        },
+        "w23_c18_pg_type_interval_precision": {
+          "function": "rtdb_value::pg_type::pg_type_step::interval_precision",
+          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "find": "precision == 0xffff { None }",
+          "replace": "precision == 0 { None }"
+        },
+        "w23_c18_pg_type_untyped_oid": {
+          "function": "rtdb_value::pg_type::pg_type_step::untyped_oid",
+          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "find": "    oid == 0\n",
+          "replace": "    oid < 0\n"
+        },
+        "w23_c18_pg_type_varchar_length": {
+          "function": "rtdb_value::pg_type::pg_type_step::varchar_length",
+          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "find": "    if modifier < 4 { None } else { Some(modifier - 4) }\n",
+          "replace": "    if modifier <= 4 { None } else { Some(modifier - 4) }\n"
+        },
+        "w23_c18_pg_type_widening": {
+          "function": "rtdb_value::pg_type::pg_type_step::widening",
+          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "find": "PgType::Int8s | PgType::Int4s => PgType::Int8s,",
+          "replace": "PgType::Int8s | PgType::Int4s => PgType::Int4s,"
+        },
+        "w15_c07_text_array_move": {
+          "function": "rtdb_value::array_text::array_text_step::array_move",
+          "file": "rust/crates/value/src/array_text/array_text_step.rs",
+          "find": "} else if quoted {\n        ArrayMove::Text",
+          "replace": "} else if quoted {\n        ArrayMove::Separator"
+        },
+        "w15_c07_text_unterminated": {
+          "function": "rtdb_value::array_text::array_text_step::unterminated",
+          "file": "rust/crates/value/src/array_text/array_text_step.rs",
+          "find": "quoted || escaped\n}",
+          "replace": "quoted\n}"
+        },
+        "w15_c07_text_null_member": {
+          "function": "rtdb_value::array_text::array_text_step::null_member",
+          "file": "rust/crates/value/src/array_text/array_text_step.rs",
+          "find": "&& (text[2] == b'L' || text[2] == b'l') && (text[3] == b'L' || text[3] == b'l')\n}",
+          "replace": "\n}"
+        },
+        "codec_interval_order_allows_equal": {
+          "function": "rtdb_value::temporal_text::iso_interval::interval_step::interval_component_order_ok",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
+          "find": "    match previous {\n        None => true,\n        Some(prev) => prev < index,\n    }\n}",
+          "replace": "    match previous {\n        None => true,\n        Some(prev) => prev <= index,\n    }\n}"
+        },
+        "codec_numeric_modifier_drops_bias": {
+          "function": "rtdb_value::pg_type::pg_type_step::pg_numeric_modifier_parts",
+          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "find": "    let adjusted = modifier - 4;",
+          "replace": "    let adjusted = modifier;"
         }
       }
     },

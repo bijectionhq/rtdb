@@ -123,7 +123,7 @@ fn eval_format_type(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     if session_info_step::answers_null(args.first().map(is_null)) { return Ok(Value::Null); }
     let oid = args.first().and_then(small_integer);
     let modifier = session_info_step::modifier(args.get(1).and_then(small_integer));
-    let pg_type = oid.and_then(rtdb_pg_codec::PgType::from_oid).filter(|ty| *ty != rtdb_pg_codec::PgType::Default);
+    let pg_type = oid.and_then(rtdb_value::pg_type::PgType::from_oid).filter(|ty| *ty != rtdb_value::pg_type::PgType::Default);
     Ok(Value::Utf8(pg_type.map_or_else(|| "unknown".to_owned(), |ty| ty.format_type(modifier))))
 }
 

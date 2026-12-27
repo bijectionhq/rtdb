@@ -61,10 +61,6 @@ pub const UNSUPPORTED_VALUE_OPERATION: Code = Code::new(
     "rtdb.pg-codec/unsupported-value-operation",
     Kind::Unsupported(UnsupportedKind::Unsupported),
 );
-pub const UNSUPPORTED_NUMERIC_WIDTH: Code = Code::new(
-    "rtdb.pg-codec/unsupported-numeric-width",
-    kind(step::numeric_class(true)),
-);
 pub const LIST_OFFSET_OVERFLOW: Code = Code::new(
     "rtdb.pg-codec/list-offset-overflow",
     kind(step::allocation_class(true)),
@@ -84,6 +80,15 @@ pub(crate) fn invalid(error: impl std::fmt::Display) -> Anomaly {
     diagnostic(step::invalid(error.to_string()))
 }
 
+/// The refusal of a period or a duration text on the PostgreSQL wire.
+pub(crate) fn iso_refused(refusal: rtdb_value::temporal_text::iso_interval::IsoRefusal) -> Anomaly {
+    use rtdb_value::temporal_text::iso_interval::IsoRefusal;
+    match refusal {
+        IsoRefusal::Malformed(message) => invalid(message),
+        IsoRefusal::MicrosecondOverflow => temporal_overflow(refusal.to_string()),
+    }
+}
+
 pub(crate) fn size_error() -> Anomaly {
     diagnostic(step::size_error("PostgreSQL value exceeds the supported allocation size"))
 }
@@ -96,10 +101,6 @@ pub(crate) fn temporal_overflow(message: impl rtdb_value::error::Wording) -> Ano
     diagnostic(step::temporal_overflow(message))
 }
 
-pub const INVALID_COLUMN_VALUE: Code = Code::new(
-    "rtdb.pg-codec/invalid-column-value",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const PROTOCOL_ERROR: Code = Code::new(
     "rtdb.pg-codec/protocol-error",
     Kind::Fault(FaultKind::Internal),

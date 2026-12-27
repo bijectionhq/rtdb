@@ -28,7 +28,7 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_format::trie::proto::ArtefactRecord;
 use rtdb_observe::{CatalogMetric, CatalogRows};
 use rtdb_lang::pg_catalog::{name_oid, table_oid};
-use rtdb_pg_codec::PgType;
+use rtdb_value::pg_type::PgType;
 use rtdb_plan::{
     Scan, TableBinding, SystemCatalog,
     SystemRelationId, system_instant_type,
@@ -1026,7 +1026,7 @@ fn validate_pg_type(ty: &LogicalType) -> Result<()> {
         LogicalType::Maybe(value) | LogicalType::RunEndEncoded { value, .. } => validate_pg_type(value),
         LogicalType::Union(legs) => legs.iter().try_for_each(validate_pg_type),
         LogicalType::Scalar(ScalarType::I8 | ScalarType::U8 | ScalarType::F16) => Err(Anomaly::from_code(
-            rtdb_pg_codec::errors::UNSUPPORTED_NUMERIC_WIDTH,
+            rtdb_value::errors::UNSUPPORTED_NUMERIC_WIDTH,
             "PostgreSQL has no mapping for this numeric width",
         )),
         _ => Ok(()),

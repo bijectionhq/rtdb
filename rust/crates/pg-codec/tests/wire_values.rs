@@ -1,6 +1,7 @@
 use rtdb_value::ordered::StructFields;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_pg_codec::{CellEncoder, Format, PgType, SessionEnvironment, decode, encode, encode_value, read_text};
+use rtdb_pg_codec::{CellEncoder, Format, SessionEnvironment, decode, encode, encode_value, read_text};
+use rtdb_value::pg_type::PgType;
 use rtdb_value::{logical::TimeUnit, value::Value};
 
 fn output(ty: PgType, format: Format, value: &Value) -> Vec<u8> { encode_value(ty, format, value, &SessionEnvironment::default()).unwrap() }

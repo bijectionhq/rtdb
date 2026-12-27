@@ -2,6 +2,7 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod temporal_text_step;
+pub mod iso_interval;
 
 use std::fmt;
 use serde::{Deserialize, Serialize};

@@ -12,7 +12,7 @@ use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_sql::PrepareOptions;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_tx::{SqlArguments, TxOp};
-use rtdb_pg_codec::PgType;
+use rtdb_value::pg_type::PgType;
 use rtdb_value::{error::Anomaly, time::Interval, logical::{LogicalType, ScalarType}, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
 use tokio_util::sync::CancellationToken;
 const RECORDS_PARAM_OUTSIDE_DML: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.sql/records-param-outside-DML", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));

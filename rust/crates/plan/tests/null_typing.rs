@@ -1,5 +1,5 @@
 use rtdb_plan::{BinaryOp as B, Expr, UnaryOp as U};
-use rtdb_pg_codec::PgType;
+use rtdb_value::pg_type::PgType;
 use rtdb_value::{logical::{LogicalType as L, ScalarType as S}, value::Value as V};
 
 #[test]

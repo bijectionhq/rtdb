@@ -8,12 +8,12 @@ use arrow_array::{
 use arrow_buffer::IntervalMonthDayNano;
 use arrow_schema::{DataType, Field};
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}};
-use rtdb_value::calendar::CivilDate;
+use rtdb_value::{calendar::CivilDate, temporal_text::iso_interval};
 
 use crate::{
     Format, PgType,
     binary::{Input, read_fixed},
-    errors::DATE_OUT_OF_RANGE,
+    errors::{DATE_OUT_OF_RANGE, iso_refused},
     invalid, text,
 };
 
@@ -60,7 +60,7 @@ fn read_clock(clock: Clock, format: Format, bytes: &[u8]) -> Result<ArrayRef> {
         Clock::Time => Arc::new(Time64NanosecondArray::from(vec![read_time(format, bytes)?])),
         Clock::Timestamp => read_timestamp(false, format, bytes)?,
         Clock::ZonedTimestamp => read_timestamp(true, format, bytes)?,
-        Clock::Duration => Arc::new(DurationMicrosecondArray::from(vec![crate::interval::duration_micros(utf8(bytes)?)?])),
+        Clock::Duration => Arc::new(DurationMicrosecondArray::from(vec![iso_interval::duration_micros(utf8(bytes)?).map_err(iso_refused)?])),
     };
     Ok(array)
 }
@@ -116,7 +116,7 @@ fn read_uuid(name: &str, format: Format, bytes: &[u8]) -> Result<(Field, ArrayRe
 
 fn read_interval(name: &str, format: Format, bytes: &[u8]) -> Result<(Field, ArrayRef)> {
     let (months, days, nanos) = match format {
-        Format::Text => crate::interval::parse(utf8(bytes)?)?,
+        Format::Text => iso_interval::parse(utf8(bytes)?).map_err(iso_refused)?,
         Format::Binary => read_fixed(bytes, Input::interval_parts)?,
     };
     let field = rtdb_columnar::to_field(name, &LogicalType::Scalar(text::interval_type(days, nanos)))?;

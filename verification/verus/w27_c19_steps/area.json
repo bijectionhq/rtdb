@@ -6,7 +6,7 @@
     "rust/crates/columnar/src/hash/family.rs",
     "rust/crates/database/src/serving/family_member.rs",
     "rust/crates/maintenance/src/walk.rs",
-    "rust/crates/pg-codec/src/interval.rs"
+    "rust/crates/value/src/temporal_text/iso_interval.rs"
   ],
   "flags": [
     "--edition",
@@ -48,18 +48,18 @@
     "proof::walk_step::first_error": "rust/crates/maintenance/src/walk_step.rs",
     "proof::walk_step::resolve": "rust/crates/maintenance/src/walk_step.rs",
     "proof::walk_step::all_or_first": "rust/crates/maintenance/src/walk_step.rs",
-    "proof::interval_step::period_value": "rust/crates/pg-codec/src/interval_step.rs",
-    "proof::interval_step::month_count": "rust/crates/pg-codec/src/interval_step.rs",
-    "proof::interval_step::day_count": "rust/crates/pg-codec/src/interval_step.rs",
-    "proof::interval_step::total_nanos": "rust/crates/pg-codec/src/interval_step.rs",
-    "proof::interval_step::total_micros": "rust/crates/pg-codec/src/interval_step.rs",
-    "proof::interval_step::has_component": "rust/crates/pg-codec/src/interval_step.rs",
-    "proof::interval_step::day_seconds": "rust/crates/pg-codec/src/interval_step.rs",
-    "proof::interval_step::add_seconds": "rust/crates/pg-codec/src/interval_step.rs",
-    "proof::interval_step::signed_fraction": "rust/crates/pg-codec/src/interval_step.rs",
-    "proof::interval_step::negated": "rust/crates/pg-codec/src/interval_step.rs",
-    "proof::interval_step::all_digits": "rust/crates/pg-codec/src/interval_step.rs",
-    "proof::interval_step::fraction_fits": "rust/crates/pg-codec/src/interval_step.rs",
+    "proof::interval_step::period_value": "rust/crates/value/src/temporal_text/interval_step.rs",
+    "proof::interval_step::month_count": "rust/crates/value/src/temporal_text/interval_step.rs",
+    "proof::interval_step::day_count": "rust/crates/value/src/temporal_text/interval_step.rs",
+    "proof::interval_step::total_nanos": "rust/crates/value/src/temporal_text/interval_step.rs",
+    "proof::interval_step::total_micros": "rust/crates/value/src/temporal_text/interval_step.rs",
+    "proof::interval_step::has_component": "rust/crates/value/src/temporal_text/interval_step.rs",
+    "proof::interval_step::day_seconds": "rust/crates/value/src/temporal_text/interval_step.rs",
+    "proof::interval_step::add_seconds": "rust/crates/value/src/temporal_text/interval_step.rs",
+    "proof::interval_step::signed_fraction": "rust/crates/value/src/temporal_text/interval_step.rs",
+    "proof::interval_step::negated": "rust/crates/value/src/temporal_text/interval_step.rs",
+    "proof::interval_step::all_digits": "rust/crates/value/src/temporal_text/interval_step.rs",
+    "proof::interval_step::fraction_fits": "rust/crates/value/src/temporal_text/interval_step.rs",
     "proof::laws::the_seal_bound_is_covered_by_both_positions": "verification/verus/w27_c19_steps/laws.rs",
     "proof::laws::the_local_ledger_uses_the_same_minimum_as_a_seal": "verification/verus/w27_c19_steps/laws.rs",
     "proof::laws::admitting_the_same_cut_twice_changes_nothing": "verification/verus/w27_c19_steps/laws.rs",
@@ -616,14 +616,14 @@
       "defect": "Accepts an unrepresentable negated period.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
           "find": "    if !negative { Some(value) } else if value == i32::MIN { None } else { Some(-value) }\n",
           "replace": "    if !negative { Some(value) } else if value == i32::MIN { Some(0) } else { Some(-value) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
           "function": "period_value",
           "category": "postcondition not satisfied"
         }
@@ -633,14 +633,14 @@
       "defect": "Counts ten months per year.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
           "find": "    years as i64 * 12 + months as i64\n",
           "replace": "    years as i64 * 10 + months as i64\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
           "function": "month_count",
           "category": "postcondition not satisfied"
         }
@@ -650,14 +650,14 @@
       "defect": "Allows days to cancel overflow in the week conversion.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
           "find": "    let span = weeks as i64 * 7;\n    let total = span + days as i64;\n    if span < i32::MIN as i64 || span > i32::MAX as i64\n        || total < i32::MIN as i64 || total > i32::MAX as i64 {\n        None\n    } else {\n        Some(total as i32)\n    }\n",
           "replace": "    let span = weeks as i64 * 7;\n    let total = span + days as i64;\n    if total < i32::MIN as i64 || total > i32::MAX as i64 {\n        None\n    } else {\n        Some(total as i32)\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
           "function": "day_count",
           "category": "postcondition not satisfied"
         }
@@ -667,14 +667,14 @@
       "defect": "Subtracts the fractional part.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
           "find": "    seconds as i128 * 1_000_000_000 + fraction as i128\n",
           "replace": "    seconds as i128 * 1_000_000_000 - fraction as i128\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
           "function": "total_nanos",
           "category": "postcondition not satisfied"
         }
@@ -684,14 +684,14 @@
       "defect": "Truncates all subsecond microseconds.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
           "find": "    let whole = seconds as i128 * 1_000_000;\n    let total = whole + (fraction / 1000) as i128;\n    if whole < i64::MIN as i128 || total > i64::MAX as i128 { None } else { Some(total as i64) }\n",
           "replace": "    let whole = seconds as i128 * 1_000_000;\n    let total = whole + (fraction / 1000) as i128;\n    if whole < i64::MIN as i128 || total > i64::MAX as i128 { None } else { Some(whole as i64) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
           "function": "total_micros",
           "category": "postcondition not satisfied"
         }
@@ -701,14 +701,14 @@
       "defect": "Allows an empty trailing uppercase time section.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
           "find": "    match time {\n        None => date,\n        Some(false) => date && !ends_upper_t,\n        Some(true) => true,\n    }\n",
           "replace": "    match time {\n        None => date,\n        Some(false) => date,\n        Some(true) => true,\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
           "function": "has_component",
           "category": "postcondition not satisfied"
         }
@@ -718,14 +718,14 @@
       "defect": "Leaves the day component unscaled.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
           "find": "    let seconds = days as i128 * 86_400;\n    if seconds < i64::MIN as i128 || seconds > i64::MAX as i128 { None } else { Some(seconds as i64) }\n",
           "replace": "    let seconds = days as i128 * 86_400;\n    if seconds < i64::MIN as i128 || seconds > i64::MAX as i128 { None } else { Some(days) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
           "function": "day_seconds",
           "category": "postcondition not satisfied"
         }
@@ -735,14 +735,14 @@
       "defect": "Drops the right-hand duration component.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
           "find": "    let sum = left as i128 + right as i128;\n    if sum < i64::MIN as i128 || sum > i64::MAX as i128 { None } else { Some(sum as i64) }\n",
           "replace": "    let sum = left as i128 + right as i128;\n    if sum < i64::MIN as i128 || sum > i64::MAX as i128 { None } else { Some(left) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
           "function": "add_seconds",
           "category": "postcondition not satisfied"
         }
@@ -752,14 +752,14 @@
       "defect": "Reverses the sign of a seconds fraction.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
           "find": "    if negative { -magnitude } else { magnitude }\n",
           "replace": "    if negative { magnitude } else { -magnitude }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
           "function": "signed_fraction",
           "category": "postcondition not satisfied"
         }
@@ -769,14 +769,14 @@
       "defect": "Negates a fractional second without borrowing a second.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
           "find": "    if fraction == 0 { (-(seconds as i128), 0) }\n    else { (-(seconds as i128) - 1, 1_000_000_000 - fraction) }\n",
           "replace": "    if fraction == 0 { (-(seconds as i128), 0) }\n    else { (-(seconds as i128), 1_000_000_000 - fraction) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
           "function": "negated",
           "category": "postcondition not satisfied"
         }
@@ -786,14 +786,14 @@
       "defect": "Accepts a non-digit in an interval number.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
           "find": "    let mut at = 0usize;\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant at <= bytes@.len(), digits(bytes@, at as int),\n        decreases bytes@.len() - at,\n    ))]\n    while at < bytes.len() {\n        let byte = bytes[at];\n        if byte < 48 || byte > 57 {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(!digits(bytes@, bytes@.len() as int)); }\n            return false;\n        }\n        #[cfg(verus_keep_ghost)]\n        proof! {\n            assert forall|i: int| 0 <= i < at + 1 implies 48 <= #[trigger] bytes@[i] <= 57 by {\n                if i < at { assert(48 <= bytes@[i] <= 57); }\n            }\n        }\n        at += 1;\n    }\n    true\n",
           "replace": "    let mut at = 0usize;\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant at <= bytes@.len(), digits(bytes@, at as int),\n        decreases bytes@.len() - at,\n    ))]\n    while at < bytes.len() {\n        let byte = bytes[at];\n        if byte < 48 || byte > 57 {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(!digits(bytes@, bytes@.len() as int)); }\n            return true;\n        }\n        #[cfg(verus_keep_ghost)]\n        proof! {\n            assert forall|i: int| 0 <= i < at + 1 implies 48 <= #[trigger] bytes@[i] <= 57 by {\n                if i < at { assert(48 <= bytes@[i] <= 57); }\n            }\n        }\n        at += 1;\n    }\n    true\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
           "function": "all_digits",
           "category": "postcondition not satisfied"
         }
@@ -803,14 +803,14 @@
       "defect": "Rejects a full nine-digit fraction.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
           "find": "    len <= 9\n",
           "replace": "    len < 9\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/interval_step.rs",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
           "function": "fraction_fits",
           "category": "postcondition not satisfied"
         }

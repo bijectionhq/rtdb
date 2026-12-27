@@ -4,7 +4,7 @@
 mod cells_step;
 #[path = "../../../rust/crates/flight-sql/src/auth_step.rs"]
 mod auth_step;
-#[path = "../../../rust/crates/pg-codec/src/pg_type_step.rs"]
+#[path = "../../../rust/crates/value/src/pg_type/pg_type_step.rs"]
 mod pg_type_step;
 #[path = "../../../rust/crates/pg-codec/src/bind_step.rs"]
 mod bind_step;

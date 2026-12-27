@@ -552,7 +552,7 @@ fn cast_to_list_target(value: &Value, target: &CastTarget, element: &CastTarget,
     let mut items = Vec::new();
     if let Value::Utf8(text) = value {
         target.validate_source(&value.logical_type())?;
-        rtdb_pg_codec::visit_array(text, |item| {
+        rtdb_value::array_text::visit_array(text, |item| {
             let item = item.map_or(Value::Null, |text| Value::Utf8(text.into_owned()));
             items.push(apply_cast_value(&item, element, ctx)?);
             Ok(())

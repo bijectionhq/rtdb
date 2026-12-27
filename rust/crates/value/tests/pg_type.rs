@@ -1,4 +1,4 @@
-use rtdb_pg_codec::PgType as P;
+use rtdb_value::pg_type::PgType as P;
 use rtdb_value::{
     logical::{LogicalType as L, RunEndWidth, ScalarType as S},
     ordered::StructFields,

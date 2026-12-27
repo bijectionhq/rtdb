@@ -1276,7 +1276,8 @@ async fn numeric_parameters_keep_numeric_result_types_through_integer_arithmetic
     }
     assert_eq!(oids, [1700, 1700, 20]);
 
-    use rtdb_pg_codec::{Format, PgType, SessionEnvironment, encode_value, read_value};
+    use rtdb_pg_codec::{Format, SessionEnvironment, encode_value, read_value};
+    use rtdb_value::pg_type::PgType;
     for (portal, format, inputs, expected) in [
         ("binary", Format::Binary, ["1.5", "2.5"], ["1.5", "3.5"]),
         ("text", Format::Text, ["123456789012345678901234567890123.001", "-2.005"], ["123456789012345678901234567890123.001", "-1.005"]),
@@ -3863,7 +3864,8 @@ async fn sync_answers_before_the_finished_transaction_releases_its_portals() {
 #[test]
 fn canonical_pgwire_arguments_fingerprint_as_their_rows() {
     use rtdb_columnar::FundedBatch;
-    use rtdb_pg_codec::{Format, PgType};
+    use rtdb_pg_codec::Format;
+    use rtdb_value::pg_type::PgType;
     use rtdb_tx::{resolution::WriteIntent, SqlArguments, TxOp};
     use rtdb_tx::transaction_api::submission::SubmitOptions;
 

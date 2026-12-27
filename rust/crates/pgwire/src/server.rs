@@ -19,7 +19,7 @@ pub async fn refuse_over_capacity<W: AsyncWrite + Unpin>(
 ) -> Result<()> {
     let error = over_capacity();
     let mut writer = crate::wire::Writer::new(stream, Arc::clone(memory));
-    writer.error(&error, rtdb_pg_codec::PgType::Json, true).await.map_err(crate::error::Failure::into_anomaly)
+    writer.error(&error, rtdb_value::pg_type::PgType::Json, true).await.map_err(crate::error::Failure::into_anomaly)
 }
 
 pub(crate) fn over_capacity() -> Anomaly {

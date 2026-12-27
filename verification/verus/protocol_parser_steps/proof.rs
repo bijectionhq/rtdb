@@ -13,6 +13,10 @@ pub use interval_field::IntervalField;
 mod epochs_step;
 #[path = "../../../rust/crates/xtql/src/xtql_step.rs"]
 mod xtql_step;
+#[path = "../../../rust/crates/value/src/pg_type/pg_type_step.rs"]
+mod pg_type_step;
+#[path = "../../../rust/crates/value/src/temporal_text/interval_step.rs"]
+mod interval_step;
 #[path = "../../../rust/crates/pg-codec/src/codec_step.rs"]
 mod codec_step;
 #[path = "../../../rust/crates/flight-sql/src/flight_step.rs"]

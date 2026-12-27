@@ -5,7 +5,8 @@
     "rust/crates/cell/src/head_access/row_deadlines.rs",
     "rust/crates/typed-memory/src/memory.rs",
     "rust/crates/adapter-server/src/protocol/pages.rs",
-    "rust/crates/pg-codec/src/text.rs"
+    "rust/crates/pg-codec/src/text.rs",
+    "rust/crates/value/src/array_text.rs"
   ],
   "flags": [
     "--edition",
@@ -76,9 +77,9 @@
     "proof::text_step::octal_byte": "rust/crates/pg-codec/src/text/text_step.rs",
     "proof::text_step::escaped": "rust/crates/pg-codec/src/text/text_step.rs",
     "proof::text_step::interval_shape": "rust/crates/pg-codec/src/text/text_step.rs",
-    "proof::text_step::array_move": "rust/crates/pg-codec/src/text/text_step.rs",
-    "proof::text_step::unterminated": "rust/crates/pg-codec/src/text/text_step.rs",
-    "proof::text_step::null_member": "rust/crates/pg-codec/src/text/text_step.rs",
+    "proof::array_text_step::array_move": "rust/crates/value/src/array_text/array_text_step.rs",
+    "proof::array_text_step::unterminated": "rust/crates/value/src/array_text/array_text_step.rs",
+    "proof::array_text_step::null_member": "rust/crates/value/src/array_text/array_text_step.rs",
     "proof::text_step::period_brackets": "rust/crates/pg-codec/src/text/text_step.rs",
     "proof::text_step::json_decimal": "rust/crates/pg-codec/src/text/text_step.rs",
     "proof::text_step::oid_family": "rust/crates/pg-codec/src/text/text_step.rs",
@@ -1065,14 +1066,14 @@
       "defect": "Ends a member at a comma inside its quotes.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/value/src/array_text/array_text_step.rs",
           "find": "} else if quoted {\n        ArrayMove::Text",
           "replace": "} else if quoted {\n        ArrayMove::Separator"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/value/src/array_text/array_text_step.rs",
           "function": "array_move",
           "category": "postcondition not satisfied"
         }
@@ -1082,14 +1083,14 @@
       "defect": "Takes a text that ends after a backslash.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/value/src/array_text/array_text_step.rs",
           "find": "quoted || escaped\n}",
           "replace": "quoted\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/value/src/array_text/array_text_step.rs",
           "function": "unterminated",
           "category": "postcondition not satisfied"
         }
@@ -1099,14 +1100,14 @@
       "defect": "Takes any four letters that begin with n for the word.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/value/src/array_text/array_text_step.rs",
           "find": "&& (text[2] == b'L' || text[2] == b'l') && (text[3] == b'L' || text[3] == b'l')\n}",
           "replace": "\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "file": "rust/crates/value/src/array_text/array_text_step.rs",
           "function": "null_member",
           "category": "postcondition not satisfied"
         }

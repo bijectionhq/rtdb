@@ -12,7 +12,8 @@ use rtdb_session::restart::{judged_loss, on_newest_root};
 mod row_codec;
 use row_codec::{DataRow, decode_transit_argument, write_cell};
 
-use rtdb_pg_codec::{CellEncoder, Format, PgType, SessionEnvironment};
+use rtdb_pg_codec::{CellEncoder, Format, SessionEnvironment};
+use rtdb_value::pg_type::PgType;
 use rtdb_session::{connection::{ControlKind, SessionControl}};
 use rtdb_session::connection::ControlArguments;
 use rtdb_session::BoundSqlArguments;

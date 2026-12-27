@@ -10,9 +10,9 @@
     "rust/crates/xtql/src/literal.rs",
     "rust/crates/xtql/src/cast.rs",
     "rust/crates/pg-codec/src/lib.rs",
-    "rust/crates/pg-codec/src/pg_type.rs",
+    "rust/crates/value/src/pg_type.rs",
     "rust/crates/pg-codec/src/binary.rs",
-    "rust/crates/pg-codec/src/interval.rs",
+    "rust/crates/value/src/temporal_text/iso_interval.rs",
     "rust/crates/pg-codec/src/numeric.rs",
     "rust/crates/pg-codec/src/float_array.rs",
     "rust/crates/pg-codec/src/output.rs",
@@ -91,8 +91,8 @@
     "proof::codec_step::numeric_text_digits_within_limit": "rust/crates/pg-codec/src/codec_step.rs",
     "proof::codec_step::numeric_binary_alloc_bound": "rust/crates/pg-codec/src/codec_step.rs",
     "proof::codec_step::integer_fits_pg_width": "rust/crates/pg-codec/src/codec_step.rs",
-    "proof::codec_step::pg_numeric_modifier_parts": "rust/crates/pg-codec/src/codec_step.rs",
-    "proof::codec_step::interval_component_order_ok": "rust/crates/pg-codec/src/codec_step.rs",
+    "proof::pg_type_step::pg_numeric_modifier_parts": "rust/crates/value/src/pg_type/pg_type_step.rs",
+    "proof::interval_step::interval_component_order_ok": "rust/crates/value/src/temporal_text/interval_step.rs",
     "proof::codec_step::float_array_bounds_count": "rust/crates/pg-codec/src/codec_step.rs",
     "proof::flight_step::decode_ingest_mode": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::flight_step::effective_parallel_slices": "rust/crates/flight-sql/src/flight_step.rs",
@@ -1355,14 +1355,14 @@
       "defect": "Numeric modifier unpack omits subtracting 4.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
           "find": "    let adjusted = modifier - 4;",
           "replace": "    let adjusted = modifier;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
           "function": "pg_numeric_modifier_parts",
           "category": "postcondition not satisfied"
         }
@@ -1372,14 +1372,14 @@
       "defect": "Interval component ordering allows repeated index.",
       "mutate": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
           "find": "    match previous {\n        None => true,\n        Some(prev) => prev < index,\n    }\n}",
           "replace": "    match previous {\n        None => true,\n        Some(prev) => prev <= index,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "file": "rust/crates/value/src/temporal_text/interval_step.rs",
           "function": "interval_component_order_ok",
           "category": "postcondition not satisfied"
         }

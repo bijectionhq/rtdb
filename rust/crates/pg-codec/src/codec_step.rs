@@ -291,39 +291,6 @@ pub(crate) fn integer_fits_pg_width(width_bytes: u8, value: i128) -> bool {
     }
 }
 
-/// Unpacks `(precision, scale)` from a PostgreSQL `numeric` type modifier `modifier >= 4`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out matches Some((precision, scale)) ==> (modifier >= 4
-        && 0 <= precision && precision <= 0xffff
-        && 0 <= scale && scale <= 0xffff
-        && precision == ((modifier - 4) / 65536) % 65536
-        && scale == (modifier - 4) % 65536),
-    out is None <==> modifier < 4,
-))]
-pub(crate) fn pg_numeric_modifier_parts(modifier: i32) -> Option<(i32, i32)> {
-    if modifier < 4 {
-        return None;
-    }
-    let adjusted = modifier - 4;
-    let precision = (adjusted / 65536) % 65536;
-    let scale = adjusted % 65536;
-    Some((precision, scale))
-}
-
-/// Whether an ISO interval component index strictly increases past the previous component index.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> match previous {
-        None => true,
-        Some(prev) => prev < index,
-    },
-))]
-pub(crate) fn interval_component_order_ok(previous: Option<usize>, index: usize) -> bool {
-    match previous {
-        None => true,
-        Some(prev) => prev < index,
-    }
-}
-
 /// Computes the inclusive element count `upper - lower + 1` of explicit `[lower:upper]` PostgreSQL text array bounds.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Some(count) ==> (lower <= upper

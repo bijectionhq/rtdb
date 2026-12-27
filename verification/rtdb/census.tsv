@@ -2250,6 +2250,7 @@ rust/crates/format/src/system_column_step.rs	rust/crates/format	kernel	17	8	0	0	
 rust/crates/format/src/table_keys.rs	rust/crates/format	kernel+test	84	0	0	25	0	0	0	52	4	3	0	0	-
 rust/crates/format/src/table_keys_step.rs	rust/crates/format	kernel	14	12	0	0	0	0	0	0	0	2	12	0	w10_ffcv_steps
 rust/crates/format/src/table_name.rs	rust/crates/format	kernel+test	20	16	0	0	0	0	0	0	3	1	16	0	table_name
+rust/crates/value/src/pg_type.rs	rust/crates/value	kernel	10	0	0	0	0	6	0	3	0	1	0	0	-
 rust/crates/value/src/tag_marks.rs	rust/crates/value	kernel+test	5	4	0	0	0	0	0	0	1	0	4	0	label_lattice;label_slots;page_facts;tag_marks;zone_compiled;zone_question
 rust/crates/format/src/time_bounds.rs	rust/crates/format	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	catalog_grain;told
 rust/crates/format/src/timeline_segments.rs	rust/crates/format	kernel+test	41	0	0	3	0	0	0	31	7	0	0	0	-
@@ -3340,14 +3341,12 @@ rust/crates/pg-codec/src/bind.rs	rust/crates/pg-codec	kernel	3	0	0	0	0	3	0	0	0	0
 rust/crates/pg-codec/src/codec_step.rs	rust/crates/pg-codec	kernel	23	20	0	0	0	0	0	0	0	3	20	0	protocol_parser_steps
 rust/crates/pg-codec/src/errors.rs	rust/crates/pg-codec	kernel	4	0	0	0	0	4	0	0	0	0	0	0	-
 rust/crates/pg-codec/src/float_array.rs	rust/crates/pg-codec	kernel+test	8	0	0	0	0	1	0	5	2	0	0	0	-
-rust/crates/pg-codec/src/interval.rs	rust/crates/pg-codec	kernel	9	0	0	0	0	2	0	7	0	0	0	0	-
 rust/crates/pg-codec/src/lib.rs	rust/crates/pg-codec	kernel	9	0	0	3	0	1	0	5	0	0	0	0	-
 rust/crates/pg-codec/src/numeric.rs	rust/crates/pg-codec	kernel	8	0	0	0	0	0	0	7	0	1	0	0	-
 rust/crates/pg-codec/src/output.rs	rust/crates/pg-codec	kernel	41	0	0	0	0	4	0	35	0	2	0	0	-
 rust/crates/pg-codec/src/output/arrow.rs	rust/crates/pg-codec	kernel+test	71	0	0	2	0	0	0	60	8	1	0	0	-
 rust/crates/pg-codec/src/output/arrow/arrow_step.rs	rust/crates/pg-codec	kernel	14	12	0	0	0	0	0	0	0	2	12	0	w16_c08_steps
 rust/crates/pg-codec/src/output/arrow/scalar.rs	rust/crates/pg-codec	kernel	7	0	0	0	0	6	0	0	0	1	0	0	-
-rust/crates/pg-codec/src/pg_type.rs	rust/crates/pg-codec	kernel	10	0	0	0	0	6	0	3	0	1	0	0	-
 rust/crates/pg-codec/src/text.rs	rust/crates/pg-codec	kernel+test	50	0	0	0	0	0	0	49	1	0	0	0	-
 rust/crates/pg-codec/src/text/column.rs	rust/crates/pg-codec	kernel	8	0	0	0	0	8	0	0	0	0	0	0	-
 rust/crates/pg-codec/src/text/json_input.rs	rust/crates/pg-codec	kernel+test	14	0	0	1	0	8	0	0	4	1	0	0	-
@@ -5258,6 +5257,7 @@ rust/crates/value/src/stretch.rs	rust/crates/value	kernel+test	13	9	0	0	0	0	0	0	
 rust/crates/value/src/submessage.rs	rust/crates/value	kernel+test	6	0	4	0	0	0	0	0	2	0	4	0	-
 rust/crates/value/src/tally.rs	rust/crates/value	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	bound_account;fair_shares
 rust/crates/value/src/temporal_text.rs	rust/crates/value	kernel+test	61	0	0	1	0	0	0	54	3	3	0	0	-
+rust/crates/value/src/temporal_text/iso_interval.rs	rust/crates/value	kernel	9	0	0	0	0	2	0	7	0	0	0	0	-
 rust/crates/value/src/temporal_text/temporal_text_step.rs	rust/crates/value	kernel	16	16	0	0	0	0	0	0	0	0	16	0	w13_c07_steps
 rust/crates/value/src/tighter_limit.rs	rust/crates/value	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	named_keys;tighter_limit
 rust/crates/value/src/time.rs	rust/crates/value	kernel+test	25	0	0	13	0	0	0	10	2	0	0	0	-

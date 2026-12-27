@@ -5,7 +5,7 @@ use rtdb_net::NetStream;
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_session::{session::Session, settings::SessionSettings};
 use rtdb_session::host::SessionHost;
-use rtdb_pg_codec::PgType;
+use rtdb_value::pg_type::PgType;
 use rtdb_value::error::{Anomaly, Code, Kind, NotFoundKind, Result};
 use tokio::io::AsyncWrite;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};

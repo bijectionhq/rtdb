@@ -8,6 +8,8 @@ mod row_deadlines_step;
 mod engine_step;
 #[path = "../../../rust/crates/adapter-server/src/protocol/pages/pages_step.rs"]
 mod pages_step;
+#[path = "../../../rust/crates/value/src/array_text/array_text_step.rs"]
+mod array_text_step;
 #[path = "../../../rust/crates/pg-codec/src/text/text_step.rs"]
 mod text_step;
 

@@ -2,7 +2,8 @@ use arrow_array::{Array, cast::AsArray, types::{Decimal128Type, Decimal256Type, 
 use arrow_buffer::i256;
 use arrow_schema::{DataType, TimeUnit};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_pg_codec::{CellEncoder, Format, PgType, decode, decode_argument};
+use rtdb_pg_codec::{CellEncoder, Format, decode, decode_argument};
+use rtdb_value::pg_type::PgType;
 use rtdb_value::value::Value;
 
 #[test]

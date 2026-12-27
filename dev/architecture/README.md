@@ -101,6 +101,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 `rtdb-scalar` owns the pure order, number and byte-key primitives below every value, and depends on no crate ([scalar.md](scalar.md)).
 `rtdb-value` re-exports them under its own paths.
 `rtdb-value` owns passive values, time, identities, numeric text, error values, diagnostic JSON and generic schema framing.
+It also owns what the query engine and the PostgreSQL wire both read of PostgreSQL's values: the catalog of its types (`pg_type`), the lexer of an array text (`array_text`) and the reader of ISO-8601 intervals (`temporal_text::iso_interval`).
 Its [birth](../../rust/crates/value/src/birth.rs) and [retry identity](../../rust/crates/value/src/retry_identity.rs) modules define the effective feed key, lifecycle windows and fixed-width administrative key codec.
 The cell owns the clock evidence, receipt cutoff and reservation decision.
 Its `claim` module owns the passive bounded claim footprint used by bound plans.
@@ -181,8 +182,9 @@ The others take Foundation only, plus Logkeeper's pure `logkeeper-law` for `rtdb
 **Owns.** The passive contracts and codecs that several bands above speak, over the values of Foundation.
 `rtdb-client-api` owns the interface `Database` that the embedded and the hosted database both answer, and the loop that applies a schema over it ([client.md](client.md)). It holds no runtime, clock or transport. It takes the lease and the coverage of a staged index from `rtdb-index`.
 Its module `archive` is the facade over `rtdb-derivation` and the archive forms of `rtdb-history`: what a custodian of copies in another repository asks, with no type of those crates in its signatures outside `archive::provider` and `archive::register`.
-`rtdb-pg-codec` encodes and decodes PostgreSQL values used by pgwire and other protocol and query consumers.
+`rtdb-pg-codec` encodes and decodes PostgreSQL values for pgwire; no crate of the query engine links it.
 Its `transit` module owns the passive Transit codec of the XTDB drivers, which only pgwire uses.
+Both read a period or a duration through `rtdb_value::temporal_text::iso_interval`, and each gives its refusal a kind of its own wire.
 `rtdb-wire` generates message bindings for `rtdb.error.v1`, `rtdb.session.v1`, `rtdb.gateway.v1`, `rtdb.v1`, `rtdb.admin.v1` and `rtdb.peer.v1`.
 It owns the canonical `rtdb.error.v1.Error` codec, which carries an anomaly by its kind alone (field 2 `code` is reserved) and decodes it holding its kind's own code.
 A refusal that its caller can cure carries a typed `rtdb_value::error::Remedy`, which this codec and `InvalidRequest` of `rtdb.data.v1` both send.

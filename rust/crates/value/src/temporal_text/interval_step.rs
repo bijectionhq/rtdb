@@ -149,3 +149,17 @@ pub(crate) fn all_digits(bytes: &[u8]) -> bool {
 pub(crate) fn fraction_fits(len: usize) -> bool {
     len <= 9
 }
+
+/// Whether an ISO interval component index strictly increases past the previous component index.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> match previous {
+        None => true,
+        Some(prev) => prev < index,
+    },
+))]
+pub(crate) fn interval_component_order_ok(previous: Option<usize>, index: usize) -> bool {
+    match previous {
+        None => true,
+        Some(prev) => prev < index,
+    }
+}

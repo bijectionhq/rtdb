@@ -1,16 +1,16 @@
-#[path = "pg_type_step.rs"]
+//! The PostgreSQL types: their catalog fields, their names, and the logical types that they carry.
+
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pg_type_step;
 
 use std::collections::BTreeSet;
 
-use rtdb_value::{
+use crate::{
     error::{Anomaly, Result},
     logical::{ListKind, LogicalType, ScalarType, TimeUnit},
 };
 pub use pg_type_step::PgType;
 
-use crate::codec_step;
 use crate::errors::UNSUPPORTED_NUMERIC_WIDTH;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -198,7 +198,7 @@ impl PgType {
         match self {
             Self::VarChar => pg_type_step::varchar_length(modifier)
                 .map_or_else(|| self.format_name().into(), |n| format!("character varying({n})")),
-            Self::Numeric => codec_step::pg_numeric_modifier_parts(modifier)
+            Self::Numeric => pg_type_step::pg_numeric_modifier_parts(modifier)
                 .map_or_else(|| self.format_name().into(), |(precision, scale)| format!("numeric({precision},{scale})")),
             other => other.format_temporal(modifier),
         }

@@ -3,7 +3,7 @@ use std::{io, ops::Range, pin::Pin, sync::{Arc, Mutex, MutexGuard, PoisonError},
 use logkeeper_effects::{Monotonic, Tick};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_pg_codec::{EncodedValue, Format};
-use rtdb_pg_codec::PgType;
+use rtdb_value::pg_type::PgType;
 use rtdb_value::byte_reader::{self, Misread};
 use rtdb_value::stated::Stated;
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result, RouteRefusal, UnavailableKind};

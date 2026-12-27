@@ -66,7 +66,7 @@ const OF_A_ROW: &[Code] = &[
     crate::errors::ATTEMPTING_TO_CAST_INT_TO_MULTI_FIELD_INTERVAL,
     crate::errors::FUNCTION_TYPE_MISMATCH,
     crate::errors::INVALID_ARGUMENT,
-    rtdb_pg_codec::errors::INVALID_COLUMN_VALUE,
+    rtdb_value::errors::INVALID_COLUMN_VALUE,
     // Names that a value holds.
     rtdb_value::errors::INVALID_ENTITY_ID,
     rtdb_value::errors::INVALID_KEYWORD,

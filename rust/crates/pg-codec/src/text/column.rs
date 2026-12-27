@@ -49,7 +49,9 @@ fn scalar_column<'a>(
         Scalar::Real => primitive::<Float32Type>(count, cell, float32),
         Scalar::Double => primitive::<Float64Type>(count, cell, float),
         Scalar::Time => primitive::<Time64NanosecondType>(count, cell, |text| Ok(rtdb_value::calendar::parse_iso_local_time(text)? as i64)),
-        Scalar::Duration => primitive::<DurationMicrosecondType>(count, cell, crate::interval::duration_micros),
+        Scalar::Duration => primitive::<DurationMicrosecondType>(count, cell, |text| {
+            rtdb_value::temporal_text::iso_interval::duration_micros(text).map_err(crate::errors::iso_refused)
+        }),
     }
 }
 

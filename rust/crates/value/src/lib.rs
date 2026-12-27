@@ -23,6 +23,7 @@ use rtdb_scalar::whole_float;
 
 pub mod algebra;
 pub mod aligned;
+pub mod array_text;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod birth;
 pub mod bare_variant;
@@ -171,6 +172,7 @@ pub mod pause;
 pub mod percentile;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod period_relation;
+pub mod pg_type;
 pub mod place;
 mod scratch;
 pub mod position;

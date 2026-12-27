@@ -31,4 +31,3 @@ workspace = true
 
 [dev-dependencies]
 rtdb-keys.workspace = true
-rtdb-pg-codec.workspace = true
