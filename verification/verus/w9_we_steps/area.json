@@ -112,7 +112,11 @@
     "proof::laws::erasure_pass_shortcut_and_disposal_sound": "verification/verus/w9_we_steps/laws.rs",
     "proof::laws::cut_evidence_parked_and_window_sound": "verification/verus/w9_we_steps/laws.rs",
     "proof::laws::writer_decisions_refresh_and_workers_sound": "verification/verus/w9_we_steps/laws.rs",
-    "proof::laws::writer_submission_intake_and_settle_sound": "verification/verus/w9_we_steps/laws.rs"
+    "proof::laws::writer_submission_intake_and_settle_sound": "verification/verus/w9_we_steps/laws.rs",
+    "proof::evidence_step::puncture_covered": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+    "proof::evidence_step::needs_sealed_read": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+    "proof::evidence_step::puncture_page_matches": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+    "proof::evidence_step::below_certificate_cut": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs"
   },
   "controls": {
     "keep_stale_overlay_after_replacement": {
@@ -1569,6 +1573,74 @@
         {
           "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
           "function": "archive_audit_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_puncture_coverage": {
+      "defect": "Treats ownership alone as coverage of the puncture.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "own && covers\n}",
+          "replace": "own\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "function": "puncture_covered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_unrelated_segment": {
+      "defect": "Requires sealed reads for other segments outside restore.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "!restore_only && same_segment",
+          "replace": "!restore_only"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "function": "needs_sealed_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "join_different_puncture_segment": {
+      "defect": "Accepts a contiguous page from a different segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "segment && start && contiguous\n}",
+          "replace": "start && contiguous\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "function": "puncture_page_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "discard_version_at_cut": {
+      "defect": "Treats a version at the certificate cut as below it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "version < cut || version < floor\n}",
+          "replace": "version <= cut || version < floor\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "function": "below_certificate_cut",
           "category": "postcondition not satisfied"
         }
       ]

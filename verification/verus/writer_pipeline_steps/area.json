@@ -67,7 +67,9 @@
     "proof::laws::a_restore_record_and_floor_keep_their_bounds": "verification/verus/writer_pipeline_steps/laws.rs",
     "proof::writer_plan::permit_target_matches": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::writer_plan::public_submit_allowed": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
-    "proof::laws::maintenance_requires_the_original_target_and_epoch": "verification/verus/writer_pipeline_steps/laws.rs"
+    "proof::laws::maintenance_requires_the_original_target_and_epoch": "verification/verus/writer_pipeline_steps/laws.rs",
+    "proof::flush_plan::same_table_cut": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+    "proof::flush_plan::sweep_result": "rust/crates/writer/src/pipeline/flush/plan_step.rs"
   },
   "controls": {
     "append_witness_ignores_round_requirement": {
@@ -1021,6 +1023,40 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
           "function": "public_submit_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_table_position": {
+      "defect": "Accepts different positions with matching tips and metadata.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "position && tip && metadata\n}",
+          "replace": "tip && metadata\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "function": "same_table_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lose_permanent_sweep_error": {
+      "defect": "Reports the sweep failure even when a permanent error takes precedence.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "(Some(error), Err(_)) => Err(error),",
+          "replace": "(Some(_), Err(error)) => Err(error),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "function": "sweep_result",
           "category": "postcondition not satisfied"
         }
       ]
