@@ -99,7 +99,6 @@ verus = [
 [dependencies]
 rtdb-adapter-feeds.workspace = true
 rtdb-cell-records.workspace = true
-rtdb-seal-history.workspace = true
 rtdb-reclaim.workspace = true
 rtdb-schema-vocab.workspace = true
 rtdb-cell-bridge.workspace = true

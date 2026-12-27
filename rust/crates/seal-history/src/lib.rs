@@ -2,57 +2,57 @@
 #![forbid(unsafe_code)]
 
 use logkeeper_contract::{Digest32, Lsn, SegmentId};
-use rtdb_log::{DatabaseLog, restorable_floor::RestorableFloor, writer_seal::WriterSeal};
-use rtdb_log::sealed_frame::{SealedBirth, SealedFrames, SealedRestore, SignedHomeBoundary};
 use rtdb_value::{coord::Version, error::Anomaly};
 
-pub enum FloorEvidence {
-    Exact { floor: RestorableFloor, boundary: SignedHomeBoundary },
-    Genesis(Option<SegmentId>),
-    Fork(SealedBirth),
-}
-
-pub enum HistoryStart {
-    After(WriterSeal),
+pub enum HistoryStart<Seal> {
+    After(Seal),
     Genesis { segment: SegmentId, chain: Digest32, position: Lsn },
 }
 
 #[derive(Debug)]
-pub enum HistoryError {
+pub enum HistoryError<Generation> {
     Retired(u64),
     Undone(rtdb_history::lineage::RestoreMark),
     /// The database left the pool read: the route's pool and generation (round 28 G3).
-    Moved { pool: rtdb_store::register::Pool, route_generation: rtdb_cell_registers::records::RouteGeneration },
+    Moved { pool: rtdb_store::register::Pool, route_generation: Generation },
     Unsealable,
     Discontinuous,
     Read(Anomaly),
 }
 
-pub enum ChainEnd {
+pub enum ChainEnd<Boundary> {
     More(Version),
     Birth,
-    Floor(FloorEvidence),
+    Floor(Boundary),
 }
 
-pub struct RestoreChainPage {
-    pub entries: Vec<SealedRestore>,
-    pub end: ChainEnd,
+pub struct RestoreChainPage<Restore, Boundary> {
+    pub entries: Vec<Restore>,
+    pub end: ChainEnd<Boundary>,
 }
 
-impl From<Anomaly> for HistoryError {
+impl<G> From<Anomaly> for HistoryError<G> {
     fn from(error: Anomaly) -> Self { Self::Read(error) }
 }
 
 #[async_trait::async_trait]
 pub trait SealHistory: Send + Sync {
+    type Log: Sync;
+    type Registers: Sync;
+    type Generation: Send;
+    type Seal: Send;
+    type Frames: Send;
+    type Restore: Send;
+    type Boundary: Send;
+
     async fn page(
-        &self, log: &DatabaseLog, start: HistoryStart, through: Lsn, max: usize,
-    ) -> Result<Vec<SealedFrames>, HistoryError>;
+        &self, log: &Self::Log, start: HistoryStart<Self::Seal>, through: Lsn, max: usize,
+    ) -> Result<Vec<Self::Frames>, HistoryError<Self::Generation>>;
     async fn restore_chain(
-        &self, log: &DatabaseLog, registers: &rtdb_cell_registers::registers::Registers, here: (&rtdb_store::register::Cell, &rtdb_store::register::Pool),
+        &self, log: &Self::Log, registers: &Self::Registers, here: (&rtdb_store::register::Cell, &rtdb_store::register::Pool),
         from_marker: Option<u64>, max: usize,
-    ) -> Result<RestoreChainPage, HistoryError>;
+    ) -> Result<RestoreChainPage<Self::Restore, Self::Boundary>, HistoryError<Self::Generation>>;
     /// The signed opening of the `Restored` that `version`, a restore's predecessor, names (engine audit A9), at its own home LSN,
     /// resolved through the retained restore index. Anything else is unsealable.
-    async fn predecessor(&self, log: &DatabaseLog, version: Version) -> Result<SealedRestore, HistoryError>;
+    async fn predecessor(&self, log: &Self::Log, version: Version) -> Result<Self::Restore, HistoryError<Self::Generation>>;
 }

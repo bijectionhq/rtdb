@@ -283,7 +283,7 @@ fn route_limit(limit: u32, message: &'static str) -> Result<usize, Status> {
 pub struct DecodedSealsAfter {
     pub database: DatabaseId,
     pub through: TerminalCut,
-    pub start: Result<HistoryStart, crate::protocol::seal_evidence::SealRefused>,
+    pub start: Result<HistoryStart<WriterSeal>, crate::protocol::seal_evidence::SealRefused>,
 }
 
 impl TryFrom<proto::SealsAfterRequest> for DecodedSealsAfter {

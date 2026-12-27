@@ -987,6 +987,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - **fix(erase-ledger): require terminal evidence to close masking marks (unverified)**
   Owes ended-issuer, wrong-checkpoint, drop, loss chain and delayed masking-mark publisher tests and the affected static and proof gates.
+
+- **refactor(seal-history): leave storage and evidence bindings to the reader (unverified)**
+  Owes the restore-chain, history discontinuity and fork-floor tests across cell, adapter-services and host and the affected static and proof gates.
 - **refactor(maintenance): remove job owner and report failures through observe (unverified)**
   Owes `cargo test --locked -p rtdb-maintenance --test failures`, JobRoot decoding tests and host incident registration checks and the affected static and proof gates.
 

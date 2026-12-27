@@ -27,6 +27,9 @@ use crate::pool_feed::{FeedChange, FeedStanding, PoolFeed, PoolFeedVerifier};
 use rtdb_history::continuation::{Continuation, LiveWriter, continuation};
 use rtdb_cell_registers::standing::{Service, Standing};
 use rtdb_head_look::told_end::hears_end;
+use crate::floor_evidence::FloorEvidence;
+use rtdb_log::{sealed_frame::SealedRestore, writer_seal::WriterSeal};
+use rtdb_cell_registers::records::RouteGeneration;
 use rtdb_seal_history::{HistoryError, HistoryStart, SealHistory};
 use crate::seal_history::StoredSealHistory;
 
@@ -1078,7 +1081,7 @@ impl HeadAccess {
     pub async fn restore_chain(
         &self, pool: &str, database: AdmittedDatabase, writer_epoch: Option<u64>,
         history: &StoredSealHistory, from_marker: Option<u64>, limit: usize,
-    ) -> std::result::Result<rtdb_seal_history::RestoreChainPage, HistoryError> {
+    ) -> std::result::Result<rtdb_seal_history::RestoreChainPage<SealedRestore, FloorEvidence>, HistoryError<RouteGeneration>> {
         let database = database.uuid();
         let pool_log = self.logs.of(&Pool::new(pool)).await?;
         let db = Db(database);
@@ -1108,8 +1111,8 @@ impl SealHistoryRead {
     pub fn address(&self) -> &DbRef { &self.0.db }
 
     pub async fn page(
-        &self, history: &StoredSealHistory, start: HistoryStart, through: Lsn, limit: usize,
-    ) -> std::result::Result<Vec<SealedFrames>, HistoryError> {
+        &self, history: &StoredSealHistory, start: HistoryStart<WriterSeal>, through: Lsn, limit: usize,
+    ) -> std::result::Result<Vec<SealedFrames>, HistoryError<RouteGeneration>> {
         history.page(&self.0, start, through, limit).await
     }
 }

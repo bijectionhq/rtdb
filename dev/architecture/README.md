@@ -526,6 +526,7 @@ It joins the query engine to the write path, so neither of them knows the other.
 `rtdb-cell-records` declares the register families, typed addresses and portable restore records without linking TLS.
 `rtdb-cell-registers` checks live log and identity evidence and owns the control protocols and lifecycle retry records.
 `rtdb-seal-history` defines the read contract that the cell implements over archived and live seals.
+The implementation supplies the log, register reader and evidence types so the contract can be used without opening storage or loading TLS.
 It also owns the body of a founder entry that Control signs (`founder_declaration`) and the ordering that a birth fixes (`DatabaseOrdering`), and it links neither the write path nor a TLS stack.
 `rtdb-cell-bridge` stands between those records and the write path.
 It answers the read ports of a writer from the registers (`WriterPorts`), judges a call by the standing of its database, and reads the exact seals, the restores and the restorable floor that a head is told with.

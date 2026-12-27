@@ -12,13 +12,17 @@ use crate::seal_history::StoredSealHistory;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod floor_step;
 
-use rtdb_seal_history::FloorEvidence;
+pub enum FloorEvidence {
+    Exact { floor: RestorableFloor, boundary: SignedHomeBoundary },
+    Genesis(Option<SegmentId>),
+    Fork(SealedBirth),
+}
 
 fn floor_unavailable() -> Anomaly {
     Anomaly::from_code(rtdb_writer::errors::SEAL_UNAVAILABLE, "The observed restorable floor's evidence is unavailable")
 }
 
-pub async fn restorable_floor(
+pub(crate) async fn restorable_floor(
     log: &DatabaseLog, head: &HeadObservation, history: Option<&StoredSealHistory>,
 ) -> Result<FloorEvidence> {
     let floor = RestorableFloor::from_head(&head.head).map_err(log_error)?;
@@ -99,7 +103,7 @@ async fn kept_floor(log: &DatabaseLog, value: &Head, history: Option<&StoredSeal
 }
 
 /// Resolves a floor version by searching physical positions. Only signed home versions order the search.
-pub async fn exact_floor_frame(
+pub(crate) async fn exact_floor_frame(
     read: &(impl FloorFrameRead + ?Sized),
     log: &DatabaseLog, head: &HeadObservation, history: Option<&StoredSealHistory>, version: Version,
 ) -> Result<SignedHomeBoundary> {

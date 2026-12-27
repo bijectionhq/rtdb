@@ -9,9 +9,7 @@ publish.workspace = true
 [dependencies]
 async-trait.workspace = true
 logkeeper-contract.workspace = true
-rtdb-cell-registers.workspace = true
 rtdb-history.workspace = true
-rtdb-log.workspace = true
 rtdb-store.workspace = true
 rtdb-value.workspace = true
 

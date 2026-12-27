@@ -56,7 +56,7 @@ pub mod decide;
 mod disposal;
 pub use disposal::destroyed_store_answers;
 pub(crate) mod fresh;
-mod floor_evidence;
+pub mod floor_evidence;
 pub mod seal_history;
 pub mod head_access;
 pub mod keeper_releases;

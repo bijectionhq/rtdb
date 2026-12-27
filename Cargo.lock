@@ -5198,7 +5198,6 @@ dependencies = [
  "rtdb-resolve",
  "rtdb-row-deadlines",
  "rtdb-schema-vocab",
- "rtdb-seal-history",
  "rtdb-session",
  "rtdb-sql",
  "rtdb-sql-indexes",
@@ -6156,9 +6155,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "logkeeper-contract",
- "rtdb-cell-registers",
  "rtdb-history",
- "rtdb-log",
  "rtdb-store",
  "rtdb-value",
 ]

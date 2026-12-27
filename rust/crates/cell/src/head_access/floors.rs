@@ -77,7 +77,7 @@ pub(crate) struct ChainRestore {
 }
 
 impl ChainRestore {
-    async fn of(entry: &rtdb_log::sealed_frame::SealedRestore, history: &StoredSealHistory, log: &DatabaseLog) -> std::result::Result<Self, HistoryError> {
+    async fn of(entry: &rtdb_log::sealed_frame::SealedRestore, history: &StoredSealHistory, log: &DatabaseLog) -> std::result::Result<Self, HistoryError<RouteGeneration>> {
         let previous_marker = match entry.previous_marker() {
             Some(version) => {
                 let previous = history.predecessor(log, version).await?.marker_position();
@@ -193,7 +193,7 @@ fn too_many() -> Anomaly {
     Anomaly::from_code(RESTORE_TARGETS, "More incarnations or promotable databases than one answer covers")
 }
 
-fn page_end(end: &ChainEnd) -> floors_step::PageEnd {
+fn page_end(end: &ChainEnd<FloorEvidence>) -> floors_step::PageEnd {
     match end {
         ChainEnd::More(next) => floors_step::PageEnd::More(next.0),
         ChainEnd::Birth => floors_step::PageEnd::Birth,
@@ -204,7 +204,7 @@ fn page_end(end: &ChainEnd) -> floors_step::PageEnd {
 /// Every promotable descendant of `database`, and the lowest birth cut among its linked fork children.
 async fn restore_targets(
     store: &UnitStore, database: Uuid,
-) -> std::result::Result<(BTreeSet<Uuid>, Option<FloorCut>), HistoryError> {
+) -> std::result::Result<(BTreeSet<Uuid>, Option<FloorCut>), HistoryError<RouteGeneration>> {
     let mut targets = BTreeSet::new();
     let mut lowest_birth = None::<FloorCut>;
     let mut pending = vec![database];
@@ -224,7 +224,7 @@ async fn restore_targets(
 
 async fn include_birth(
     store: &UnitStore, child: Uuid, target: Target, lowest_birth: Option<FloorCut>,
-) -> std::result::Result<Option<FloorCut>, HistoryError> {
+) -> std::result::Result<Option<FloorCut>, HistoryError<RouteGeneration>> {
     if matches!(target, Target::Direct)
         && let Some(Parent { birth: Birth::Fork { at, as_of } | Birth::BitemporalFork { at, as_of, .. }, .. }) = lineage::lineage(store, child).await?.born_of
     {
@@ -240,7 +240,7 @@ impl HeadAccess {
     /// refused `rtdb.cell/restore-targets`.
     pub async fn incarnation_floors(
         &self, pool: &str, database: AdmittedDatabase, history: &StoredSealHistory,
-    ) -> std::result::Result<IncarnationFloors, HistoryError> {
+    ) -> std::result::Result<IncarnationFloors, HistoryError<RouteGeneration>> {
         let database = database.uuid();
         let db = Db(database);
         let here = Pool::new(pool);

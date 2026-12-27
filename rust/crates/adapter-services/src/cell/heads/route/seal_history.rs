@@ -100,7 +100,7 @@ impl BoundHeads {
 }
 
 /// Seals, restore chains and retained floors name the same database and restore coordinates.
-pub(super) fn history_refusal(database_id: &Bytes, question: HistoryQuestion, error: HistoryError) -> Reason {
+pub(super) fn history_refusal(database_id: &Bytes, question: HistoryQuestion, error: HistoryError<rtdb_cell_registers::records::RouteGeneration>) -> Reason {
     let cut = |(position, time_micros)| proto::Cut {
         database_id: database_id.clone(), position: Some(position), time_micros,
     };
