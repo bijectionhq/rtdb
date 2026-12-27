@@ -24,6 +24,7 @@
 -- A receipt position instead opens the original signed frame through the writer, rechecking seat ownership after the read.
 -- A missing seal cannot establish that the request was absent.
 -- Pre-warming and cutover, which only tests run, measure elapsed time on the target log timeline.
+-- The open disk cache owns its persisted lifetime under the directory lock.
 -- Cache lifetime creation and fork attempts use the process and storage entropy ports respectively.
 -- Reopening a valid cache lifetime consumes no entropy.
 -- Cancellation wins a simultaneous wake in membership, handoff, due, route and region recovery loops.

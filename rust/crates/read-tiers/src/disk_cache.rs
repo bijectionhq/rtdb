@@ -531,8 +531,13 @@ impl Drop for StagedCapacity {
     }
 }
 
+mod lifetime;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod lifetime_step;
+
 /// Sealed-byte disk read tier shared across a node's domains (Pass L §3.3).
 pub struct DiskCache {
+    root: PathBuf,
     monotonic: Arc<dyn Monotonic>,
     maximum_bytes: u64,
     memory: Arc<MemoryBudget>,
@@ -580,6 +585,7 @@ impl DiskCache {
         let keeping = Self::recover(&root, &regions_dir, &staging, geometry, maximum_bytes, &traffic, &lock, monotonic.as_ref())?;
 
         Ok(Arc::new(Self {
+            root,
             monotonic,
             maximum_bytes,
             memory,

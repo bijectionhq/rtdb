@@ -14,7 +14,6 @@ use rtdb_cell_membership::membership::agent::{MembershipAgent, MembershipConfig,
 use rtdb_cell_records::records::{ControlRecords, MemberRole};
 use rtdb_cell_due::due_store::DueStore;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell::zone_peers;
 use rtdb_identity::network_caps::{self, JobServer, MemberContext};
 use rtdb_net::{Network, listen::AcceptMetrics};
 use rtdb_read_tiers::DiskCache;
@@ -136,8 +135,8 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
     };
     let mut routes = vec![crate::jobs::route(job_endpoint, jobs, writers, cancellation.clone())];
     let (mut cache, mut serves_cache) = (None, false);
-    if let (Some(settings), Some(opened)) = (&configuration.disk_cache, &disk) {
-        let lifetime = zone_peers::cache_lifetime(&settings.path, effects.entropy().as_ref())?;
+    if let Some(opened) = &disk {
+        let lifetime = opened.lifetime(effects.entropy().as_ref())?;
         cache = Some(lifetime.as_uuid().hyphenated().to_string());
         let peer = PeerCache {
             network: network.clone(),

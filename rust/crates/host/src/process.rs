@@ -930,7 +930,6 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     if step::compacts(settings.configuration.compactor.threads) { crate::maintenance::warn_of_small_merges(&settings.memory); }
     // Validates the adjusted configuration; the budget itself was sized before the databases were built.
     settings.configuration.node_options(settings.allocation_limit_bytes)?;
-    let cache_root = settings.configuration.disk_cache.as_ref().map(|cache| cache.path.clone());
     let peer_cache_settings = settings.configuration.peer_cache.clone();
     let memory = Arc::clone(&settings.memory);
     let pool = rtdb_cell::peer::own_pool(&settings.identity.scope())?;
@@ -1176,8 +1175,8 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         agent_options.client = client.as_ref()
             .map(|client| advertised(&client.local_addr(), settings.advertise_host.as_deref())).transpose()?;
     }
-    if let (Some(cache), Some(root)) = (server.disk_cache().cloned(), cache_root) {
-        let lifetime = zone_peers::cache_lifetime(&root, effects.entropy().as_ref())?;
+    if let Some(cache) = server.disk_cache().cloned() {
+        let lifetime = cache.lifetime(effects.entropy().as_ref())?;
         agent_options.cache = Some(lifetime.as_uuid().hyphenated().to_string());
         let peer = PeerCache {
             network: settings.network.clone(),
@@ -1666,7 +1665,6 @@ async fn stateless_analytical_node(
             "Stateless analytical reader requires a positive analyticalMemoryBytes budget",
         ))?;
     let analytical_memory = MemoryBudget::new(analytical_memory_bytes);
-    let cache_root = settings.configuration.disk_cache.as_ref().map(|cache| cache.path.clone());
     let pool = rtdb_cell::peer::own_pool(&settings.identity.scope())?;
     let cell = rtdb_store::register::Cell::new(settings.identity.scope().cell.to_string());
     let node_id = rtdb_store::register::NodeId::new(settings.identity.node().to_string());
@@ -1775,8 +1773,8 @@ async fn stateless_analytical_node(
         Some(client) => advertised(&client.local_addr(), settings.advertise_host.as_deref())?,
         None => advertised(&peer_address, settings.advertise_host.as_deref())?,
     };
-    let cache = match (server.disk_cache(), cache_root) {
-        (Some(_), Some(root)) => Some(zone_peers::cache_lifetime(&root, effects.entropy().as_ref())?.as_uuid().hyphenated().to_string()),
+    let cache = match server.disk_cache() {
+        Some(cache) => Some(cache.lifetime(effects.entropy().as_ref())?.as_uuid().hyphenated().to_string()),
         _ => None,
     };
     let Supervision { mut driver, commands, lifecycle: host_lifecycle } = supervision;
@@ -1962,7 +1960,7 @@ pub(crate) struct PeerCache<'a> {
     pub(crate) zone: String,
     pub(crate) settings: &'a PeerCacheSettings,
     pub(crate) cache: Arc<DiskCache>,
-    /// The cache's lifetime, from [`zone_peers::cache_lifetime`].
+    /// The cache's lifetime, from [`DiskCache::lifetime`].
     pub(crate) lifetime: rtdb_domain::names::NodeId,
     pub(crate) memory: &'a Arc<MemoryBudget>,
 }

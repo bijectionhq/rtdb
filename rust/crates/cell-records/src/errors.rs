@@ -131,7 +131,6 @@ pub const OPEN: Code = Code::new("rtdb.multi/open", Kind::Fault(FaultKind::Inter
 pub const PARKED_SEAL: Code = Code::new("rtdb.multi/parked-seal", Kind::Fault(FaultKind::Internal));
 pub const PARKED_SEAL_MOVED: Code = Code::new("rtdb.multi/parked-seal-moved", Kind::Conflict(ConflictKind::Conflict));
 pub const PARK_UNCHECKED: Code = Code::new("rtdb.multi/park-unchecked", Kind::Fault(FaultKind::Internal));
-pub const PEER_CACHE: Code = Code::new("rtdb.multi/peer-cache", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const PEER_CODEC: Code = Code::new("rtdb.peer/codec", Kind::Fault(FaultKind::Internal));
 pub const PEER_IDENTITY: Code = Code::new("rtdb.multi/peer-identity", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const PEER_MALFORMED_FRAME: Code = Code::new("rtdb.peer/malformed-frame", Kind::Incorrect(IncorrectKind::Invalid));

@@ -320,7 +320,7 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
 - `rtdb-blob-http -> rtdb-blob` and `rtdb-blob-http -> rtdb-outbound` for the errors of the port and the response that they are read from.
 - `rtdb-store -> rtdb-blob` for the byte-store contract and conditional-write outcomes, plus Logkeeper's pure `logkeeper-law` for shared tagged mutation settlement and send-doubt rules.
 - `rtdb-keys -> rtdb-blob` for key-home error and object-key types.
-- `rtdb-keys`, `rtdb-read-tiers`, `rtdb-store-fs`, `rtdb-cell`, `rtdb-local-log` and `rtdb-ffi` may use dependency-free `logkeeper-durable` for publication barriers.
+- `rtdb-keys`, `rtdb-read-tiers`, `rtdb-store-fs`, `rtdb-local-log` and `rtdb-ffi` may use dependency-free `logkeeper-durable` for publication barriers.
 - `rtdb-typed-memory` takes the checkpoint checksum and the `Stamp` type from `rtdb_derivation::frame`, and leaves the framing of its decisions to its own log.
 - `rtdb-reclaim -> rtdb-blob` for the object names its decisions judge.
   It is the decision core of reclamation: key custody, the fork family and the ledger act on its verdicts, so it sits below all three and names none of them.

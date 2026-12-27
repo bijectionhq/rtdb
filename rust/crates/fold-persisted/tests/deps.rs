@@ -87,7 +87,7 @@ fn deps_stay_within_the_kernel_dag() {
         ("rtdb-net", &["rtdb-crypto", "rtdb-domain", "rtdb-effects", "rtdb-value"][..]),
         ("rtdb-observe", &["rtdb-value"][..]),
         ("rtdb-read-tiers", &[
-            "rtdb-blob", "rtdb-budget", "rtdb-domain", "rtdb-effects", "rtdb-identity", "rtdb-net",
+            "rtdb-blob", "rtdb-budget", "rtdb-domain", "rtdb-effects", "rtdb-identity", "rtdb-net", "rtdb-value",
         ][..]),
         ("rtdb-reclaim", &["rtdb-blob", "rtdb-effects", "rtdb-value"][..]),
         ("rtdb-reclaim-ledger", &[

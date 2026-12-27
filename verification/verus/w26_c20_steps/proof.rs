@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/read-tiers/src/disk_cache/lifetime_step.rs"]
+mod lifetime_step;
 #[path = "../../../rust/crates/cell/src/zone_peers_step.rs"]
 mod zone_peers_step;
 #[path = "../../../rust/crates/columnar/src/rows_only/rows_only_step.rs"]

@@ -1,13 +1,13 @@
 //! Composition of the production steps at their callers' boundaries.
 
-use crate::{earliest_end, incidents_step, keeper_premises_step, rows_only_step, zone_peers_step};
+use crate::{earliest_end, incidents_step, keeper_premises_step, rows_only_step, lifetime_step};
 use vstd::prelude::*;
 
 verus! {
 
 proof fn a_published_identity_is_reused(id: u128, saved: u128)
-    requires zone_peers_step::publication::<u128, ()>(id, Ok(())) == Ok(saved),
-    ensures zone_peers_step::recovery(Some(Some(saved))) == zone_peers_step::Lifetime::Reuse(id),
+    requires lifetime_step::publication::<u128, ()>(id, Ok(())) == Ok(saved),
+    ensures lifetime_step::recovery(Some(Some(saved))) == lifetime_step::Lifetime::Reuse(id),
 {
 }
 

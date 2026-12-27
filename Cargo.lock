@@ -3861,7 +3861,6 @@ dependencies = [
  "keyhome",
  "logkeeper",
  "logkeeper-contract",
- "logkeeper-durable",
  "logkeeper-net",
  "logkeeper-proto",
  "logkeeper-testkit",
@@ -5808,10 +5807,12 @@ dependencies = [
  "rtdb-effects",
  "rtdb-identity",
  "rtdb-net",
+ "rtdb-value",
  "sha2 0.10.9",
  "tempfile",
  "tokio",
  "tracing",
+ "uuid",
 ]
 
 [[package]]

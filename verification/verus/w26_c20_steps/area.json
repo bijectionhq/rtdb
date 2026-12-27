@@ -15,11 +15,11 @@
     "silent"
   ],
   "required_functions": {
-    "proof::zone_peers_step::read_failure": "rust/crates/cell/src/zone_peers_step.rs",
-    "proof::zone_peers_step::decoded": "rust/crates/cell/src/zone_peers_step.rs",
-    "proof::zone_peers_step::record_id": "rust/crates/cell/src/zone_peers_step.rs",
-    "proof::zone_peers_step::lifetime": "rust/crates/cell/src/zone_peers_step.rs",
-    "proof::zone_peers_step::published": "rust/crates/cell/src/zone_peers_step.rs",
+    "proof::lifetime_step::read_failure": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
+    "proof::lifetime_step::decoded": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
+    "proof::lifetime_step::record_id": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
+    "proof::lifetime_step::lifetime": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
+    "proof::lifetime_step::published": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
     "proof::zone_peers_step::admitted": "rust/crates/cell/src/zone_peers_step.rs",
     "proof::zone_peers_step::routed": "rust/crates/cell/src/zone_peers_step.rs",
     "proof::zone_peers_step::roster": "rust/crates/cell/src/zone_peers_step.rs",
@@ -81,7 +81,7 @@
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/zone_peers_step.rs",
+          "file": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
           "function": "read_failure",
           "category": "postcondition not satisfied"
         }
@@ -98,7 +98,7 @@
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/zone_peers_step.rs",
+          "file": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
           "function": "decoded",
           "category": "postcondition not satisfied"
         }
@@ -108,14 +108,14 @@
       "defect": "Drops a valid node identity after validation.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/zone_peers_step.rs",
+          "file": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
           "find": "    match checked { Some(result) => decoded(result), None => None }\n",
           "replace": "    None\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/zone_peers_step.rs",
+          "file": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
           "function": "record_id",
           "category": "postcondition not satisfied"
         }
@@ -132,7 +132,7 @@
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/zone_peers_step.rs",
+          "file": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
           "function": "lifetime",
           "category": "postcondition not satisfied"
         }
@@ -149,7 +149,7 @@
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/zone_peers_step.rs",
+          "file": "rust/crates/read-tiers/src/disk_cache/lifetime_step.rs",
           "function": "published",
           "category": "postcondition not satisfied"
         }

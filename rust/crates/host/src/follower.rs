@@ -23,7 +23,6 @@ use rtdb_cell_membership::membership::agent::{MembershipAgent, MembershipConfig,
 use rtdb_cell::pool_reads::{PoolReads, PoolReadsParts};
 use rtdb_cell_records::records::{ControlRecords, MemberRole};
 use rtdb_cell_due::due_store::DueStore;
-use rtdb_cell::zone_peers;
 use rtdb_cell::peer::served_claims::ServedByPool;
 use rtdb_cell::peer::node::{AdapterIngress, FollowerHandler, FollowerRelays, PoolNodes};
 use rtdb_identity::Certified;
@@ -196,7 +195,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     // A follower compacts nothing: the writer's node or the pool's workers do.
     configuration.compactor.threads = 0;
     configuration.node_options(allocation_limit_bytes)?;
-    let cache_root = configuration.disk_cache.as_ref().map(|cache| cache.path.clone());
+    let configured_cache = configuration.disk_cache.is_some();
     let adapter = Arc::new(FollowerAdapter::new(node.clone(), pool.as_str().to_owned(), Arc::clone(&memory)));
     let pool_data = rtdb_adapter_server::data::service::PoolData { ingress: adapter.clone(), heads: Arc::clone(&heads) };
     let placed = HostedOptions { pool_data: Some(pool_data), key_homes: vec![storage.key_home.clone(), log_key_home], ..Default::default() };
@@ -241,8 +240,8 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let listener = network.bind(peer.into()).await?;
     let peer_address = listener.local_addr();
     let addr = rtdb_cell::peer::advertised(&peer_address, advertise_host.as_deref())?;
-    let cache = follower_step::told_cache(server.disk_cache().is_some(), cache_root)
-        .map(|root| zone_peers::cache_lifetime(&root, effects.entropy().as_ref())).transpose()?
+    let cache = follower_step::told_cache(configured_cache, server.disk_cache())
+        .map(|cache| cache.lifetime(effects.entropy().as_ref())).transpose()?
         .map(|lifetime| lifetime.as_uuid().hyphenated().to_string());
     let Supervision { mut driver, commands, lifecycle } = supervision;
     driver.register_probe(&server)?;
