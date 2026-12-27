@@ -23,7 +23,8 @@ pub mod feed_coverage;
 pub mod fence_evidence;
 pub mod historical_cut;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-pub mod fork_filter;
+mod fork_filter;
+pub mod fork_scope;
 pub mod frame_facts;
 pub mod frame_header;
 pub mod history_pin;

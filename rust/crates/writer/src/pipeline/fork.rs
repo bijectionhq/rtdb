@@ -20,7 +20,7 @@ use rtdb_value::coord::TimedCut as Cut;
 use rtdb_fold_persisted::persisted::{BasisRequest, history::{ForkFrom, RestorableRange, basis_retired}};
 use rtdb_lineage::lineage::EdgeOwner;
 use rtdb_log::restorable_floor::RestorableFloor;
-use rtdb_history::{fork_filter::ForkFilter, lineage::BirthTerms};
+use rtdb_history::{fork_scope::ForkScopeFilter, lineage::BirthTerms};
 use rtdb_value::coord::{Lsn as RootLsn, Version, WriterEpoch};
 use logkeeper_contract::{Checkpoint, RootBasis, root_digest};
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_catalog::publish::RootPublish};
@@ -203,7 +203,7 @@ impl WriterCore {
 
 /// The instant series of `meta` that `filter` admits, under the masks of `head` and without a unit that an erase closed.
 fn filtered_series(
-    head: &rtdb_fold_persisted::head::HeadState, meta: &rtdb_fold_persisted::history::DbHead, filter: &ForkFilter,
+    head: &rtdb_fold_persisted::head::HeadState, meta: &rtdb_fold_persisted::history::DbHead, filter: &ForkScopeFilter,
 ) -> Result<rtdb_fold_persisted::history::InstantSeriesManifest> {
     let closed = head.snapshot().lineage_erasures().closed_units()
         .map(rtdb_value::key_id::KeyId).collect();
@@ -257,7 +257,7 @@ impl Forks<'_> {
     /// Writes a fork's selected rows and catalog before its birth root can point at them.
     #[allow(clippy::too_many_arguments)]
     pub async fn filtered_birth(
-        &mut self, child: Uuid, origin: &ChildBasis, window: Duration, filter: &ForkFilter, cut: Cut,
+        &mut self, child: Uuid, origin: &ChildBasis, window: Duration, filter: &ForkScopeFilter, cut: Cut,
         staging: Option<&WritingForkStaging>, terms: BirthTerms,
     ) -> Result<ColdImage> {
         use rtdb_fold_persisted::catalog::roots::open_fork;
@@ -298,7 +298,7 @@ impl Forks<'_> {
     #[allow(clippy::too_many_arguments)]
     async fn filtered_root(
         &mut self, child: Uuid, mut fork: ForkRoot, parent: &Checkpoint, parent_root: ColdImage, head: rtdb_fold_persisted::head::HeadState,
-        filter: &ForkFilter, cut: Cut, staging: Option<&WritingForkStaging>,
+        filter: &ForkScopeFilter, cut: Cut, staging: Option<&WritingForkStaging>,
     ) -> Result<ColdImage> {
         // The freshly materialized files stand at the version of the root, which the child's own line follows. The batch
         // times they hold keep the versions of the parent, all at or below it.

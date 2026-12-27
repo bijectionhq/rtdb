@@ -2165,10 +2165,14 @@ fn places(places: &[&[u8]]) -> rtdb_value::place::Selector {
     rtdb_value::place::Selector::Places(places.iter().map(|place| place.to_vec()).collect())
 }
 
-/// The fork filter entry of the adapter rows `selector` admits, with ids in `ids` when given.
-fn adapter_entry(selector: rtdb_value::place::Selector, ids: Option<(&[u8], Option<&[u8]>)>) -> rtdb_history::fork_filter::ForkFilterEntry {
-    let ids = ids.map(|(start, end)| rtdb_history::fork_filter::ForkIdRange::new(start.to_vec(), end.map(<[u8]>::to_vec)).unwrap());
-    rtdb_history::fork_filter::ForkFilterEntry::new(adapter_table().table_ref(), selector, ids).unwrap()
+/// The fork filter of the adapter rows that each selector admits, with ids in the range beside it when given.
+fn adapter_filter<const N: usize>(
+    selected: [(rtdb_value::place::Selector, Option<(&[u8], Option<&[u8]>)>); N],
+) -> rtdb_history::fork_scope::ForkScopeFilter {
+    selected.into_iter().fold(rtdb_history::fork_scope::ForkScopeFilter::builder(), |filter, (selector, ids)| match ids {
+        Some((start, end)) => filter.select_ids(adapter_table().table_ref(), selector, start.to_vec(), end.map(<[u8]>::to_vec)),
+        None => filter.select(adapter_table().table_ref(), selector),
+    }.unwrap()).build().unwrap()
 }
 
 /// The census counts only adapter rows in its groups exactly: its ungrouped totals also hold the typed table's
@@ -2612,10 +2616,10 @@ async fn census_register_edit_recounts_the_same_rows_under_the_new_selectors() {
 
 fn assert_filtered_genesis(
     log: &rtdb_log::segment_log::SegmentLog, at: logkeeper_contract::Lsn, opened: &[u8],
-    fork: &rtdb_fold_persisted::durable_roots::ForkRoot, filter: rtdb_history::fork_filter::ForkFilter,
+    fork: &rtdb_fold_persisted::durable_roots::ForkRoot, filter: rtdb_history::fork_scope::ForkScopeFilter,
 ) {
     use rtdb_value::schema::Schema;
-    use rtdb_history::{Entry, lineage::{ForkCatalog, ForkFilterOpening}};
+    use rtdb_history::{Entry, lineage::{ForkBirthProof, ForkCatalog}};
     use rtdb_tx::log_entry::RecordLog;
 
     let entry = log.decode(at, opened).unwrap();
@@ -2627,8 +2631,8 @@ fn assert_filtered_genesis(
     });
     let framed = rtdb_log::segment_log::unframe(opened).unwrap();
     let body = Entry::try_decode(&framed.record).unwrap();
-    let opening: ForkFilterOpening = body.section(ForkFilterOpening::NAME).unwrap().decode().unwrap();
-    assert_eq!(opening.filter, filter);
+    let opening: ForkBirthProof = body.section(ForkBirthProof::NAME).unwrap().decode().unwrap();
+    assert_eq!(*opening.filter(), filter);
     assert!(opening.verifies(genesis.filter().unwrap()).unwrap());
 }
 
@@ -2640,7 +2644,6 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, put_birth_root};
     use rtdb_value::census::CensusRegister;
     use rtdb_tx::log_entry::RecordLog;
-    use rtdb_history::fork_filter::ForkFilter;
 
     let cell = Cell::new();
     let left = adapter_group("left", places(&[&family_place(b"left/a")]));
@@ -2663,7 +2666,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
 
     let mut parked = cell.storage.recorded_reader_state_at_head(cell.logs.observer(DATABASE), head).await.unwrap();
     let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
-    let range = ForkFilter::new(vec![adapter_entry(family(b"left"), None)]).unwrap();
+    let range = adapter_filter([(family(b"left"), None)]);
     let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &range, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("expected a fork birth"); };
     assert_eq!(fork.catalog_owner(), CHILD);
@@ -2756,13 +2759,13 @@ async fn all_index_entries(database: &WriterCore) -> Vec<(Vec<u8>, StructFields<
 }
 
 /// Opens a writer over [`CHILD`], born of the parked parent with what `filter` selects at `cut`.
-async fn filtered_child(cell: &Cell, cut: rtdb_value::coord::TimedCut, filter: &rtdb_history::fork_filter::ForkFilter) -> WriterCore {
+async fn filtered_child(cell: &Cell, cut: rtdb_value::coord::TimedCut, filter: &rtdb_history::fork_scope::ForkScopeFilter) -> WriterCore {
     split_child(cell, CHILD, cut, filter).await
 }
 
 /// Opens a writer over `child`, born of the parked parent with what `filter` selects at `cut`.
 async fn split_child(
-    cell: &Cell, child: Uuid, cut: rtdb_value::coord::TimedCut, filter: &rtdb_history::fork_filter::ForkFilter,
+    cell: &Cell, child: Uuid, cut: rtdb_value::coord::TimedCut, filter: &rtdb_history::fork_scope::ForkScopeFilter,
 ) -> WriterCore {
     use rtdb_fold_persisted::{durable_roots::put_birth_root, meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom};
     use rtdb_history::lineage::{Audience, AudienceSalt, BirthStatement};
@@ -2781,7 +2784,6 @@ async fn split_child(
 /// scans, counts, exports and erases its own rows alone, though no reader of it filters.
 #[tokio::test]
 async fn each_child_of_a_split_scans_counts_exports_and_erases_only_its_own_rows() {
-    use rtdb_history::fork_filter::ForkFilter;
     use rtdb_value::coord::TimedCut;
 
     const UPPER: Uuid = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
@@ -2800,7 +2802,7 @@ async fn each_child_of_a_split_scans_counts_exports_and_erases_only_its_own_rows
 
     let cut = TimedCut { basis: written.basis, system_time: written.system_time };
     let half = |start: &[u8], end: Option<&[u8]>| {
-        ForkFilter::new(vec![adapter_entry(places(&[ADAPTER_PLACE]), Some((start, end)))]).unwrap()
+        adapter_filter([(places(&[ADAPTER_PLACE]), Some((start, end)))])
     };
     let mut lower = split_child(&cell, CHILD, cut, &half(b"a", Some(b"m"))).await;
     let mut upper = split_child(&cell, UPPER, cut, &half(b"m", None)).await;
@@ -2868,7 +2870,7 @@ async fn a_filtered_child_sweeps_erases_and_finds_by_family_the_rows_it_inherits
     ]);
     let written = submit(&mut parent, epoch, written).await;
     parent.flush_writer().park().await.unwrap();
-    let filter = rtdb_history::fork_filter::ForkFilter::new(vec![adapter_entry(family(b"left"), None)]).unwrap();
+    let filter = adapter_filter([(family(b"left"), None)]);
     let mut child = filtered_child(&cell, TimedCut { basis: written.basis, system_time: written.system_time }, &filter).await;
 
     assert!(child.head().meta.index_rows_whole());
@@ -2915,7 +2917,7 @@ async fn a_filtered_child_of_part_of_a_place_names_no_row_it_lacks() {
     let last = submission(&cell, &parent, 2, vec![], vec![put_value(b"z/2", b"excluded")]);
     let last = submit(&mut parent, epoch, last).await;
     parent.flush_writer().park().await.unwrap();
-    let filter = rtdb_history::fork_filter::ForkFilter::new(vec![adapter_entry(places(&[ADAPTER_PLACE]), Some((b"a/", Some(b"b"))))]).unwrap();
+    let filter = adapter_filter([(places(&[ADAPTER_PLACE]), Some((b"a/", Some(b"b"))))]);
     let child = filtered_child(&cell, TimedCut { basis: last.basis, system_time: last.system_time }, &filter).await;
 
     assert_eq!(adapter_rows(&child).await, [(b"a/1".to_vec(), b"selected".to_vec())]);
@@ -3015,7 +3017,6 @@ async fn a_filtered_fork_names_no_label_of_a_row_it_leaves_out() {
         durable_roots::put_birth_root, meta::DEFAULT_HISTORY_WINDOW,
         persisted::{history::ForkFrom, projected_basis},
     };
-    use rtdb_history::fork_filter::ForkFilter;
     use rtdb_value::{coord::TimedCut, scope::{ScopeGrant, ScopeTagColumn}};
     use std::collections::BTreeSet;
 
@@ -3054,7 +3055,7 @@ async fn a_filtered_fork_names_no_label_of_a_row_it_leaves_out() {
     let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
     parked.forks().load_newest_root().await.unwrap();
     let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
-    let filter = ForkFilter::new(vec![adapter_entry(family(b"left"), None)]).unwrap();
+    let filter = adapter_filter([(family(b"left"), None)]);
     let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
     cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
@@ -3080,7 +3081,6 @@ async fn a_filtered_bitemporal_fork_materializes_only_the_selected_valid_interva
     use rtdb_fold_persisted::{
         durable_roots::put_birth_root, meta::DEFAULT_HISTORY_WINDOW, persisted::{ReadKey, history::ForkFrom, prefetch},
     };
-    use rtdb_history::fork_filter::ForkFilter;
     use rtdb_store::{fork_upload::staging::ForkStaging, register::{Db, RegisterStore}};
     use rtdb_tx::log_entry::RecordLog;
     use rtdb_value::{coord::TimedCut, time::Interval};
@@ -3111,7 +3111,7 @@ async fn a_filtered_bitemporal_fork_materializes_only_the_selected_valid_interva
         position: Some(cut.basis.position()), system_time: None, valid_time: Timestamp(200),
     };
     let origin = parked.forks().cold_fork_point(CHILD, from).await.unwrap();
-    let filter = ForkFilter::new(vec![adapter_entry(places(&[ADAPTER_PLACE]), Some((b"a", Some(b"c"))))]).unwrap();
+    let filter = adapter_filter([(places(&[ADAPTER_PLACE]), Some((b"a", Some(b"c"))))]);
     let shifted = TimedCut { system_time: Timestamp(cut.system_time.0 + 1), ..cut };
     let error = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, shifted, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap_err();
     assert_eq!(error.code, rtdb_fold_persisted::errors::FORK_POSITION);
@@ -3159,7 +3159,6 @@ async fn a_multi_entry_filtered_fork_holds_exactly_the_union_of_its_entries() {
     use rtdb_fold_persisted::durable_roots::{ColdRoot, put_birth_root};
     use rtdb_value::coord::TimedCut as Cut;
     use rtdb_tx::log_entry::RecordLog;
-    use rtdb_history::fork_filter::ForkFilter;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -3192,12 +3191,12 @@ async fn a_multi_entry_filtered_fork_holds_exactly_the_union_of_its_entries() {
     let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
     // Entries of one place select disjoint id ranges; the family entry selects its members beside them.
     let home = || places(&[ADAPTER_PLACE]);
-    let filter = ForkFilter::new(vec![
-        adapter_entry(home(), Some((b"a/1", Some(b"b/")))),
-        adapter_entry(home(), Some((b"d/", Some(b"d0")))),
-        adapter_entry(home(), Some((b"z/", None))),
-        adapter_entry(family(b"fam"), None),
-    ]).unwrap();
+    let filter = adapter_filter([
+        (home(), Some((b"a/1", Some(b"b/")))),
+        (home(), Some((b"d/", Some(b"d0")))),
+        (home(), Some((b"z/", None))),
+        (family(b"fam"), None),
+    ]);
     let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("expected a fork birth"); };
     put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
@@ -3241,7 +3240,7 @@ async fn a_multi_entry_filtered_fork_holds_exactly_the_union_of_its_entries() {
 #[tokio::test]
 async fn the_drop_of_a_lost_birth_segment_takes_the_staged_filter_of_its_fork() {
     use rtdb_fold_persisted::{durable_roots::{ColdRoot, put_birth_root}, meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom};
-    use rtdb_history::{fork_filter::ForkFilter, lineage::{Audience, AudienceSalt, BirthStatement}};
+    use rtdb_history::lineage::{Audience, AudienceSalt, BirthStatement};
     use rtdb_value::coord::TimedCut as Cut;
 
     let cell = Cell::new();
@@ -3255,7 +3254,7 @@ async fn the_drop_of_a_lost_birth_segment_takes_the_staged_filter_of_its_fork() 
     let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
     parked.forks().load_newest_root().await.unwrap();
     let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
-    let filter = ForkFilter::new(vec![adapter_entry(places(&[ADAPTER_PLACE]), Some((b"a/", Some(b"a0"))))]).unwrap();
+    let filter = adapter_filter([(places(&[ADAPTER_PLACE]), Some((b"a/", Some(b"a0"))))]);
     let terms = BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed, AudienceSalt::new([0x5c; 32]));
     let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None, terms).await.unwrap();
     let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("expected a fork birth"); };
@@ -7765,7 +7764,6 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
     };
     use rtdb_value::census::{CensusCounter, CensusRegister};
     use rtdb_value::coord::TimedCut as Cut;
-    use rtdb_history::fork_filter::ForkFilter;
 
     fn assert_zero_integral(aggregate: &Aggregate, at: Timestamp) {
         let t = at.0 as u128;
@@ -7843,10 +7841,10 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
     let filtered_origin = parked.forks().cold_fork_point(filtered_child, ForkFrom::Position(cut1.basis.position())).await.unwrap()
         .with_birth_time(Timestamp(700_000));
     // The family's rows, and the counter row at the adapter place.
-    let filter = ForkFilter::new(vec![
-        adapter_entry(family(b"left"), None),
-        adapter_entry(places(&[ADAPTER_PLACE]), Some((b"left/", Some(b"right/")))),
-    ]).unwrap();
+    let filter = adapter_filter([
+        (family(b"left"), None),
+        (places(&[ADAPTER_PLACE]), Some((b"left/", Some(b"right/")))),
+    ]);
     let filtered_birth = parked.forks().filtered_birth(filtered_child, &filtered_origin, DEFAULT_HISTORY_WINDOW, &filter, cut1, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     put_birth_root(cell.store.as_ref(), filtered_child, &filtered_birth, None).await.unwrap();
     cell.logs.observer(filtered_child).adopt_fork(filtered_birth.root, filtered_birth.basis).await.unwrap();

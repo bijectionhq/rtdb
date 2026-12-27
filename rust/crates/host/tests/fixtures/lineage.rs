@@ -12,7 +12,7 @@ use rtdb_fold_persisted::{
     durable_roots::{ColdImage, ForkCut, put_birth_root},
 };
 use rtdb_value::census::CensusRegister;
-use rtdb_history::fork_filter::ForkFilter;
+use rtdb_history::fork_scope::ForkScopeFilter;
 use rtdb_value::{coord::TimedCut, timestamp::Timestamp};
 use rtdb_writer::WriterHandle;
 use uuid::Uuid;
@@ -41,7 +41,7 @@ pub async fn adopt_native_fork(cell: &HostedCell, parent: &WriterHandle, child: 
 
 /// Bears `child` in `cell` as a cold fork of the parked `parent` at `cut` keeping only the rows `filter` selects, and
 /// adopts it in `child`'s log.
-pub async fn adopt_filtered_fork(cell: &HostedCell, parent: &WriterHandle, child: Uuid, cut: TimedCut, filter: &ForkFilter) {
+pub async fn adopt_filtered_fork(cell: &HostedCell, parent: &WriterHandle, child: Uuid, cut: TimedCut, filter: &ForkScopeFilter) {
     let origin = parent.cold_fork_point(child, ForkFrom::Position(cut.basis.position())).await.unwrap();
     let birth = parent.filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, filter, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     adopt(cell, child, &birth).await;

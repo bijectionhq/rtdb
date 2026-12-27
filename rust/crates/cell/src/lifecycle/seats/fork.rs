@@ -12,7 +12,7 @@ use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_fold_persisted::durable_roots::{ColdImage as RootImage, ColdRoot};
 use rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth;
 use rtdb_effects::plan::{drive, lent};
-use rtdb_history::fork_filter::ForkFilter;
+use rtdb_history::fork_scope::ForkScopeFilter;
 use rtdb_history::lineage::ForkPurpose;
 use rtdb_history::succession::{Owed, Succession};
 use rtdb_history::writer_evidence::VerifiedSeal;
@@ -63,7 +63,7 @@ pub(super) struct ArmedForkEdge {
 struct Preparing<'a> {
     child: Db,
     fork: &'a PreparedFork,
-    selection: Option<&'a (ForkFilter, u64, i64)>,
+    selection: Option<&'a (ForkScopeFilter, u64, i64)>,
     feed_key: FeedKey,
     version: Version,
     parent_log: &'a DatabaseLog,
@@ -92,9 +92,9 @@ fn require_fork_shape(child: Db, fork: &PreparedFork) -> Result<()> {
 }
 
 /// The filter of a prepared fork with its exact cut, once the filter is admitted.
-fn admitted_selection(fork: &PreparedFork) -> Result<Option<(ForkFilter, u64, i64)>> {
+fn admitted_selection(fork: &PreparedFork) -> Result<Option<(ForkScopeFilter, u64, i64)>> {
     fork.filter.as_ref().map(|filter| {
-        rtdb_history::fork_filter::admit_fork_filter(filter)?;
+        rtdb_history::fork_scope::admit_fork_filter(filter)?;
         let time_micros = fork.cut.time_micros.ok_or_else(|| {
             Anomaly::from_code(rtdb_cell_records::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time")
         })?;
@@ -423,7 +423,7 @@ impl Seats {
 
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn ordinary_fork_image(
-        &self, parent: Db, child: Db, from: ForkFrom, window: Option<Duration>, selection: Option<(ForkFilter, TimedCut)>,
+        &self, parent: Db, child: Db, from: ForkFrom, window: Option<Duration>, selection: Option<(ForkScopeFilter, TimedCut)>,
         staging: WritingForkStaging, fixed_parent: Option<&rtdb_log::scoped_head::HeadObservation>,
         terms: rtdb_history::lineage::BirthTerms,
     ) -> Result<RootImage> {
@@ -470,7 +470,7 @@ impl Seats {
     }
 
     async fn adopt_fork_head(
-        &self, child: Db, fork: &PreparedFork, selection: Option<&(ForkFilter, u64, i64)>,
+        &self, child: Db, fork: &PreparedFork, selection: Option<&(ForkScopeFilter, u64, i64)>,
         root: Bytes, basis: RootBasis, feed_key: FeedKey,
     ) -> Result<rtdb_log::scoped_head::HeadObservation> {
         // A replay may discover immutable bytes left by a different staging attempt.
@@ -532,7 +532,7 @@ impl Seats {
     /// The staged birth records the exact admitted parent cut and the immutable child image.
     /// A replay of that image submits the same create-only head even while the parent is suspended.
     async fn prepared_fork_image(
-        &self, child: Db, fork: &PreparedFork, selection: Option<&(ForkFilter, u64, i64)>,
+        &self, child: Db, fork: &PreparedFork, selection: Option<&(ForkScopeFilter, u64, i64)>,
     ) -> Result<Option<(Bytes, RootBasis)>> {
         if let Some((filter, position, time_micros)) = selection {
             return self.prepared_filtered_fork(fork.parent, child, filter, *position, *time_micros, fork.terms()).await;
@@ -649,7 +649,7 @@ impl Seats {
         parent: Db,
         child: Db,
         cut: TerminalCut,
-        selection: Option<&(ForkFilter, u64, i64)>,
+        selection: Option<&(ForkScopeFilter, u64, i64)>,
         terms: rtdb_history::lineage::BirthTerms,
     ) -> Result<bool> {
         let forked = published.forked(log.facts())?;
@@ -688,7 +688,7 @@ impl Seats {
         parent: Db,
         child: Db,
         cut: TerminalCut,
-        selection: Option<&(ForkFilter, u64, i64)>,
+        selection: Option<&(ForkScopeFilter, u64, i64)>,
         terms: rtdb_history::lineage::BirthTerms,
         head: &Head,
     ) -> Result<bool> {
@@ -721,7 +721,7 @@ impl Seats {
         storage: &rtdb_writer::DatabaseOpener,
         child: Db,
         fork: &rtdb_fold_persisted::durable_roots::ForkRoot,
-        filter: &ForkFilter,
+        filter: &ForkScopeFilter,
         position: u64,
         time_micros: i64,
     ) -> Result<(bool, bool)> {
@@ -729,7 +729,7 @@ impl Seats {
             fork_w29_step::filter_names_cut(image.owner == child.0, image.position == position, image.time.0 == time_micros)
         });
         let filter_ok = if meta_ok {
-            storage.record_keys().open_staged_fork_filter(child.0, fork).await?.as_ref().map(|opening| &opening.filter) == Some(filter)
+            storage.record_keys().open_staged_fork_filter(child.0, fork).await?.as_ref().map(rtdb_history::lineage::ForkBirthProof::filter) == Some(filter)
         } else {
             false
         };
@@ -740,7 +740,7 @@ impl Seats {
         storage: &rtdb_writer::DatabaseOpener,
         parent: Db,
         child: Db,
-        filter: &ForkFilter,
+        filter: &ForkScopeFilter,
         position: u64,
         time_micros: i64,
         terms: rtdb_history::lineage::BirthTerms,
@@ -761,7 +761,7 @@ impl Seats {
         &self,
         parent: Db,
         child: Db,
-        filter: &ForkFilter,
+        filter: &ForkScopeFilter,
         position: u64,
         time_micros: i64,
         terms: rtdb_history::lineage::BirthTerms,
@@ -782,7 +782,7 @@ impl Seats {
         parent: Db,
         child: Db,
         cold: RootImage,
-        selection: Option<&(ForkFilter, u64, i64)>,
+        selection: Option<&(ForkScopeFilter, u64, i64)>,
         staging: WritingForkStaging,
         terms: rtdb_history::lineage::BirthTerms,
     ) -> Result<(Bytes, RootBasis)> {
@@ -1115,7 +1115,7 @@ impl Seats {
     #[allow(clippy::too_many_arguments)]
     async fn stage_fork_root_image(
         &self, parent: Db, child: Db, cut_position: u64, window: Option<Duration>,
-        selection: Option<(ForkFilter, TimedCut)>, fixed_parent: Option<&rtdb_log::scoped_head::HeadObservation>,
+        selection: Option<(ForkScopeFilter, TimedCut)>, fixed_parent: Option<&rtdb_log::scoped_head::HeadObservation>,
         custody_edep: Option<u64>, terms: rtdb_history::lineage::BirthTerms,
     ) -> Result<(Bytes, RootBasis)> {
         let from = ForkFrom::Position(cut_position);
@@ -1131,7 +1131,7 @@ impl Seats {
     /// root. Every staged upload runs under a fork-staging attempt whose collection is armed before any write.
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn fork_root(
-        &self, parent: Db, child: Db, cut_position: u64, filter: Option<&ForkFilter>, window: Option<Duration>,
+        &self, parent: Db, child: Db, cut_position: u64, filter: Option<&ForkScopeFilter>, window: Option<Duration>,
         custody_edep: Option<u64>, terms: rtdb_history::lineage::BirthTerms, kept_by: Option<AdmittedRestore>,
     ) -> Result<(Bytes, RootBasis)> {
         let observed = self.observe(parent).await?.ok_or_else(no_head)?;
@@ -1150,11 +1150,11 @@ impl Seats {
 
     /// The admitted filter of a fork with its cut, timed by the head that is fixed or by the writer.
     async fn timed_selection(
-        &self, parent: Db, cut_position: u64, filter: Option<&ForkFilter>, fixed_parent: Option<&rtdb_log::scoped_head::HeadObservation>,
-    ) -> Result<Option<(ForkFilter, TimedCut)>> {
+        &self, parent: Db, cut_position: u64, filter: Option<&ForkScopeFilter>, fixed_parent: Option<&rtdb_log::scoped_head::HeadObservation>,
+    ) -> Result<Option<(ForkScopeFilter, TimedCut)>> {
         let selection = match filter {
             Some(filter) => {
-                rtdb_history::fork_filter::admit_fork_filter(filter)?;
+                rtdb_history::fork_scope::admit_fork_filter(filter)?;
                 let time_micros = match fixed_parent {
                     Some(observed) => self.cut_time_at(parent, observed, Version(cut_position)).await?,
                     None => self.cut_time(parent, Version(cut_position)).await?,

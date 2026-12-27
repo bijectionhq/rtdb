@@ -576,7 +576,7 @@ impl LifecycleDesk {
                 if *purpose == rtdb_history::lineage::ForkPurpose::Continue {
                     return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, "A fork that continues its parent takes no filter").into());
                 }
-                rtdb_history::fork_filter::admit_fork_filter(filter)?;
+                rtdb_history::fork_scope::admit_fork_filter(filter)?;
                 if cut.time_micros.is_none() {
                     return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time").into());
                 }
@@ -679,7 +679,7 @@ impl LifecycleDesk {
             }
             LifecycleRequest::Fork { parent_db, cut_position, filter, child, history_window, planned, custody_edep, .. } => {
                 if let Some(filter) = filter {
-                    rtdb_history::fork_filter::admit_fork_filter(filter)?;
+                    rtdb_history::fork_scope::admit_fork_filter(filter)?;
                 }
                 let window = self.policy.asked(*history_window)?;
                 LifecycleAct::Fork {

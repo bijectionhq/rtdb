@@ -59620,8 +59620,8 @@
         "rtdb_history::fence_evidence::fence_evidence_w29_step::names_fork": "rust/crates/history/src/fence_evidence_w29_step.rs",
         "rtdb_history::fence_evidence::fence_evidence_w29_step::order_stands": "rust/crates/history/src/fence_evidence_w29_step.rs",
         "rtdb_history::fence_evidence::fence_evidence_w29_step::resolves": "rust/crates/history/src/fence_evidence_w29_step.rs",
-        "rtdb_history::fork_filter::ForkFilter::check": "rust/crates/history/src/fork_filter.rs",
-        "rtdb_history::fork_filter::ForkFilter::entries": "rust/crates/history/src/fork_filter.rs",
+        "rtdb_history::fork_filter::ForkScopeFilter::check": "rust/crates/history/src/fork_filter.rs",
+        "rtdb_history::fork_filter::ForkScopeFilter::entries": "rust/crates/history/src/fork_filter.rs",
         "rtdb_history::fork_filter::ForkFilterEntry::check": "rust/crates/history/src/fork_filter.rs",
         "rtdb_history::fork_filter::ForkFilterEntry::leaves_room_for": "rust/crates/history/src/fork_filter.rs",
         "rtdb_history::fork_filter::ForkFilterEntry::new": "rust/crates/history/src/fork_filter.rs",
@@ -60270,13 +60270,13 @@
           "replace": "LimitKind::PinDurable => Some(Self::System)"
         },
         "a_filter_promises_no_entry": {
-          "function": "rtdb_history::fork_filter::ForkFilter::entries",
+          "function": "rtdb_history::fork_filter::ForkScopeFilter::entries",
           "file": "rust/crates/history/src/fork_filter.rs",
-          "find": "verus_spec(out => ensures out@ == self.listed()))]\n    pub fn entries",
-          "replace": "verus_spec(out => ensures out@.len() == 0))]\n    pub fn entries"
+          "find": "verus_spec(out => ensures out@ == self.listed()))]\n    pub(crate) fn entries",
+          "replace": "verus_spec(out => ensures out@.len() == 0))]\n    pub(crate) fn entries"
         },
         "a_filter_without_an_entry_passes": {
-          "function": "rtdb_history::fork_filter::ForkFilter::check",
+          "function": "rtdb_history::fork_filter::ForkScopeFilter::check",
           "file": "rust/crates/history/src/fork_filter.rs",
           "find": "if self.entries.is_empty() {",
           "replace": "if false {"

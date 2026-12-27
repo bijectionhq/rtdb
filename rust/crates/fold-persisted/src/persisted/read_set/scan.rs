@@ -457,7 +457,7 @@ pub async fn unmasked_row_keys(
 #[allow(clippy::too_many_arguments)]
 pub async fn filtered_fork_rows(
     head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
-    table: &TableRef, filter: &ForkFilter, places: &SelectedPlaces, position: u64, time: Timestamp,
+    table: &TableRef, filter: &ForkScopeFilter, places: &SelectedPlaces, position: u64, time: Timestamp,
 ) -> Result<AccountedRows> {
     filter.check()?;
     rows_at_cut(head, storage, memory, table, Some(Filtered { filter, labels: &SelectedLabels::default(), places }), position, time).await
@@ -468,7 +468,7 @@ pub async fn filtered_fork_rows(
 /// leaves out the labels of the rows its filter excludes.
 pub async fn filtered_batch_times(
     head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
-    filter: &ForkFilter, labels: &SelectedLabels, position: u64, time: Timestamp,
+    filter: &ForkScopeFilter, labels: &SelectedLabels, position: u64, time: Timestamp,
 ) -> Result<AccountedRows> {
     filter.check()?;
     rows_at_cut(head, storage, memory, &batches_table(), Some(Filtered { filter, labels, places: &SelectedPlaces::default() }), position, time).await

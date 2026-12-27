@@ -21,7 +21,7 @@ use rtdb_value::coord::TerminalCut;
 use rtdb_store::{fork_upload::staging::WritingForkStaging};
 use crate::due::{Disposition, DueSet, ReportPosition};
 use {
-    rtdb_history::fork_filter::ForkFilter,
+    rtdb_history::fork_scope::ForkScopeFilter,
     rtdb_typed::submit::{AdapterHandoff, AdapterWriter},
     rtdb_value::{coord::{TimedCut as Cut, Version, WriterEpoch}, timestamp::Timestamp},
 };
@@ -127,7 +127,7 @@ pub(super) enum WriterControl {
     DropParkedHistory { log: DatabaseLog, segment: SegmentRef, coverage: Checkpoint, reply: Reply<()> },
     PendingLineageMasks(Reply<bool>),
     ColdForkPoint { child: Uuid, from: ForkFrom, reply: Reply<ChildBasis> },
-    FilteredBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, filter: ForkFilter, cut: Cut, staging: Option<WritingForkStaging>, terms: rtdb_history::lineage::BirthTerms, reply: Reply<ColdImage> },
+    FilteredBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, filter: ForkScopeFilter, cut: Cut, staging: Option<WritingForkStaging>, terms: rtdb_history::lineage::BirthTerms, reply: Reply<ColdImage> },
     SharedBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, staging: Option<WritingForkStaging>, terms: rtdb_history::lineage::BirthTerms, reply: Reply<ColdImage> },
     ForkLost { log: DatabaseLog, durable: Checkpoint, child: Uuid, birth_time: Timestamp, custody_edep: Option<u64>, terms: rtdb_history::lineage::BirthTerms, reply: Reply<(ColdImage, RootBasis)> },
     ResolveRestoreTime { log: DatabaseLog, observed: HeadObservation, time: Timestamp, reply: Reply<TerminalCut> },
@@ -203,7 +203,7 @@ pub(super) enum AfterCutControl {
         child: Uuid,
         from: ForkFrom,
         window: Option<Duration>,
-        selection: Option<(ForkFilter, Cut)>,
+        selection: Option<(ForkScopeFilter, Cut)>,
         staging: Option<WritingForkStaging>,
         terms: rtdb_history::lineage::BirthTerms,
         reply: Reply<ColdImage>,
@@ -789,7 +789,7 @@ impl AfterCutControl {
         child: Uuid,
         from: ForkFrom,
         window: Option<Duration>,
-        selection: Option<(ForkFilter, Cut)>,
+        selection: Option<(ForkScopeFilter, Cut)>,
         staging: Option<WritingForkStaging>,
         terms: rtdb_history::lineage::BirthTerms,
     ) -> Result<ColdImage> {
@@ -1302,7 +1302,7 @@ impl WriterHandle {
     #[allow(clippy::too_many_arguments)]
     pub async fn fork_image(
         &self, child: Uuid, from: ForkFrom, window: Option<Duration>,
-        selection: Option<(ForkFilter, Cut)>, staging: Option<WritingForkStaging>,
+        selection: Option<(ForkScopeFilter, Cut)>, staging: Option<WritingForkStaging>,
         terms: rtdb_history::lineage::BirthTerms,
     ) -> Result<ColdImage> {
         self.call_after_cut(|reply| AfterCutControl::ForkImage {
@@ -1543,7 +1543,7 @@ impl WriterHandle {
 
     #[allow(clippy::too_many_arguments)]
     pub async fn filtered_birth(
-        &self, child: Uuid, origin: &ChildBasis, window: Duration, filter: &ForkFilter, cut: Cut,
+        &self, child: Uuid, origin: &ChildBasis, window: Duration, filter: &ForkScopeFilter, cut: Cut,
         staging: Option<WritingForkStaging>, terms: rtdb_history::lineage::BirthTerms,
     ) -> Result<ColdImage> {
         let (origin, filter) = (Box::new(origin.clone()), filter.clone());

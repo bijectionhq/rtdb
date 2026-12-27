@@ -157,7 +157,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, durable_roots::{ColdImage, put_birth_root}};
     use rtdb_writer::recovery::Won;
     use crate::cell::test_support::hosted_cell::HostedCell;
-    use {rtdb_history::fork_filter::ForkFilter, rtdb_value::{coord::TimedCut as Cut, timestamp::Timestamp}};
+    use {rtdb_history::fork_scope::ForkScopeFilter, rtdb_value::{coord::TimedCut as Cut, timestamp::Timestamp}};
 
     let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
     let storage = cell.storage();
@@ -213,13 +213,12 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     let parent_reader = storage.reader_database(parent).await.unwrap();
     parent_reader.load_newest_root().await.unwrap();
     let origin = parent_reader.cold_fork_point(child, ForkFrom::Position(cut.basis.position())).await.unwrap();
-    let filter = ForkFilter::new(vec![
-        rtdb_history::fork_filter::ForkFilterEntry::new(rtdb_value::id::TableRef::new("app", "rows"), rtdb_value::place::Selector::Family(b"private account".to_vec()), None).unwrap(),
-        rtdb_history::fork_filter::ForkFilterEntry::new(
-            rtdb_value::id::TableRef::new("app", "rows"), rtdb_value::place::Selector::Places([b"public".to_vec()].into()),
-            Some(rtdb_history::fork_filter::ForkIdRange::new(b"/".to_vec(), None).unwrap()),
-        ).unwrap(),
-    ]).unwrap();
+    let filter = ForkScopeFilter::builder()
+        .select(rtdb_value::id::TableRef::new("app", "rows"), rtdb_value::place::Selector::Family(b"private account".to_vec())).unwrap()
+        .select_ids(
+            rtdb_value::id::TableRef::new("app", "rows"), rtdb_value::place::Selector::Places([b"public".to_vec()].into()), b"/".to_vec(), None,
+        ).unwrap()
+        .build().unwrap();
     let root = parent_reader.filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     put_birth_root(storage.buffers().object_store().as_ref(), child, &root, None).await.unwrap();
     let log = pool.database(child);
@@ -251,12 +250,12 @@ fn a_split_feed_head_carries_only_the_ordered_child_digests() {
     use prost::Message;
     use rtdb_log::scoped_head::HeadObservation;
     use rtdb_history::lineage::{fork_filter_digest};
-    use rtdb_history::fork_filter::ForkFilter;
+    use rtdb_history::fork_scope::ForkScopeFilter;
     use super::pool_watch::wire_head;
 
     let parent = address(Db(Uuid::from_u128(1)));
     let child = address(Db(Uuid::from_u128(2)));
-    let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"private split filter").unwrap();
+    let filter = ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"private split filter").unwrap();
     let digest = fork_filter_digest(&[4; 32], &filter).unwrap();
     let observed = HeadObservation::from_parts(logkeeper_contract::Versioned {
         version: logkeeper_contract::HeadVersion(3),

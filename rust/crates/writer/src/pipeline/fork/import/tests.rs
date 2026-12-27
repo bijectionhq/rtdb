@@ -1013,8 +1013,7 @@ async fn a_replacement_imported_into_a_partner_domain_reads_equal_the_image_and_
 #[tokio::test]
 async fn a_filtered_fork_of_an_imported_parent_is_born_at_the_version_of_its_root() {
     use rtdb_fold_persisted::{durable_roots::put_birth_root, persisted::history::ForkFrom};
-    use rtdb_history::fork_filter::{ForkFilter, ForkFilterEntry};
-    use rtdb_value::place::Selector;
+    use rtdb_history::fork_scope::ForkScopeFilter;
     use crate::test_support::{CHILD, typed_docs::{self, apply, define, erase, table}};
 
     const UNIT: &[u8] = b"unit/erased";
@@ -1044,7 +1043,7 @@ async fn a_filtered_fork_of_an_imported_parent_is_born_at_the_version_of_its_roo
     let mut parked = cell.storage.reader_state(REPLACEMENT).await.unwrap();
     parked.forks().load_newest_root().await.unwrap();
     let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
-    let filter = ForkFilter::new(vec![ForkFilterEntry::new(table(), Selector::Family(b"left".to_vec()), None).unwrap()]).unwrap();
+    let filter = ForkScopeFilter::family(table(), b"left").unwrap();
     let birth = parked.forks()
         .filtered_birth(CHILD, &origin, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, &filter, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("a fork birth") };

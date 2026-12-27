@@ -10,7 +10,7 @@ use crate::sealed_frame::{FrameProof, SealedFrame};
 use crate::writer_seal::WriterSeal;
 use logkeeper_contract::{AcceptedPage, BatchSeal, Lsn, PlainBatch, Record, Replication, SegmentRef};
 use rtdb_history::{
-    fork_filter::ForkFilter,
+    fork_scope::ForkScopeFilter,
     frame_header::{
         CONTINUING_FRAME_OVERHEAD_MAX, FRAME_OVERHEAD_MAX, FrameAddress, RestoredControlFields,
     },
@@ -29,7 +29,7 @@ type EncodeRestored<'a> = &'a (dyn Fn([u8; 32], [u8; 32]) -> Result<FrameHeader>
 pub enum SealHeader<'a> {
     Continuing(EncodeContinuing<'a>),
     Genesis {
-        filter: Option<(&'a ForkFilter, &'a [u8])>,
+        filter: Option<(&'a ForkScopeFilter, &'a [u8])>,
         encode: EncodeGenesis<'a>,
     },
     Restored {

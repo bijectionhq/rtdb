@@ -8,7 +8,7 @@ use rtdb_store::register::Cell;
 use rtdb_database::serving::AttachmentAccess;
 use rtdb_cell_due::due_store::DueStore;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_log::sealed_frame::SealedFrames};
-use rtdb_history::{frame_header::FrameCoordinates, lineage::ForkFilterOpening};
+use rtdb_history::{frame_header::FrameCoordinates, lineage::ForkBirthProof};
 use rtdb_writer::DatabaseOpener;
 use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp};
 use uuid::Uuid;
@@ -794,7 +794,7 @@ impl HeadAccess {
 
     pub async fn open_fork_filter(
         &self, reader: &ForkFilterReader, pool: &str, child: ForkOpening, writer_epoch: Option<u64>,
-    ) -> Result<Option<ForkFilterOpening>> {
+    ) -> Result<Option<ForkBirthProof>> {
         let database = child.uuid();
         if reader.pool.as_str() != pool { return Err(keeper_refusal(Refusal::Unreachable)); }
         let db = Db(database);

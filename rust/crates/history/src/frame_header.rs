@@ -9,12 +9,12 @@ use sha2::{Digest as _, Sha256};
 use logkeeper_contract::{BatchSeal, EvidenceVerifier, IdentityVerifier, Lsn, PlainCommitmentPath, SegmentGenesis, SegmentHeader, SegmentId};
 use std::collections::BTreeMap;
 use crate::lineage::Birth;
-use crate::fork_filter::ForkFilter;
+use crate::fork_filter::ForkScopeFilter;
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 
 /// Aligned header fields supplied by the appender before committing to the payload.
 pub enum HeaderInput<'a> {
-    Genesis { birth: Birth, filter: Option<&'a ForkFilter> },
+    Genesis { birth: Birth, filter: Option<&'a ForkScopeFilter> },
     Idle {
         time: Timestamp,
         floor: logkeeper_contract::ClockBounds,
@@ -421,7 +421,7 @@ pub fn extension_unsupported() -> Anomaly {
 mod tests {
     use super::*;
     use crate::lineage::{
-        FilterDigest, ForkFilterOpening, ForkOrigin, ForkPoint, ForkedBirth, LossStart, fork_filter_digest, fork_filter_salt,
+        FilterDigest, ForkBirthProof, ForkOrigin, ForkPoint, ForkedBirth, LossStart, fork_filter_digest, fork_filter_salt,
     };
     use super::layout::{CONTINUING, CONTROL_MARK, CONTROL_XACT, GENESIS, HEADER_VERSION, OFFSET, PLACED_CONTINUING};
     use rtdb_value::coord::{Cut, DatabaseId, TimedCut, WriterEpoch};
@@ -653,7 +653,7 @@ mod tests {
         bytes.extend(Uuid::from_u128(1).as_bytes());
         bytes.extend(19_u64.to_be_bytes());
         bytes.push(0);
-        bytes.extend(ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap().split_bytes().unwrap());
+        bytes.extend(ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap().split_bytes().unwrap());
         assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code.name, "rtdb.adapter/frame-header");
     }
 
@@ -842,15 +842,15 @@ mod tests {
         restore_as_genesis[1] = GENESIS;
         assert!(FrameHeader::decode(&restore_as_genesis).is_err());
 
-        let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap();
+        let filter = ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap();
         let v1_digest = hash(b"rtdb/fork-filter/v1\0", &[&record_salt, &filter.split_bytes().unwrap()]);
         let v2_digest = fork_filter_digest(&salt_f, &filter).unwrap();
         assert_ne!(v1_digest, v2_digest);
-        assert!(ForkFilterOpening { filter: filter.clone(), salt: salt_f }.verifies(FilterDigest(v2_digest)).unwrap());
-        assert!(!ForkFilterOpening { filter: filter.clone(), salt: record_salt }.verifies(FilterDigest(v2_digest)).unwrap());
-        assert!(!ForkFilterOpening { filter: filter.clone(), salt: salt_r }.verifies(FilterDigest(v2_digest)).unwrap());
-        assert!(!ForkFilterOpening { filter: filter.clone(), salt: record_salt }.verifies(FilterDigest(v1_digest)).unwrap());
-        assert!(!ForkFilterOpening { filter, salt: salt_f }.verifies(FilterDigest(v1_digest)).unwrap());
+        assert!(ForkBirthProof::new(filter.clone(), salt_f).verifies(FilterDigest(v2_digest)).unwrap());
+        assert!(!ForkBirthProof::new(filter.clone(), record_salt).verifies(FilterDigest(v2_digest)).unwrap());
+        assert!(!ForkBirthProof::new(filter.clone(), salt_r).verifies(FilterDigest(v2_digest)).unwrap());
+        assert!(!ForkBirthProof::new(filter.clone(), record_salt).verifies(FilterDigest(v1_digest)).unwrap());
+        assert!(!ForkBirthProof::new(filter, salt_f).verifies(FilterDigest(v1_digest)).unwrap());
     }
 
     #[test]

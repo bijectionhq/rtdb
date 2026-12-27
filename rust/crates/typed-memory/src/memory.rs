@@ -10,7 +10,7 @@ use std::{
 };
 
 use rtdb_history::basis::{BasisSelector, History, OpenedBasis, RestoreLink, basis_ahead};
-use rtdb_history::fork_filter::{ForkFilter, admit_fork_filter};
+use rtdb_history::fork_scope::{ForkScopeFilter, admit_fork_filter};
 use rtdb_history::row_deadline::{RowAddress, Slots};
 use rtdb_crypto::row_iid::RowIidKey;
 use rtdb_value::hash::Digest;
@@ -303,7 +303,7 @@ pub enum ForkShare<'a> {
     /// The child continues the database: every row and every deadline and reaction live at the cut.
     Continue,
     /// The child branches from the database: the rows the filter selects, or all, and no deadline or reaction.
-    Branch(Option<&'a ForkFilter>),
+    Branch(Option<&'a ForkScopeFilter>),
 }
 
 /// A historical fork reads the selected cut but starts its own log above
@@ -3484,8 +3484,8 @@ impl CarryBook {
         Ok(true)
     }
 
-    /// Keeps the carries of the places `filter` selects whole ([`ForkFilter::admits_summary`]).
-    fn inherit(&mut self, filter: &ForkFilter) -> Result<()> {
+    /// Keeps the carries of the places `filter` selects whole ([`ForkScopeFilter::admits_summary`]).
+    fn inherit(&mut self, filter: &ForkScopeFilter) -> Result<()> {
         let mut counts = BTreeMap::new();
         for (key, count) in &self.kept_counts {
             if filter.admits_summary(&key.0.table, &key.1)? { counts.insert(key.clone(), *count); }

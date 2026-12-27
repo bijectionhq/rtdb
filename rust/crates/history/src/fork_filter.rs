@@ -22,7 +22,7 @@ use vstd::prelude::*;
 /// Maximum number of (table, selector, optional id range) entries accepted when admitting a filtered fork.
 pub const MAX_FORK_FILTER_ENTRIES: usize = 64;
 
-pub fn admit_fork_filter(filter: &ForkFilter) -> Result<()> {
+pub fn admit_fork_filter(filter: &ForkScopeFilter) -> Result<()> {
     if filter.entries().len() > MAX_FORK_FILTER_ENTRIES {
         return Err(Anomaly::from_code(crate::errors::FORK_RANGE, format!("A fork filter admits at most {MAX_FORK_FILTER_ENTRIES} entries")));
     }
@@ -325,7 +325,7 @@ fn are_disjoint(entries: &[ForkFilterEntry]) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "RawForkFilter")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone), external_derive(Serialize), external_derive(Deserialize)))]
-pub struct ForkFilter {
+pub struct ForkScopeFilter {
     entries: Vec<ForkFilterEntry>,
 }
 
@@ -335,7 +335,7 @@ struct RawForkFilter {
     entries: Vec<ForkFilterEntry>,
 }
 
-impl TryFrom<RawForkFilter> for ForkFilter {
+impl TryFrom<RawForkFilter> for ForkScopeFilter {
     type Error = Anomaly;
 
     fn try_from(raw: RawForkFilter) -> Result<Self> {
@@ -348,7 +348,7 @@ impl TryFrom<RawForkFilter> for ForkFilter {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-impl ForkFilter {
+impl ForkScopeFilter {
     pub closed spec fn listed(self) -> Seq<ForkFilterEntry> { self.entries@ }
 
     /// It has an entry, each entry is lawful, and no row is selected twice.
@@ -362,9 +362,9 @@ impl ForkFilter {
 } // verus!
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl ForkFilter {
+impl ForkScopeFilter {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.listed()))]
-    pub fn entries(&self) -> &[ForkFilterEntry] {
+    pub(crate) fn entries(&self) -> &[ForkFilterEntry] {
         self.entries.as_slice()
     }
 
@@ -410,9 +410,9 @@ impl ForkFilter {
     }
 }
 
-impl ForkFilter {
+impl ForkScopeFilter {
     /// The filter of `entries` in canonical sorted order.
-    pub fn new(mut entries: Vec<ForkFilterEntry>) -> Result<Self> {
+    pub(crate) fn new(mut entries: Vec<ForkFilterEntry>) -> Result<Self> {
         entries.sort_unstable();
         let filter = Self { entries };
         filter.check()?;
@@ -437,6 +437,11 @@ impl ForkFilter {
             return Err(Anomaly::from_code(crate::errors::SPLIT_FILTER, "A split filter has a noncanonical encoding"));
         }
         Ok(filter)
+    }
+
+    /// Whether some row of `table` can be selected.
+    pub fn names_table(&self, table: &TableRef) -> bool {
+        self.entries.iter().any(|entry| entry.table == *table)
     }
 
     /// Whether the row of `table` at storage key `key` ([`rtdb_value::place::row_key`]) is selected. A key that names
@@ -485,7 +490,7 @@ mod tests {
 
     #[test]
     fn fork_filter_refuses_empty_overlapping_adjacent_and_malformed_entries() {
-        assert_eq!(ForkFilter::new(Vec::new()).unwrap_err().code.name, "rtdb/fork-range");
+        assert_eq!(ForkScopeFilter::new(Vec::new()).unwrap_err().code.name, "rtdb/fork-range");
         assert_eq!(ForkIdRange::new(b"b".to_vec(), Some(b"b".to_vec())).unwrap_err().code.name, "rtdb/fork-range");
         assert_eq!(ForkIdRange::new(b"c".to_vec(), Some(b"b".to_vec())).unwrap_err().code.name, "rtdb/fork-range");
 
@@ -501,13 +506,13 @@ mod tests {
             vec![entry(places(&[]), None)],
             vec![ForkFilterEntry { table: TableRef::new("app", ""), ..entry(family(b"a"), None) }],
         ] {
-            assert_eq!(ForkFilter::new(invalid).unwrap_err().code.name, "rtdb/fork-range");
+            assert_eq!(ForkScopeFilter::new(invalid).unwrap_err().code.name, "rtdb/fork-range");
         }
     }
 
     #[test]
     fn fork_filter_selects_rows_by_table_place_and_id() {
-        let filter = ForkFilter::new(vec![
+        let filter = ForkScopeFilter::new(vec![
             entry(family(b"acct"), None),
             entry(places(&[b"home"]), Some((b"a", Some(b"b")))),
             entry(places(&[b"home"]), Some((b"z", None))),
@@ -525,7 +530,7 @@ mod tests {
         for (place, id) in [(b"acct".as_slice(), b"x"), (b"accts", b"x"), (b"home", b"a"), (b"home", b"b")] {
             assert_eq!(filter.admits(&table(), place, id), filter.contains(&table(), &row_key(place, id)));
         }
-        let other = ForkFilter::new(vec![
+        let other = ForkScopeFilter::new(vec![
             ForkFilterEntry { table: TableRef::new("app", "other"), ..entry(family(b"acct"), None) },
             entry(family(b"acct"), None),
         ]);
@@ -534,7 +539,7 @@ mod tests {
 
     #[test]
     fn a_summary_of_a_place_is_taken_whole_left_out_or_refused() {
-        let filter = ForkFilter::new(vec![
+        let filter = ForkScopeFilter::new(vec![
             entry(places(&[b"home"]), Some((b"b", Some(b"d")))), entry(places(&[b"open"]), Some((b"", None))),
             entry(family(b"acct"), None),
         ]).unwrap();
@@ -549,13 +554,13 @@ mod tests {
 
     #[test]
     fn fork_filter_split_bytes_are_the_sorted_canonical_typed_form() {
-        let filter = ForkFilter::new(vec![entry(family(b"b"), None), entry(places(&[b"a"]), Some((b"1", None)))]).unwrap();
+        let filter = ForkScopeFilter::new(vec![entry(family(b"b"), None), entry(places(&[b"a"]), Some((b"1", None)))]).unwrap();
         let canonical = filter.split_bytes().unwrap();
         assert_eq!(
             canonical,
             br#"{"entries":[{"table":{"schema":"app","table":"rows"},"selector":{"places":[[97]]},"ids":{"start":[49],"end":null}},{"table":{"schema":"app","table":"rows"},"selector":{"family":[98]},"ids":null}]}"#,
         );
-        assert_eq!(ForkFilter::from_split_bytes(&canonical).unwrap(), filter);
+        assert_eq!(ForkScopeFilter::from_split_bytes(&canonical).unwrap(), filter);
 
         for invalid in [
             br#"{"ranges":[{"start":[97],"end":null}]}"#.as_slice(),
@@ -565,7 +570,7 @@ mod tests {
             br#"{"entries":[{"table":{"schema":"app","table":"rows"},"selector":{"family":[98]},"ids":null},{"table":{"schema":"app","table":"rows"},"selector":{"places":[[97]]},"ids":null}]}"#.as_slice(),
             br#"{"entries":[{"table":{"schema":"app","table":"rows"},"selector":{"family":[98]},"ids":null}],"extra":1}"#.as_slice(),
         ] {
-            assert_eq!(ForkFilter::from_split_bytes(invalid).unwrap_err().code.name, "rtdb/split-filter");
+            assert_eq!(ForkScopeFilter::from_split_bytes(invalid).unwrap_err().code.name, "rtdb/split-filter");
         }
     }
 }

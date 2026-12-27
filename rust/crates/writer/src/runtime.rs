@@ -15,7 +15,7 @@ use rtdb_fold_persisted::{
     persisted::history::ForkFrom,
 };
 use rtdb_history::{
-    fork_filter::ForkFilter, frame_header::FrameCoordinates,
+    fork_scope::ForkScopeFilter, frame_header::FrameCoordinates,
 };
 use rtdb_log::{DatabaseLog, log_error, scoped_head::HeadObservation, sealed_frame::SignedHomeBoundary};
 use rtdb_store::fork_upload::staging::WritingForkStaging;
@@ -163,7 +163,7 @@ pub enum ForkImageRequest {
         from: ForkFrom,
         /// The window the child was asked to keep. `None` keeps its parent's.
         window: Option<Duration>,
-        selection: Option<(ForkFilter, rtdb_value::coord::TimedCut)>,
+        selection: Option<(ForkScopeFilter, rtdb_value::coord::TimedCut)>,
         staging: WritingForkStaging,
         birth_time: Timestamp,
         witnessed_floor: Option<Timestamp>,
@@ -173,7 +173,7 @@ pub enum ForkImageRequest {
         child: Uuid,
         from: ForkFrom,
         window: Option<Duration>,
-        selection: Option<(ForkFilter, rtdb_value::coord::TimedCut)>,
+        selection: Option<(ForkScopeFilter, rtdb_value::coord::TimedCut)>,
         staging: Option<WritingForkStaging>,
         terms: rtdb_history::lineage::BirthTerms,
     },

@@ -386,17 +386,13 @@ pub fn verify_birth(
 /// was filtered, and not which rows the filter left out.
 pub fn verify_fork_filter_opening(
     evidence: &proto::ForkBirthEvidence, opening: &proto::ForkFilterOpening,
-) -> Result<rtdb_history::fork_filter::ForkFilter, SealRefused> {
-    use rtdb_history::lineage::{ForkFilterOpening};
-    use rtdb_history::fork_filter::ForkFilter;
-
+) -> Result<rtdb_history::fork_scope::ForkScopeFilter, SealRefused> {
     let birth = verify_fork_birth(evidence)?;
     let digest = birth.point().and_then(|point| point.filter).ok_or(SealRefused::Malformed)?;
-    let filter = ForkFilter::from_split_bytes(&opening.canonical_filter).map_err(|_| SealRefused::Malformed)?;
     let salt = opening.salt.as_ref().try_into().map_err(|_| SealRefused::Malformed)?;
-    let opening = ForkFilterOpening { filter, salt };
-    if !opening.verifies(digest).map_err(|_| SealRefused::Malformed)? { return Err(SealRefused::BadSignature); }
-    Ok(opening.filter)
+    let proof = rtdb_history::lineage::ForkBirthProof::from_canonical(&opening.canonical_filter, salt).map_err(|_| SealRefused::Malformed)?;
+    if !proof.verifies(digest).map_err(|_| SealRefused::Malformed)? { return Err(SealRefused::BadSignature); }
+    Ok(proof.into_filter())
 }
 
 pub fn restored_record_opening(

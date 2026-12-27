@@ -376,7 +376,7 @@
   },
   "rtdb.history.ForkFilterOpening": {
    "crate": "rtdb-history",
-   "type": "ForkFilterOpening",
+   "type": "ForkBirthProof",
    "schema_id": "proto:6a17fec1b4d6c1d1ddef8885675b59e96a0cd8fc2384a7f7284d1bda3a750930",
    "proto_scope": "rtdb.history.ForkFilterOpening"
   },

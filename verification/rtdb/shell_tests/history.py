@@ -2995,7 +2995,7 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "frame-commitment", "the decrypted fork filter must open the header commitment",
-            "opening.salt == fork_salt()",
+            "*opening.salt() == fork_salt()",
             ("true",),
         )
 

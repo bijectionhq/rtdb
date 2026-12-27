@@ -49,7 +49,7 @@ pub(crate) struct Erasure {
 impl Erasure {
     /// The kept counts a fork that selects `filter` takes.
     pub(super) fn counts_admitted(
-        &self, filter: &rtdb_history::fork_filter::ForkFilter,
+        &self, filter: &rtdb_history::fork_scope::ForkScopeFilter,
     ) -> Result<Map<(SectionKey, Vec<u8>, (Timestamp, u64)), u64>> {
         let mut taken = Map::new();
         for (key, rows) in &self.kept_counts {

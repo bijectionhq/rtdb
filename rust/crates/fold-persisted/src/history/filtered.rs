@@ -4,7 +4,7 @@
 //! copied whole by the birth of a fork ([`DbHead::fork_child`]), so it is selected here, before anything of the child is
 //! written.
 
-use rtdb_history::fork_filter::ForkFilter;
+use rtdb_history::fork_scope::ForkScopeFilter;
 use rtdb_value::error::Result;
 
 use super::{DbHead, GlobalGenerations};
@@ -17,8 +17,8 @@ impl DbHead {
     /// the parent changed it, so whoever guesses the name would learn of a change outside the filter. A generation is
     /// compared under the incarnation of one database, so none of the parent's could be expected of the child.
     /// A replaced declaration names groups that no read of the child is counted under.
-    /// Refuses a filter that splits a place holding one by row id ([`ForkFilter::admits_summary`]).
-    pub fn admitting(&self, filter: &ForkFilter) -> Result<Self> {
+    /// Refuses a filter that splits a place holding one by row id ([`ForkScopeFilter::admits_summary`]).
+    pub fn admitting(&self, filter: &ForkScopeFilter) -> Result<Self> {
         let counts = self.index.erasure.counts_admitted(filter)?;
         let grouped = self.index.grouped_expiry_carries.admitted(filter)?;
         let mut next = self.clone();
@@ -34,7 +34,7 @@ impl DbHead {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_history::{errors::FORK_RANGE, fork_filter::{ForkFilterEntry, ForkIdRange}};
+    use rtdb_history::errors::FORK_RANGE;
     use rtdb_index::section::SectionKey;
     use rtdb_value::{coord::{Cut, TimedCut, Version}, id::TableRef, place::Selector, timestamp::Timestamp};
 
@@ -56,13 +56,13 @@ mod tests {
         head
     }
 
-    fn filter(ids: Option<ForkIdRange>) -> ForkFilter {
-        ForkFilter::new(vec![ForkFilterEntry::new(rows(), Selector::Places([b"home".to_vec()].into()), ids).unwrap()]).unwrap()
-    }
+    fn home() -> Selector { Selector::Places([b"home".to_vec()].into()) }
+
+    fn whole_home() -> ForkScopeFilter { ForkScopeFilter::builder().select(rows(), home()).unwrap().build().unwrap() }
 
     #[test]
     fn a_filtered_head_counts_only_the_places_it_selects() {
-        let child = head().admitting(&filter(None)).unwrap();
+        let child = head().admitting(&whole_home()).unwrap();
         let through = (Timestamp(100), 5);
         assert_eq!(child.kept_erased_places(&key(rows()), through).collect::<Vec<_>>(), [b"home".as_slice()]);
         let count = |table, place: &[u8]| child.kept_erased_total(&key(table), place, through, Timestamp::MAX).unwrap().count;
@@ -75,7 +75,7 @@ mod tests {
         let change = super::super::SetGlobals([(b"ward-b".to_vec(), [1; 32])].into());
         let parent = head().with_set_globals(&change).unwrap();
         assert_eq!(parent.global_generation_at(&named, Version(5)), Some(Version(5)));
-        assert_eq!(parent.admitting(&filter(None)).unwrap().global_generation_at(&named, Version(5)), None);
+        assert_eq!(parent.admitting(&whole_home()).unwrap().global_generation_at(&named, Version(5)), None);
     }
 
     #[test]
@@ -89,14 +89,14 @@ mod tests {
         let parent = head().with_census_register(old.clone())
             .with_edited_census(5, crate::census::CensusFold::empty(new.clone())).unwrap();
         assert_eq!(parent.census_register_at(4), &old);
-        let child = parent.admitting(&filter(None)).unwrap();
+        let child = parent.admitting(&whole_home()).unwrap();
         assert_eq!((child.census_register_at(0), child.census_register()), (&new, &new));
         assert!(child.census().history.replacing().is_empty());
     }
 
     #[test]
     fn a_filter_that_splits_a_counted_place_is_refused() {
-        let split = filter(Some(ForkIdRange::new(b"a".to_vec(), Some(b"m".to_vec())).unwrap()));
+        let split = ForkScopeFilter::builder().select_ids(rows(), home(), b"a".to_vec(), Some(b"m".to_vec())).unwrap().build().unwrap();
         assert_eq!(head().admitting(&split).unwrap_err().code, FORK_RANGE);
         let mut uncounted = head();
         uncounted.index_mut().erasure.kept_counts.remove(&(key(rows()), b"home".to_vec(), (Timestamp(100), 5)));

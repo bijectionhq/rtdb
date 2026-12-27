@@ -707,7 +707,7 @@ mod seal_terminal_tests {
             birth: seal_evidence::tests::birth_evidence(
                 [3; 16], fork.parent_cut.as_ref().unwrap().database_id.as_ref().try_into().unwrap(),
                 fork.parent_cut.as_ref().unwrap().position.unwrap(), Some(10),
-                Some(rtdb_history::fork_filter::ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), &[0xff]).unwrap()),
+                Some(rtdb_history::fork_scope::ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "rows"), &[0xff]).unwrap()),
             ),
             audience_salt: None,
         };
@@ -955,7 +955,7 @@ mod suspension_tests {
             entry(places(&[b"home"]), ids(b"c", None)),
         ])).is_ok());
 
-        let max_entries: Vec<_> = (0..rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES)
+        let max_entries: Vec<_> = (0..rtdb_history::fork_scope::MAX_FORK_FILTER_ENTRIES)
             .map(|i| entry(family(&[b'f', i as u8 + 1]), None))
             .collect();
         assert!(decoded_fork(&base(max_entries.clone())).is_ok());

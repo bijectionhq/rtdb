@@ -103,7 +103,7 @@ The [replacement law](../../verification/rtdb/RTDB/System/Multi/CutReplacement.l
 The [log contract](../../spec/log.allium) keeps LK-4 and X-3 protection of the reporting file separate from application pins.
 Embedded retry agreement additionally requires the same occupied comparison on a retained, ready turn.
 
-`rtdb-history` owns ordered entry sections, passive register contracts, canonical `SignedBirth` (created, forked, declared-loss), and authenticated `ForkFilterOpening` under domain-separated derived sub-salts (`salt_r` for restore openings, `salt_f` for fork-filter openings, never revealing the record salt).
+`rtdb-history` owns ordered entry sections, passive register contracts, canonical `SignedBirth` (created, forked, declared-loss), and `ForkBirthProof`, the authenticated opening of a fork's filter (schema `rtdb.history.ForkFilterOpening`), under domain-separated derived sub-salts (`salt_r` for restore openings, `salt_f` for fork-filter openings, never revealing the record salt).
 `rtdb-history` owns the fork selection, feed pin policy and physical erasure time bounds shared by the durable fold and the portable typed engine.
 Its `row_deadline` module supplies both engines with the same slot transitions, restore reconciliation, and fired-index keys.
 The durable row-deadline slot root supports automatic expiry entries in two key orders (R69).
@@ -416,7 +416,7 @@ A live single-owner enrollment prevents that transition until expiry, so the flo
 A range split (a terminal seal over filtered fork children) never waits for a hold, and carries none to a child: a fork child starts with no pins (`DbHead::fork_child`).
 A split child holds only its own rows from birth, and no reader filters.
 Its catalog starts empty (`TableCatalog::for_filtered_fork`) and has no parent root behind it (`inherited_parent_root`).
-`Projection::rebuild` writes into it the rows that the `ForkFilter` selects and no other, with their index entries, and `MaterializedCensus` counts those rows.
+`Projection::rebuild` writes into it the rows that the `ForkScopeFilter` selects and no other, with their index entries, and `MaterializedCensus` counts those rows.
 So a scan, a count, an erase, a compaction and the export of an image (`image_export.rs`) take every row of a child's files as the child's.
 `SPLIT_CHILD_WRONG_FILTER` refuses a seal whose child was born under another filter than the one that the seal names.
 Two limits. A child knows the names and definitions of tables that it holds no row of, which stays inside the installation.

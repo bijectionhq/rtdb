@@ -2343,7 +2343,7 @@ async fn an_erase_waits_for_the_selection_of_a_sleeping_filtered_fork_and_destro
     use rtdb_erasure::{FrameStanding, FramesHeld};
     use rtdb_fold_persisted::durable_roots::{put_birth_root, staged_selection::StagedSelection};
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom};
-    use rtdb_history::{fork_filter::ForkFilter, lineage::{Audience, AudienceSalt, BirthStatement}};
+    use rtdb_history::{fork_scope::ForkScopeFilter, lineage::{Audience, AudienceSalt, BirthStatement}};
 
     let cell = Cell::new();
     cell.at(1_000);
@@ -2351,7 +2351,7 @@ async fn an_erase_waits_for_the_selection_of_a_sleeping_filtered_fork_and_destro
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(put(1, 1, "kept")).await.unwrap();
     parent.retained_root(None).await.unwrap();
-    let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"person-17/").unwrap();
+    let filter = ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"person-17/").unwrap();
     for child in [CHILD, SIBLING] {
         let origin = parent.fork_root(child, ForkFrom::Head).await.unwrap();
         let cut = parent.confirmed_head().await.unwrap().cut();

@@ -1105,7 +1105,7 @@ fn reclamation_and_expiry_are_irreversible_across_restore_and_historical_fork_wh
 
 #[test]
 fn a_fork_inherits_each_recorded_answer_at_its_cut_and_a_filtered_fork_inherits_none() {
-    use rtdb_history::fork_filter::{ForkFilter, ForkFilterEntry};
+    use rtdb_history::fork_scope::ForkScopeFilter;
     use rtdb_value::place::Selector;
 
     let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
@@ -1142,9 +1142,7 @@ fn a_fork_inherits_each_recorded_answer_at_its_cut_and_a_filtered_fork_inherits_
         }
     }
 
-    let filter = ForkFilter::new(vec![ForkFilterEntry::new(
-        table().table_ref(), Selector::Places([b"one".to_vec()].into()), None,
-    ).unwrap()]).unwrap();
+    let filter = ForkScopeFilter::builder().select(table().table_ref(), Selector::Places([b"one".to_vec()].into())).unwrap().build().unwrap();
     let mut filtered = parent.fork([4; 16], cut, [8; 32], ForkShare::Branch(Some(&filter))).unwrap();
     assert!(!filtered.evidence_retention().keeps_receipt(Version(cut), None));
     assert!(matches!(again(&mut filtered, 2, 5), (Ok(Evidence::Applied { .. }), true)));
@@ -2639,7 +2637,6 @@ fn embedded_place_census_pages_retained_history_and_guards_the_ordered_predecess
 #[test]
 fn embedded_place_census_on_a_fork_includes_its_inherited_cap_and_own_history() {
     use rtdb_typed::place_census::Start;
-    use rtdb_history::fork_filter::ForkFilterEntry;
     use rtdb_value::place::Selector;
 
     let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
@@ -2649,9 +2646,7 @@ fn embedded_place_census_on_a_fork_includes_its_inherited_cap_and_own_history() 
     let cap = parent.cut().basis.position();
     apply(&mut parent, 4, vec![census_put(b"parent-later", 3, b"unit/other")]);
 
-    let filter = ForkFilter::new(vec![ForkFilterEntry::new(
-        table().table_ref(), Selector::Places([b"a".to_vec()].into()), None,
-    ).unwrap()]).unwrap();
+    let filter = ForkScopeFilter::builder().select(table().table_ref(), Selector::Places([b"a".to_vec()].into())).unwrap().build().unwrap();
     let mut child = parent.fork([2; 16], cap, [8; 32], ForkShare::Branch(Some(&filter))).unwrap();
     apply(&mut child, 5, vec![census_put(b"c", 4, b"unit/other")]);
     assert_eq!(census_page(&child, Start::At(cap), 8).unwrap().places, vec![b"a".to_vec()]);
@@ -8680,7 +8675,6 @@ fn memory_reaction_edits_share_the_decision_and_deadline_slots() {
 
 #[test]
 fn memory_selective_fork_materializes_rows_and_sections_with_their_origins() {
-    use rtdb_history::fork_filter::{ForkFilterEntry, ForkIdRange};
     use rtdb_value::place::Selector;
 
     let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
@@ -8691,10 +8685,9 @@ fn memory_selective_fork_materializes_rows_and_sections_with_their_origins() {
     apply(&mut control, 2, vec![put(1, "fox", b"unit/one")]);
     let cap = parent.cut().basis.position();
     apply(&mut parent, 3, vec![put(1, "later", b"unit/one")]);
-    let filter = ForkFilter::new(vec![ForkFilterEntry::new(
-        table().table_ref(), Selector::Places([b"one".to_vec()].into()),
-        Some(ForkIdRange::new(vec![1], Some(vec![2])).unwrap()),
-    ).unwrap()]).unwrap();
+    let filter = ForkScopeFilter::builder()
+        .select_ids(table().table_ref(), Selector::Places([b"one".to_vec()].into()), vec![1], Some(vec![2])).unwrap()
+        .build().unwrap();
     let child = parent.fork([2; 16], cap, [8; 32], ForkShare::Branch(Some(&filter))).unwrap();
 
     assert_eq!(hits(&child, None), hits(&control, None));
@@ -8721,7 +8714,7 @@ fn memory_selective_fork_materializes_rows_and_sections_with_their_origins() {
 
 #[test]
 fn a_filtered_fork_takes_a_retained_count_only_with_its_whole_place() {
-    use rtdb_history::fork_filter::{ForkFilterEntry, ForkIdRange};
+    use rtdb_history::fork_scope::ForkScopeFilterBuilder;
     use rtdb_value::place::Selector;
 
     let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
@@ -8730,15 +8723,14 @@ fn a_filtered_fork_takes_a_retained_count_only_with_its_whole_place() {
     let carries = Arc::make_mut(&mut Arc::make_mut(&mut parent.state).carries);
     carries.kept_counts.insert((section(table().table_ref()), b"one".to_vec(), Timestamp(1)), 2);
     carries.kept_counts.insert((section(table().table_ref()), b"two".to_vec(), Timestamp(1)), 3);
-    let fork = |carries: &CarryBook, ids| {
-        let filter = ForkFilter::new(vec![
-            ForkFilterEntry::new(table().table_ref(), Selector::Places([b"one".to_vec()].into()), ids).unwrap(),
-        ]).unwrap();
+    let one = || Selector::Places([b"one".to_vec()].into());
+    let fork = |carries: &CarryBook, filter: ForkScopeFilterBuilder| {
+        let filter = filter.build().unwrap();
         let mut taken = carries.clone();
         taken.inherit(&filter).map(|()| taken.kept_counts.into_values().collect::<Vec<_>>())
     };
-    assert_eq!(fork(&parent.state.carries, None).unwrap(), [2]);
-    let split = fork(&parent.state.carries, Some(ForkIdRange::new(vec![1], Some(vec![2])).unwrap()));
+    assert_eq!(fork(&parent.state.carries, ForkScopeFilter::builder().select(table().table_ref(), one()).unwrap()).unwrap(), [2]);
+    let split = fork(&parent.state.carries, ForkScopeFilter::builder().select_ids(table().table_ref(), one(), vec![1], Some(vec![2])).unwrap());
     assert_eq!(split.unwrap_err().code, rtdb_history::errors::FORK_RANGE);
 }
 
@@ -15741,8 +15733,8 @@ fn range_split_checks_every_physical_child_before_it_seals() {
     let closing = db.family_cut();
     let mut directory = Families::default();
     directory.register_root(&db, None).unwrap();
-    let left = ForkFilter::family(table().table_ref(), b"left").unwrap();
-    let right = ForkFilter::family(table().table_ref(), b"right").unwrap();
+    let left = ForkScopeFilter::family(table().table_ref(), b"left").unwrap();
+    let right = ForkScopeFilter::family(table().table_ref(), b"right").unwrap();
     let a = directory.fork(&db, 1, KeptCopy { id: first, token_key: [2; 32] }, ForkShare::Branch(Some(&left))).unwrap();
     let b = directory.fork(&db, 1, KeptCopy { id: second, token_key: [3; 32] }, ForkShare::Branch(Some(&right))).unwrap();
     directory.attach_fork(&a).unwrap();
@@ -15858,7 +15850,7 @@ fn split_source_cannot_cross_the_earliest_intervening_birth() {
     apply(&mut root, 2, vec![put(1, "late", b"unit/ada")]);
     turn.observe(root.id, root.head, root.retained_floor().0).unwrap();
     let divergent = root.family_cut();
-    let filter = ForkFilter::family(table().table_ref(), b"range").unwrap();
+    let filter = ForkScopeFilter::family(table().table_ref(), b"range").unwrap();
     let late = directory.fork(&root, 2, copy(4), ForkShare::Branch(Some(&filter))).unwrap();
     let early = directory.fork(&root, 1, copy(5), ForkShare::Branch(Some(&filter))).unwrap();
     let late_target = SplitTarget { child: late.id, filter: directory.filter_digest(late.id).unwrap() };
@@ -16152,7 +16144,7 @@ fn native_change_admission_binds_stamp_database_and_restore_window() {
 
 #[test]
 fn collected_restore_intervals_survive_two_births_but_stop_at_a_filtered_birth() {
-    use rtdb_history::{basis::Selection, fork_filter::{ForkFilter, ForkFilterEntry}};
+    use rtdb_history::{basis::Selection, fork_scope::ForkScopeFilter};
     use rtdb_value::place::Selector;
 
     let mut db = MemoryDatabase::create([1; 16], [3; 32]);
@@ -16174,9 +16166,7 @@ fn collected_restore_intervals_survive_two_births_but_stop_at_a_filtered_birth()
         assert!(matches!(member.basis_selection(5), Selection::Admitted));
         assert!(matches!(member.basis_selection(6), Selection::Ahead));
     }
-    let filter = ForkFilter::new(vec![ForkFilterEntry::new(
-        table().table_ref(), Selector::Places([b"one".to_vec()].into()), None,
-    ).unwrap()]).unwrap();
+    let filter = ForkScopeFilter::builder().select(table().table_ref(), Selector::Places([b"one".to_vec()].into())).unwrap().build().unwrap();
     let filtered = db.fork([4; 16], 5, [6; 32], ForkShare::Branch(Some(&filter))).unwrap();
     assert!(filtered.inherited_restore().is_none());
     assert!(matches!(filtered.basis_selection(2), Selection::Retired));
@@ -16209,14 +16199,14 @@ fn stamps_bind_the_live_retained_line_even_when_a_hold_keeps_undone_frames() {
 #[test]
 fn historical_birth_separates_exact_cuts_from_minimums_and_skips_the_parent_root() {
     use rtdb_history::basis::Selection;
-    use rtdb_history::fork_filter::ForkFilter;
+    use rtdb_history::fork_scope::ForkScopeFilter;
 
     let mut parent = MemoryDatabase::create([1; 16], [1; 32]);
     apply(&mut parent, 1, vec![definition()]);
     for at in 2..=19 { apply(&mut parent, at, vec![put(at, "row", b"subject")]); }
     parent.restore(10, Timestamp(20)).unwrap();
     apply(&mut parent, 21, vec![put(21, "next", b"subject")]);
-    let filter = ForkFilter::family(table().table_ref(), b"range").unwrap();
+    let filter = ForkScopeFilter::family(table().table_ref(), b"range").unwrap();
     for (id, cut, share) in [
         (2, 9, ForkShare::Branch(None)),
         (3, 10, ForkShare::Branch(None)),

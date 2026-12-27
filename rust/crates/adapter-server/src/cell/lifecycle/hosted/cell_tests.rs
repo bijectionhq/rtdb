@@ -1079,11 +1079,11 @@ async fn a_caller_discards_the_fork_that_it_ordered() {
 async fn a_discard_says_that_its_fork_has_a_filter_and_never_which() {
     use crate::protocol::decode::cell::DecodedFork;
     use rtdb_cell_records::records::ForkRetryKey;
-    use rtdb_history::fork_filter::ForkFilter;
+    use rtdb_history::fork_scope::ForkScopeFilter;
 
     let (api, dispatcher, records) = api_harness();
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("pool-1") };
-    let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "secret-table"), b"secret-place").unwrap();
+    let filter = ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "secret-table"), b"secret-place").unwrap();
     let fork = DecodedFork {
         custody_edep: None, statement: None, audience: None, purpose: rtdb_history::lineage::ForkPurpose::Branch,
         child: Db(Uuid::from_u128(5)), parent: Db(Uuid::from_u128(1)), cut: TerminalCut { position: 7, time_micros: Some(9) },
@@ -1094,7 +1094,7 @@ async fn a_discard_says_that_its_fork_has_a_filter_and_never_which() {
     // The test pool dispatches the preparation but signs no birth.
     api.dispatch(&caller, None, None, Request::Fork(fork.clone())).await.unwrap_err();
     let bob = CallerScope::Pool { principal: "bob".into(), pool: Pool::new("pool-1") };
-    let other = ForkFilter::family(rtdb_value::id::TableRef::new("app", "secret-table"), b"another-place").unwrap();
+    let other = ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "secret-table"), b"another-place").unwrap();
     api.dispatch(&bob, None, None, Request::DiscardFork(DecodedFork { filter: Some(other), ..fork })).await.unwrap();
     let acts = dispatcher.acts.lock();
     let [LifecycleAct::PrepareFork { reservation, .. }, LifecycleAct::DiscardFork { order, target, .. }] = &acts[..]
@@ -1637,7 +1637,7 @@ async fn expiry_answers_only_the_exact_reservation_and_never_orders_a_fork() {
 async fn an_unprepared_discard_resolves_only_under_its_receipt_and_matching_retirement() {
     use crate::{cell::lifecycle::ForkAnswer, protocol::decode::cell::DecodedFork};
     use rtdb_cell_records::records::{ForkDisposition, ForkRetryKey, NamedRecord};
-    use rtdb_history::fork_filter::ForkFilter;
+    use rtdb_history::fork_scope::ForkScopeFilter;
 
     let caller = Lapsed::new().await;
     let api = &caller.before.api;
@@ -1668,7 +1668,7 @@ async fn an_unprepared_discard_resolves_only_under_its_receipt_and_matching_reti
 
     let bob = CallerScope::Pool { principal: "bob".into(), pool: api.pool.clone() };
     assert!(api.dispatch(&bob, None, None, Request::Fork(ask.clone())).await.is_err());
-    let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"subset").unwrap();
+    let filter = ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"subset").unwrap();
     let mut other_key = ask.retry_key.wire_bytes();
     other_key[31] ^= 1;
     for other in [

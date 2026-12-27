@@ -50,7 +50,7 @@ impl DomainRecordKeys {
 
     /// Stages `filter` for the fork child `database` born on `fork`, under the parent's fork family.
     pub(crate) async fn stage_fork_filter(
-        &self, database: uuid::Uuid, fork: &rtdb_fold_persisted::durable_roots::ForkRoot, filter: &rtdb_history::fork_filter::ForkFilter,
+        &self, database: uuid::Uuid, fork: &rtdb_fold_persisted::durable_roots::ForkRoot, filter: &rtdb_history::fork_scope::ForkScopeFilter,
     ) -> Result<([u8; 32], Bytes)> {
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), fork.parent).await?;
         self.log_record_keys(database, founder).stage_fork_filter(birth_address(fork)?, filter).await
@@ -60,7 +60,7 @@ impl DomainRecordKeys {
     /// fork filters no child of that id or the staged ciphertext no longer opens.
     pub async fn open_staged_fork_filter(
         &self, database: uuid::Uuid, fork: &rtdb_fold_persisted::durable_roots::ForkRoot,
-    ) -> Result<Option<rtdb_history::lineage::ForkFilterOpening>> {
+    ) -> Result<Option<rtdb_history::lineage::ForkBirthProof>> {
         let Some(image) = fork.filtered_child(fork.parent, database) else { return Ok(None); };
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), database).await?;
         let opening = self.log_record_keys(database, founder).open_staged_fork_filter(birth_address(fork)?, &image.sealed_filter).await?;
@@ -84,7 +84,7 @@ impl DomainRecordKeys {
 
     /// The fork filter the birth record of `log`'s database carries, opened from its checked ciphertext; `None` for a
     /// database born unfiltered.
-    pub async fn open_fork_filter(&self, log: &rtdb_log::DatabaseLog) -> Result<Option<rtdb_history::lineage::ForkFilterOpening>> {
+    pub async fn open_fork_filter(&self, log: &rtdb_log::DatabaseLog) -> Result<Option<rtdb_history::lineage::ForkBirthProof>> {
         let Some((birth, ciphertext)) = log.fork_birth_ciphertext().await? else { return Ok(None); };
         let database = log.database();
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), database).await?;

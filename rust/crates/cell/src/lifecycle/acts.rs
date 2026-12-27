@@ -17,7 +17,7 @@ use async_trait::async_trait;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_value::census::CensusRegister;
-use rtdb_history::fork_filter::ForkFilter;
+use rtdb_history::fork_scope::ForkScopeFilter;
 use rtdb_history::{lineage::{BirthTerms, ForkPurpose}, succession::Succession};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{AfterApply, Anomaly, AnomalyCategory, Result};
@@ -195,7 +195,7 @@ pub struct PreparedFork {
     pub parent: Db,
     pub cut: TerminalCut,
     pub evidence: Vec<u8>,
-    pub filter: Option<ForkFilter>,
+    pub filter: Option<ForkScopeFilter>,
     pub feed_key: Vec<u8>,
     /// What the child is born with. Attach later binds only an audience with this digest.
     pub admitted: rtdb_history::lineage::AdmittedTerms,
@@ -254,7 +254,7 @@ pub enum BirthPlan {
     /// It keeps `window`, or its parent's where none was asked.
     /// `kept_by` is the restore whose undone head the child keeps. It alone may copy the suspended database it restores.
     Forked {
-        parent: Rebuildable, cut_position: u64, filter: Option<ForkFilter>, window: Option<Duration>, custody_edep: Option<u64>,
+        parent: Rebuildable, cut_position: u64, filter: Option<ForkScopeFilter>, window: Option<Duration>, custody_edep: Option<u64>,
         kept_by: Option<AdmittedRestore>,
     },
     /// The successor of a database declared lost under `evidence`, inheriting its newest durable root.

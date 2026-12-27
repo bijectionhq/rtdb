@@ -3,7 +3,7 @@
 use std::convert::Infallible;
 use std::time::Duration;
 use rtdb_effects::plan::{drive, lent};
-use rtdb_history::fork_filter::ForkFilter;
+use rtdb_history::fork_scope::ForkScopeFilter;
 use rtdb_store::register::Db;
 use rtdb_store::register::{CasOutcome, Tagged};
 use rtdb_value::coord::Lsn;
@@ -14,7 +14,7 @@ use rtdb_value::census::CensusRegister;
 use super::*;
 use rtdb_cell_membership::outcome::Outcome;
 use rtdb_cell_due::due::{Disposition, EndDisposition};
-use rtdb_history::fork_filter::admit_fork_filter;
+use rtdb_history::fork_scope::admit_fork_filter;
 use crate::lifecycle::desk::{GenesisDatabase, IdClaim};
 use rtdb_cell_records::ended_name::{BoundHead, NameNext, name_next};
 use rtdb_cell_records::name::DatabaseName;
@@ -463,7 +463,7 @@ impl LifecycleActs {
         child: Db,
         name: &DatabaseName,
         cut_position: u64,
-        filter: Option<ForkFilter>,
+        filter: Option<ForkScopeFilter>,
         window: Option<Duration>,
         custody_edep: Option<u64>,
     ) -> Result<LifecycleOutcome> {
@@ -488,7 +488,7 @@ impl LifecycleActs {
         child: Db,
         name: &DatabaseName,
         cut_position: u64,
-        filter: Option<ForkFilter>,
+        filter: Option<ForkScopeFilter>,
         window: Option<Duration>,
         custody_edep: Option<u64>,
         kept_by: Option<AdmittedRestore>,

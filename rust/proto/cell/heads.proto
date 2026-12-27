@@ -106,7 +106,7 @@ message ForkFilterOpeningRequest {
 }
 
 message ForkFilterOpening {
-  // Canonical ForkFilter::split_bytes: compact JSON, byte strings as arrays of unsigned integers,
+  // Canonical ForkScopeFilter::split_bytes: compact JSON, byte strings as arrays of unsigned integers,
   // {"entries":[{"table":{"schema":"app","table":"rows"},"selector":{"places":[[...],...]},"ids":{"start":[...],"end":[...]}},
   //             {"table":{...},"selector":{"family":[...]},"ids":null}]}.
   // Entries are 1 to 64, strictly ascending by (table schema, table name, selector, ids), where places sort before a

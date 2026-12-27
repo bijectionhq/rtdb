@@ -14,7 +14,7 @@ pub(super) struct LedgerChange<'a> {
     valid: ValidTime,
 }
 
-fn inherited_table(name: &TableName, table: &Table, filter: &ForkFilter) -> Table {
+fn inherited_table(name: &TableName, table: &Table, filter: &ForkScopeFilter) -> Table {
     let table_ref = name.table_ref();
     let mut next = table.clone();
     let mut rows = RowMap::default();
@@ -44,7 +44,7 @@ fn inherited_table(name: &TableName, table: &Table, filter: &ForkFilter) -> Tabl
 }
 
 impl State {
-    pub(super) fn inherit(&mut self, filter: &ForkFilter) -> Result<()> {
+    pub(super) fn inherit(&mut self, filter: &ForkScopeFilter) -> Result<()> {
         let mut tables = imbl::OrdMap::new();
         for (name, table) in self.tables.iter() {
             let next = inherited_table(name, table, filter);
@@ -68,7 +68,7 @@ impl State {
         Arc::make_mut(&mut self.carries).inherit(filter)
     }
 
-    fn inherit_expiries(&mut self, filter: &ForkFilter) {
+    fn inherit_expiries(&mut self, filter: &ForkScopeFilter) {
         self.expiries = self.expiries.iter().filter(|(_, table, key)| filter.contains(&table.table_ref(), key)).cloned().collect();
         self.expiries_by_table = self.expiries_by_table.iter().filter_map(|(table, entries)| {
             let table_ref = table.table_ref();

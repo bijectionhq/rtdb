@@ -7,7 +7,7 @@ use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, 
 use rtdb_log::physical::Lsn;
 use rtdb_history::frame_header::{ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderInput, commitment::names_decision};
 use rtdb_value::schema::Schema;
-use rtdb_history::{Entry as HistoryEntry, SectionFamily, lineage::{Birth, ForkCatalog, ForkFilterOpening, ForkGenesis}};
+use rtdb_history::{Entry as HistoryEntry, SectionFamily, lineage::{Birth, ForkBirthProof, ForkCatalog, ForkGenesis}};
 use crate::log_entry_step::{self, HoldMask, WalCompactRoute};
 use crate::{record_effect::{Effect, written_units}, transact::{EntryBatch, TransactionRecord}};
 use rtdb_fold_persisted::history::{StagingRootEdit, held_copies_step::HeldCopiesStep};
@@ -83,7 +83,7 @@ pub enum GenesisAppend {
     /// The class and the terms come from the database's registered birth root.
     Created { class: rtdb_history::lineage::DatabaseClass, terms: rtdb_history::lineage::BirthTerms },
     EmptyLoss,
-    Forked { catalog: ForkCatalog, opening: Option<ForkFilterOpening> },
+    Forked { catalog: ForkCatalog, opening: Option<ForkBirthProof> },
     /// A regional replacement's genesis, succeeding its source's declared loss at the certified cut: its birth root is
     /// an imported image of its own, so it names no fork catalog, and its stream is aligned at the cut's version.
     Imported,
@@ -115,7 +115,7 @@ pub enum OpenedBody {
     Imported(rtdb_history::lineage::Imported, HistoryEntry),
     Forked {
         genesis: ForkGenesis,
-        opening: Option<ForkFilterOpening>,
+        opening: Option<ForkBirthProof>,
         sections: HistoryEntry,
     },
     Sections(HistoryEntry),
@@ -191,7 +191,7 @@ impl RecordLog for SegmentLog {
             }
             GenesisAppend::Forked { catalog, opening } => {
                 let (birth, fork, body) = forked_genesis(self, *catalog, opening.as_ref(), &sections)?;
-                (birth, Some(fork), body, opening.as_ref().map(|opening| &opening.filter))
+                (birth, Some(fork), body, opening.as_ref().map(ForkBirthProof::filter))
             }
         };
         GenesisAppend::require_place(lsn, coordinates, entry, birth, fork)?;
@@ -239,7 +239,7 @@ fn empty_loss_birth(log: &SegmentLog) -> Result<rtdb_history::lineage::ForkedBir
 
 /// The birth of a fork with its genesis, and the body of its first frame: the lineage sections before the qualifiers.
 fn forked_genesis(
-    log: &SegmentLog, catalog: ForkCatalog, opening: Option<&ForkFilterOpening>, qualifiers: &HistoryEntry,
+    log: &SegmentLog, catalog: ForkCatalog, opening: Option<&ForkBirthProof>, qualifiers: &HistoryEntry,
 ) -> Result<(Birth, ForkGenesis, HistoryEntry)> {
     let birth = log.fork_birth().ok_or_else(|| Anomaly::from_code(crate::errors::FORK_HEADER, "The fork has no authenticated parent cut"))?;
     let (fork, body) = ForkGenesis::encode(birth, catalog, opening)?;
@@ -547,7 +547,7 @@ pub fn agrees_with_header(
         ),
         (OpenedBody::Forked { genesis, opening, .. }, FrameHeader::Genesis { birth: Birth::Forked(birth), .. }) => Ok(
             *birth == genesis.origin() && birth.child().0 == database.into_bytes()
-                && opening.as_ref().is_none_or(|opening| opening.salt == fork_salt()),
+                && opening.as_ref().is_none_or(|opening| *opening.salt() == fork_salt()),
         ),
         (OpenedBody::Sections(sections), FrameHeader::Continuing(next)) => {
             if matches!(next.time, ContinuingTime::Idle(_)) {
@@ -951,16 +951,16 @@ mod tests {
 
     #[test]
     fn opened_fork_requires_the_salt_derived_from_its_record() {
-        use rtdb_history::lineage::{FilterDigest, ForkOrigin, ForkPoint, ForkedBirth, fork_filter_digest};
-        use {rtdb_history::fork_filter::ForkFilter, rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp}};
+        use rtdb_history::lineage::{ForkOrigin, ForkPoint, ForkedBirth};
+        use {rtdb_history::fork_scope::ForkScopeFilter, rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp}};
 
         let database = uuid::Uuid::from_u128(1);
-        let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap();
-        let opening = ForkFilterOpening { salt: [2; 32], filter };
+        let filter = ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap();
+        let opening = ForkBirthProof::new(filter, [2; 32]);
         let filtered = ForkedBirth::new(database.into(), ForkOrigin::Branch {
             from: ForkPoint {
                 cut: TimedCut { basis: Cut::new([2; 16], 4), system_time: Timestamp(10) },
-                filter: Some(FilterDigest(fork_filter_digest(&opening.salt, &opening.filter).unwrap())),
+                filter: Some(opening.digest().unwrap()),
             },
         }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
         let catalog = ForkCatalog { through: rtdb_value::coord::Lsn(4), root: [6; 32], cap_time: None };
@@ -973,7 +973,7 @@ mod tests {
 
     #[tokio::test]
     async fn only_a_fork_at_a_point_is_sealed_above_its_log_position() {
-        use rtdb_history::lineage::{FilterDigest, ForkOrigin, ForkPoint, ForkedBirth, fork_filter_digest};
+        use rtdb_history::lineage::{FilterDigest, ForkOrigin, ForkPoint, ForkedBirth};
         use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
 
         let database = uuid::Uuid::from_u128(1);
@@ -993,10 +993,10 @@ mod tests {
         // A child of a line that an import began starts above its log position, filtered or not. Its genesis passes the checks
         // and reaches sealing, which this unprotected log refuses for another reason.
         let opening = {
-            use rtdb_history::fork_filter::ForkFilter;
-            ForkFilterOpening { salt: [2; 32], filter: ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap() }
+            use rtdb_history::fork_scope::ForkScopeFilter;
+            ForkBirthProof::new(ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap(), [2; 32])
         };
-        log.set_fork_birth(at_point(Some(FilterDigest(fork_filter_digest(&opening.salt, &opening.filter).unwrap()))), None);
+        log.set_fork_birth(at_point(Some(opening.digest().unwrap())), None);
         let filtered = GenesisAppend::Forked { catalog, opening: Some(opening) };
         let error = log.encode_genesis(Lsn(5), FrameCoordinates::aligned(7), &mut entry(), &filtered).await.unwrap_err();
         assert_ne!(error.code.name, "rtdb.log/plain-commitment", "a filtered child's line above its log position");

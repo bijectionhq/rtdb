@@ -26,7 +26,7 @@ pub use fork_genesis::{ForkCatalog, ForkGenesis};
 pub use imported::Imported;
 pub use audience::Audience;
 pub use statement::{AdmittedDigest, AdmittedTerms, AudienceDigest, AudienceSalt, AudienceSeed, BirthStatement, BirthTerms};
-use crate::fork_filter::ForkFilter;
+use crate::fork_filter::ForkScopeFilter;
 use fork_pins::PinnedRoot;
 use fork_wire::{ForkCatalogRecord, ForkFilterOpeningRecord, ForkMaterializedRecord, ForkPinnedRecord, ForkReleasedRecord};
 pub use restore::{KeptFork, RestoreCutProof, RestoreScopeChange, Restored, RestoredCutSeal, restore_cap_time_micros};
@@ -76,33 +76,49 @@ impl From<[u8; 32]> for FilterDigest {
     }
 }
 
-/// The clear filter and its derived opening salt for a signed fork point.
+/// Shows which filter a signed fork point was narrowed by: the clear filter with the salt of its digest.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ForkFilterOpening {
-    pub filter: ForkFilter,
-    pub salt: [u8; 32],
+pub struct ForkBirthProof {
+    filter: ForkScopeFilter,
+    salt: [u8; 32],
 }
 
-impl ForkFilterOpening {
+impl ForkBirthProof {
+    /// `salt` is the one that [`fork_filter_salt`] derives, never the salt of the birth record itself.
+    pub fn new(filter: ForkScopeFilter, salt: [u8; 32]) -> Self { Self { filter, salt } }
+
+    /// The proof that [`Self::canonical_filter`] and [`Self::salt`] were taken from. Refuses any other form of the filter.
+    pub fn from_canonical(filter: &[u8], salt: [u8; 32]) -> Result<Self> {
+        Ok(Self { filter: ForkScopeFilter::from_split_bytes(filter)?, salt })
+    }
+
+    pub fn filter(&self) -> &ForkScopeFilter { &self.filter }
+
+    pub fn into_filter(self) -> ForkScopeFilter { self.filter }
+
+    pub fn canonical_filter(&self) -> Result<Vec<u8>> { self.filter.split_bytes() }
+
+    pub fn salt(&self) -> &[u8; 32] { &self.salt }
+
     pub fn verifies(&self, digest: FilterDigest) -> Result<bool> {
         Ok(digest == self.digest()?)
     }
 
-    fn digest(&self) -> Result<FilterDigest> { Ok(FilterDigest(fork_filter_digest(&self.salt, &self.filter)?)) }
+    pub fn digest(&self) -> Result<FilterDigest> { Ok(FilterDigest(fork_filter_digest(&self.salt, &self.filter)?)) }
 }
 
-impl Schema for ForkFilterOpening {
+impl Schema for ForkBirthProof {
     const NAME: &'static str = FORK_FILTER_OPENING_NAME;
     const ID: SchemaId = FORK_FILTER_OPENING_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        Ok(ForkFilterOpeningRecord { salt: self.salt, filter: &self.filter.split_bytes()? }.encode())
+        Ok(ForkFilterOpeningRecord { salt: self.salt, filter: &self.canonical_filter()? }.encode())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let opening = ForkFilterOpeningRecord::decode(bytes)
             .map_err(|error| invalid(format!("A fork-filter opening does not decode: {error}")))?;
-        Ok(Self { salt: opening.salt, filter: ForkFilter::from_split_bytes(opening.filter)? })
+        Self::from_canonical(opening.filter, opening.salt)
     }
 }
 
@@ -192,7 +208,7 @@ impl Schema for ForkMaterialized {
 }
 
 impl ForkGenesis {
-    pub fn encode(origin: ForkedBirth, catalog: ForkCatalog, opening: Option<&ForkFilterOpening>) -> Result<(Self, Entry)> {
+    pub fn encode(origin: ForkedBirth, catalog: ForkCatalog, opening: Option<&ForkBirthProof>) -> Result<(Self, Entry)> {
         let genesis = Self::check(origin, catalog, shown(opening)?)?;
         let mut sections = vec![Framed::encode(&catalog)?];
         if let Some(opening) = opening {
@@ -201,9 +217,9 @@ impl ForkGenesis {
         Ok((genesis, Entry::new(sections)?))
     }
 
-    pub fn decode(origin: ForkedBirth, body: &Entry) -> Result<(Self, Option<ForkFilterOpening>)> {
+    pub fn decode(origin: ForkedBirth, body: &Entry) -> Result<(Self, Option<ForkBirthProof>)> {
         let catalog = body.section(ForkCatalog::NAME).ok_or_else(|| invalid("A fork genesis requires its catalog"))?.decode()?;
-        let opening: Option<ForkFilterOpening> = body.section(ForkFilterOpening::NAME).map(|section| section.decode()).transpose()?;
+        let opening: Option<ForkBirthProof> = body.section(ForkBirthProof::NAME).map(|section| section.decode()).transpose()?;
         if !crate::frame_header::commitment::genesis_section_count_valid(body.sections().len(), opening.is_some()) {
             return Err(invalid("A fork genesis contains an unexpected section"));
         }
@@ -212,7 +228,7 @@ impl ForkGenesis {
     }
 }
 
-fn shown(opening: Option<&ForkFilterOpening>) -> Result<Option<FilterDigest>> { opening.map(ForkFilterOpening::digest).transpose() }
+fn shown(opening: Option<&ForkBirthProof>) -> Result<Option<FilterDigest>> { opening.map(ForkBirthProof::digest).transpose() }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::INVALID_BIRTH)))]
 fn imported_catalog() -> Anomaly { invalid("An imported genesis cannot carry a fork catalog") }
@@ -230,7 +246,7 @@ pub fn fork_filter_salt(record_salt: &[u8; 32]) -> [u8; 32] {
     hash(b"rtdb/fork-filter-salt/v1\0", &[record_salt])
 }
 
-pub fn fork_filter_digest(salt_f: &[u8; 32], filter: &ForkFilter) -> Result<[u8; 32]> {
+pub fn fork_filter_digest(salt_f: &[u8; 32], filter: &ForkScopeFilter) -> Result<[u8; 32]> {
     Ok(hash(b"rtdb/fork-filter/v3\0", &[salt_f, &filter.split_bytes()?]))
 }
 
@@ -366,9 +382,9 @@ mod tests {
     #[test]
     fn fork_genesis_decodes_only_its_catalog_and_the_signed_filter_opening() {
         let salt = fork_filter_salt(&[1; 32]);
-        let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap();
-        let opening = ForkFilterOpening { filter, salt };
-        let digest = FilterDigest(fork_filter_digest(&salt, &opening.filter).unwrap());
+        let filter = ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap();
+        let opening = ForkBirthProof::new(filter, salt);
+        let digest = FilterDigest(fork_filter_digest(&salt, opening.filter()).unwrap());
         let cut = TimedCut { basis: Cut::new([2; 16], 4), system_time: Timestamp(10) };
         let filtered = ForkedBirth::new(DatabaseId([3; 16]), ForkOrigin::Branch {
             from: ForkPoint { cut, filter: Some(digest) },
@@ -386,12 +402,12 @@ mod tests {
         let mut sections = entry.sections().to_vec();
         sections.push(Framed::encode(&Birth::Forked(filtered)).unwrap());
         assert!(ForkGenesis::decode(filtered, &Entry::new(sections).unwrap()).is_err());
-        let wrong_salt = ForkFilterOpening { salt: [2; 32], ..opening.clone() };
+        let wrong_salt = ForkBirthProof::new(opening.filter().clone(), [2; 32]);
         assert!(ForkGenesis::encode(filtered, catalog, Some(&wrong_salt)).is_err());
         let wrong_cut = ForkCatalog { cap_time: Some(11), ..catalog };
         assert!(ForkGenesis::encode(filtered, wrong_cut, Some(&opening)).is_err());
-        let missing_salt = proto::ForkFilterOpening { salt: None, filter: Some(opening.filter.split_bytes().unwrap()) };
-        assert!(ForkFilterOpening::try_decode(&missing_salt.encode_to_vec()).is_err());
+        let missing_salt = proto::ForkFilterOpening { salt: None, filter: Some(opening.canonical_filter().unwrap()) };
+        assert!(ForkBirthProof::try_decode(&missing_salt.encode_to_vec()).is_err());
     }
 
     /// Prost writes the same bytes, so it stays the independent reading of the `.proto` files.
@@ -410,9 +426,9 @@ mod tests {
                 );
             }
         }
-        let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap();
+        let filter = ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap();
         let clear = filter.split_bytes().unwrap();
-        same(ForkFilterOpening { filter, salt: [5; 32] }, proto::ForkFilterOpening { salt: Some(vec![5; 32]), filter: Some(clear) });
+        same(ForkBirthProof::new(filter, [5; 32]), proto::ForkFilterOpening { salt: Some(vec![5; 32]), filter: Some(clear) });
         same(
             ForkPinned::new(DatabaseId([6; 16]), Lsn(300), [7; 32]),
             proto::ForkPinned { child: Some(vec![6; 16]), at: Some(300), root: Some(vec![7; 32]) },

@@ -1498,7 +1498,7 @@ impl Node {
         parent: Db,
         child_name: &str,
         cut_position: Option<u64>,
-        filter: Option<rtdb_history::fork_filter::ForkFilter>,
+        filter: Option<rtdb_history::fork_scope::ForkScopeFilter>,
     ) -> Result<(Db, Vec<u8>)> {
         let cut = match (cut_position, self.seats().held(parent)) {
             (Some(position), _) => position,

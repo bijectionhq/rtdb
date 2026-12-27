@@ -565,8 +565,8 @@ impl BoundHeads {
             self.directory_release(id, &pool).await?
         };
         Ok((proto::ForkFilterOpening {
-            canonical_filter: opening.filter.split_bytes().map_err(|error| refusal(&error))?.into(),
-            salt: Bytes::copy_from_slice(&opening.salt),
+            canonical_filter: opening.canonical_filter().map_err(|error| refusal(&error))?.into(),
+            salt: Bytes::copy_from_slice(opening.salt()),
         }, release))
     }
 

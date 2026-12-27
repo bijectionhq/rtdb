@@ -909,7 +909,7 @@ async fn an_uncheckpointed_fork_loss_keeps_the_selected_parent_prefix_on_wake() 
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_filtered_loss_signs_the_selected_time_before_the_parent_checkpoint() {
-    use rtdb_history::fork_filter::ForkFilter;
+    use rtdb_history::fork_scope::ForkScopeFilter;
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -919,7 +919,7 @@ async fn a_filtered_loss_signs_the_selected_time_before_the_parent_checkpoint() 
     node.put_fork_docs(parent, &[(&[1, 0, b'a'], b"id", "after cut")], false).await.unwrap();
     let (_, later) = node.put_recorded(parent, &[(2, "checkpoint")]).await.unwrap();
     assert!(later > time);
-    let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "fork_docs"), &[1]).unwrap();
+    let filter = ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "fork_docs"), &[1]).unwrap();
     let (child, _) = node.fork(parent, "child", Some(position), Some(filter)).await.unwrap();
     node.put(child, &[(3, "lost")]).await.unwrap();
     let keepers: Vec<_> = segment_members(node.log(), child).await.unwrap().into_iter().take(2).collect();
@@ -4377,7 +4377,7 @@ async fn discard_of_an_unsigned_fork_fences_the_child_root_lsn() {
 async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     use rtdb_cell::head_evidence::{ConfirmedKind, ParkedEvidence};
     use rtdb_value::coord::TerminalCut;
-    use {rtdb_history::lineage::restore::RestoreCutProof, rtdb_history::fork_filter::ForkFilter, rtdb_log::sealed_frame::SealedBirth};
+    use {rtdb_history::lineage::restore::RestoreCutProof, rtdb_history::fork_scope::ForkScopeFilter, rtdb_log::sealed_frame::SealedBirth};
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -4392,11 +4392,11 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     // The rows of app.fork_docs at place "patient" with ids in [id-start, id-stop).
     let start = b"id-start";
     let end = b"id-stop";
-    let filter = ForkFilter::new(vec![rtdb_history::fork_filter::ForkFilterEntry::new(
+    let filter = ForkScopeFilter::builder().select_ids(
         rtdb_value::id::TableRef::new("app", "fork_docs"),
         rtdb_value::place::Selector::Places([b"patient".to_vec()].into()),
-        Some(rtdb_history::fork_filter::ForkIdRange::new(start.to_vec(), Some(end.to_vec())).unwrap()),
-    ).unwrap()]).unwrap();
+        start.to_vec(), Some(end.to_vec()),
+    ).unwrap().build().unwrap();
     let desk = cell.fork_desk(&node).await.unwrap();
     let (outcome, reservation) = desk.prepare("parent", child, PreparedFork {
         reservation: [3; 32],
@@ -4436,9 +4436,9 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     }
 
     let opening = node.storage().record_keys().open_fork_filter(&log).await.unwrap().unwrap();
-    assert_eq!(opening.filter, filter);
+    assert_eq!(*opening.filter(), filter);
     assert!(opening.verifies(header.birth().unwrap().filter_digest().unwrap()).unwrap());
-    assert!(!bytes.windows(opening.salt.len()).any(|part| part == opening.salt.as_slice()));
+    assert!(!bytes.windows(opening.salt().len()).any(|part| part == opening.salt().as_slice()));
 
     node.park(child).await.unwrap();
     assert!(node.storage().record_keys().open_fork_filter(&log).await.unwrap().is_none());
@@ -4667,7 +4667,7 @@ async fn a_fork_that_no_writer_opened_ends_at_the_head_that_the_refused_order_wa
 // Must NOT happen: an end without a seal, an end over a write that no child has, or a counter that nobody owes any more.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_split_ends_an_awake_parent_past_the_cut_unless_it_was_written_to() {
-    use rtdb_history::{fork_filter::ForkFilter, frame_facts::AlignedFacts};
+    use rtdb_history::{fork_scope::ForkScopeFilter, frame_facts::AlignedFacts};
     use rtdb_log::sealed_frame::SealedBirth;
 
     let cell = Cell::new();
@@ -4679,7 +4679,7 @@ async fn a_split_ends_an_awake_parent_past_the_cut_unless_it_was_written_to() {
         let (position, time) = node.put_recorded(parent, &[(1, "closing")]).await.unwrap();
         let mut split_children = Vec::new();
         for (half, family) in [("left", 1u8), ("right", 2)] {
-            let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "fork_docs"), &[family]).unwrap();
+            let filter = ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "fork_docs"), &[family]).unwrap();
             let (child, birth) = node.fork(parent, &format!("{name}{half}"), Some(position), Some(filter)).await.unwrap();
             assert!(SealedBirth::births_range(&birth, child.0.into_bytes(), &AlignedFacts).unwrap(), "Control reads it as a range");
             assert!(!SealedBirth::births_range(&birth, parent.0.into_bytes(), &AlignedFacts).unwrap());
@@ -4790,7 +4790,7 @@ async fn a_fork_at_an_old_cut_inside_a_dropped_segment_carries_its_exact_seal() 
 async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires() {
     use rtdb_log::{restorable_floor::RestorableFloor, sealed_frame::SealedBirth};
     use rtdb_value::coord::TerminalCut;
-    use {rtdb_history::fork_filter::ForkFilter, rtdb_value::error::{CUT_RETIRED, CUT_UNSEALABLE}};
+    use {rtdb_history::fork_scope::ForkScopeFilter, rtdb_value::error::{CUT_RETIRED, CUT_UNSEALABLE}};
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -4820,7 +4820,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
     let sealed = log.head().await.unwrap();
     assert_eq!(RestorableFloor::from_head(&sealed).unwrap(), floor);
 
-    let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "fork_docs"), &[1]).unwrap();
+    let filter = ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "fork_docs"), &[1]).unwrap();
     let fork = |cut, evidence| PreparedFork {
         reservation: [3; 32],
         retry_digest: [1; 32],
@@ -4857,7 +4857,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
     assert_eq!((point.cut.basis.database.0, header.child().0, point.cut.basis.version.0, point.time_micros()),
         (parent.0.into_bytes(), child.0.into_bytes(), position, Some(time)));
     let opening = node.storage().record_keys().open_fork_filter(&node.log().database(child.0)).await.unwrap().unwrap();
-    assert_eq!(opening.filter, filter);
+    assert_eq!(*opening.filter(), filter);
     assert!(opening.verifies(point.filter.unwrap()).unwrap());
     let source = rtdb_cell_records::records::ForkSource { parent, cut };
     let attached = desk.attach(child, "filtered", reservation, source, b"retained-fork").await.unwrap();

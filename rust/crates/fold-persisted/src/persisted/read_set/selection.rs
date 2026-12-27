@@ -52,7 +52,7 @@ impl SelectedPlaces {
 /// What a filtered fork's read of one table selects by.
 #[derive(Clone, Copy)]
 pub(super) struct Filtered<'a> {
-    pub(super) filter: &'a ForkFilter,
+    pub(super) filter: &'a ForkScopeFilter,
     /// The labels that the batch times keep.
     pub(super) labels: &'a SelectedLabels,
     /// The places of the rows selected so far.
@@ -82,7 +82,7 @@ enum Kind<'a> {
 
 /// The choice of one table's events under a filter.
 pub(super) struct Selector<'a> {
-    filter: &'a ForkFilter,
+    filter: &'a ForkScopeFilter,
     table: &'a TableRef,
     kind: Kind<'a>,
     places: BTreeMap<Iid, PlaceEntry<'a>>,
@@ -130,7 +130,7 @@ impl<'a> Selector<'a> {
         Ok(match &self.kind {
             Kind::Definitions => {
                 let defined = crate::typed_definition::decode_definition(cells)?.def.table.table_ref();
-                self.filter.entries().iter().any(|entry| entry.table == defined)
+                self.filter.names_table(&defined)
             }
             Kind::Rows => key.is_some_and(|key| self.filter.contains(self.table, key)),
             Kind::Entries(index, data) => key.and_then(|key| index.row_of(key)).is_some_and(|row| self.filter.contains(data, &row)),
@@ -173,7 +173,7 @@ fn weigh_place<'a>(
 }
 
 /// Whether the version `event` of a place's entry names a row of `data` that `filter` selects.
-fn names_selected(filter: &ForkFilter, data: &TableRef, event: &StoredEvent) -> bool {
+fn names_selected(filter: &ForkScopeFilter, data: &TableRef, event: &StoredEvent) -> bool {
     let StoredOperation::Put(cells) = &event.operation else { return false };
     selection_step::selects_row(binary_cell(cells.get(ROW_CELL)).map(|row| filter.contains(data, row)))
 }

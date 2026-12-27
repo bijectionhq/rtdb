@@ -15,7 +15,7 @@ use rtdb_fold_persisted::{
     live::coverage::{Cover, Covered},
     persisted::{AccountedRows, SelectedLabels, SelectedPlaces},
 };
-use rtdb_history::fork_filter::ForkFilter;
+use rtdb_history::fork_scope::ForkScopeFilter;
 use rtdb_unit_store::{publication::UploadTag, unit_store::LineageStore};
 use rtdb_value::{coord::{DatabaseId, Lsn, TimedCut as Cut, Version}, error::{Anomaly, Result}, object::ObjectRef, timestamp::Timestamp};
 use uuid::Uuid;
@@ -32,14 +32,14 @@ type Definitions = BTreeMap<rtdb_typed::model::TableName, rtdb_typed::model::Def
 pub(super) enum Selection<'a> {
     /// A filtered fork's selected rows, whose census the child is born with, and the labels its batches keep: those of its
     /// selected samples when the image is begun, and of its selected rows as each table is written.
-    Filter(&'a ForkFilter, &'a mut census::MaterializedCensus, SelectedLabels),
+    Filter(&'a ForkScopeFilter, &'a mut census::MaterializedCensus, SelectedLabels),
     /// Every row: a regional replacement's imported image, or a writerless boundary root of the database itself, whose
     /// census its fold already carries.
     Whole,
 }
 
 impl<'a> Selection<'a> {
-    fn fork_filter(&self) -> Option<&'a ForkFilter> {
+    fn fork_filter(&self) -> Option<&'a ForkScopeFilter> {
         match self {
             Self::Filter(filter, ..) => Some(*filter),
             Self::Whole => None,
@@ -171,7 +171,7 @@ impl<'a> Projection<'a> {
 
     /// The typed definitions the birth carries, whose indexes' sections each birth file carries (wave 46 I1).
     async fn definitions(
-        &self, head: &HeadState, tables: &BTreeSet<rtdb_value::id::TableRef>, filter: Option<&ForkFilter>, cut: Cut,
+        &self, head: &HeadState, tables: &BTreeSet<rtdb_value::id::TableRef>, filter: Option<&ForkScopeFilter>, cut: Cut,
     ) -> Result<Definitions> {
         let registry = rtdb_tx::typed::cells::definitions();
         if !tables.contains(&registry) {
@@ -205,7 +205,7 @@ impl<'a> Projection<'a> {
 
     /// The written image, once its files hold every live row and batch time of its cut and its catalog names only them.
     async fn seal(
-        &self, head: &HeadState, filter: Option<&ForkFilter>, empty: BoundedCatalog,
+        &self, head: &HeadState, filter: Option<&ForkScopeFilter>, empty: BoundedCatalog,
         Birth { cut, catalog, rewritten, stored, .. }: Birth<'_>,
     ) -> Result<Rebuilt<'a>> {
         let covered = match filter {
@@ -231,7 +231,7 @@ impl<'a> Projection<'a> {
 
     /// One table's rows at `cut`: those `filter` selects, where an index entry goes with the row it names, or every row.
     async fn rows(
-        &self, head: &HeadState, table: &rtdb_value::id::TableRef, filter: Option<&ForkFilter>, places: &SelectedPlaces, cut: Cut,
+        &self, head: &HeadState, table: &rtdb_value::id::TableRef, filter: Option<&ForkScopeFilter>, places: &SelectedPlaces, cut: Cut,
     ) -> Result<AccountedRows> {
         use rtdb_fold_persisted::persisted::{filtered_fork_rows, whole_rows_at_cut};
 

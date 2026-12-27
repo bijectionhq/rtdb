@@ -6479,7 +6479,7 @@ async fn adapter_read_tracks_census_register_identity_across_edits_and_historica
 #[tokio::test]
 async fn adapter_read_inherits_census_register_identity_for_native_and_filtered_forks() {
     use rtdb_value::census::{CensusGroup, CensusRegister};
-    use rtdb_history::fork_filter::ForkFilter;
+    use rtdb_history::fork_scope::ForkScopeFilter;
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = HostedCell::new({
@@ -6524,7 +6524,7 @@ async fn adapter_read_inherits_census_register_identity_for_native_and_filtered_
     assert_eq!((past_read.register.version(), past_read.register.digest()), (r1.version(), r1.digest()));
 
     // Filtered fork at the pre-edit cut inherits R1; filtered fork at the post-edit cut inherits R2.
-    let filter = ForkFilter::family(rtdb_value::id::TableRef::new("public", "kv"), b"a").unwrap();
+    let filter = ForkScopeFilter::family(rtdb_value::id::TableRef::new("public", "kv"), b"a").unwrap();
     for (child, cut, expected) in [
         (filtered_before_edit, cut1, &r1),
         (filtered_after_edit, cut2, &r2),

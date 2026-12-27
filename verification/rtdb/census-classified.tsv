@@ -19077,15 +19077,21 @@ rust/crates/history/src/fence_evidence.rs	resolve	shell	compares the target; fen
 rust/crates/history/src/fence_evidence.rs	stands	shell	compares the fields of an order; fence_evidence_w29_step::order_stands decides
 rust/crates/history/src/fence_evidence.rs	verify	shell	FencedCheckpoint::bind decides the coordinates, and Logkeeper authenticates the evidence of the bound checkpoint in the cell asked for.
 rust/crates/history/src/fence_evidence.rs	verify_unborn	shell	Opens the canonical Logkeeper unborn fence and compares its identity and both commitments with the order.
-rust/crates/history/src/fork_filter.rs	admit_fork_filter	shell	serde JSON and slice/iterator wrapper delegating filter invariants to contracted ForkIdRange/ForkFilterEntry/ForkFilter::check
-rust/crates/history/src/fork_filter.rs	admits	shell	serde JSON and slice/iterator wrapper delegating filter invariants to contracted ForkIdRange/ForkFilterEntry/ForkFilter::check
-rust/crates/history/src/fork_filter.rs	admits_summary	shell	serde JSON and slice/iterator wrapper delegating filter invariants to contracted ForkIdRange/ForkFilterEntry/ForkFilter::check
+rust/crates/history/src/fork_filter.rs	admit_fork_filter	shell	serde JSON and slice/iterator wrapper delegating filter invariants to contracted ForkIdRange/ForkFilterEntry/ForkScopeFilter::check
+rust/crates/history/src/fork_filter.rs	admits	shell	serde JSON and slice/iterator wrapper delegating filter invariants to contracted ForkIdRange/ForkFilterEntry/ForkScopeFilter::check
+rust/crates/history/src/fork_filter.rs	admits_summary	shell	serde JSON and slice/iterator wrapper delegating filter invariants to contracted ForkIdRange/ForkFilterEntry/ForkScopeFilter::check
 rust/crates/history/src/fork_filter.rs	contains	shell	splits the storage key and passes its place and id to admits; a key without a place is not selected
-rust/crates/history/src/fork_filter.rs	family	shell	serde JSON and slice/iterator wrapper delegating filter invariants to contracted ForkIdRange/ForkFilterEntry/ForkFilter::check
-rust/crates/history/src/fork_filter.rs	from_split_bytes	shell	serde JSON and slice/iterator wrapper delegating filter invariants to contracted ForkIdRange/ForkFilterEntry/ForkFilter::check
+rust/crates/history/src/fork_filter.rs	family	shell	serde JSON and slice/iterator wrapper delegating filter invariants to contracted ForkIdRange/ForkFilterEntry/ForkScopeFilter::check
+rust/crates/history/src/fork_filter.rs	from_split_bytes	shell	serde JSON and slice/iterator wrapper delegating filter invariants to contracted ForkIdRange/ForkFilterEntry/ForkScopeFilter::check
+rust/crates/history/src/fork_filter.rs	names_table	shell	compares the table of each entry
 rust/crates/history/src/fork_filter.rs	selects_place	shell	compares the table and consults the selector before projecting place admission
-rust/crates/history/src/fork_filter.rs	split_bytes	shell	serde JSON and slice/iterator wrapper delegating filter invariants to contracted ForkIdRange/ForkFilterEntry/ForkFilter::check
+rust/crates/history/src/fork_filter.rs	split_bytes	shell	serde JSON and slice/iterator wrapper delegating filter invariants to contracted ForkIdRange/ForkFilterEntry/ForkScopeFilter::check
 rust/crates/history/src/fork_filter.rs	try_from	shell	check decides; open callees: check (this file)
+rust/crates/history/src/fork_scope.rs	build	shell	hands the selection to ForkFilterEntry::new and ForkScopeFilter::new, whose contracted checks decide
+rust/crates/history/src/fork_scope.rs	builder	shell	hands the selection to ForkFilterEntry::new and ForkScopeFilter::new, whose contracted checks decide
+rust/crates/history/src/fork_scope.rs	select	shell	hands the selection to ForkFilterEntry::new and ForkScopeFilter::new, whose contracted checks decide
+rust/crates/history/src/fork_scope.rs	select_ids	shell	hands the selection to ForkFilterEntry::new and ForkScopeFilter::new, whose contracted checks decide
+rust/crates/history/src/fork_scope.rs	with	shell	hands the selection to ForkFilterEntry::new and ForkScopeFilter::new, whose contracted checks decide
 rust/crates/history/src/frame_facts.rs	birth	shell	require_aligned decides; open callees: require_aligned (this file), birth (history/src/certificate.rs or history/src/frame_header.rs)
 rust/crates/history/src/frame_facts.rs	clock	shell	FrameHeader projection wrapper delegating extension and coordinate checks to frame_header::{header,coordinates}
 rust/crates/history/src/frame_facts.rs	fence_time	shell	FrameHeader projection wrapper delegating extension and coordinate checks to frame_header::{header,coordinates}
@@ -19209,15 +19215,21 @@ rust/crates/history/src/history_pin.rs	settling_key	shell	Anomaly formatting, SH
 rust/crates/history/src/history_pin.rs	starting	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	starting_for	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
 rust/crates/history/src/history_pin.rs	window_refusal	shell	Anomaly formatting, SHA-256 naming, and collection adapter delegating pin rules to pin_charge and contracted history_pin steps
+rust/crates/history/src/lineage.rs	canonical_filter	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
 rust/crates/history/src/lineage.rs	decode	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
 rust/crates/history/src/lineage.rs	digest	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
 rust/crates/history/src/lineage.rs	encode	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
+rust/crates/history/src/lineage.rs	filter	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
 rust/crates/history/src/lineage.rs	fork_filter_digest	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
 rust/crates/history/src/lineage.rs	fork_filter_salt	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
+rust/crates/history/src/lineage.rs	from_canonical	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
 rust/crates/history/src/lineage.rs	hash	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
 rust/crates/history/src/lineage.rs	imported_catalog	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
+rust/crates/history/src/lineage.rs	into_filter	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
 rust/crates/history/src/lineage.rs	invalid	shell	answers the one INVALID_BIRTH anomaly of its refusal, as its contract states; the checks of fork_genesis, birth and fork_wire decide when it is raised
+rust/crates/history/src/lineage.rs	new	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
 rust/crates/history/src/lineage.rs	own_history	shell	answers the one INVALID_BIRTH anomaly of its refusal, as its contract states; the checks of fork_genesis, birth and fork_wire decide when it is raised
+rust/crates/history/src/lineage.rs	salt	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
 rust/crates/history/src/lineage.rs	shown	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
 rust/crates/history/src/lineage.rs	try_decode	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
 rust/crates/history/src/lineage.rs	unfit_import	shell	answers the one INVALID_BIRTH anomaly of its refusal, as its contract states; the checks of fork_genesis, birth and fork_wire decide when it is raised
@@ -41355,7 +41367,7 @@ rust/crates/writer/src/pipeline/fork.rs	filter_overtaken	shell	builds one fixed 
 rust/crates/writer/src/pipeline/fork.rs	filtered_birth	shell	owes_staging decides; opens the parent at the cut and acquires the copy
 rust/crates/writer/src/pipeline/fork.rs	filtered_meta	shell	projects the census and the series into the fold of the child
 rust/crates/writer/src/pipeline/fork.rs	filtered_root	shell	next_write decides whether another write starts; writes the image until no erase overtakes it
-rust/crates/writer/src/pipeline/fork.rs	filtered_series	shell	ForkFilter::admits decides; keeps the admitted series and events
+rust/crates/writer/src/pipeline/fork.rs	filtered_series	shell	ForkScopeFilter::admits decides; keeps the admitted series and events
 rust/crates/writer/src/pipeline/fork.rs	folded_birth_deadlines	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/fork.rs	folded_fork_birth	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/fork.rs	fork_cold	shell	checks the window, then takes the cold point and the shared birth

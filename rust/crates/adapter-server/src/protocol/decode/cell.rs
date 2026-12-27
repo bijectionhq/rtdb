@@ -891,7 +891,7 @@ pub struct DecodedFork {
     pub child: Db,
     pub parent: Db,
     pub cut: TerminalCut,
-    pub filter: Option<rtdb_history::fork_filter::ForkFilter>,
+    pub filter: Option<rtdb_history::fork_scope::ForkScopeFilter>,
     pub mode: Option<proto::ForkMode>,
     pub feed_key: Vec<u8>,
     pub retry_key: ForkRetryKey,
@@ -955,33 +955,33 @@ fn decode_fork_metadata(
     Ok((retry_key, statement, audience))
 }
 
-fn decode_fork_filter(entries: &[proto::ForkFilterEntry]) -> Result<rtdb_history::fork_filter::ForkFilter, Status> {
-    require(entries.len() <= rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES, "adapter fork filter admits at most 64 entries")?;
+fn decode_fork_filter(entries: &[proto::ForkFilterEntry]) -> Result<rtdb_history::fork_scope::ForkScopeFilter, Status> {
+    require(entries.len() <= rtdb_history::fork_scope::MAX_FORK_FILTER_ENTRIES, "adapter fork filter admits at most 64 entries")?;
     fork_filter(entries).map_err(|error| invalid_request_status(error.message.unwrap_or_default()))
 }
 
 /// The fork filter wire entries carry, in canonical sorted order: each a table, a selector and an optional id range.
-fn fork_filter(entries: &[proto::ForkFilterEntry]) -> rtdb_value::error::Result<rtdb_history::fork_filter::ForkFilter> {
-    use rtdb_history::fork_filter::{ForkFilter, ForkFilterEntry, ForkIdRange};
+fn fork_filter(entries: &[proto::ForkFilterEntry]) -> rtdb_value::error::Result<rtdb_history::fork_scope::ForkScopeFilter> {
     use rtdb_value::id::TableRef;
 
     let invalid = |message: &str| Anomaly::from_code(rtdb_history::errors::FORK_RANGE, message.to_owned());
-    let entries = entries
-        .iter()
-        .map(|entry| {
-            let table = entry.table.as_ref().ok_or_else(|| invalid("A fork filter entry must name a table"))?;
-            let selector = selector(entry.selector.as_ref()).map_err(invalid)?;
-            let lost = |refused: Refused| invalid(&refused.to_string());
-            let ids = limit_of("fork.entry.ids", carried::entry_ids(entry)).map_err(lost)?.map(|range| {
+    let lost = |refused: Refused| invalid(&refused.to_string());
+    let mut filter = rtdb_history::fork_scope::ForkScopeFilter::builder();
+    for entry in entries {
+        let table = entry.table.as_ref().ok_or_else(|| invalid("A fork filter entry must name a table"))?;
+        let table = TableRef::new(&table.schema, &table.name);
+        let selector = selector(entry.selector.as_ref()).map_err(invalid)?;
+        filter = match limit_of("fork.entry.ids", carried::entry_ids(entry)).map_err(lost)? {
+            Some(range) => {
                 let IdsForm { start, end } = carried::id_range(range);
                 let start = present("fork.entry.ids.start", start).map_err(lost)?;
                 let end = limit_of("fork.entry.ids.end", end).map_err(lost)?;
-                ForkIdRange::new(start.to_vec(), end.map(<[u8]>::to_vec))
-            }).transpose()?;
-            ForkFilterEntry::new(TableRef::new(&table.schema, &table.name), selector, ids)
-        })
-        .collect::<rtdb_value::error::Result<Vec<_>>>()?;
-    ForkFilter::new(entries)
+                filter.select_ids(table, selector, start.to_vec(), end.map(<[u8]>::to_vec))?
+            }
+            None => filter.select(table, selector)?,
+        };
+    }
+    filter.build()
 }
 
 impl TryFrom<proto::AttachRequest> for DecodedAttach {
@@ -1589,7 +1589,8 @@ mod tests {
         }
         assert_eq!(born(whole, None).unwrap_err().message(), "fork.inherits is missing", "a lost filter is not the whole database");
         assert_eq!(born(request.purpose, None).unwrap_err().message(), "fork.inherits is missing");
-        assert_eq!(decoded.filter.unwrap().entries().len(), 1);
+        let family = rtdb_history::fork_scope::ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"p").unwrap();
+        assert_eq!(decoded.filter, Some(family));
         let seal = decoded.evidence;
         assert_eq!(rtdb_log::writer_seal::WriterSeal::decode(&seal).unwrap().seal, Some(batch));
 
@@ -1597,7 +1598,7 @@ mod tests {
         assert!(DecodedFork::decode(&request).is_err_and(|error| error.code() == tonic::Code::InvalidArgument));
         request.parent_cut.as_mut().unwrap().database_id = Bytes::copy_from_slice(&7_u128.to_be_bytes());
         let Some(proto::fork_request::Inherits::Filter(filter)) = request.inherits.as_mut() else { panic!("a filter") };
-        filter.entries.resize(rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES + 1, filter.entries[0].clone());
+        filter.entries.resize(rtdb_history::fork_scope::MAX_FORK_FILTER_ENTRIES + 1, filter.entries[0].clone());
         let error = DecodedFork::decode(&request).unwrap_err();
         assert_eq!(error.code(), tonic::Code::InvalidArgument);
         assert_eq!(error.message(), "adapter fork filter admits at most 64 entries");

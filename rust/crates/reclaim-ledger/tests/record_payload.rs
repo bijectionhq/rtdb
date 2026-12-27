@@ -1,4 +1,4 @@
-use rtdb_history::fork_filter::ForkFilter;
+use rtdb_history::fork_scope::ForkScopeFilter;
 use rtdb_unit_store::{
     record_payload::{RecordKeys, RecordPayload, record_object},
     unit::{self, UnitHeader},
@@ -11,7 +11,7 @@ use logkeeper_contract::{
 use rtdb_keys::names::LineageId;
 use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
 use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameAddress, FrameCoordinates, FrameHeader, FrameOpening, RestoredControlFields, RestoredRecordOpening, record_leaf, restore_open_salt};
-use rtdb_history::lineage::{Birth, ForkFilterOpening, ForkOrigin, ForkPoint, ForkedBirth, fork_filter_salt};
+use rtdb_history::lineage::{Birth, ForkBirthProof, ForkOrigin, ForkPoint, ForkedBirth, fork_filter_salt};
 use rtdb_value::{coord::{Cut, DatabaseId, TimedCut}, timestamp::Timestamp};
 
 fn timed_opening(payload: &RecordPayload, time: i64, coordinates: FrameCoordinates) -> FrameOpening {
@@ -23,7 +23,7 @@ fn timed_opening(payload: &RecordPayload, time: i64, coordinates: FrameCoordinat
     }
 }
 
-fn fork_opening(payload: &RecordPayload, child: DatabaseId, cut: TimedCut, filter: &ForkFilter) -> FrameOpening {
+fn fork_opening(payload: &RecordPayload, child: DatabaseId, cut: TimedCut, filter: &ForkScopeFilter) -> FrameOpening {
     let point = ForkPoint { cut, filter: Some(payload.fork_filter_digest(filter).unwrap().into()) };
     let birth = Birth::Forked(ForkedBirth::new(child, ForkOrigin::Branch { from: point }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap());
     FrameOpening {
@@ -130,7 +130,7 @@ async fn puncturing_one_home_frame_spares_the_other_frame_in_its_keyring() {
 async fn the_staged_filter_alone_destroys_the_key_of_the_birth_record() {
     let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
     let keys = RecordKeys::new(keyrings, LineageId([2; 16]), uuid::Uuid::from_u128(2));
-    let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"private account").unwrap();
+    let filter = ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"private account").unwrap();
     let at = FrameAddress::birth(Lsn(3));
     let (_, staged) = keys.stage_fork_filter(at, &filter).await.unwrap();
     for _ in 0..2 {
@@ -144,7 +144,7 @@ async fn puncturing_the_birth_record_also_erases_the_staged_filter() {
     let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
     let database = uuid::Uuid::from_u128(2);
     let keys = RecordKeys::new(keyrings, LineageId([2; 16]), database);
-    let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"private account").unwrap();
+    let filter = ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"private account").unwrap();
     let (digest, staged) = keys.stage_fork_filter(FrameAddress::birth(Lsn(3)), &filter).await.unwrap();
     let (payload, ciphertext) = keys.seal_fork_birth(FrameAddress::birth(Lsn(3)), &filter, &staged, b"birth").await.unwrap();
     let cut = TimedCut { basis: Cut::new(1_u128.to_be_bytes(), 2), system_time: Timestamp(40) };
@@ -294,18 +294,18 @@ async fn restored_and_fork_openings_use_domain_separated_sub_salts_and_never_rev
     assert_ne!(other_salt, salt_f);
 
     // Fork filter opening carries salt_f, never record_salt, and refuses v1 digest.
-    let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap();
+    let filter = ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap();
     let fork_payload = keys.payload(b"fork-birth-record").unwrap();
     let cut = TimedCut { basis: Cut::new(1_u128.to_be_bytes(), 3), system_time: Timestamp(30) };
     let fork_frame = fork_opening(&fork_payload, DatabaseId(2_u128.to_be_bytes()), cut, &filter);
     let signed_digest = fork_frame.header.birth().and_then(Birth::filter_digest).unwrap();
-    let filter_opening = ForkFilterOpening { filter: filter.clone(), salt: fork_payload.fork_filter_salt() };
+    let filter_opening = ForkBirthProof::new(filter.clone(), fork_payload.fork_filter_salt());
     let fork_address = FrameAddress::birth(Lsn(9));
     let fork_sealed = keys.seal(fork_address, &fork_payload).await.unwrap();
     let fork_salt = salt(&keyrings, fork_address, database, &fork_sealed).await;
-    assert_ne!(filter_opening.salt, fork_salt, "fork opening never reveals record salt");
-    assert_eq!(filter_opening.salt, fork_filter_salt(&fork_salt));
-    assert_ne!(filter_opening.salt, restore_open_salt(&fork_salt));
+    assert_ne!(*filter_opening.salt(), fork_salt, "fork opening never reveals record salt");
+    assert_eq!(*filter_opening.salt(), fork_filter_salt(&fork_salt));
+    assert_ne!(*filter_opening.salt(), restore_open_salt(&fork_salt));
     assert!(filter_opening.verifies(signed_digest).unwrap());
-    assert!(!ForkFilterOpening { filter, salt: fork_salt }.verifies(signed_digest).unwrap());
+    assert!(!ForkBirthProof::new(filter, fork_salt).verifies(signed_digest).unwrap());
 }

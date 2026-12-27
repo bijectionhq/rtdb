@@ -48,7 +48,7 @@ use rtdb_cell_records::records::{
     TerminalSealEvidenceRecord,
 };
 use rtdb_value::census::CensusRegister;
-use rtdb_history::fork_filter::ForkFilter;
+use rtdb_history::fork_scope::ForkScopeFilter;
 use crate::decide::LossEvidence;
 use super::drop_park_step::{OrderedScope, ordered_scope};
 use rtdb_cell_records::standing::{ResumeTarget, SuspensionId, SuspensionParty};
@@ -180,7 +180,7 @@ pub enum LifecycleRequest {
         parent_db: Db,
         /// The last version of the parent that the child takes over.
         cut_position: Version,
-        filter: Option<ForkFilter>,
+        filter: Option<ForkScopeFilter>,
         child: DatabaseName,
         pool: Pool,
         history_window: Option<Duration>,
@@ -198,7 +198,7 @@ pub enum LifecycleRequest {
         pool: Pool,
         cut: TerminalCut,
         evidence: Vec<u8>,
-        filter: Option<ForkFilter>,
+        filter: Option<ForkScopeFilter>,
         feed_key: Vec<u8>,
         history_window: Option<Duration>,
         /// What the child's birth states. `None` repeats the parent's.
@@ -634,7 +634,7 @@ pub enum LifecycleAct {
     Fork {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         custody_edep: Option<u64>,
-        child: DatabaseName, db: Db, parent: Db, cut_position: u64, filter: Option<ForkFilter>,
+        child: DatabaseName, db: Db, parent: Db, cut_position: u64, filter: Option<ForkScopeFilter>,
         /// `None` keeps the parent's window, which the act reads with the image.
         window: Option<Duration> },
     PrepareFork {
@@ -644,7 +644,7 @@ pub enum LifecycleAct {
         child: Db,
         cut: TerminalCut,
         evidence: Vec<u8>,
-        filter: Option<ForkFilter>,
+        filter: Option<ForkScopeFilter>,
         feed_key: Vec<u8>,
         /// `None` keeps the parent's window.
         window: Option<Duration>,

@@ -4048,8 +4048,7 @@ pub(super) mod publication_tests {
     #[tokio::test]
     async fn a_filtered_fork_holds_the_archived_versions_it_selects_and_no_other() {
         use rtdb_fold_persisted::{durable_roots::put_birth_root, persisted::{filtered_fork_rows, history::ForkFrom, whole_rows_at_cut}};
-        use rtdb_history::fork_filter::{ForkFilter, ForkFilterEntry};
-        use rtdb_value::place::Selector;
+        use rtdb_history::fork_scope::ForkScopeFilter;
         use crate::test_support::{CHILD, typed_docs::{apply, define, put, table}};
 
         const DAY: i64 = 86_400_000_000;
@@ -4076,7 +4075,7 @@ pub(super) mod publication_tests {
         let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
         parked.forks().load_newest_root().await.unwrap();
         assert!(parked.head().cold_archive(&table()).is_some());
-        let filter = ForkFilter::new(vec![ForkFilterEntry::new(table(), Selector::Family(b"left".to_vec()), None).unwrap()]).unwrap();
+        let filter = ForkScopeFilter::family(table(), b"left").unwrap();
         let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
         let (position, time) = (cut.basis.position(), cut.system_time);
         let places = rtdb_fold_persisted::persisted::SelectedPlaces::default();
@@ -4141,8 +4140,7 @@ pub(super) mod publication_tests {
     #[tokio::test]
     async fn a_filtered_rebuild_takes_a_row_once_while_its_flush_is_not_absorbed() {
         use rtdb_fold_persisted::{head::HeadState, persisted::{SelectedPlaces, filtered_fork_rows}};
-        use rtdb_history::fork_filter::{ForkFilter, ForkFilterEntry};
-        use rtdb_value::place::Selector;
+        use rtdb_history::fork_scope::ForkScopeFilter;
         use crate::test_support::typed_docs::{apply, define, put, table};
 
         let cell = Cell::new();
@@ -4161,7 +4159,7 @@ pub(super) mod publication_tests {
             flushed.catalog().as_ref().clone(), Arc::clone(&flushed.meta), live, flushed.snapshot().lineage_keys().clone(),
         ).unwrap();
 
-        let filter = ForkFilter::new(vec![ForkFilterEntry::new(table(), Selector::Family(b"left".to_vec()), None).unwrap()]).unwrap();
+        let filter = ForkScopeFilter::family(table(), b"left").unwrap();
         let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
         let cut = flushed.cut();
         let count = async |head: &HeadState| {

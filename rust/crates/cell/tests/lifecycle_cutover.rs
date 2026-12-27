@@ -35,8 +35,7 @@ use rtdb_cell_records::records::{
 use rtdb_cell::residency::Residency;
 use rtdb_cell_records::standing::{Standing, SuspensionId, TerminalDecision};
 use rtdb_value::census::CensusRegister;
-use rtdb_value::place::Selector;
-use rtdb_history::fork_filter::{ForkFilter, ForkFilterEntry};
+use rtdb_history::fork_scope::ForkScopeFilter;
 use rtdb_value::coord::{Lsn, TerminalCut, Version, WriterEpoch};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
@@ -542,10 +541,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
 
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
     let fork_key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "prep-1".into() };
-    let filter = ForkFilter::new(vec![
-        ForkFilterEntry::new(TableRef::new("app", "rows"), Selector::Family(vec![b'a']), None).unwrap(),
-    ])
-    .unwrap();
+    let filter = ForkScopeFilter::family(TableRef::new("app", "rows"), b"a").unwrap();
 
     // Filtered prepare without an exact cut time is refused before dispatch.
     let bad_prepare = LifecycleRequest::PrepareFork {
@@ -1020,9 +1016,7 @@ async fn only_the_original_fork_order_replays_a_live_birth_even_after_receipt_co
     *purpose = ForkPurpose::Continue;
     let mut filtered = request.clone();
     let LifecycleRequest::PrepareFork { filter, .. } = &mut filtered else { unreachable!() };
-    *filter = Some(ForkFilter::new(vec![
-        ForkFilterEntry::new(TableRef::new("app", "rows"), Selector::Family(vec![b'a']), None).unwrap(),
-    ]).unwrap());
+    *filter = Some(ForkScopeFilter::family(TableRef::new("app", "rows"), b"a").unwrap());
     let mut covered = request.clone();
     let LifecycleRequest::PrepareFork { custody_edep, .. } = &mut covered else { unreachable!() };
     *custody_edep = Some(7);
