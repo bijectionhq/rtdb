@@ -125433,40 +125433,6 @@
         "rtdb_typed_model::digest_step::must_drain": "rust/crates/typed-model/src/digest_step.rs",
         "rtdb_typed_model::digest_step::remaining": "rust/crates/typed-model/src/digest_step.rs",
         "rtdb_typed_model::digest_step::write_plan": "rust/crates/typed-model/src/digest_step.rs",
-        "rtdb_typed_model::erase::binding::binding_step::attachment_identity": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-        "rtdb_typed_model::erase::binding::binding_step::issued_version": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-        "rtdb_typed_model::erase::binding::binding_step::live_metadata": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-        "rtdb_typed_model::erase::binding::binding_step::mint_time": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-        "rtdb_typed_model::erase::binding::binding_step::place_admitted": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-        "rtdb_typed_model::erase::binding::binding_step::point_matches": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-        "rtdb_typed_model::erase::binding::binding_step::subject_columns": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-        "rtdb_typed_model::erase::binding::binding_step::unique_unit": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-        "rtdb_typed_model::erase::binding::probe::BindingIntent::attach_only": "rust/crates/typed-model/src/erase/binding/probe.rs",
-        "rtdb_typed_model::erase::binding::probe::BindingIntent::descendant": "rust/crates/typed-model/src/erase/binding/probe.rs",
-        "rtdb_typed_model::erase::binding::probe::BindingIntent::from_unit": "rust/crates/typed-model/src/erase/binding/probe.rs",
-        "rtdb_typed_model::erase::binding::probe::BindingIntent::unit": "rust/crates/typed-model/src/erase/binding/probe.rs",
-        "rtdb_typed_model::erase::binding::probe::adopted": "rust/crates/typed-model/src/erase/binding/probe.rs",
-        "rtdb_typed_model::erase::binding::probe::check_probe_batch": "rust/crates/typed-model/src/erase/binding/probe.rs",
-        "rtdb_typed_model::erase::binding::probe::probe_answer": "rust/crates/typed-model/src/erase/binding/probe.rs",
-        "rtdb_typed_model::erase::binding::unit::BoundUnit::same": "rust/crates/typed-model/src/erase/binding/unit.rs",
-        "rtdb_typed_model::erase::binding::verdict::BindingDecision::unit": "rust/crates/typed-model/src/erase/binding/verdict.rs",
-        "rtdb_typed_model::erase::binding::verdict::BindingEvidence::decide": "rust/crates/typed-model/src/erase/binding/verdict.rs",
-        "rtdb_typed_model::erase::binding::verdict::BindingEvidence::point": "rust/crates/typed-model/src/erase/binding/verdict.rs",
-        "rtdb_typed_model::erase::binding::verdict::BindingPoint::decide": "rust/crates/typed-model/src/erase/binding/verdict.rs",
-        "rtdb_typed_model::erase::binding::verdict::asks_attachment": "rust/crates/typed-model/src/erase/binding/verdict.rs",
-        "rtdb_typed_model::erase::binding::verdict::is_after": "rust/crates/typed-model/src/erase/binding/verdict.rs",
-        "rtdb_typed_model::erase::binding::verdict::minted_by": "rust/crates/typed-model/src/erase/binding/verdict.rs",
-        "rtdb_typed_model::erase::binding::verdict::opened": "rust/crates/typed-model/src/erase/binding/verdict.rs",
-        "rtdb_typed_model::erase::binding::verdict::point_write": "rust/crates/typed-model/src/erase/binding/verdict.rs",
-        "rtdb_typed_model::erase::binding::verdict::reads_attachment": "rust/crates/typed-model/src/erase/binding/verdict.rs",
-        "rtdb_typed_model::erase::binding::verdict::verdict_step::action": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
-        "rtdb_typed_model::erase::binding::verdict::verdict_step::allowed": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
-        "rtdb_typed_model::erase::binding::verdict::verdict_step::apply_action": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
-        "rtdb_typed_model::erase::binding::verdict::verdict_step::attachment": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
-        "rtdb_typed_model::erase::binding::verdict::verdict_step::issued_unit": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
-        "rtdb_typed_model::erase::binding::verdict::verdict_step::issues": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
-        "rtdb_typed_model::erase::binding::verdict::verdict_step::point_effect": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
-        "rtdb_typed_model::erase::binding::verdict::verdict_step::present_table": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
         "rtdb_typed_model::erase::row_ends::end_changes": "rust/crates/typed-model/src/erase/row_ends.rs",
         "rtdb_typed_model::erase::row_ends::ends_taken": "rust/crates/typed-model/src/erase/row_ends.rs",
         "rtdb_typed_model::erase::row_ends::has_stood": "rust/crates/typed-model/src/erase/row_ends.rs",
@@ -125612,29 +125578,6 @@
         "rtdb_typed_model::filter::valid::ValidSelect::section_window": "rust/crates/typed-model/src/filter/valid.rs",
         "rtdb_typed_model::filter::valid::ValidSelect::span": "rust/crates/typed-model/src/filter/valid.rs",
         "rtdb_typed_model::filter::valid::ValidSelect::within": "rust/crates/typed-model/src/filter/valid.rs",
-        "rtdb_typed_model::generation_floor::floor::GenerationFloor::admits": "rust/crates/typed-model/src/generation_floor/floor.rs",
-        "rtdb_typed_model::generation_floor::floor::GenerationFloor::after": "rust/crates/typed-model/src/generation_floor/floor.rs",
-        "rtdb_typed_model::generation_floor::floor::GenerationFloor::closed": "rust/crates/typed-model/src/generation_floor/floor.rs",
-        "rtdb_typed_model::generation_floor::floor::GenerationFloor::including_purge": "rust/crates/typed-model/src/generation_floor/floor.rs",
-        "rtdb_typed_model::generation_floor::floor::GenerationFloor::later": "rust/crates/typed-model/src/generation_floor/floor.rs",
-        "rtdb_typed_model::generation_floor::floor::GenerationFloor::raised_to": "rust/crates/typed-model/src/generation_floor/floor.rs",
-        "rtdb_typed_model::generation_floor::floor::floor_at": "rust/crates/typed-model/src/generation_floor/floor.rs",
-        "rtdb_typed_model::generation_floor::floor::judge": "rust/crates/typed-model/src/generation_floor/floor.rs",
-        "rtdb_typed_model::generation_floor::generation_floor_step::finite_cutoff": "rust/crates/typed-model/src/generation_floor_step.rs",
-        "rtdb_typed_model::generation_floor::generation_floor_step::first_difference": "rust/crates/typed-model/src/generation_floor_step.rs",
-        "rtdb_typed_model::generation_floor::generation_floor_step::follows": "rust/crates/typed-model/src/generation_floor_step.rs",
-        "rtdb_typed_model::generation_floor::generation_floor_step::fresh_protection": "rust/crates/typed-model/src/generation_floor_step.rs",
-        "rtdb_typed_model::generation_floor::generation_floor_step::no_floors": "rust/crates/typed-model/src/generation_floor_step.rs",
-        "rtdb_typed_model::generation_floor::generation_floor_step::precedes": "rust/crates/typed-model/src/generation_floor_step.rs",
-        "rtdb_typed_model::generation_floor::generation_floor_step::unit_count": "rust/crates/typed-model/src/generation_floor_step.rs",
-        "rtdb_typed_model::generation_floor::generation_floor_step::whole_units": "rust/crates/typed-model/src/generation_floor_step.rs",
-        "rtdb_typed_model::generation_floor::held::admit": "rust/crates/typed-model/src/generation_floor/held.rs",
-        "rtdb_typed_model::generation_floor::held::any_rises": "rust/crates/typed-model/src/generation_floor/held.rs",
-        "rtdb_typed_model::generation_floor::held::close_named": "rust/crates/typed-model/src/generation_floor/held.rs",
-        "rtdb_typed_model::generation_floor::held::join": "rust/crates/typed-model/src/generation_floor/held.rs",
-        "rtdb_typed_model::generation_floor::held::published": "rust/crates/typed-model/src/generation_floor/held.rs",
-        "rtdb_typed_model::generation_floor::held::raise": "rust/crates/typed-model/src/generation_floor/held.rs",
-        "rtdb_typed_model::generation_floor::held::rises": "rust/crates/typed-model/src/generation_floor/held.rs",
         "rtdb_typed_model::index_projection::projection_step::covered_column": "rust/crates/typed-model/src/index_projection/projection_step.rs",
         "rtdb_typed_model::index_projection::projection_step::float_recipe": "rust/crates/typed-model/src/index_projection/projection_step.rs",
         "rtdb_typed_model::index_projection::projection_step::grouped_residue": "rust/crates/typed-model/src/index_projection/projection_step.rs",
@@ -126506,7 +126449,6 @@
         "rtdb_typed_model::submit::submit_step::requires_actor": "rust/crates/typed-model/src/submit/submit_step.rs",
         "rtdb_typed_model::submit::submit_step::valid_seed_page": "rust/crates/typed-model/src/submit/submit_step.rs",
         "rtdb_typed_model::submit::submit_step::valid_sweep_key_parts": "rust/crates/typed-model/src/submit/submit_step.rs",
-        "rtdb_typed_model::submit::submit_w29_step::binding_tables": "rust/crates/typed-model/src/submit/submit_w29_step.rs",
         "rtdb_typed_model::submit::submit_w41_step::is_unbounded": "rust/crates/typed-model/src/submit/submit_w41_step.rs",
         "rtdb_typed_model::submit::window::HistoryWindow::before": "rust/crates/typed-model/src/submit/window.rs",
         "rtdb_typed_model::submit::window::HistoryWindow::between": "rust/crates/typed-model/src/submit/window.rs",
@@ -126590,12 +126532,6 @@
           "find": "if !names_database(next, database)",
           "replace": "if !names_database(next, None)"
         },
-        "a_binding_leaves_the_attachment_that_it_replaces": {
-          "function": "rtdb_typed_model::erase::binding::verdict::point_write",
-          "file": "rust/crates/typed-model/src/erase/binding/verdict.rs",
-          "find": "PointWrite::Bind { ends_attachment: attached })",
-          "replace": "PointWrite::Bind { ends_attachment: false })"
-        },
         "a_clear_put_is_masked": {
           "function": "rtdb_typed_model::changes::replaced::PutOrigin::masked",
           "file": "rust/crates/typed-model/src/changes/replaced.rs",
@@ -126626,23 +126562,11 @@
           "find": "        from && through\n",
           "replace": "        through\n"
         },
-        "a_creation_does_not_ask_for_the_attachment_it_replaces": {
-          "function": "rtdb_typed_model::erase::binding::verdict::asks_attachment",
-          "file": "rust/crates/typed-model/src/erase/binding/verdict.rs",
-          "find": "    intent.attach_only() || (matches!(decision, BindingDecision::Create(_)) && intent.descendant().is_some())",
-          "replace": "    intent.attach_only()"
-        },
         "a_cursor_tells_the_first_version": {
           "function": "rtdb_typed_model::changes::writer_cursor::WriterChangeCursor::version",
           "file": "rust/crates/typed-model/src/changes/writer_cursor.rs",
           "find": "    pub fn version(self) -> Version { self.version }",
           "replace": "    pub fn version(self) -> Version { Version(0) }"
-        },
-        "a_decision_names_a_unit_of_another_cell": {
-          "function": "rtdb_typed_model::erase::binding::verdict::BindingDecision::unit",
-          "file": "rust/crates/typed-model/src/erase/binding/verdict.rs",
-          "find": "            Self::Existing(unit) | Self::Create(unit) => unit,",
-          "replace": "            Self::Existing(unit) | Self::Create(unit) => if unit.cell == 0 { BoundUnit { cell: 1, ..unit } } else { unit },"
         },
         "a_filtered_region_cannot_continue": {
           "function": "rtdb_typed_model::query::ranked::ranked_step::projected_end",
@@ -126741,12 +126665,6 @@
           "find": "    operations == 1 && guards == 0 && !within\n",
           "replace": "    operations == 1 && !within\n"
         },
-        "a_point_creates_a_unit_of_another_cell": {
-          "function": "rtdb_typed_model::erase::binding::verdict::BindingPoint::decide",
-          "file": "rust/crates/typed-model/src/erase/binding/verdict.rs",
-          "find": "            _ if proposed.cell != self.cell => Err(BindingRefusal::WrongCell),",
-          "replace": "            _ if false => Err(BindingRefusal::WrongCell),"
-        },
         "a_present_is_within_its_instant": {
           "function": "rtdb_typed_model::filter::valid::ValidSelect::within",
           "file": "rust/crates/typed-model/src/filter/valid.rs",
@@ -126819,24 +126737,6 @@
           "find": "prior.unwrap_or(true) && advanced.unwrap_or(true)",
           "replace": "advanced.unwrap_or(true)"
         },
-        "a_unit_bound_earlier_in_the_batch_is_forgotten": {
-          "function": "rtdb_typed_model::erase::binding::verdict::BindingEvidence::decide",
-          "file": "rust/crates/typed-model/src/erase/binding/verdict.rs",
-          "find": "            Self::Vacant { point } => point.decide(intent, match issued {\n                Some(unit) => BindingState::Live(unit),",
-          "replace": "            Self::Vacant { point } => point.decide(intent, match issued {\n                Some(_) => BindingState::Vacant,"
-        },
-        "a_unit_dated_exactly_at_the_skew_is_refused": {
-          "function": "rtdb_typed_model::erase::binding::verdict::minted_by",
-          "file": "rust/crates/typed-model/src/erase/binding/verdict.rs",
-          "find": "{ minted <= at as i128 + skew as i128 }",
-          "replace": "{ minted < at as i128 + skew as i128 }"
-        },
-        "a_unit_older_than_a_retired_closure_is_proposed": {
-          "function": "rtdb_typed_model::erase::binding::verdict::is_after",
-          "file": "rust/crates/typed-model/src/erase/binding/verdict.rs",
-          "find": "    match horizon { Some(first) => first <= minted, None => true }",
-          "replace": "    match horizon { Some(_) => true, None => true }"
-        },
         "a_vector_answer_ignores_its_request": {
           "function": "rtdb_typed_model::query::answer_admission::vector_answers",
           "file": "rust/crates/typed-model/src/query/answer_admission.rs",
@@ -126897,12 +126797,6 @@
           "find": "let shift = if origin >= from || rem == 0",
           "replace": "let shift = if origin >= from"
         },
-        "an_attachment_goes_to_a_table_that_is_absent": {
-          "function": "rtdb_typed_model::erase::binding::verdict::reads_attachment",
-          "file": "rust/crates/typed-model/src/erase/binding/verdict.rs",
-          "find": "AttachmentTable::Absent => if intent.attach_only() { None } else { Some(false) },",
-          "replace": "AttachmentTable::Absent => Some(false),"
-        },
         "an_empty_page_is_ordered": {
           "function": "rtdb_typed_model::submit::page::is_filled",
           "file": "rust/crates/typed-model/src/submit/page.rs",
@@ -126938,12 +126832,6 @@
           "file": "rust/crates/typed-model/src/changes/writer_cursor.rs",
           "find": "end: WriterCommitEnd::Receipt(receipt)",
           "replace": "end: { let _ = receipt; WriterCommitEnd::Complete }"
-        },
-        "an_existing_unit_passes_another_live_one": {
-          "function": "rtdb_typed_model::erase::binding::verdict::opened",
-          "file": "rust/crates/typed-model/src/erase/binding/verdict.rs",
-          "find": "            BindingIntent::Existing(_) => Opened::Conflict { current },\n            _ => Opened::Open,",
-          "replace": "            _ => Opened::Open,"
         },
         "an_expiry_window_starts_at_its_end": {
           "function": "rtdb_typed_model::seek::term::expiry_window",
@@ -127107,12 +126995,6 @@
           "file": "rust/crates/typed-model/src/fence/actor.rs",
           "find": "        self.0.cmp(&other.0)\n",
           "replace": "        Ordering::Equal\n"
-        },
-        "evidence_of_a_binding_has_no_point": {
-          "function": "rtdb_typed_model::erase::binding::verdict::BindingEvidence::point",
-          "file": "rust/crates/typed-model/src/erase/binding/verdict.rs",
-          "find": "            Self::Vacant { point } | Self::Live { point, .. } => Some(point),",
-          "replace": "            Self::Vacant { .. } | Self::Live { .. } => None,"
         },
         "exact_staged_byte_limit_refused": {
           "function": "rtdb_typed_model::query::staged::admission::charge_bytes",
@@ -128275,12 +128157,6 @@
           "find": "pub(crate) fn arity(count: usize, exact: Option<usize>) -> bool {\n    match exact {\n        Some(n) => count == n,\n        None => count > 0,\n    }\n}",
           "replace": "pub(crate) fn arity(count: usize, exact: Option<usize>) -> bool {\n    match exact {\n        Some(n) => count == n,\n        None => count > 1,\n    }\n}"
         },
-        "w13_c06_attachment_identity": {
-          "function": "rtdb_typed_model::erase::binding::binding_step::attachment_identity",
-          "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "find": "pub(crate) fn attachment_identity(anchor_matches: bool, descendant_bytes: Option<usize>) -> bool {\n    anchor_matches && matches!(descendant_bytes, Some(16))\n}",
-          "replace": "pub(crate) fn attachment_identity(anchor_matches: bool, descendant_bytes: Option<usize>) -> bool {\n    anchor_matches && matches!(descendant_bytes, Some(32))\n}"
-        },
         "w13_c06_branch_failure": {
           "function": "rtdb_typed_model::query::tuple_expr::tuple_step::branch_failure",
           "file": "rust/crates/typed-model/src/query/tuple_expr/tuple_step.rs",
@@ -128347,29 +128223,11 @@
           "find": "pub(crate) fn instant_valid(instant: i64, min: i64, max: i64) -> bool {\n    min <= instant && instant <= max\n}",
           "replace": "pub(crate) fn instant_valid(instant: i64, min: i64, max: i64) -> bool {\n    min < instant && instant <= max\n}"
         },
-        "w13_c06_issued_version": {
-          "function": "rtdb_typed_model::erase::binding::binding_step::issued_version",
-          "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "find": "pub(crate) fn issued_version(issued: i64) -> Option<u64> {\n    if issued < 0 { None } else { Some(issued as u64) }\n}",
-          "replace": "pub(crate) fn issued_version(issued: i64) -> Option<u64> {\n    if issued <= 0 { None } else { Some(issued as u64) }\n}"
-        },
         "w13_c06_keep_erasure": {
           "function": "rtdb_typed_model::index_projection::projection_step::keep_erasure",
           "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
           "find": "pub(crate) fn keep_erasure(kept_total: bool, folded_and_kept: bool) -> bool {\n    kept_total || folded_and_kept\n}",
           "replace": "pub(crate) fn keep_erasure(kept_total: bool, folded_and_kept: bool) -> bool {\n    kept_total && folded_and_kept\n}"
-        },
-        "w13_c06_live_metadata": {
-          "function": "rtdb_typed_model::erase::binding::binding_step::live_metadata",
-          "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "find": "pub(crate) fn live_metadata(system: bool, always: bool, expires: bool) -> bool {\n    system && always && !expires\n}",
-          "replace": "pub(crate) fn live_metadata(system: bool, always: bool, expires: bool) -> bool {\n    system && always && expires\n}"
-        },
-        "w13_c06_mint_time": {
-          "function": "rtdb_typed_model::erase::binding::binding_step::mint_time",
-          "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "find": "pub(crate) fn mint_time(ms: u64) -> i128 {\n    (ms as i128) * 1_000\n}",
-          "replace": "pub(crate) fn mint_time(ms: u64) -> i128 {\n    (ms as i128) * 100\n}"
         },
         "w13_c06_needs_slices": {
           "function": "rtdb_typed_model::index_projection::projection_step::needs_slices",
@@ -128395,18 +128253,6 @@
           "find": "pub(crate) fn operands_present(left_null: bool, right_null: bool) -> bool {\n    !left_null && !right_null\n}",
           "replace": "pub(crate) fn operands_present(left_null: bool, right_null: bool) -> bool {\n    !left_null || !right_null\n}"
         },
-        "w13_c06_place_admitted": {
-          "function": "rtdb_typed_model::erase::binding::binding_step::place_admitted",
-          "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "find": "pub(crate) fn place_admitted(len: usize, bound: usize) -> bool {\n    len > 0 && len <= bound\n}",
-          "replace": "pub(crate) fn place_admitted(len: usize, bound: usize) -> bool {\n    len > 0 && len < bound\n}"
-        },
-        "w13_c06_point_matches": {
-          "function": "rtdb_typed_model::erase::binding::binding_step::point_matches",
-          "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "find": "pub(crate) fn point_matches(cell: u64, expected: Option<u64>) -> bool {\n    match expected {\n        Some(value) => cell == value,\n        None => true,\n    }\n}",
-          "replace": "pub(crate) fn point_matches(cell: u64, expected: Option<u64>) -> bool {\n    match expected {\n        Some(value) => cell == value,\n        None => false,\n    }\n}"
-        },
         "w13_c06_retain_measure": {
           "function": "rtdb_typed_model::index_projection::projection_step::retain_measure",
           "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
@@ -128425,23 +128271,11 @@
           "find": "pub(crate) fn sample_suffix(kind_integer: bool, instant_timestamp: bool) -> bool {\n    kind_integer && instant_timestamp\n}",
           "replace": "pub(crate) fn sample_suffix(kind_integer: bool, instant_timestamp: bool) -> bool {\n    kind_integer || instant_timestamp\n}"
         },
-        "w13_c06_subject_columns": {
-          "function": "rtdb_typed_model::erase::binding::binding_step::subject_columns",
-          "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "find": "pub(crate) fn subject_columns(width: usize, issued: bool) -> bool {\n    width == 32 && issued\n}",
-          "replace": "pub(crate) fn subject_columns(width: usize, issued: bool) -> bool {\n    width == 16 && issued\n}"
-        },
         "w13_c06_truth_failure": {
           "function": "rtdb_typed_model::query::tuple_expr::tuple_step::truth_failure",
           "file": "rust/crates/typed-model/src/query/tuple_expr/tuple_step.rs",
           "find": "pub(crate) fn truth_failure(failed: bool, truth: bool) -> bool {\n    failed || !truth\n}",
           "replace": "pub(crate) fn truth_failure(failed: bool, truth: bool) -> bool {\n    failed && !truth\n}"
-        },
-        "w13_c06_unique_unit": {
-          "function": "rtdb_typed_model::erase::binding::binding_step::unique_unit",
-          "file": "rust/crates/typed-model/src/erase/binding/binding_step.rs",
-          "find": "pub(crate) fn unique_unit(another: bool, count: usize, contains_unit: bool) -> bool {\n    !another && count == 1 && contains_unit\n}",
-          "replace": "pub(crate) fn unique_unit(another: bool, count: usize, contains_unit: bool) -> bool {\n    !another && count <= 1 && contains_unit\n}"
         },
         "w13_c10_rows_encoded_from": {
           "function": "rtdb_typed_model::read::arrow_rows::arrow_rows_step::encoded_from",
@@ -129549,54 +129383,6 @@
           "find": "        None => true,",
           "replace": "        None => false,"
         },
-        "w21_c10_verdict_action": {
-          "function": "rtdb_typed_model::erase::binding::verdict::verdict_step::action",
-          "file": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
-          "find": "    if attach { Action::Attach } else if creates { Action::Bind } else { Action::Keep }\n",
-          "replace": "    if attach { Action::Attach } else if !creates { Action::Bind } else { Action::Keep }\n"
-        },
-        "w21_c10_verdict_allowed": {
-          "function": "rtdb_typed_model::erase::binding::verdict::verdict_step::allowed",
-          "file": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
-          "find": "    in_time || !matches!(plan, Action::Bind)\n",
-          "replace": "    in_time\n"
-        },
-        "w21_c10_verdict_apply_action": {
-          "function": "rtdb_typed_model::erase::binding::verdict::verdict_step::apply_action",
-          "file": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
-          "find": "    match plan {\n        Action::Keep => Effect::Keep,\n        Action::Attach => attachment(attached),\n        Action::Bind => Effect::Bind(attached),\n    }\n",
-          "replace": "    match plan {\n        Action::Keep => Effect::Keep,\n        Action::Attach => attachment(attached),\n        Action::Bind => Effect::Bind(false),\n    }\n"
-        },
-        "w21_c10_verdict_attachment": {
-          "function": "rtdb_typed_model::erase::binding::verdict::verdict_step::attachment",
-          "file": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
-          "find": "    if attached { Effect::Keep } else { Effect::Attach }\n",
-          "replace": "    Effect::Attach\n"
-        },
-        "w21_c10_verdict_issued_unit": {
-          "function": "rtdb_typed_model::erase::binding::verdict::verdict_step::issued_unit",
-          "file": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
-          "find": "    if issues(attach, creates) { Some(unit) } else { None }\n",
-          "replace": "    Some(unit)\n"
-        },
-        "w21_c10_verdict_issues": {
-          "function": "rtdb_typed_model::erase::binding::verdict::verdict_step::issues",
-          "file": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
-          "find": "    creates && !attach\n",
-          "replace": "    creates\n"
-        },
-        "w21_c10_verdict_point_effect": {
-          "function": "rtdb_typed_model::erase::binding::verdict::verdict_step::point_effect",
-          "file": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
-          "find": "    let plan = action(attach, creates);\n    if allowed(plan, in_time) { Some(apply_action(plan, attached)) } else { None }\n",
-          "replace": "    let plan = action(attach, creates);\n    if allowed(plan, true) { Some(apply_action(plan, attached)) } else { None }\n"
-        },
-        "w21_c10_verdict_present_table": {
-          "function": "rtdb_typed_model::erase::binding::verdict::verdict_step::present_table",
-          "file": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
-          "find": "    if exact { Some(true) } else { None }\n",
-          "replace": "    Some(true)\n"
-        },
         "w22_c01_recorded_byte_difference": {
           "function": "rtdb_typed_model::submit::recorded::recorded_step::byte_difference",
           "file": "rust/crates/typed-model/src/submit/recorded_step.rs",
@@ -129801,54 +129587,6 @@
           "find": "{ Some(held + headroom) }",
           "replace": "{ Some(held) }",
           "defect": "Leaves the last block out of the sum."
-        },
-        "w22_c17_generation_floor_finite_cutoff": {
-          "function": "rtdb_typed_model::generation_floor::generation_floor_step::finite_cutoff",
-          "file": "rust/crates/typed-model/src/generation_floor_step.rs",
-          "find": "&& before != i64::MAX",
-          "replace": "|| before != i64::MAX"
-        },
-        "w22_c17_generation_floor_first_difference": {
-          "function": "rtdb_typed_model::generation_floor::generation_floor_step::first_difference",
-          "file": "rust/crates/typed-model/src/generation_floor_step.rs",
-          "find": "{ return at; }",
-          "replace": "{ return 32; }"
-        },
-        "w22_c17_generation_floor_follows": {
-          "function": "rtdb_typed_model::generation_floor::generation_floor_step::follows",
-          "file": "rust/crates/typed-model/src/generation_floor_step.rs",
-          "find": "        None => true,\n        Some(held) => precedes",
-          "replace": "        None => false,\n        Some(held) => precedes"
-        },
-        "w22_c17_generation_floor_fresh_protection": {
-          "function": "rtdb_typed_model::generation_floor::generation_floor_step::fresh_protection",
-          "file": "rust/crates/typed-model/src/generation_floor_step.rs",
-          "find": "    replaced.is_none()",
-          "replace": "    replaced.is_some()"
-        },
-        "w22_c17_generation_floor_no_floors": {
-          "function": "rtdb_typed_model::generation_floor::generation_floor_step::no_floors",
-          "file": "rust/crates/typed-model/src/generation_floor_step.rs",
-          "find": "    count == 0",
-          "replace": "    count != 0"
-        },
-        "w22_c17_generation_floor_precedes": {
-          "function": "rtdb_typed_model::generation_floor::generation_floor_step::precedes",
-          "file": "rust/crates/typed-model/src/generation_floor_step.rs",
-          "find": "&& left[at] < right[at]",
-          "replace": "&& left[at] > right[at]"
-        },
-        "w22_c17_generation_floor_unit_count": {
-          "function": "rtdb_typed_model::generation_floor::generation_floor_step::unit_count",
-          "file": "rust/crates/typed-model/src/generation_floor_step.rs",
-          "find": "    bytes / 40",
-          "replace": "    bytes / 41"
-        },
-        "w22_c17_generation_floor_whole_units": {
-          "function": "rtdb_typed_model::generation_floor::generation_floor_step::whole_units",
-          "file": "rust/crates/typed-model/src/generation_floor_step.rs",
-          "find": "    bytes % 40 == 0",
-          "replace": "    bytes % 40 != 0"
         },
         "w22_c18_purge_backup_matches": {
           "function": "rtdb_typed_model::purge::purge_step::backup_matches",
@@ -130603,12 +130341,6 @@
           "find": "Some(count) => count == 0,",
           "replace": "Some(_) => true,",
           "defect": "Discloses the units of a sample."
-        },
-        "w29_c06_submit_binding_tables": {
-          "function": "rtdb_typed_model::submit::submit_w29_step::binding_tables",
-          "file": "rust/crates/typed-model/src/submit/submit_w29_step.rs",
-          "find": "        BindingTables::LiveAndAttachments\n    } else",
-          "replace": "        BindingTables::Live\n    } else"
         },
         "w30_c07_page_end_admitted": {
           "function": "rtdb_typed_model::changes::page::page_admit_step::end_admitted",
