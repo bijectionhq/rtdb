@@ -21,6 +21,7 @@ mod parse_step;
 mod types;
 mod control;
 mod literal_admission;
+mod role_membership;
 mod syntax_walk;
 mod planning_diagnostic;
 mod json_access;
@@ -38,6 +39,7 @@ pub use parse::{
     parse_in, parse_syntax_in,
 };
 pub use control::{AdmittedControl, ParsedControl, parse_admitted_control_in, parse_control_in, parse_control_syntax_in};
+pub use role_membership::{RoleChange, RoleEdit, RoleScriptRefusal, parse_role_script};
 pub use batch::{
     BatchExecution, BatchPrepare, BatchStatement, ExecutableSyntax, ExtendedParse, ExtendedStatement, PrepareSyntax,
     SqlPrepareChild, SqlPrepareSyntax, StatementBatch, parse_extended_statement, parse_statement_batch,

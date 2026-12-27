@@ -20,6 +20,8 @@ mod meter_step;
 mod count_contributors_step;
 #[path = "../../../rust/crates/host/src/config/authentication_step.rs"]
 mod authentication_step;
+#[path = "../../../rust/crates/sql/src/role_membership_step.rs"]
+mod role_membership_step;
 
 mod laws;
 

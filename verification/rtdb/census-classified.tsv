@@ -19033,13 +19033,13 @@ rust/crates/host/src/config/authentication.rs	administrator_selector	shell	Parse
 rust/crates/host/src/config/authentication.rs	administrator_selectors	shell	Collects configured principals for TenantSelectors validation.
 rust/crates/host/src/config/authentication.rs	authorize	shell	Checks typed installation principals for the requested administration action.
 rust/crates/host/src/config/authentication.rs	check_local_methods	shell	Applies local_method to the configured login rules.
-rust/crates/host/src/config/authentication.rs	configured_roles	shell	Parses the membership script and merges only disjoint database policies.
+rust/crates/host/src/config/authentication.rs	configured_roles	shell	Applies the edits of the membership script and merges only disjoint database policies.
 rust/crates/host/src/config/authentication.rs	database_administrators	shell	Builds the database administration authority when either selector set is populated.
 rust/crates/host/src/config/authentication.rs	decode	shell	selects the reader of the tagged method and refuses the fields that it left
 rust/crates/host/src/config/authentication.rs	decode_grant	shell	Passes explicit flags and label scope to stated_grant and collects its rights.
 rust/crates/host/src/config/authentication.rs	decode_grants	shell	Reads subject and database mappings from YAML.
 rust/crates/host/src/config/authentication.rs	default_auth	shell	Maps a nonempty environment password to the default root configuration.
-rust/crates/host/src/config/authentication.rs	edit_membership	shell	Resolves SQL role names and applies the admitted membership edit to the set.
+rust/crates/host/src/config/authentication.rs	edit_membership	shell	Looks up the member and the role and applies the edit to the set.
 rust/crates/host/src/config/authentication.rs	endpoint_host	shell	parses one exact host name or IP literal
 rust/crates/host/src/config/authentication.rs	grant_access	shell	Maps the four YAML access spellings to the grant enum.
 rust/crates/host/src/config/authentication.rs	grant_scope	shell	Decodes nonempty label strings and rejects unused fields.
@@ -31004,6 +31004,7 @@ rust/crates/sql/src/planning_diagnostic.rs	stands_alone	shell	thin SQL planner/A
 rust/crates/sql/src/planning_diagnostic.rs	table_projection	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/planning_diagnostic.rs	terminal_diagnostic	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/planning_diagnostic.rs	with_detail	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/role_membership.rs	parse_role_script	shell	Reads the parsed script into its edits; role_edit decides what a statement asks for.
 rust/crates/sql/src/subquery.rs	applied	shell	takes its decision from the verified `joins_once`, and moves values around it
 rust/crates/sql/src/subquery.rs	apply_expression	shell	selects among cases and passes refusals on; nothing here is proved
 rust/crates/sql/src/subquery.rs	arity	shell	passes values on without a branch of its own

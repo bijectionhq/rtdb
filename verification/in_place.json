@@ -60786,7 +60786,6 @@
         "rtdb_host::config::authentication::authentication_step::database_admin_enabled": "rust/crates/host/src/config/authentication_step.rs",
         "rtdb_host::config::authentication::authentication_step::local_method": "rust/crates/host/src/config/authentication_step.rs",
         "rtdb_host::config::authentication::authentication_step::password_kind": "rust/crates/host/src/config/authentication_step.rs",
-        "rtdb_host::config::authentication::authentication_step::role_edit": "rust/crates/host/src/config/authentication_step.rs",
         "rtdb_host::config::authentication::authentication_step::valid_label": "rust/crates/host/src/config/authentication_step.rs",
         "rtdb_host::config::authentication::authentication_w35_step::bundle_fits": "rust/crates/host/src/config/authentication_w35_step.rs",
         "rtdb_host::config::authentication::authentication_w35_step::issuer_admitted": "rust/crates/host/src/config/authentication_w35_step.rs",
@@ -62379,12 +62378,6 @@
           "file": "rust/crates/host/src/config/authentication_step.rs",
           "find": "    if argon { Some(PasswordKind::Argon2id) } else if bcrypt { Some(PasswordKind::BCrypt) } else { None }\n",
           "replace": "    if argon { Some(PasswordKind::Argon2id) } else if !bcrypt { Some(PasswordKind::BCrypt) } else { None }\n"
-        },
-        "w20_c15_authentication_role_edit": {
-          "function": "rtdb_host::config::authentication::authentication_step::role_edit",
-          "file": "rust/crates/host/src/config/authentication_step.rs",
-          "find": "    if targeted { None } else if grant { Some(Membership::Add) } else { Some(Membership::Remove) }\n",
-          "replace": "    if !targeted { None } else if grant { Some(Membership::Add) } else { Some(Membership::Remove) }\n"
         },
         "w20_c15_authentication_valid_label": {
           "function": "rtdb_host::config::authentication::authentication_step::valid_label",
@@ -99108,6 +99101,7 @@
         "rtdb_sql::query_bind_step::table_alias_width_valid": "rust/crates/sql/src/query_bind_step.rs",
         "rtdb_sql::query_bind_step::temporal_clause_admitted": "rust/crates/sql/src/query_bind_step.rs",
         "rtdb_sql::query_bind_step::unqualified_wildcard_valid": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::role_membership::role_membership_step::role_edit": "rust/crates/sql/src/role_membership_step.rs",
         "rtdb_sql::scoping::scoping": "rust/crates/sql/src/scoping.rs",
         "rtdb_sql::sql_step::accepts_arity": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::arithmetic_needs_real_widening": "rust/crates/sql/src/sql_step.rs",
@@ -100475,6 +100469,12 @@
           "file": "rust/crates/sql/src/syntax_walk_step.rs",
           "find": "    red_zone * 8\n",
           "replace": "    red_zone * 4\n"
+        },
+        "w20_c15_authentication_role_edit": {
+          "function": "rtdb_sql::role_membership::role_membership_step::role_edit",
+          "file": "rust/crates/sql/src/role_membership_step.rs",
+          "find": "    if targeted { None } else if grant { Some(RoleChange::Add) } else { Some(RoleChange::Remove) }\n",
+          "replace": "    if !targeted { None } else if grant { Some(RoleChange::Add) } else { Some(RoleChange::Remove) }\n"
         }
       }
     },

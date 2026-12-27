@@ -1,4 +1,4 @@
-//! Local account methods, role membership edits and explicit grant admission.
+//! Local account methods and explicit grant admission.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -7,8 +7,6 @@
 use vstd::prelude::*;
 
 pub(super) enum PasswordKind { Argon2id, BCrypt }
-
-pub(super) enum Membership { Add, Remove }
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -31,13 +29,6 @@ pub(super) fn local_method(device: bool, client: bool) -> bool {
 ))]
 pub(super) fn password_kind(argon: bool, bcrypt: bool) -> Option<PasswordKind> {
     if argon { Some(PasswordKind::Argon2id) } else if bcrypt { Some(PasswordKind::BCrypt) } else { None }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if targeted { None } else if grant { Some(Membership::Add) } else { Some(Membership::Remove) },
-))]
-pub(super) fn role_edit(grant: bool, targeted: bool) -> Option<Membership> {
-    if targeted { None } else if grant { Some(Membership::Add) } else { Some(Membership::Remove) }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

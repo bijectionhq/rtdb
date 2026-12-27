@@ -6,6 +6,7 @@
     "rust/crates/host/src/metrics/meter.rs",
     "rust/crates/typed/src/count_contributors.rs",
     "rust/crates/host/src/config/authentication.rs",
+    "rust/crates/sql/src/role_membership.rs",
     "rust/crates/lang/src/regex.rs"
   ],
   "flags": [
@@ -56,7 +57,7 @@
     "proof::count_contributors_step::decode_frames": "rust/crates/typed/src/count_contributors_step.rs",
     "proof::authentication_step::local_method": "rust/crates/host/src/config/authentication_step.rs",
     "proof::authentication_step::password_kind": "rust/crates/host/src/config/authentication_step.rs",
-    "proof::authentication_step::role_edit": "rust/crates/host/src/config/authentication_step.rs",
+    "proof::role_membership_step::role_edit": "rust/crates/sql/src/role_membership_step.rs",
     "proof::authentication_step::disjoint": "rust/crates/host/src/config/authentication_step.rs",
     "proof::authentication_step::enabled": "rust/crates/host/src/config/authentication_step.rs",
     "proof::authentication_step::valid_label": "rust/crates/host/src/config/authentication_step.rs",
@@ -716,14 +717,14 @@
       "defect": "Treats an object privilege as a membership edit.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/config/authentication_step.rs",
-          "find": "    if targeted { None } else if grant { Some(Membership::Add) } else { Some(Membership::Remove) }\n",
-          "replace": "    if !targeted { None } else if grant { Some(Membership::Add) } else { Some(Membership::Remove) }\n"
+          "file": "rust/crates/sql/src/role_membership_step.rs",
+          "find": "    if targeted { None } else if grant { Some(RoleChange::Add) } else { Some(RoleChange::Remove) }\n",
+          "replace": "    if !targeted { None } else if grant { Some(RoleChange::Add) } else { Some(RoleChange::Remove) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/config/authentication_step.rs",
+          "file": "rust/crates/sql/src/role_membership_step.rs",
           "function": "role_edit",
           "category": "postcondition not satisfied"
         }

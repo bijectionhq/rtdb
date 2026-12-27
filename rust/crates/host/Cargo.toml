@@ -74,7 +74,7 @@ verus = [
     "rtdb-engine/verus",
     "rtdb-reclaim-ledger/verus",
     "rtdb-session/verus",
-    "rtdb-sql-syntax/verus",
+    "rtdb-sql/verus",
     "rtdb-store/verus",
     "rtdb-trust/verus",
     "rtdb-tx/verus",
@@ -108,7 +108,7 @@ rtdb-value.workspace = true
 logkeeper.workspace = true
 logkeeper-contract.workspace = true
 logkeeper-proto.workspace = true
-rtdb-sql-syntax.workspace = true
+rtdb-sql.workspace = true
 rtdb-keys.workspace = true
 rtdb-unit-store.workspace = true
 parking_lot.workspace = true

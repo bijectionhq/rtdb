@@ -4873,7 +4873,6 @@ dependencies = [
  "rtdb-session",
  "rtdb-sql",
  "rtdb-sql-indexes",
- "rtdb-sql-syntax",
  "rtdb-store",
  "rtdb-text",
  "rtdb-text-epochs",

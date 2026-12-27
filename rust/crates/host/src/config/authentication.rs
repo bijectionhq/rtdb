@@ -184,15 +184,17 @@ fn local_account(mut fields: YamlFields) -> Result<LocalAccount> {
 
 /// Compile the operator's complete membership script before publishing any account policy.
 fn configured_roles(fields: &mut YamlFields, users: &BTreeMap<String, LocalAccount>) -> Result<Grants> {
-    use rtdb_sql_syntax::{ParseBudget, parse_script};
+    use rtdb_sql::{RoleScriptRefusal, parse_role_script};
     let mut grants = decode_grants(fields.take("grants"))?;
     let roles = decode_grants(fields.take("roles"))?;
     let Some(script) = fields.string("memberships")? else { return Ok(grants); };
-    let mut budget = ParseBudget::new(rtdb_budget::memory::MemoryBudget::new(8 << 20));
-    let statements = parse_script(&script, &mut budget).map_err(|_| invalid("Invalid role membership SQL"))?;
+    let edits = parse_role_script(&script, &rtdb_budget::memory::MemoryBudget::new(8 << 20)).map_err(|refusal| invalid(match refusal {
+        RoleScriptRefusal::Syntax => "Invalid role membership SQL",
+        RoleScriptRefusal::NotARoleEdit => "Expected GRANT role TO user or REVOKE role FROM user",
+    }))?;
     let mut members = BTreeSet::new();
-    for statement in statements {
-        edit_membership(statement.statement, users, &roles, &mut members)?;
+    for edit in edits {
+        edit_membership(edit, users, &roles, &mut members)?;
     }
     for (user, role) in members {
         let policy = grants.entry(user).or_default();
@@ -208,25 +210,15 @@ fn configured_roles(fields: &mut YamlFields, users: &BTreeMap<String, LocalAccou
 }
 
 fn edit_membership(
-    statement: rtdb_sql_syntax::ast::Statement, users: &BTreeMap<String, LocalAccount>,
+    edit: rtdb_sql::RoleEdit, users: &BTreeMap<String, LocalAccount>,
     roles: &Grants, members: &mut BTreeSet<(String, String)>,
 ) -> Result<()> {
-    use rtdb_sql_syntax::ast::Statement;
-    let (names, user, edit) = match statement {
-        Statement::Grant(edit) => (edit.privileges, edit.grantee.normalized(), step::role_edit(true, edit.target.is_some())),
-        Statement::Revoke(edit) => (edit.privileges, edit.grantee.normalized(), step::role_edit(false, edit.target.is_some())),
-        _ => return Err(invalid("Expected GRANT role TO user or REVOKE role FROM user")),
-    };
-    let edit = edit.ok_or_else(|| invalid("Expected GRANT role TO user or REVOKE role FROM user"))?;
-    if !users.contains_key(&user) { return Err(invalid("Unknown local role member")); }
-    for name in names {
-        let role = name.normalized();
-        if !roles.contains_key(&role) { return Err(invalid("Unknown configured role")); }
-        let membership = (user.clone(), role);
-        match edit {
-            step::Membership::Add => { members.insert(membership); }
-            step::Membership::Remove => { members.remove(&membership); }
-        }
+    let rtdb_sql::RoleEdit { role, member, change } = edit;
+    if !users.contains_key(&member) { return Err(invalid("Unknown local role member")); }
+    if !roles.contains_key(&role) { return Err(invalid("Unknown configured role")); }
+    match change {
+        rtdb_sql::RoleChange::Add => { members.insert((member, role)); }
+        rtdb_sql::RoleChange::Remove => { members.remove(&(member, role)); }
     }
     Ok(())
 }
