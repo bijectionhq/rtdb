@@ -104,6 +104,17 @@ locals {
       }
     },
     {
+      Sid       = "RecoveryPartnersDecryptSourceKeyHome"
+      Effect    = "Allow"
+      Principal = "*"
+      Action    = ["kms:Decrypt"]
+      Resource  = "*"
+      Condition = {
+        ArnLike      = { "aws:PrincipalArn" = local.recovery_partner_designated_nodes }
+        StringEquals = { "kms:EncryptionContext:scope" = local.domain }
+      }
+    },
+    {
       Sid       = "RecoveryPartnersDecryptSourceKeyBucket"
       Effect    = "Allow"
       Principal = "*"

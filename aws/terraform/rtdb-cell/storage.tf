@@ -41,6 +41,16 @@ locals {
         })
       },
       {
+        Sid       = "Member${title(role)}KeyHomeEnvelope"
+        Effect    = "Allow"
+        Principal = "*"
+        Action    = role == "node" ? ["kms:Encrypt", "kms:Decrypt"] : ["kms:Decrypt"]
+        Resource  = "*"
+        Condition = merge(conditions, {
+          StringEquals = merge(conditions.StringEquals, { "kms:EncryptionContext:scope" = local.domain })
+        })
+      },
+      {
         Sid       = "Member${title(role)}BucketEncryption"
         Effect    = "Allow"
         Principal = "*"
@@ -62,7 +72,7 @@ locals {
   log_key_policy = jsonencode({ Version = "2012-10-17", Statement = concat([local.key_admin], [
     for statement in local.member_key_use : statement if contains(local.log_key_member_sids, statement.Sid)
   ]) })
-  log_key_member_sids = flatten([for role in ["Node", "Follower"] : ["Member${role}DomainEnvelope", "Member${role}BucketEncryption"]])
+  log_key_member_sids = flatten([for role in ["Node", "Follower"] : ["Member${role}KeyHomeEnvelope", "Member${role}BucketEncryption"]])
 }
 
 resource "aws_kms_key" "domain" {

@@ -243,7 +243,7 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
   assert {
     condition = (
       toset([for statement in jsondecode(aws_kms_key.log.policy).Statement : statement.Sid]) == toset([
-        "AccountAdministers", "MemberNodeDomainEnvelope", "MemberNodeBucketEncryption", "MemberFollowerDomainEnvelope", "MemberFollowerBucketEncryption",
+        "AccountAdministers", "MemberNodeKeyHomeEnvelope", "MemberNodeBucketEncryption", "MemberFollowerKeyHomeEnvelope", "MemberFollowerBucketEncryption",
       ]) && aws_kms_key.log.policy == aws_kms_replica_key.log.policy
     )
     error_message = "Only the nodes and followers of member accounts use the log's key, and no worker does."
@@ -769,8 +769,10 @@ run "member_head_access_uses_the_cell_storage_domain" {
         for statement in jsondecode(aws_s3_bucket_policy.log_registers.policy).Statement :
         statement.Effect == "Allow" && statement.Principal == "*" &&
         toset(statement.Resource) == toset(concat(
-          ["${local.log_registers_arn}/head/${var.storage.domain}/*", "${local.log_registers_arn}/head-annex/${var.storage.domain}/*"],
-          statement.Sid == "FollowerKeeperHeadsAndHints" ? ["${local.log_registers_arn}/hint/${var.cell}/*"] : []
+          ["${local.log_registers_arn}/head/${var.storage.domain}/*"],
+          statement.Sid == "FollowerKeeperHeadsAndHints" ? ["${local.log_registers_arn}/hint/${var.cell}/*"] : [
+            for cursor in ["retirement-directory", "*/*-after"] : "${local.log_registers_arn}/head-annex/${var.storage.domain}/${cursor}"
+          ]
         )) &&
         toset(statement.Condition.ArnLike["aws:PrincipalArn"]) == toset(["arn:aws:iam::*:role/rtdb.${var.cell}.${local.pool_tag}.${statement.Sid == "FollowerKeeperHeadsAndHints" ? "follower" : "node"}"]) &&
         statement.Condition.StringEquals["aws:PrincipalOrgID"] == "o-abcdefghij" &&
@@ -786,6 +788,19 @@ run "member_head_access_uses_the_cell_storage_domain" {
       length(aws_s3_bucket_policy.log_registers.policy) <= 20480
     )
     error_message = "The bucket grants account-scoped pool roles access to the cell's domain with constant-size statements and conditional writes."
+  }
+  assert {
+    condition = alltrue([
+      for statement in jsondecode(aws_s3_bucket_policy.registers.policy).Statement :
+      statement.Effect == "Deny" && toset(statement.Action) == toset(["s3:PutObject"]) && statement.Principal == "*" &&
+      toset(statement.Resource) == toset(["${aws_s3_bucket.registers.arn}/registers/rtdb/keepers/*/evidence/*"]) &&
+      statement.Condition.Null["s3:if-match"] == "false"
+      if statement.Sid == "DenyKeeperEvidenceSwap"
+      ]) && contains([for statement in jsondecode(aws_s3_bucket_policy.registers.policy).Statement : statement.Sid], "DenyKeeperEvidenceSwap") && !anytrue([
+      for statement in jsondecode(aws_s3_bucket_policy.log_registers.policy).Statement :
+      strcontains(jsonencode(statement.Resource), "/registers/rtdb/")
+    ])
+    error_message = "The evidence that RTDB keeps about a log is create-only in RTDB's own bucket, and Logkeeper's bucket holds no RTDB register."
   }
   assert {
     condition = toset(flatten([
@@ -2044,7 +2059,7 @@ run "commissioned_recovery_partners_read_only_the_source_keys_key_replica_and_wi
       ]) && toset([
       for statement in jsondecode(aws_kms_replica_key.domain.policy).Statement : statement.Sid
       if startswith(statement.Sid, "RecoveryPartners") || startswith(statement.Sid, "DenyRecoveryPartners")
-    ]) == toset(["RecoveryPartnersDecryptSourceEnvelopes", "RecoveryPartnersDecryptSourceKeyBucket", "DenyRecoveryPartnersOtherKeyUse"])
+    ]) == toset(["RecoveryPartnersDecryptSourceEnvelopes", "RecoveryPartnersDecryptSourceKeyHome", "RecoveryPartnersDecryptSourceKeyBucket", "DenyRecoveryPartnersOtherKeyUse"])
     error_message = "A partner's designated node alone uses, and only to decrypt, the domain key's recovery-region replica: this domain's envelopes and the key bucket's objects."
   }
 
@@ -2334,7 +2349,7 @@ run "a_partner_cells_roles_read_only_their_commissioned_source" {
     condition = (
       toset([for statement in jsondecode(output.pool_contract.grants.recovery_node) : statement.Sid]) == toset([
         "ReadSourceWitnessReplica", "OpenSourceKeyBucket", "RegisterSourceRestoreExposures", "ReadSourceRecoveryKeys", "DecryptSourceKeyEnvelopes",
-        "DecryptSourceKeyBucket", "AssumeSourceDeclaredLossReader",
+        "DecryptSourceKeyHome", "DecryptSourceKeyBucket", "AssumeSourceDeclaredLossReader",
       ]) &&
       alltrue([
         for statement in jsondecode(output.pool_contract.grants.recovery_node) :

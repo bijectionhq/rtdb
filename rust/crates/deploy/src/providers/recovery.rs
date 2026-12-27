@@ -7,7 +7,7 @@ use std::{sync::Arc, time::{Duration, SystemTime}};
 use async_trait::async_trait;
 use aws_credential_types::{Credentials, provider::SharedCredentialsProvider};
 use aws_sdk_sts::primitives::{DateTime, DateTimeFormat};
-use logkeeper_contract::CellId;
+use logkeeper_contract::ClusterId;
 use logkeeper_contract::EvidenceVerifier;
 use rtdb_cell::lifecycle::region_recovery::{
     CellWriterEnrollment, ControlRecoveryPorts, NodeRecoveryPorts, RegionalOpening, RegionalSource, RegionalSourceCut,
@@ -86,14 +86,14 @@ pub(super) async fn node_ports(
     let Deployment::Cloud(cloud) = bound.deployment() else { return Ok(None) };
     let Some(active) = activation("node", cloud.recovery_shipping.is_some()) else { return Ok(None) };
     let witness = witness(bound.aws()?, Arc::clone(bound.effects().wall()), &cloud.recovery_witness)?;
-    let cell = CellId::new(cell.as_str())
+    let cluster = ClusterId::new(cell.as_str())
         .ok_or_else(|| Anomaly::from_code(crate::errors::CELL, "The node certificate names no valid cell"))?;
     let active = Arc::new(active);
     let shipped = cloud.recovery_shipping.as_ref().map(|shipping| ShippedCuts {
         cuts: witness.clone(), max_uncovered_commits: shipping.max_uncovered_commits,
     });
     let writer = Arc::new(
-        CellWriterEnrollment::enroll(active.clone(), witness.clone(), cell, Arc::clone(bound.effects().monotonic()), shipped).await?,
+        CellWriterEnrollment::enroll(active.clone(), witness.clone(), cluster, Arc::clone(bound.effects().monotonic()), shipped).await?,
     );
     let shipping = match &cloud.recovery_shipping {
         Some(shipping) => {

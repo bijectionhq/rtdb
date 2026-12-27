@@ -95,7 +95,7 @@ What it does not stop: whoever may write that bucket and is a node of the pool c
 |---|---|
 | normal form | `s3:GetObject` on the exact keys of the databases that the identity may ask about |
 | only for a service of the whole installation | `s3:GetObject` on `head/<domain>/*` |
-| never | anything under `registers/rtdb/keepers/`, where the evidence of ends and suspensions is, with database names, the drop order and its caller label, principals and retry keys |
+| never | anything under `registers/rtdb/keepers/` in RTDB's registers bucket, where the evidence of ends and suspensions is, with database names, the drop order and its caller label, principals and retry keys |
 
 It needs no `s3:ListBucket`. Without it S3 answers 403 for a missing object as well, so 403 never says that a head is absent.
 Logkeeper's registers bucket is encrypted with SSE-S3, so no right to a KMS key is needed.

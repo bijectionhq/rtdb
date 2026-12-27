@@ -666,7 +666,11 @@ value KeyGeneration {
 -- The home issuer holds point-read grants only, with no list grant, so a denied read is a definite storage denial and never confirmed absent.
 -- Only the home Control role can conditionally write a member account record, and closure records cannot be deleted.
 -- Only home administers the domain KMS key and the log's KMS key.
--- Nodes read, create if absent and replace if the tag matches under head/<cell-domain>/* and head-annex/<cell-domain>/* in Logkeeper's registers bucket.
+-- Nodes read, create if absent and replace if the tag matches under head/<cell-domain>/* in Logkeeper's registers bucket, and there at the three maintenance cursors of Logkeeper alone below head-annex/<cell-domain>/: retirement-directory, and retirement-after and orphan-after of each log.
+-- What RTDB keeps about a log beside its head is RTDB's: installed-keepers, seal-preparations, held-votes and evidence/<digest> below registers/rtdb/keepers/<domain>/<database>/ in RTDB's registers bucket, under RTDB's KMS key.
+-- Nodes read and write those registers in the cell's domain and delete none; followers read them; Control, which disposes of a database, lists, reads and deletes the evidence alone, a delete only against a named tag; no worker and no keeper reads any.
+-- RTDB's registers bucket refuses every principal a replacement of an evidence object, so evidence is created once.
+-- Logkeeper wraps every key it seals with the encryption context key scope, in the log's key home and in RTDB's own, and RTDB wraps its token and recovery-bucket keys with domain; each grant on a KMS key names the context that its caller uses.
 -- The registers bucket refuses every principal a put that carries neither If-None-Match nor If-Match under registers/rtdb/*, and Logkeeper's registers bucket refuses it for every object.
 -- Logkeeper's registers bucket is encrypted under the object store's own key, so a keeper needs no right on any KMS key.
 -- The objects that RTDB keeps beside a head, under registers/rtdb/keepers/<domain>/<database>/, lie in RTDB's registers bucket under RTDB's KMS key, in every deployment, and never in the bucket that holds the heads.

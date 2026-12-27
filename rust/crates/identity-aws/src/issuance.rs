@@ -511,8 +511,8 @@ mod tests {
         let names = ca.0.into_inner().unwrap();
         assert_eq!(names[0], names[1]);
         assert_eq!(names[0].len(), 4);
-        assert!(names[0].contains(&"urn:logkeeper:pool:keepers".to_owned()));
-        assert!(names[0].contains(&"urn:logkeeper:cell:cell-a".to_owned()));
+        assert!(names[0].contains(&"urn:logkeeper:group:keepers".to_owned()));
+        assert!(names[0].contains(&"urn:logkeeper:cluster:cell-a".to_owned()));
         assert!(names[0].contains(&"urn:logkeeper:zone:euw1-az1".to_owned()));
         assert!(!names[0].contains(&"urn:logkeeper:node:00000000-0000-0000-0000-000000000001".to_owned()));
     }

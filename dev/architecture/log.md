@@ -228,7 +228,9 @@ A private restore uses its published base for this bound until it exposes its wo
 After exposure, the closed claim can have no further private readback.
 Its retirement cutoff is the exposed version, preserving any preparations for a new public seal at that version.
 A failed cleanup can retain old preparations until a later seal advances the cutoff.
-The census lists the head prefix. The preparations, the members of installed segments, the held votes and the segment evidence live under `registers/rtdb/keepers/`.
+The census lists the head prefix of Logkeeper's registers bucket.
+Preparations, the members of installed segments, held votes and retained content-addressed evidence are RTDB's, and live below `registers/rtdb/keepers/<domain>/<database>/` in RTDB's registers bucket.
+Evidence is create-only: the bucket refuses its replacement.
 The [production pool handle](../../rust/crates/log/src/database_scope.rs) constructs head writes and installation reads from the same bound Logkeeper tier.
 Pool and sibling conversions carry the restore turn with the bound ports. Returning to the claimed database restores the same private view, including its refusal of public maintenance.
 Only fixtures can omit this register. A missing provisioned directory stops recovery.

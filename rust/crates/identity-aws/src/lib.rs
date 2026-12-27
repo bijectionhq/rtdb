@@ -420,7 +420,7 @@ mod tests {
             let names = alternative_names(&codec, clients, &domain, &bindings, &task).await.unwrap();
             assert_eq!(names.iter().filter_map(GeneralName::dns_name).collect::<Vec<_>>(), dns.into_iter().collect::<Vec<_>>());
             let mut uris = names.iter().filter_map(GeneralName::uniform_resource_identifier);
-            assert!(uris.clone().any(|uri| uri == "urn:logkeeper:domain:storage-main"));
+            assert!(uris.clone().any(|uri| uri == "urn:logkeeper:scope:storage-main"));
             assert_eq!(codec.decode(&mut uris).unwrap(), subject.with_domain(domain.clone()).unwrap());
         }
 
@@ -430,7 +430,7 @@ mod tests {
             let names = alternative_names(&codec, Some(&clients), &domain, &bindings, &task).await.unwrap();
             let mut uris = names.iter().filter_map(GeneralName::uniform_resource_identifier);
             assert_eq!(uris.clone().count(), 3);
-            assert!(uris.clone().all(|uri| !uri.starts_with("urn:logkeeper:role:") && !uri.starts_with("urn:logkeeper:domain:")));
+            assert!(uris.clone().all(|uri| !uri.starts_with("urn:logkeeper:role:") && !uri.starts_with("urn:logkeeper:scope:")));
             assert_eq!(codec.decode(&mut uris).unwrap(), subject);
         }
 
@@ -494,8 +494,8 @@ mod tests {
         assert_eq!(names.len(), 4);
         assert_eq!(names.iter().filter_map(GeneralName::uniform_resource_identifier).collect::<Vec<_>>(), [
             "urn:logkeeper:node:00000000-0000-0000-0000-000000000001",
-            "urn:logkeeper:cell:cell",
-            "urn:logkeeper:pool:keepers",
+            "urn:logkeeper:cluster:cell",
+            "urn:logkeeper:group:keepers",
             "urn:logkeeper:zone:euw1-az1",
         ]);
     }

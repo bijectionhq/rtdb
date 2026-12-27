@@ -987,7 +987,8 @@ A change to a move that needs another row changes the test `a_node_may_do_all_th
 
 | Object | Class | The source's node | The destination's node | Grant to a node |
 | --- | --- | --- | --- | --- |
-| Head and head annex | domain | reads; fences, parks; takes the finished move off | reads; adopts | read, create and swap in the domain |
+| Head, in Logkeeper's bucket | domain | reads; fences, parks; takes the finished move off | reads; adopts | read, create and swap in the domain |
+| RTDB's registers about the log (`registers/rtdb/keepers/<domain>/<database>/`) | domain | reads and writes | reads and writes | read and write in the domain; evidence is create-only, and only Control deletes it |
 | Route, route journal | cell admin | reads | reads | read; Control writes |
 | Name index | cell create-only | none | creates | read and create in the cell |
 | Name | pool | writes its own (`mark_name_moved`) | writes its own (`bind_adopted_name`) | read every pool, write its own |

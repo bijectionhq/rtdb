@@ -151,9 +151,9 @@ mod tests {
         params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
         params.subject_alt_names = [
             format!("urn:logkeeper:node:{node}"),
-            "urn:logkeeper:cell:cell".to_owned(),
-            "urn:logkeeper:pool:pool".to_owned(),
-            "urn:logkeeper:domain:blue".to_owned(),
+            "urn:logkeeper:cluster:cell".to_owned(),
+            "urn:logkeeper:group:pool".to_owned(),
+            "urn:logkeeper:scope:blue".to_owned(),
             "urn:logkeeper:role:writer".to_owned(),
         ].into_iter().map(|name| SanType::URI(name.try_into().unwrap())).collect();
         let leaf_key = KeyPair::generate().unwrap();

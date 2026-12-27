@@ -1,5 +1,5 @@
 variable "name" {
-  description = "Pool name, unique in the AWS account and region. One module instance deploys one cell's keepers."
+  description = "Name of this set of keepers, unique in the AWS account and region. One module instance deploys one cluster's keepers."
   type        = string
 
   validation {
@@ -8,15 +8,15 @@ variable "name" {
   }
 }
 
-variable "cell" {
+variable "cluster" {
   description = <<-EOT
-    The cell these keepers serve: their certificates' `urn:logkeeper:cell:<cell>`
-    and their hints under `hint/<cell>/` in the registers bucket.
+    The cluster these keepers serve, which is the RTDB cell: their certificates'
+    `urn:logkeeper:cluster:<cluster>` and their hints under `hint/<cluster>/` in the registers bucket.
   EOT
   type        = string
 
   validation {
-    condition     = can(regex("^[a-z0-9][a-z0-9-]{0,62}$", var.cell))
+    condition     = can(regex("^[a-z0-9][a-z0-9-]{0,62}$", var.cluster))
     error_message = "Use 1–63 lowercase letters, digits or hyphens."
   }
 }
@@ -53,7 +53,7 @@ variable "keepers_per_zone" {
 }
 
 variable "client_security_group_ids" {
-  description = "Security groups permitted to connect to TCP 5448: the nodes of the cell's pools."
+  description = "Security groups permitted to connect to TCP 5448: the nodes of the cluster's owner groups."
   type        = map(string)
 
   validation {
@@ -177,7 +177,7 @@ variable "issuer" {
 variable "timings" {
   description = <<-EOT
     Keeper time limits and live segment capacity.
-    - `quiet_ms`: the cell's writer silence `q`, the nodes' `q` (the RTDB
+    - `quiet_ms`: the cluster's writer silence `q`, the nodes' `q` (the RTDB
       cell's `keepers.q_ms` output). A keeper refuses new segments of a node
       with a longer one, so raise it on the keepers of all zones before the
       nodes. Lower it in any order. At most 29849.
@@ -215,7 +215,7 @@ variable "timings" {
 # ---------------------------------------------------------------------------
 # The RTDB cell makes this bucket for Logkeeper alone. It holds no register of RTDB.
 variable "registers_bucket_name" {
-  description = "The log_registers.bucket_name output of RTDB's rtdb-cell module: the heads, the hints and the pool directories."
+  description = "The log_registers.bucket_name output of RTDB's rtdb-cell module: the heads, the hints and the directories of the owner groups."
   type        = string
   nullable    = false
 }
@@ -223,11 +223,12 @@ variable "registers_bucket_name" {
 # The RTDB cell makes these buckets for the segment keys and their KEKs alone. Before a keeper drops a segment, it
 # asks both whether they hold the permanent retirement marker of the segment's key.
 variable "key_buckets" {
-  description = "The two buckets of the log's key home. A keeper reads the metadata of a segment key object only, so it needs no KMS permission."
+  description = "The two buckets of the log's key home and the scopes whose segments these keepers hold: RTDB's storage domains. They also scope the owner-feed directories and select the pools by their bindings. A keeper reads the metadata of a segment key object only, so it needs no KMS permission."
   type = object({
     primary          = string
     secondary        = string
     secondary_region = string
+    scopes           = set(string)
   })
   nullable = false
 
@@ -235,15 +236,12 @@ variable "key_buckets" {
     condition     = var.key_buckets.primary != var.key_buckets.secondary
     error_message = "Name two different key buckets."
   }
-}
-
-variable "storage_domain" {
-  description = "The cell's storage domain, used to discover PoolDomain bindings and to scope owner-feed directories and segment key reads."
-  type        = string
-
   validation {
-    condition     = can(regex("^[a-z0-9-]{1,63}$", var.storage_domain))
-    error_message = "Use a storage domain of one to 63 lowercase letters, digits or hyphens."
+    condition = (
+      length(var.key_buckets.scopes) > 0 &&
+      alltrue([for scope in var.key_buckets.scopes : can(regex("^[a-z0-9-]{1,63}$", scope))])
+    )
+    error_message = "Name at least one scope, each a storage domain of one to 63 lowercase letters, digits or hyphens."
   }
 }
 

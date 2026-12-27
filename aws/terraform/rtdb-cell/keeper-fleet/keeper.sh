@@ -113,15 +113,15 @@ publish_certificate() {
 # the certificate atomically. Keep the old credential if any check fails.
 renew_certificate() {
     local store=$1 runtime=$2 deployment=$3 ca=$4 endpoint_ca=$5 work=$6
-    local state="$store/keeper" id zone cell lock
+    local state="$store/keeper" id zone cluster lock
     exec {lock}>"$state/.lock"
     flock "$lock"
     read -r id < "$state/id"
     zone=$(availability_zone_id)
-    cell=$(jq -er '.cell' "$deployment")
-    verify_keeper "$state/certificate.pem" "$state/private-key.pem" "$ca" "$cell" "$id" "$zone" -no_check_time
+    cluster=$(jq -er '.cluster' "$deployment")
+    verify_keeper "$state/certificate.pem" "$state/private-key.pem" "$ca" "$cluster" "$id" "$zone" -no_check_time
     issue_keeper "$deployment" "$endpoint_ca" "$work" "$state/private-key.pem" "$zone" "$work/renewed.pem"
-    verify_keeper "$work/renewed.pem" "$state/private-key.pem" "$ca" "$cell" "$id" "$zone"
+    verify_keeper "$work/renewed.pem" "$state/private-key.pem" "$ca" "$cluster" "$id" "$zone"
     cp "$work/renewed.pem" "$state/certificate.pem.new"
     sync "$state/certificate.pem.new"
     mv -f "$state/certificate.pem.new" "$state/certificate.pem"
@@ -182,8 +182,8 @@ renew_loop() {
 # Prints the UUID that the issuer certifies for this instance.
 prepare_keeper() {
     local store=$1 runtime=$2 deployment=$3 ca=$4 endpoint_ca=$5 zone=$6
-    local state="$store/keeper" pending="$store/.pending" id cell existing lock
-    cell=$(jq -er '.cell' "$deployment")
+    local state="$store/keeper" pending="$store/.pending" id cluster existing lock
+    cluster=$(jq -er '.cluster' "$deployment")
 
     if [[ ! -e $state ]]; then
         existing=$(find "$store" -mindepth 1 -maxdepth 1 ! -name .pending -print -quit)
@@ -195,7 +195,7 @@ prepare_keeper() {
         fi
         issue_keeper "$deployment" "$endpoint_ca" "$runtime" "$pending/private-key.pem" "$zone" "$pending/certificate.pem"
         id=$(keeper_id "$pending/certificate.pem")
-        verify_keeper "$pending/certificate.pem" "$pending/private-key.pem" "$ca" "$cell" "$id" "$zone"
+        verify_keeper "$pending/certificate.pem" "$pending/private-key.pem" "$ca" "$cluster" "$id" "$zone"
         printf '%s\n' "$id" > "$pending/id"
         mv "$pending" "$state"
     else
@@ -203,7 +203,7 @@ prepare_keeper() {
         read -r id < "$state/id"
         # Restart during an issuer outage can reuse the identity. The keeper
         # itself refuses to use an expired credential while renewal retries.
-        verify_keeper "$state/certificate.pem" "$state/private-key.pem" "$ca" "$cell" "$id" "$zone" -no_check_time
+        verify_keeper "$state/certificate.pem" "$state/private-key.pem" "$ca" "$cluster" "$id" "$zone" -no_check_time
     fi
     exec {lock}>"$state/.lock"
     flock "$lock"
@@ -223,20 +223,21 @@ prepare_keeper() {
     printf '%s\n' "$id"
 }
 
-# The pinned server loads its pool allowlist on startup. PoolDomain is the
+# The pinned server loads the owner groups that it serves on startup, each an RTDB pool
+# under the scope that is the storage domain it is bound to. PoolDomain is the
 # durable source, in RTDB's own registers bucket; neither the launch template nor the role names any pool.
 # The caller asks again after a failure, and Bash ignores `errexit` in such a
 # condition. So each step that can fail returns here: a list that was not read
 # must never look like an empty one.
-discover_pools() {
-    local deployment=$1 work=$2 bucket prefix suffix domain prefixes pool key found
+discover_groups() {
+    local deployment=$1 work=$2 bucket prefix suffix scopes prefixes pool key found
     bucket=$(jq -er '.pool_bindings_bucket' "$deployment") &&
         prefix=$(jq -er '.pool_register_prefix' "$deployment") &&
         suffix=$(jq -er '.pool_binding_suffix' "$deployment") &&
-        domain=$(jq -er '.storage_domain' "$deployment") || return 1
+        scopes=$(jq -ec '.scopes' "$deployment") || return 1
     prefixes=$(aws s3api list-objects-v2 --bucket "$bucket" --prefix "$prefix" --delimiter / --output json |
         jq -r '.CommonPrefixes[]?.Prefix') || return 1
-    : > "$work/pools.jsonl" || return 1
+    : > "$work/groups.jsonl" || return 1
     while IFS= read -r pool; do
         pool=${pool#"$prefix"}
         pool=${pool%/}
@@ -247,33 +248,33 @@ discover_pools() {
             jq -r --arg key "$key" 'any(.Contents[]?; .Key == $key)') || return 1
         [[ $found == true ]] || continue
         aws s3api get-object --bucket "$bucket" --key "$key" "$work/pool-binding.json" >/dev/null || return 1
-        jq -c --arg domain "$domain" --arg name "$pool" '
+        jq -c --argjson scopes "$scopes" --arg group "$pool" '
             if .format != 1 or (.value.domain | type) != "string" then error("Invalid PoolDomain binding")
-            elif .value.domain == $domain then {domain: $domain, name: $name}
+            elif .value.domain | IN($scopes[]) then {scope: .value.domain, group: $group}
             else null end
-        ' "$work/pool-binding.json" >> "$work/pools.jsonl" || return 1
+        ' "$work/pool-binding.json" >> "$work/groups.jsonl" || return 1
     done <<< "$prefixes"
-    jq -sc 'map(select(. != null)) | sort_by(.name)' "$work/pools.jsonl"
+    jq -sc 'map(select(. != null)) | sort_by(.group)' "$work/groups.jsonl"
 }
 
 # The keeper's configuration (`logkeeper_server::Config`,
-# deny_unknown_fields) from the pool's deployment and this keeper's UUID and
+# deny_unknown_fields) from the module's deployment document and this keeper's UUID and
 # addresses (no zone: the keeper's zone is its certificate's; one or
 # more `[ipv6]:port`, every one it is reachable at; member networking is
 # IPv6 only, R128, and the keeper refuses any IPv4 address):
 # - `data`: the WAL (`<data>/segments`) on the instance store;
 # - its TLS identity, which also signs fence replies;
-# - `hints`: its hint under `hint/<cell>/` in Logkeeper's registers bucket,
+# - `hints`: its hint under `hint/<cluster>/` in Logkeeper's registers bucket,
 #   from which nodes choose segment members;
 # - `key_buckets`: where it reads that a segment's key is retired, before a drop;
-# - `quiet_ms` (the cell's writer silence `q`, not below the nodes'),
+# - `quiet_ms` (the cluster's writer silence `q`, not below the nodes'),
 #   `segment_expiry_secs` (at least 60 × q) and `capacity`.
 render_config() {
-    local deployment=$1 id=$2 pools=$3 addresses
+    local deployment=$1 id=$2 groups=$3 addresses
     shift 3
     (( $# > 0 )) || fail "render_config needs at least one address"
     addresses=$(jq -cn '$ARGS.positional' --args "$@")
-    jq -e --arg keeper "$id" --argjson addresses "$addresses" --argjson pools "$pools" '{
+    jq -e --arg keeper "$id" --argjson addresses "$addresses" --argjson groups "$groups" '{
         keeper: $keeper,
         listen,
         metrics_listen,
@@ -286,14 +287,14 @@ render_config() {
         capacity,
         segment_expiry_secs,
         hints: {
-            cell,
+            cluster,
             bucket: ("s3://" + .registers_bucket),
             advertise: $addresses,
             ttl_secs: .hint_ttl_secs
         },
         key_buckets
-    } + (if ($pools | length) == 0 then {} else {
-        advance_directory: {pools: $pools}
+    } + (if ($groups | length) == 0 then {} else {
+        advance_directory: {groups: $groups}
     } end)' "$deployment"
 }
 
@@ -337,7 +338,7 @@ render_metrics_config() {
         global: {scrape_interval: "15s"},
         scrape_configs: [{
             job_name: "logkeeper",
-            static_configs: [{targets: [.metrics_listen], labels: {cell, zone: $zone, instance: $id}}]
+            static_configs: [{targets: [.metrics_listen], labels: {cell: .cluster, zone: $zone, instance: $id}}]
         }],
         remote_write: [{url: .metrics.remote_write_url, sigv4: {region: .metrics.region}}]
     }' "$deployment"
@@ -401,13 +402,13 @@ stop_keeper() {
 # at most until they roll, or the reason. With `leave_max_segments` more
 # segments than that are a refusal.
 may_leave() {
-    local deployment=$1 id=$2 cell bucket most answer
+    local deployment=$1 id=$2 cluster bucket most answer
     local -a limit=()
-    cell=$(jq -er '.cell' "$deployment") &&
+    cluster=$(jq -er '.cluster' "$deployment") &&
         bucket=$(jq -er '.registers_bucket' "$deployment") &&
         most=$(jq -r '.leave_max_segments // empty' "$deployment") || return 1
     [[ -z $most ]] || limit=(--max-segments "$most")
-    answer=$(timeout 10 docker exec logkeeper /usr/local/bin/logkeeper leave --cell "$cell" --keeper "$id" \
+    answer=$(timeout 10 docker exec logkeeper /usr/local/bin/logkeeper leave --cluster "$cluster" --keeper "$id" \
         --bucket "s3://$bucket" --certificate /etc/logkeeper/certificate.pem \
         --private-key /etc/logkeeper/private-key.pem --ca /etc/logkeeper/ca.pem "${limit[@]}" 2>&1) ||
         { printf '%s\n' "$answer"; return 1; }
@@ -442,7 +443,7 @@ run_keeper() {
 # in the mode that opens no store and only publishes that this keeper does not
 # serve, and for which bucket.
 await_register() {
-    echo "Cannot read the pools of this cell: waiting for the registers bucket" >&2
+    echo "Cannot read the pools of this cluster: waiting for the registers bucket" >&2
     run_keeper "$@" /etc/logkeeper/keeper.json --await-register
     while container_running; do
         start_waits "waiting for the registers bucket"
@@ -529,7 +530,7 @@ monitor_keeper() {
 
 start_keeper() {
     local store=/mnt/logkeeper runtime=/run/logkeeper deployment=/etc/logkeeper/deployment.json
-    local region image id zone port ipv6 mac instance pools
+    local region image id zone port ipv6 mac instance groups
     local -a keeper
     # shellcheck source=issuer.sh
     source /usr/local/lib/logkeeper/issuer.sh
@@ -565,11 +566,11 @@ start_keeper() {
     chmod 0440 "$runtime/"{certificate.pem,private-key.pem,ca.pem,keeper.json}
 
     keeper=("$deployment" "$runtime" "$store" "$image" "$zone/$instance")
-    until pools=$(discover_pools "$deployment" "$runtime"); do
+    until groups=$(discover_groups "$deployment" "$runtime"); do
         await_register "${keeper[@]}"
         sleep 5
     done
-    render_config "$deployment" "$id" "$pools" "[$ipv6]:$port" > "$runtime/keeper.json"
+    render_config "$deployment" "$id" "$groups" "[$ipv6]:$port" > "$runtime/keeper.json"
     run_keeper "${keeper[@]}"
     monitor_keeper "$deployment" "$instance" "$zone" "$id"
 }

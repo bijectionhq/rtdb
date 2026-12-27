@@ -127,7 +127,7 @@ def code_faults(root, rights, variants, functions, rows):
 
 # Logkeeper's names for the acts and the places of a keeper, in those of our table.
 KEEPER_ACTS = {"Read": "GetObject", "Label": "HeadObject", "Create": "CreateObject", "Replace": "ReplaceObject"}
-KEEPER_PLACES = {"Hints": "KeeperHints", "PoolDirectories": "KeeperDirectories", "SegmentKeys": "SegmentKeys"}
+KEEPER_PLACES = {"Hints": "KeeperHints", "GroupDirectories": "KeeperDirectories", "SegmentKeys": "SegmentKeys"}
 
 
 def keeper_table(root):
@@ -324,9 +324,9 @@ def world(root):
 
     storage = lambda name: of("resource", "aws_s3_bucket", name).get("bucket")
     fleet = Module(root / "aws/terraform/rtdb-cell/keeper-fleet", {
-        **names, "registers_bucket_name": storage("log_registers"), "storage_domain": "main", "image_repository_name": "keeper", "metrics": None,
+        "name": names["name"], "cluster": names["cell"], "registers_bucket_name": storage("log_registers"), "image_repository_name": "keeper", "metrics": None,
         "issuer": {"function_arn": f"arn:aws:lambda:{SERVING}:{HOME}:function:issuer"},
-        "key_buckets": {"primary": storage("primary_log_keys"), "secondary": storage("replica_log_keys"), "secondary_region": RECOVERY},
+        "key_buckets": {"primary": storage("primary_log_keys"), "secondary": storage("replica_log_keys"), "secondary_region": RECOVERY, "scopes": ["main"]},
     }, computed(HOME, SERVING, RECOVERY))
     cell, keepers = role_policies(source.module), role_policies(fleet)
     # The cell adds its own policy to the fleet's role.
@@ -363,7 +363,8 @@ def world(root):
 
 
 def places(source, pool):
-    """Where each place is: the resource of its bucket, its objects or its key, in every region that the code uses."""
+    """Where each place is: the resource of its bucket, its objects or its key, in every region that the code uses. A key stands
+    with the entry of the encryption context that names the storage domain."""
     of = lambda kind, name: source.module.instances("resource", kind, name)
     data, keys, replica, history = (of("aws_s3_bucket", name).get("bucket") for name in ("data", "primary_keys", "replica_keys", "recovery_history"))
     serving = of("aws_s3_bucket", "recovery_serving")[0].get("bucket")
@@ -376,17 +377,19 @@ def places(source, pool):
     lost = lambda path: [(replica, f"keys/main/{path}")]
     exposure = source.module.local("witness_exposure_keys").replace("*", "op/db")
     return {
-        "Data": [(data, "data/main/units/one")], "KeyBuckets": home("lineage/"), "LogKeyBuckets": log_home("db/one/seg/"),
+        "Data": [(data, "data/main/units/one")], "KeyBuckets": home("lineage/"), "LogKeyBuckets": log_home("log/one/seg/"),
         "LineageKeys": home("lineage/" + "a" * 32), "CustodyKeys": home("lineage/" + "a" * 32 + "/custody/one/two"),
-        "Keyrings": home("keyrings/one/two"), "SegmentKeys": log_home("db/one/seg/two"), "PoolKeks": log_home(f"kek/{pool}/g1"),
+        "Keyrings": home("keyrings/one/two"), "SegmentKeys": log_home("log/one/seg/two"), "PoolKeks": log_home(f"kek/{pool}/g1"),
         "LineageKeks": home(f"lineage-kek/cell-a/{pool}"), "TokenKeys": home("b" * 64 + "/00000000000000000001"),
         "RecoveryKeys": home("recovery/" + "c" * 64 + "/00000000000000000001"),
         "DueSigningKeys": home(f"due-signing/v1/cell-a/{pool}/1"), "SessionStateKeys": home(f"session-state/v1/cell-a/{pool}/1"),
-        "DomainKey": [(arn, None) for arn in domain_keys], "LogKey": [(arn, None) for arn in log_keys],
+        "DomainKey": [(arn, "domain") for arn in domain_keys], "KeyHomeKey": [(arn, "scope") for arn in domain_keys],
+        "LogKey": [(arn, "scope") for arn in log_keys],
         "History": [(history, "history/one")], "ServingRecovery": [(serving, "history/one")],
         "Witness": [(table, key) for table in tables for key in (source.module.local("witness_cell_key"), exposure)],
         "SourceKeyBucket": lost(""), "SourceLineageKeys": lost("lineage/" + "a" * 32),
-        "SourceRecoveryKeys": lost("recovery/" + "c" * 64 + "/00000000000000000001"), "SourceDomainKey": [(domain_keys[1], None)],
+        "SourceRecoveryKeys": lost("recovery/" + "c" * 64 + "/00000000000000000001"), "SourceDomainKey": [(domain_keys[1], "domain")],
+        "SourceKeyHomeKey": [(domain_keys[1], "scope")],
         "SourceHistory": [(history, "family/main/one")], "SourceWitnessCell": [(tables[1], source.module.local("witness_cell_key"))],
         "SourceWitnessExposures": [(tables[1], exposure)],
         "KeeperHints": [(log_registers, f"hint/cell-a/{name}") for name in ("_admission", "_clocks/one", "_keepers/one", "zone/b/_members")],
@@ -426,7 +429,7 @@ def requests(role, act, right, target, principal, regions):
             }}
     elif right.startswith("kms:"):
         if right != "kms:DescribeKey":
-            context["kms:EncryptionContext:domain"] = "main"
+            context[f"kms:EncryptionContext:{name}"] = "main"
             if role == "Control":
                 context["kms:EncryptionContext:keyhome-context"] = DUE_SIGNING + "00"
         yield {"action": right, "resource": where, "context": context}

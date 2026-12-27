@@ -42,7 +42,7 @@
       ],
       "require": {
         "the issuer receives a signed CSR for the IMDSv2 AZ ID": "(?s)X-aws-ec2-metadata-token-ttl-seconds: 60.*?X-aws-ec2-metadata-token: \\$token.*?zone=\\$\\(imds placement/availability-zone-id\\).*?credentials=\\$\\(imds \\\"iam/security-credentials/\\$role\\\"\\).*?--cacert \\\"\\$ca\\\".*?--aws-sigv4 \\\"aws:amz:\\$region:lambda\\\".*?openssl req -new -key \\\"\\$key\\\".*?-addext \\\"subjectAltName=URI:urn:logkeeper:zone:\\$zone\\\"",
-        "the received chain must certify the local key and exactly the four SANs": "(?s)-purpose sslserver .*?-purpose sslclient .*?\\[\\[ \\$issued_key == \\\"\\$local_key\\\" \\]\\].*?expected=\\$\\(printf.*?urn:logkeeper:node:\\$id.*?urn:logkeeper:cell:\\$cell.*?urn:logkeeper:pool:keepers.*?urn:logkeeper:zone:\\$zone.*?\\[\\[ \\$actual == \\\"\\$expected\\\" \\]\\]"
+        "the received chain must certify the local key and exactly the four SANs": "(?s)-purpose sslserver .*?-purpose sslclient .*?\\[\\[ \\$issued_key == \\\"\\$local_key\\\" \\]\\].*?expected=\\$\\(printf.*?urn:logkeeper:node:\\$id.*?urn:logkeeper:cluster:\\$cluster.*?urn:logkeeper:group:keepers.*?urn:logkeeper:zone:\\$zone.*?\\[\\[ \\$actual == \\\"\\$expected\\\" \\]\\]"
       }
     },
     {
@@ -50,8 +50,8 @@
         "aws/terraform/rtdb-cell/keeper-fleet/keeper.sh"
       ],
       "require": {
-        "bootstrap persists the issuer's node only after verifying the identity": "(?s)issue_keeper [^\\n]*?\\$pending/private-key\\.pem[^\\n]*?\\n\\s*id=\\$\\(keeper_id \\\"\\$pending/certificate\\.pem\\\"\\)\\s*verify_keeper [^\\n]*?\\\"\\$cell\\\" \\\"\\$id\\\" \\\"\\$zone\\\"\\s*printf [^\\n]*?\\$pending/id\"\\s*mv \\\"\\$pending\\\" \\\"\\$state\\\"",
-        "renewal verifies the same key, node and local AZ ID before atomic replacement": "(?s)renew_certificate\\(\\).*?read -r id < \\\"\\$state/id\\\"\\s*zone=\\$\\(availability_zone_id\\).*?issue_keeper [^\\n]*?\\\"\\$state/private-key\\.pem\\\" \\\"\\$zone\\\" \\\"\\$work/renewed\\.pem\\\"\\s*verify_keeper \\\"\\$work/renewed\\.pem\\\" \\\"\\$state/private-key\\.pem\\\" \\\"\\$ca\\\" \\\"\\$cell\\\" \\\"\\$id\\\" \\\"\\$zone\\\".*?mv -f \\\"\\$state/certificate\\.pem\\.new\\\" \\\"\\$state/certificate\\.pem\\\""
+        "bootstrap persists the issuer's node only after verifying the identity": "(?s)issue_keeper [^\\n]*?\\$pending/private-key\\.pem[^\\n]*?\\n\\s*id=\\$\\(keeper_id \\\"\\$pending/certificate\\.pem\\\"\\)\\s*verify_keeper [^\\n]*?\\\"\\$cluster\\\" \\\"\\$id\\\" \\\"\\$zone\\\"\\s*printf [^\\n]*?\\$pending/id\"\\s*mv \\\"\\$pending\\\" \\\"\\$state\\\"",
+        "renewal verifies the same key, node and local AZ ID before atomic replacement": "(?s)renew_certificate\\(\\).*?read -r id < \\\"\\$state/id\\\"\\s*zone=\\$\\(availability_zone_id\\).*?issue_keeper [^\\n]*?\\\"\\$state/private-key\\.pem\\\" \\\"\\$zone\\\" \\\"\\$work/renewed\\.pem\\\"\\s*verify_keeper \\\"\\$work/renewed\\.pem\\\" \\\"\\$state/private-key\\.pem\\\" \\\"\\$ca\\\" \\\"\\$cluster\\\" \\\"\\$id\\\" \\\"\\$zone\\\".*?mv -f \\\"\\$state/certificate\\.pem\\.new\\\" \\\"\\$state/certificate\\.pem\\\""
       },
       "forbid": {
         "the server configuration cannot supply a zone": "(?m)^\\s*zone:\\s*\\$zone"

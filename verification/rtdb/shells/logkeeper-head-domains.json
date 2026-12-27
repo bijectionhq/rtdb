@@ -5,7 +5,7 @@
         "rust/crates/deploy/src/iam.rs"
       ],
       "require": {
-        "head resources derive only from the registered domain": "let domain = DomainId::new\\(facts\\.domain\\.as_str\\(\\)\\)\\.expect\\(\"validated domain name\"\\);[\\s\\S]*?Self::DomainHeads => vec!\\[domain_prefixes\\(Part::Id\\(&cell\\), Part::Id\\(&domain\\)\\)\\.heads\\.pattern\\(\\)\\][\\s\\S]*?let domain = Part::Symbol\\(\"\\$\\{domain\\}\"\\);[\\s\\S]*?Resource::DomainHeads => one\\(domain_prefixes\\(cell, domain\\)\\.heads\\.pattern\\(\\)\\)"
+        "head resources derive only from the registered domain": "ScopeId::new\\(facts\\.domain\\.as_str\\(\\)\\)\\.expect\\(\"validated\\ domain\\ name\"\\),[\\s\\S]*?self\\.keeper_paths\\(Part::Id\\(\\&cluster\\),\\ Part::Id\\(\\&scope\\)\\)[\\s\\S]*?Self::DomainHeads\\ =>\\ vec!\\[scope_prefixes\\(cluster,\\ scope\\)\\.heads\\.pattern\\(\\)\\],[\\s\\S]*?list\\(\\&resource\\.keeper_paths\\(Part::Symbol\\(\"\\$\\{cell\\}\"\\),\\ Part::Symbol\\(\"\\$\\{domain\\}\"\\)\\)\\)"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/deploy/src/iam.rs"
       ],
       "require": {
-        "the node swap is an If-Match put of only heads in its domain": "\"NodeKeeperHeadSwap\"\\.into\\(\\),\\ vec!\\[\"s3:PutObject\"\\],\\ vec!\\[Resource::DomainHeads, Resource::DomainHeadAnnexes\\],\\ Some\\(Condition::CompareAndSwap\\)"
+        "the node swap is an If-Match put of only heads in its domain": "\"NodeKeeperHeadSwap\"\\.into\\(\\),\\ vec!\\[\"s3:PutObject\"\\],\\ vec!\\[Resource::DomainHeads, Resource::DomainMaintenanceCursors\\],\\ Some\\(Condition::CompareAndSwap\\)"
       }
     },
     {
@@ -21,7 +21,7 @@
         "rust/crates/deploy/src/iam.rs"
       ],
       "require": {
-        "the node create requires absence within its registered domain": "\"NodeKeeperHeadCreate\"\\.into\\(\\),\\ vec!\\[\"s3:PutObject\"\\],\\ vec!\\[Resource::DomainHeads, Resource::DomainHeadAnnexes\\],\\ Some\\(Condition::CreateOnly\\)"
+        "the node create requires absence within its registered domain": "\"NodeKeeperHeadCreate\"\\.into\\(\\),\\ vec!\\[\"s3:PutObject\"\\],\\ vec!\\[Resource::DomainHeads, Resource::DomainMaintenanceCursors\\],\\ Some\\(Condition::CreateOnly\\)"
       }
     },
     {
@@ -72,7 +72,7 @@
         "aws/terraform/rtdb-cell/registers-policy.generated.json.tftpl"
       ],
       "require": {
-        "the rendered cell swap targets only the registered domain": "\"Sid\":\\ \"NodeKeeperHeadSwap\"[^\\n]*\\[\"\\$\\{registers\\}/head/\\$\\{domain\\}/\\*\"\\][^\\n]*\"s3:if\\-match\":\\ \"false\""
+        "the rendered cell swap targets only the registered domain": "\"Sid\":\\ \"NodeKeeperHeadSwap\"[^\\n]*\\[\"\\$\\{log_registers\\}/head/\\$\\{domain\\}/\\*\"\\][^\\n]*\"s3:if\\-match\":\\ \"false\""
       },
       "forbid": {
         "a rendered cell allow cannot write wildcard head prefixes": "\"Effect\": \"Allow\"[^\\n]*(?:s3:PutObject|s3:\\*)[^\\n]*/head/\\*"
@@ -83,7 +83,7 @@
         "aws/terraform/rtdb-pool/registers-policy.json.tftpl"
       ],
       "require": {
-        "the rendered pool swap targets only the registered domain": "\"Sid\":\\ \"NodeKeeperHeadSwap\"[^\\n]*\\[\"\\$\\{registers\\}/head/\\$\\{domain\\}/\\*\"\\][^\\n]*\"s3:if\\-match\":\\ \"false\""
+        "the rendered pool swap targets only the registered domain": "\"Sid\":\\ \"NodeKeeperHeadSwap\"[^\\n]*\\[\"\\$\\{log_registers\\}/head/\\$\\{domain\\}/\\*\"\\][^\\n]*\"s3:if\\-match\":\\ \"false\""
       },
       "forbid": {
         "a rendered pool allow cannot write wildcard head prefixes": "\"Effect\": \"Allow\"[^\\n]*(?:s3:PutObject|s3:\\*)[^\\n]*/head/\\*"

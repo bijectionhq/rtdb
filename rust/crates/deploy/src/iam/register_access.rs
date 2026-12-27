@@ -70,7 +70,11 @@ pub(super) fn control() -> Vec<Statement> {
         ("ControlFenceInstallationRead", &["s3:GetObject"][..],
             vec![cell_family(ControlFamily::FenceInstallation.declaration()).resource()], None),
         ("ControlFenceRecoveryHeads", &["s3:GetObject"][..], vec![Resource::AllHeadObjects], None),
-        ("ControlTerminalHeadAnnex", &["s3:GetObject"][..], vec![Resource::AllHeadAnnexes], None),
+        // The disposal of a database lists its evidence and deletes each object by the tag that it listed.
+        ("ControlKeeperEvidence", &["s3:GetObject"][..], vec![Resource::AllKeeperEvidence], None),
+        ("ControlKeeperEvidenceDelete", &["s3:DeleteObject"][..], vec![Resource::AllKeeperEvidence], Some(Condition::TaggedDelete)),
+        ("ControlKeeperEvidenceList", &["s3:ListBucket"][..], vec![Resource::Bucket(Store::Registers)],
+            Some(Condition::Prefixes(vec![Resource::AllKeeperEvidence]))),
         ("ControlHeadCensusList", &["s3:ListBucket"][..], vec![Resource::Bucket(Store::Log)],
             Some(Condition::Prefixes(vec![Resource::Root(Store::Log, HeadCensus::PREFIX)]))),
         ("ControlFenceRecoveryList", &["s3:ListBucket"][..], vec![Resource::Bucket(Store::Registers)], Some(Condition::Prefixes(vec![
@@ -198,5 +202,7 @@ pub(super) fn bucket_denials() -> Vec<Statement> {
         }
     }
     statements.splice(3..3, control_only);
+    // The digest in its name states what an evidence object holds, so none is ever replaced.
+    statements.push(Statement::deny("DenyKeeperEvidenceSwap", vec!["s3:PutObject"], vec![Resource::AllKeeperEvidence], Condition::CompareAndSwap));
     statements
 }

@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use logkeeper_contract::{Caller, CellId, IdentitySignature, EvidenceVerifier, IdentityVerifier, KeeperId, SignKind, Zone};
+use logkeeper_contract::{Caller, ClusterId, IdentitySignature, EvidenceVerifier, IdentityVerifier, KeeperId, SignKind, Zone};
 use logkeeper_net::{CaEvidenceVerifier, CaIdentityVerifier, RetiredCa};
 use rtdb_identity::{Trust, Usage};
 use rtdb_value::error::Result;
@@ -109,9 +109,9 @@ impl IdentityVerifier for TrustedCas {
     }
 
     fn verify_keeper_node(
-        &self, keeper: KeeperId, cell: &CellId, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature,
+        &self, keeper: KeeperId, cluster: &ClusterId, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature,
     ) -> bool {
-        let judged = self.verifier.now().verify_keeper_node(keeper, cell, at_ms, kind, bytes, signature);
+        let judged = self.verifier.now().verify_keeper_node(keeper, cluster, at_ms, kind, bytes, signature);
         self.diagnosed(judged.then_some(()), at_ms, Usage::Server, signature).is_some()
     }
 
@@ -140,9 +140,9 @@ impl EvidenceVerifier for TrustedCas {
     }
 
     fn kept_keeper_node(
-        &self, keeper: KeeperId, cell: &CellId, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature,
+        &self, keeper: KeeperId, cluster: &ClusterId, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature,
     ) -> bool {
-        let judged = self.verifier.kept_keeper_node(keeper, cell, at_ms, kind, bytes, signature);
+        let judged = self.verifier.kept_keeper_node(keeper, cluster, at_ms, kind, bytes, signature);
         self.diagnosed(judged.then_some(()), at_ms, Usage::Server, signature).is_some()
     }
 

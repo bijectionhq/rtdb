@@ -1,5 +1,5 @@
 # The keeper asks the RTDB issuer to certify its local key and its IMDSv2 AZ ID.
-# The issuer authenticates the instance and decides the node, cell, pool and zone.
+# The issuer authenticates the instance and decides the node, cluster, group and zone.
 
 imds() {
     local token
@@ -68,7 +68,7 @@ keeper_id() {
 }
 
 verify_keeper() {
-    local certificate=$1 key=$2 ca=$3 cell=$4 id=$5 zone=$6
+    local certificate=$1 key=$2 ca=$3 cluster=$4 id=$5 zone=$6
     shift 6
     local actual expected issued_key local_key
     openssl verify -no-CApath -no-CAstore -CAfile "$ca" -untrusted "$certificate" \
@@ -79,7 +79,7 @@ verify_keeper() {
     local_key=$(openssl pkey -in "$key" -pubout) || return
     [[ $issued_key == "$local_key" ]] || fail "The issued keeper certificate names another TLS key"
     actual=$(keeper_sans "$certificate" | LC_ALL=C sort) || return
-    expected=$(printf '%s\n' "URI:urn:logkeeper:node:$id" "URI:urn:logkeeper:cell:$cell" \
-        URI:urn:logkeeper:pool:keepers "URI:urn:logkeeper:zone:$zone" | LC_ALL=C sort)
+    expected=$(printf '%s\n' "URI:urn:logkeeper:node:$id" "URI:urn:logkeeper:cluster:$cluster" \
+        URI:urn:logkeeper:group:keepers "URI:urn:logkeeper:zone:$zone" | LC_ALL=C sort)
     [[ $actual == "$expected" ]] || fail "The issued keeper certificate has unexpected SANs"
 }

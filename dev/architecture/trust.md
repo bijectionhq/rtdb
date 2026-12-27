@@ -210,18 +210,18 @@ A data-pool certificate also carries `urn:logkeeper:scope:<d>` for its storage d
 The local authority names the domain `local` where the subject names none.
 It states its Logkeeper access once, `urn:logkeeper:role:writer` for a pool member and `urn:logkeeper:role:reader` for a follower or an analytical reader, and a keeper refuses one that states none.
 The keeper transport checks this domain against the node's key home before it opens.
-The follower role stays in the RTDB URI namespace when the subject uses Logkeeper's node, cell, pool and domain URIs.
+The follower role stays in the RTDB URI namespace when the subject uses Logkeeper's node, cluster, group and scope URIs.
 The issuer reads the create-only `PoolDomain` record for the authenticated role's pool on every issue and renewal.
 It refuses signing on missing or unreadable evidence or when the read binding differs from `RTDB_ISSUER_STORAGE_DOMAIN`.
-The CA's API-passthrough template uses the issuer's names, and the control, ingress, and keeper certificates carry no domain SAN.
+The CA's API-passthrough template uses the issuer's names, and the control, ingress, and keeper certificates carry no scope SAN.
 RTDB reserves control and ingress and checks the pool kind both when it issues a certificate and when it assembles a Logkeeper client.
-Logkeeper reserves keepers and derives a data caller only from a named domain and an explicit reader or writer role.
+Logkeeper reserves keepers and derives a data caller only from a named scope and an explicit reader or writer role.
 A control or ingress certificate states neither and gives no Logkeeper caller.
 Logkeeper's `San` and `Sans` write and read every `urn:logkeeper:` name, so `rtdb-identity` has no parser of its own for them.
 It reads the rest, which is one RTDB role or nothing, and maps the typed names onto its narrower ones.
 A keeper authenticates with the configured home-account EC2 instance role and submits a signed PKCS #10 CSR with one `urn:logkeeper:zone:<id>` URI read from IMDS `placement/availability-zone-id`.
 The issuer reads the caller's EC2 instance ID from the authenticated role session and checks the requested ID against `DescribeInstances` in the issuer's region through a pinned AWS transport grant.
-The issuer derives the keeper node UUID from the account, region and instance, and stamps the node, cell, `keepers` pool and one matching zone URI itself.
+The issuer derives the keeper node UUID from the account, region and instance, and stamps the node, cluster, `keepers` group and one matching zone URI itself.
 Renewal repeats the same attestation against the instance's fixed placement and leaves the node ID and zone unchanged.
 The keeper launcher uses IMDSv2 to obtain the AZ ID and credentials for the cell's EC2-only instance role.
 It signs the request to the RTDB issuer function URL and authenticates that endpoint with its configured HTTPS anchors.

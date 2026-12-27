@@ -1,5 +1,5 @@
 [Unit]
-Description=Logkeeper keeper (the pool's target binary, read at each start)
+Description=Logkeeper keeper (the deployment's target binary, read at each start)
 Requires=docker.service
 After=docker.service network-online.target
 Wants=network-online.target

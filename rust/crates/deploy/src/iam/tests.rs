@@ -35,6 +35,24 @@ fn strings(value: &Value) -> Vec<String> {
     }
 }
 
+/// Logkeeper's address of database 1 of the pool `p1` in `domain`.
+fn log_ref(domain: &str) -> logkeeper_contract::LogRef {
+    use logkeeper_contract::{ClusterId, GroupId, LogId, LogRef, OwnerGroup, ScopeId};
+    LogRef {
+        cluster: ClusterId::new("c1").unwrap(),
+        owner: GroupId::new(ScopeId::new(domain).unwrap(), OwnerGroup::new("p1").unwrap()),
+        log: LogId(1),
+    }
+}
+
+/// The records that RTDB keeps beside the head of database 1 of `domain`.
+fn sidecars(domain: &str) -> [String; 4] {
+    let database = uuid::Uuid::from_u128(1);
+    let digest = "0".repeat(64);
+    ["installed-keepers".to_owned(), "seal-preparations".to_owned(), "held-votes".to_owned(), format!("evidence/{digest}")]
+        .map(|record| format!("registers/rtdb/keepers/{domain}/{database}/{record}"))
+}
+
 fn cell_create() -> String {
     format!("{REGISTERS}/registers/rtdb/cell/c1/cell-create/*")
 }
@@ -207,20 +225,16 @@ fn each_bucket_denies_every_unconditional_put_of_its_registers() {
         assert_eq!(deny["Condition"], json!({"Null": {"s3:if-none-match": "true", "s3:if-match": "true"}}));
     }
     let policy = section(None, "log_bucket");
-    let scope = logkeeper_contract::Scope {
-        cell: logkeeper_contract::CellId::new("c1").unwrap(),
-        pool: logkeeper_contract::PoolId::new(
-            logkeeper_contract::DomainId::new("d1").unwrap(), logkeeper_contract::PoolName::new("p1").unwrap(),
-        ),
-    };
-    for key in [logkeeper::locator::directory_head_key(&scope), logkeeper::locator::directory_delta_key(&scope, 1)] {
+    let address = log_ref("d1");
+    let group = logkeeper_contract::GroupRef { cluster: address.cluster, owner: address.owner };
+    for key in [logkeeper::locator::directory_head_key(&group), logkeeper::locator::directory_delta_key(&group, 1)] {
         let denied = |request: &[(&str, &str)]| !s3_decisions(&policy, "s3:PutObject", &format!("{LOG}/{key}"), request).is_empty();
         assert!(denied(&[("aws:SecureTransport", "true")]), "{key}");
         assert!(!denied(&[("aws:SecureTransport", "true"), ("s3:if-match", "etag")]), "{key}");
     }
 }
 
-/// Every statement on Logkeeper's bucket names a head, an annex, a hint or the census, and no statement names one of them
+/// Every statement on Logkeeper's bucket names a head, a maintenance cursor, a hint or the census, and no statement names one of them
 /// in RTDB's bucket.
 #[test]
 fn no_role_reaches_a_register_of_rtdb_in_the_logs_bucket_or_a_head_in_its_own() {
@@ -547,11 +561,14 @@ fn logkeeper_heads_are_read_created_and_swapped_only_within_the_nodes_domain() {
     let node = section(Some("p1"), "node");
     let read = statement(&node, "NodeKeeperHeadsAndHints");
     assert_eq!(strings(&read["Action"]), ["s3:GetObject"]);
-    assert_eq!(strings(&read["Resource"]), [format!("{LOG}/head/d1/*"), format!("{LOG}/head-annex/d1/*"), format!("{LOG}/hint/c1/*")]);
+    assert_eq!(strings(&read["Resource"]), [
+        format!("{LOG}/head/d1/*"), format!("{LOG}/hint/c1/*"), format!("{LOG}/head-annex/d1/retirement-directory"),
+        format!("{LOG}/head-annex/d1/*/*-after"),
+    ]);
     let follower = section(Some("p1"), "follower");
     let follower_read = statement(&follower, "FollowerKeeperHeadsAndHints");
     assert_eq!(strings(&follower_read["Action"]), ["s3:GetObject"]);
-    assert_eq!(strings(&follower_read["Resource"]), strings(&read["Resource"]));
+    assert_eq!(strings(&follower_read["Resource"]), [format!("{LOG}/head/d1/*"), format!("{LOG}/hint/c1/*")]);
     for policy in [&node, &follower] {
         for prefix in ["", "hint/c1/", "dir/c1/d1/"] {
             let context = [("aws:SecureTransport", "true"), ("s3:prefix", prefix)];
@@ -562,19 +579,27 @@ fn logkeeper_heads_are_read_created_and_swapped_only_within_the_nodes_domain() {
         }
     }
 
-    for (namespace, domain, expected) in [
-        ("head", "d1", vec!["NodeKeeperHeadCreate", "NodeKeeperHeadSwap"]),
-        ("head", "d2", vec![]),
-        ("head-annex", "d1", vec!["NodeKeeperHeadCreate", "NodeKeeperHeadSwap"]),
-        ("head-annex", "d2", vec![]),
-    ] {
-        let key = format!("{LOG}/{namespace}/{domain}/db");
+    let swapped = ["NodeKeeperHeadCreate", "NodeKeeperHeadSwap"];
+    let written = |domain| {
+        let log = log_ref(domain);
+        [
+            logkeeper::locator::head_key(&log),
+            logkeeper::locator::retirement_directory_key(&log.owner.scope),
+            logkeeper::locator::MaintenanceCursor::Retirement.key(&log),
+            logkeeper::locator::MaintenanceCursor::Orphan.key(&log),
+        ]
+    };
+    let mut cases = written("d1").map(|key| (key, &swapped[..])).to_vec();
+    cases.extend(written("d2").map(|key| (key, &[][..])));
+    cases.push((logkeeper::locator::head_annex_key(&log_ref("d1"), "installed-keepers"), &[][..]));
+    for (key, expected) in cases {
+        let key = format!("{LOG}/{key}");
         let writes = node.iter().filter(|statement| {
             statement["Effect"] == "Allow"
                 && strings(&statement["Action"]).iter().any(|action| action == "s3:*" || action == "s3:PutObject" || action.starts_with("s3:Delete"))
                 && strings(&statement["Resource"]).iter().any(|resource| covers(resource, &key))
         }).map(|statement| statement["Sid"].as_str().unwrap()).collect::<Vec<_>>();
-        assert_eq!(writes, expected, "{domain}");
+        assert_eq!(writes, expected, "{key}");
     }
     assert_eq!(statement(&node, "NodeKeeperHeadCreate")["Condition"], json!({"StringEquals": {"s3:if-none-match": "*"}}));
     assert_eq!(statement(&node, "NodeKeeperHeadSwap")["Condition"], json!({"Null": {"s3:if-match": "false"}}));
@@ -646,7 +671,6 @@ fn a_pool_root_writes_only_its_own_pool() {
 
 #[test]
 fn control_fence_recovery_can_list_and_read_the_physical_heads() {
-    use logkeeper_contract::{CellId, DbId, DbRef, PoolId};
     use rtdb_log::scoped_head::HeadCensus;
 
     let control = section(None, "control");
@@ -663,8 +687,7 @@ fn control_fence_recovery_can_list_and_read_the_physical_heads() {
     assert_eq!(strings(&census["Action"]), ["s3:ListBucket"]);
     assert_eq!(strings(&census["Resource"]), [LOG]);
     assert_eq!(census["Condition"], json!({"StringLike": {"s3:prefix": [HeadCensus::PREFIX]}}));
-    let address = DbRef { cell: CellId::new("c1").unwrap(), pool: logkeeper_contract::PoolId::new(logkeeper_contract::DomainId::new("domain").unwrap(), logkeeper_contract::PoolName::new("p1").unwrap()), db: DbId(1) };
-    let key = logkeeper::locator::head_key(&address);
+    let key = logkeeper::locator::head_key(&log_ref("domain"));
     assert!(key.starts_with(HeadCensus::PREFIX));
     let get = statement(&control, "ControlFenceRecoveryHeads");
     assert_eq!(get["Effect"], "Allow");
@@ -672,12 +695,15 @@ fn control_fence_recovery_can_list_and_read_the_physical_heads() {
     let [pattern] = <[String; 1]>::try_from(strings(&get["Resource"])).unwrap();
     assert_eq!(pattern, format!("{LOG}/{}*", HeadCensus::PREFIX));
     assert!(covers(&pattern, &format!("{LOG}/{key}")));
-    let evidence = rtdb_log::scoped_head::control_record_key(&address, [0; 32]);
-    assert!(!evidence.starts_with(HeadCensus::PREFIX));
-    let annex = statement(&control, "ControlTerminalHeadAnnex");
-    assert_eq!(strings(&annex["Action"]), ["s3:GetObject"]);
-    assert_eq!(strings(&annex["Resource"]), [format!("{LOG}/head-annex/*")]);
-    assert!(covers(&format!("{LOG}/head-annex/*"), &format!("{LOG}/{evidence}")));
+    let evidence = statement(&control, "ControlKeeperEvidence");
+    assert_eq!(strings(&evidence["Action"]), ["s3:GetObject"]);
+    let [pattern] = <[String; 1]>::try_from(strings(&evidence["Resource"])).unwrap();
+    assert_eq!(pattern, format!("{REGISTERS}/registers/rtdb/keepers/*/evidence/*"));
+    let [records @ .., evidence] = sidecars("d1");
+    assert!(covers(&pattern, &format!("{REGISTERS}/{evidence}")));
+    for record in records {
+        assert!(!covers(&pattern, &format!("{REGISTERS}/{record}")), "{record}");
+    }
 }
 
 #[test]
@@ -700,6 +726,7 @@ fn a_follower_reads_data_and_writes_only_membership_in_its_pool() {
         let mut reads = statements.iter()
             .filter(|statement| strings(&statement["Action"]).iter().any(|action| action == "s3:GetObject"))
             .flat_map(|statement| strings(&statement["Resource"]))
+            .filter(|resource| !resource.starts_with(&format!("{LOG}/head-annex/")))
             .collect::<Vec<_>>();
         reads.sort();
         reads
@@ -746,19 +773,13 @@ fn s3_allowed(statements: &[Value], action: &str, resource: &str, request: &[(&s
 }
 
 #[test]
-fn effective_log_bucket_policy_preserves_conditional_heads_and_annexes() {
-    use logkeeper_contract::{CellId, DbId, DbRef, DomainId, PoolId, PoolName};
+fn effective_log_bucket_policy_preserves_conditional_heads_and_maintenance_cursors() {
+    use logkeeper::locator::{MaintenanceCursor, head_key, retirement_directory_key};
 
-    let address = |domain| DbRef {
-        cell: CellId::new("c1").unwrap(),
-        pool: PoolId::new(DomainId::new(domain).unwrap(), PoolName::new("p1").unwrap()),
-        db: DbId(1),
-    };
-    let keys = |db: &DbRef| {
-        let control = rtdb_log::scoped_head::control_record_key(db, [0; 32]);
-        let (annex, _) = control.rsplit_once('/').unwrap();
-        [logkeeper::locator::head_key(db), format!("{annex}/seal-preparations"), format!("{annex}/installed-keepers"),
-            format!("{annex}/installed-keepers-0000000000000000"), control]
+    let keys = |domain| {
+        let log = log_ref(domain);
+        [(head_key(&log), true), (retirement_directory_key(&log.owner.scope), false),
+            (MaintenanceCursor::Retirement.key(&log), false), (MaintenanceCursor::Orphan.key(&log), false)]
     };
     let bucket = section(None, "log_bucket");
     let tls = [("aws:SecureTransport", "true")];
@@ -772,7 +793,7 @@ fn effective_log_bucket_policy_preserves_conditional_heads_and_annexes() {
         section(Some("p1"), "worker"), section(Some("p1"), "follower"),
         section(None, "issuer"), section(None, "ingress"),
     ];
-    for key in keys(&address("d1")) {
+    for (key, follows) in keys("d1") {
         let resource = format!("{LOG}/{key}");
         assert!(s3_allowed(&node, "s3:GetObject", &resource, &tls));
         assert!(s3_allowed(&node, "s3:PutObject", &resource, &set));
@@ -783,7 +804,7 @@ fn effective_log_bucket_policy_preserves_conditional_heads_and_annexes() {
             assert!(!s3_allowed(&node, "s3:PutObject", &format!("{other}/{key}"), &absent));
             assert!(!s3_allowed(&node, "s3:GetObject", &format!("{other}/{key}"), &tls));
         }
-        assert!(s3_allowed(&protected[1], "s3:GetObject", &resource, &tls));
+        assert_eq!(s3_allowed(&protected[1], "s3:GetObject", &resource, &tls), follows, "{key}");
         for role in &protected {
             let effective = [role.to_vec(), bucket.clone()].concat();
             assert!(!s3_allowed(&effective, "s3:PutObject", &resource, &absent));
@@ -791,7 +812,7 @@ fn effective_log_bucket_policy_preserves_conditional_heads_and_annexes() {
             assert!(!s3_allowed(&effective, "s3:DeleteObject", &resource, &set));
         }
     }
-    for key in keys(&address("d12")) {
+    for (key, _) in keys("d12") {
         let resource = format!("{LOG}/{key}");
         assert!(!s3_allowed(&node, "s3:GetObject", &resource, &tls));
         assert!(!s3_allowed(&node, "s3:PutObject", &resource, &set));
@@ -807,6 +828,53 @@ fn effective_log_bucket_policy_preserves_conditional_heads_and_annexes() {
     assert!(!s3_allowed(&node, "s3:GetObject", &admission("c12"), &tls));
     for context in [&set, &absent] {
         assert!(!s3_allowed(&node, "s3:PutObject", &admission("c1"), context));
+    }
+}
+
+/// A node reads, writes and deletes what lies beside the heads of its domain, a follower reads it, and Control reads the
+/// evidence alone. Evidence is created and never replaced.
+#[test]
+fn keeper_sidecars_are_conditional_registers_of_rtdb_and_evidence_is_create_only() {
+    let bucket = section(None, "bucket");
+    let effective = |pool, name| [section(pool, name), bucket.clone()].concat();
+    let request = |header| [("aws:SecureTransport", "true"), ("aws:PrincipalArn", "arn:aws:iam::1:role/rtdb.c1.p1.node"), header];
+    let read = [("aws:SecureTransport", "true")];
+    let absent = request(("s3:if-none-match", "*"));
+    let swap = request(("s3:if-match", "\"seen\""));
+    let any = request(("s3:if-match", "*"));
+    let node = effective(Some("p1"), "node");
+    for key in sidecars("d1") {
+        let evidence = key.contains("/evidence/");
+        let object = format!("{REGISTERS}/{key}");
+        assert!(s3_allowed(&node, "s3:GetObject", &object, &read), "{key}");
+        assert!(s3_allowed(&node, "s3:PutObject", &object, &absent), "{key}");
+        assert_eq!(s3_allowed(&node, "s3:PutObject", &object, &swap), !evidence, "{key}");
+        assert!(!s3_allowed(&node, "s3:PutObject", &object, &read), "{key}");
+        let directory = key.rsplit_once('/').map(|(directory, _)| format!("{directory}/")).unwrap();
+        let listed = [read[0], ("s3:prefix", directory.as_str())];
+        assert!(!s3_allowed(&node, "s3:DeleteObject", &object, &swap), "{key}");
+        assert!(!s3_allowed(&node, "s3:ListBucket", REGISTERS, &listed), "{key}");
+        for (pool, name, reads) in [(Some("p1"), "follower", true), (Some("p1"), "worker", false), (None, "ingress", false),
+            (None, "issuer", false), (None, "control", evidence)]
+        {
+            let role = effective(pool, name);
+            assert_eq!(s3_allowed(&role, "s3:GetObject", &object, &read), reads, "{name} {key}");
+            let disposes = name == "control" && evidence;
+            for context in [&absent, &swap] {
+                assert!(!s3_allowed(&role, "s3:PutObject", &object, context), "{name} {key}");
+            }
+            assert_eq!(s3_allowed(&role, "s3:DeleteObject", &object, &swap), disposes, "{name} {key}");
+            for blind in [&read[..], &any[..]] {
+                assert!(!s3_allowed(&role, "s3:DeleteObject", &object, blind), "{name} {key}");
+            }
+            assert_eq!(s3_allowed(&role, "s3:ListBucket", REGISTERS, &listed), disposes, "{name} {key}");
+        }
+    }
+    for key in sidecars("d12") {
+        let object = format!("{REGISTERS}/{key}");
+        assert!(!s3_allowed(&node, "s3:GetObject", &object, &read), "{key}");
+        assert!(!s3_allowed(&node, "s3:PutObject", &object, &absent), "{key}");
+        assert!(!s3_allowed(&node, "s3:DeleteObject", &object, &swap), "{key}");
     }
 }
 

@@ -13,7 +13,7 @@ module "keepers" {
   source = "./keeper-fleet"
 
   name                  = var.name
-  cell                  = var.cell
+  cluster               = var.cell
   vpc_id                = var.serving_network.vpc_id
   private_subnet_ids    = var.keepers.subnet_ids
   keepers_per_zone      = var.keepers.per_zone
@@ -27,7 +27,6 @@ module "keepers" {
   }
   trusted_prefix_list_ids = toset([var.trusted_prefix_lists.ipv6])
   registers_bucket_name   = aws_s3_bucket.log_registers.bucket
-  storage_domain          = local.domain
   retired_ca              = var.retired_ca_pem
   pool_bindings           = local.keeper_pool_bindings
   packages_prebaked       = var.keepers.packages_prebaked
@@ -40,6 +39,7 @@ module "keepers" {
     primary          = aws_s3_bucket.primary_log_keys.bucket
     secondary        = aws_s3_bucket.replica_log_keys.bucket
     secondary_region = data.aws_region.replica.region
+    scopes           = [local.domain]
   }
   issuer = {
     url          = local.identity_url

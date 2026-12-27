@@ -177,6 +177,13 @@ locals {
       Condition = { StringEquals = { "kms:EncryptionContext:domain" = src.domain } }
     },
     {
+      Sid       = "DecryptSourceKeyHome"
+      Effect    = "Allow"
+      Action    = ["kms:Decrypt"]
+      Resource  = src.replica_kms_key_arn
+      Condition = { StringEquals = { "kms:EncryptionContext:scope" = src.domain } }
+    },
+    {
       Sid      = "DecryptSourceKeyBucket"
       Effect   = "Allow"
       Action   = ["kms:Decrypt"]

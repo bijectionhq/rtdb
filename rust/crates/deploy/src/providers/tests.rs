@@ -53,15 +53,15 @@ async fn a_segment_key_lies_in_the_logs_own_key_home() {
     let deployment = local(directory.path());
     let bound = Bound::open(&deployment, rtdb_effects::system::effects()).await.unwrap();
     let keys = log_key_home(&bound).await.unwrap().segment_keys().await.unwrap();
-    let db = logkeeper_contract::DbRef {
-        cell: logkeeper_contract::CellId::new("cell").unwrap(),
-        pool: logkeeper_contract::PoolId::new(
-            logkeeper_contract::DomainId::new("local").unwrap(), logkeeper_contract::PoolName::new("pool").unwrap(),
+    let log = logkeeper_contract::LogRef {
+        cluster: logkeeper_contract::ClusterId::new("cell").unwrap(),
+        owner: logkeeper_contract::GroupId::new(
+            logkeeper_contract::ScopeId::new("local").unwrap(), logkeeper_contract::OwnerGroup::new("pool").unwrap(),
         ),
-        db: logkeeper_contract::DbId(1),
+        log: logkeeper_contract::LogId(1),
     };
     let version = logkeeper_contract::HeadVersion(1);
-    keys.create(&db, logkeeper_contract::SegmentId(1), version, &keyhome::Key32::new([7; 32])).await.unwrap();
+    keys.create(&log, logkeeper_contract::SegmentId(1), version, &keyhome::Key32::new([7; 32])).await.unwrap();
     let home = directory.path().join("keys");
     for copy in ["primary", "secondary"] {
         assert!(home.join("log").join(copy).exists(), "{copy}");

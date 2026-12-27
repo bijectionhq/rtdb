@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use logkeeper::{KeeperDirectory, KeeperPort, Objects, TransportPort};
 use bijection_effects::WallClock;
-use logkeeper_contract::{CellId, EvidenceVerifier, Replication};
+use logkeeper_contract::{ClusterId, EvidenceVerifier, Replication};
 use logkeeper_net::Transport;
 use rtdb_identity::{NodeIdentity, Trust};
 use rtdb_log::keeper::{KeeperBoundary, Placement, Scale, Zones};
@@ -63,10 +63,10 @@ pub(super) fn open(
         return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "The certificate's storage domain differs from the pool's key home"));
     }
     let transport_identity = transport_identity(identity).map_err(tier_error)?;
-    let cell = step::required(CellId::new(identity.scope().cell), step::Missing::Cell).map_err(missing)?;
+    let cluster = step::required(ClusterId::new(identity.scope().cell), step::Missing::Cell).map_err(missing)?;
     // Construction checks zone configuration. Hint reads happen on refresh.
     let directory = Arc::new(KeeperDirectory::new(
-        wall, hints, cell, zones.names().to_vec(), scale.node_buckets, [],
+        wall, hints, cluster, zones.names().to_vec(), scale.node_buckets, [],
     ).map_err(|_| missing(step::Missing::Zones))?);
     let standard = match replication {
         Replication::Standard => true,

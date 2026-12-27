@@ -1,6 +1,6 @@
 locals {
-  keeper_directory_prefix = "dir/${var.cell}/${var.storage_domain}/"
-  keeper_prefix        = "hint/${var.cell}/"
+  # The keepers publish signed presence and placement hints under this prefix.
+  keeper_prefix = "hint/${var.cluster}/"
   source_instance = {
     ArnLike       = { "ec2:SourceInstanceARN" = "arn:${local.partition}:ec2:${local.region}:${local.account}:instance/*" }
     NumericEquals = { "ec2:RoleDelivery" = "2.0" }
@@ -55,7 +55,7 @@ resource "aws_iam_role_policy" "keeper" {
         Action   = "ec2:CreateTags"
         Resource = "arn:${local.partition}:ec2:${local.region}:${local.account}:instance/*"
         Condition = {
-          StringEquals                = { "aws:ResourceTag/LogkeeperPool" = var.name }
+          StringEquals                = { "aws:ResourceTag/LogkeeperKeepers" = var.name }
           "ForAllValues:StringEquals" = { "aws:TagKeys" = ["LogkeeperId", "LogkeeperRunning"] }
         }
       },
@@ -101,7 +101,7 @@ resource "aws_iam_role_policy" "keeper" {
   })
 }
 
-# Keepers maintain their hints and the owner-feed directories of the cell storage domain. The cell root adds the reads of
+# Keepers maintain their hints and the owner-feed directories of every owner group in their scopes. The cell root adds the reads of
 # its own pool bindings to this role (`rtdb-cell/keepers.tf`).
 resource "aws_iam_role_policy" "keeper_registers" {
   name = "logkeeper-registers"
@@ -127,14 +127,15 @@ resource "aws_iam_role_policy" "keeper_registers" {
         Sid      = "KeeperAdvanceDirectory"
         Effect   = "Allow"
         Action   = ["s3:GetObject", "s3:PutObject"]
-        Resource = "${local.registers_arn}/${local.keeper_directory_prefix}*"
+        # An owner group is its scope and name: dir/<cluster>/<scope>/<group>.
+        Resource = [for scope in var.key_buckets.scopes : "${local.registers_arn}/dir/${var.cluster}/${scope}/*"]
       },
     ]
   })
 }
 
 # Before it drops a segment, a keeper asks each key bucket by `HeadObject` whether
-# the segment's key is retired (`keys/<domain>/db/<db>/seg/<segment>`). HEAD needs
+# the segment's key is retired (`keys/<scope>/log/<log>/seg/<segment>`). HEAD needs
 # `s3:GetObject`, which it gets on those objects only: no put, no list and no other
 # object of the key home. It gets no KMS permission, so it cannot fetch even a
 # wrapped key. Without `s3:ListBucket` an absent key answers `403`, which like any
@@ -148,8 +149,8 @@ resource "aws_iam_role_policy" "keeper_keys" {
       Sid    = "KeeperSegmentKeys"
       Effect = "Allow"
       Action = "s3:GetObject"
-      Resource = [for bucket in [var.key_buckets.primary, var.key_buckets.secondary] :
-        "arn:${local.partition}:s3:::${bucket}/keys/${var.storage_domain}/db/*/seg/*"
+      Resource = [for object in setproduct([var.key_buckets.primary, var.key_buckets.secondary], var.key_buckets.scopes) :
+        "arn:${local.partition}:s3:::${object[0]}/keys/${object[1]}/log/*/seg/*"
       ]
     }]
   })

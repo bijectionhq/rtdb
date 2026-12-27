@@ -13,7 +13,7 @@ fixture_zone=euw1-az1
 issued_zone=$fixture_zone
 serial=1
 mkdir "$scratch/store" "$scratch/runtime"
-printf '%s\n' '{"cell":"cell-a","registers_bucket":"log-registers","key_buckets":{"primary":"s3://keys","secondary":"s3://keys-replica","secondary_region":"eu-central-1"}}' > "$scratch/deployment.json"
+printf '%s\n' '{"cluster":"cell-a","registers_bucket":"log-registers","key_buckets":{"primary":"s3://keys","secondary":"s3://keys-replica","secondary_region":"eu-central-1"}}' > "$scratch/deployment.json"
 openssl req -new -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj '/CN=keeper-test-ca' \
     -addext 'basicConstraints=critical,CA:TRUE' -keyout "$scratch/ca-key.pem" -out "$scratch/ca.pem"
 
@@ -25,7 +25,7 @@ issuer_request() {
     openssl req -verify -inform DER -in "$scratch/csr.der" -noout -text |
         grep -F "URI:urn:logkeeper:zone:$fixture_zone" >/dev/null
     printf '%s\n' 'extendedKeyUsage=serverAuth,clientAuth' \
-        "subjectAltName=URI:urn:logkeeper:node:$node,URI:urn:logkeeper:cell:cell-a,URI:urn:logkeeper:pool:keepers,URI:urn:logkeeper:zone:$issued_zone" \
+        "subjectAltName=URI:urn:logkeeper:node:$node,URI:urn:logkeeper:cluster:cell-a,URI:urn:logkeeper:group:keepers,URI:urn:logkeeper:zone:$issued_zone" \
         > "$scratch/leaf.ext"
     openssl x509 -req -inform DER -in "$scratch/csr.der" -CA "$scratch/ca.pem" -CAkey "$scratch/ca-key.pem" \
         -set_serial "$serial" -extfile "$scratch/leaf.ext" -days 1 -outform DER |
@@ -53,7 +53,7 @@ fi
 printf '%s\n' '{
   "registers_bucket": "log-registers",
   "pool_bindings_bucket": "registers",
-  "storage_domain": "main",
+  "scopes": ["main"],
   "pool_register_prefix": "registers/rtdb/pool/",
   "pool_binding_suffix": "/pool-create/rtdb-cell/pool-domain/domain"
 }' > "$scratch/registry.json"
@@ -92,23 +92,23 @@ aws() {
     esac
 }
 
-pools=$(discover_pools "$scratch/registry.json" "$scratch/runtime")
-jq -e '. == [{domain: "main", name: "app"}]' <<< "$pools" >/dev/null
+groups=$(discover_groups "$scratch/registry.json" "$scratch/runtime")
+jq -e '. == [{scope: "main", group: "app"}]' <<< "$groups" >/dev/null
 # A read that fails is no empty list, also where the caller tests for it.
 for failing in list-objects-v2 get-object; do
-    if pools_of_an_outage=$(
+    if groups_of_an_outage=$(
         eval "answering_$(declare -f aws)"
         aws() { [[ $2 != "$failing" ]] && answering_aws "$@"; }
-        discover_pools "$scratch/registry.json" "$scratch/runtime"
+        discover_groups "$scratch/registry.json" "$scratch/runtime"
     ); then
-        fail "A failed $failing gave the pools $pools_of_an_outage"
+        fail "A failed $failing gave the groups $groups_of_an_outage"
     fi
 done
-render_config "$scratch/deployment.json" "$node" "$pools" '[fd00::1]:5448' |
-    jq -e --argjson pools "$pools" '.advance_directory.pools == $pools and .hints.bucket == "s3://log-registers" and .key_buckets.secondary == "s3://keys-replica"' >/dev/null
+render_config "$scratch/deployment.json" "$node" "$groups" '[fd00::1]:5448' |
+    jq -e --argjson groups "$groups" '.advance_directory.groups == $groups and .hints.cluster == "cell-a" and .hints.bucket == "s3://log-registers" and .key_buckets.secondary == "s3://keys-replica"' >/dev/null
 
 printf '%s\n' '{
-  "cell": "cell-a",
+  "cluster": "cell-a",
   "metrics_listen": "[::1]:9448",
   "metrics": {"region": "eu-west-1", "remote_write_url": "https://metrics.test/api/v1/remote_write"}
 }' > "$scratch/metrics.json"

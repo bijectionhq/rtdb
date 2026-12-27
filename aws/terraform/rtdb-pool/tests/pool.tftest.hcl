@@ -163,15 +163,16 @@ run "a_member_pool_runs_locally_and_points_to_home_storage" {
       alltrue([
         for statement in jsondecode(policy).Statement :
         statement.Effect == "Allow" && toset(statement.Action) == toset(["s3:GetObject"]) &&
-        toset(statement.Resource) == toset([
-          "${var.cell.log_registers_arn}/head/main/*",
-          "${var.cell.log_registers_arn}/head-annex/main/*",
-          "${var.cell.log_registers_arn}/hint/cell-a/*",
-        ]) && !can(statement.Condition)
+        toset(statement.Resource) == toset(concat(
+          ["${var.cell.log_registers_arn}/head/main/*", "${var.cell.log_registers_arn}/hint/cell-a/*"],
+          sid == "FollowerKeeperHeadsAndHints" ? [] : [
+            for cursor in ["retirement-directory", "*/*-after"] : "${var.cell.log_registers_arn}/head-annex/main/${cursor}"
+          ]
+        )) && !can(statement.Condition)
         if statement.Sid == sid
       ])
     ])
-    error_message = "Both installed member role policies read heads and annexes in the bound home domain and hints in the cell."
+    error_message = "Both installed member role policies read heads in the bound home domain and hints in the cell, and only the node reads the maintenance cursors."
   }
 }
 
@@ -275,14 +276,27 @@ run "a_node_reads_creates_and_swaps_heads_only_in_its_domain" {
   command = apply
   assert {
     condition = (
-      toset(local.registers_policy.node[index(local.registers_policy.node[*].Sid, "NodeKeeperHeadCreate")].Resource) ==
-      toset(["${var.cell.log_registers_arn}/head/main/*", "${var.cell.log_registers_arn}/head-annex/main/*"]) &&
-      toset(local.registers_policy.node[index(local.registers_policy.node[*].Sid, "NodeKeeperHeadSwap")].Resource) ==
-      toset(["${var.cell.log_registers_arn}/head/main/*", "${var.cell.log_registers_arn}/head-annex/main/*"]) &&
+      alltrue([
+        for sid in ["NodeKeeperHeadCreate", "NodeKeeperHeadSwap"] :
+        toset(local.registers_policy.node[index(local.registers_policy.node[*].Sid, sid)].Resource) == toset(concat(
+          ["${var.cell.log_registers_arn}/head/main/*"],
+          [for cursor in ["retirement-directory", "*/*-after"] : "${var.cell.log_registers_arn}/head-annex/main/${cursor}"]
+        ))
+      ]) &&
       local.registers_policy.node[index(local.registers_policy.node[*].Sid, "NodeKeeperHeadCreate")].Condition.StringEquals["s3:if-none-match"] == "*" &&
       local.registers_policy.node[index(local.registers_policy.node[*].Sid, "NodeKeeperHeadSwap")].Condition.Null["s3:if-match"] == "false"
     )
     error_message = "Head creates require absence and swaps require an ETag within the node's domain."
+  }
+  assert {
+    condition = alltrue([
+      for statement in concat(local.registers_policy.node, local.registers_policy.follower) :
+      toset(statement.Resource) == toset(["${var.cell.registers_arn}/registers/rtdb/keepers/main/*"])
+      if strcontains(statement.Sid, "KeeperSidecars")
+      ]) && toset([
+      for statement in concat(local.registers_policy.node, local.registers_policy.follower) : statement.Sid if strcontains(statement.Sid, "KeeperSidecars")
+    ]) == toset(["NodeKeeperSidecarsRead", "NodeKeeperSidecarsWrite", "FollowerKeeperSidecarsRead"])
+    error_message = "RTDB's registers about its logs are in RTDB's bucket: a node reads and writes those of its domain and deletes none, and a follower only reads them."
   }
 }
 

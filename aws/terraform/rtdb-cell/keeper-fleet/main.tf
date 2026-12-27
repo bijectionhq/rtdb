@@ -1,7 +1,7 @@
-# One cell's keepers (IDEAL §0): one Auto Scaling group per availability zone
+# One cluster's keepers (IDEAL §0): one Auto Scaling group per availability zone
 # over at least three zones, keepers on EC2 NVMe instance store. There is no
-# roster or reconciler: each keeper advertises itself under `hint/<cell>/`
-# in the cell's registers bucket, and nodes choose a segment's members from
+# roster or reconciler: each keeper advertises itself under `hint/<cluster>/`
+# in the cluster's registers bucket, and nodes choose a segment's members from
 # those hints, one keeper per zone. Keepers store ciphertext only. They have no
 # KMS access, and of the key home they only ask about segment key objects, to
 # drop a segment once its key is retired.
@@ -46,10 +46,10 @@ locals {
   repository      = "${local.registry}/${var.image_repository_name}"
   registry_arn    = "arn:${local.partition}:ecr:${local.region}:${local.account}:repository/${var.image_repository_name}"
   keeper_image    = "${local.repository}@${var.image_digest}"
-  # The keepers' certificate pool: the reserved pool `keepers` is what makes
-  # a certificate a keeper's (IDEAL L7). Keepers serve every database pool of
-  # their cell; no database lives in `keepers`.
-  keeper_pool = "keepers"
+  # The keepers' certificate group: the reserved group `keepers` is what makes
+  # a certificate a keeper's (IDEAL L7). Keepers serve every owner group of
+  # their cluster; no log lives in `keepers`.
+  keeper_group = "keepers"
   # The input of keeper.sh's `render_metrics_config`.
   metrics = var.metrics == null ? null : {
     image  = "${local.registry}/${var.metrics.image_repository_name}@${var.metrics.image_digest}"
@@ -148,7 +148,7 @@ resource "aws_vpc_security_group_egress_rule" "https_ipv6" {
 }
 
 locals {
-  # Common to every keeper of the pool, the input of keeper.sh's
+  # Common to every keeper of this deployment, the input of keeper.sh's
   # `render_config` (deploy/tests/keeper-deployment.json is an example). The
   # keeper's UUID, zone and IPv6 address come from its own disk and instance
   # metadata.
@@ -172,10 +172,10 @@ locals {
     # IPv6 loopback.
     listen               = "[::]:${local.port}"
     metrics_listen       = "[::1]:${local.metrics_port}"
-    cell                 = var.cell
-    pool                 = local.keeper_pool
+    cluster              = var.cluster
+    group                = local.keeper_group
     registers_bucket     = var.registers_bucket_name
-    storage_domain       = var.storage_domain
+    scopes               = sort(tolist(var.key_buckets.scopes))
     pool_bindings_bucket = var.pool_bindings.bucket
     pool_register_prefix = var.pool_bindings.prefix
     pool_binding_suffix  = var.pool_bindings.suffix
@@ -272,9 +272,9 @@ resource "aws_launch_template" "keeper" {
     # The host adds `LogkeeperId` (the keeper's UUID) and `LogkeeperRunning`
     # (the image it started).
     tags = {
-      Name          = "${var.name}-keeper"
-      LogkeeperPool = var.name
-      LogkeeperCell = var.cell
+      Name             = "${var.name}-keeper"
+      LogkeeperKeepers = var.name
+      LogkeeperCluster = var.cluster
     }
   }
 

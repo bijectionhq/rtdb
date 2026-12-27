@@ -12,14 +12,15 @@
 //! Cell-wide reads use a wildcard pool prefix.
 //! Head reads and conditional writes are confined to the registered storage domain. They name Logkeeper's own registers
 //! bucket, which holds no RTDB register, so no keeper holds a right on RTDB's.
+//! What RTDB writes beside a head, the [`KEEPER_SIDECARS`], lies in RTDB's own bucket.
 //!
 //! [`terraform_template`] is a root's statements as a Terraform template over the deployment's facts (`registers`,
 //! `log_registers`, `cell`, `domain`, and `pool`, plus `node_roles` for the cell root); `aws/terraform/rtdb-cell` and
 //! `aws/terraform/rtdb-pool` render theirs with `templatefile`, and `rtdb iam-policy cell|pool` prints them.
 
 use rtdb_blob::{RegisterSpace, StorageRoot};
-use logkeeper::locator::{Part, cell_prefixes, domain_prefixes};
-use logkeeper_contract::{CellId, DomainId};
+use logkeeper::locator::{Part, cluster_prefixes, scope_prefixes};
+use logkeeper_contract::{ClusterId, ScopeId};
 use rtdb_store::register::{GrantClass, RegisterNamespace, ScopeKind};
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::{CellName, DomainName, PoolName}};
@@ -139,6 +140,18 @@ fn typed_registers_path() -> String {
     format!("{}/{}/*", managed_register_prefix(), RegisterNamespace::ROOT)
 }
 
+/// The records that RTDB keeps beside each Logkeeper head, by storage domain and database: the keepers installed, the seals
+/// prepared, the votes held and the evidence of a seal or an end.
+const KEEPER_SIDECARS: &str = "keepers";
+
+fn keeper_sidecars_path(below: &str) -> String {
+    format!("{}/{}/{KEEPER_SIDECARS}/{below}", managed_register_prefix(), RegisterNamespace::ROOT)
+}
+
+/// The objects under a storage domain's `head-annex/` prefix, where Logkeeper records how far the upkeep of the logs has got.
+/// The second stands for `<log>/retirement-after` and `<log>/orphan-after`, since IAM limits the length of a policy.
+const MAINTENANCE_CURSORS: [&str; 2] = ["retirement-directory", "*/*-after"];
+
 /// A bucket of registers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Store {
@@ -177,12 +190,16 @@ enum Resource {
     Register(RegisterLocator),
     /// Every object in the physical Logkeeper head namespace.
     AllHeadObjects,
-    AllHeadAnnexes,
     /// Logkeeper heads in the node's registered storage domain.
     DomainHeads,
-    DomainHeadAnnexes,
+    /// The [`MAINTENANCE_CURSORS`] of that domain.
+    DomainMaintenanceCursors,
     /// Logkeeper's keeper hints `hint/<cell>/*`.
     Hints,
+    /// The [`KEEPER_SIDECARS`] of the node's registered storage domain.
+    DomainKeeperSidecars,
+    /// The evidence of every database, each object named by the digest of its bytes.
+    AllKeeperEvidence,
 }
 
 /// The condition of a statement.
@@ -283,7 +300,7 @@ fn class_statements(principal: Principal, class: GrantClass) -> Vec<Statement> {
     read.into_iter().chain(write.into_iter().flatten()).collect()
 }
 
-/// The prefixes that a member of a data pool lists: its own pool, the classes of the cell that it reads, and its domain.
+/// The prefixes that a member of a data pool lists: its own pool, the classes of the cell that it reads and its domain.
 fn member_prefixes(principal: Principal) -> Vec<Resource> {
     let every = |kind, reach| register_resource(RegisterNamespace::Scope(kind), reach, RegisterSelection::Descendants);
     let listed_cell_classes = [GrantClass::CellCreateOnly, GrantClass::CellMutable, GrantClass::CellAdmin, GrantClass::CellTrustCreateOnly];
@@ -314,10 +331,13 @@ fn role_statements(principal: Principal) -> Vec<Statement> {
         None,
     ));
     let heads = step::head_right(principal == Principal::Node, principal == Principal::Follower);
+    let writes_heads = matches!(heads, HeadRight::Write);
     let prefixes = if step::reads_heads(heads) {
+        let mut read = vec![Resource::DomainHeads, Resource::Hints];
+        if writes_heads { read.push(Resource::DomainMaintenanceCursors); }
+        statements.push(Statement::allow(format!("{}KeeperHeadsAndHints", principal.sid()), vec!["s3:GetObject"], read, None));
         statements.push(Statement::allow(
-            format!("{}KeeperHeadsAndHints", principal.sid()), vec!["s3:GetObject"],
-            vec![Resource::DomainHeads, Resource::DomainHeadAnnexes, Resource::Hints], None,
+            format!("{}KeeperSidecarsRead", principal.sid()), vec!["s3:GetObject"], vec![Resource::DomainKeeperSidecars], None,
         ));
         member_prefixes(principal)
     } else {
@@ -330,19 +350,23 @@ fn role_statements(principal: Principal) -> Vec<Statement> {
         ));
     }
     if principal == Principal::Worker { statements.push(register_access::worker()); }
-    if matches!(heads, HeadRight::Write) { statements.extend([head_create(), head_swap()]); }
+    if writes_heads {
+        statements.extend([head_create(), head_swap()]);
+        // The bucket's own policy refuses a put without a condition, and any that would replace evidence.
+        statements.push(Statement::allow("NodeKeeperSidecarsWrite".into(), vec!["s3:PutObject"], vec![Resource::DomainKeeperSidecars], None));
+    }
     statements
 }
 
 fn head_create() -> Statement {
     Statement::allow(
-        "NodeKeeperHeadCreate".into(), vec!["s3:PutObject"], vec![Resource::DomainHeads, Resource::DomainHeadAnnexes], Some(Condition::CreateOnly),
+        "NodeKeeperHeadCreate".into(), vec!["s3:PutObject"], vec![Resource::DomainHeads, Resource::DomainMaintenanceCursors], Some(Condition::CreateOnly),
     )
 }
 
 fn head_swap() -> Statement {
     Statement::allow(
-        "NodeKeeperHeadSwap".into(), vec!["s3:PutObject"], vec![Resource::DomainHeads, Resource::DomainHeadAnnexes], Some(Condition::CompareAndSwap),
+        "NodeKeeperHeadSwap".into(), vec!["s3:PutObject"], vec![Resource::DomainHeads, Resource::DomainMaintenanceCursors], Some(Condition::CompareAndSwap),
     )
 }
 
@@ -494,22 +518,32 @@ impl Resource {
                 let binding = concrete_binding(locator.scope, facts, pool);
                 vec![locator.path(binding, str::to_owned)]
             }
-            Self::AllHeadObjects | Self::AllHeadAnnexes | Self::DomainHeadAnnexes | Self::DomainHeads | Self::Hints => self.keeper_paths(facts),
+            Self::DomainKeeperSidecars => vec![keeper_sidecars_path(&format!("{}/*", facts.domain.as_str()))],
+            Self::AllKeeperEvidence => vec![keeper_sidecars_path("*/evidence/*")],
+            Self::AllHeadObjects | Self::DomainMaintenanceCursors | Self::DomainHeads | Self::Hints => {
+                #[allow(clippy::expect_used, reason = "`CellName` and `DomainName` admit only names that `ClusterId` and `ScopeId` admit.")]
+                let (cluster, scope) = (
+                    ClusterId::new(facts.cell.as_str()).expect("validated cell name"),
+                    ScopeId::new(facts.domain.as_str()).expect("validated domain name"),
+                );
+                self.keeper_paths(Part::Id(&cluster), Part::Id(&scope))
+            }
         }
     }
 
-    /// The paths of Logkeeper's objects that this names. The bucket and the registers hold none.
-    #[allow(clippy::expect_used, reason = "`CellName` and `DomainName` admit only names that `CellId` and `DomainId` admit.")]
-    fn keeper_paths(&self, facts: &Facts) -> Vec<String> {
-        let cell = CellId::new(facts.cell.as_str()).expect("validated cell name");
-        let domain = DomainId::new(facts.domain.as_str()).expect("validated domain name");
+    /// The paths of Logkeeper's objects that this names. RTDB's cell is Logkeeper's cluster, and its storage domain a scope.
+    /// The bucket and RTDB's own registers hold none.
+    fn keeper_paths(&self, cluster: Part<'_, ClusterId>, scope: Part<'_, ScopeId>) -> Vec<String> {
         match self {
-            Self::AllHeadObjects => vec![cell_prefixes(Part::Id(&cell)).heads.pattern()],
-            Self::AllHeadAnnexes => vec![cell_prefixes(Part::Id(&cell)).head_annexes.pattern()],
-            Self::DomainHeadAnnexes => vec![domain_prefixes(Part::Id(&cell), Part::Id(&domain)).head_annexes.pattern()],
-            Self::DomainHeads => vec![domain_prefixes(Part::Id(&cell), Part::Id(&domain)).heads.pattern()],
-            Self::Hints => vec![cell_prefixes(Part::Id(&cell)).hints.pattern()],
-            Self::Bucket(_) | Self::Root(..) | Self::TypedRegisters | Self::Register(_) => Vec::new(),
+            Self::AllHeadObjects => vec![cluster_prefixes(cluster).heads.pattern()],
+            Self::DomainMaintenanceCursors => {
+                let prefix = scope_prefixes(cluster, scope).head_annexes;
+                MAINTENANCE_CURSORS.iter().map(|cursor| format!("{}{cursor}", prefix.as_str())).collect()
+            }
+            Self::DomainHeads => vec![scope_prefixes(cluster, scope).heads.pattern()],
+            Self::Hints => vec![cluster_prefixes(cluster).hints.pattern()],
+            Self::Bucket(_) | Self::Root(..) | Self::TypedRegisters | Self::Register(_) | Self::DomainKeeperSidecars
+                | Self::AllKeeperEvidence => Vec::new(),
         }
     }
 
@@ -517,8 +551,8 @@ impl Resource {
     fn store(&self) -> Store {
         match self {
             Self::Bucket(store) | Self::Root(store, _) => *store,
-            Self::TypedRegisters | Self::Register(_) => Store::Registers,
-            Self::AllHeadObjects | Self::AllHeadAnnexes | Self::DomainHeadAnnexes | Self::DomainHeads | Self::Hints => Store::Log,
+            Self::TypedRegisters | Self::Register(_) | Self::DomainKeeperSidecars | Self::AllKeeperEvidence => Store::Registers,
+            Self::AllHeadObjects | Self::DomainMaintenanceCursors | Self::DomainHeads | Self::Hints => Store::Log,
         }
     }
 
@@ -663,15 +697,17 @@ fn template_binding(scope: RegisterScope) -> &'static str {
     }
 }
 
-/// An HCL list of one string, with the ARN of `store` in front if there is one.
-fn single_expression(path: &str, store: Option<Store>) -> String {
+/// An HCL list of `paths`, each with the ARN of `store` in front if there is one.
+fn paths_expression(paths: &[String], store: Option<Store>) -> String {
     let front = store.map(|store| format!("${{{}}}/", store.variable())).unwrap_or_default();
-    format!(r#"["{front}{path}"]"#)
+    let paths = paths.iter().map(|path| format!(r#""{front}{path}""#)).collect::<Vec<_>>().join(", ");
+    format!("[{paths}]")
 }
 
 /// An HCL expression for the list of strings one resource expands to, with or without the bucket's ARN in front.
 fn resource_expression(resource: &Resource, arn: bool) -> String {
-    let one = |path: String| single_expression(&path, arn.then(|| resource.store()));
+    let list = |paths: &[String]| paths_expression(paths, arn.then(|| resource.store()));
+    let one = |path: String| list(&[path]);
     match resource {
         Resource::Bucket(store) => format!("[{}]", store.variable()),
         Resource::Root(_, path) => one(literal(path)),
@@ -680,23 +716,11 @@ fn resource_expression(resource: &Resource, arn: bool) -> String {
             let binding = template_binding(locator.scope);
             one(locator.path(binding, literal))
         }
-        Resource::AllHeadObjects | Resource::AllHeadAnnexes | Resource::DomainHeadAnnexes | Resource::DomainHeads
-            | Resource::Hints => keeper_expression(resource, arn),
-    }
-}
-
-/// [`resource_expression`] of Logkeeper's objects. The bucket and the registers hold none.
-fn keeper_expression(resource: &Resource, arn: bool) -> String {
-    let one = |path: String| single_expression(&path, arn.then(|| resource.store()));
-    let cell = Part::Symbol("${cell}");
-    let domain = Part::Symbol("${domain}");
-    match resource {
-        Resource::AllHeadObjects => one(cell_prefixes(cell).heads.pattern()),
-        Resource::AllHeadAnnexes => one(cell_prefixes(cell).head_annexes.pattern()),
-        Resource::DomainHeadAnnexes => one(domain_prefixes(cell, domain).head_annexes.pattern()),
-        Resource::DomainHeads => one(domain_prefixes(cell, domain).heads.pattern()),
-        Resource::Hints => one(cell_prefixes(cell).hints.pattern()),
-        Resource::Bucket(_) | Resource::Root(..) | Resource::TypedRegisters | Resource::Register(_) => "[]".into(),
+        Resource::DomainKeeperSidecars => one(keeper_sidecars_path("${domain}/*")),
+        Resource::AllKeeperEvidence => one(keeper_sidecars_path("*/evidence/*")),
+        Resource::AllHeadObjects | Resource::DomainMaintenanceCursors | Resource::DomainHeads | Resource::Hints => {
+            list(&resource.keeper_paths(Part::Symbol("${cell}"), Part::Symbol("${domain}")))
+        }
     }
 }
 

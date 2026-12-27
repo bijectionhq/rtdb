@@ -48,8 +48,7 @@ override_data {
 
 variables {
   name                      = "cell-a"
-  cell                      = "cell-a"
-  storage_domain            = "main"
+  cluster                   = "cell-a"
   vpc_id                    = "vpc-11111111"
   private_subnet_ids        = ["subnet-aaaaaaaa", "subnet-bbbbbbbb", "subnet-cccccccc"]
   client_security_group_ids = { node = "sg-11111111" }
@@ -58,7 +57,7 @@ variables {
   image_digest              = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   registers_bucket_name     = "rtdb-log-registers"
   pool_bindings             = { bucket = "rtdb-registers", prefix = "registers/rtdb/pool/", suffix = "/pool-create/rtdb-cell/pool-domain/domain" }
-  key_buckets               = { primary = "rtdb-log-keys", secondary = "rtdb-log-keys-replica", secondary_region = "eu-central-1" }
+  key_buckets               = { primary = "rtdb-log-keys", secondary = "rtdb-log-keys-replica", secondary_region = "eu-central-1", scopes = ["main"] }
   issuer = {
     url          = "https://issuer.lambda-url.eu-west-1.on.aws/"
     function_arn = "arn:aws:lambda:eu-west-1:123456789012:function:cell-a-issuer"
@@ -146,12 +145,12 @@ run "groups_and_discovery_use_the_physical_zone_ids" {
   }
 }
 
-run "keeper_hints_and_directories_stay_in_the_cell_and_storage_domain" {
+run "keeper_hints_and_directories_stay_in_the_cluster_and_its_scopes" {
   command = apply
 
   variables {
-    cell                  = "c1"
-    storage_domain        = "d1"
+    cluster               = "c1"
+    key_buckets           = { primary = "rtdb-log-keys", secondary = "rtdb-log-keys-replica", secondary_region = "eu-central-1", scopes = ["d1"] }
     registers_bucket_name = "cell.registers"
     packages_prebaked     = true
   }
@@ -166,14 +165,15 @@ run "keeper_hints_and_directories_stay_in_the_cell_and_storage_domain" {
       one([for grant in jsondecode(aws_iam_role_policy.keeper_registers.policy).Statement :
       grant.Resource if grant.Sid == "KeeperHints"]) == "arn:aws:s3:::cell.registers/hint/c1/*" &&
       one([for grant in jsondecode(aws_iam_role_policy.keeper_registers.policy).Statement :
-      grant.Resource if grant.Sid == "KeeperAdvanceDirectory"]) == "arn:aws:s3:::cell.registers/dir/c1/d1/*" &&
+      grant.Resource if grant.Sid == "KeeperAdvanceDirectory"]) == ["arn:aws:s3:::cell.registers/dir/c1/d1/*"] &&
+      local.keeper_deployment.cluster == "c1" && local.keeper_deployment.group == "keepers" && local.keeper_deployment.scopes == tolist(["d1"]) &&
       local.keeper_deployment.registers_bucket == "cell.registers" &&
       local.keeper_deployment.pool_bindings_bucket == var.pool_bindings.bucket &&
       local.keeper_deployment.pool_register_prefix == var.pool_bindings.prefix &&
       local.keeper_deployment.pool_binding_suffix == var.pool_bindings.suffix &&
       length(aws_iam_role_policy.keeper_registers.policy) <= 10240
     )
-    error_message = "The keeper role grants constant-size access to the cell's hints and domain directories, and the host reads pool bindings where the caller says."
+    error_message = "The keeper role grants access to the cluster's hints and the directories of its scopes, and the host reads pool bindings where the caller says."
   }
 
   assert {
@@ -184,8 +184,8 @@ run "keeper_hints_and_directories_stay_in_the_cell_and_storage_domain" {
         Effect = "Allow"
         Action = "s3:GetObject"
         Resource = [
-          "arn:aws:s3:::rtdb-log-keys/keys/d1/db/*/seg/*",
-          "arn:aws:s3:::rtdb-log-keys-replica/keys/d1/db/*/seg/*",
+          "arn:aws:s3:::rtdb-log-keys/keys/d1/log/*/seg/*",
+          "arn:aws:s3:::rtdb-log-keys-replica/keys/d1/log/*/seg/*",
         ]
       }] &&
       local.keeper_deployment.key_buckets == {

@@ -54,7 +54,7 @@ pub enum Place {
     CustodyKeys,
     /// `keyrings/<lineage>/<keyring>`.
     Keyrings,
-    /// `db/<database>/seg/<segment>` in the log's key home.
+    /// `log/<database>/seg/<segment>` in the log's key home.
     SegmentKeys,
     /// `kek/<pool>` and its generations in the log's key home.
     PoolKeks,
@@ -68,9 +68,11 @@ pub enum Place {
     DueSigningKeys,
     /// `session-state/v1/<cell>/<pool>/<version>`.
     SessionStateKeys,
-    /// The KMS key of the storage domain, in both regions.
+    /// The KMS key of the storage domain, in both regions, under the context entry `domain` of `BucketKeyService`.
     DomainKey,
-    /// The KMS key of the log's key home, in both regions.
+    /// The same key under the context entry `scope`, by which Logkeeper's `AwsKms` names the storage domain.
+    KeyHomeKey,
+    /// The KMS key of the log's key home, in both regions, which `AwsKms` alone uses.
     LogKey,
     /// The recovery history bucket, in the recovery region.
     History,
@@ -84,8 +86,10 @@ pub enum Place {
     SourceLineageKeys,
     /// The keys of the source cell's recovery buckets.
     SourceRecoveryKeys,
-    /// The replica of the source cell's domain key.
+    /// The replica of the source cell's domain key, under the context of `BucketKeyService`.
     SourceDomainKey,
+    /// The same replica under the context of `AwsKms`.
+    SourceKeyHomeKey,
     /// The family material in the source cell's history bucket.
     SourceHistory,
     /// The record of the source cell in its witness.
@@ -151,6 +155,7 @@ pub const TABLE: &[(Role, Place, &[Act])] = &[
     (Role::Node, Place::SessionStateKeys, CREATE),
     (Role::Node, Place::DomainKey, DESCRIBE),
     (Role::Node, Place::DomainKey, WRAP),
+    (Role::Node, Place::KeyHomeKey, WRAP),
     (Role::Node, Place::LogKey, WRAP),
     (Role::Node, Place::History, OPEN_HISTORY),
     (Role::Node, Place::History, LIST),
@@ -169,6 +174,7 @@ pub const TABLE: &[(Role, Place, &[Act])] = &[
     (Role::Worker, Place::TokenKeys, READ),
     (Role::Worker, Place::DomainKey, DESCRIBE),
     (Role::Worker, Place::DomainKey, UNWRAP),
+    (Role::Worker, Place::KeyHomeKey, UNWRAP),
     (Role::Follower, Place::Data, OPEN_STORE),
     (Role::Follower, Place::Data, READ_STORE),
     (Role::Follower, Place::KeyBuckets, OPEN_KEYS),
@@ -186,15 +192,17 @@ pub const TABLE: &[(Role, Place, &[Act])] = &[
     (Role::Follower, Place::SessionStateKeys, READ),
     (Role::Follower, Place::DomainKey, DESCRIBE),
     (Role::Follower, Place::DomainKey, UNWRAP),
+    (Role::Follower, Place::KeyHomeKey, UNWRAP),
     (Role::Follower, Place::LogKey, UNWRAP),
     (Role::Control, Place::KeyBuckets, OPEN_HOME),
     (Role::Control, Place::KeyBuckets, LIST),
     (Role::Control, Place::DueSigningKeys, CREATE),
-    (Role::Control, Place::DomainKey, WRAP),
+    (Role::Control, Place::KeyHomeKey, WRAP),
     (Role::RecoveryNode, Place::SourceKeyBucket, OPEN_HOME),
     (Role::RecoveryNode, Place::SourceLineageKeys, READ),
     (Role::RecoveryNode, Place::SourceRecoveryKeys, READ),
     (Role::RecoveryNode, Place::SourceDomainKey, UNWRAP),
+    (Role::RecoveryNode, Place::SourceKeyHomeKey, UNWRAP),
     (Role::RecoveryNode, Place::SourceHistory, READ),
     (Role::RecoveryNode, Place::SourceWitnessCell, WITNESS_READ),
     (Role::RecoveryNode, Place::SourceWitnessExposures, WITNESS_WRITE),

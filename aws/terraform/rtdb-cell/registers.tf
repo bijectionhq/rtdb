@@ -284,7 +284,7 @@ resource "aws_iam_role_policy" "control_due_signing" {
         Action   = ["kms:Encrypt", "kms:Decrypt"]
         Resource = local.domain_keys
         Condition = {
-          StringEquals = { "kms:EncryptionContext:domain" = local.domain }
+          StringEquals = { "kms:EncryptionContext:scope" = local.domain }
           StringLike   = { "kms:EncryptionContext:keyhome-context" = "${local.due_signing_context_hex}*" }
         }
       },

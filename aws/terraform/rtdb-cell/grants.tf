@@ -30,7 +30,7 @@
 #   keyrings/<lineage>/<keyring>                 a publication's keyring         node, worker: create-only, If-Match
 #                                                                                (successors, punctures, names; and
 #                                                                                retirement by tombstone, nodes)
-#   db/<db>/seg/<segment>           (log's home) a Logkeeper segment's data key  node: create-only (the sealer, at
+#   log/<log>/seg/<segment>         (log's home) a Logkeeper segment's data key  node: create-only (the sealer, at
 #                                                K_S (IDEAL §0.1), wrapped under  genesis); read (writers, readers);
 #                                                its pool's KEK                  retire If-Match (when S drops)
 #   kek/<pool>, kek/<pool>/g<generation>  (same) a pool's key-encryption keys    node: create-only (first node of
@@ -67,7 +67,7 @@
 #             under the key of their home. It writes, creates and deletes nothing in either bucket, and opens its pool's
 #             session-state key, which a node staged, without creating it.
 #   ingress   no domain storage and no keys.
-#   keeper    `s3:GetObject` on `db/*/seg/*` in both buckets and no KMS permission (the keeper fleet's role): it asks
+#   keeper    `s3:GetObject` on `log/*/seg/*` in both buckets and no KMS permission (the keeper fleet's role): it asks
 #             whether a segment's key is retired before it drops the segment, and can read no key, wrapped or not.
 # Every process opens both buckets of a home and may unwrap in either region, so every grant names both regions' buckets
 # and keys.
@@ -112,7 +112,7 @@ locals {
   } : name => [for home in local.key_homes : "${home}/${path}"] }
   # The same in the log's key home.
   log_key_paths = { for name, path in {
-    segments = "db/*/seg/*"
+    segments = "log/*/seg/*"
     kek      = "kek/*"
   } : name => [for home in local.log_key_homes : "${home}/${path}"] }
 
@@ -195,7 +195,12 @@ locals {
     Action   = "kms:DescribeKey"
     Resource = local.domain_keys
   }
-  key_context = { StringEquals = { "kms:EncryptionContext:domain" = local.domain } }
+  # Two clients wrap keys under these KMS keys, and each names the storage domain in a context entry of its own.
+  # BucketKeyService (rust/crates/s3/src/key_bucket.rs) says `domain`, for the token keys and the keys of the recovery
+  # buckets. Logkeeper's `AwsKms` says `scope`, for every KEK, session-state key and due signing key of RTDB's key home and
+  # for all of the log's.
+  key_context      = { StringEquals = { "kms:EncryptionContext:domain" = local.domain } }
+  key_home_context = { StringEquals = { "kms:EncryptionContext:scope" = local.domain } }
 
   # storage.tf encrypts the data and key buckets with the domain key, and the log's key buckets with the log's key
   # (SSE-KMS, bucket keys), so object reads and
@@ -318,10 +323,12 @@ locals {
     # The node's use of the key home. It stands apart because a node's statements together are longer than IAM accepts
     # inline for one role: the pool root attaches this part as a managed policy (rtdb-pool iam.tf).
     node_keys = concat([
-      # Wrap and unwrap the pool's lineage KEKs and the token-key generations.
+      # Wrap and unwrap the token-key generations and those of the recovery buckets.
       { Sid = "DomainKeyUse", Effect = "Allow", Action = ["kms:Encrypt", "kms:Decrypt"], Resource = local.domain_keys, Condition = local.key_context },
+      # Wrap and unwrap the pool's lineage KEKs and its session-state keys, and unwrap its due signing keys.
+      { Sid = "KeyHomeKeyUse", Effect = "Allow", Action = ["kms:Encrypt", "kms:Decrypt"], Resource = local.domain_keys, Condition = local.key_home_context },
       # Wrap and unwrap the pool's log KEKs.
-      { Sid = "LogKeyUse", Effect = "Allow", Action = ["kms:Encrypt", "kms:Decrypt"], Resource = local.log_keys, Condition = local.key_context },
+      { Sid = "LogKeyUse", Effect = "Allow", Action = ["kms:Encrypt", "kms:Decrypt"], Resource = local.log_keys, Condition = local.key_home_context },
     ], local.key_object_grants.node)
 
     # Worker: reads and creates its domain's objects; reads the key home, publishes its jobs' keyrings and records
@@ -343,7 +350,9 @@ locals {
       local.key_list,
       local.key_describe,
       # Unwrap the birth pool's lineage KEK for the keyrings the worker opens or writes.
-      { Sid = "LineageKekUnwrap", Effect = "Allow", Action = "kms:Decrypt", Resource = local.domain_keys, Condition = local.key_context },
+      { Sid = "LineageKekUnwrap", Effect = "Allow", Action = "kms:Decrypt", Resource = local.domain_keys, Condition = local.key_home_context },
+      # Unwrap the token keys of the databases whose objects it opens.
+      { Sid = "TokenKeyUnwrap", Effect = "Allow", Action = "kms:Decrypt", Resource = local.domain_keys, Condition = local.key_context },
     ], local.key_object_grants.worker, local.bucket_encryption_write)
 
     # Read follower: the node's reads and nothing else. Every write and delete in the data and key buckets is denied,
@@ -365,7 +374,8 @@ locals {
       local.log_key_posture,
       local.log_key_list,
       { Sid = "DomainKeyUnwrap", Effect = "Allow", Action = "kms:Decrypt", Resource = local.domain_keys, Condition = local.key_context },
-      { Sid = "LogKeyUnwrap", Effect = "Allow", Action = "kms:Decrypt", Resource = local.log_keys, Condition = local.key_context },
+      { Sid = "KeyHomeKeyUnwrap", Effect = "Allow", Action = "kms:Decrypt", Resource = local.domain_keys, Condition = local.key_home_context },
+      { Sid = "LogKeyUnwrap", Effect = "Allow", Action = "kms:Decrypt", Resource = local.log_keys, Condition = local.key_home_context },
     ], local.key_object_grants.follower, local.log_encryption_read)
 
     # Disposal deletes data objects and retires keys with conditional puts.

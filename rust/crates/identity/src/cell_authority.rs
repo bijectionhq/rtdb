@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use aws_lc_rs::digest::{Context, SHA256, SHA256_OUTPUT_LEN};
-use logkeeper_contract::{Caller, CellId, IdentitySignature, KeeperId, SignKind, Zone};
+use logkeeper_contract::{Caller, ClusterId, IdentitySignature, KeeperId, SignKind, Zone};
 use logkeeper_net::{CaIdentityVerifier, TrustAnchors};
 use parking_lot::Mutex;
 use rtdb_value::error::Result;
@@ -105,9 +105,9 @@ impl IdentityVerifier for CellAuthority {
     }
 
     fn verify_keeper_node(
-        &self, keeper: KeeperId, cell: &CellId, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature,
+        &self, keeper: KeeperId, cluster: &ClusterId, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature,
     ) -> bool {
-        self.now.verifier.verify_keeper_node(keeper, cell, at_ms, kind, bytes, signature)
+        self.now.verifier.verify_keeper_node(keeper, cluster, at_ms, kind, bytes, signature)
     }
 
     fn verify_caller(&self, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature) -> Option<Caller> {
@@ -130,9 +130,9 @@ impl EvidenceVerifier for CellAuthority {
     }
 
     fn kept_keeper_node(
-        &self, keeper: KeeperId, cell: &CellId, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature,
+        &self, keeper: KeeperId, cluster: &ClusterId, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature,
     ) -> bool {
-        self.ever.verifier.verify_keeper_node(keeper, cell, at_ms, kind, bytes, signature)
+        self.ever.verifier.verify_keeper_node(keeper, cluster, at_ms, kind, bytes, signature)
     }
 
     fn kept_caller(&self, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature) -> Option<Caller> {
@@ -197,7 +197,7 @@ mod tests {
         for _ in 0..2 {
             let caller = judge.kept_caller(at, SignKind::WriterBinding, b"binding", &signature).unwrap();
             assert_eq!(caller.node.0, NODE.as_u128());
-            assert_eq!(caller.cell.as_str(), "cell");
+            assert_eq!(caller.cluster.as_str(), "cell");
             assert!(matches!(caller.role, Role::Writer(_)));
             assert!(judge.kept_caller(at, SignKind::WriterBinding, b"another", &signature).is_none());
             assert!(judge.kept_caller(at, SignKind::Attestation, b"binding", &signature).is_none());
@@ -232,7 +232,7 @@ mod tests {
         assert!(judge.now().verify_identity(KeeperId(8), at, SignKind::Position, b"position", &position).is_none());
         assert!(judge.now().verify_identity(KEEPER, at, SignKind::Position, b"position", &binding).is_none());
         for (name, own) in [("cell", true), ("another", false)] {
-            let named = CellId::new(name).unwrap();
+            let named = ClusterId::new(name).unwrap();
             assert_eq!(judge.now().verify_keeper_node(KEEPER, &named, at, SignKind::Position, b"position", &position), own);
         }
     }

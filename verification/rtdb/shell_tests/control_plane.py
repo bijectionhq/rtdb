@@ -387,8 +387,8 @@ class ControlPlaneShellTests(ShellCase):
             ("keeper-certified-zones", "bootstrap persists the issuer's node only after verifying the identity",
              'id=$(keeper_id \"$pending/certificate.pem\")', 'id=$(cat /proc/sys/kernel/random/uuid)'),
             ("keeper-certified-zones", "renewal verifies the same key, node and local AZ ID before atomic replacement",
-             'verify_keeper \"$work/renewed.pem\" \"$state/private-key.pem\" \"$ca\" \"$cell\" \"$id\" \"$zone\"',
-             'verify_keeper \"$work/renewed.pem\" \"$state/private-key.pem\" \"$ca\" \"$cell\" \"$other\" \"$zone\"'),
+             'verify_keeper \"$work/renewed.pem\" \"$state/private-key.pem\" \"$ca\" \"$cluster\" \"$id\" \"$zone\"',
+             'verify_keeper \"$work/renewed.pem\" \"$state/private-key.pem\" \"$ca\" \"$cluster\" \"$other\" \"$zone\"'),
             ("keeper-certified-zones", "the fault decorator preserves the member coordinate through the call",
              "self.inner.call_member(&member, request, progress)", "self.inner.call(member.keeper, request)"),
             ("keeper-certified-zones", "in-process members can be called only in their provisioned zone",
@@ -2799,18 +2799,13 @@ class ControlPlaneShellTests(ShellCase):
             ),
             (
                 "unconditional typed register writes are denied in their physical space",
-                "vec![Resource::TypedRegisters, Resource::AllHeadObjects, Resource::AllHeadAnnexes], Condition::Unconditional",
-                "vec![Resource::Root(\"rtdb/*\"), Resource::AllHeadObjects, Resource::AllHeadAnnexes], Condition::Unconditional",
+                "vec![Resource::TypedRegisters], Condition::Unconditional",
+                "vec![Resource::Root(Store::Registers, \"rtdb/*\")], Condition::Unconditional",
             ),
             (
                 "unconditional typed register writes are denied in their physical space",
-                'Self::AllHeadObjects => vec![cell_prefixes(Part::Id(&cell)).heads.pattern()],',
-                'Self::AllHeadObjects => vec!["registers/head/*".into()],',
-            ),
-            (
-                "unconditional typed register writes are denied in their physical space",
-                'Resource::AllHeadObjects => one(cell_prefixes(cell).heads.pattern()),',
-                'Resource::AllHeadObjects => one("registers/head/*".into()),',
+                'vec![Resource::Root(Store::Log, "*")], Condition::Unconditional',
+                'vec![Resource::Root(Store::Log, "head/*")], Condition::Unconditional',
             ),
             (
                 "unconditional typed register writes are denied in their physical space",
@@ -3080,26 +3075,26 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_forbidden_replacements(
             shell, "RTDB has no keeper family fallback",
-            "hints, cell, zones.names().to_vec(), scale.node_buckets, rtdb_effects::system::wall(), [],",
-            ("hints, cell, zones.names().to_vec(), scale.node_buckets, rtdb_effects::system::wall(), [], Family::Ipv4,",),
+            "hints, cluster, zones.names().to_vec(), scale.node_buckets, [],",
+            ("hints, cluster, zones.names().to_vec(), scale.node_buckets, [], Family::Ipv4,",),
         )
 
     def test_logkeeper_head_writes_stay_within_the_nodes_storage_domain(self):
         shell = "logkeeper-head-domains"
         for law, original, mutant in (
             ("head resources derive only from the registered domain",
-             'Resource::DomainHeads => one(domain_prefixes(cell, domain).heads.pattern())',
-             'Resource::DomainHeads => one(cell_prefixes(cell).heads.pattern())'),
+             'Self::DomainHeads => vec![scope_prefixes(cluster, scope).heads.pattern()]',
+             'Self::DomainHeads => vec![cluster_prefixes(cluster).heads.pattern()]'),
             ("the node swap is an If-Match put of only heads in its domain",
-             'vec![Resource::DomainHeads, Resource::DomainHeadAnnexes], Some(Condition::CompareAndSwap)',
+             'vec![Resource::DomainHeads, Resource::DomainMaintenanceCursors], Some(Condition::CompareAndSwap)',
              'vec![Resource::AllHeadObjects], Some(Condition::CompareAndSwap)'),
             ("the node create requires absence within its registered domain",
-             'vec![Resource::DomainHeads, Resource::DomainHeadAnnexes], Some(Condition::CreateOnly)',
+             'vec![Resource::DomainHeads, Resource::DomainMaintenanceCursors], Some(Condition::CreateOnly)',
              'vec![Resource::AllHeadObjects], Some(Condition::CreateOnly)'),
             ("the cell IAM domain comes from the declared storage domain",
              'domain      = var.storage.domain', 'domain      = "other"'),
             ("the cell renders member head grants in its single storage domain",
-             'domain       = local.domain', 'domain       = "other"'),
+             'domain        = local.domain', 'domain        = "other"'),
             ("the cell renders member head grants in its single storage domain",
              'node     = local.registers_policy.member_node\n', 'node     = local.registers_policy.node\n'),
             ("member register grants preserve action conditions and match the account scoped role",
@@ -3108,7 +3103,7 @@ class ControlPlaneShellTests(ShellCase):
             ("member register grants preserve action conditions and match the account scoped role",
              'jsonencode([grant.rule, grant.roles]) => grant...', 'jsonencode([grant.rule]) => grant...'),
             ("pool task role head grants inherit the cell domain",
-             'domain     = var.cell.domain', 'domain     = "other"'),
+             'domain        = var.cell.domain', 'domain        = "other"'),
             ("pool domain inspection reads the durable binding",
              'let binding = records.pool_domain(&pool).await?.ok_or_else(||',
              'let binding = Some(Domain::new("main")).ok_or_else(||'),
@@ -3143,7 +3138,10 @@ class ControlPlaneShellTests(ShellCase):
             ('node     = concat(local.registers_policy.member_node, var.node_pools)\n',),
         )
 
-        swap_condition = '["${registers}/head/${domain}/*"], ["${registers}/head-annex/${domain}/*"]))}, "Condition": {"Null": {"s3:if-match": "false"'
+        swap_condition = (
+            '["${log_registers}/head/${domain}/*"], ["${log_registers}/head-annex/${domain}/retirement-directory", '
+            '"${log_registers}/head-annex/${domain}/*/*-after"]))}, '
+            '"Condition": {"Null": {"s3:if-match": "false"')
         for root in ("cell", "pool"):
             self.check_rejected_replacements(
                 shell, f"the rendered {root} swap targets only the registered domain", swap_condition,

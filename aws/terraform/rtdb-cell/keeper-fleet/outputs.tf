@@ -1,6 +1,6 @@
-output "cell" {
-  description = "The cell these keepers serve."
-  value       = var.cell
+output "cluster" {
+  description = "The cluster these keepers serve, which is the RTDB cell."
+  value       = var.cluster
 }
 
 output "keeper_role_arn" {
@@ -40,7 +40,7 @@ output "keeper_image" {
 }
 
 output "registers" {
-  description = "Logkeeper's registers bucket of the cell and the keepers' prefix in it. Nodes read keeper hint buckets under `keeper_prefix` (`hint/<cell>/`) to choose segment members."
+  description = "Logkeeper's registers bucket of the cluster and the keepers' prefix in it. Nodes read keeper hint buckets under `keeper_prefix` (`hint/<cluster>/`) to choose segment members."
   value = {
     bucket_name   = var.registers_bucket_name
     bucket_arn    = local.registers_arn
