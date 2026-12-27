@@ -30,7 +30,7 @@ SKIP = re.compile(r'[*{}<>$%|\\]|\.\.\.|^\d')
 GENERATED = ('rust/target', 'target/', 'build/', 'node_modules', '.gradle', '/.astro/')
 LINK_SUFFIXES = ('', '.md', '.mdx', '.adoc', '.astro', '.ts', '.js', '/index.md', '/index.mdx')
 MODREF = re.compile(r'\brtdb_([a-z][a-z0-9_]*)((?:::[A-Za-z_][A-Za-z0-9_]*)+)')
-DECLARED = re.compile(rf'\b(?:fn|struct|enum|trait|type|const|static|mod|union|macro_rules!)\s+({cg.IDENT})|\bas\s+({cg.IDENT})\s*[;,}}]')
+DECLARED = re.compile(rf'\b(?:fn|struct|enum|trait|type|const(?!\s+(?:unsafe\s+)?fn\b)|static|mod|union|macro_rules!)\s+({cg.IDENT})|\bas\s+({cg.IDENT})\s*[;,}}]')
 PINNED_PROJECTIONS = {}
 BIJECTION_PROJECTIONS = set()
 # Paths in the Logkeeper repository's layout: its pinned Lake dependency and the vendored link runner's default package.
@@ -91,7 +91,7 @@ def without_fixture_code(rel, text):
     """The verification runners construct deliberately missing paths in temporary fixtures."""
     if not rel.startswith('verification/') or not rel.endswith('.py'):
         return text
-    if rel.endswith('/selftest.py'):
+    if rel.endswith(('/selftest.py', '_selftest.py')):
         return ''
     try:
         tree = ast.parse(text, filename=rel)
@@ -104,10 +104,26 @@ def without_fixture_code(rel, text):
             or (rel.startswith('verification/rtdb/shell_tests/')
                 and isinstance(base, ast.Name) and base.id == 'ShellCase')
             for base in node.bases)
-        test_function = isinstance(node, ast.FunctionDef) and node.name.endswith('_selftest')
+        test_function = isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and (
+            node.name.endswith('_selftest') or node.name.startswith('test_'))
         if test_class or test_function:
             lines[node.lineno - 1:node.end_lineno] = ['\n'] * (node.end_lineno - node.lineno + 1)
     return ''.join(lines)
+
+
+def mounted_sources(rel, text):
+    """verification/run.py mounts the selected Logkeeper modules beside the dependency harness."""
+    if not re.fullmatch(r'verification/rtdb/dependencies/[^/]+/area\.json', rel):
+        return set()
+    try:
+        sources = json.loads(text).get('logkeeper_sources', [])
+    except (ValueError, AttributeError):
+        return set()
+    if not isinstance(sources, list):
+        return set()
+    return {os.path.join(os.path.dirname(rel), os.path.basename(source))
+            for source in sources if isinstance(source, str)
+            and re.fullmatch(r'(?:law|contract)/src/[a-z][a-z0-9_]*\.rs', source)}
 
 
 def lean_outputs(rel, text):
@@ -165,7 +181,7 @@ def scan(repo, crates):
         base = os.path.dirname(os.path.join(repo, rel))
         if rel in RELATIVE_BASES:
             base = os.path.join(repo, RELATIVE_BASES[rel])
-        outputs = lean_outputs(rel, text)
+        outputs = lean_outputs(rel, text) | mounted_sources(rel, text)
         text = without_fixture_code(rel, text)
         text = without_shell_patterns(rel, text)
         for m in PATH.finditer(text):

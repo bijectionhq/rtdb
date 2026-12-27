@@ -6,16 +6,24 @@ here = Path(__file__).resolve().parent
 script = here.parent / 'stalerefs.py'
 
 DOC = '''See rust/crates/alpha/src/lib.rs:12 and rust/crates/gone/src/lib.rs, and crates/alpha/src/m.rs.
-Types: rtdb_alpha::m::Thing, rtdb_alpha::Thing, rtdb_alpha::nope, rtdb_beta::x.
+Types: rtdb_alpha::m::choose, rtdb_alpha::m::Thing, rtdb_alpha::Thing, rtdb_alpha::nope, rtdb_beta::x.
 Links: [b](./b.md), [c](./missing), https://example.org/rust/crates/q, rust/crates/*/src.
 '''
 with tempfile.TemporaryDirectory(prefix='stalerefs-fixture-') as d:
     root = Path(d)
     (root / 'rust/crates/alpha/src').mkdir(parents=True)
     (root / 'rust/crates/alpha/src/lib.rs').write_text('pub mod m;\npub use m::Thing;\n')
-    (root / 'rust/crates/alpha/src/m.rs').write_text('pub struct Thing;\n')
+    (root / 'rust/crates/alpha/src/m.rs').write_text('pub struct Thing;\npub const fn choose() {}\n')
     (root / 'verification').mkdir()
     (root / 'verification/a.md').write_text(DOC)
+    (root / 'verification/paths_selftest.py').write_text('path = "rust/crates/missing"')
+    (root / 'verification/test_paths.py').write_text('def test_path(): return "rust/crates/missing"')
+    area = Path('verification/rtdb/dependencies/sample')
+    (root / area).mkdir(parents=True)
+    (root / area / 'area.json').write_text(json.dumps({
+        'logkeeper_sources': ['law/src/decision.rs'],
+        'required_functions': {'decision': str(area / 'decision.rs')},
+    }))
     (root / 'verification/b.md').write_text('rust/crates/alpha\n')
     (root / 'verification/rtdb/evidence').mkdir(parents=True)
     (root / 'verification/rtdb/evidence/W1-record.md').write_text('rust/crates/gone/src/old.rs and rtdb_alpha::gone\n')
@@ -47,6 +55,10 @@ with tempfile.TemporaryDirectory(prefix='stalerefs-fixture-') as d:
     rc, out = run('--check')
     checks.append(('one added reference fails', rc == 1 and '5 stale references exceed baseline 4 (+1)' in out
                    and 'verification/b.md: rtdb_alpha::m::Gone' in out, out))
+    (root / area / 'area.json').write_text(json.dumps({'required_functions': {'decision': str(area / 'decision.rs')}}))
+    rc, out = run('--check')
+    checks.append(('an unmounted dependency is stale', rc == 1 and str(area / 'decision.rs') in out, out))
+    (root / area / 'area.json').write_text('{}')
     baseline.write_text('5\n')
     rc, out = run('--check')
     checks.append(('raising the working baseline fails', rc == 1 and 'baseline increased from 4 to 5' in out, out))
