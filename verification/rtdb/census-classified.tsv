@@ -25317,10 +25317,14 @@ rust/crates/maintenance/src/jobs/dispatch.rs	pass	shell	reads the latest root an
 rust/crates/maintenance/src/jobs/dispatch.rs	pass_at	shell	runs compaction and requests sections under the root selected by dispatch_step
 rust/crates/maintenance/src/jobs/dispatch.rs	pass_files	shell	reads a fresh root for each remaining plan and preserves the first failure
 rust/crates/maintenance/src/jobs/dispatch.rs	prune_history	shell	publishes the pruning plan and reports unreadable tables
+rust/crates/maintenance/src/jobs/dispatch.rs	publication_error	shell	Applies dispatch_step::remote_failure to the failed attempt, ledger conflict and upload deadline
 rust/crates/maintenance/src/jobs/dispatch.rs	publish_built	shell	publishes a validated local result unless cancelled or overtaken
 rust/crates/maintenance/src/jobs/dispatch.rs	publish_local	shell	supplies the local builder as the per-table publisher
+rust/crates/maintenance/src/jobs/dispatch.rs	publish_request	shell	Validates the worker reply, publishes the offered payload under the renewed claim and passes errors with their attempt to publication_error
 rust/crates/maintenance/src/jobs/dispatch.rs	publish_requests	shell	supplies the dispatcher as the per-table publisher
 rust/crates/maintenance/src/jobs/dispatch.rs	ranked	shell	sorts workers by their affinity hashes
+rust/crates/maintenance/src/jobs/dispatch.rs	record_error	shell	Projects file evidence and job kind into dispatch_step::record_failure and applies its refusal, retry warning or propagation
+rust/crates/maintenance/src/jobs/dispatch.rs	report_build_failure	shell	Records the build refusal and reports the decoded compaction target to the observer or logs the failed job
 rust/crates/maintenance/src/jobs/dispatch.rs	retire_files	shell	logs retirement failures for retry by the next pass
 rust/crates/maintenance/src/jobs/dispatch.rs	retire_index_stage	shell	visits retirement owners until cancellation or a cooperative stop
 rust/crates/maintenance/src/jobs/dispatch.rs	retirement_result	shell	logs a refused retirement and folds its retry decision

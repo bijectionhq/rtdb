@@ -100,3 +100,82 @@ pub(crate) fn retry_worker(away: bool, unusable: bool) -> Retry {
 pub(crate) fn replan_after(owed: bool, refused: bool) -> bool {
     owed || refused
 }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Attempt {
+    Build,
+    PublishRecord,
+    PublishOffload,
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Failure {
+    Superseded,
+    ReportBuild,
+    RefuseLate,
+    InspectRecord,
+    Propagate,
+}
+
+/// A newer ledger supersedes any result. Only a record publication can carry a file refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Superseded <==> overtaken,
+        out is ReportBuild <==> (!overtaken && attempt is Build),
+        out is RefuseLate <==> (!overtaken && !(attempt is Build) && late),
+        out is InspectRecord <==> (!overtaken && attempt is PublishRecord && !late),
+        out is Propagate <==> (!overtaken && attempt is PublishOffload && !late),
+))]
+pub(crate) fn remote_failure(attempt: Attempt, overtaken: bool, late: bool) -> Failure {
+    if overtaken { return Failure::Superseded; }
+    match attempt {
+        Attempt::Build => Failure::ReportBuild,
+        Attempt::PublishRecord => if late { Failure::RefuseLate } else { Failure::InspectRecord },
+        Attempt::PublishOffload => if late { Failure::RefuseLate } else { Failure::Propagate },
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum RecordFailure {
+    RefuseFiles,
+    Replan,
+    Propagate,
+}
+
+/// Account for a named file even on a job that the next pass will otherwise plan again.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is RefuseFiles <==> unaccounted,
+        out is Replan <==> (!unaccounted && (section || cold_section || cold_erase)),
+        out is Propagate <==> (!unaccounted && !section && !cold_section && !cold_erase),
+))]
+pub(crate) fn record_failure(unaccounted: bool, section: bool, cold_section: bool, cold_erase: bool) -> RecordFailure {
+    if unaccounted { return RecordFailure::RefuseFiles; }
+    if section || cold_section || cold_erase { RecordFailure::Replan } else { RecordFailure::Propagate }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ledger_conflict_precedes_lateness_and_only_records_need_file_evidence() {
+        for attempt in [Attempt::Build, Attempt::PublishRecord, Attempt::PublishOffload] {
+            assert!(matches!(remote_failure(attempt, true, true), Failure::Superseded));
+        }
+        assert!(matches!(remote_failure(Attempt::Build, false, true), Failure::ReportBuild));
+        assert!(matches!(remote_failure(Attempt::PublishRecord, false, true), Failure::RefuseLate));
+        assert!(matches!(remote_failure(Attempt::PublishOffload, false, true), Failure::RefuseLate));
+        assert!(matches!(remote_failure(Attempt::PublishRecord, false, false), Failure::InspectRecord));
+        assert!(matches!(remote_failure(Attempt::PublishOffload, false, false), Failure::Propagate));
+    }
+
+    #[test]
+    fn a_replanned_job_still_reports_unaccounted_files() {
+        for (section, cold, erase) in [(true, false, false), (false, true, false), (false, false, true)] {
+            assert!(matches!(record_failure(true, section, cold, erase), RecordFailure::RefuseFiles));
+            assert!(matches!(record_failure(false, section, cold, erase), RecordFailure::Replan));
+        }
+        assert!(matches!(record_failure(false, false, false, false), RecordFailure::Propagate));
+    }
+}

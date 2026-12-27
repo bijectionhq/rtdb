@@ -7,6 +7,7 @@
 #[path = "dispatch_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod dispatch_step;
+use dispatch_step::{Attempt, Failure, RecordFailure};
 
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -181,40 +182,58 @@ impl JobDispatcher {
             .and_then(|reply| reply.map(|reply| reply.answering(request)).transpose());
         if cancellation.is_cancelled() { return Ok(None); }
         let request = &renewals.held(request);
-        match reply {
-            Ok(Some(JobReply::Built(record))) => match db_writer.publish_job(&request.root, record, request.ledger.clone()).await {
-                Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => Ok(None),
-                Err(error) if error.code == crate::errors::JOB_LATE || !crate::UnaccountedFile::refused_by(&error).is_empty() => {
-                    self.jobs.note_refusal(request, &error);
-                    Ok(None)
-                }
-                Err(error) if matches!(&request.job, JobKind::Sections { .. } | JobKind::ColdSections { .. } | JobKind::ColdErasure { .. }) => {
-                    tracing::warn!(job = ?request.job, code = %error.code.name, "Publishing a cold manifest successor or an index section failed; the next pass plans it again");
-                    Ok(None)
-                }
-                decided => decided.map(Some),
-            },
-            Ok(Some(JobReply::ColdOffloaded(offload))) => match db_writer.publish_cold_offload(&request.root, offload, request.ledger.clone()).await {
-                Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => Ok(None),
-                Err(error) if error.code == crate::errors::JOB_LATE => {
-                    self.jobs.note_refusal(request, &error);
-                    Ok(None)
-                }
-                decided => decided.map(Some),
-            },
-            Ok(Some(JobReply::NotOffered) | None) => Ok(None),
-            Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => Ok(None),
-            Err(error) => {
-                self.jobs.note_refusal(request, &error);
-                if let JobKind::Compaction { table, output } = &request.job
-                    && let Ok(trie) = output.parse()
-                {
-                    self.jobs.observer().failed(&crate::CompactionFailure::new(table, &trie, &error));
-                } else {
-                    tracing::warn!(job = ?request.job, code = %error.code.name, "A job failed; the next pass plans it again");
-                }
-                Ok(None)
+        let (attempt, result) = match reply {
+            Ok(Some(JobReply::Built(record))) => (
+                Attempt::PublishRecord, db_writer.publish_job(&request.root, record, request.ledger.clone()).await,
+            ),
+            Ok(Some(JobReply::ColdOffloaded(offload))) => (
+                Attempt::PublishOffload, db_writer.publish_cold_offload(&request.root, offload, request.ledger.clone()).await,
+            ),
+            Ok(Some(JobReply::NotOffered) | None) => return Ok(None),
+            Err(error) => (Attempt::Build, Err(error)),
+        };
+        match result {
+            Ok(decision) => Ok(Some(decision)),
+            Err(error) => self.publication_error(request, attempt, error),
+        }
+    }
+
+    fn publication_error(&self, request: &JobRequest, attempt: Attempt, error: Anomaly) -> Result<Option<Decision>> {
+        let overtaken = error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken));
+        match dispatch_step::remote_failure(attempt, overtaken, error.code == crate::errors::JOB_LATE) {
+            Failure::Superseded => {}
+            Failure::ReportBuild => self.report_build_failure(request, &error),
+            Failure::RefuseLate => self.jobs.note_refusal(request, &error),
+            Failure::InspectRecord => self.record_error(request, error)?,
+            Failure::Propagate => return Err(error),
+        }
+        Ok(None)
+    }
+
+    fn record_error(&self, request: &JobRequest, error: Anomaly) -> Result<()> {
+        match dispatch_step::record_failure(
+            !crate::UnaccountedFile::refused_by(&error).is_empty(),
+            matches!(&request.job, JobKind::Sections { .. }),
+            matches!(&request.job, JobKind::ColdSections { .. }),
+            matches!(&request.job, JobKind::ColdErasure { .. }),
+        ) {
+            RecordFailure::RefuseFiles => self.jobs.note_refusal(request, &error),
+            RecordFailure::Replan => {
+                tracing::warn!(job = ?request.job, code = %error.code.name, "Publishing a cold manifest successor or an index section failed; the next pass plans it again");
             }
+            RecordFailure::Propagate => return Err(error),
+        }
+        Ok(())
+    }
+
+    fn report_build_failure(&self, request: &JobRequest, error: &Anomaly) {
+        self.jobs.note_refusal(request, error);
+        if let JobKind::Compaction { table, output } = &request.job
+            && let Ok(trie) = output.parse()
+        {
+            self.jobs.observer().failed(&crate::CompactionFailure::new(table, &trie, error));
+        } else {
+            tracing::warn!(job = ?request.job, code = %error.code.name, "A job failed; the next pass plans it again");
         }
     }
 }

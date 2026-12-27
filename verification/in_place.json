@@ -79206,6 +79206,8 @@
         "rtdb_maintenance::job_step::in_turn": "rust/crates/maintenance/src/job_step.rs",
         "rtdb_maintenance::job_step::may_be_rewritten": "rust/crates/maintenance/src/job_step.rs",
         "rtdb_maintenance::job_step::place_beside": "rust/crates/maintenance/src/job_step.rs",
+        "rtdb_maintenance::jobs::dispatch::dispatch_step::record_failure": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+        "rtdb_maintenance::jobs::dispatch::dispatch_step::remote_failure": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
         "rtdb_maintenance::jobs::dispatch::dispatch_step::check_stop": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
         "rtdb_maintenance::jobs::dispatch::dispatch_step::finish": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
         "rtdb_maintenance::jobs::dispatch::dispatch_step::first_error": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
@@ -80602,6 +80604,18 @@
           "file": "rust/crates/maintenance/src/jobs/refusals_step.rs",
           "find": "    !sound && !refused\n}\n",
           "replace": "    !sound\n}\n"
+        },
+        "maintenance_record_failure": {
+          "function": "rtdb_maintenance::jobs::dispatch::dispatch_step::record_failure",
+          "file": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+          "find": "if unaccounted { return RecordFailure::RefuseFiles; }",
+          "replace": "if unaccounted && !section { return RecordFailure::RefuseFiles; }"
+        },
+        "maintenance_remote_failure": {
+          "function": "rtdb_maintenance::jobs::dispatch::dispatch_step::remote_failure",
+          "file": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+          "find": "if overtaken { return Failure::Superseded; }",
+          "replace": "if overtaken { return Failure::ReportBuild; }"
         },
         "w19_c18_dispatch_check_stop": {
           "function": "rtdb_maintenance::jobs::dispatch::dispatch_step::check_stop",

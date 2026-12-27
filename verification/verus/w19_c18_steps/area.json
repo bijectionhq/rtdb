@@ -82,7 +82,9 @@
     "proof::laws::a_floor_advance_excludes_expiry": "verification/verus/w19_c18_steps/laws.rs",
     "proof::laws::short_ticks_still_need_room": "verification/verus/w19_c18_steps/laws.rs",
     "proof::write_step::blocked": "rust/crates/cell/src/recovery_key_bucket/write_step.rs",
-    "proof::write_step::reply": "rust/crates/cell/src/recovery_key_bucket/write_step.rs"
+    "proof::write_step::reply": "rust/crates/cell/src/recovery_key_bucket/write_step.rs",
+    "proof::dispatch_step::remote_failure": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+    "proof::dispatch_step::record_failure": "rust/crates/maintenance/src/jobs/dispatch_step.rs"
   },
   "controls": {
     "w19_c18_buckets_whole_micros": {
@@ -1102,6 +1104,40 @@
         {
           "file": "rust/crates/cell/src/recovery_key_bucket/write_step.rs",
           "function": "reply",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "maintenance_remote_failure": {
+      "defect": "Reports a failed build even after a newer erase ledger superseded it.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+          "find": "if overtaken { return Failure::Superseded; }",
+          "replace": "if overtaken { return Failure::ReportBuild; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+          "function": "remote_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "maintenance_record_failure": {
+      "defect": "Forgets a file refusal when a section job will be retried.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+          "find": "if unaccounted { return RecordFailure::RefuseFiles; }",
+          "replace": "if unaccounted && !section { return RecordFailure::RefuseFiles; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+          "function": "record_failure",
           "category": "postcondition not satisfied"
         }
       ]
