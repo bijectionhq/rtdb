@@ -12,12 +12,13 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ended_node_step;
 
+use rtdb_frame_evidence::unborn::ReservedFeedKey;
 use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
 use logkeeper_contract::{
-    ClockBounds, Ending, FeedKey, Head, HeadReads, Heads, HeadVersion, Lsn, Next, NodeId, Cause, SealEnvelope, WriteFailure,
+    ClockBounds, Ending, Head, HeadReads, Heads, HeadVersion, Lsn, Next, NodeId, Cause, SealEnvelope, WriteFailure,
 };
 use rtdb_domain::placement::DbRef;
 use rtdb_value::error::{Anomaly, Result};
@@ -110,7 +111,7 @@ impl EndedNodeLogs {
     /// Makes the birth of `log` impossible: its head key is taken for good. `false` where the birth came first.
     pub async fn spend(&self, log: NodeLog) -> Result<bool> {
         let child = self.database(log).clone();
-        let feed_key = FeedKey::new(child.db.as_bytes().to_vec()).ok_or_else(|| crate::log_error(Cause::InvalidBasis))?;
+        let feed_key = ReservedFeedKey::new(child.db.as_bytes().to_vec()).ok_or_else(|| crate::log_error(Cause::InvalidBasis))?;
         let named = |domain: &[u8]| -> [u8; 32] { Sha256::digest(domain).into() };
         let order = RetireUnborn {
             child, feed_key, reservation: named(b"rtdb/ended-node-reservation\0"), decision: named(b"rtdb/ended-node-decision\0"),

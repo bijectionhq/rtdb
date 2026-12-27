@@ -102,7 +102,7 @@ async fn a_returning_quorum_cannot_serve_above_a_recorded_loss_after_restart() {
     let log = data.log_ref(71);
     let db = log_address::database(&log).unwrap();
     let client = data.node(1);
-    let cold = client.birth(&log, Birth::empty(log.log, root_digest(b"initial"))).await.unwrap();
+    let cold = client.birth(&log, Birth::empty(root_digest(b"initial"))).await.unwrap();
     let (hot, writer) = client.seal(SealEnvelope::new(
         &log, cold.version, Next::Open { checkpoint: None, last_allowed: None },
     )).await.unwrap().into_parts();

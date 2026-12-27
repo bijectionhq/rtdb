@@ -10,7 +10,7 @@
 //!
 //! - `create` (P5 `generate`) returns after both buckets hold the generation.
 //! - `unwrap` needs KMS and the primary bucket, and caches the master key for
-//!   at most L_KEY from the start of the bucket read.
+//!   at most KEY_LEASE from the start of the bucket read.
 //! - `destroy` replaces the generation's object with a tombstone in both
 //!   buckets and returns after both. A generation whose primary holds the
 //!   tombstone and whose replica does not is `Destroying`, never `Destroyed`,
@@ -741,11 +741,11 @@ mod tests {
         let wrapped = writer.wrap(generation, &key, context).await.unwrap();
         assert_eq!(reader.unwrap(generation, &wrapped, context).await.unwrap().as_slice(), key.as_slice());
 
-        assert_eq!(reader.unwrap_to_lease(generation, &wrapped, context).await.unwrap().1, L_KEY);
+        assert_eq!(reader.unwrap_to_lease(generation, &wrapped, context).await.unwrap().1, KEY_LEASE);
 
         writer.destroy_key(generation).await.unwrap();
         let tick = std::time::Duration::from_nanos(1);
-        clock.advance(L_KEY - tick);
+        clock.advance(KEY_LEASE - tick);
         assert_eq!(reader.unwrap(generation, &wrapped, context).await.unwrap().as_slice(), key.as_slice());
 
         clock.advance(tick);

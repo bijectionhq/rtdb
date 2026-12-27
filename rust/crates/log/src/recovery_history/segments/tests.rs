@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use logkeeper::{MemoryRegisters, Objects, PortError};
 use logkeeper_contract::{
-    BatchSeal, BoxFuture, FeedKey, FenceCertificate, KeeperId, KeyDigest, LOG_FORMAT,
+    BatchSeal, BoxFuture, FenceCertificate, KeeperId, KeyDigest, LOG_FORMAT,
     Member, NodeId, PositionState, Record, SegmentGenesis, SignedPosition, Signer, Zone, chain_base, chain_fold, plain_root,
 };
 use logkeeper_proto::{Bucket, Condition, RegisterError, SegReply, SegRequest, SegState, Tag, Versioning};
@@ -164,7 +164,7 @@ impl ClosedFixture {
         let log_ref = log_ref(&named("cell", "pool").db(Uuid::from_u128(1)));
         let genesis = logkeeper_testkit::bind_writer(SegmentGenesis {
             writer_binding: logkeeper_testkit::unbound_writer(),
-            format: LOG_FORMAT, admission: 0, quiet_ms: 0, feed_key: FeedKey::for_log(log_ref.log), log_ref,
+            format: LOG_FORMAT, admission: 0, quiet_ms: 0, log_ref,
             writer: [1; 32], writer_node: NodeId(1), segment_key: writer.public_key(), base: Lsn(1),
             predecessor: Predecessor::Empty { opaque_root_digest: [9; 32] },
             members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(id)) }).collect(),

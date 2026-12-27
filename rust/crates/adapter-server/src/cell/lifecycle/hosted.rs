@@ -501,17 +501,17 @@ impl LifecycleApi {
         })
     }
 
-    fn shown_fork_signed_birth(&self, target: &ForkDiscardTarget, birth_key: &[u8], bytes: &[u8]) -> Result<ForkShown> {
+    fn shown_fork_signed_birth(&self, child: Db, target: &ForkDiscardTarget, bytes: &[u8]) -> Result<ForkShown> {
         let signed = SealedBirth::decode_with_replication(bytes, self.replication)?;
         let point = signed.branch(self.frame_facts)?;
-        let feed_matches = signed.witness.genesis.feed_key.as_bytes() == birth_key;
+        let child_matches = signed.witness.genesis.log_ref.log.0 == child.0.as_u128();
         let point_matches = point.is_some_and(|point| {
             point.cut.basis.database.0 == target.parent.0.into_bytes()
                 && point.cut.basis.version().0 == target.cut.position
                 && point.time_micros() == target.cut.time_micros
                 && point.filter.is_some() == target.filtered
         });
-        Ok(if hosted_step::shown_fork_from_birth(feed_matches, point_matches) { ForkShown::Named } else { ForkShown::Another })
+        Ok(if hosted_step::shown_fork_from_birth(child_matches, point_matches) { ForkShown::Named } else { ForkShown::Another })
     }
 
     async fn shown_fork_ended(&self, child: Db, target: &ForkDiscardTarget, birth_key: &[u8], unread: bool) -> Result<ForkShown> {
@@ -533,7 +533,7 @@ impl LifecycleApi {
         {
             return Ok(ForkShown::Another);
         }
-        if let Some(bytes) = birth { return self.shown_fork_signed_birth(target, &birth_key, bytes); }
+        if let Some(bytes) = birth { return self.shown_fork_signed_birth(child, target, bytes); }
         if recorded.is_some() { return Ok(ForkShown::Named); }
         self.shown_fork_ended(child, target, &birth_key, unread).await
     }

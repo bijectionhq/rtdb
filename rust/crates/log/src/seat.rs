@@ -961,14 +961,14 @@ impl Seat {
         kind: AppendKind,
         verifier: Arc<dyn EvidenceVerifier>,
     ) -> Result<VerifiedAppend, VerifiedAppendError> {
-        let (stand, result) = self.append_with_ceiling_stand(at, Claimed::raw(records), kind, None, verifier).await;
+        let (stand, result) = self.append_on_stand(at, Claimed::raw(records), kind, None, verifier).await;
         if let Ok(reply) = &result {
             stand.observed_reply(reply.packet().expectation());
         }
         result
     }
 
-    pub(crate) async fn append_with_ceiling_stand(
+    pub(crate) async fn append_on_stand(
         &self,
         at: Lsn,
         records: Claimed,
@@ -2250,7 +2250,7 @@ mod tests {
         let scope = named("cell", "pool");
         let log = MemoryLog::handle(&world, [1; 32], NodeId(1), cluster(&scope.cell), group_id(&scope.pool));
         let db = log_ref(&scope.db(uuid::Uuid::from_u128(7)));
-        let born = log.birth(&db, logkeeper_contract::Birth::empty(db.log, root_digest(b"root"))).await.unwrap();
+        let born = log.birth(&db, logkeeper_contract::Birth::empty(root_digest(b"root"))).await.unwrap();
         match log.seal(logkeeper_contract::SealEnvelope::new(&db, born.version, logkeeper_contract::Next::Open { checkpoint: None, last_allowed: None })).await.unwrap() {
             Sealed::Hot { writer, .. } => (world, log, writer),
             Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
@@ -3284,7 +3284,7 @@ mod tests {
         let log = MemoryLog::handle(&world, [1; 32], NodeId(1), cluster(&scope.cell), group_id(&scope.pool));
         let faults = Arc::new(logkeeper_testkit::FaultLog::new(log));
         let db = log_ref(&scope.db(uuid::Uuid::from_u128(7)));
-        let born = faults.birth(&db, logkeeper_contract::Birth::empty(db.log, root_digest(b"root"))).await.unwrap();
+        let born = faults.birth(&db, logkeeper_contract::Birth::empty(root_digest(b"root"))).await.unwrap();
         match faults.seal(logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap() {
             Sealed::Hot { writer, .. } => (verifier, faults, writer),
             Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
@@ -3865,7 +3865,7 @@ mod tests {
         let s1 = w1.segment().clone();
         // Mint a separate segment on an unrelated branch (its predecessor is Empty, NOT Segment(s1.id)).
         let other_db = log_ref(&scope.db(Uuid::from_u128(0x9999)));
-        let other_born = handle.birth(&other_db, logkeeper_contract::Birth::empty(other_db.log, root_digest(b"other"))).await.unwrap();
+        let other_born = handle.birth(&other_db, logkeeper_contract::Birth::empty(root_digest(b"other"))).await.unwrap();
         let Sealed::Hot { writer: w_other, .. } = handle
             .seal(logkeeper_contract::SealEnvelope::new(&other_db, other_born.version, Next::Open { checkpoint: None, last_allowed: None }))
             .await
@@ -3875,7 +3875,6 @@ mod tests {
         };
         let mut changed_branch = w_other.segment().genesis.clone();
         changed_branch.log_ref = log.log_ref();
-        changed_branch.feed_key = s1.genesis.feed_key.clone();
         let changed_id = changed_branch.id();
         assert_ne!(changed_id, s1.id);
 
@@ -3883,7 +3882,7 @@ mod tests {
         let key = logkeeper::locator::head_key(&log.log_ref());
         let forged_record = HeadRecord {
             log_ref: log.log_ref(),
-            feed_key: s1.genesis.feed_key.clone(),
+
             version: HeadVersion(3),
             nonce: 99,
             annex: crate::head_annex::HeadAnnex::default().encode().unwrap(),
@@ -3891,7 +3890,7 @@ mod tests {
         };
         let cold = HeadRecord {
             log_ref: log.log_ref(),
-            feed_key: s1.genesis.feed_key.clone(),
+
             version: HeadVersion(1),
             nonce: 1,
             annex: crate::head_annex::HeadAnnex::default().encode().unwrap(),
@@ -3900,7 +3899,7 @@ mod tests {
         let tag1 = logkeeper::HeadRegister::put_if(registers.as_ref(), &key, cold.bytes().into(), logkeeper::Condition::Absent).await.unwrap();
         let rec1 = HeadRecord {
             log_ref: log.log_ref(),
-            feed_key: s1.genesis.feed_key.clone(),
+
             version: HeadVersion(2),
             nonce: 2,
             annex: crate::head_annex::HeadAnnex::default().encode().unwrap(),

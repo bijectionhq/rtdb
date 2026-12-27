@@ -1570,7 +1570,7 @@ mod pool_desk {
 
     /// The sealed birth of `database`, created at writer epoch 1 in the pool `p` of the cell `c`.
     fn created_birth(database: uuid::Uuid) -> Vec<u8> {
-        use logkeeper_contract::{BatchSeal, ClusterId, FeedKey, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn, Member, NodeId, Predecessor, SegmentGenesis, Signer, Zone, chain_base, plain_root};
+        use logkeeper_contract::{BatchSeal, ClusterId, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn, Member, NodeId, Predecessor, SegmentGenesis, Signer, Zone, chain_base, plain_root};
         use rtdb_history::lineage::Birth;
         use rtdb_value::coord::WriterEpoch;
         use rtdb_frame_evidence::frame_header::{FrameHeader, FrameOpening};
@@ -1583,7 +1583,7 @@ mod pool_desk {
             format: LOG_FORMAT,
             admission: 0, quiet_ms: 0,
             log_ref: LogRef { cluster: ClusterId::new("c").unwrap(), owner: logkeeper_testkit::test_group("p"), log },
-            feed_key: FeedKey::for_log(log),
+
             writer: [1; 32],
             writer_node: NodeId(1),
             segment_key: signer.public_key(),

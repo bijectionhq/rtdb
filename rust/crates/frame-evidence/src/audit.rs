@@ -477,7 +477,7 @@ mod tests {
     use super::*;
     use crate::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, hiding_digest, record_leaf};
     use logkeeper_contract::{
-        BatchSeal, Caller, ClusterId, Checkpoint, CheckpointEvidence, ClockBounds, LogId, LogRef, ScopeId, ED25519, FeedKey,
+        BatchSeal, Caller, ClusterId, Checkpoint, CheckpointEvidence, ClockBounds, LogId, LogRef, ScopeId, ED25519,
         FenceCertificate, IdentitySignature, IdentitySigner, IdentityVerifier, KeeperId, LOG_FORMAT, Lsn, Member, NO_ROOT, NodeId, PlainBatch, GroupId, OwnerGroup,
         PositionState, Predecessor, Role, SegmentGenesis, SignKind, SignedPosition, Signer, StoreIncarnation, ZERO_NONCE, Zone,
         chain_base, plain_root, verify_signature,
@@ -581,7 +581,7 @@ mod tests {
                 owner: owner(),
                 log,
             },
-            feed_key: FeedKey::for_log(log),
+
             writer: [1; 32],
             writer_node: NodeId(1),
             segment_key: signer.public_key(),

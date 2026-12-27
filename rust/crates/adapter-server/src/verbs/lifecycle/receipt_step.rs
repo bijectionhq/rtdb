@@ -29,10 +29,10 @@ pub(super) fn epoch_serves(born: u64, serving: u64) -> bool {
 
 /// Whether birth evidence is that of the database that the reply says was created.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> same_subject && reached(born, serving) && same_place && same_key,
+    ensures out <==> same_subject && reached(born, serving) && same_place && same_log,
 ))]
-pub(super) fn names_birth(same_subject: bool, born: u64, serving: u64, same_place: bool, same_key: bool) -> bool {
-    same_subject && epoch_serves(born, serving) && same_place && same_key
+pub(super) fn names_birth(same_subject: bool, born: u64, serving: u64, same_place: bool, same_log: bool) -> bool {
+    same_subject && epoch_serves(born, serving) && same_place && same_log
 }
 
 /// Whether two cuts tell the same time, or neither tells one.

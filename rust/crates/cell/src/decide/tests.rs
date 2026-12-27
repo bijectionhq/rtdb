@@ -194,7 +194,7 @@ fn hot_after(before: &[u128], members: &[u128]) -> Head {
         writer_binding: logkeeper_testkit::unbound_writer(),
         format: logkeeper_contract::LOG_FORMAT,
         admission: 0, quiet_ms: 0,
-        feed_key: logkeeper_contract::FeedKey::for_log(log_ref.log),
+
         log_ref,
         writer: key(1),
         writer_node: logkeeper_contract::NodeId(1),

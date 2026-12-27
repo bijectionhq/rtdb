@@ -44,7 +44,7 @@ impl BoundHeads {
         if let HistoryStart::After(after) = &start {
             if !history_opens(
                 after.seal.as_ref().map(|seal| seal.last.0), through,
-                rtdb_log::log_address::names(&after.genesis.log_ref, log.address()), after.genesis.feed_key.as_bytes() == key.as_slice(),
+                rtdb_log::log_address::names(&after.genesis.log_ref, log.address()), log.birth_feed_key().await.map_err(|_| Reason::Unavailable(Empty {}))? == key,
             ) {
                 return Err(invalid());
             }

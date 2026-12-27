@@ -607,11 +607,6 @@ impl HeadObservation {
         )
     }
 
-    pub(crate) fn feed_key(&self) -> ReadResult<Option<logkeeper_contract::FeedKey>> {
-        self.register.as_ref().map(|register| {
-            HeadRecord::decode(&register.raw).map(|record| record.feed_key).ok_or(Cause::Corrupted)
-        }).transpose()
-    }
 
     pub fn birth(&self, db: &DbRef) -> ReadResult<Option<SealedBirth>> {
         let db = &log_ref(db);
@@ -1303,7 +1298,7 @@ impl ScopedHeadRegisters {
         let (prior, ..) = split_birth(bytes).ok_or(Cause::Corrupted)?;
         let stored = decode(bytes);
         let opening = stored.as_ref().map(|(head, ..)| (
-            matches!(&head.head, Head::Open { .. }), head.log_ref == *db, head.feed_key == birth.witness.genesis.feed_key,
+            matches!(&head.head, Head::Open { .. }), head.log_ref.same_log(db), head.log_ref.owner == db.owner,
         ));
         match head_step::publication(prior.birth, evidence, opening) {
             head_step::Birth::Stands => return Ok(None),
@@ -1834,7 +1829,7 @@ fn private_seal<'a>(
 }
 
 fn keeps_owner(next: &HeadRecord, current: &HeadRecord) -> Result<(), RegisterError> {
-    if next.log_ref != current.log_ref || next.feed_key != current.feed_key { return Err(malformed()); }
+    if next.log_ref != current.log_ref { return Err(malformed()); }
     Ok(())
 }
 
@@ -1845,7 +1840,7 @@ fn is_installed(
 ) -> bool {
     match (&next.head, envelope.next()) {
         (Head::Open { genesis, .. }, Next::Open { .. }) => {
-            genesis.log_ref == current.log_ref && genesis.feed_key == current.feed_key
+            genesis.log_ref == current.log_ref
                 && restore::installed(original, park, true, genesis.base.0, masking.0)
         }
         (Head::Sealed { cut, .. }, Next::Park { cut: asked }) =>
@@ -2434,7 +2429,6 @@ impl ScopedHeadRegisters {
                 let destination = self.source.get()
                     .is_some_and(|bound| bound.served.owner == next.log_ref.owner && bound.served.cluster == next.log_ref.cluster);
                 let unchanged = ownership::Unchanged {
-                    feed_key: head.feed_key == next.feed_key,
                     annex: head.annex == next.annex,
                     image: matches!((&head.head, &next.head), (Head::Sealed { .. }, Head::Sealed { .. }) if head.head == next.head),
                 };
@@ -2459,7 +2453,6 @@ impl ScopedHeadRegisters {
                     (next.version.0, next.nonce),
                     matches!(&current.head, Head::Ended { .. }),
                     current.log_ref == next.log_ref,
-                    current.feed_key == next.feed_key,
                     current.head == next.head,
                 ) {
                     return Err(malformed());
@@ -2677,7 +2670,7 @@ impl ScopedHeadRegisters {
 mod tests {
     use super::*;
     use logkeeper::MemoryRegisters;
-    use logkeeper_contract::{EMPTY_CHAIN, FeedKey, LogId};
+    use logkeeper_contract::{EMPTY_CHAIN, LogId};
 
     const ROOT: Digest32 = [9; 32];
 
@@ -2877,7 +2870,7 @@ mod tests {
             let at = scope.db(Uuid::from_u128(42));
             let db = log_ref(&at);
             let (log, registers) = cell.scoped_handle(1);
-            let cold = log.birth(&db, Birth::empty(db.log, ROOT)).await.unwrap();
+            let cold = log.birth(&db, Birth::empty(ROOT)).await.unwrap();
             let hot = |version| SealEnvelope::new(&db, version, Next::Open { checkpoint: None, last_allowed: None });
             let (head, writer) = log.seal(hot(cold.version)).await.unwrap().into_parts();
             let record = Record::new(Bytes::from_static(b"invalid frame"), [0; 32]);
@@ -3086,7 +3079,7 @@ mod tests {
     async fn an_unacknowledged_head_write_wins_only_on_exact_readback() {
         let (_, db) = placed();
         let head = HeadRecord {
-            feed_key: FeedKey::for_log(db.log), log_ref: db, version: HeadVersion(1), nonce: 1, annex: Bytes::new(),
+            log_ref: db, version: HeadVersion(1), nonce: 1, annex: Bytes::new(),
             head: born(),
         };
         let next = encode_with_birth(1, RecordedCut::default(), &head.bytes(), BirthEvidence::default(), HeadVersion(1)).unwrap();
@@ -3134,12 +3127,12 @@ mod tests {
         let single = genesis.log_ref.clone();
         let damaged = LogRef { log: LogId(8), ..single.clone() };
         let [single_db, damaged_db] = [&single, &damaged].map(|log| log_address::database(log).unwrap());
-        let stored = |db: &LogRef, feed_key, head| encode(1, RecordedCut::default(), &HeadRecord {
-            log_ref: db.clone(), feed_key, version: HeadVersion(1), nonce: 1, annex: Bytes::new(), head,
+        let stored = |db: &LogRef, head| encode(1, RecordedCut::default(), &HeadRecord {
+            log_ref: db.clone(), version: HeadVersion(1), nonce: 1, annex: Bytes::new(), head,
         }.bytes());
-        let open = stored(&single, genesis.feed_key.clone(), Head::Open { segment: genesis.id(), writer: genesis.writer, genesis: genesis.clone() });
+        let open = stored(&single, Head::Open { segment: genesis.id(), writer: genesis.writer, genesis: genesis.clone() });
         // It names a root and no checkpoint that holds it.
-        let torn = stored(&damaged, FeedKey::for_log(damaged.log), Head::Sealed {
+        let torn = stored(&damaged, Head::Sealed {
             cut: SealedCut { through: Lsn(1), chain: EMPTY_CHAIN, opaque_root_digest: ROOT }, proof: DurablePoint::Empty,
         });
         let bucket = Arc::new(HeadBucket(MemoryRegisters::new()));
@@ -3207,7 +3200,7 @@ mod tests {
         let batch = crate::sealed_frame::SealedFrames::open(witness, vec![opening], Replication::LocalSingleKeeper).unwrap();
         let birth = SealedBirth::from_batch(batch).unwrap();
         let record = HeadRecord {
-            feed_key: genesis.feed_key.clone(), log_ref: genesis.log_ref.clone(), version: HeadVersion(1), nonce: 1, annex: Bytes::new(),
+            log_ref: genesis.log_ref.clone(), version: HeadVersion(1), nonce: 1, annex: Bytes::new(),
             head: Head::Open { segment: genesis.id(), writer: genesis.writer, genesis },
         }.bytes();
         let signed = birth.encode().unwrap();
@@ -3225,7 +3218,7 @@ mod tests {
         let (_, db) = placed();
         let key = head_key(&db);
         let head = |version| HeadRecord {
-            feed_key: FeedKey::for_log(db.log), log_ref: db.clone(), version: HeadVersion(version), nonce: 1,
+            log_ref: db.clone(), version: HeadVersion(version), nonce: 1,
             annex: Bytes::new(), head: born(),
         };
         let encoded = |epoch, seal, version| encode_with_birth(
@@ -3254,7 +3247,7 @@ mod tests {
         let (_, db) = placed();
         let registers = ScopedHeadRegisters::new(Arc::new(MemoryRegisters::new()));
         let current = HeadRecord {
-            log_ref: db.clone(), feed_key: FeedKey::for_log(db.log),
+            log_ref: db.clone(),
             version: HeadVersion(1), nonce: 1, annex: Bytes::new(),
             head: born(),
         };
@@ -3269,7 +3262,6 @@ mod tests {
             current.clone(),
             HeadRecord { version: HeadVersion(3), ..next.clone() },
             HeadRecord { nonce: 2, ..next.clone() },
-            HeadRecord { feed_key: FeedKey::for_log(LogId(2)), ..next.clone() },
         ] {
             assert_eq!(direct(&invalid).await, Err(malformed()));
         }
@@ -3301,7 +3293,7 @@ mod tests {
         let (_, db) = placed();
         let registers = ScopedHeadRegisters::new(Arc::new(MemoryRegisters::new()));
         let current = HeadRecord {
-            log_ref: db.clone(), feed_key: FeedKey::for_log(db.log),
+            log_ref: db.clone(),
             version: HeadVersion(1), nonce: 1, annex: Bytes::new(),
             head: born(),
         };
@@ -3367,7 +3359,7 @@ mod tests {
         let key = head_key(&db);
         let cold = HeadRecord {
             log_ref: db.clone(),
-            feed_key: FeedKey::for_log(db.log),
+
             version: HeadVersion(1),
             nonce: 1,
             annex: HeadAnnex::default().encode().unwrap(),
@@ -3411,7 +3403,7 @@ mod tests {
         let parked_at = |version| {
             let cold = HeadRecord {
                 log_ref: db.clone(),
-                feed_key: FeedKey::for_log(db.log),
+
                 version: HeadVersion(version),
                 nonce: 1,
                 annex: HeadAnnex::default().encode().unwrap(),
@@ -3460,7 +3452,7 @@ mod tests {
         let key = head_key(&db);
         let cold = HeadRecord {
             log_ref: db.clone(),
-            feed_key: FeedKey::for_log(db.log),
+
             version: HeadVersion(1),
             nonce: 1,
             annex: HeadAnnex::default().encode().unwrap(),
@@ -3597,7 +3589,7 @@ mod tests {
             let scope = cell.scope();
             let db = log_ref(&scope.db(Uuid::from_u128(42)));
             let (log, registers) = cell.scoped_handle(1);
-            let cold = log.birth(&db, Birth::empty(db.log, ROOT)).await.unwrap();
+            let cold = log.birth(&db, Birth::empty(ROOT)).await.unwrap();
             let wake = SealEnvelope::new(&db, cold.version, Next::Open { checkpoint: None, last_allowed: None });
             let (_, writer) = log.seal(wake).await.unwrap().into_parts();
             let writer = writer.unwrap();
@@ -3620,7 +3612,7 @@ mod tests {
         let key = head_key(&db);
         let mut current = HeadRecord {
             log_ref: db.clone(),
-            feed_key: FeedKey::for_log(db.log),
+
             version: HeadVersion(1),
             nonce: 1,
             annex: HeadAnnex::default().encode().unwrap(),
@@ -3704,7 +3696,7 @@ mod tests {
         let key = head_key(&db);
         let cold = HeadRecord {
             log_ref: db.clone(),
-            feed_key: FeedKey::for_log(db.log),
+
             version: HeadVersion(1),
             nonce: 1,
             annex: HeadAnnex::default().encode().unwrap(),
@@ -3774,7 +3766,7 @@ mod tests {
     fn a_head_without_the_revision_is_refused() {
         let (_, db) = placed();
         let record = HeadRecord {
-            feed_key: FeedKey::for_log(db.log), log_ref: db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
+            log_ref: db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
             head: born(),
         };
         let current = encode(1, RecordedCut::default(), &record.bytes());
@@ -3825,7 +3817,7 @@ mod tests {
     fn a_head_with_a_scope_but_without_the_recorded_cut_format_is_refused() {
         let (_, db) = placed();
         let record = HeadRecord {
-            feed_key: FeedKey::for_log(db.log), log_ref: db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
+            log_ref: db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
             head: born(),
         };
         let mut legacy = b"rtdb/head-scope/v1\0".to_vec();
@@ -3839,7 +3831,7 @@ mod tests {
     fn a_head_without_the_private_restore_format_is_refused() {
         let (_, db) = placed();
         let record = HeadRecord {
-            feed_key: FeedKey::for_log(db.log), log_ref: db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
+            log_ref: db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
             head: born(),
         };
         let mut bytes = encode(1, RecordedCut::default(), &record.bytes()).to_vec();
@@ -3851,7 +3843,7 @@ mod tests {
     fn a_scoped_head_before_the_annex_cutover_is_refused() {
         let (_, db) = placed();
         let record = HeadRecord {
-            feed_key: FeedKey::for_log(db.log), log_ref: db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
+            log_ref: db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
             head: born(),
         };
         let mut bytes = encode(1, RecordedCut::default(), &record.bytes()).to_vec();
@@ -3863,7 +3855,7 @@ mod tests {
     fn a_scoped_head_without_the_loss_evidence_slot_is_refused() {
         let (_, db) = placed();
         let record = HeadRecord {
-            feed_key: FeedKey::for_log(db.log), log_ref: db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
+            log_ref: db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
             head: born(),
         };
         let current = encode(1, RecordedCut::default(), &record.bytes());
@@ -3878,7 +3870,7 @@ mod tests {
     fn scoped_heads_and_private_restores_refuse_legacy_publication_pointers() {
         let (_, db) = placed();
         let record = HeadRecord {
-            feed_key: FeedKey::for_log(db.log), log_ref: db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
+            log_ref: db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
             head: born(),
         };
         let current = encode(1, RecordedCut::default(), &record.bytes());
@@ -3900,7 +3892,7 @@ mod tests {
     fn scoped_heads_and_private_restores_refuse_the_format_before_pending_publication() {
         let (_, db) = placed();
         let record = HeadRecord {
-            feed_key: FeedKey::for_log(db.log), log_ref: db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
+            log_ref: db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
             head: born(),
         };
         let current = encode(1, RecordedCut::default(), &record.bytes());
@@ -3920,7 +3912,7 @@ mod tests {
     fn a_scoped_head_without_the_restore_evidence_slot_is_refused() {
         let (_, db) = placed();
         let record = HeadRecord {
-            feed_key: FeedKey::for_log(db.log), log_ref: db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
+            log_ref: db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
             head: born(),
         };
         let current = encode(1, RecordedCut::default(), &record.bytes());
@@ -3935,7 +3927,7 @@ mod tests {
     fn a_scoped_head_without_authenticated_restore_openings_is_refused() {
         let (_, db) = placed();
         let record = HeadRecord {
-            feed_key: FeedKey::for_log(db.log), log_ref: db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
+            log_ref: db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
             head: born(),
         };
         let current = encode(1, RecordedCut::default(), &record.bytes());
@@ -3954,7 +3946,7 @@ mod tests {
     async fn retired_placement_evidence_is_refused_in_both_head_scope_envelopes() {
         let (at, db) = placed();
         let record = HeadRecord {
-            log_ref: db.clone(), feed_key: FeedKey::for_log(db.log),
+            log_ref: db.clone(),
             version: HeadVersion(7), nonce: 0, annex: Bytes::new(),
             head: born(),
         };
@@ -4005,7 +3997,7 @@ mod tests {
         let registers = ScopedHeadRegisters::new(store.clone());
         let (at, db) = placed();
         let record = HeadRecord {
-            log_ref: db.clone(), feed_key: FeedKey::for_log(db.log), version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
+            log_ref: db.clone(), version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
             head: born(),
         };
         let bytes = Bytes::from(record.bytes());
@@ -4019,7 +4011,7 @@ mod tests {
         let key = head_key(&db);
         let version = HeadVersion(u64::MAX - 2);
         let record = HeadRecord {
-            log_ref: db.clone(), feed_key: FeedKey::for_log(db.log), version, nonce: 0,
+            log_ref: db.clone(), version, nonce: 0,
             annex: HeadAnnex::default().encode().unwrap(),
             head: born(),
         };
@@ -4054,7 +4046,7 @@ mod tests {
         let retired = b"rtdb/head-annex/v8\0\0\x01\0\0\0\0\0\0\0\x01\0\x0cinstallation";
         let annex = Bytes::from([retired.as_slice(), base.as_ref()].concat());
         let record = HeadRecord {
-            log_ref: db.clone(), feed_key: FeedKey::for_log(db.log), version: HeadVersion(1), nonce: 0, annex,
+            log_ref: db.clone(), version: HeadVersion(1), nonce: 0, annex,
             head: born(),
         };
         store.put_if(&head_key(&db), encode(1, RecordedCut::default(), &record.bytes()), Condition::Absent).await.unwrap();
@@ -4105,7 +4097,7 @@ mod tests {
         let registers = ScopedHeadRegisters::new(store.clone());
         let (at, db) = placed();
         let record = HeadRecord {
-            log_ref: db.clone(), feed_key: FeedKey::for_log(db.log), version: HeadVersion(7), nonce: 0, annex: Bytes::new(),
+            log_ref: db.clone(), version: HeadVersion(7), nonce: 0, annex: Bytes::new(),
             head: born(),
         };
         let current = encode(5, RecordedCut::default(), &record.bytes());
@@ -4164,7 +4156,7 @@ mod tests {
         let registers = ScopedHeadRegisters::new(Arc::new(ContentTagged::default()));
         let (at, db) = placed();
         let record = HeadRecord {
-            log_ref: db.clone(), feed_key: FeedKey::for_log(db.log), version: HeadVersion(1), nonce: 0,
+            log_ref: db.clone(), version: HeadVersion(1), nonce: 0,
             annex: HeadAnnex::default().encode().unwrap(),
             head: born(),
         };
@@ -4191,7 +4183,7 @@ mod tests {
         let (at, db) = placed();
         let key = head_key(&db);
         let record = HeadRecord {
-            log_ref: db.clone(), feed_key: FeedKey::for_log(db.log), version: HeadVersion(1), nonce: 0,
+            log_ref: db.clone(), version: HeadVersion(1), nonce: 0,
             annex: HeadAnnex::default().encode().unwrap(),
             head: born(),
         };
@@ -4236,7 +4228,7 @@ mod tests {
         let registers = ScopedHeadRegisters::new(store.clone());
         let (at, db) = placed();
         let record = HeadRecord {
-            log_ref: db.clone(), feed_key: FeedKey::for_log(db.log), version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
+            log_ref: db.clone(), version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
             head: born(),
         };
         let current = encode(1, RecordedCut::default(), &record.bytes());
@@ -4271,7 +4263,7 @@ mod tests {
 
         let log_a = MemoryLog::handle(&world, [1; 32], NodeId(1), db.cluster.clone(), db.owner.clone());
         let log_b = MemoryLog::handle(&world, [2; 32], NodeId(2), db.cluster.clone(), db.owner.clone());
-        let born = log_a.birth(&db, Birth::empty(db.log, ROOT)).await.unwrap();
+        let born = log_a.birth(&db, Birth::empty(ROOT)).await.unwrap();
         let Sealed::Hot { head: hot1, writer: w1 } = log_a
             .seal(SealEnvelope::new(&db, born.version, Next::Open { checkpoint: None, last_allowed: None }))
             .await
@@ -4304,7 +4296,7 @@ mod tests {
 
         let make_record = |version: HeadVersion, nonce: u128, seg: &SegmentRef, log: &LogRef| HeadRecord {
             log_ref: log.clone(),
-            feed_key: seg.genesis.feed_key.clone(),
+
             version,
             nonce,
             annex: HeadAnnex::default().encode().unwrap(),
@@ -4315,7 +4307,7 @@ mod tests {
         let registers = ScopedHeadRegisters::new(store.clone());
         let cold = HeadRecord {
             log_ref: db.clone(),
-            feed_key: seg1.genesis.feed_key.clone(),
+
             version: HeadVersion(1),
             nonce: 1,
             annex: HeadAnnex::default().encode().unwrap(),

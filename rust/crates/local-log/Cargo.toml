@@ -10,8 +10,6 @@ description = "The directory, log, images and opaque journals of one database in
 [features]
 # The same store over Logkeeper's simulated disk.
 sim = ["logkeeper-local/sim"]
-# Interrupted writes of the opaque journal.
-test-support = ["logkeeper-local/test-support"]
 
 [dependencies]
 rtdb-journal.workspace = true
@@ -30,7 +28,6 @@ tokio.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
-logkeeper-keeper = { workspace = true, features = ["sim"] }
 tempfile.workspace = true
 
 [lints]

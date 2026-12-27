@@ -33,7 +33,7 @@ pub(super) fn exposes(current: u64, next: u64, ended: bool, same_owner: bool) ->
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (
-        !ended && same_owner && same_feed && same_head
+        !ended && same_owner && same_head
         && next.1 == current.1 && next.0 == current.0 + 1
     ),
 ))]
@@ -42,11 +42,9 @@ pub(super) fn accepts(
     next: (u64, u128),
     ended: bool,
     same_owner: bool,
-    same_feed: bool,
     same_head: bool,
 ) -> bool {
     same_owner
-        && same_feed
         && same_head
         && next.1 == current.1
         && successor(current.0, next.0, ended)

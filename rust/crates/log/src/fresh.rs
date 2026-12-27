@@ -199,7 +199,7 @@ mod tests {
     use crate::{
         DatabaseLog,
         keeper::{LogTier, faulty::{ArcKeeperPort, Faulty}},
-        log_address::{log_id, log_ref},
+        log_address::log_ref,
         memory::{KeeperSet, in_process_simulated, named},
     };
 
@@ -268,7 +268,7 @@ mod tests {
     }
 
     async fn awake(log: &DatabaseLog) -> (Box<dyn Writer>, HeadVersion) {
-        let born = log.heads().birth(&log.db, logkeeper_contract::Birth::empty(log_id(log.db.db), [1; 32])).await.unwrap();
+        let born = log.heads().birth(&log.db, logkeeper_contract::Birth::empty([1; 32])).await.unwrap();
         match log.heads().seal(logkeeper_contract::SealEnvelope::new(&log_ref(&log.db), born.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap() {
             Sealed::Hot { head, writer } => (writer, head.version),
             Sealed::Settled(head) => panic!("a wake installs an open head, not {head:?}"),

@@ -16,8 +16,8 @@ use logkeeper_contract::{
     KeyDigest, Member, NodeId, Role, SignKind, Signer, StoreIncarnation,
 };
 use logkeeper_keeper::{
-    ClockReading, Held, KeeperIdentity, RetiredKey, SegmentKeyName, SimAppendTicket, SimDisk, SimDiskFaults,
-    SimDiskStats, SimKeeperConfig, SimKeeperStore, SimWalMode, StoreMint,
+    ClockReading, Held, KeeperIdentity, RetiredKey, SegmentKeyName, StoreMint,
+    sim_internals::{SimAppendTicket, SimDisk, SimDiskFaults, SimDiskStats, SimKeeperConfig, SimKeeperStore, SimWalMode},
 };
 use logkeeper_proto::{SegRefusal, SegReply, SegRequest};
 use parking_lot::{Mutex, RwLock};
@@ -94,7 +94,7 @@ impl KeeperSet {
 
     /// Interrupt checkpoint publication on a private copy so recovery must read the closed WAL
     /// and the slot images. Prove the same image opens cleanly before testing damaged copies.
-    pub fn verify_corrupt_controls(&self, keeper: KeeperId) -> Result<logkeeper_keeper::SimCorruptReport> {
+    pub fn verify_corrupt_controls(&self, keeper: KeeperId) -> Result<logkeeper_keeper::sim_internals::SimCorruptReport> {
         let KeeperBackend::Simulated(sim) = &self.backend else {
             return Err(Anomaly::from_code(crate::errors::KEEPER_MEDIA, "Corruption controls require simulated media"));
         };
@@ -373,7 +373,7 @@ impl SimulatedKeepers {
             let slot = slot.lock();
             let (running, disk) = match &slot.running {
                 Some(live) => {
-                    let store = live.store.fork_snapshot_with_entropy(effects.entropy().clone())
+                    let store = live.store.fork_snapshot()
                         .map_err(|err| Anomaly::from_code(
                             crate::errors::KEEPER_OPEN,
                             format!("Could not fork simulated keeper {}: {err}", keeper.0),
@@ -815,17 +815,12 @@ impl KeeperPort for SimulatedKeeperPort {
                                 reply => return Ok(reply),
                             }
                         }
-                        Held::Wait(wake) => tokio::select! {
-                            biased;
-                            () = clock.sleep_until(deadline) => break,
-                            _ = wake => {}
-                        },
                     }
                 }
             }
             match self.shared.step(&process, &self.caller, keeper, request, None)? {
                 Held::Answer(reply) => Ok(reply),
-                Held::Wait(_) | Held::Key(_) => unreachable!("a step without registration cannot wait"),
+                Held::Key(_) => unreachable!("a step without registration cannot wait"),
             }
         })
     }

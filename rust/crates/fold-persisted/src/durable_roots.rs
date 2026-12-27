@@ -2743,7 +2743,7 @@ pub(crate) mod tests {
         }
 
         async fn create(log: &DatabaseLog, birth: &ColdImage) -> Versioned<Head> {
-            log.heads().birth(&log.db, Birth::empty(log.log_ref().log, root_digest(&birth.root))).await.unwrap()
+            log.heads().birth(&log.db, Birth::empty(root_digest(&birth.root))).await.unwrap()
         }
 
         /// A database whose store holds its root at `through`, on the checkpoint of its writer.

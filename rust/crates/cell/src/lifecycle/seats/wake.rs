@@ -354,7 +354,7 @@ impl Seats {
     /// its committed seal, so the new writer covers and drops them as it would its own.
     pub(super) async fn open_won(&self, db: Db, database: WriterHandle, won: Won, grant: SeatGrant) -> Result<(Arc<Seat>, Opened)> {
         let opened = Opened {
-            feed_key: won.segment().genesis.feed_key.as_bytes().to_vec(),
+            feed_key: won.log.birth_feed_key().await.map_err(rtdb_log::log_error)?,
             rolled: seating_step::has_tail(won.tail.len()),
         };
         database.read_fresh(self.fresh.of(db)).await?;

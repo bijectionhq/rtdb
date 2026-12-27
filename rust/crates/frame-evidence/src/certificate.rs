@@ -464,8 +464,6 @@ pub struct VerifiedOwnerPage {
     pub time: Option<Timestamp>,
 }
 
-
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CutEvidence {
     /// A single-log database's anchor frame at `v` under its Exact seal.
@@ -594,7 +592,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use logkeeper_contract::{
-        BatchSeal, Caller, Checkpoint, CheckpointEvidence, ClusterId, ClockBounds, FenceCertificate, LogId, LogRef, ScopeId, ED25519, FeedKey,
+        BatchSeal, Caller, Checkpoint, CheckpointEvidence, ClusterId, ClockBounds, FenceCertificate, LogId, LogRef, ScopeId, ED25519,
         IdentitySignature, IdentitySigner, EvidenceVerifier, IdentityVerifier, KeeperId, LOG_FORMAT, Lsn, Member,
         NodeId, PlainCommitmentPath, GroupId, OwnerGroup, PositionState, Predecessor, Replication,
         SegmentGenesis, SegmentHeader, SegmentId, SignKind, SignedPosition, Signer,
@@ -806,7 +804,7 @@ mod tests {
         SegmentGenesis {
             format: LOG_FORMAT,
             admission: 0, quiet_ms: 0,
-            feed_key: FeedKey::for_log(log_ref.log),
+
             log_ref,
             writer: [0x33; 32],
             writer_node: NodeId(42),

@@ -142,7 +142,7 @@ pub fn create(
     let digest = root_digest(&images.write_birth(tip, image)?.bytes);
     let born = client.run(move |log| async move {
         let log_ref = log_ref(&log, id);
-        log.birth(&log_ref, Birth::empty(log_ref.log, digest)).await
+        log.birth(&log_ref, Birth::empty(digest)).await
     })?.map_err(io::Error::other)?;
     let found = Found { version: born.version, segments: Vec::new(), root: Basis::Birth(digest) };
     let prepared = Prepared::new(client.clone(), images, id, effects.entropy, site, found)?;
@@ -354,7 +354,7 @@ impl ReplayLog for Prepared {
 }
 
 impl Replayed {
-    fn finish(self) -> io::Result<(EmbeddedLog, Site)> {
+    pub(crate) fn finish(self) -> io::Result<(EmbeddedLog, Site)> {
         let Self { writer, mut log, basis, site } = self;
         let base = writer.segment().genesis.base;
         log.tenure = Some(log.begin(writer, base)?);
@@ -427,7 +427,11 @@ impl EmbeddedLog {
             let covered = NamedCheckpoint::confirm(checkpoint, &log, &log, log.verifier().as_ref()).await
                 .map_err(io::Error::other)?;
             let receipt = log.retire_segments_before(&covered).await.map_err(io::Error::other)?;
-            if !receipt.completed_through(&covered) {
+            if receipt.through != covered.checkpoint().through
+                || receipt.retirement.log_ref != covered.checkpoint().log_ref
+                || !receipt.retirement.is_complete()
+                || !receipt.verify(log.verifier().now(), None)
+            {
                 return Err(invalid("the checkpoint segment is still required"));
             }
             Ok(())
@@ -791,7 +795,7 @@ mod tests {
     #[cfg(feature = "sim")]
     #[test]
     fn a_simulated_log_reply_excludes_direct_checkpoint_until_delivery() -> io::Result<()> {
-        let simulation = crate::Simulation::over(crate::LocalMemory::new(1, logkeeper_keeper::SimDiskFaults::calm()));
+        let simulation = crate::Simulation::over(crate::LocalMemory::on(Arc::new(crate::FaultDisk::new(1, crate::DiskFaults::NONE))));
         let mut log = create(simulation.create()?, ID, &KEY, own_installation(&ID)?, NodePorts::host(),
             Tip::birth(Version(0)), b"birth")?.log;
         let (first, second) = (log.answer_guard()?, log.answer_guard()?);

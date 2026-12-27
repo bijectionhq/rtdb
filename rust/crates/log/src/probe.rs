@@ -61,7 +61,7 @@ impl ProbeLog {
         let log = log_address::log_ref(db);
         let head = match self.reads.head(&log).await.map_err(crate::log_error)? {
             Some(head) => head,
-            None => match self.heads.birth(&log, Birth::empty(log_address::log_id(db.db), PROBE_ROOT)).await {
+            None => match self.heads.birth(&log, Birth::empty(PROBE_ROOT)).await {
                 Ok(head) => head,
                 // Another roll can have won the birth, or this one landed without an answer.
                 Err(error) => probe_step::after_birth(self.reads.head(&log).await.map_err(crate::log_error)?, error)

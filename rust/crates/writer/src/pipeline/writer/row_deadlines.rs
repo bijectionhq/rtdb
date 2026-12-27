@@ -1042,7 +1042,7 @@ mod tests {
             ));
             let database = Uuid::from_u128(77);
             let log_ref = log_address::log_ref(&scope.db(database));
-            let born = handle.birth(&log_ref, Birth::empty(log_ref.log, root_digest(b"root"))).await.unwrap();
+            let born = handle.birth(&log_ref, Birth::empty(root_digest(b"root"))).await.unwrap();
             let Sealed::Hot { head, writer } = handle.seal(
                 logkeeper_contract::SealEnvelope::new(&log_ref, born.version, Next::Open { checkpoint: None, last_allowed: None }),
             ).await.unwrap() else { panic!("expected hot writer") };
@@ -1125,7 +1125,7 @@ mod tests {
         ));
         let database = Uuid::from_u128(78);
         let log_ref = log_address::log_ref(&scope.db(database));
-        let born = handle.birth(&log_ref, Birth::empty(log_ref.log, root_digest(b"root"))).await.unwrap();
+        let born = handle.birth(&log_ref, Birth::empty(root_digest(b"root"))).await.unwrap();
         let Sealed::Hot { head, writer } = handle
             .seal(logkeeper_contract::SealEnvelope::new(&log_ref, born.version, Next::Open { checkpoint: None, last_allowed: None }))
             .await
@@ -1203,7 +1203,7 @@ mod tests {
         ));
         let database = Uuid::from_u128(79);
         let log_ref = log_address::log_ref(&scope.db(database));
-        let born = handle.birth(&log_ref, Birth::empty(log_ref.log, root_digest(b"root"))).await.unwrap();
+        let born = handle.birth(&log_ref, Birth::empty(root_digest(b"root"))).await.unwrap();
         let Sealed::Hot { head, writer } = handle
             .seal(logkeeper_contract::SealEnvelope::new(&log_ref, born.version, Next::Open { checkpoint: None, last_allowed: None }))
             .await

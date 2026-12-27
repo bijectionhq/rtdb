@@ -20,12 +20,21 @@ pub(super) async fn wake_as(
 
 use super::*;
 
-mod owner_feed;
+#[test]
+fn a_wal_cursor_rejects_replaced_stores_and_missed_commits() {
+    use super::{CommitCursor, CommitPage, KeeperId, StoreIncarnation};
+    let mut cursor = CommitCursor { scope: ("c".into(), "d".into(), "p".into()), positions: Default::default(), next: None };
+    let page = |store, from, next| CommitPage {
+        store: StoreIncarnation(store), from_wal_seq: from, next_wal_seq: next, commits: Vec::new(),
+    };
+    cursor.receive(KeeperId(7), &page(1, 5, 6), 1).unwrap();
+    assert!(cursor.receive(KeeperId(7), &page(2, 6, 8), 1).is_err());
+    assert!(cursor.receive(KeeperId(7), &page(1, 7, 8), 1).is_err());
+    assert_eq!(cursor.positions.get(&7), Some(&(1, 6)));
+    cursor.receive(KeeperId(7), &page(1, 6, 6), 1).unwrap();
+}
 
 pub(super) const LIMITS: CellLimits = CellLimits::from_quiet_ms(1000, 1 << 30, 1 << 20);
-
-
-
 
 #[tokio::test]
 async fn segment_key_listing_authenticates_the_wrapping_group_across_moves() {
@@ -455,8 +464,7 @@ async fn a_fork_child_is_born_with_its_deadline_roots_and_its_log_starts_at_posi
 }
 
 #[tokio::test]
-async fn pool_adoption_keeps_the_feed_key_and_advances_the_source_version() {
-    use logkeeper_contract::FeedKey;
+async fn pool_adoption_advances_the_source_version() {
 
     let store = Arc::new(logkeeper::MemoryRegisters::new());
     let keepers = logkeeper_testkit::MemoryKeepers::new(6, 3, LIMITS.quiet_ms());
@@ -465,9 +473,8 @@ async fn pool_adoption_keeps_the_feed_key_and_advances_the_source_version() {
     let database = uuid::Uuid::from_u128(7);
     let from = logs.of(&Pool::new("pool")).await.unwrap().database(database);
     let to = destination.of(&Pool::new("other")).await.unwrap().database(database);
-    let feed_key = FeedKey::new(b"orders-by-region".to_vec()).unwrap();
-    let born = from.create_with_feed_key(
-        Bytes::from_static(b"empty"), rtdb_log::deadline::RowDeadlineRoots::default(), feed_key.clone(),
+    let born = from.create_with_deadlines(
+        Bytes::from_static(b"empty"), rtdb_log::deadline::RowDeadlineRoots::default(),
     ).await.unwrap();
     let id = uuid::Uuid::from_u128(8);
     let initial = from.observe_head().await.unwrap();
@@ -489,7 +496,7 @@ async fn pool_adoption_keeps_the_feed_key_and_advances_the_source_version() {
     let raw = logkeeper::Objects::get(
         logs.head_objects.as_ref(), &logkeeper::locator::head_key(&to.log_ref()),
     ).await.unwrap().unwrap().0;
-    assert_eq!(rtdb_log::scoped_head::decode_head_record(&raw).unwrap().feed_key, feed_key);
+    assert_eq!(rtdb_log::scoped_head::decode_head_record(&raw).unwrap().log_ref, to.log_ref());
 }
 
 #[tokio::test]

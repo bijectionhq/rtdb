@@ -18,12 +18,13 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pool_heads_w34_step;
 
+use rtdb_log::unborn::ReservedFeedKey;
 use std::convert::Infallible;
 use std::sync::Arc;
 
 use bytes::Bytes;
 use logkeeper_contract::{
-    BatchSeal, Checkpoint, EndCause, FeedKey, Head, HeadRecord, HeadVersion, Lsn, Next, Cause, SealSends, SealSettlement,
+    BatchSeal, Checkpoint, EndCause, Head, HeadRecord, HeadVersion, Lsn, Next, Cause, SealSends, SealSettlement,
     Sealed, SegmentGenesis, SegmentRef, UnknownCause, Versioned, WriteFailure,
 };
 use rtdb_cell_bridge::standing_admission::StandingAdmission;
@@ -1656,12 +1657,12 @@ impl PoolHeads {
         }))
     }
 
-    fn check_retire_unborn_occupied(
+    async fn check_retire_unborn_occupied(
         log: &DatabaseLog,
-        reserved: &FeedKey,
+        reserved: &ReservedFeedKey,
         born: &HeadRecord,
     ) -> Result<RetireOutcome> {
-        if !pool_heads_step::retire_unborn_occupied_matches(log_address::names(&born.log_ref, &log.db), born.feed_key == *reserved) {
+        if !pool_heads_step::retire_unborn_occupied_matches(log_address::names(&born.log_ref, &log.db), log.birth_feed_key().await.map_err(log_error)? == reserved.as_bytes()) {
             return Err(fork_conflict());
         }
         Ok(RetireOutcome::Occupied)
@@ -1674,7 +1675,7 @@ impl PoolHeads {
     pub async fn retire_unborn(&self, child: Db, order: ForkDiscard, expected_feed_key: &[u8]) -> Result<RetireOutcome> {
         let named = self.records.named(&self.cell, child).await?.ok_or_else(fork_conflict)?.value;
         if named.feed_key != expected_feed_key { return Err(fork_conflict()); }
-        let feed_key = FeedKey::new(named.feed_key).ok_or_else(fork_conflict)?;
+        let feed_key = ReservedFeedKey::new(named.feed_key).ok_or_else(fork_conflict)?;
         let log = self.log(child);
         let retirement = RetireUnborn {
             child: log.db.clone(), feed_key: feed_key.clone(), reservation: order.reservation, decision: order.decision,
@@ -1683,7 +1684,7 @@ impl PoolHeads {
             Err(WriteFailure::Definite(_)) | Ok(RetireUnbornOutcome::Occupied(_)))).await;
         match retired.map_err(rtdb_log::write_error)? {
             RetireUnbornOutcome::RetiredUnborn(receipt) => Ok(RetireOutcome::Unborn(receipt.bytes())),
-            RetireUnbornOutcome::Occupied(record) => Self::check_retire_unborn_occupied(&log, &feed_key, &record),
+            RetireUnbornOutcome::Occupied(record) => Self::check_retire_unborn_occupied(&log, &feed_key, &record).await,
         }
     }
 
@@ -1710,13 +1711,13 @@ impl PoolHeads {
         }
     }
 
-    async fn abandoned_birth_feed_key(&self, db: Db) -> Result<FeedKey> {
+    async fn abandoned_birth_feed_key(&self, db: Db) -> Result<ReservedFeedKey> {
         let feed_bytes = match self.records.named(&self.cell, db).await? {
             Some(named) if !named.value.feed_key.is_empty() => named.value.feed_key,
             _ => rtdb_log::feed_key::at_birth(b"rtdb-abandoned-birth", db.0),
         };
-        FeedKey::new(feed_bytes)
-            .or_else(|| FeedKey::new(rtdb_log::feed_key::at_birth(b"rtdb-abandoned-birth", db.0)))
+        ReservedFeedKey::new(feed_bytes)
+            .or_else(|| ReservedFeedKey::new(rtdb_log::feed_key::at_birth(b"rtdb-abandoned-birth", db.0)))
             .ok_or_else(fork_conflict)
     }
 
@@ -1786,7 +1787,7 @@ fn restore_drop_detail(hidden: Option<[u8; 32]>, suspended: Option<u64>, writer_
     )
 }
 
-fn abandoned_birth_retirement(log: &DatabaseLog, db: Db, feed_key: FeedKey) -> RetireUnborn {
+fn abandoned_birth_retirement(log: &DatabaseLog, db: Db, feed_key: ReservedFeedKey) -> RetireUnborn {
     use sha2::{Digest as _, Sha256};
     let hash = |label: &[u8]| -> [u8; 32] {
         let mut hasher = Sha256::new();

@@ -2,11 +2,12 @@
 //! arms fork expiry and edge collection, stages uploads under a fork-staging attempt, and adopts the child's
 //! parked head over its birth root without binding a pool name yet (`Attach` binds it).
 
+use rtdb_log::unborn::ReservedFeedKey;
 use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::Duration;
 
-use logkeeper_contract::{Checkpoint, CheckpointEvidence, FeedKey, Head, Lsn, Cause, Versioned, WriteFailure};
+use logkeeper_contract::{Checkpoint, CheckpointEvidence, Head, Lsn, Cause, Versioned, WriteFailure};
 use rtdb_cell_bridge::standing_admission::StandingAdmission;
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_fold_persisted::durable_roots::{ColdImage as RootImage, ColdRoot};
@@ -64,7 +65,7 @@ struct Preparing<'a> {
     child: Db,
     fork: &'a PreparedFork,
     selection: Option<&'a (ForkScopeFilter, u64, i64)>,
-    feed_key: FeedKey,
+    feed_key: ReservedFeedKey,
     version: Version,
     parent_log: &'a DatabaseLog,
     /// The head that the fork is taken from where no writer goes on: the parent moves or ended.
@@ -198,7 +199,7 @@ impl Seats {
     ) -> Result<Born> {
         let parent = fork.parent;
         require_fork_shape(child, fork)?;
-        let feed_key = FeedKey::new(rtdb_log::feed_key::at_birth(&fork.feed_key, child.0))
+        let feed_key = ReservedFeedKey::new(rtdb_log::feed_key::at_birth(&fork.feed_key, child.0))
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::FORK, "The fork feed key is invalid"))?;
         let version = Version(fork.cut.position);
         let seal = &fork.evidence;
@@ -471,7 +472,7 @@ impl Seats {
 
     async fn adopt_fork_head(
         &self, child: Db, fork: &PreparedFork, selection: Option<&(ForkScopeFilter, u64, i64)>,
-        image: RootImage, feed_key: FeedKey,
+        image: RootImage, feed_key: ReservedFeedKey,
     ) -> Result<rtdb_log::scoped_head::HeadObservation> {
         // A replay may discover immutable bytes left by a different staging attempt.
         // Admission belongs to this reservation. A concurrent retirement still competes
@@ -482,7 +483,8 @@ impl Seats {
         let folded = self.fold_fork_birth(&registered).await?;
         self.arm_filtered_birth_erasures(&registered, &folded).await?;
         let roots = self.birth_deadline_roots(&registered, &folded, Succession::from(fork.purpose)).await?;
-        let occupied = match log.create_with_feed_key(image.root, super::birth::unpublished(&log, roots)?, feed_key).ours().await {
+        if log.birth_feed_key().await.map_err(rtdb_log::log_error)? != feed_key.as_bytes() { return Err(conflict()); }
+        let occupied = match log.create_with_deadlines(image.root, super::birth::unpublished(&log, roots)?).ours().await {
             Ok(_) => false,
             Err(WriteFailure::Definite(Cause::Exists)) => true,
             Err(error) => return Err(write_error(error)),
@@ -1020,7 +1022,7 @@ impl Seats {
     pub async fn verify_discard_birth(&self, child: Db, target: &ForkDiscardTarget) -> Result<VerifiedDiscardBirth> {
         let log = self.log(child);
         let expected_key = rtdb_log::feed_key::at_birth(&target.feed_key, child.0);
-        let feed_key = logkeeper_contract::FeedKey::new(expected_key).ok_or_else(conflict)?;
+        let feed_key = ReservedFeedKey::new(expected_key).ok_or_else(conflict)?;
         let observed = self.observe(child).await?.ok_or_else(conflict)?;
         let birth = if log.scoped_heads().is_some() {
             observed.fork_birth(&log.db).map_err(log_error)?
@@ -1032,7 +1034,7 @@ impl Seats {
             let point = birth.branch(log.facts())?.ok_or_else(conflict)?;
             if !fork_w29_step::signed_birth_matches(
                 rtdb_log::log_address::names(&birth.witness.genesis.log_ref, &log.db),
-                birth.witness.genesis.feed_key == feed_key,
+                self.log(child).birth_feed_key().await.map_err(rtdb_log::log_error)? == feed_key.as_bytes(),
                 point.cut.basis.database.0 == target.parent.0.into_bytes(),
                 point.cut.basis.version() == requested,
                 point.time_micros() == target.cut.time_micros,
@@ -1053,11 +1055,11 @@ impl Seats {
     }
 
     /// Whether `head` stands over the birth image: parked on it, ended over it, or `Open` on the log's first segment after it.
-    fn stands_on_birth(head: &Head, image: &RootImage, feed_key: &FeedKey) -> bool {
+    fn stands_on_birth(head: &Head, image: &RootImage) -> bool {
         let born = image.cut();
         match head {
             Head::Sealed { cut, .. } => *cut == born,
-            Head::Open { genesis, .. } => genesis.feed_key == *feed_key && matches!(
+            Head::Open { genesis, .. } => matches!(
                 &genesis.predecessor, Predecessor::Empty { opaque_root_digest } if *opaque_root_digest == born.opaque_root_digest,
             ),
             Head::Ended { cut, .. } => fork_w34_step::ended_over_image(
@@ -1090,11 +1092,11 @@ impl Seats {
 
     /// Checks the registered birth image of a child without a signed birth, and gives the cut of its root.
     async fn unsigned_discard_birth(
-        &self, child: Db, target: &ForkDiscardTarget, requested: Version, head: &Head, feed_key: &FeedKey,
+        &self, child: Db, target: &ForkDiscardTarget, requested: Version, head: &Head, feed_key: &ReservedFeedKey,
     ) -> Result<VerifiedDiscardBirth> {
         let registered = self.registered_birth(child).await?;
         let image = registered.image();
-        if !Self::stands_on_birth(head, image, feed_key) { return Err(conflict()); }
+        if self.log(child).birth_feed_key().await.map_err(rtdb_log::log_error)? != feed_key.as_bytes() || !Self::stands_on_birth(head, image) { return Err(conflict()); }
         Self::require_ordered_birth(child, target, &registered)?;
         let folded = self.fold_fork_birth(&registered).await?;
         if folded.inherited_birth_version() != Some(requested) {

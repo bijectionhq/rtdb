@@ -16,7 +16,7 @@ pub enum CallEnd {
     Answered,
 }
 
-/// What the disk was asked to do, and how often it did not.
+/// File operations observed at the local disk boundary, excluding the keeper’s private WAL sectors.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct DiskActivity {
     pub reads: u64,
@@ -54,9 +54,7 @@ pub enum EffectKind {
     ProfileSet,
     ClockAdvanced(Duration),
     ClockSkewed { micros: i64 },
-    WritebackFailed,
     DiskLimited(Option<u64>),
-    LogCorrupted,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

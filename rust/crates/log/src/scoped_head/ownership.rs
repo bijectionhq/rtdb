@@ -343,7 +343,6 @@ pub(super) struct MoveSeal {
 /// What an adopted head keeps of the fenced one.
 #[derive(Clone, Copy)]
 pub(super) struct Unchanged {
-    pub feed_key: bool,
     pub annex: bool,
     /// Both heads are parked on one image.
     pub image: bool,
@@ -363,13 +362,13 @@ pub(super) enum Adoption {
     ensures
         out is Lost <==> !(seal.names_destination && seal.keeps_annex && seal.consumes && seal.leaves_source),
         out is Adopted <==> seal.names_destination && seal.keeps_annex && seal.consumes && seal.leaves_source
-            && destination && unchanged.feed_key && unchanged.annex && unchanged.image,
+            && destination && unchanged.annex && unchanged.image,
 ))]
 pub(super) fn adopts(seal: MoveSeal, destination: bool, unchanged: Unchanged) -> Adoption {
     if !seal.names_destination || !seal.keeps_annex || !seal.consumes || !seal.leaves_source {
         return Adoption::Lost;
     }
-    if destination && unchanged.feed_key && unchanged.annex && unchanged.image { Adoption::Adopted } else { Adoption::Malformed }
+    if destination && unchanged.annex && unchanged.image { Adoption::Adopted } else { Adoption::Malformed }
 }
 
 /// Both the seat request and the register admission must select a parked head in this pool.

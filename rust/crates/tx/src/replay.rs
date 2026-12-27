@@ -903,10 +903,6 @@ fn root_reader_pin(
 
 impl Committed {
 
-
-
-
-
     /// The lower bound on now that the head folded from every witness of its log, equal wherever the replay began.
     pub fn witnessed_bound(&self) -> Option<rtdb_domain::lapse::WitnessedLower> {
         self.transactions.head().meta.witnessed_lo().map(rtdb_domain::lapse::WitnessedLower::from_persisted_widened)
@@ -1869,8 +1865,6 @@ impl Committed {
     fn version_of(&self, lsn: Lsn) -> Result<Version> {
         self.stream.version(lsn)
     }
-
-
 
     /// The version of the applied frame at `lsn`.
     pub fn version_at(&self, lsn: Lsn) -> Result<Version> {
@@ -3774,7 +3768,7 @@ mod stream_index_tests {
     #[tokio::test]
     async fn a_fork_child_begins_at_log_position_one_with_versions_above_its_parents() {
         use logkeeper_contract::{
-            BatchSeal, Checkpoint, CheckpointEvidence, FeedKey, KeeperId, LOG_FORMAT, Member, NodeId, Predecessor,
+            BatchSeal, Checkpoint, CheckpointEvidence, KeeperId, LOG_FORMAT, Member, NodeId, Predecessor,
             SegmentGenesis, Signer, Zone, chain_base, root_digest,
         };
         use rtdb_domain::placement::{DbRef, Scope};
@@ -3807,7 +3801,7 @@ mod stream_index_tests {
         let log_ref = log_address::log_ref(&DbRef { cell, pool, db: parent });
         let genesis = SegmentGenesis {
             writer_binding: logkeeper_contract::IdentitySignature::new(Vec::new(), logkeeper_contract::ED25519, Vec::new()).unwrap(),
-            format: LOG_FORMAT, admission: 0, quiet_ms: 0, feed_key: FeedKey::for_log(log_ref.log),
+            format: LOG_FORMAT, admission: 0, quiet_ms: 0,
             log_ref: log_ref.clone(), writer: [1; 32], writer_node: NodeId(1), segment_key: signer.public_key(),
             base: Lsn(1), predecessor: Predecessor::Empty { opaque_root_digest: root_digest(&parent_birth.root) }, nonce: 1,
             last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),

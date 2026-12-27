@@ -112,7 +112,7 @@ fn witnessing_sends_no_append_and_appends_are_sealed_ciphertext() {
         // Appending a sensitive plaintext record sends ciphertext to keepers, never raw plaintext.
         let address = log_ref(&scope.db(Uuid::from_bytes([9; 16])));
         let head = log
-            .birth(&address, Birth::empty(address.log, root_digest(b"birth")))
+            .birth(&address, Birth::empty(root_digest(b"birth")))
             .await
             .unwrap();
         let Sealed::Hot { writer, .. } = log

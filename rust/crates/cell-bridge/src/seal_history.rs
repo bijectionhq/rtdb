@@ -373,7 +373,7 @@ fn links(log: &DatabaseLog, prior: &PageAnchor, genesis: &SegmentGenesis, seal: 
         )),
     };
     if !page_step::same_history(
-        names(&genesis.log_ref, &log.db), genesis.well_formed(), prior.genesis.feed_key == genesis.feed_key,
+        names(&genesis.log_ref, &log.db), genesis.well_formed(), prior.genesis.log_ref.same_log(&genesis.log_ref),
     ) {
         return Ok(false);
     }

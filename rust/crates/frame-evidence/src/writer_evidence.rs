@@ -116,9 +116,6 @@ impl WriterSegment {
     pub fn pool(&self) -> &str {
         self.0.log_ref.owner.group.as_str()
     }
-    pub fn feed_key(&self) -> &[u8] {
-        self.0.feed_key.as_bytes()
-    }
     pub fn before_first_batch(&self) -> u64 {
         self.0.predecessor_end().0
     }

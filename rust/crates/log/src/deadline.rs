@@ -490,7 +490,7 @@ mod tests {
 
         let log_ref = db_log.log_ref();
         let cold = db_log.heads().birth(
-            &db_log.db, Birth::empty(log_ref.log, root_digest(b"root0")),
+            &db_log.db, Birth::empty(root_digest(b"root0")),
         ).await.unwrap();
         let Sealed::Hot { head: first, writer: w1 } = db_log.heads().seal(
             SealEnvelope::new(&log_ref, cold.version, Next::Open { checkpoint: None, last_allowed: None }),

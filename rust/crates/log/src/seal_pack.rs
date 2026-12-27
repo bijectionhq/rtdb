@@ -234,7 +234,7 @@ pub fn malformed() -> Anomaly {
 #[cfg(test)]
 pub(crate) mod tests {
     use logkeeper_contract::{
-        FeedKey, KeeperId, LOG_FORMAT, Member, NodeId, Predecessor,
+        KeeperId, LOG_FORMAT, Member, NodeId, Predecessor,
         Signer, Zone, chain_base, plain_root,
     };
     use rtdb_history::lineage::Birth;
@@ -254,7 +254,7 @@ pub(crate) mod tests {
             format: LOG_FORMAT,
             admission: 0, quiet_ms: 0,
             log_ref: crate::log_address::log_ref(&crate::memory::named("cell", "pool").db(uuid::Uuid::from_u128(7))),
-            feed_key: FeedKey::new(b"db-7".to_vec()).unwrap(),
+
             writer: [1; 32],
             writer_node: NodeId(1),
             segment_key: signer.public_key(),

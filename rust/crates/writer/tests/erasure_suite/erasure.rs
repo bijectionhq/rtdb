@@ -1,5 +1,6 @@
 //! The erase job: successors and punctures across the issuer and its descendants, with no database woken.
 
+use rtdb_log::unborn::ReservedFeedKey;
 use logkeeper_proto::{Bucket, Condition, Objects, RegisterError, Tag, Versioning};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
@@ -1969,7 +1970,6 @@ async fn a_native_erase_of_every_id_type_leaves_its_rows_absent_and_the_audit_fi
 
 #[tokio::test]
 async fn unborn_fork_disposal_keeps_the_tag_and_refuses_a_late_staging_write() {
-    use logkeeper_contract::FeedKey;
     use rtdb_log::{ended::LogEnded, unborn::RetireUnborn};
     use rtdb_store::register::Db;
     use rtdb_unit_store::publication::UploadTag;
@@ -1986,7 +1986,7 @@ async fn unborn_fork_disposal_keeps_the_tag_and_refuses_a_late_staging_write() {
     let scope = rtdb_log::memory::named("cell", "pool");
     let retirement = RetireUnborn {
         child: scope.db(CHILD),
-        feed_key: FeedKey::new(CHILD.as_bytes().to_vec()).unwrap(),
+        feed_key: ReservedFeedKey::new(CHILD.as_bytes().to_vec()).unwrap(),
         reservation: [1; 32],
         decision: [2; 32],
     };

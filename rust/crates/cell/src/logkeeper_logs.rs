@@ -11,8 +11,7 @@ use rtdb_domain::{names::{CellName, DomainName, PoolName}, placement::{PoolId, S
 use rtdb_fold_persisted::durable_roots::ParentRoots;
 use logkeeper::LogConfig;
 use logkeeper_contract::{
-    AdvanceReplayPage, AdvanceReplayPoint, AdvanceStream, AdvanceVector, EvidenceVerifier, FeedKey, FeedKeyRange, GroupFeed,
-    KeeperId, OwnerAdvance, OwnerCursor, OwnerPage, Cause, SegmentKeys,
+    Cause, CommitPage, CommittedSeal, EvidenceVerifier, KeeperCommits, KeeperId, SegmentKeys, SegmentReads, StoreIncarnation,
 };
 use rtdb_store::register::Pool;
 use rtdb_identity::{MemberCertificate, NodeIdentity};
@@ -32,7 +31,6 @@ use futures::{FutureExt, future::BoxFuture};
 use logkeeper_logs_step::{self as step, ClaimPlan, RecoveryPlan};
 use settling::{Settling, SettlingAct, SettlingNews, SettlingSource};
 
-mod advance_reads;
 mod ended_nodes;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod give_up;
@@ -111,7 +109,6 @@ pub struct LogkeeperLogs {
     wall_gap: Arc<rtdb_log::wall_gap::WallGap>,
     cell_write_fence: Option<Arc<dyn CellWriteFence>>,
     /// The held tail reads and head reads every pool-feed subscriber on this node shares.
-    advances: advance_reads::AdvanceReads,
     /// Who keeps what this process serves from unended tails, shared by every pool log it addresses, so the claims a seat
     /// of one pool log kept are settled by a head another reads ([`rtdb_log::served`]).
     claims: ClaimKeeper,
@@ -380,7 +377,6 @@ impl LogkeeperLogs {
             recovery,
             wall_gap: Arc::new(rtdb_log::wall_gap::WallGap::new(Arc::clone(effects.wall()))),
             cell_write_fence,
-            advances: advance_reads::AdvanceReads::new(),
             claims,
             served_watch,
             keeper_probe,
@@ -511,132 +507,6 @@ impl LogkeeperLogs {
     }
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
-struct KeeperCursorToken {
-    owner: u128,
-    generation: u128,
-    seq: u64,
-    delivered: Vec<(u128, u128, u64)>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    replay: Option<KeeperReplayContinuation>,
-}
-
-#[derive(serde::Serialize, serde::Deserialize)]
-struct KeeperReplayContinuation {
-    through: Vec<u8>,
-    point: (u128, u128, u64),
-}
-
-fn keeper_range(interval: &rtdb_log::feed_key::FeedInterval) -> std::result::Result<FeedKeyRange, Cause> {
-    let start = FeedKey::new(interval.start.clone()).ok_or(Cause::Corrupted)?;
-    let end = interval.end.as_ref().map(|e| FeedKey::new(e.clone()).ok_or(Cause::Corrupted)).transpose()?;
-    Ok(FeedKeyRange { start, end })
-}
-
-fn stream_interval(stream: &AdvanceStream) -> rtdb_log::feed_key::FeedInterval {
-    rtdb_log::feed_key::FeedInterval {
-        start: stream.range.start.as_bytes().to_vec(),
-        end: stream.range.end.as_ref().map(|e| e.as_bytes().to_vec()),
-    }
-}
-
-fn encode_cursor_token(cursor: &OwnerCursor, delivered: &AdvanceVector) -> Vec<u8> {
-    encode_keeper_cursor(cursor, delivered, None)
-}
-
-fn encode_keeper_cursor(
-    cursor: &OwnerCursor,
-    delivered: &AdvanceVector,
-    replay: Option<KeeperReplayContinuation>,
-) -> Vec<u8> {
-    let token = KeeperCursorToken {
-        owner: cursor.owner.0,
-        generation: cursor.generation,
-        seq: cursor.seq,
-        delivered: delivered
-            .iter()
-            .map(|(src, &seq)| (src.keeper.0, src.generation(), seq))
-            .collect(),
-        replay,
-    };
-    #[allow(clippy::expect_used, reason = "The token holds numbers and lists, which JSON always takes.")]
-    serde_json::to_vec(&token).expect("KeeperCursorToken serializes")
-}
-
-fn decode_cursor_token(
-    scope: &Scope,
-    range_id: &RangeId,
-    bytes: &[u8],
-) -> std::result::Result<(OwnerCursor, AdvanceVector, Option<KeeperReplayContinuation>), ReadRangeError> {
-    let token: KeeperCursorToken = serde_json::from_slice(bytes).map_err(|e| ReadRangeError::MalformedFrame {
-        detail: format!("Malformed keeper cursor token: {e}"),
-    })?;
-    let range = keeper_range(&range_id.interval).map_err(|_| ReadRangeError::MalformedFrame {
-        detail: "Invalid feed key interval in cursor".into(),
-    })?;
-    let cursor = OwnerCursor {
-        stream: AdvanceStream { group_ref: log_address::group_ref(scope), range, birth: range_id.birth_view },
-        owner: KeeperId(token.owner),
-        generation: token.generation,
-        seq: token.seq,
-    };
-    let mut delivered = AdvanceVector::new();
-    for (keeper, generation, seq) in token.delivered {
-        let point = logkeeper_contract::AdvanceReplayPoint::new(KeeperId(keeper), generation, seq);
-        delivered.insert(point.source, point.sequence);
-    }
-    Ok((cursor, delivered, token.replay))
-}
-
-struct KeeperReplayBounds {
-    after: OwnerCursor,
-    after_vec: AdvanceVector,
-    through: OwnerCursor,
-    through_vec: AdvanceVector,
-    point: Option<AdvanceReplayPoint>,
-}
-
-fn checked_replay_bounds(
-    scope: &Scope,
-    range: &RangeId,
-    after_bytes: &[u8],
-    to_bytes: &[u8],
-) -> std::result::Result<KeeperReplayBounds, ReadRangeError> {
-    let (after, after_vec, replay) = decode_cursor_token(scope, range, after_bytes)?;
-    if replay.as_ref().is_some_and(|resume| resume.through.as_slice() != to_bytes) {
-        return Err(ReadRangeError::MalformedFrame {
-            detail: "Keeper replay continuation has a different ceiling".into(),
-        });
-    }
-    let (through, through_vec, nested_replay) = decode_cursor_token(scope, range, to_bytes)?;
-    if nested_replay.is_some() {
-        return Err(ReadRangeError::MalformedFrame {
-            detail: "Keeper replay ceiling contains a continuation".into(),
-        });
-    }
-    require_ascending(&after, &after_vec, &through, &through_vec)?;
-    let point = replay.map(|replay| {
-        let (keeper, generation, seq) = replay.point;
-        AdvanceReplayPoint::new(KeeperId(keeper), generation, seq)
-    });
-    Ok(KeeperReplayBounds { after, after_vec, through, through_vec, point })
-}
-
-/// Refuses a ceiling that lies before the start of its replay, in any source or in the order of one owner.
-fn require_ascending(
-    after: &OwnerCursor, after_vec: &AdvanceVector, through: &OwnerCursor, through_vec: &AdvanceVector,
-) -> std::result::Result<(), ReadRangeError> {
-    if after_vec.iter().any(|(source, &after)| through_vec.get(source).copied().unwrap_or(0) < after)
-        || after.owner == through.owner && after.generation == through.generation && after.seq > through.seq
-    {
-        return Err(ReadRangeError::MalformedFrame {
-            detail: "Keeper replay ceiling precedes its start".into(),
-        });
-    }
-    Ok(())
-}
-
-/// The smallest interval that holds `first` and each of `rest`.
 fn hull(first: &rtdb_log::feed_key::FeedInterval, rest: &[rtdb_log::feed_key::FeedInterval]) -> rtdb_log::feed_key::FeedInterval {
     let mut bounds = first.clone();
     for interval in rest {
@@ -647,97 +517,118 @@ fn hull(first: &rtdb_log::feed_key::FeedInterval, rest: &[rtdb_log::feed_key::Fe
     bounds
 }
 
-/// What the owner of `cursor` had delivered there.
-async fn delivered_at(log: &logkeeper::Log, cursor: &OwnerCursor) -> std::result::Result<AdvanceVector, Cause> {
-    if step::issued(cursor.seq) { log.advance_replay_vector(cursor).await } else { Ok(AdvanceVector::new()) }
+/// A continuation is scoped to one pool and records the last consumed WAL position of each store.
+/// The next keeper rotates so a busy WAL cannot starve the others.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CommitCursor {
+    scope: (String, String, String),
+    positions: std::collections::BTreeMap<u128, (u128, u64)>,
+    next: Option<u128>,
 }
 
-/// The range of the stream of `cursor`, which a reader starts at `cursor`.
-fn range_from(cursor: &OwnerCursor, stream: &AdvanceStream, delivered: &AdvanceVector) -> RangeRef {
-    let range_id = RangeId { interval: stream_interval(stream), birth_view: stream.birth };
-    RangeRef { range_id: range_id.clone(), start_cursor: RangeCursor { range_id, at: encode_cursor_token(cursor, delivered) } }
+fn expired() -> ReadRangeError { ReadRangeError::CursorExpired { keeper_floor: Vec::new() } }
+
+fn malformed() -> ReadRangeError {
+    ReadRangeError::MalformedFrame { detail: "Invalid keeper WAL continuation".into() }
 }
 
-/// Where a reader of `range_id` goes on after a page that ended at `next`.
-async fn page_end(
-    log: &logkeeper::Log, range_id: &RangeId, next: &OwnerCursor, delivered: AdvanceVector, successors: &[OwnerCursor],
-) -> std::result::Result<RangePageEnd, ReadRangeError> {
-    if step::range_continues(successors.len()) {
-        let delivered = delivered_through(log, next, delivered).await?;
-        let next_cursor = RangeCursor { range_id: range_id.clone(), at: encode_cursor_token(next, &delivered) };
-        return Ok(RangePageEnd::More { next_cursor });
+impl CommitCursor {
+    fn new(scope: &Scope) -> Self {
+        Self {
+            scope: (scope.cell.as_str().into(), scope.pool.domain.as_str().into(), scope.pool.name.as_str().into()),
+            positions: Default::default(), next: None,
+        }
     }
-    let mut ranges = Vec::with_capacity(successors.len());
-    for successor in successors {
-        let delivered = delivered_at(log, successor).await.map_err(ReadRangeError::KeeperRefused)?;
-        ranges.push(range_from(successor, &successor.stream, &delivered));
-    }
-    let start_cursors = ranges.iter().map(|range| range.start_cursor.clone()).collect();
-    Ok(RangePageEnd::Successors { ranges, start_cursors })
-}
 
-/// `delivered` with what the owner of `next` had delivered there.
-async fn delivered_through(
-    log: &logkeeper::Log, next: &OwnerCursor, mut delivered: AdvanceVector,
-) -> std::result::Result<AdvanceVector, ReadRangeError> {
-    for (source, seq) in delivered_at(log, next).await.map_err(ReadRangeError::KeeperRefused)? {
-        let latest = step::later_sequence(delivered.get(&source).copied(), seq);
-        delivered.insert(source, latest);
+    fn decode(scope: &Scope, cursor: &RangeCursor) -> std::result::Result<Self, ReadRangeError> {
+        let value: Self = serde_json::from_slice(&cursor.at).map_err(|_| malformed())?;
+        if value.scope != Self::new(scope).scope || cursor.range_id.birth_view != 1 {
+            return Err(malformed());
+        }
+        Ok(value)
     }
-    Ok(delivered)
+
+    fn encode(&self) -> std::result::Result<Vec<u8>, Cause> {
+        serde_json::to_vec(self).map_err(|_| Cause::Corrupted)
+    }
+
+    fn receive(&mut self, keeper: KeeperId, page: &CommitPage, max: u32) -> std::result::Result<(), ReadRangeError> {
+        if let Some(&(store, since)) = self.positions.get(&keeper.0)
+            && !page.continues(StoreIncarnation(store), since)
+        {
+            return Err(expired());
+        }
+        if page.next_wal_seq < page.from_wal_seq || page.commits.len() > max as usize
+            || (page.is_current() && !page.commits.is_empty())
+        {
+            return Err(malformed());
+        }
+        self.positions.insert(keeper.0, (page.store.0, page.next_wal_seq));
+        Ok(())
+    }
 }
 
 impl LogkeeperLogs {
-    /// The next page of an owner. A cursor below its floor is refused with a cursor at the floor.
-    async fn owner_page(
-        log: &logkeeper::Log, range: &FeedKeyRange, owner_cursor: &OwnerCursor, delivered: &AdvanceVector, limit: usize,
-    ) -> std::result::Result<OwnerPage, ReadRangeError> {
-        let routing = log
-            .advance_routes(range, std::slice::from_ref(&owner_cursor.stream))
-            .await
-            .map_err(ReadRangeError::KeeperRefused)?;
-        let route = routing
-            .routes
-            .into_iter()
-            .find(|r| r.stream == owner_cursor.stream)
-            .ok_or_else(|| ReadRangeError::CursorExpired { keeper_floor: Vec::new() })?;
-        let page = match log
-            .advances_from(&route.stream, routing.view, &route.owners, Some(owner_cursor), Some(delivered), range, limit)
-            .await
-        {
-            Ok(page) => page,
-            Err(Cause::CursorExpired { floor }) => {
-                let floor_vec = if floor.seq != 0 {
-                    log.advance_replay_vector(&floor)
-                        .await
-                        .map_err(ReadRangeError::KeeperRefused)?
-                } else {
-                    AdvanceVector::new()
-                };
-                return Err(ReadRangeError::CursorExpired {
-                    keeper_floor: encode_cursor_token(&floor, &floor_vec),
-                });
+    fn feed_scope(&self) -> Scope { Scope { cell: self.cell_id.clone(), pool: self.own.clone() } }
+
+    /// The catalog includes heads placed by other writers whose keeper sets can differ from this node's.
+    async fn commit_sources(&self, scope: &Scope) -> std::result::Result<Vec<KeeperId>, Cause> {
+        let mut sources = self.tier.static_keepers();
+        let cell = rtdb_store::register::Cell::new(scope.cell.as_str());
+        let heads = self.tier.scoped_heads();
+        for database in self.records.named_databases(&cell).await.map_err(|_| Cause::Unreachable)? {
+            let db = scope.db(database.0);
+            let observed = match heads.read(&db, None).await {
+                Ok(head) => head,
+                Err(Cause::NotFound | Cause::NotInScope | Cause::Exists) => continue,
+                Err(cause) => return Err(cause),
+            };
+            if observed.head.owner != log_address::group_id(&scope.pool) { continue; }
+            if let Some(segment) = observed.head.value.segment() {
+                sources.extend(segment.members().iter().map(|member| member.keeper));
+            } else if let Some(checkpoint) = observed.head.value.checkpoint() {
+                sources.extend(checkpoint.genesis().members.iter().map(|member| member.keeper));
             }
-            Err(error) => return Err(ReadRangeError::KeeperRefused(error)),
-        };
-        Ok(page)
+        }
+        sources.sort_by_key(|keeper| keeper.0);
+        sources.dedup();
+        Ok(sources)
     }
 
-    /// One advance with the head that its database has now. `source_id` names the owner that gave it.
-    async fn keeper_advance(&self, entry: OwnerAdvance, source_id: u64) -> std::result::Result<KeeperAdvance, ReadRangeError> {
-        let scoped_heads = self.tier.scoped_heads();
-        let evidence = entry.advance.evidence;
-        let db = log_address::database(&evidence.genesis.log_ref).map_err(|_| ReadRangeError::KeeperRefused(Cause::Corrupted))?;
-        // Every subscriber reading this advance shares one head-register read of it.
-        let advance = (db.clone(), evidence.segment, evidence.seal.last);
-        let observed = self.advances.head(advance, || {
-            let (heads, db) = (Arc::clone(&scoped_heads), db.clone());
-            async move { heads.read(&db, None).await.map(Arc::new) }.boxed()
-        }).await.map_err(|refusal| match refusal {
-            // Disposal removed the head, so nobody can say any more how the log ended.
-            Cause::NotFound => ReadRangeError::CursorExpired { keeper_floor: Vec::new() },
-            refusal => ReadRangeError::KeeperRefused(refusal),
+    async fn keeper_advance(
+        &self, log: &logkeeper::Log, scope: &Scope, commit: CommittedSeal, source_id: u64, source_seq: u64,
+    ) -> std::result::Result<Option<KeeperAdvance>, ReadRangeError> {
+        let db = scope.db(log_address::database_id(commit.log));
+        let cell = rtdb_store::register::Cell::new(scope.cell.as_str());
+        let Some(named) = self.records.named(&cell, rtdb_store::register::Db(db.db)).await
+            .map_err(|_| ReadRangeError::KeeperRefused(Cause::Unreachable))? else {
+            // Node-private logs have no database birth.
+            return Ok(None);
+        };
+        let feed_key = rtdb_log::feed_key::at_birth(&named.value.feed_key, db.db).into();
+        let observed = self.tier.scoped_heads().read(&db, None).await.map_err(|cause| match cause {
+            Cause::NotFound | Cause::Exists => expired(),
+            other => ReadRangeError::KeeperRefused(other),
         })?;
+        let reference = log_address::log_ref(&db);
+        if observed.head.owner != reference.owner { return Err(expired()); }
+        let segment = match observed.head.value.segment().filter(|segment| segment.id == commit.segment) {
+            Some(segment) => segment,
+            None => SegmentReads::recorded_genesis(log, &reference, commit.segment).await
+                .map_err(ReadRangeError::KeeperRefused)?.ok_or_else(expired)?,
+        };
+        // The WAL names the announcing seal. Its commit can precede its last record.
+        // Re-read the batch at that commit through the independently verified committed bound.
+        let seal = log.seal_holding(&segment, commit.end_lsn).await.map_err(|cause| match cause {
+            Cause::Trimmed { .. } | Cause::NotFound | Cause::Punctured | Cause::Lapsed => expired(),
+            other => ReadRangeError::KeeperRefused(other),
+        })?;
+        if segment.id != commit.segment || segment.log_ref() != &reference || !segment.consistent()
+            || seal.last != commit.end_lsn || !segment.signed(&seal)
+        {
+            return Err(ReadRangeError::KeeperRefused(Cause::Corrupted));
+        }
         let birth = observed.birth(&db).map_err(rtdb_log::log_error)
             .and_then(|birth| birth.map(|birth| birth.encode().map(bytes::Bytes::from)).transpose());
         let standing = match crate::head_evidence::feed_end(&observed.head) {
@@ -749,202 +640,92 @@ impl LogkeeperLogs {
             }
             Err(error) => Err(error),
         };
-        Ok(KeeperAdvance {
+        Ok(Some(KeeperAdvance {
             db,
             standing,
-            feed_key: evidence.feed_key.into(),
+            feed_key,
             head_version: observed.head.version.0,
             head: observed.head.value.clone(),
             annex_bytes: observed.head.annex.clone(),
             previous_fired_root: None,
             source_id,
-            source_seq: entry.seq,
-            seal: Some((evidence.genesis, evidence.seal)),
+            source_seq,
+            seal: Some((Arc::new(segment.genesis), seal)),
             birth,
-        })
+        }))
     }
 }
 
 #[async_trait::async_trait]
 impl KeeperAdvanceSource for LogkeeperLogs {
     async fn lookup(&self, selection: &[rtdb_log::feed_key::FeedInterval]) -> std::result::Result<Vec<RangeRef>, Cause> {
-        let Some((first, rest)) = selection.split_first() else {
-            return Ok(Vec::new());
-        };
-        let log = self.tier.log().map_err(|_| Cause::Unreachable)?;
-        let range = keeper_range(&hull(first, rest))?;
-        let routing = log.advance_routes(&range, &[]).await?;
-        let mut refs = Vec::new();
-        for route in routing.routes {
-            let interval = stream_interval(&route.stream);
-            if !step::route_taken(route.active, selection.iter().any(|selected| interval.intersects(selected))) {
-                continue;
-            }
-            let cursor = log.advance_position(&route.stream, routing.view, &route.owners).await?;
-            let delivered = delivered_at(&log, &cursor).await?;
-            refs.push(range_from(&cursor, &route.stream, &delivered));
-        }
-        Ok(refs)
+        let Some((first, rest)) = selection.split_first() else { return Ok(Vec::new()) };
+        let range_id = RangeId { interval: hull(first, rest), birth_view: 1 };
+        let start_cursor = RangeCursor { range_id: range_id.clone(), at: CommitCursor::new(&self.feed_scope()).encode()? };
+        Ok(vec![RangeRef { range_id, start_cursor }])
     }
 
     async fn read(&self, cursor: &RangeCursor, limit: usize) -> std::result::Result<RangePage, ReadRangeError> {
-        let scope = Scope { cell: self.cell_id.clone(), pool: self.own.clone() };
-        let (owner_cursor, delivered, replay) = decode_cursor_token(&scope, &cursor.range_id, &cursor.at)?;
-        if let Some(replay) = replay {
-            return Err(ReadRangeError::CursorExpired { keeper_floor: replay.through });
-        }
+        let scope = self.feed_scope();
+        let group = log_address::group_ref(&scope);
+        let mut state = CommitCursor::decode(&scope, cursor)?;
         let log = self.tier.log().map_err(|_| ReadRangeError::KeeperRefused(Cause::Unreachable))?;
-        let range = keeper_range(&cursor.range_id.interval).map_err(|_| ReadRangeError::MalformedFrame {
-            detail: "Invalid feed key interval".into(),
-        })?;
-        let OwnerPage { entries: advances, next, complete_through, successors } =
-            Self::owner_page(&log, &range, &owner_cursor, &delivered, limit).await?;
-        let source_id = step::owner_name(next.owner.0);
-        let mut entries = Vec::with_capacity(advances.len());
-        for advance in advances {
-            entries.push(self.keeper_advance(advance, source_id).await?);
+        let mut sources = self.commit_sources(&scope).await.map_err(ReadRangeError::KeeperRefused)?;
+        if state.positions.keys().any(|id| sources.binary_search_by_key(id, |keeper| keeper.0).is_err()) {
+            return Err(expired());
         }
-        let end = page_end(&log, &cursor.range_id, &next, delivered, &successors).await?;
-        Ok(RangePage { entries, end, complete_through_us: complete_through })
-    }
-
-    async fn replay(
-        &self,
-        cursor: &RangeCursor,
-        span: &ReplaySpan<'_>,
-    ) -> std::result::Result<ReplayOutcome, ReadRangeError> {
-        let scope = Scope { cell: self.cell_id.clone(), pool: self.own.clone() };
-        let to_bytes = span.to.as_deref().unwrap_or(&[]);
-        if to_bytes.is_empty() {
-            let (_, _, replay) = decode_cursor_token(&scope, &cursor.range_id, &cursor.at)?;
-            if replay.is_some() {
-                return Err(ReadRangeError::MalformedFrame {
-                    detail: "Keeper replay continuation has no ceiling".into(),
-                });
-            }
-            return Ok(ReplayOutcome::ReplayRefused {
-                gap: ReplayGap {
-                    range: cursor.range_id.clone(),
-                    from: cursor.at.clone(),
-                    to: Vec::new(),
-                },
-            });
+        if let Some(next) = state.next {
+            let start = sources.partition_point(|keeper| keeper.0 < next);
+            sources.rotate_left(start);
         }
-        let bounds = checked_replay_bounds(&scope, &cursor.range_id, &cursor.at, to_bytes)?;
-        self.replay_between(cursor, span, to_bytes, bounds).await
-    }
-
-    /// One held read at `cursor`'s owner, shared with every subscriber on this node waiting at the same cursor, and
-    /// joined again while it answers `Elapsed` before `bound`: nothing polls the owner's tail.
-    async fn await_advance(
-        &self,
-        cursor: &RangeCursor,
-        bound: Duration,
-    ) -> std::result::Result<AdvanceWait, ReadRangeError> {
-        let scope = Scope { cell: self.cell_id.clone(), pool: self.own.clone() };
-        let (owner_cursor, _, _) = decode_cursor_token(&scope, &cursor.range_id, &cursor.at)?;
-        let range = keeper_range(&cursor.range_id.interval).map_err(|_| ReadRangeError::MalformedFrame {
-            detail: "Invalid feed key interval".into(),
-        })?;
-        let clock = self.tier.monotonic();
-        let deadline = clock.now().saturating_add(bound);
-        let wait = async {
-            let log = self.tier.log().map_err(|_| ReadRangeError::KeeperRefused(Cause::Unreachable))?;
-            loop {
-                match self.advances.wait(log.clone(), range.clone(), owner_cursor.clone()).await {
-                    Ok(AdvanceWait::Elapsed) if logkeeper_logs_w42_step::rejoin(
-                        deadline.saturating_duration_since(clock.now()).as_nanos(),
-                    ) => clock.yield_now().await,
-                    answer => return answer,
+        if limit == 0 { return Err(malformed()); }
+        // Only the last WAL sequence of a page is exposed. With one row it identifies
+        // the exact source position even when the WAL skips uncommitted rows.
+        let max = 1;
+        let mut entries = Vec::new();
+        for (index, &keeper) in sources.iter().enumerate() {
+            let since = state.positions.get(&keeper.0).map_or(0, |(_, seq)| *seq);
+            let page = log.read_keeper_commits(keeper, &group, since, max).await.map_err(ReadRangeError::KeeperRefused)?;
+            state.receive(keeper, &page, max)?;
+            if page.is_current() { continue; }
+            state.next = sources.get(index + 1).or_else(|| sources.first()).map(|next| next.0);
+            let source = (keeper.0 ^ (keeper.0 >> 64)) as u64;
+            for commit in page.commits {
+                if let Some(entry) = self.keeper_advance(&log, &scope, commit, source, page.next_wal_seq).await? {
+                    entries.push(entry);
                 }
             }
+            break;
+        }
+        let next_cursor = RangeCursor {
+            range_id: cursor.range_id.clone(), at: state.encode().map_err(ReadRangeError::KeeperRefused)?,
         };
-        logkeeper_effects::within(clock, bound, wait).await.unwrap_or(Ok(AdvanceWait::Elapsed))
+        Ok(RangePage { entries, end: RangePageEnd::More { next_cursor }, complete_through_us: None })
     }
-}
 
-impl LogkeeperLogs {
-    /// What the keepers still hold between the checked bounds of a replay. A stream that they no longer route, and a start
-    /// below their floor, leave a gap.
-    async fn replay_between(
-        &self, cursor: &RangeCursor, span: &ReplaySpan<'_>, to_bytes: &[u8], bounds: KeeperReplayBounds,
-    ) -> std::result::Result<ReplayOutcome, ReadRangeError> {
-        let KeeperReplayBounds { after: after_cursor, after_vec, through: through_cursor, through_vec, point } = bounds;
-        let log = self.tier.log().map_err(|_| ReadRangeError::KeeperRefused(Cause::Unreachable))?;
-        let range = keeper_range(&cursor.range_id.interval).map_err(|_| ReadRangeError::MalformedFrame {
-            detail: "Invalid feed key interval".into(),
-        })?;
-        let routing = log
-            .advance_routes(&range, std::slice::from_ref(&after_cursor.stream))
-            .await
-            .map_err(ReadRangeError::KeeperRefused)?;
-        let Some(route) = routing.routes.into_iter().find(|r| r.stream == after_cursor.stream) else {
-            return Ok(ReplayOutcome::ReplayRefused {
-                gap: ReplayGap { range: cursor.range_id.clone(), from: cursor.at.clone(), to: to_bytes.to_vec() },
-            });
-        };
-        let page = match log
-            .replay_advances(
-                &route.stream, routing.view, &route.owners, &range, &after_vec, &through_vec, point, span.limit,
-            )
-            .await
-        {
-            Ok(page) => page,
-            Err(Cause::CursorExpired { .. } | Cause::NotFound) => {
-                return Ok(ReplayOutcome::ReplayRefused {
-                    gap: ReplayGap { range: cursor.range_id.clone(), from: cursor.at.clone(), to: to_bytes.to_vec() },
-                });
+    async fn replay(&self, cursor: &RangeCursor, span: &ReplaySpan<'_>) -> std::result::Result<ReplayOutcome, ReadRangeError> {
+        CommitCursor::decode(&self.feed_scope(), cursor)?;
+        Ok(ReplayOutcome::ReplayRefused { gap: ReplayGap {
+            range: cursor.range_id.clone(), from: cursor.at.clone(), to: span.to.clone().unwrap_or_default(),
+        } })
+    }
+
+    async fn await_advance(&self, cursor: &RangeCursor, bound: Duration) -> std::result::Result<AdvanceWait, ReadRangeError> {
+        let clock = self.tier.monotonic();
+        let deadline = clock.now().saturating_add(bound);
+        let poll = async {
+            loop {
+                let page = self.read(cursor, 1).await?;
+                if !matches!(page.end, RangePageEnd::More { ref next_cursor } if next_cursor == cursor) {
+                    return Ok(AdvanceWait::Advanced);
+                }
+                let remaining = deadline.saturating_duration_since(clock.now());
+                if !logkeeper_logs_w42_step::rejoin(remaining.as_nanos()) { return Ok(AdvanceWait::Elapsed); }
+                clock.sleep(Duration::from_millis(100).min(remaining)).await;
             }
-            Err(error) => return Err(ReadRangeError::KeeperRefused(error)),
         };
-        replayed_page(cursor, span, to_bytes, &page, (after_cursor, after_vec), (through_cursor, through_vec))
+        logkeeper_effects::within(clock, bound, poll).await.unwrap_or(Ok(AdvanceWait::Elapsed))
     }
-}
-
-/// The page of a replay from `after` to `through`. It holds no advance of the selection, so it only moves the cursor.
-fn replayed_page(
-    cursor: &RangeCursor, span: &ReplaySpan<'_>, to_bytes: &[u8], page: &AdvanceReplayPage,
-    (after_cursor, after_vec): (OwnerCursor, AdvanceVector), (through_cursor, through_vec): (OwnerCursor, AdvanceVector),
-) -> std::result::Result<ReplayOutcome, ReadRangeError> {
-    // A replay coordinate names a historical commit but carries neither the head selected at
-    // publication nor its seal. The current head register cannot supply that opening.
-    if page.changes.iter().any(|change| {
-        span.selection.iter().any(|interval| interval.contains(change.feed_key.as_bytes()))
-    }) {
-        return Ok(ReplayOutcome::ReplayRefused {
-            gap: ReplayGap {
-                range: cursor.range_id.clone(),
-                from: cursor.at.clone(),
-                to: to_bytes.to_vec(),
-            },
-        });
-    }
-
-    let next = if page.more {
-        let last = page.changes.last().ok_or_else(|| ReadRangeError::MalformedFrame {
-            detail: "Keeper repair returned a continuation without any change".into(),
-        })?.point;
-        let replay = KeeperReplayContinuation {
-            through: to_bytes.to_vec(),
-            point: (last.source.keeper.0, last.source.generation(), last.sequence),
-        };
-        encode_keeper_cursor(&after_cursor, &after_vec, Some(replay))
-    } else {
-        encode_cursor_token(&through_cursor, &through_vec)
-    };
-    Ok(ReplayOutcome::Page {
-        examined: page.changes.len(),
-        page: RangePage {
-            entries: Vec::new(),
-            complete_through_us: None,
-            end: RangePageEnd::More {
-                next_cursor: RangeCursor {
-                    range_id: cursor.range_id.clone(),
-                    at: next,
-                },
-            },
-        },
-    })
 }
 
 fn tier_error(error: std::io::Error) -> Anomaly {

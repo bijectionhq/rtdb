@@ -4391,7 +4391,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     };
     assert_eq!(prepared_child, child);
     let birth = SealedBirth::decode(&birth_bytes).unwrap();
-    assert_eq!(birth.witness.genesis.feed_key.as_bytes(), b"filtered-fork");
+    assert_eq!(birth.witness.genesis.log_ref.log.0, child.0.as_u128());
     let header = &birth.frame.opening.header;
     let bytes = header.encode().unwrap();
     let canonical = filter.split_bytes().unwrap();

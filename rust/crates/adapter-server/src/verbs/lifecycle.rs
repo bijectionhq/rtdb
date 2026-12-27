@@ -35,7 +35,7 @@ fn birth_refused(refused: seal_evidence::SealRefused) -> Status {
 }
 
 pub(crate) fn created(
-    created: &proto::Created, database_id: &[u8], expected_feed_key: &[u8], lineage_policy: rtdb_history::lineage::LineagePolicy,
+    created: &proto::Created, database_id: &[u8], lineage_policy: rtdb_history::lineage::LineagePolicy,
     replication: rtdb_log::physical::Replication,
 ) -> Result<(), Status> {
     if created.database_id.as_ref() != database_id {
@@ -52,8 +52,8 @@ pub(crate) fn created(
     let (database, writer_epoch) = birth.created().ok_or_else(|| internal("adapter create has invalid birth evidence"))?;
     let same_subject = database.0.as_slice() == database_id && birth.lineage_policy() == lineage_policy;
     let same_place = genesis.log_ref.cluster.as_str() == scope.cell.as_str() && genesis.log_ref.owner.group.as_str() == scope.pool.as_str();
-    let same_key = genesis.feed_key.as_bytes() == expected_feed_key;
-    if !receipt_step::names_birth(same_subject, writer_epoch.0, scope_ref.writer_epoch, same_place, same_key) {
+    let same_log = genesis.log_ref.log.0.to_be_bytes().as_slice() == database_id;
+    if !receipt_step::names_birth(same_subject, writer_epoch.0, scope_ref.writer_epoch, same_place, same_log) {
         return Err(internal("adapter create birth evidence names another decision"));
     }
     Ok(())
@@ -324,11 +324,10 @@ mod restore_tests {
 
     fn restore_genesis(signer: &logkeeper_contract::Signer, database: [u8; 16]) -> logkeeper_contract::SegmentGenesis {
         use crate::protocol::seal_evidence::tests::{empty, genesis, seal};
-        use logkeeper_contract::{Checkpoint, CheckpointEvidence, ClusterId, FeedKey, LogId, Predecessor, chain_base};
+        use logkeeper_contract::{Checkpoint, CheckpointEvidence, ClusterId, LogId, Predecessor, chain_base};
 
         let mut source = genesis(signer, 1, empty());
         source.log_ref.log = LogId(u128::from_be_bytes(database));
-        source.feed_key = FeedKey::for_log(source.log_ref.log);
         source.log_ref.owner = logkeeper_testkit::test_group("p");
         source.log_ref.cluster = ClusterId::new("c").unwrap();
         let source = logkeeper_testkit::bind_writer(source);
@@ -339,7 +338,6 @@ mod restore_tests {
         }));
         let mut marker = genesis(signer, 9, predecessor);
         marker.log_ref = source.log_ref;
-        marker.feed_key = source.feed_key;
         logkeeper_testkit::bind_writer(marker)
     }
 
@@ -751,7 +749,6 @@ mod suspension_tests {
     fn segment(writer: &Signer) -> logkeeper_contract::SegmentGenesis {
         let mut segment = genesis(writer, 1, empty());
         segment.log_ref.log = logkeeper_contract::LogId(u128::from_be_bytes(DATABASE));
-        segment.feed_key = logkeeper_contract::FeedKey::for_log(segment.log_ref.log);
         logkeeper_testkit::bind_writer(segment)
     }
 

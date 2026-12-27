@@ -1,5 +1,6 @@
 //! The tier's clients over in-process Logkeeper keepers.
 
+use rtdb_frame_evidence::unborn::ReservedFeedKey;
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
     sync::Arc,
@@ -21,7 +22,7 @@ use logkeeper_testkit::{
 
 use rtdb_domain::{names::CellName, placement::{DbRef, PoolId, Scope}};
 
-use crate::{log_address::{cluster, group_id, group_ref, log_id, log_ref}, memory::{CutBeforeWrite, named}, terminal::LogEnding};
+use crate::{log_address::{cluster, group_id, group_ref, log_ref}, memory::{CutBeforeWrite, named}, terminal::LogEnding};
 use super::{LogTier, MAX_CALL_TIMEOUT, Placement, Scale, TierRefusal, Zones};
 
 fn directory(hints: Arc<dyn Objects>, zones: &Zones) -> Arc<KeeperDirectory> {
@@ -258,7 +259,7 @@ async fn fresh_positions_seed_a_grant_and_a_cutoff_refuses_before_install() {
     let keepers = MemoryKeepers::new(3, 3, 1_000).in_cluster(cluster(&cell)).unwrap();
     let log = tier(&keepers, &cell, &pool, &cell).log().unwrap();
     let db = log_at(&cell, &pool, 51);
-    let cold = log.birth(&db, Birth::empty(db.log, NO_ROOT)).await.unwrap();
+    let cold = log.birth(&db, Birth::empty(NO_ROOT)).await.unwrap();
     let Sealed::Hot { head, writer } = log.seal(logkeeper_contract::SealEnvelope::new(
         &db, cold.version, Next::Open { checkpoint: None, last_allowed: Some(Lsn(1)) },
     )).await.unwrap() else { panic!("expected a writer at birth") };
@@ -315,7 +316,7 @@ async fn head_publication_keeps_the_fenced_predecessors_exact_cut() {
     assert_eq!(tier.scoped_heads().read(&served, None).await.unwrap().cut, RecordedCut::default());
     let db = DbRef { cell: cell.clone(), pool, db: uuid::Uuid::from_u128(51) };
     let at = log_ref(&db);
-    let created = log.birth(&at, Birth::empty(at.log, NO_ROOT)).await.unwrap();
+    let created = log.birth(&at, Birth::empty(NO_ROOT)).await.unwrap();
     let Sealed::Hot { head, writer } = log.seal(logkeeper_contract::SealEnvelope::new(&at, created.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap()
         else { panic!("expected a writer at birth"); };
     let append = async |writer: &dyn logkeeper_contract::Writer, position, time| {
@@ -388,14 +389,14 @@ async fn a_boundary_without_a_member_certificate_writes_nothing() {
 
     let unborn = log_at(&cell, &pool, 51);
     assert!(matches!(
-        log.birth(&unborn, Birth::empty(unborn.log, NO_ROOT)).await,
+        log.birth(&unborn, Birth::empty(NO_ROOT)).await,
         Err(WriteFailure::Definite(Cause::StorageDenied { operation: ObjectOperation::Put, .. })),
     ));
     assert!(registers.get(&head_key(&unborn)).await.unwrap().is_none());
 
     let db = log_at(&cell, &pool, 53);
     let member = open(false).log().unwrap();
-    let created = member.birth(&db, Birth::empty(db.log, NO_ROOT)).await.unwrap();
+    let created = member.birth(&db, Birth::empty(NO_ROOT)).await.unwrap();
     let before = registers.get(&head_key(&db)).await.unwrap().unwrap().0;
     let next = Next::Open { checkpoint: None, last_allowed: None };
     let refused = log.seal(SealEnvelope::new(&db, created.version, next.clone())).await;
@@ -432,7 +433,7 @@ async fn a_boundary_without_a_member_certificate_writes_nothing() {
 #[tokio::test(start_paused = true)]
 async fn keeper_move_freezes_head_writes_at_both_pools_and_preserves_the_cut() {
     use crate::{CellLimits, PoolLog, deadline::RowDeadlineRoots, restorable_floor::RestorableFloor};
-    use logkeeper_contract::{Birth, FeedKey, Head, Lsn};
+    use logkeeper_contract::{Birth, Head, Lsn};
 
     let cell = cell_named("cell");
     let source_pool = pool_named("source");
@@ -453,8 +454,7 @@ async fn keeper_move_freezes_head_writes_at_both_pools_and_preserves_the_cut() {
 
     let source = at(&open(1, &source_pool), &source_pool);
     let target = at(&open(2, &target_pool), &target_pool);
-    let feed_key = FeedKey::new(b"orders-cut".to_vec()).unwrap();
-    let birth = Birth { feed_key: feed_key.clone(), ..Birth::empty(log_id(source.db.db), NO_ROOT) };
+    let birth = Birth::empty(NO_ROOT);
     source.heads().birth(&source.db, birth).await.unwrap();
     let initial = source.observe_head().await.unwrap();
     let id = uuid::Uuid::from_u128(88);
@@ -465,7 +465,6 @@ async fn keeper_move_freezes_head_writes_at_both_pools_and_preserves_the_cut() {
     assert_eq!(fenced.head.version.0, initial.head.version.0 + 1);
     assert_eq!(fenced.head.value, initial.head.value);
     assert_eq!(fenced.cut, initial.cut);
-    assert_eq!(fenced.feed_key().unwrap(), Some(feed_key.clone()));
 
     let refusal = |error| matches!(error, WriteFailure::Definite(Cause::Busy | Cause::Unreachable));
     let wake = Next::Open { checkpoint: None, last_allowed: None };
@@ -490,7 +489,6 @@ async fn keeper_move_freezes_head_writes_at_both_pools_and_preserves_the_cut() {
     assert_eq!(adopted.cut, fenced.cut);
     assert_eq!(adopted.head.value, fenced.head.value);
     assert_eq!(adopted.head.annex, fenced.head.annex);
-    assert_eq!(adopted.feed_key().unwrap(), Some(feed_key));
     assert_eq!(target.move_control(&adopted.head).await.unwrap(), Some((id, order)));
     assert!(refusal(target.seal(adopted.head.version, wake.clone()).await.err().unwrap()));
     let published = target.finish_move(&adopted, id, Bytes::new()).await.unwrap();
@@ -1321,7 +1319,7 @@ fn a_lost_cas_is_head_moved_with_the_head_it_lost_to() {
     let pool = pool_named("pool");
     let log = tier(&keepers, &cell, &pool, &cell).log().unwrap();
     let db = log_at(&cell, &pool, 7);
-    let created = log.birth(&db, logkeeper_contract::Birth::empty(db.log, root_digest(b"root"))).await.unwrap();
+    let created = log.birth(&db, logkeeper_contract::Birth::empty(root_digest(b"root"))).await.unwrap();
     let stale = HeadVersion(created.version.0 + 1);
     match log.seal(logkeeper_contract::SealEnvelope::new(&db, stale, Next::Open { checkpoint: None, last_allowed: None })).await {
         Err(WriteFailure::Definite(Cause::HeadMoved { current })) => assert_eq!(*current, created),
@@ -1935,7 +1933,7 @@ fn a_draining_keepers_refusal_excludes_it_and_the_seal_retries_on_another_keeper
     let mut writers = Vec::new();
     for n in 1..=24 {
         let db = log_at(&cell, &pool, n);
-        let created = log.birth(&db, logkeeper_contract::Birth::empty(db.log, root_digest(b"root"))).await.unwrap();
+        let created = log.birth(&db, logkeeper_contract::Birth::empty(root_digest(b"root"))).await.unwrap();
         let Sealed::Hot { head, writer } = log.seal(logkeeper_contract::SealEnvelope::new(&db, created.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap() else {
             panic!("a wake returns the writer");
         };
@@ -1988,7 +1986,7 @@ fn a_removed_keeper_build_ends_the_segment_and_its_successor_names_the_new_admis
     assert_eq!(tier.refresh_keepers().await.unwrap(), 3);
     let log = tier.log().unwrap();
     let db = log_at(&cell, &pool, 61);
-    let cold = log.birth(&db, Birth::empty(db.log, NO_ROOT)).await.unwrap();
+    let cold = log.birth(&db, Birth::empty(NO_ROOT)).await.unwrap();
     let hot = |version| logkeeper_contract::SealEnvelope::new(&db, version, Next::Open { checkpoint: None, last_allowed: None });
     let Sealed::Hot { head, writer } = log.seal(hot(cold.version)).await.unwrap() else { panic!("a wake returns the writer") };
     assert_eq!(head.value.segment().unwrap().genesis.admission, 1);
@@ -2021,7 +2019,7 @@ fn an_unread_keeper_admission_places_no_segment() {
     assert_eq!(tier.refresh_keepers().await.unwrap(), 3, "placement itself needs no admission");
     let log = tier.log().unwrap();
     let db = log_at(&cell, &pool, 62);
-    let cold = log.birth(&db, logkeeper_contract::Birth::empty(db.log, NO_ROOT)).await.unwrap();
+    let cold = log.birth(&db, logkeeper_contract::Birth::empty(NO_ROOT)).await.unwrap();
     let next = Next::Open { checkpoint: None, last_allowed: None };
     assert!(log.seal(logkeeper_contract::SealEnvelope::new(&db, cold.version, next)).await.is_err());
     assert_eq!(log.head(&db).await.unwrap().unwrap().version, cold.version, "the head did not move");
@@ -2056,7 +2054,7 @@ async fn wake_cost(others: u64) -> [BTreeMap<&'static str, usize>; 4] {
     let wake = |db: u128| {
         let (log, db) = (Arc::clone(&log), log_at(&cell, &pool, db));
         async move {
-            let created = log.birth(&db, logkeeper_contract::Birth::empty(db.log, root_digest(b"root"))).await.unwrap();
+            let created = log.birth(&db, logkeeper_contract::Birth::empty(root_digest(b"root"))).await.unwrap();
             (log, db, created.version)
         }
     };
@@ -2137,7 +2135,7 @@ async fn a_never_run_zone_denies_the_client_hint_read() {
 #[tokio::test]
 async fn birth_and_unborn_retirement_share_one_domain_slot_across_pools() {
     use crate::unborn::{RetireUnborn, RetireUnbornOutcome};
-    use logkeeper_contract::{Birth, FeedKey};
+    use logkeeper_contract::{Birth};
     let cell = cell_named("cell");
     let keepers = MemoryKeepers::new(3, 3, 1000).in_cluster(cluster(&cell)).unwrap();
     let registers = Arc::new(NoListRegisters::default());
@@ -2157,25 +2155,25 @@ async fn birth_and_unborn_retirement_share_one_domain_slot_across_pools() {
     let db = DbRef { cell: cell.clone(), pool: source.clone(), db: uuid::Uuid::from_u128(72) };
     let peer = DbRef { pool: target.clone(), ..db.clone() };
     let (at, peer_at) = (log_ref(&db), log_ref(&peer));
-    let birth = || Birth::empty(at.log, NO_ROOT);
-    let (initial, feed_key) = birth().initial_head(&at).unwrap();
+    let birth = || Birth::empty(NO_ROOT);
+    let initial = birth().initial_head(&at).unwrap();
     assert_eq!((initial.version, &initial.owner), (HeadVersion(1), &group_id(&source)));
     assert_eq!(from.log().unwrap().birth(&at, birth()).await.unwrap(), initial);
     assert_eq!(to.log().unwrap().birth(&peer_at, birth()).await, Err(WriteFailure::Definite(Cause::Exists)));
-    let order = RetireUnborn { child: peer.clone(), feed_key, reservation: [1; 32], decision: [2; 32] };
+    let order = RetireUnborn { child: peer.clone(), feed_key: ReservedFeedKey::new(peer.db.as_bytes().to_vec()).unwrap(), reservation: [1; 32], decision: [2; 32] };
     assert!(matches!(to.scoped_heads().retire_unborn(order).await.unwrap(),
         RetireUnbornOutcome::Occupied(record) if record.log_ref == at));
     assert_eq!(to.scoped_heads().unborn_receipt(&peer).await.unwrap(), None);
 
     let child = DbRef { cell, pool: source, db: uuid::Uuid::from_u128(73) };
     let order = RetireUnborn {
-        feed_key: FeedKey::for_log(log_id(child.db)), child: child.clone(), reservation: [3; 32], decision: [4; 32],
+        feed_key: ReservedFeedKey::new(child.db.as_bytes().to_vec()).unwrap(), child: child.clone(), reservation: [3; 32], decision: [4; 32],
     };
     let receipt = order.clone().receipt();
     assert_eq!(from.scoped_heads().retire_unborn(order).await.unwrap(), RetireUnbornOutcome::RetiredUnborn(receipt.clone()));
     let other = DbRef { pool: target, ..child };
     let other_at = log_ref(&other);
-    assert!(to.log().unwrap().birth(&other_at, Birth::empty(other_at.log, NO_ROOT)).await.is_err());
+    assert!(to.log().unwrap().birth(&other_at, Birth::empty(NO_ROOT)).await.is_err());
     assert_eq!(to.scoped_heads().unborn_receipt(&other).await.unwrap(), Some(receipt));
 }
 

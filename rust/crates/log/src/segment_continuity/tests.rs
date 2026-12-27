@@ -1,5 +1,5 @@
 use logkeeper_contract::{
-    Checkpoint, FeedKey, FenceCertificate, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, SegmentRef, SignedPosition, Signer, chain_base,
+    Checkpoint, FenceCertificate, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, SegmentRef, SignedPosition, Signer, chain_base,
 };
 use logkeeper_testkit::TestIdentities;
 use uuid::Uuid;
@@ -24,7 +24,7 @@ impl Roll {
             writer_binding: logkeeper_testkit::unbound_writer(),
             format: LOG_FORMAT,
             admission: 0, quiet_ms: 0,
-            feed_key: FeedKey::for_log(log_ref.log),
+
             log_ref,
             writer: [1; 32],
             writer_node: NodeId(1),

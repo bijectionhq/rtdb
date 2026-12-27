@@ -10,7 +10,7 @@ publish.workspace = true
 # The same database over Logkeeper's simulated disk.
 sim = ["rtdb-local-log/sim"]
 # Interrupted writes of the opaque journal.
-test-support = ["rtdb-local-log/test-support", "rtdb-typed-memory/test-support"]
+test-support = ["sim", "rtdb-typed-memory/test-support"]
 
 [dependencies]
 rtdb-journal.workspace = true
@@ -34,7 +34,6 @@ arrow-array.workspace = true
 futures.workspace = true
 logkeeper-contract.workspace = true
 logkeeper-effects.workspace = true
-logkeeper-keeper = { workspace = true, features = ["sim"] }
 tempfile.workspace = true
 
 [[test]]

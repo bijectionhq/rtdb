@@ -3,7 +3,16 @@
 //! The object stands where Logkeeper keeps the head of a born database, and carries a tag of RTDB, so no reader takes it for
 //! one. The client verifies the same bytes in a discard receipt.
 
-use logkeeper_contract::{Digest32, FeedKey};
+/// The immutable RTDB catalog key carried by a reservation fence.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReservedFeedKey(Vec<u8>);
+
+impl ReservedFeedKey {
+    pub fn new(key: Vec<u8>) -> Option<Self> { (1..=64).contains(&key.len()).then_some(Self(key)) }
+    pub fn as_bytes(&self) -> &[u8] { &self.0 }
+}
+
+use logkeeper_contract::Digest32;
 use rtdb_domain::placement::{DbRef, PoolId};
 use rtdb_value::field;
 use uuid::Uuid;
@@ -18,7 +27,7 @@ const TAG: &[u8] = b"rtdb/unborn-head/v1\0";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnbornFenceReceipt {
     pub child: DbRef,
-    pub feed_key: FeedKey,
+    pub feed_key: ReservedFeedKey,
     pub reservation: Digest32,
     pub decision: Digest32,
 }
@@ -41,14 +50,14 @@ impl UnbornFenceReceipt {
     pub fn decode(bytes: &[u8]) -> Option<Self> {
         let mut rest = bytes.strip_prefix(TAG)?;
         let child = child(&mut rest)?;
-        let feed_key = FeedKey::new(counted(&mut rest)?.to_vec())?;
+        let feed_key = ReservedFeedKey::new(counted(&mut rest)?.to_vec())?;
         let (reservation, decision) = (field::array(&mut rest)?, field::array(&mut rest)?);
         if !step::is_whole(rest.len()) { return None; }
         Some(Self { child, feed_key, reservation, decision })
     }
 }
 
-/// A name has at most 63 bytes and a feed key at most [`logkeeper_contract::MAX_FEED_KEY_BYTES`], so every length fits.
+/// A name has at most 63 bytes and a feed key a bounded number of bytes, so every length fits.
 fn put(out: &mut Vec<u8>, part: &[u8]) {
     out.extend_from_slice(&step::length_bytes(part.len()));
     out.extend_from_slice(part);
@@ -83,7 +92,7 @@ mod tests {
                 cell: name("cell").try_into().unwrap(),
                 pool: PoolId::new(name("domain").try_into().unwrap(), name("pool").try_into().unwrap()),
             }.db(Uuid::from_u128(7)),
-            feed_key: FeedKey::new(b"reserved".to_vec()).unwrap(),
+            feed_key: ReservedFeedKey::new(b"reserved".to_vec()).unwrap(),
             reservation: [1; 32],
             decision: [2; 32],
         }

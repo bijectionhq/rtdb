@@ -33,5 +33,5 @@ pub use inline::{Suspended, run_inline};
 pub use registered::{Linked, Registered, RegisteredOpening};
 pub use rtdb_local_log::{AlreadyOpen, ClockReading, Directory, Disk, InstallationId, NodePorts, SimFile, Simulated, sim_fs};
 #[cfg(feature = "sim")]
-pub use rtdb_local_log::{Idle, LocalMemory, Simulation};
+pub use rtdb_local_log::{DiskFaults, DiskSession, FaultDisk, Idle, KeeperDisk, LocalMemory, SimDisk, Simulation};
 pub use session::Bound;

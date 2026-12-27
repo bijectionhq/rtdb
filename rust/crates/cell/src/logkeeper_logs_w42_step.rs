@@ -1,4 +1,4 @@
-//! When an elapsed keeper read can rejoin the shared wait.
+//! When a keeper poll can wait for the next turn.
 //!
 //! Mounted by `verification/verus/w42_a11_steps` and verified in place.
 

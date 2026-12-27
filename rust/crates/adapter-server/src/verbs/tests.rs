@@ -331,7 +331,6 @@ impl SealedSubmits {
             let signer = logkeeper_contract::Signer::generate().unwrap();
             let mut genesis = crate::protocol::seal_evidence::tests::genesis(&signer, 1 + index as u64 * 10, crate::protocol::seal_evidence::tests::empty());
             genesis.log_ref.log = logkeeper_contract::LogId(u128::from_be_bytes(DATABASE));
-            genesis.feed_key = logkeeper_contract::FeedKey::for_log(genesis.log_ref.log);
             let genesis = logkeeper_testkit::bind_writer(genesis);
             (signer, genesis)
         }).collect();

@@ -893,7 +893,7 @@ mod tests {
         ));
         let database = uuid::Uuid::from_u128(31);
         let db = log_address::log_ref(&scope.db(database));
-        let born = handle.birth(&db, Birth::empty(db.log, [1; 32])).await.unwrap();
+        let born = handle.birth(&db, Birth::empty([1; 32])).await.unwrap();
         let Sealed::Hot { head, writer } = handle.seal(
             logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { panic!("expected a writer") };

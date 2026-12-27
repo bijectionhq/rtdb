@@ -420,7 +420,7 @@ impl Fixture {
 
     /// Writes the first head of `db` over the birth root that `root` refers to.
     pub async fn born(&self, db: Db, root: &[u8]) -> WriteResult<Versioned<Head>> {
-        self.log.birth(&log_address::log_ref(&address(db)), Birth::empty(log_address::log_id(db.0), root_digest(root))).await
+        self.log.birth(&log_address::log_ref(&address(db)), Birth::empty(root_digest(root))).await
     }
 
     /// The keeper calls and head register calls since the last take, by kind.

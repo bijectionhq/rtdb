@@ -279,10 +279,10 @@ mod tests {
     }
 
     async fn publish_empty_head(registers: &ScopedHeadRegisters, log: &LogRef) {
-        let birth = Birth::empty(log.log, [7; 32]);
-        let (initial, feed_key) = birth.initial_head(log).unwrap();
+        let birth = Birth::empty([7; 32]);
+        let initial = birth.initial_head(log).unwrap();
         let head = HeadRecord {
-            log_ref: log.clone(), feed_key, version: initial.version, nonce: 1, annex: initial.annex, head: initial.value,
+            log_ref: log.clone(), version: initial.version, nonce: 1, annex: initial.annex, head: initial.value,
         };
         logkeeper::HeadRegister::put_if(registers, &head_key(log), head.bytes().into(), Condition::Absent).await.unwrap();
     }

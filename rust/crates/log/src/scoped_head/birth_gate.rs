@@ -8,6 +8,8 @@
 //! observation *after* reading the marker authorizes replacing its exact
 //! tag. No helper can reissue a consumed marker, even with content tags.
 
+#[cfg(test)]
+use rtdb_frame_evidence::unborn::ReservedFeedKey;
 use super::*;
 use rtdb_value::format_tag;
 
@@ -226,12 +228,12 @@ impl ScopedHeadRegisters {
 mod tests {
     use super::*;
     use logkeeper::{HeadRegister, MemoryRegisters};
-    use logkeeper_contract::{ClusterId, FeedKey, LogId};
+    use logkeeper_contract::{ClusterId, LogId};
 
     fn cold() -> HeadRecord {
         let log_ref = LogRef { cluster: ClusterId::new("c").unwrap(), owner: logkeeper_testkit::test_group("p"), log: LogId(1) };
         HeadRecord {
-            feed_key: FeedKey::for_log(log_ref.log), log_ref, version: HeadVersion(1), nonce: 1, annex: Bytes::new(),
+            log_ref, version: HeadVersion(1), nonce: 1, annex: Bytes::new(),
             head: Head::Sealed { cut: SealedCut::empty([9; 32]), proof: DurablePoint::Empty },
         }
     }
@@ -380,9 +382,9 @@ mod tests {
             for id in [42, 43, 44] {
                 let child = scope.clone().db(Uuid::from_u128(id));
                 let db = log_ref(&child);
-                let head = HeadRecord { log_ref: db.clone(), feed_key: FeedKey::for_log(db.log), ..cold() };
+                let head = HeadRecord { log_ref: db.clone(), ..cold() };
                 let order = RetireUnborn {
-                    child: child.clone(), feed_key: head.feed_key.clone(), reservation: [1; 32], decision: [2; 32],
+                    child: child.clone(), feed_key: ReservedFeedKey::new(child.db.as_bytes().to_vec()).unwrap(), reservation: [1; 32], decision: [2; 32],
                 };
                 if id == 44 {
                     let receipt = order.clone().receipt();
@@ -391,7 +393,7 @@ mod tests {
                     let other = RetireUnborn { decision: [3; 32], ..order };
                     assert!(matches!(registers.retire_unborn(other).await,
                         Err(WriteFailure::Definite(Cause::Exists))));
-                    assert!(log.birth(&db, Birth::empty(db.log, [9; 32])).await.is_err());
+                    assert!(log.birth(&db, Birth::empty([9; 32])).await.is_err());
                     assert!(crate::refusal::is_retired_unborn(&registers.read(&child, None).await.unwrap_err()));
                     assert_eq!(registers.unborn_receipt(&child).await.unwrap(), Some(receipt));
                     for (name, _) in registers.birth_slots(&db).unwrap() {
@@ -404,7 +406,7 @@ mod tests {
                 if id == 42 {
                     assert_eq!(registers.retire_unborn(order).await.unwrap(), RetireUnbornOutcome::Occupied(head.clone()));
                 } else {
-                    assert_eq!(log.birth(&db, Birth::empty(db.log, [9; 32])).await, Err(WriteFailure::Definite(Cause::Exists)));
+                    assert_eq!(log.birth(&db, Birth::empty([9; 32])).await, Err(WriteFailure::Definite(Cause::Exists)));
                 }
                 assert_eq!(registers.store.get(&key).await.unwrap().unwrap().0, stored(&head));
                 for (name, empty) in registers.birth_slots(&db).unwrap() {

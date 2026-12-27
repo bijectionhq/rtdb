@@ -561,7 +561,7 @@ impl SeatedLog {
         let sent_digest = logkeeper_contract::chain_fold(logkeeper_contract::EMPTY_CHAIN, records.iter());
         let (sent_stand, outcome) = self
             .writer
-            .append_with_ceiling_stand(at, records, kind, max_wall_us, Arc::clone(&log.verifier))
+            .append_on_stand(at, records, kind, max_wall_us, Arc::clone(&log.verifier))
             .await;
         let verified = outcome?;
         let origin = AppendOrigin::from_seat(self, log, sent_stand, sent_digest);
@@ -3616,7 +3616,7 @@ mod tests {
         let scope = named("cell", "pool");
         let handle = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), cluster(&scope.cell), group_id(&scope.pool)));
         let db = crate::log_address::log_ref(&scope.db(Uuid::from_u128(7)));
-        let born = handle.birth(&db, Birth::empty(db.log, root_digest(b"root"))).await.unwrap();
+        let born = handle.birth(&db, Birth::empty(root_digest(b"root"))).await.unwrap();
         let Sealed::Hot { writer, .. } = handle.seal(
             logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { panic!("expected hot writer") };
@@ -3694,7 +3694,7 @@ mod tests {
         let scope = named("cell", "pool");
         let handle = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), cluster(&scope.cell), group_id(&scope.pool)));
         let db = crate::log_address::log_ref(&scope.db(Uuid::from_u128(7)));
-        let born = handle.birth(&db, Birth::empty(db.log, root_digest(b"root"))).await.unwrap();
+        let born = handle.birth(&db, Birth::empty(root_digest(b"root"))).await.unwrap();
         let Sealed::Hot { writer, .. } = handle.seal(
             logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { panic!("expected hot writer") };
@@ -3779,7 +3779,7 @@ mod tests {
         let handle_a = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), cluster(&scope.cell), group_id(&scope.pool)));
         let handle_b = Arc::new(MemoryLog::handle(&world, [2; 32], NodeId(2), cluster(&scope.cell), group_id(&scope.pool)));
         let db = crate::log_address::log_ref(&scope.db(Uuid::from_u128(17)));
-        let born = handle_a.birth(&db, Birth::empty(db.log, root_digest(b"root"))).await.unwrap();
+        let born = handle_a.birth(&db, Birth::empty(root_digest(b"root"))).await.unwrap();
         let Sealed::Hot { head: head_a, writer: writer_a } = handle_a.seal(
             logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { panic!("expected hot writer A") };
@@ -3905,7 +3905,7 @@ mod tests {
         let scope = named("cell", "pool");
         let handle = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), cluster(&scope.cell), group_id(&scope.pool)));
         let db = crate::log_address::log_ref(&scope.db(Uuid::from_u128(19)));
-        let born = handle.birth(&db, Birth::empty(db.log, root_digest(b"root"))).await.unwrap();
+        let born = handle.birth(&db, Birth::empty(root_digest(b"root"))).await.unwrap();
         let Sealed::Hot { head, writer } = handle.seal(
             logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { panic!("expected hot writer") };
@@ -3982,7 +3982,7 @@ mod tests {
         let scope = named("cell", "pool");
         let handle = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), cluster(&scope.cell), group_id(&scope.pool)));
         let db = crate::log_address::log_ref(&scope.db(Uuid::from_u128(9)));
-        let born = handle.birth(&db, Birth::empty(db.log, root_digest(b"root"))).await.unwrap();
+        let born = handle.birth(&db, Birth::empty(root_digest(b"root"))).await.unwrap();
         let Sealed::Hot { head, writer } = handle.seal(
             logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Open { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { panic!("expected hot writer") };
@@ -4256,7 +4256,7 @@ mod tests {
     #[test]
     fn a_beacon_keeps_each_signed_round_and_certificate_once() {
         use logkeeper_contract::{
-            FeedKey, KeeperId, LOG_FORMAT, LogId, LogRef, Member, NodeId, PositionState,
+            KeeperId, LOG_FORMAT, LogId, LogRef, Member, NodeId, PositionState,
             SegmentHeader, SignedPosition, Zone, EvidenceVerifier as _,
         };
         use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, HeaderCommitment, IdleRound};
@@ -4267,7 +4267,7 @@ mod tests {
         let log_ref = LogRef { cluster: cluster(&named.cell), owner: group_id(&named.pool), log: LogId(1) };
         let genesis = SegmentHeader {
             writer_binding: [5; 32],
-            format: LOG_FORMAT, admission: 0, quiet_ms: 0, feed_key: FeedKey::for_log(log_ref.log), log_ref,
+            format: LOG_FORMAT, admission: 0, quiet_ms: 0, log_ref,
             writer: [1; 32], writer_node: NodeId(1), segment_key: [2; 32], base: Lsn(3),
             predecessor_digest: [3; 32], nonce: 1, last_allowed: Lsn(100),
             members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("az{id}")).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(id)) }).collect(),
@@ -4378,7 +4378,7 @@ mod tests {
     #[test]
     fn derive_idle_witness_handles_mixed_inverse_rollover_and_tampering() {
         use logkeeper_contract::{
-            ClockBounds, FeedKey, KeeperId, LOG_FORMAT, LogId, LogRef, Member, NodeId, PositionState,
+            ClockBounds, KeeperId, LOG_FORMAT, LogId, LogRef, Member, NodeId, PositionState,
             SegmentHeader, SignedPosition, Zone,
         };
         use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, HeaderCommitment, IdleRound, RoundJudge, derive_idle_witness};
@@ -4391,7 +4391,7 @@ mod tests {
             writer_binding: [5; 32],
             format: LOG_FORMAT,
             admission: 0, quiet_ms: 0,
-            feed_key: FeedKey::for_log(log_ref.log),
+
             log_ref,
             writer: [1; 32],
             writer_node: NodeId(1),
@@ -4681,7 +4681,7 @@ mod tests {
             rtdb_effects::system::monotonic(), Arc::new(FaultLog::new(inner)), world.lock().unwrap().segment_keys(),
             identities.clone(), crate::CellLimits::TEST_DEFAULT, scope,
         ).database(db);
-        let cold = db_log.heads().birth(&db_log.db, logkeeper_contract::Birth::empty(db_log.log_ref().log, root_digest(b"root0")))
+        let cold = db_log.heads().birth(&db_log.db, logkeeper_contract::Birth::empty(root_digest(b"root0")))
             .await.unwrap();
         let Sealed::Hot { head, writer } = db_log.heads().seal(
             logkeeper_contract::SealEnvelope::new(&db_log.log_ref(), cold.version, Next::Open { checkpoint: None, last_allowed: None }),
@@ -4799,7 +4799,7 @@ mod tests {
         ).database(db);
         let cold = db_log.heads().birth(
             &db_log.db,
-            logkeeper_contract::Birth::empty(db_log.log_ref().log, root_digest(b"root0")),
+            logkeeper_contract::Birth::empty(root_digest(b"root0")),
         ).await.unwrap();
         let Sealed::Hot { head: first, writer: w1 } = db_log.heads().seal(
             logkeeper_contract::SealEnvelope::new(&db_log.log_ref(), cold.version, Next::Open { checkpoint: None, last_allowed: None }),
@@ -5064,7 +5064,7 @@ mod tests {
             ).database(Uuid::from_u128(908))
         };
         let cold = log.heads().birth(
-            &log.db, logkeeper_contract::Birth::empty(log.log_ref().log, root_digest(b"root0")),
+            &log.db, logkeeper_contract::Birth::empty(root_digest(b"root0")),
         ).await.unwrap();
         let Sealed::Hot { head, writer } = log.heads().seal(
             logkeeper_contract::SealEnvelope::new(&log.log_ref(), cold.version, Next::Open { checkpoint: None, last_allowed: None }),
@@ -5114,7 +5114,7 @@ mod tests {
         ).database(db);
 
         let cold = db_log.heads().birth(
-            &db_log.db, logkeeper_contract::Birth::empty(db_log.log_ref().log, root_digest(b"root0")),
+            &db_log.db, logkeeper_contract::Birth::empty(root_digest(b"root0")),
         ).await.unwrap();
         let Sealed::Hot { head: first, writer: w1 } = db_log.heads().seal(
             logkeeper_contract::SealEnvelope::new(&db_log.log_ref(), cold.version, Next::Open { checkpoint: None, last_allowed: None }),
@@ -5206,7 +5206,7 @@ mod tests {
         ).database(db);
 
         let cold = db_log.heads().birth(
-            &db_log.db, logkeeper_contract::Birth::empty(db_log.log_ref().log, root_digest(b"root0")),
+            &db_log.db, logkeeper_contract::Birth::empty(root_digest(b"root0")),
         ).await.unwrap();
         let Sealed::Hot { head: h1, writer: w1 } = db_log.heads().seal(
             logkeeper_contract::SealEnvelope::new(&db_log.log_ref(), cold.version, Next::Open { checkpoint: None, last_allowed: None }),
@@ -5319,7 +5319,7 @@ mod tests {
         .database(db);
         let cold = db_log
             .heads()
-            .birth(&db_log.db, logkeeper_contract::Birth::empty(db_log.log_ref().log, root_digest(b"root0")))
+            .birth(&db_log.db, logkeeper_contract::Birth::empty(root_digest(b"root0")))
             .await
             .unwrap();
         let Sealed::Hot { head: first, writer: w1 } = db_log

@@ -484,7 +484,7 @@ impl SealedRestore {
 #[cfg(test)]
 pub(crate) mod tests {
     use logkeeper_contract::{
-        BatchSeal, ClusterId, FeedKey, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn, Member, NodeId,
+        BatchSeal, ClusterId, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn, Member, NodeId,
         Predecessor, SegmentGenesis, Signer, Zone, chain_base, plain_root, root_digest,
     };
 
@@ -510,7 +510,7 @@ pub(crate) mod tests {
                 owner: logkeeper_testkit::test_group("pool"),
                 log: LogId(7),
             },
-            feed_key: FeedKey::new(b"db-7".to_vec()).unwrap(),
+
             writer: [1; 32],
             writer_node: NodeId(1),
             segment_key: signer.public_key(),

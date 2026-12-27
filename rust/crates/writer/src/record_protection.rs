@@ -353,7 +353,7 @@ mod tests {
     #[tokio::test]
     async fn non_restored_control_frame_carrying_restore_digest_is_quarantined_and_still_punctured() {
         use logkeeper_contract::{
-            AcceptedPage, BatchSeal, CommitBound, FeedKey, Key32, KeeperId, LOG_FORMAT, Member,
+            AcceptedPage, BatchSeal, CommitBound, Key32, KeeperId, LOG_FORMAT, Member,
             NO_ROOT, NodeId, PositionState, Predecessor, Record as KeeperRecord, Replication, SealedRun, SegState,
             SegmentGenesis, SegmentRef, Signer, StateRound, Zone, chain_base, chain_step, plain_root, seal_record_payload,
         };
@@ -396,7 +396,7 @@ mod tests {
             writer_binding: logkeeper_testkit::unbound_writer(),
             format: LOG_FORMAT,
             admission: 0, quiet_ms: 0,
-            feed_key: FeedKey::for_log(log_ref.log),
+
             log_ref,
             writer: [1; 32],
             writer_node: NodeId(1),

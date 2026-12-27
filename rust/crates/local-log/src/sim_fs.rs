@@ -93,7 +93,7 @@ struct Disk {
     stop_rename: Option<usize>,
     stats: SimFsStats,
     /// The disk before each change since the recording began.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(test, feature = "sim"))]
     images: Option<Vec<Arc<SimFs>>>,
 }
 
@@ -113,7 +113,7 @@ impl Disk {
 
     /// Every change to names, bytes or barriers calls this first.
     fn before_change(&mut self) {
-        #[cfg(any(test, feature = "test-support"))]
+        #[cfg(any(test, feature = "sim"))]
         if self.images.is_some() {
             let image = Arc::new(SimFs(Mutex::new(self.image())));
             self.images.get_or_insert_default().push(image);
@@ -162,13 +162,13 @@ impl SimFs {
     }
 
     /// Keep the disk image before each change from here on.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(test, feature = "sim"))]
     pub fn record_images(&self) {
         self.disk().images = Some(Vec::new());
     }
 
     /// The images kept so far, in order.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(test, feature = "sim"))]
     pub fn images(&self) -> Vec<Arc<Self>> {
         self.disk().images.clone().unwrap_or_default()
     }

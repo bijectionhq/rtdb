@@ -1,6 +1,8 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod disposal_step;
 
+#[cfg(test)]
+use rtdb_log::unborn::ReservedFeedKey;
 use std::{collections::BTreeMap, sync::Arc};
 
 use logkeeper_contract::{Checkpoint, Head, Cause, Versioned};
@@ -1361,7 +1363,7 @@ async fn the_reserving_pool_forgets_a_birth_that_another_pool_of_its_domain_fenc
         let child = records.placed(&cell, &fences, db).await.unwrap();
         let slot = logkeeper::locator::head_key(&log_address::log_ref(&child));
         let receipt = rtdb_log::unborn::RetireUnborn {
-            child, feed_key: logkeeper_contract::FeedKey::new(b"abandoned".to_vec()).unwrap(), reservation: [1; 32], decision: [2; 32],
+            child, feed_key: ReservedFeedKey::new(b"abandoned".to_vec()).unwrap(), reservation: [1; 32], decision: [2; 32],
         }.receipt();
         let bucket = rtdb_keys::memory::register_bucket("heads");
         bucket.put_if(&slot, receipt.bytes().into(), logkeeper::Condition::Absent).await.unwrap();

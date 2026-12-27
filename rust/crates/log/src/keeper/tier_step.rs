@@ -1,4 +1,4 @@
-//! Keeper placement, pipeline limits and the budget for a held read.
+//! Keeper placement, pipeline limits and the keeper call budget.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -12,8 +12,8 @@ pub open spec fn depth(configured: Option<usize>, inherited: usize) -> usize {
     match configured { None => inherited, Some(n) => n }
 }
 
-pub open spec fn fits(call: int, hold: int, deadline: int) -> bool {
-    call + hold <= deadline
+pub open spec fn fits(call: int, deadline: int) -> bool {
+    call <= deadline
 }
 }
 
@@ -53,10 +53,10 @@ pub(crate) const fn store_seconds(first: u32, second: u32) -> u64 {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == fits(call as int, hold as int, deadline as int),
+    ensures out == fits(call as int, deadline as int),
 ))]
-pub(crate) const fn transport_covers(call: u128, hold: u128, deadline: u128) -> bool {
-    call <= deadline && hold <= deadline - call
+pub(crate) const fn transport_covers(call: u128, deadline: u128) -> bool {
+    call <= deadline
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

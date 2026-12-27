@@ -720,7 +720,7 @@ async fn a_loss_renews_its_reader_grant_only_later_and_also_after_the_fence() {
 mod tenures {
     use rtdb_keys::generation::{GenerationEvidence, GenerationKey};
     use logkeeper_contract::{
-        Checkpoint, CheckpointEvidence, ClusterId, FeedKey, FenceCertificate, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn, Member, NodeId, PositionState, Predecessor, ScopeId,
+        Checkpoint, CheckpointEvidence, ClusterId, FenceCertificate, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn, Member, NodeId, PositionState, Predecessor, ScopeId,
         SegmentGenesis, SegmentRef, SignedPosition, Signer as SegmentSigner, Stamps,
         ZERO_NONCE, Zone,
     };
@@ -756,7 +756,7 @@ mod tenures {
             format: LOG_FORMAT,
             admission: 0, quiet_ms: 0,
             log_ref: log_ref.clone(),
-            feed_key: FeedKey::default(),
+
             writer: [1; 32],
             writer_node: NodeId(2),
             writer_binding: unbound_writer(),

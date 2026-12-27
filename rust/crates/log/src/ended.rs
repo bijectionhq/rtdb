@@ -1,6 +1,8 @@
 //! The witnesses collection takes that a database's log has ended: in a drop, for its disposal, or in a declared loss
 //! that names a successor, for the release of its roots.
 
+#[cfg(test)]
+use rtdb_frame_evidence::unborn::ReservedFeedKey;
 use logkeeper_contract::{EndCause, Head, Lsn, ReadResult, Cause, SealedCut, Versioned};
 use rtdb_domain::placement::DbRef;
 use rtdb_store::register::{Cell, Db};
@@ -408,12 +410,11 @@ mod tests {
 
     #[test]
     fn an_unborn_end_requires_the_expected_retirement_receipt() {
-        use logkeeper_contract::FeedKey;
 
         let db = Uuid::from_u128(1);
         let request = RetireUnborn {
             child: crate::memory::named("cell", "pool").db(db),
-            feed_key: FeedKey::new(b"reserved".to_vec()).unwrap(),
+            feed_key: ReservedFeedKey::new(b"reserved".to_vec()).unwrap(),
             reservation: [1; 32],
             decision: [2; 32],
         };
@@ -427,7 +428,7 @@ mod tests {
         let other_cell = crate::memory::named("other", "pool").db(db);
         assert_eq!(LogEnded::from_unborn_receipt(&other_cell, &receipt).unwrap_err().code.name, NOT_ENDED);
 
-        let other_feed = RetireUnborn { feed_key: FeedKey::new(b"other".to_vec()).unwrap(), ..request.clone() };
+        let other_feed = RetireUnborn { feed_key: ReservedFeedKey::new(b"other".to_vec()).unwrap(), ..request.clone() };
         let decoded = UnbornFenceReceipt::decode(&other_feed.receipt().bytes()).unwrap();
         assert_eq!(LogEnded::retired_unborn(&request, &decoded).unwrap_err().code.name, NOT_ENDED);
     }

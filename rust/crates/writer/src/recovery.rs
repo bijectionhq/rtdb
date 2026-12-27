@@ -360,7 +360,7 @@ fn check_covering_header(
     if let Some((cut, cp)) = root && cut.segment == *id {
         let prior = cp.genesis();
         if prior.base != *base || &prior.members != members
-            || !prior.log_ref.same_log(&genesis.log_ref) || prior.feed_key != genesis.feed_key
+            || !prior.log_ref.same_log(&genesis.log_ref)
             || seal.as_ref().is_some_and(|s| !VerifiedSeal::for_checkpoint(s, cp, *end))
         { return Err(invalid()); }
     }

@@ -86,10 +86,8 @@ pub struct RangeId {
     pub birth_view: u64,
 }
 
-/// Cursor within one Logkeeper LKVIEW-v1 range.
-///
-/// `at` is Logkeeper's opaque position in that range (e.g. owner cursor / exact source vector).
-/// Logkeeper numbers successor sub-streams from 1; RTDB never assumes 0 and never synthesises `at`.
+/// RTDB's continuation for a selection of databases.
+/// The live reader binds each WAL position to the incarnation of the store that issued it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RangeCursor {
@@ -1232,10 +1230,13 @@ impl PoolFeedVerifier {
         Ok(true)
     }
 
-    /// Refuses a seal that does not verify, or that is of another feed than `feed_key`.
-    pub fn verify_seal(&self, feed_key: &[u8], genesis: &SegmentGenesis, seal: &BatchSeal) -> ReadResult<VerifiedSeal> {
+    /// Resolve selection independently of the signed Logkeeper genesis.
+    pub async fn birth_feed_key(&self, db: &DbRef) -> ReadResult<Vec<u8>> {
+        self.log.database(db.db).birth_feed_key().await
+    }
+
+    pub fn verify_seal(&self, genesis: &SegmentGenesis, seal: &BatchSeal) -> ReadResult<VerifiedSeal> {
         self.verify_genesis(genesis)?;
-        if feed_key != genesis.feed_key.as_bytes() { return Err(Cause::Corrupted); }
         VerifiedSeal::verify(genesis, seal).map_err(|_| Cause::Corrupted)
     }
 
@@ -1243,11 +1244,10 @@ impl PoolFeedVerifier {
         &self,
         current: Option<Head>,
         prior: Option<VerifiedSeal>,
-        feed_key: &[u8],
         genesis: &Arc<SegmentGenesis>,
         seal: &BatchSeal,
     ) -> ReadResult<SealStep> {
-        let target = self.verify_seal(feed_key, genesis, seal)?;
+        let target = self.verify_seal(genesis, seal)?;
         let segment_id = target.end().segment;
         if let Some(step) = non_hot_seal_step(&current, segment_id, seal) {
             return Ok(step);

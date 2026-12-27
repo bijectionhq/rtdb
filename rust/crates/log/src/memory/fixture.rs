@@ -578,7 +578,7 @@ mod keeper_cell_tests {
         ).unwrap();
         let log = cell.handle(1);
         let db = log_named(&cell, 1);
-        let born = log.birth(&db, Birth::empty(db.log, [1; 32])).await.unwrap();
+        let born = log.birth(&db, Birth::empty([1; 32])).await.unwrap();
         let sealed = log.seal(SealEnvelope::new(&db, born.version, Next::Open {
             checkpoint: None, last_allowed: None,
         })).await.unwrap();
@@ -628,7 +628,7 @@ mod keeper_cell_tests {
         for (database, micros, issued_ms) in [(1, 0, 1), (2, 5_000, 5)] {
             cell.set_time(micros);
             let db = log_named(&cell, database);
-            let born = log.birth(&db, Birth::empty(db.log, [1; 32])).await.unwrap();
+            let born = log.birth(&db, Birth::empty([1; 32])).await.unwrap();
             let head = log.seal(logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_head();
             let Head::Open { genesis, .. } = head.value else { panic!("expected an open head") };
             assert_eq!(genesis.issued_ms(), issued_ms);
@@ -675,7 +675,7 @@ mod keeper_cell_tests {
         let db = log_named(&cell, 1);
         let hot = |version| logkeeper_contract::SealEnvelope::new(&db, version, Next::Open { checkpoint: None, last_allowed: None });
         let first = cell.handle(1);
-        let born = first.birth(&db, Birth::empty(db.log, [1; 32])).await.unwrap();
+        let born = first.birth(&db, Birth::empty([1; 32])).await.unwrap();
         let (mut head, mut writer) = first.seal(hot(born.version)).await.unwrap().into_parts();
         let mut handles = vec![first];
         for node in 2..8 {

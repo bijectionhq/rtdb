@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use logkeeper_contract::{
-    BatchSeal, Birth, Checkpoint, CheckpointEvidence, Clock, ClockBounds, Digest32, EndCause, Ending, FeedKey,
+    BatchSeal, Birth, Checkpoint, CheckpointEvidence, Clock, ClockBounds, Digest32, EndCause, Ending,
     FenceCertificate, Head, HeadReads, HeadVersion, Heads, EvidenceVerifier, LogId, LogRef, LossCertificate, LossEvidence, Lsn, Maintenance, NamedCheckpoint, Next, QuorumFenceOutcome, ReadResult, Cause, ResealFailed,
     ScopeId, SealEnvelope, SealSends, SealSettlement, Sealed, SealedCut, SegmentGenesis, SegmentId, SegmentKeyObservationError, SegmentKeyRetirement, SegmentKeys, SegmentReads, SegmentRef, UnknownCause, Versioned, WriteFailure, WriteResult, Writer, root_digest,
 };
@@ -1259,12 +1259,6 @@ impl DatabaseLog {
         self.view.maintenance.fence(segment).await
     }
 
-    /// [`Self::fence`] with the signatures of a quorum that itself holds the end. A certificate that is stored as the only
-    /// evidence of a park needs them, because it must still stand once every keeper is gone.
-    pub async fn fence_requiring_holders(&self, segment: &SegmentRef) -> WriteResult<FenceCertificate> {
-        self.admit_fence(segment)?;
-        self.view.maintenance.fence(segment).await
-    }
 
     fn admit_fence(&self, segment: &SegmentRef) -> ReadResult<()> {
         match database_scope_w31_step::fence_request(self.owns(segment), segment.consistent()) {
@@ -2073,7 +2067,7 @@ impl DatabaseLog {
 
     /// The end of a restore's segment, with the certificate that its receipt keeps as the evidence of the later park.
     async fn restore_end(&self, segment: &SegmentRef) -> Result<(Lsn, Digest32, FenceCertificate)> {
-        let certificate = self.fence_requiring_holders(segment).await.map_err(restore_fence_refused)?;
+        let certificate = self.fence(segment).await.map_err(restore_fence_refused)?;
         let (end, chain) = fenced_end(self.verifier.as_ref(), segment, certificate.clone())?;
         Ok((end, chain, certificate))
     }
@@ -2994,12 +2988,11 @@ impl DatabaseLog {
         self.update_annex(open).await
     }
 
-    async fn birth_feed_key(&self) -> WriteResult<FeedKey> {
+    pub async fn birth_feed_key(&self) -> ReadResult<Vec<u8>> {
         let Some(lookup) = self.scoped_heads().and_then(|registers| registers.feed_keys()) else {
-            return Ok(FeedKey::for_log(log_address::log_id(self.db.db)));
+            return Ok(self.db.db.as_bytes().to_vec());
         };
-        let key = lookup.feed_key(&self.db).await.map_err(crate::scoped_head::read_error)?;
-        FeedKey::new(key).ok_or_else(|| Cause::InvalidBasis.into())
+        lookup.feed_key(&self.db).await.map_err(crate::scoped_head::read_error)
     }
 
     /// Creates a database on the birth root that `root` refers to. The caller stored the root object first. A birth stands at
@@ -3013,18 +3006,9 @@ impl DatabaseLog {
     pub async fn create_with_deadlines(
         &self, root: Bytes, annex: impl Into<crate::scoped_head::BirthAnnex>,
     ) -> WriteResult<Versioned<Head>> {
-        let annex = annex.into();
-        let feed_key = self.birth_feed_key().await?;
-        self.create_with_feed_key(root, annex, feed_key).await
-    }
-
-    /// Creates a reserved fork with the immutable feed key admitted by PrepareFork.
-    pub async fn create_with_feed_key(
-        &self, root: Bytes, annex: impl Into<crate::scoped_head::BirthAnnex>, feed_key: FeedKey,
-    ) -> WriteResult<Versioned<Head>> {
         let crate::scoped_head::BirthAnnex { row_deadlines, standing } = annex.into();
         let annex = HeadAnnex { row_deadlines, control: Control::standing(standing), ..HeadAnnex::default() }.encode()?;
-        self.heads().birth(&self.db, Birth { annex, opaque_root_digest: root_digest(&root), feed_key }).await
+        self.heads().birth(&self.db, Birth { annex, opaque_root_digest: root_digest(&root) }).await
     }
 
     /// A suspended park may carry a writer seal instead of the fence.
@@ -3747,7 +3731,7 @@ mod history_holding_tests {
         ).database(db);
 
         let cold = log_p.heads().birth(
-            &log_p.db, Birth::empty(log_id(log_p.db.db), root_digest(b"root0")),
+            &log_p.db, Birth::empty(root_digest(b"root0")),
         ).await.unwrap();
         let Sealed::Hot { head: first, writer: w1 } = log_p.heads().seal(
             SealEnvelope::new(&log_p.log_ref(), cold.version, Next::Open { checkpoint: None, last_allowed: None }),
@@ -3823,7 +3807,7 @@ mod history_holding_tests {
         // Create a real chain of open heads (cold=0 -> first=1 -> hot=2) so `LiveSegmentReachability`
         // and `retire_pre_barrier_keys` run against real installed heads.
         let cold = db_log.heads().birth(
-            &db_log.db, Birth::empty(log_id(db_log.db.db), root_digest(b"root0")),
+            &db_log.db, Birth::empty(root_digest(b"root0")),
         ).await.unwrap();
         let Sealed::Hot { head: first, writer: _w1 } = db_log.heads().seal(
             SealEnvelope::new(&db_log.log_ref(), cold.version, Next::Open { checkpoint: None, last_allowed: None }),
@@ -4046,7 +4030,7 @@ mod history_holding_tests {
         ).database(db);
 
         let cold = log_no_port.heads().birth(
-            &log_no_port.db, Birth::empty(log_id(log_no_port.db.db), root_digest(b"root0")),
+            &log_no_port.db, Birth::empty(root_digest(b"root0")),
         ).await.unwrap();
         let Sealed::Hot { head: hot, writer: _ } = log_no_port.heads().seal(
             SealEnvelope::new(&log_no_port.log_ref(), cold.version, Next::Open { checkpoint: None, last_allowed: None }),
@@ -4133,7 +4117,7 @@ mod history_holding_tests {
         ).database(db);
 
         let cold = db_log.heads().birth(
-            &db_log.db, Birth::empty(log_id(db_log.db.db), root_digest(b"root0")),
+            &db_log.db, Birth::empty(root_digest(b"root0")),
         ).await.unwrap();
         let Sealed::Hot { head: first, writer: w1 } = db_log.heads().seal(
             SealEnvelope::new(&db_log.log_ref(), cold.version, Next::Open { checkpoint: None, last_allowed: None }),

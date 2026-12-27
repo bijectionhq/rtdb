@@ -16,6 +16,8 @@ mod look_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod told_end;
 
+#[cfg(test)]
+use rtdb_log::unborn::ReservedFeedKey;
 use logkeeper::{Objects, RegisterError, locator::head_key};
 use logkeeper_contract::{Head, ReadResult, Cause, Versioned};
 use rtdb_domain::{names::{CellName, DomainName, PoolName}, placement::{DbRef, PoolId, Scope}};
@@ -322,7 +324,7 @@ fn report(found: std::result::Result<Found, String>, named: NamedPlace) -> Looke
 #[cfg(test)]
 mod tests {
     use bytes::Bytes;
-    use logkeeper_contract::{DurablePoint, EndCause, FeedKey, HeadVersion, Lsn, SealedCut};
+    use logkeeper_contract::{DurablePoint, EndCause, HeadVersion, Lsn, SealedCut};
     use rtdb_log::{EvidenceDigest, head_annex::Control, succession::{SplitChild, Succession, Successor}};
 
     use super::*;
@@ -385,7 +387,7 @@ mod tests {
     #[test]
     fn what_cannot_be_read_or_names_another_database_is_no_end() {
         let fence = |n: u128| UnbornFenceReceipt {
-            child: asked(n).0, feed_key: FeedKey::new(b"key".to_vec()).unwrap(), reservation: [1; 32], decision: [2; 32],
+            child: asked(n).0, feed_key: ReservedFeedKey::new(b"key".to_vec()).unwrap(), reservation: [1; 32], decision: [2; 32],
         }.bytes();
         let look = |bytes: &[u8]| report(read(&asked(7), bytes), NamedPlace::default());
         assert_eq!(look(&fence(7)), Looked { report: HeadReport::NeverBorn, exit_code: 11 });
@@ -403,7 +405,7 @@ mod tests {
     #[test]
     fn only_a_signed_birth_of_the_asked_database_exits_with_zero() {
         let fence = |n: u128| UnbornFenceReceipt {
-            child: asked(n).0, feed_key: FeedKey::new(b"key".to_vec()).unwrap(), reservation: [1; 32], decision: [2; 32],
+            child: asked(n).0, feed_key: ReservedFeedKey::new(b"key".to_vec()).unwrap(), reservation: [1; 32], decision: [2; 32],
         }.bytes();
         assert_eq!(read_birth(&asked(7), &fence(7)), BirthLook::NeverBorn);
         for bytes in [fence(8), Vec::new(), b"rtdb/head-current/v9".to_vec()] {

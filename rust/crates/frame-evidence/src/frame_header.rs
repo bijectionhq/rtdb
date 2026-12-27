@@ -635,7 +635,7 @@ mod tests {
 
     fn verified_test_opening(mut header: FrameHeader, at: Lsn) -> crate::frame_facts::VerifiedOpening {
         use logkeeper_contract::{
-            ClusterId, LogId, LogRef, ScopeId, FeedKey, KeeperId, LOG_FORMAT, Member, NodeId, PlainBatch,
+            ClusterId, LogId, LogRef, ScopeId, KeeperId, LOG_FORMAT, Member, NodeId, PlainBatch,
             GroupId, OwnerGroup, Predecessor, Signer, Zone, chain_base, plain_root,
         };
 
@@ -645,7 +645,7 @@ mod tests {
             format: LOG_FORMAT,
             admission: 0, quiet_ms: 0,
             log_ref: LogRef { cluster: ClusterId::new("cell").unwrap(), owner: GroupId::new(ScopeId::new("domain").unwrap(), OwnerGroup::new("pool").unwrap()), log: LogId(1) },
-            feed_key: FeedKey::for_log(LogId(1)),
+
             writer: [1; 32],
             writer_node: NodeId(1),
             segment_key: signer.public_key(),

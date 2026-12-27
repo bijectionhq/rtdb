@@ -125,7 +125,7 @@ mod tests {
         (scope, log)
     }
 
-    fn birth(log: &LogRef) -> Birth { Birth::empty(log.log, root_digest(b"served")) }
+    fn birth(log: &LogRef) -> Birth { Birth::empty(root_digest(b"served")) }
 
     #[tokio::test]
     async fn no_log_is_born_before_its_row() {

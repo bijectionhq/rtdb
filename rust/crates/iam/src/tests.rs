@@ -223,8 +223,7 @@ fn each_bucket_denies_every_unconditional_put_of_its_registers() {
     }
     let policy = section(None, "log_bucket");
     let address = log_ref("d1");
-    let group = logkeeper_contract::GroupRef { cluster: address.cluster, owner: address.owner };
-    for key in [logkeeper::locator::directory_head_key(&group), logkeeper::locator::directory_delta_key(&group, 1)] {
+    for key in [logkeeper::locator::head_key(&address), logkeeper::locator::segment_inventory_key(&address)] {
         let denied = |request: &[(&str, &str)]| !s3_decisions(&policy, "s3:PutObject", &format!("{LOG}/{key}"), request).is_empty();
         assert!(denied(&[("aws:SecureTransport", "true")]), "{key}");
         assert!(!denied(&[("aws:SecureTransport", "true"), ("s3:if-match", "etag")]), "{key}");

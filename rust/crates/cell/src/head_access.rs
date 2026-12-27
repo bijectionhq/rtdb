@@ -925,7 +925,7 @@ impl HeadAccess {
         match &observed.head.value {
             Head::Open { genesis, .. } => {
                 let seal = log.latest_seal_from(observed).await.map_err(keeper_refusal)?;
-                Ok(Some((genesis.feed_key.as_bytes().to_vec(), seal.map(|seal| (Arc::new(genesis.clone()), seal)))))
+                Ok(self.birth_feed_key(database).await?.map(|key| (key, seal.map(|seal| (Arc::new(genesis.clone()), seal)))))
             }
             Head::Sealed { .. } | Head::Ended { .. } => Ok(self.birth_feed_key(database).await?.map(|key| (key, None))),
         }
@@ -1104,6 +1104,8 @@ impl HeadAccess {
 pub struct SealHistoryRead(DatabaseLog);
 
 impl SealHistoryRead {
+    pub async fn birth_feed_key(&self) -> logkeeper_contract::ReadResult<Vec<u8>> { self.0.birth_feed_key().await }
+
     pub fn address(&self) -> &DbRef { &self.0.db }
 
     pub async fn page(

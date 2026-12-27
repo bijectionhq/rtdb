@@ -20,7 +20,7 @@ use std::{
 use logkeeper::{
     CALL_TIMEOUT, KeeperDirectory, KeeperPort, KeeperSet, Log, LogConfig, NODE_BUCKETS, NodePorts, Objects,
 };
-use logkeeper_contract::{EvidenceVerifier, KeyDigest, LocalSingleKeeperVerifier, MAX_ADVANCE_HOLD_MS, Member, Cause, Replication, SegmentKeys, Zone};
+use logkeeper_contract::{EvidenceVerifier, KeyDigest, LocalSingleKeeperVerifier, Member, Cause, Replication, SegmentKeys, Zone};
 use rtdb_domain::{names::CellName, placement::{PoolId, Scope}};
 
 use crate::log_address;
@@ -75,15 +75,12 @@ impl Scale {
 
 /// The longest [`LogConfig::call_timeout`] a tier accepts: 5 s, Logkeeper's own bound, because an operator who changes
 /// the keeper admission waits that long for a call in flight. It also keeps a held read inside the transport's deadline:
-/// Logkeeper's client gives a held advance read up to
-/// [`MAX_ADVANCE_HOLD_MS`] of hold and then `call_timeout` (`KeeperIo::call_within`), and the keeper transport ends any
-/// call after [`CALL_TIMEOUT`]; past this bound a held read the keeper answers late would end as a transport
-/// timeout rather than as the keeper's answer.
+/// The keeper transport must cover one bounded request.
 pub const MAX_CALL_TIMEOUT: Duration = Duration::from_secs(logkeeper_law::LONGEST_CALL_SECS as u64);
 
 const _: () = assert!(
-    tier_step::transport_covers(MAX_CALL_TIMEOUT.as_millis(), MAX_ADVANCE_HOLD_MS as u128, CALL_TIMEOUT.as_millis()),
-    "a held read and its call end before the keeper transport ends them",
+    tier_step::transport_covers(MAX_CALL_TIMEOUT.as_millis(), CALL_TIMEOUT.as_millis()),
+    "a keeper call ends before the keeper transport ends them",
 );
 
 /// Why [`LogTier::new`] refuses its configuration.
@@ -314,6 +311,18 @@ impl LogTier {
     pub fn monotonic(&self) -> &dyn logkeeper_effects::Monotonic { self.ports.monotonic.as_ref() }
 
     pub(crate) fn quiet(&self) -> Duration { self.config.quiet }
+
+    pub fn static_keepers(&self) -> Vec<logkeeper_contract::KeeperId> {
+        let placement = match &self.keepers {
+            KeeperBoundary::Reader(reader) => &reader.placement,
+            KeeperBoundary::Standard { placement, .. } => placement,
+            KeeperBoundary::LocalSingleKeeper { .. } => return Vec::new(),
+        };
+        match placement {
+            Placement::Static(members) => members.iter().map(|member| member.keeper).collect(),
+            Placement::Hints(_) => Vec::new(),
+        }
+    }
 
     pub fn scoped_heads(&self) -> Arc<ScopedHeadRegisters> { Arc::clone(&self.registers) }
 

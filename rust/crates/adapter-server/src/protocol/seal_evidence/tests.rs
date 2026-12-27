@@ -28,7 +28,7 @@ pub fn genesis(signer: &Signer, base: u64, predecessor: Predecessor) -> SegmentG
         format: LOG_FORMAT,
         admission: 0, quiet_ms: 0,
         log_ref: LogRef { cluster: ClusterId::new("cell").unwrap(), owner: logkeeper_testkit::test_group("pool"), log: LogId(7) },
-        feed_key: logkeeper_contract::FeedKey::for_log(LogId(7)),
+
         writer: [1; 32],
         writer_node: NodeId(1),
         segment_key: signer.public_key(),
@@ -295,7 +295,6 @@ pub fn created_birth_evidence(
         owner: logkeeper_testkit::test_group(pool),
         log: LogId(u128::from_be_bytes(database)),
     };
-    genesis.feed_key = logkeeper_contract::FeedKey::for_log(genesis.log_ref.log);
     let genesis = logkeeper_testkit::bind_writer(genesis);
     let opening = FrameOpening {
         header: FrameHeader::Genesis { segment: genesis.id(),
@@ -321,7 +320,6 @@ pub fn birth_evidence(
     let signer = Signer::generate().unwrap();
     let mut genesis = genesis(&signer, 1, empty());
     genesis.log_ref.log = LogId(u128::from_be_bytes(child));
-    genesis.feed_key = logkeeper_contract::FeedKey::for_log(genesis.log_ref.log);
     let genesis = logkeeper_testkit::bind_writer(genesis);
     let opening = FrameOpening {
         header: FrameHeader::Genesis { segment: genesis.id(),

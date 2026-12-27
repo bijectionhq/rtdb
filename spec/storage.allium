@@ -213,7 +213,12 @@
 -- An uncertain publication stops the attachment until reopening. An unselected staging file cannot advance its state.
 -- Simulated journal files retain open handles across rename and revoke them on crash.
 -- File sync retains content and directory sync retains names. A crash may retain a torn tail.
--- Logkeeper classifies each physical append or replacement as held, refused or unknown independently of earlier attempts, on real and simulated media.
+-- Family, installation and attachment journals share the LocalLog decision log with a distinct installation for each kind.
+-- Each journal decision advances one ordinal and a checkpoint covers the current tip.
+-- A lost barrier reply stops further publication until recovery determines the exact outcome.
+-- The local log uses Logkeeper's default 64 MiB free space floor and its bounded key storage.
+-- On a simulated installation RTDB checks each complete tail row and discards an incomplete final append before resuming.
+-- The simulated database and Logkeeper share one fault disk and publish their namespaces under one creation claim.
 -- RTDB preserves the exact installation, incarnation, position and digest for settlement after recovery, including when a held reply could not be delivered.
 -- Retired evidence cannot establish exclusion. Physical settlement cannot authorize a lost logical answer.
 -- Only Logkeeper interprets and injects faults into its private staging files.

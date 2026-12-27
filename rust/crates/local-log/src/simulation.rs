@@ -9,6 +9,7 @@ mod simulation_step;
 mod simulation_w41_step;
 
 // The host mount is flat. An empty file stands for the images directory, even if it loses every image.
+const SITE: &str = "rtdb/site";
 const IMAGE_PREFIX: &str = "images-";
 
 /// Called when every task of the log waits. It ends the earliest wait of the clock that the log was opened with.
@@ -40,10 +41,10 @@ impl Simulation {
     pub fn memory(&self) -> &LocalMemory { &self.memory }
 
     /// Whether the keeper's disk or an image has `bytes` in it, also in space that a crash could bring back.
-    pub fn holds(&self, bytes: &[u8]) -> bool { self.memory.disk().scan_all_files_for(bytes).is_some() }
+    pub fn holds(&self, bytes: &[u8]) -> bool { self.memory.disk().finds(bytes) }
 
     pub fn present(&self) -> io::Result<bool> {
-        let names = self.memory.disk().companions()?;
+        let names = self.memory.disk().list(SITE, "", None, usize::MAX)?;
         Ok(simulation_step::is_published(names.len(), names.iter().any(|name| name == CREATING)))
     }
 
@@ -51,25 +52,25 @@ impl Simulation {
 
     pub fn create(&self) -> io::Result<Site> {
         let disk = self.memory.disk();
-        let session = disk.try_lock_companions().ok_or(AlreadyOpen)?;
-        let names = disk.companions()?;
+        let session = disk.try_lock(SITE).ok_or(AlreadyOpen)?;
+        let names = disk.list(SITE, "", None, usize::MAX)?;
         if names.iter().any(|name| simulation_w41_step::is_foreign(name == IMAGES, name == CREATING, name.starts_with(IMAGE_PREFIX))) {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
         let creator = self.opened(self.memory.begin_creation(&session, CREATING)?);
         for name in self.names()? { self.remove(&name)?; }
-        disk.put_companion(IMAGES, &[])?;
-        creator.site(session)
+        disk.put(SITE, IMAGES, &[])?;
+        creator.site(Arc::new(session))
     }
 
     pub fn open(&self) -> io::Result<Site> {
         let disk = self.memory.disk();
-        let session = disk.try_lock_companions().ok_or(AlreadyOpen)?;
+        let session = disk.try_lock(SITE).ok_or(AlreadyOpen)?;
         let recovered = self.opened(self.memory.recover_publication(&session, CREATING)?);
-        if !disk.companions()?.iter().any(|name| name == IMAGES) {
+        if !disk.list(SITE, "", None, usize::MAX)?.iter().any(|name| name == IMAGES) {
             return Err(io::ErrorKind::NotFound.into());
         }
-        recovered.site(session)
+        recovered.site(Arc::new(session))
     }
 
     fn site(&self, session: Session) -> io::Result<Site> {
@@ -84,25 +85,28 @@ impl Files for Simulation {
     fn guard_images(&self) -> io::Result<Session> { self.turns.guard() }
 
     fn put(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
-        self.memory.disk().put_companion(&format!("{IMAGE_PREFIX}{name}"), bytes)
+        self.memory.disk().put(SITE, &format!("{IMAGE_PREFIX}{name}"), bytes).map_err(Into::into)
     }
 
     fn get(&self, name: &str) -> io::Result<Vec<u8>> {
-        self.memory.disk().read_companion(&format!("{IMAGE_PREFIX}{name}"))
+        self.memory.disk().read(SITE, &format!("{IMAGE_PREFIX}{name}"))?.ok_or_else(|| io::ErrorKind::NotFound.into())
     }
 
     fn names(&self) -> io::Result<Vec<String>> {
-        Ok(self.memory.disk().companions()?.into_iter().filter_map(|name| {
+        Ok(self.memory.disk().list(SITE, "", None, usize::MAX)?.into_iter().filter_map(|name| {
             name.strip_prefix(IMAGE_PREFIX).map(str::to_owned)
         }).collect())
     }
 
-    fn remove(&self, name: &str) -> io::Result<()> { self.memory.disk().remove_companion(&format!("{IMAGE_PREFIX}{name}")) }
+    fn remove(&self, name: &str) -> io::Result<()> {
+        self.memory.disk().remove(SITE, &format!("{IMAGE_PREFIX}{name}"))?;
+        self.memory.disk().sync(SITE)
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use logkeeper_keeper::SimDiskFaults;
+    use logkeeper_local::{DiskFaults, FaultDisk, SimDisk};
 
     use super::*;
 
@@ -117,15 +121,15 @@ mod tests {
         Ok(())
     }
 
-    fn cut_power() -> SimDiskFaults {
-        SimDiskFaults { enabled: true, power_loss_ppm: 1_000_000, ..SimDiskFaults::calm() }
+    fn cut_power() -> DiskFaults {
+        DiskFaults { power_loss: 1000, ..DiskFaults::NONE }
     }
 
     #[test]
     fn a_cut_before_the_creation_barrier_leaves_an_unpublished_site() -> io::Result<()> {
-        let simulation = Simulation::over(LocalMemory::new(1, SimDiskFaults::calm()));
+        let disk = Arc::new(FaultDisk::new(1, DiskFaults::NONE));
+        let simulation = Simulation::over(LocalMemory::on(disk.clone()));
         let other = Simulation::over(simulation.memory().clone());
-        let disk = simulation.memory().disk();
         let site = simulation.create()?;
         assert_eq!(other.create().err().unwrap().kind(), io::ErrorKind::ResourceBusy);
         assert_eq!(site.created().unwrap_err().kind(), io::ErrorKind::PermissionDenied);
@@ -137,7 +141,7 @@ mod tests {
         assert!(other.present().is_err());
         drop(site);
         disk.crash();
-        disk.set_faults(SimDiskFaults::calm());
+        disk.set_faults(DiskFaults::NONE);
 
         assert_eq!(other.open().err().unwrap().kind(), io::ErrorKind::NotFound);
         let site = other.create()?;
@@ -154,15 +158,15 @@ mod tests {
 
     #[test]
     fn reopening_settles_an_uncertain_creation_and_an_image_write_can_lose_power() -> io::Result<()> {
-        let simulation = Simulation::over(LocalMemory::new(2, SimDiskFaults::calm()));
-        let disk = simulation.memory().disk();
+        let disk = Arc::new(FaultDisk::new(2, DiskFaults::NONE));
+        let simulation = Simulation::over(LocalMemory::on(disk.clone()));
         let site = simulation.create()?;
         initialize_keeper(&site)?;
         site.files.put("root", b"before")?;
-        disk.set_faults(SimDiskFaults { enabled: true, fail_before_sync_ppm: 1_000_000, ..SimDiskFaults::calm() });
+        disk.set_faults(DiskFaults { failed_sync: 1000, ..DiskFaults::NONE });
         assert!(site.created().is_err());
         drop(site);
-        disk.set_faults(SimDiskFaults::calm());
+        disk.set_faults(DiskFaults::NONE);
 
         let site = simulation.open()?;
         disk.set_faults(cut_power());
@@ -170,7 +174,7 @@ mod tests {
         assert!(disk.lost_power());
         drop(site);
         disk.crash();
-        disk.set_faults(SimDiskFaults::calm());
+        disk.set_faults(DiskFaults::NONE);
         assert_eq!(simulation.open()?.files.get("root")?, b"before");
         assert!(!simulation.holds(b"after"));
         Ok(())

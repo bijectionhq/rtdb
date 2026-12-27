@@ -1369,7 +1369,7 @@ mod tests {
     /// The sealed birth of `child` as a branch of `parent`, with the digest of a filter or without one.
     fn branch_birth(parent: Db, child: Db, filter: Option<[u8; 32]>) -> Vec<u8> {
         use logkeeper_contract::{
-            BatchSeal, FeedKey, KeeperId, LOG_FORMAT, Lsn, Member, Predecessor, Replication, SegmentGenesis,
+            BatchSeal, KeeperId, LOG_FORMAT, Lsn, Member, Predecessor, Replication, SegmentGenesis,
             Signer, StoreIncarnation, Zone, chain_base, plain_root,
         };
         use {rtdb_frame_evidence::frame_header::{FrameCoordinates, FrameHeader, FrameOpening}, rtdb_history::lineage::{Audience, AudienceSalt, Birth, ForkOrigin, ForkPoint, ForkedBirth}};
@@ -1384,7 +1384,7 @@ mod tests {
         let genesis = logkeeper_testkit::bind_writer(SegmentGenesis {
             writer_binding: logkeeper_testkit::unbound_writer(),
             format: LOG_FORMAT, admission: 0, quiet_ms: 0,
-            feed_key: FeedKey::for_log(log_ref.log), log_ref,
+            log_ref,
             writer: [1; 32], writer_node: logkeeper_contract::NodeId(1), segment_key: signer.public_key(),
             base: Lsn(1), predecessor: Predecessor::Empty { opaque_root_digest: [3; 32] }, members, nonce: 1,
             last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),

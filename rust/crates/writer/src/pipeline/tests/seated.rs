@@ -7819,7 +7819,7 @@ async fn a_replaced_writer_refuses_to_judge_its_restores_by_a_successors_head() 
 
 /// The evidence of one restore record under two seals of its batch, the second signed at a later commit.
 fn rival_restore_evidence() -> [rtdb_log::sealed_frame::SealedRestore; 2] {
-    use logkeeper_contract::{FeedKey, KeeperId, LOG_FORMAT, Member, SegmentGenesis, Signer, Zone, chain_base, plain_root};
+    use logkeeper_contract::{KeeperId, LOG_FORMAT, Member, SegmentGenesis, Signer, Zone, chain_base, plain_root};
     use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, HeaderCommitment, RestoredControlFields, RestoredRecordOpening, hiding_digest, record_leaf, restore_open_salt};
     use rtdb_log::{sealed_frame::{SealedFrames, SealedRestore}, writer_seal::WriterSeal};
 
@@ -7828,7 +7828,7 @@ fn rival_restore_evidence() -> [rtdb_log::sealed_frame::SealedRestore; 2] {
     let log_ref = log_address::log_ref(&rtdb_log::memory::named("cell", "pool").db(Uuid::from_u128(7)));
     let genesis = logkeeper_testkit::bind_writer(SegmentGenesis {
         writer_binding: logkeeper_testkit::unbound_writer(),
-        format: LOG_FORMAT, admission: 0, quiet_ms: 0, feed_key: FeedKey::for_log(log_ref.log), log_ref, writer: [1; 32],
+        format: LOG_FORMAT, admission: 0, quiet_ms: 0, log_ref, writer: [1; 32],
         writer_node: NodeId(1), segment_key: signer.public_key(), base: at, predecessor: Predecessor::Empty { opaque_root_digest: logkeeper_contract::NO_ROOT },
         members: (1..=3).map(|id| Member {
             keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap(),

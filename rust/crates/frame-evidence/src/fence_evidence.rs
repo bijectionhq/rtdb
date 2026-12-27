@@ -4,6 +4,8 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fence_evidence_w29_step;
 
+#[cfg(test)]
+use crate::unborn::ReservedFeedKey;
 use logkeeper_contract::{Checkpoint, CheckpointEvidence, DurablePoint, EvidenceVerifier};
 
 use crate::{certificate::Invalid, unborn::UnbornFenceReceipt};
@@ -280,7 +282,7 @@ impl VerifiedFence {
 mod tests {
     use super::*;
     use logkeeper_contract::{
-        ClusterId, ED25519, FeedKey, FenceCertificate, GroupId, IdentitySignature, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn, Member, NO_ROOT, NodeId,
+        ClusterId, ED25519, FenceCertificate, GroupId, IdentitySignature, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn, Member, NO_ROOT, NodeId,
         OwnerGroup, Predecessor, ScopeId, SegmentGenesis, Signer, StoreIncarnation, Zone,
     };
     use rtdb_domain::placement::{PoolId, Scope};
@@ -295,7 +297,7 @@ mod tests {
             format: LOG_FORMAT,
             admission: 0, quiet_ms: 0,
             log_ref: log_ref.clone(),
-            feed_key: FeedKey::for_log(log_ref.log),
+
             writer: [1; 32],
             writer_node: NodeId(1),
             writer_binding: IdentitySignature::new(Vec::new(), ED25519, Vec::new()).unwrap(),
@@ -419,7 +421,7 @@ mod tests {
                 cell: name("cell").try_into().unwrap(),
                 pool: PoolId::new(name("domain").try_into().unwrap(), name("pool").try_into().unwrap()),
             }.db(uuid::Uuid::from_u128(7)),
-            feed_key: FeedKey::new(b"reserved".to_vec()).unwrap(),
+            feed_key: ReservedFeedKey::new(b"reserved".to_vec()).unwrap(),
             reservation: [1; 32],
             decision: [2; 32],
         };

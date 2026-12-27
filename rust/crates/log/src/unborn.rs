@@ -3,7 +3,8 @@
 //! A birth and a retirement race on the one head slot of the database, and each is a create-only write there, so one of them
 //! wins for good. Logkeeper answers the loser of a birth with `Exists` and knows nothing more of it.
 
-use logkeeper_contract::{Digest32, FeedKey, HeadRecord};
+pub use rtdb_frame_evidence::unborn::ReservedFeedKey;
+use logkeeper_contract::{Digest32, HeadRecord};
 use rtdb_domain::placement::DbRef;
 
 /// What stands in the head slot of a database that was retired unborn. Nothing replaces it.
@@ -13,7 +14,7 @@ pub use rtdb_frame_evidence::unborn::UnbornFenceReceipt;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RetireUnborn {
     pub child: DbRef,
-    pub feed_key: FeedKey,
+    pub feed_key: ReservedFeedKey,
     pub reservation: Digest32,
     pub decision: Digest32,
 }

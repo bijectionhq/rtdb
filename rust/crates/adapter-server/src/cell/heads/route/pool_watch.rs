@@ -501,7 +501,7 @@ impl PoolWatch {
             let birth = rtdb_log::sealed_frame::SealedBirth::decode(birth_bytes).map_err(|_| incomplete())?;
             if !pool_watch_step::accepts_birth(
                 log_address::names(&birth.witness.genesis.log_ref, &change.db),
-                birth.witness.genesis.feed_key.as_bytes() == change.feed_key.as_ref(),
+                birth.witness.genesis.log_ref.owner == log_address::log_ref(&change.db).owner,
             ) {
                 return Err(incomplete());
             }
@@ -744,7 +744,7 @@ async fn advance_cursor(
 ) -> Reply<Option<proto::PoolWatchHead>> {
     let observed = observed_head(change);
     verifier.verify_head(&change.db, &observed).map_err(unverified)?;
-    if !opens_feed(&observed.head.value, &change.feed_key) {
+    if verifier.birth_feed_key(&change.db).await.map_err(unverified)? != change.feed_key.as_ref() {
         return Err(incomplete());
     }
     let end = match &change.kind {
@@ -776,10 +776,6 @@ fn observed_head(change: &FeedChange) -> HeadProjection {
     )
 }
 
-/// Whether an open head writes to the feed that the change came by.
-fn opens_feed(head: &Head, feed_key: &[u8]) -> bool {
-    !matches!(head, Head::Open { genesis, .. } if genesis.feed_key.as_bytes() != feed_key)
-}
 
 /// Moves the cursor to a head that was linked to it.
 fn take_head(state: &mut proto::PoolWatchDatabaseCursor, head: &proto::PoolWatchHead, lost: bool) -> Reply<()> {
@@ -801,7 +797,7 @@ async fn take_seal(
     state: &mut proto::PoolWatchDatabaseCursor,
 ) -> Reply<Option<()>> {
     let Some((genesis, seal)) = &change.seal else { return Ok(Some(())) };
-    let advance = match seal_step(verifier, state, &change.feed_key, genesis, seal).await? {
+    let advance = match seal_step(verifier, state, genesis, seal).await? {
         SealStep::Wait => return Ok(None),
         SealStep::Advance => true,
         SealStep::Duplicate => false,
@@ -859,7 +855,6 @@ fn links_head(
 pub(super) async fn seal_step(
     verifier: &PoolFeedVerifier,
     state: &proto::PoolWatchDatabaseCursor,
-    feed_key: &[u8],
     genesis: &Arc<SegmentGenesis>,
     seal: &BatchSeal,
 ) -> Reply<SealStep> {
@@ -868,9 +863,9 @@ pub(super) async fn seal_step(
     let step = match cursor_head(verifier, &db, state)? {
         // The follower was told what a declared loss gave up, so a verified seal of that log adds nothing.
         // The log's keepers are not asked, because they may be what was lost.
-        Some(HeldHead::Lost) => verifier.verify_seal(feed_key, genesis, seal).map(|_| SealStep::Duplicate),
-        Some(HeldHead::Stands(head)) => verifier.check_seal_step(Some(head), prior, feed_key, genesis, seal).await,
-        None => verifier.check_seal_step(None, prior, feed_key, genesis, seal).await,
+        Some(HeldHead::Lost) => verifier.verify_seal(genesis, seal).map(|_| SealStep::Duplicate),
+        Some(HeldHead::Stands(head)) => verifier.check_seal_step(Some(head), prior, genesis, seal).await,
+        None => verifier.check_seal_step(None, prior, genesis, seal).await,
     };
     step.map_err(|error| match pool_watch_step::seal_failure(
         matches!(&error, rtdb_log::physical::Cause::Corrupted),

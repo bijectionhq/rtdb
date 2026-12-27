@@ -224,6 +224,13 @@ fn lock(path: &Path) -> io::Result<Session> {
     locked(file.try_lock(), file)
 }
 
+// A journal's outer directory owns cache exclusion. Keep its inner site shared
+// so a family successor can take the image turn and fence an earlier writer.
+fn journal_session(path: &Path) -> io::Result<Session> {
+    let file = private_file().open(path)?;
+    locked(file.try_lock_shared(), file)
+}
+
 fn locked(result: Result<(), TryLockError>, file: File) -> io::Result<Session> {
     match result {
         Ok(()) => Ok(Arc::new(file)),
@@ -312,10 +319,14 @@ pub(crate) fn open_journal(path: &Path, kind: Kind, exclusive: bool) -> io::Resu
 }
 
 /// Makes an empty site under an existing parent, or empties one whose creation was interrupted.
-pub fn create(path: &Path) -> io::Result<Site> {
+pub fn create(path: &Path) -> io::Result<Site> { create_site(path, lock) }
+
+pub(crate) fn create_journal_log(path: &Path) -> io::Result<Site> { create_site(path, journal_session) }
+
+fn create_site(path: &Path, session: fn(&Path) -> io::Result<Session>) -> io::Result<Site> {
     let claim = Claim::acquire(path, Profile::Standalone)?;
     let path = claim.path.clone();
-    let session = lock(&path.join(LOCK))?;
+    let session = session(&path.join(LOCK))?;
     let image_turn = lock(&path.join(IMAGE_LOCK))?;
     claim.clear()?;
     private_dir(&path.join(IMAGES))?;
@@ -324,7 +335,11 @@ pub fn create(path: &Path) -> io::Result<Site> {
 }
 
 /// Holds the published site for one session.
-pub fn open(path: &Path) -> io::Result<Site> {
+pub fn open(path: &Path) -> io::Result<Site> { open_site(path, lock) }
+
+pub(crate) fn open_journal_log(path: &Path) -> io::Result<Site> { open_site(path, journal_session) }
+
+fn open_site(path: &Path, session: fn(&Path) -> io::Result<Session>) -> io::Result<Site> {
     let path = path.canonicalize()?;
     require_ready(&path, Profile::Standalone)?;
     // The host checks both parts of the site. Logkeeper validates the log's contents.
@@ -332,7 +347,7 @@ pub fn open(path: &Path) -> io::Result<Site> {
         let name = match part { Part::Log => LOG, Part::Images => IMAGES };
         return Err(io::Error::new(io::ErrorKind::NotFound, format!("the database has no {name} directory")));
     }
-    let session = lock(&path.join(LOCK))?;
+    let session = session(&path.join(LOCK))?;
     let image_turn = lock(&path.join(IMAGE_LOCK))?;
     require_ready(&path, Profile::Standalone)?;
     // Neither an interrupted creation nor a retired root may return after this opening.

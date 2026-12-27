@@ -3,7 +3,7 @@ use rtdb_record_payload::{RecordKeys, RecordPayload, record_object};
 use rtdb_unit_store::unit::{self, UnitHeader};
 use std::sync::Arc;
 use logkeeper_contract::{
-    BatchSeal, ClusterId, FeedKey, GroupId, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn, Member, NodeId, OwnerGroup,
+    BatchSeal, ClusterId, GroupId, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn, Member, NodeId, OwnerGroup,
     PlainBatch, Predecessor, ScopeId, SegmentGenesis, Signer, chain_base, plain_root,
 };
 use rtdb_keys::names::LineageId;
@@ -178,7 +178,7 @@ async fn puncturing_a_record_unmakes_its_salt_and_a_successor_preserves_survivor
     let log_ref = LogRef { cluster: ClusterId::new("cell").unwrap(), owner: GroupId::new(ScopeId::new("domain").unwrap(), OwnerGroup::new("pool").unwrap()), log: LogId(1) };
     let genesis = SegmentGenesis {
         writer_binding: logkeeper_contract::IdentitySignature::new(Vec::new(), logkeeper_contract::ED25519, Vec::new()).unwrap(),
-        format: LOG_FORMAT, admission: 0, quiet_ms: 0, feed_key: FeedKey::for_log(log_ref.log), log_ref, writer: [1; 32], writer_node: NodeId(1),
+        format: LOG_FORMAT, admission: 0, quiet_ms: 0, log_ref, writer: [1; 32], writer_node: NodeId(1),
         segment_key: signer.public_key(), base: Lsn(1), predecessor: Predecessor::Empty { opaque_root_digest: logkeeper_contract::root_digest(b"birth root") },
         members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: logkeeper_contract::Zone::new(format!("euw1-az{id}")).unwrap(), store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(id)) }).collect(),
         nonce: 1,

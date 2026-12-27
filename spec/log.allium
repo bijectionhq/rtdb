@@ -279,18 +279,16 @@
 -- The peer certificate must name the requested keeper.
 -- The authenticated pool determines genesis, append, beacon and prefix trim authority within its storage domain.
 -- A caller of another pool of the same cell and domain may read, describe, fence, repair and retire the key of a covered segment.
--- A covered drop retires only the key. RTDB requests every physical release from its recorded duties (KeeperRelease in reclamation.allium).
--- RTDB checks that the duty belongs to the database, that the pool owns the keepers and that each requested keeper is a distinct member of that genesis.
--- Only Logkeeper admits the physical release, checking the owning pool and both regions for the segment named by the request.
--- NotAdmitted leaves the row untouched even when no member was requested.
--- An admitted attempt includes any fence and second drop required by a keeper, and returns all member outcomes to RTDB.
--- The pool feed admits its own data pool and data pools of the same cell and storage domain.
--- The authenticated pool and the stream scope each carry the domain, and owners compare the two domains before answering advance demand.
--- The client checks every advance page entry's genesis pool domain.
--- Read, Tail, held Tail, Replay, ReplayCursor and Routes preserve the keeper's typed refusal.
--- The shipped cell passes every registered data pool to the keeper advance directory.
--- The keeper role may read and conditionally write those pool directory prefixes.
--- Keepers provision the epoch-zero directory head and the empty zone root by create-only writes.
+-- Trimming through a verified checkpoint and disposing an ended log return signed retirement receipts.
+-- RTDB verifies the receipt against the log and leaves any outstanding duties in its ledger.
+-- RTDB reads the WAL of each keeper for the authenticated pool with read_keeper_commits.
+-- Each cursor binds the pool and each keeper's store incarnation and exclusive sequence.
+-- A replaced store or a gap requires resetting from heads before continuity may be asserted again.
+-- A page can move past rows that commit nothing.
+-- A notification names the announcing seal, which may commit a batch earlier than its own end.
+-- The reader checks the batch covering that position against the log's committed bound and signed genesis.
+-- Only RTDB's birth catalog supplies the immutable feed key for selecting that database.
+-- Keepers provision the empty zone root by create-only writes.
 -- A denied store operation refuses definitively with its operation and object.
 -- RTDB reports Logkeeper's storage denial and its own store's denial as the one storage permission refusal, which is never retried.
 -- A port that returns an RTDB store denial to Logkeeper keeps it a typed denial, never an unreachable or absent read.
@@ -836,9 +834,8 @@ entity LogTier {
         open implies store_timeout_ms > 0 and lane_bytes > 0 and append_memory > lane_bytes
     }
 
-    invariant HeldReadEndsWithTheKeepersAnswer {
-        -- Logkeeper holds an advance read for up to 20 s (MAX_ADVANCE_HOLD_MS) and then allows the call timeout, under its keeper transport's 30 s per call.
-        -- A tier's keeper call timeout is at most 10 s, so a held read ends with the keeper's answer, never with a transport timeout.
+    invariant KeeperCallsAreBounded {
+        -- A keeper commit read returns immediately and RTDB schedules the next poll.
         open implies call_timeout_ms <= 10000
     }
 }

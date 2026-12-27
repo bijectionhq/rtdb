@@ -42,7 +42,7 @@
 -- Control-plane subsystem: class-based registers, Standing in the head annex, LifecycleDesk
 -- receipt idempotence, passive LifecycleActs over Seats and PoolHeads, DueRunner with
 -- NodeDueExecutor, MembershipAgent and the published PoolView's three-valued lookups, the pool membership log, restore with writer epoch handoff,
--- fork filters (MAX_FORK_FILTER_ENTRIES = 64), row deadlines, suspension, LKVIEW-v1 pool feed,
+-- fork filters (MAX_FORK_FILTER_ENTRIES = 64), row deadlines, suspension, keeper WAL polling,
 -- and due-queue ownership: only the current queue partition holder reconciles and fires its invitations under claims.
 -- Heads decodes up to 1024 distinct database identities and answers in request order.
 -- A fork-filter opening is addressed by the child database's identity.
@@ -1134,7 +1134,7 @@ entity PoolFeed {
     replayed_without_skip: Boolean
 
     invariant NoSilentGapOnReplay {
-        -- Amendment 11 (LKVIEW-v1): replay never skips [at, keeper_floor); a gap sets needs_reset explicitly.
+        -- Amendment 11: replay never skips [at, keeper_floor); a gap sets needs_reset explicitly.
         replayed_without_skip or position.needs_reset
     }
 }
@@ -1191,7 +1191,8 @@ entity FollowedDatabase {
 }
 
 entity NodeAdvanceReads {
-    -- The keeper advance reads one node shares among its pool-feed subscribers (Bijection audit 7 S10).
+    -- Each live pool selection polls keeper WAL positions with a bounded wait between reads.
+    -- Database selection uses the feed key stored in the RTDB birth record.
     -- The owner holds the read and answers it on its own append (Logkeeper's held AdvancePosition): nothing polls a tail.
     held_reads_per_owner_cursor: Integer
     head_reads_per_advance: Integer
@@ -3565,7 +3566,7 @@ rule MembershipGossipShipsLogEntries {
 }
 
 rule PoolFeedExpandDrainedSuccessors {
-    -- Amendment 11 (LKVIEW-v1): a range closes only on a terminal Successors page, and a merge successor starts only after every intersecting predecessor is drained.
+    -- Amendment 11: a range closes only on a terminal Successors page, and a merge successor starts only after every intersecting predecessor is drained.
     when: SuccessorsExpanded(feed, next_cursors)
     requires: not feed.position.needs_reset
         and (for c in feed.position.cursors: c.closed implies c.drained)
@@ -3596,7 +3597,7 @@ rule PoolFeedLosslessRepairOrReset {
     -- Stop at the first exact link into the notification. A missing page waits, a bad link refuses.
     -- Page boundaries do not change the answer and the position gap bounds the number of accepted batches.
     -- Reusing that cursor after examined work is a malformed keeper response and the owner releases no page.
-    -- Amendment 11 (LKVIEW-v1): when a cursor falls behind keeper_floor, repair replays from exact cursor position or signals explicit Reset on gap.
+    -- Amendment 11: when a cursor falls behind keeper_floor, repair replays from exact cursor position or signals explicit Reset on gap.
     when: PoolFeedRepaired(feed, gap_encountered)
     requires: feed.keeper_floor >= 0
 

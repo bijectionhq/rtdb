@@ -1,7 +1,7 @@
 //! What goes wrong, and how often.
 use std::time::Duration;
 
-use logkeeper_keeper::SimDiskFaults;
+use rtdb_embedded::DiskFaults as LocalFaults;
 
 /// A chance in thousandths.
 #[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
@@ -40,20 +40,16 @@ pub struct DiskFaults {
 }
 
 impl DiskFaults {
-    pub(crate) fn on_disk(self) -> SimDiskFaults {
-        SimDiskFaults {
-            enabled: self != Self::default(),
-            fail_before_write_ppm: self.failed_write.0,
-            fail_partial_write_ppm: self.torn_write.0,
-            fail_before_sync_ppm: self.failed_sync.0,
-            fail_on_read_ppm: self.failed_read.0,
-            misdirected_io_ppm: self.misdirected.0,
-            power_loss_ppm: self.power_loss.0,
-            crash_tear_tail_ppm: self.crash_tears.0,
-            crash_reorder_ppm: self.crash_reorders.0,
-            gray_slow_ppm: self.slow.0,
-            slow_delay_us: u64::try_from(self.slow_by.as_micros()).unwrap_or(u64::MAX),
-            ..SimDiskFaults::calm()
+    pub(crate) fn on_disk(self) -> LocalFaults {
+        LocalFaults {
+            failed_write: self.failed_write.0,
+            partial_write: self.torn_write.0,
+            failed_sync: self.failed_sync.0,
+            failed_read: self.failed_read.0,
+            misdirected: self.misdirected.0,
+            power_loss: self.power_loss.0,
+            torn_by_crash: self.crash_tears.0,
+            reordered_by_crash: self.crash_reorders.0,
         }
     }
 }
@@ -102,9 +98,9 @@ mod tests {
 
     #[test]
     fn a_calm_disk_has_no_fault_and_a_chance_ends_at_a_thousand() {
-        assert_eq!(DiskFaults::default().on_disk(), SimDiskFaults::calm());
+        assert_eq!(DiskFaults::default().on_disk(), LocalFaults::NONE);
         assert_eq!(PerMille::new(1000), Some(PerMille::ALWAYS));
         assert_eq!(PerMille::new(1001), None);
-        assert!(FaultProfile::rough().disk.on_disk().enabled);
+        assert_ne!(FaultProfile::rough().disk.on_disk(), LocalFaults::NONE);
     }
 }

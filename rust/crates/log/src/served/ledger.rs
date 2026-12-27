@@ -379,7 +379,7 @@ mod tests {
                     owner: logkeeper_testkit::test_group("p"),
                     log: LogId(7),
                 },
-                feed_key: logkeeper_contract::FeedKey::default(),
+
                 writer: [1; 32],
                 writer_node: logkeeper_contract::NodeId(2),
                 writer_binding: [0; 32],

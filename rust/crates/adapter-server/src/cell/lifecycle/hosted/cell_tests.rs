@@ -1,5 +1,6 @@
 //! Hosted lifecycle API tests over [`LifecycleDesk`] and a mock [`ActDispatcher`].
 
+use rtdb_log::unborn::ReservedFeedKey;
 use rtdb_cell_records::standing::ReceiptKey;
 use std::sync::Arc;
 
@@ -84,7 +85,6 @@ impl ActDispatcher for RecordingDispatcher {
                 child, parent, writer_epoch: 1, pool: pool.clone(), birth_bytes: Vec::new(),
             }),
             LifecycleAct::DiscardFork { child, order, target } => {
-                use logkeeper_contract::FeedKey;
                 use rtdb_domain::placement::{DbRef, PoolId};
                 use rtdb_frame_evidence::unborn::UnbornFenceReceipt;
                 let fence = UnbornFenceReceipt {
@@ -93,7 +93,7 @@ impl ActDispatcher for RecordingDispatcher {
                         pool: PoolId::new("domain".to_owned().try_into().unwrap(), pool.as_str().to_owned().try_into().unwrap()),
                         db: child.0,
                     },
-                    feed_key: FeedKey::new(rtdb_log::feed_key::at_birth(&target.feed_key, child.0)).unwrap(),
+                    feed_key: ReservedFeedKey::new(rtdb_log::feed_key::at_birth(&target.feed_key, child.0)).unwrap(),
                     reservation: order.reservation, decision: order.decision,
                 };
                 Ok(LifecycleOutcome::ForkDiscarded { child, pool: pool.clone(), fence: ForkDiscardFence::Unborn(fence.bytes()) })
