@@ -17,6 +17,17 @@ pub enum ForkEnd {
     Lost { successor: [u8; 16], surviving_prefix: Option<crate::data::v1::Cut> },
 }
 
+fn end_cause(cause: crate::data::v1::refusal::GoneCause) -> route::Cause {
+    use crate::data::v1::refusal::GoneCause;
+    match cause {
+        GoneCause::Dropped => route::Cause::Dropped,
+        GoneCause::Ended => route::Cause::Ended,
+        GoneCause::Lost => route::Cause::Lost,
+        GoneCause::Rebound => route::Cause::Rebound,
+        GoneCause::Unspecified => route::Cause::Unspecified,
+    }
+}
+
 impl ForkRequest {
     /// An expiry certificate is a reply to the resolution read alone.
     /// A refusal, including a missing reservation on Attach, is never that certificate.
@@ -46,13 +57,7 @@ impl ForkRequest {
         ) {
             return Err(Invalid::Identity.anomaly());
         }
-        let cause = match GoneCause::try_from(end.cause).map_err(|_| malformed())? {
-            GoneCause::Dropped => route::Cause::Dropped,
-            GoneCause::Ended => route::Cause::Ended,
-            GoneCause::Lost => route::Cause::Lost,
-            GoneCause::Rebound => route::Cause::Rebound,
-            GoneCause::Unspecified => route::Cause::Unspecified,
-        };
+        let cause = end_cause(GoneCause::try_from(end.cause).map_err(|_| malformed())?);
         let Some(target) = route::ending(cause, end.rescope).map_err(|()| malformed())? else {
             return Ok(ForkEnd::Spent);
         };
@@ -118,11 +123,12 @@ impl ForkReservationQuery {
 /// For an ended head the caller still authenticates its birth against the parent cut.
 pub fn verify(order: DiscardOrder<'_>, receipt: ForkDiscarded) -> Result<(Digests, Fence)> {
     let expected = order.digests();
-    if order.cell.is_empty() || order.pool.is_empty()
-        || receipt.cell != order.cell || receipt.pool != order.pool
-        || receipt.database_id.as_ref() != order.child || receipt.feed_key.as_ref() != order.feed_key
-        || receipt.reservation.as_ref() != expected.reservation || receipt.decision.as_ref() != expected.decision
-    {
+    if !route::receipt_matches(
+        (order.cell.is_empty(), order.pool.is_empty()),
+        (receipt.cell == order.cell, receipt.pool == order.pool),
+        (receipt.database_id.as_ref() == order.child, receipt.feed_key.as_ref() == order.feed_key),
+        (receipt.reservation.as_ref() == expected.reservation, receipt.decision.as_ref() == expected.decision),
+    ) {
         return Err(Invalid::Identity.anomaly());
     }
     let fence = receipt.fence.ok_or_else(|| Invalid::Malformed.anomaly())?;

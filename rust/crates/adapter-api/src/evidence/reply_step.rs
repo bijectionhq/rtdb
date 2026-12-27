@@ -141,6 +141,17 @@ pub(super) fn unrecorded_refusal(recorded: bool, reason: bool, effect: i32, noth
     }
 }
 
+/// Nonapplication settles the key only if the writer judged the refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if raw is NotApplied && !judged { Refusal::MayHaveApplied } else { raw },
+))]
+pub(super) fn writer_effect(raw: Refusal, judged: bool) -> Refusal {
+    match raw {
+        Refusal::NotApplied if !judged => Refusal::MayHaveApplied,
+        other => other,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -185,6 +196,16 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn only_a_writer_judgment_confirms_nonapplication() {
+        assert_eq!(super::writer_effect(Refusal::NotApplied, false), Refusal::MayHaveApplied);
+        assert_eq!(super::writer_effect(Refusal::NotApplied, true), Refusal::NotApplied);
+        for raw in [Refusal::Malformed, Refusal::NothingAppended, Refusal::MayHaveApplied] {
+            assert_eq!(super::writer_effect(raw, false), raw);
+            assert_eq!(super::writer_effect(raw, true), raw);
         }
     }
 

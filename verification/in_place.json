@@ -117,6 +117,7 @@
         "rtdb_adapter_api::evidence::fork_discard::route::ending": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
         "rtdb_adapter_api::evidence::fork_discard::route::named": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
         "rtdb_adapter_api::evidence::fork_discard::route::query": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+        "rtdb_adapter_api::evidence::fork_discard::route::receipt_matches": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
         "rtdb_adapter_api::evidence::fork_discard::route::replay_child": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
         "rtdb_adapter_api::evidence::fork_discard::route::successor": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
         "rtdb_adapter_api::evidence::lineage::lineage_w41_step::claim_of": "rust/crates/adapter-api/src/evidence/lineage/lineage_w41_step.rs",
@@ -208,6 +209,7 @@
         "rtdb_adapter_api::evidence::reply_step::seal_is_whole": "rust/crates/adapter-api/src/evidence/reply_step.rs",
         "rtdb_adapter_api::evidence::reply_step::unrecorded_refusal": "rust/crates/adapter-api/src/evidence/reply_step.rs",
         "rtdb_adapter_api::evidence::reply_step::unsigned_header": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "rtdb_adapter_api::evidence::reply_step::writer_effect": "rust/crates/adapter-api/src/evidence/reply_step.rs",
         "rtdb_adapter_api::evidence::request::request_step::unsigned_flag": "rust/crates/adapter-api/src/evidence/request/request_step.rs",
         "rtdb_adapter_api::evidence::request::request_step::unsigned_lease": "rust/crates/adapter-api/src/evidence/request/request_step.rs",
         "rtdb_adapter_api::evidence::request::request_step::whole_key": "rust/crates/adapter-api/src/evidence/request/request_step.rs",
@@ -514,6 +516,12 @@
         "rtdb_adapter_api::typed_step::wkb_within_limit": "rust/crates/adapter-api/src/typed_step.rs"
       },
       "controls": {
+        "a_discard_receipt_omits_the_decision_binding": {
+          "function": "rtdb_adapter_api::evidence::fork_discard::route::receipt_matches",
+          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "find": "&& child && feed && reservation && decision\n",
+          "replace": "&& child && feed && reservation\n"
+        },
         "a_head_from_the_future_passes": {
           "function": "rtdb_adapter_api::evidence::observation::Asked::judge",
           "file": "rust/crates/adapter-api/src/evidence/observation.rs",
@@ -687,6 +695,12 @@
           "file": "rust/crates/adapter-api/src/evidence/observation.rs",
           "find": "let Some(at) = observed_at else { return Err(Stale::Undated) };",
           "replace": "let Some(at) = observed_at else { return Ok(()) };"
+        },
+        "an_unjudged_refusal_settles_the_key": {
+          "function": "rtdb_adapter_api::evidence::reply_step::writer_effect",
+          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "find": "Refusal::NotApplied if !judged => Refusal::MayHaveApplied,",
+          "replace": "Refusal::NotApplied if !judged => Refusal::NotApplied,"
         },
         "another_challenge_passes": {
           "function": "rtdb_adapter_api::evidence::observation::Asked::judge",

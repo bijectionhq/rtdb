@@ -88,42 +88,44 @@ impl Evidence {
     }
 
     pub fn decision(self) -> Decision {
-        use data_wire::refusal::Reason;
-        let Self { route, error, reply, .. } = self;
-        match route {
-            Route::RetryUnverifiable => {
-                let metadata = error.filter(|e| e.kind == error_wire::ErrorKind::ConflictRetryUnverifiable as i32);
-                let body = match reply.and_then(|reply| reply.reason) {
-                    Some(Reason::RetryUnverifiable(decision)) => Some(decision.position),
-                    _ => None,
-                };
-                Decision::RetryUnverifiable(step::receipt_position(metadata.map(|e| e.receipt_position), body))
-            }
-            Route::Unavailable => Decision::Unavailable,
-            Route::KeyMissing => Decision::KeyMissing,
-            Route::PreExchange => error.map_or(Decision::Unanswered, admit_metadata),
-            Route::ReplyEffect => match reply {
-                Some(reply) => match &reply.reason {
-                    Some(Reason::RetryAnotherPlace(_)) => Decision::RetryAnotherPlace,
-                    Some(Reason::KeyExpired(_) | Reason::RetryHistoryLost(_)) => Decision::KeyExpired,
-                    _ => Decision::UnsettledDetail(reply),
-                },
-                None => Decision::Unanswered,
-            },
-            Route::UndoneDetailMissing => Decision::UndoneDetailMissing { different: reply.is_some() },
-            Route::Body | Route::BodyOrRoot => match reply {
-                Some(reply) => Decision::Body(Detail { reply, root: step::body_root(route, error) }),
-                None => Decision::Unanswered,
-            },
-            Route::Unanswered => Decision::Unanswered,
+        match (self.route, self.error, self.reply) {
+            (Route::RetryUnverifiable, error, reply) => retry_decision(error, reply),
+            (Route::Unavailable, _, _) => Decision::Unavailable,
+            (Route::KeyMissing, _, _) => Decision::KeyMissing,
+            (Route::PreExchange, Some(error), _) => admit_metadata(error),
+            (Route::ReplyEffect, _, Some(reply)) => detail_effect(reply),
+            (Route::UndoneDetailMissing, _, reply) => Decision::UndoneDetailMissing { different: reply.is_some() },
+            (route @ (Route::Body | Route::BodyOrRoot), error, Some(reply)) =>
+                Decision::Body(Detail { reply, root: step::body_root(route, error) }),
+            (Route::Unanswered, _, _) | (Route::PreExchange, None, _)
+            | (Route::ReplyEffect | Route::Body | Route::BodyOrRoot, _, None) => Decision::Unanswered,
         }
+    }
+}
+
+fn retry_decision(error: Option<error_wire::Error>, reply: Option<data_wire::Refusal>) -> Decision {
+    use data_wire::refusal::Reason;
+    let metadata = error.filter(|e| e.kind == error_wire::ErrorKind::ConflictRetryUnverifiable as i32);
+    let body = match reply.and_then(|reply| reply.reason) {
+        Some(Reason::RetryUnverifiable(decision)) => Some(decision.position),
+        _ => None,
+    };
+    Decision::RetryUnverifiable(step::receipt_position(metadata.map(|e| e.receipt_position), body))
+}
+
+fn detail_effect(reply: data_wire::Refusal) -> Decision {
+    use data_wire::refusal::Reason;
+    match &reply.reason {
+        Some(Reason::RetryAnotherPlace(_)) => Decision::RetryAnotherPlace,
+        Some(Reason::KeyExpired(_) | Reason::RetryHistoryLost(_)) => Decision::KeyExpired,
+        _ => Decision::UnsettledDetail(reply),
     }
 }
 
 /// Admit an already decoded metadata error, including a root fallback supplied
 /// with a detail. Closed keys and terminal forks precede ordinary effect admission.
 pub fn admit_metadata(error: error_wire::Error) -> Decision {
-    use error_wire::{ErrorKind as Kind, OutcomeEffect as Effect};
+    use error_wire::ErrorKind as Kind;
     let Ok(kind) = Kind::try_from(error.kind) else { return Decision::Unanswered };
     match step::key_failure(kind == Kind::ConflictRetryUnverifiable, kind == Kind::ConflictRetryAnotherPlace, key_is_closed(&error)) {
         step::KeyFailure::Unverifiable => return Decision::RetryUnverifiable(error.receipt_position),
@@ -131,6 +133,11 @@ pub fn admit_metadata(error: error_wire::Error) -> Decision {
         step::KeyFailure::Expired => return Decision::KeyExpired,
         step::KeyFailure::Inspect => {},
     }
+    admitted_effect(kind, error)
+}
+
+fn admitted_effect(kind: error_wire::ErrorKind, error: error_wire::Error) -> Decision {
+    use error_wire::{ErrorKind as Kind, OutcomeEffect as Effect};
     let Ok(effect) = Effect::try_from(error_effect(&error)) else { return Decision::Unanswered };
     let unresolved = matches!(kind, Kind::Unspecified | Kind::UnavailableOutcomeUnknown |
         Kind::InterruptedEquivocated | Kind::InterruptedCompletionUnknown);

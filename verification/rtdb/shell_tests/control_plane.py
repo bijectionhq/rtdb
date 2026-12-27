@@ -1812,9 +1812,9 @@ class ControlPlaneShellTests(ShellCase):
             ("the reservation binds the original fork retry key",
              ".chain_update(self.retry_key)", (".chain_update([0; 32])",)),
             ("the receipt names the requested child in the reservation pool",
-             "receipt.pool != order.pool", ("false",)),
+             "receipt.pool == order.pool", ("true",)),
             ("the receipt and unborn fence match the ordered digests",
-             "receipt.reservation.as_ref() != expected.reservation", ("false",)),
+             "receipt.reservation.as_ref() == expected.reservation", ("true",)),
             ("an unborn retirement names the ordered home child feed and decision",
              "fence.child.db.into_bytes() != child", ("false",)),
         ):

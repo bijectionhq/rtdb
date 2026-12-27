@@ -14,6 +14,7 @@ rust/crates/adapter-api/src/client.rs	watch_session	shell	one call of the method
 rust/crates/adapter-api/src/data_rules.rs	agrees_on_witness	shell	projects dependency arms and applies permits_record and permits_footprint to every stated footprint
 rust/crates/adapter-api/src/data_rules.rs	carries_record	shell	projects answer and fusion component fields and asks has_record for each
 rust/crates/adapter-api/src/data_rules.rs	check_footprints	shell	passes every stated footprint and the page observation to erase_observation::agrees
+rust/crates/adapter-api/src/data_rules.rs	primary_footprint	shell	Projects the wire answer’s own footprint, including the left side of a join and the rows of a section.
 rust/crates/adapter-api/src/data_rules.rs	sent	shell	projects the protobuf observation arms and missing fields into Sent
 rust/crates/adapter-api/src/data_rules.rs	stated_footprints	shell	exhaustively projects protobuf summary, answer, section, fusion components and both join sides in wire order
 rust/crates/adapter-api/src/data_rules.rs	told	shell	passes the three protobuf fields to told::cut::said
@@ -194,6 +195,7 @@ rust/crates/adapter-api/src/evidence/floors.rs	write_statement	shell	writes the 
 rust/crates/adapter-api/src/evidence/fork_discard.rs	admit_ended_child	shell	Projects wire cause, successor and prefix for replay_child, ending and successor, preserving distinct malformed and identity refusals.
 rust/crates/adapter-api/src/evidence/fork_discard.rs	admit_fork_reply	shell	Binds wire reply to child identity and permits closure only for explicit expiry reads.
 rust/crates/adapter-api/src/evidence/fork_discard.rs	digests	shell	Hashes the original reservation coordinates and retry key under the reservation and decision domains.
+rust/crates/adapter-api/src/evidence/fork_discard.rs	end_cause	shell	Maps each decoded GoneCause into the corresponding input of route::ending.
 rust/crates/adapter-api/src/evidence/fork_discard.rs	from	shell	Copies child, parent cut and feed key into the reservation query before reservation_route binds it to the parent database.
 rust/crates/adapter-api/src/evidence/fork_discard.rs	reservation_pool	shell	Projects the directory reply, passing database identity, full query equality, fallback generation and pool width to route.
 rust/crates/adapter-api/src/evidence/fork_discard.rs	reservation_route	shell	Forwards parent, child and feed from the exact route query to the directory request.
@@ -227,6 +229,7 @@ rust/crates/adapter-api/src/evidence/purge.rs	verify_accepting	shell	Verifies th
 rust/crates/adapter-api/src/evidence/read_selection.rs	decode_cbor	shell	Reads the activation, cell, pool and fixed digest between is_seal and finish_seal.
 rust/crates/adapter-api/src/evidence/read_selection.rs	digest	shell	Checks selection_cut and hashes the original query digest, framed cut and framed certificate with only the selection seal cleared
 rust/crates/adapter-api/src/evidence/read_selection.rs	encode_cbor	shell	Writes the four signed fields in order under seal_items.
+rust/crates/adapter-api/src/evidence/read_selection.rs	open_binding	shell	Decodes tables and windows with oid_stands and ordered_windows and delegates strict scan admission to admit_binding.
 rust/crates/adapter-api/src/evidence/read_selection.rs	opens	shell	Projects both complete cuts into same_cut before comparing the presented page digest with the stored one
 rust/crates/adapter-api/src/evidence/read_selection.rs	query_digest	shell	hashes the domain separator and length-delimited protobuf messages in request order
 rust/crates/adapter-api/src/evidence/read_selection.rs	seal	shell	can_seal checks fresh bindings before protobuf projection and signing the cut digest
@@ -314,6 +317,7 @@ rust/crates/adapter-api/src/evidence/reply.rs	lineage_policy_of	shell	maps the t
 rust/crates/adapter-api/src/evidence/reply.rs	refused	shell	checks same_database and decodes the recorded class and evidence for decision
 rust/crates/adapter-api/src/evidence/reply.rs	registry_comparison_base	shell	requires registry_comparison_frame and admit_writer before a signed origin can replace the cursor
 rust/crates/adapter-api/src/evidence/reply.rs	unrecorded	shell	maps unsigned_header, unrecorded_refusal, judged_by_writer and is_fence_answer and projects the position only after same_database
+rust/crates/adapter-api/src/evidence/reply.rs	unrecorded_detail	shell	Lowers the wire refusal through unrecorded_refusal and writer_effect before rendering the admitted answer.
 rust/crates/adapter-api/src/evidence/request.rs	detached	shell	Stores its arguments with the requirement that CommitRequirement::for_reply gives.
 rust/crates/adapter-api/src/evidence/request.rs	of	shell	Hashes the encoded request under the label that domain gives its kind.
 rust/crates/adapter-api/src/evidence/request.rs	signed_key	shell	Decodes the wire key and refuses what whole_key does not return.
@@ -373,7 +377,9 @@ rust/crates/adapter-api/src/status.rs	invalid_request_status	shell	encodes an in
 rust/crates/adapter-api/src/status.rs	unread_field_status	shell	copies the unread message and field number into the invalid request details
 rust/crates/adapter-api/src/status/admission.rs	admit	shell	Decodes the metadata and refusal separately and forwards the observed operation to select_route.
 rust/crates/adapter-api/src/status/admission.rs	admit_metadata	shell	Converts protobuf kind and effect tags into key_failure and metadata_effect and lowers the selected verdict with its original error.
+rust/crates/adapter-api/src/status/admission.rs	admitted_effect	shell	Decodes the effect and renders the metadata_effect verdict for the inspected kind.
 rust/crates/adapter-api/src/status/admission.rs	decision	shell	Lowers the selected route with its wire payload, using receipt_position for unverifiable keys and body_root for fallback evidence.
+rust/crates/adapter-api/src/status/admission.rs	detail_effect	shell	Maps the two closed key detail forms and preserves any other unsettled detail.
 rust/crates/adapter-api/src/status/admission.rs	error_effect	shell	Reads the nested protobuf diagnostic effect or its unspecified discriminant.
 rust/crates/adapter-api/src/status/admission.rs	error_view	shell	Projects metadata tags and the optional feature into the typed ErrorView, including metadata_only and error_reports_fork_state.
 rust/crates/adapter-api/src/status/admission.rs	ingress_error	shell	Decodes each raw binary header after checking its fields. select_header chooses the retained value and determines when to stop.
@@ -381,6 +387,7 @@ rust/crates/adapter-api/src/status/admission.rs	into_hint	shell	Pairs the decode
 rust/crates/adapter-api/src/status/admission.rs	projection	shell	Projects the exchange discriminant into projects_exchange before delegating the refusal to Exchange::projection.
 rust/crates/adapter-api/src/status/admission.rs	reply_view	shell	Projects the refusal reason and its own effect into the typed ReplyView for inspected_route.
 rust/crates/adapter-api/src/status/admission.rs	retired_cut	shell	Reads the retired cut discriminant from the optional wire error.
+rust/crates/adapter-api/src/status/admission.rs	retry_decision	shell	Projects the unverifiable header and detail into receipt_position.
 rust/crates/adapter-api/src/status/admission.rs	select_route	shell	Projects the key and deadline tags to priority and supplies raw counts and decoded views only for inspected_route.
 rust/crates/adapter-api/src/status/anomaly.rs	absent_database	shell	lists the leaves that mean an absent database
 rust/crates/adapter-api/src/status/anomaly.rs	absent_reason	shell	absent_database decides first; names each other leaf

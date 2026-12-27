@@ -264,20 +264,24 @@ impl<'a> ReplyVerifier<'a> {
             Ok(cut.position)
         };
         match reply.outcome.as_ref().ok_or_else(malformed)? {
-            Wire::Refusal(refusal) => match step::unrecorded_refusal(
-                refusal.recorded_cut.is_some(), refusal.reason.is_some(), refusal.effect, refusal.appended_nothing,
-            ) {
-                Refusal::NotApplied if crate::status::verdict::judged_by_writer(refusal) => Ok(UnrecordedAnswer::RtdbSaysNotApplied),
-                Refusal::NotApplied => Ok(UnrecordedAnswer::MayHaveApplied),
-                Refusal::NothingAppended => Ok(UnrecordedAnswer::RtdbSaysNothingAppended),
-                Refusal::MayHaveApplied => Ok(UnrecordedAnswer::MayHaveApplied),
-                Refusal::Malformed => Err(malformed()),
-            },
+            Wire::Refusal(refusal) => Self::unrecorded_detail(refusal),
             Wire::Validated(validated) => Ok(UnrecordedAnswer::RtdbSaysValidatedAt {
                 position: position(&validated.cut)?,
             }),
             // An applied batch always carries its digest and its proof.
             Wire::Applied(_) | Wire::Decided(_) | Wire::AnswerErased(_) | Wire::ErasedLate(_) => Err(malformed()),
+        }
+    }
+
+    fn unrecorded_detail(refusal: &proto::Refusal) -> Result<UnrecordedAnswer> {
+        let raw = step::unrecorded_refusal(
+            refusal.recorded_cut.is_some(), refusal.reason.is_some(), refusal.effect, refusal.appended_nothing,
+        );
+        match step::writer_effect(raw, crate::status::verdict::judged_by_writer(refusal)) {
+            Refusal::NotApplied => Ok(UnrecordedAnswer::RtdbSaysNotApplied),
+            Refusal::NothingAppended => Ok(UnrecordedAnswer::RtdbSaysNothingAppended),
+            Refusal::MayHaveApplied => Ok(UnrecordedAnswer::MayHaveApplied),
+            Refusal::Malformed => Err(Invalid::Malformed.anomaly()),
         }
     }
 

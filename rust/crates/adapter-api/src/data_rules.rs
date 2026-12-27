@@ -37,29 +37,30 @@ pub mod custody {
 }
 
 impl Answer {
-    /// Every footprint of this answer, including the summary, each fusion component and both sides of a join.
-    pub fn stated_footprints(&self) -> impl Iterator<Item = &ReadFootprint> {
+    fn primary_footprint(&self) -> Option<&ReadFootprint> {
         use answer::{Answer as Wire, section_page::Fragment};
-        let mut components = &[][..];
-        let mut sides = &[][..];
-        let primary = match self.answer.as_ref() {
+        match self.answer.as_ref() {
             Some(Wire::Rows(rows) | Wire::Ranked(rows)) => rows.footprint.as_ref(),
             Some(Wire::Nearest(nearest)) => nearest.footprint.as_ref(),
-            Some(Wire::Fused(fused)) => {
-                components = fused.components.as_slice();
-                fused.footprint.as_ref()
-            }
-            Some(Wire::Joined(joined)) => {
-                sides = joined.right.as_slice();
-                joined.left.as_ref().and_then(|side| side.footprint.as_ref())
-            }
+            Some(Wire::Fused(fused)) => fused.footprint.as_ref(),
+            Some(Wire::Joined(joined)) => joined.left.as_ref().and_then(|side| side.footprint.as_ref()),
             Some(Wire::SectionPage(page)) => match &page.fragment {
                 Some(Fragment::Rows(rows)) => rows.footprint.as_ref(),
                 Some(Fragment::Count(_) | Fragment::Groups(_)) | None => None,
             },
             Some(Wire::Count(_) | Wire::Groups(_) | Wire::Total(_) | Wire::Described(_)) | None => None,
+        }
+    }
+
+    /// Every footprint of this answer, including the summary, each fusion component and both sides of a join.
+    pub fn stated_footprints(&self) -> impl Iterator<Item = &ReadFootprint> {
+        use answer::Answer as Wire;
+        let (components, sides) = match &self.answer {
+            Some(Wire::Fused(fused)) => (fused.components.as_slice(), &[][..]),
+            Some(Wire::Joined(joined)) => (&[][..], joined.right.as_slice()),
+            _ => (&[][..], &[][..]),
         };
-        self.summary_footprint.iter().chain(primary)
+        self.summary_footprint.iter().chain(self.primary_footprint())
             .chain(components.iter().filter_map(|component| component.footprint.as_ref()))
             .chain(sides.iter().filter_map(|side| side.footprint.as_ref()))
     }

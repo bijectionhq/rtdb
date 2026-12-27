@@ -270,7 +270,8 @@ class ProtocolsShellTests(ShellCase):
             (binding, "selection_step::sole_window(&windows)", "windows.first()"),
             (binding, "before.end_wide(), after.start", "before.start as u128, after.start"),
             (binding, "binding.row_cells.len()", "0"),
-            (binding, "exact, certificate.scan_window.is_some(), queries.len()", "exact, exact.is_some(), 1"),
+            (scope, "&mut oids, certificate.scan_window.is_some(), queries.len()", "&mut oids, false, 1"),
+            (binding, "exact, scan_window, query_count,", "exact, exact.is_some(), 1,"),
             (binding, "BindingFault::ScanWindow => Invalid::ScanWindow.anomaly()", "BindingFault::ScanWindow => invalid()"),
             (returned, "certificate_digest: super::certificate::page_digest(certificate)", "certificate_digest: statement.digest"),
         ):

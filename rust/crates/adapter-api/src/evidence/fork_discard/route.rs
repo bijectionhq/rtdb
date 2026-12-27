@@ -100,3 +100,17 @@ pub(super) fn successor(
         Some(_) => false,
     }
 }
+
+/// Bind both identities and both commitments before interpreting a retirement fence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !empty.0 && !empty.1 && home.0 && home.1 && child_feed.0 && child_feed.1 && digests.0 && digests.1,
+))]
+pub(super) fn receipt_matches(
+    empty: (bool, bool), home: (bool, bool), child_feed: (bool, bool), digests: (bool, bool),
+) -> bool {
+    let (no_cell, no_pool) = empty;
+    let (cell, pool) = home;
+    let (child, feed) = child_feed;
+    let (reservation, decision) = digests;
+    !no_cell && !no_pool && cell && pool && child && feed && reservation && decision
+}

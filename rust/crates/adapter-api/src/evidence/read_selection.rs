@@ -160,6 +160,55 @@ impl BoundSelection {
 
 }
 
+fn open_binding(
+    query: &proto::Query,
+    binding: &proto::read_selection_bindings::QueryBinding,
+    oids: &mut BTreeMap<u32, rtdb_typed_model::model::TableName>,
+    scan_window: bool,
+    query_count: usize,
+) -> Result<ReadBinding> {
+    let invalid = || Invalid::Malformed.anomaly();
+    let query = typed::query(query).map_err(|_| invalid())?.query;
+    let expected: BTreeSet<_> = query.predicates().flat_map(|predicate| predicate.selected_tables()).collect();
+    let tables = binding
+        .tables
+        .iter()
+        .map(|entry| {
+            let table = typed::table(entry.table.as_ref()).map_err(|_| invalid())?;
+            let prior = oids.insert(entry.oid, table.clone()).map(|prior| prior == table);
+            if !selection_step::oid_stands(entry.oid, prior) {
+                return Err(invalid());
+            }
+            Ok((table, entry.oid))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let windows = binding
+        .windows
+        .iter()
+        .map(|range| CellRange::new(range.start.ok_or_else(invalid)?, range.end))
+        .collect::<Result<Vec<_>>>()?;
+    let exact = match &query.shape {
+        rtdb_typed_model::query::Shape::StrictScan { cells, .. } => Some(selection_step::sole_window(&windows) == Some(cells)),
+        _ => None,
+    };
+    selection_step::admit_binding(
+        tables.iter().map(|(name, _)| name).eq(expected.iter()),
+        windows.is_sorted_by(|before, after| {
+            pool_step::ordered_windows(before < after, before.end_wide(), after.start)
+        }),
+        binding.row_cells.len(),
+        exact, scan_window, query_count,
+    ).map_err(|fault| match fault {
+        selection_step::BindingFault::Malformed => invalid(),
+        selection_step::BindingFault::ScanWindow => Invalid::ScanWindow.anomaly(),
+    })?;
+    Ok(ReadBinding {
+        tables: tables.into_iter().collect(),
+        windows,
+        row_cells: Vec::new(),
+    })
+}
+
 /// Opens the signed bindings for the original request.
 /// The caller uses the returned selection with the ordinary R79 cut verifier. A critical placed opening's table classes are
 /// read only through the installed cut `verifier`, and refused typed without one.
@@ -186,47 +235,7 @@ pub fn verify(
     let bindings = queries
         .iter()
         .zip(&bindings.queries)
-        .map(|(query, binding)| {
-            let query = typed::query(query).map_err(|_| invalid())?.query;
-            let expected: BTreeSet<_> = query.predicates().flat_map(|predicate| predicate.selected_tables()).collect();
-            let tables = binding
-                .tables
-                .iter()
-                .map(|entry| {
-                    let table = typed::table(entry.table.as_ref()).map_err(|_| invalid())?;
-                    let prior = oids.insert(entry.oid, table.clone()).map(|prior| prior == table);
-                    if !selection_step::oid_stands(entry.oid, prior) {
-                        return Err(invalid());
-                    }
-                    Ok((table, entry.oid))
-                })
-                .collect::<Result<Vec<_>>>()?;
-            let windows = binding
-                .windows
-                .iter()
-                .map(|range| CellRange::new(range.start.ok_or_else(invalid)?, range.end))
-                .collect::<Result<Vec<_>>>()?;
-            let exact = match &query.shape {
-                rtdb_typed_model::query::Shape::StrictScan { cells, .. } => Some(selection_step::sole_window(&windows) == Some(cells)),
-                _ => None,
-            };
-            selection_step::admit_binding(
-                tables.iter().map(|(name, _)| name).eq(expected.iter()),
-                windows.is_sorted_by(|before, after| {
-                    pool_step::ordered_windows(before < after, before.end_wide(), after.start)
-                }),
-                binding.row_cells.len(),
-                exact, certificate.scan_window.is_some(), queries.len(),
-            ).map_err(|fault| match fault {
-                selection_step::BindingFault::Malformed => invalid(),
-                selection_step::BindingFault::ScanWindow => Invalid::ScanWindow.anomaly(),
-            })?;
-            Ok(ReadBinding {
-                tables: tables.into_iter().collect(),
-                windows,
-                row_cells: Vec::new(),
-            })
-        })
+        .map(|(query, binding)| open_binding(query, binding, &mut oids, certificate.scan_window.is_some(), queries.len()))
         .collect::<Result<Vec<_>>>()?;
     let (tables, windows) = ReadBinding::coverage(&bindings);
     if !selection_step::one_oid_each(oids.into_values().collect::<BTreeSet<_>>().len(), tables.len()) {
