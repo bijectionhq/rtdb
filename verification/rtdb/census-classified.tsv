@@ -3087,6 +3087,7 @@ rust/crates/adapter-services/src/verbs.rs	write_at_bound	shell	thin verb dispatc
 rust/crates/adapter-services/src/verbs.rs	writer_continuation	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs/data.rs	answer_erased	shell	checks database identity with outcome_cut and delegates the proof fields to erased_evidence
 rust/crates/adapter-services/src/verbs/data.rs	applied	shell	checks the cut and fences, projects frame and decision widths to reply_step and verifies the Exact frame with exact_applied_frame
+rust/crates/adapter-services/src/verbs/data.rs	change_frontier	shell	Decodes the through cut and checks the requested database and page_fits before disclosure.
 rust/crates/adapter-services/src/verbs/data.rs	change_page	shell	Binds the database and feed terms to page_fits and admit_page, dispatches live_proof to the corresponding witness check and uses change_groups for disclosure.
 rust/crates/adapter-services/src/verbs/data.rs	erased_late	shell	filters by names_erasures then delegates to the applied frame verifier
 rust/crates/adapter-services/src/verbs/data.rs	page_cut	shell	decodes the named cut and optional speculative header and projects evidence presence
@@ -3094,6 +3095,7 @@ rust/crates/adapter-services/src/verbs/data.rs	raised_floor	shell	passes the req
 rust/crates/adapter-services/src/verbs/data.rs	read_page	shell	projects counts into page_is_whole and each original work slot into answer_work then runs the plan and clock decoders
 rust/crates/adapter-services/src/verbs/data.rs	read_refusal	shell	extracts the surviving cut fields by refusal variant for valid_read_cut, within_inheritance, is_of_database and undo_fits and renders invalid replies as internal errors
 rust/crates/adapter-services/src/verbs/data.rs	recorded_refusal	shell	checks database identity and the timed position via outcome_cut and outcome_position
+rust/crates/adapter-services/src/verbs/data.rs	surviving_cut	shell	Projects required and optional wire cut fields for the database and read cut checks in read_refusal.
 rust/crates/adapter-services/src/verbs/directory.rs	anchor_of	shell	maps each anchor of the evidence to its case
 rust/crates/adapter-services/src/verbs/directory.rs	attach_recovery_coverage	shell	reads the latest certificate; verify_latest_cell_cut decides
 rust/crates/adapter-services/src/verbs/directory.rs	awake_head	shell	decodes genesis and calls head_restores after awake_fits
@@ -3135,6 +3137,7 @@ rust/crates/adapter-services/src/verbs/directory.rs	refusal_told	shell	asks whet
 rust/crates/adapter-services/src/verbs/directory.rs	refused_head	shell	projects field presence and refusal_told for refusal_fits
 rust/crates/adapter-services/src/verbs/directory.rs	refused_scope	shell	builds a reply that states only a refusal
 rust/crates/adapter-services/src/verbs/directory.rs	release_scope	shell	the release of the backend decides; maps its two answers
+rust/crates/adapter-services/src/verbs/directory.rs	require_birth	shell	Renders a rejected created_fits or forked_fits judgment as invalid_birth.
 rust/crates/adapter-services/src/verbs/directory.rs	require_totals	shell	refuses an answer whose parts do not stand together
 rust/crates/adapter-services/src/verbs/directory.rs	restorable_floor	shell	Opens the admitted pair with floor_proof and delegates exact, genesis and fork checks to exact_floor, genesis_floor and fork_floor_fits
 rust/crates/adapter-services/src/verbs/directory.rs	restorable_floors_reply	shell	maps admit_inventory failure to the internal directory status

@@ -380,8 +380,61 @@ pub(super) fn fork_floor_fits(imported: bool, predecessor: u64, start: u64, at: 
     proved && boundary <= at
 }
 
+/// A frontier or requested end may stay at the cursor but cannot stop inside a skipped prefix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (at == after || at > base) && (end is Some ==> end->0 == after || end->0 > base),
+))]
+pub(super) fn frontier_endpoints(after: u64, base: u64, at: u64, end: Option<u64>) -> bool {
+    let end_fits = match end {
+        Some(limit) => limit == after || limit > base,
+        None => true,
+    };
+    (at == after || at > base) && end_fits
+}
+
+/// Group positions must be stated and lie strictly beyond the comparison base.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> position is Some && position->0 > base,
+))]
+pub(super) fn group_after_base(position: Option<u64>, base: u64) -> bool {
+    match position {
+        Some(at) => at > base,
+        None => false,
+    }
+}
+
+/// A range mark may cover old history but cannot attest progress in the skipped interval.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !(after < through && through <= base),
+))]
+pub(super) fn range_outside_skip(after: u64, base: u64, through: u64) -> bool {
+    through <= after || through > base
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> same_database && same_cell,
+))]
+pub(super) fn birth_scope(same_database: bool, same_cell: bool) -> bool {
+    same_database && same_cell
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_stationary_endpoint_can_equal_the_skipped_base() {
+        use super::{frontier_endpoints, group_after_base, range_outside_skip};
+        assert!(frontier_endpoints(3, 5, 3, Some(3)));
+        assert!(frontier_endpoints(3, 5, 6, None));
+        assert!(!frontier_endpoints(3, 5, 5, Some(6)));
+        assert!(!frontier_endpoints(3, 5, 6, Some(5)));
+        assert!(!group_after_base(None, 5));
+        assert!(!group_after_base(Some(5), 5));
+        assert!(group_after_base(Some(6), 5));
+        assert!(range_outside_skip(3, 5, 3));
+        assert!(!range_outside_skip(3, 5, 5));
+        assert!(range_outside_skip(3, 5, 6));
+    }
+
     use super::{bound_fits, footprint_fits};
 
     #[test]

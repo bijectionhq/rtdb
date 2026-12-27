@@ -83,7 +83,7 @@ pub(crate) fn read_page(page: &proto::ReadPage, query_count: usize, report_work:
         match reply_step::answer_work(described, report_work, page.work.get(index)) {
             AnswerWork::Unreported => {}
             AnswerWork::Check(work, expect_plan) => {
-                let _ = rtdb_adapter_api::typed::work::validate_wire_read_query_work(work, expect_plan).map_err(|_| invalid())?;
+                rtdb_adapter_api::typed::work::validate_wire_read_query_work(work, expect_plan).map(drop).map_err(|_| invalid())?;
             }
             AnswerWork::Invalid => return Err(invalid()),
         }
@@ -102,14 +102,10 @@ pub(crate) fn page_cut(page: &proto::ReadPage) -> Result<PageCut, Status> {
     Ok(PageCut { position: cut.position, speculative: speculative.map(|header| header.position), proven: page.evidence.is_some() })
 }
 
-pub(crate) fn read_refusal(
-    reason: &proto::refusal::Reason,
-    database: Option<&[u8]>,
-) -> Result<(), Status> {
+fn surviving_cut(reason: &proto::refusal::Reason) -> Result<Option<&proto::Cut>, Status> {
     use proto::refusal::Reason;
-
     let invalid = || internal("invalid adapter read surviving cut");
-    let cut = match reason {
+    Ok(Some(match reason {
         Reason::LogRegressed(event) => event.head.as_ref().ok_or_else(invalid)?,
         Reason::HistoryTruncated(cut) => cut,
         Reason::CutRetired(retired) => retired.cut.as_ref().ok_or_else(invalid)?,
@@ -119,10 +115,19 @@ pub(crate) fn read_refusal(
             cut
         }
         Reason::CertificateRequired(required) => required.cut.as_ref().ok_or_else(invalid)?,
-        Reason::VersionMismatch(mismatch) => match mismatch.cut.as_ref() {
-            Some(cut) => cut,
-            None => return Ok(()),
-        },
+        Reason::VersionMismatch(mismatch) => return Ok(mismatch.cut.as_ref()),
+        _ => return Ok(None),
+    }))
+}
+
+pub(crate) fn read_refusal(
+    reason: &proto::refusal::Reason,
+    database: Option<&[u8]>,
+) -> Result<(), Status> {
+    use proto::refusal::Reason;
+
+    let invalid = || internal("invalid adapter read surviving cut");
+    let cut = match reason {
         Reason::Undone(undone) => {
             let marker = undone.restored_marker.as_ref().ok_or_else(invalid)?;
             let cap = undone.cap.as_ref().ok_or_else(invalid)?;
@@ -137,7 +142,10 @@ pub(crate) fn read_refusal(
             }
             return Ok(());
         }
-        _ => return Ok(()),
+        _ => match surviving_cut(reason)? {
+            Some(cut) => cut,
+            None => return Ok(()),
+        },
     };
     if !reply_step::is_of_database(valid_read_cut(cut), database.map(|expected| expected == cut.database_id.as_ref())) {
         return Err(invalid());
@@ -145,12 +153,9 @@ pub(crate) fn read_refusal(
     Ok(())
 }
 
-/// A live feed's page after `after`: it begins at the feed's position, ends at or above it, carries the Exact
-/// evidence the open asked for and no other, and its events name the interests live when it was read.
-pub(crate) fn change_page<A>(
-    page: &proto::RowChangePage, open: &DecodedChangesOpen, after: u64,
-    after_event: Option<&proto::ChangeEventPosition>, interests: &InterestIndex<A>,
-) -> Result<(), Status> {
+fn change_frontier<'a>(
+    page: &'a proto::RowChangePage, open: &DecodedChangesOpen, after: u64,
+) -> Result<(&'a proto::Cut, u64), Status> {
     let invalid = || internal("invalid adapter changes page");
     let cut = page.through.as_ref().ok_or_else(invalid)?;
     let through = cut.told().map_err(|_| invalid())?.position;
@@ -171,6 +176,17 @@ pub(crate) fn change_page<A>(
     {
         return Err(invalid());
     }
+    Ok((cut, through))
+}
+
+/// A live feed's page after `after`: it begins at the feed's position, ends at or above it, carries the Exact
+/// evidence the open asked for and no other, and its events name the interests live when it was read.
+pub(crate) fn change_page<A>(
+    page: &proto::RowChangePage, open: &DecodedChangesOpen, after: u64,
+    after_event: Option<&proto::ChangeEventPosition>, interests: &InterestIndex<A>,
+) -> Result<(), Status> {
+    let invalid = || internal("invalid adapter changes page");
+    let (cut, through) = change_frontier(page, open, after)?;
     let window = rtdb_typed_model::changes::page::Window { after, through: open.through, groups: open.limit_groups };
     let admitted = rtdb_adapter_api::typed::changes::admit_page(page, window, after_event, open.event_limits)
         .map_err(|_| invalid())?;

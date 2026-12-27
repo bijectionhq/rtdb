@@ -212,10 +212,9 @@ pub(crate) fn indexed_sealed_change_page<'a>(
     if !directory_step::frontier_fits(
         request.indexed, pin.digest.len(), page.through.as_ref() == Some(cut),
         at, base, rtdb_typed_engine::interest::INDEXED_CHANGE_WINDOW,
-    ) || (at != request.after && at <= base)
-        || request.through.is_some_and(|end| end != request.after && end <= base)
-        || page.groups.iter().any(|group| group.at.is_none_or(|position| position <= base))
-        || page.range_completeness.iter().any(|mark| request.after < mark.complete_through && mark.complete_through <= base)
+    ) || !directory_step::frontier_endpoints(request.after, base, at, request.through)
+        || !page.groups.iter().all(|group| directory_step::group_after_base(group.at, base))
+        || !page.range_completeness.iter().all(|mark| directory_step::range_outside_skip(request.after, base, mark.complete_through))
     {
         return Err(invalid());
     }
@@ -513,7 +512,7 @@ pub(crate) fn head_birth(
     database_id: &[u8], scope: &proto::ServingScope, version: u64, floor: &proto::RestorableFloor, birth: &proto::BirthEvidence,
 ) -> Result<(), Status> {
     let (header, genesis) = seal_evidence::verify_birth(birth).map_err(|_| invalid_birth())?;
-    if header.database().0.as_slice() != database_id || genesis.log_ref.cluster.as_str() != scope.cell.as_str() {
+    if !directory_step::birth_scope(header.database().0.as_slice() == database_id, genesis.log_ref.cluster.as_str() == scope.cell.as_str()) {
         return Err(invalid_birth());
     }
     use directory_step::FloorOrigin;
@@ -530,11 +529,14 @@ pub(crate) fn head_birth(
         }),
         None | Some(Evidence::Exact(_)) => FloorOrigin::Independent,
     };
-    let fits = match header {
+    require_birth(match header {
         Birth::Created { writer_epoch, .. } => directory_step::created_fits(writer_epoch.0, version, origin),
         Birth::Forked(_) => directory_step::forked_fits(origin),
-    };
-    if fits { Ok(()) } else { Err(invalid_birth()) }
+    })
+}
+
+fn require_birth(valid: bool) -> Result<(), Status> {
+    if valid { Ok(()) } else { Err(invalid_birth()) }
 }
 
 /// The marker and the cap of a restore of this database.
