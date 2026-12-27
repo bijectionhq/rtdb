@@ -27437,12 +27437,12 @@ rust/crates/query-operators/src/literals.rs	gather_column	shell	Follows plan_gat
 rust/crates/query-operators/src/literals.rs	gather_measure	shell	Folds measure_cell over admitted cells, polling cancellation before each payload lookup
 rust/crates/query-operators/src/literals.rs	literal_cell	shell	Borrows the value from a literal expression and declines other variants.
 rust/crates/query-operators/src/literals.rs	materialize_bound_rows	shell	Checks compatibility then preparation before gathering the columns in position order
-rust/crates/query-operators/src/literals.rs	materialize_columns	shell	Reserves the inventory and follows try_gather and gather_result before the per-column path
+rust/crates/query-operators/src/literals.rs	materialize_columns	shell	Reserves the inventory and follows probe_step and gather_result before the per-column path
 rust/crates/query-operators/src/literals.rs	materialize_literal_rows	shell	Reserves scratch using value_bytes and plus, delegates scalar typing and packing and transfers each charge to the batch.
 rust/crates/query-operators/src/literals.rs	next_batch	shell	Reads the page selected by replay_page and wraps its Arrow buffers under field_bytes charges or delegates row evaluation to materialize_columns.
 rust/crates/query-operators/src/literals.rs	pack_bound_values_column	shell	Checks that every cell is bound and constructs the field and column for the selected packing
 rust/crates/query-operators/src/literals.rs	pack_cells	shell	Follows packing for null, UTF-8 or copy output, charging copy_bound and settling actual array bytes
-rust/crates/query-operators/src/literals.rs	pending_columns	shell	Reserves each column and allocates the scratch capacity selected with its input mode by pending_step
+rust/crates/query-operators/src/literals.rs	pending_columns	shell	Reserves scratch_bytes_step before probe_step and allocates the scratch capacity and input mode selected by pending_step
 rust/crates/query-operators/src/literals.rs	plain_field	shell	Supplies physical equality, extension metadata and the supported primitive kinds to plain_arrow
 rust/crates/query-operators/src/literals.rs	prepared_rows	shell	Prepares parameters in row order and compares the program result with the declared parameter type
 rust/crates/query-operators/src/literals.rs	supports_literal_rows	shell	Checks row_width and literal membership and delegates column compatibility to scalar_result_type
@@ -27626,7 +27626,7 @@ rust/crates/query-operators/src/row_batch_policy.rs	projection_policy	shell	coll
 rust/crates/query-operators/src/row_batch_policy.rs	sort_policy	shell	passes computed key presence and arity to the sort rule
 rust/crates/query-operators/src/runtime_schema.rs	aggregate_schema	shell	Collects group fields and aggregate_types together in their declared order
 rust/crates/query-operators/src/runtime_schema.rs	aggregate_types	shell	types the argument, the filter and the order; reduction::aggregate_types decides
-rust/crates/query-operators/src/runtime_schema.rs	aggregates	shell	gives the types of an aggregation, and refuses another node
+rust/crates/query-operators/src/runtime_schema.rs	aggregates	shell	Borrows the types selected by aggregate_step and reports a runtime plan error for another node
 rust/crates/query-operators/src/runtime_schema.rs	appended_schema	shell	Validates arguments and appends the fields selected by schema_step, widening outer unnest elements with null_extend
 rust/crates/query-operators/src/runtime_schema.rs	binary_type	shell	binary_rule of the verified schema_step decides; one answer for each rule
 rust/crates/query-operators/src/runtime_schema.rs	bitwise_type	shell	validates the operator over the execution types of its operands

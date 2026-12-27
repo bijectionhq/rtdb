@@ -69,6 +69,19 @@ pub(super) fn child_step<T, A>(node: &EmittedNode<T, A>, index: usize) -> Option
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match node {
+        EmittedNode::Aggregate { types, .. } => out == Some(types),
+        EmittedNode::Leaf | EmittedNode::Unary(_) | EmittedNode::Binary(_, _) => out is None,
+    },
+))]
+pub(super) fn aggregate_step<T, A>(node: &EmittedNode<T, A>) -> Option<&A> {
+    match node {
+        EmittedNode::Aggregate { types, .. } => Some(types),
+        EmittedNode::Leaf | EmittedNode::Unary(_) | EmittedNode::Binary(_, _) => None,
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
 fn emitted_inputs_keep_order_and_aggregate_types() {
@@ -76,7 +89,11 @@ fn emitted_inputs_keep_order_and_aggregate_types() {
     assert_eq!(child_step(&pair, 0), Some(&7));
     assert_eq!(child_step(&pair, 1), Some(&9));
     assert_eq!(child_step(&pair, 2), None);
+    assert_eq!(aggregate_step(&pair), None);
+    assert_eq!(aggregate_step(&EmittedNode::<u8, u8>::Leaf), None);
+    assert_eq!(aggregate_step(&EmittedNode::<u8, u8>::Unary(11)), None);
     let aggregate = emitted_step(vec![11], Some(13)).unwrap();
+    assert_eq!(aggregate_step(&aggregate), Some(&13));
     assert_eq!(child_step(&aggregate, 0), Some(&11));
     assert_eq!(child_step(&aggregate, 1), None);
     assert!(matches!(aggregate, EmittedNode::Aggregate { input: 11, types: 13 }));

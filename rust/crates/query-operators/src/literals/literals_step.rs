@@ -29,6 +29,19 @@ pub(crate) fn try_gather(rows: usize, width: usize) -> bool {
     rows > 1 && width != 0
 }
 
+/// Whole-page and per-column probes share the same eligibility check.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires can_gather(rows, width) ==> call_requires(probe, ()),
+    ensures
+        can_gather(rows, width) ==> call_ensures(probe, (), out),
+        !can_gather(rows, width) ==> out == Ok::<Option<T>, E>(None),
+))]
+pub(super) fn probe_step<T, E, F: FnOnce() -> Result<Option<T>, E>>(
+    rows: usize, width: usize, probe: F,
+) -> Result<Option<T>, E> {
+    if try_gather(rows, width) { probe() } else { Ok(None) }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out is Some <==> rows * size <= usize::MAX,
         out matches Some(bytes) ==> bytes == rows * size,
@@ -43,6 +56,18 @@ pub(crate) fn value_bytes(rows: usize, size: usize) -> Option<usize> {
 ))]
 pub(crate) fn plus(held: usize, more: usize) -> Option<usize> {
     held.checked_add(more)
+}
+
+/// Reserve the value slots and the fixed per-column overhead before probing the source.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> rows * size + 256 <= usize::MAX,
+    out matches Some(bytes) ==> bytes == rows * size + 256,
+))]
+pub(super) fn scratch_bytes_step(rows: usize, size: usize) -> Option<usize> {
+    match value_bytes(rows, size) {
+        Some(slots) => plus(slots, 256),
+        None => None,
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -333,6 +358,21 @@ pub(super) fn pending_step<T>(rows: usize, gathered: Option<usize>) -> (usize, C
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn probes_skip_singletons_and_empty_widths_and_preserve_failures() {
+        assert_eq!(probe_step::<u8, u8, _>(1, 2, || panic!()), Ok(None));
+        assert_eq!(probe_step::<u8, u8, _>(2, 0, || panic!()), Ok(None));
+        assert_eq!(probe_step::<u8, u8, _>(2, 1, || Ok(Some(3))), Ok(Some(3)));
+        assert_eq!(probe_step::<u8, u8, _>(2, 1, || Err(4)), Err(4));
+    }
+
+    #[test]
+    fn scratch_rejects_overflow_of_either_slots_or_overhead() {
+        assert_eq!(scratch_bytes_step(usize::MAX - 256, 1), Some(usize::MAX));
+        assert_eq!(scratch_bytes_step(usize::MAX - 255, 1), None);
+        assert_eq!(scratch_bytes_step(usize::MAX, 2), None);
+    }
 
     #[test]
     fn gathered_columns_keep_zero_and_nonzero_null_counts_without_scratch() {

@@ -79121,7 +79121,9 @@
         "rtdb_query_operators::literals::literals_step::plan_gather": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::plus": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::prepared_step": "rust/crates/query-operators/src/literals/literals_step.rs",
+        "rtdb_query_operators::literals::literals_step::probe_step": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::row_width": "rust/crates/query-operators/src/literals/literals_step.rs",
+        "rtdb_query_operators::literals::literals_step::scratch_bytes_step": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::scratch_capacity": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::singleton": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::try_gather": "rust/crates/query-operators/src/literals/literals_step.rs",
@@ -79272,6 +79274,7 @@
         "rtdb_query_operators::run_starts::reach": "rust/crates/query-operators/src/run_starts.rs",
         "rtdb_query_operators::run_starts::started": "rust/crates/query-operators/src/run_starts.rs",
         "rtdb_query_operators::runtime_schema::schema_step::binary_plan": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+        "rtdb_query_operators::runtime_schema::schema_step::aggregate_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::binary_rule": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::child_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::declares": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -80382,11 +80385,23 @@
           "find": "if end < len { end } else { len }",
           "replace": "if end < len { end } else { end }"
         },
+        "literal_abandons_two_row_probe": {
+          "function": "rtdb_query_operators::literals::literals_step::probe_step",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "if try_gather(rows, width) { probe() } else { Ok(None) }",
+          "replace": "if try_gather(rows, width) && rows > 2 { probe() } else { Ok(None) }"
+        },
         "literal_borrows_a_multirow_cell": {
           "function": "rtdb_query_operators::literals::literals_step::prepared_step",
           "file": "rust/crates/query-operators/src/literals/literals_step.rs",
           "find": "ColumnInput::Evaluate if rows == 1 => PreparedCell::TryBorrow",
           "replace": "ColumnInput::Evaluate if rows > 1 => PreparedCell::TryBorrow"
+        },
+        "literal_column_undercharges_scratch": {
+          "function": "rtdb_query_operators::literals::literals_step::scratch_bytes_step",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "Some(slots) => plus(slots, 256),",
+          "replace": "Some(slots) => plus(slots, 255),"
         },
         "literal_gather_loses_null_count": {
           "function": "rtdb_query_operators::literals::literals_step::pending_step",
@@ -80788,6 +80803,12 @@
           "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
           "find": "if left && right() { Some(expr) }",
           "replace": "if left { Some(expr) }"
+        },
+        "runtime_aggregate_loses_types": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::aggregate_step",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "EmittedNode::Aggregate { types, .. } => Some(types),",
+          "replace": "EmittedNode::Aggregate { .. } => None,"
         },
         "runtime_schema_aliases_right_input": {
           "function": "rtdb_query_operators::runtime_schema::schema_step::child_step",

@@ -93,7 +93,8 @@ impl EmittedRelation {
             .ok_or_else(|| invalid(crate::errors::RUNTIME_PLAN, "Runtime relation child is absent"))
     }
     pub fn aggregates(&self) -> Result<&[crate::AggregateTypes]> {
-        match &self.node { EmittedNode::Aggregate { types, .. } => Ok(types), _ => Err(invalid(crate::errors::RUNTIME_PLAN, "Runtime relation is not an aggregate")) }
+        schema_step::aggregate_step(&self.node).map(Vec::as_slice)
+            .ok_or_else(|| invalid(crate::errors::RUNTIME_PLAN, "Runtime relation is not an aggregate"))
     }
     pub fn operators(&self) -> &crate::compiled::Operators { &self.operators }
 }

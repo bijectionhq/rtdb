@@ -63,29 +63,28 @@ pub async fn materialize_columns(
     let memory = execution.context.memory();
     let size = || invalid(crate::errors::TABLE_SIZE, "Table column allocation overflow");
     let _inventory = memory.reserve(literals_step::inventory(width, 0).ok_or_else(size)?)?;
-    let gather = literals_step::try_gather(rows.len(), width);
-    if gather {
+    let gathered = literals_step::probe_step(rows.len(), width, || {
         let attempt = materialize_bound_rows(rows, width, execution).map_err(|error| {
             let exhausted = error.is_memory_exhausted();
             (error, exhausted)
         });
-        if let Some(batch) = literals_step::gather_result(attempt)? { return Ok(Some(batch)); }
-    }
-    let mut columns = pending_columns(rows, width, execution, gather)?;
+        literals_step::gather_result(attempt)
+    })?;
+    if gathered.is_some() { return Ok(gathered); }
+    let mut columns = pending_columns(rows, width, execution)?;
     fill_columns(rows, execution, &mut columns).await?;
     finish_columns(rows, execution, columns).map(Some)
 }
 
 fn pending_columns<'a>(
-    rows: &[Vec<Expr>], width: usize, execution: &'a ExpressionExecution, gather: bool,
+    rows: &[Vec<Expr>], width: usize, execution: &'a ExpressionExecution,
 ) -> Result<Vec<PendingColumn<'a>>> {
     let memory = execution.context.memory();
     let size = || invalid(crate::errors::TABLE_SIZE, "Table column allocation overflow");
-    let bytes = literals_step::value_bytes(rows.len(), std::mem::size_of::<Value>())
-        .and_then(|bytes| literals_step::plus(bytes, 256)).ok_or_else(size)?;
+    let bytes = literals_step::scratch_bytes_step(rows.len(), std::mem::size_of::<Value>()).ok_or_else(size)?;
     (0..width).map(|position| {
         let reservation = memory.reserve(bytes)?;
-        let gathered = if gather { bound_values_nulls(rows, position, execution)? } else { None };
+        let gathered = literals_step::probe_step(rows.len(), width, || bound_values_nulls(rows, position, execution))?;
         let (capacity, input) = literals_step::pending_step(rows.len(), gathered);
         Ok((Vec::with_capacity(capacity), reservation, input))
     }).collect()
