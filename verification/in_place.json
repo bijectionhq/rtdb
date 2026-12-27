@@ -29784,9 +29784,12 @@
         "rtdb_database::feeds::adapter_changes::adapter_changes_w29_step::holds_no_key": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
         "rtdb_database::feeds::adapter_changes::adapter_changes_w29_step::undone_at": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
         "rtdb_database::feeds::adapter_changes::adapter_changes_w33_step::floor_is_known": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
+        "rtdb_database::feeds::adapter_changes::adapter_changes_w33_step::hidden_write": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
         "rtdb_database::feeds::adapter_changes::adapter_changes_w33_step::passes_owner": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
         "rtdb_database::feeds::adapter_changes::adapter_changes_w33_step::reached": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
         "rtdb_database::feeds::adapter_changes::adapter_changes_w33_step::reads_erased_row": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
+        "rtdb_database::feeds::adapter_changes::adapter_changes_w33_step::repair_due": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
+        "rtdb_database::feeds::adapter_changes::adapter_changes_w33_step::slice_end": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
         "rtdb_database::feeds::adapter_changes::adapter_changes_w33_step::surviving_floor": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
         "rtdb_database::feeds::adapter_changes::adapter_changes_w40_step::is_full": "rust/crates/database/src/feeds/adapter_changes_w40_step.rs",
         "rtdb_database::feeds::adapter_changes::adapter_changes_w40_step::is_passed_over": "rust/crates/database/src/feeds/adapter_changes_w40_step.rs",
@@ -30500,6 +30503,13 @@
           "replace": "    if !purged { None } else { dues }",
           "defect": "Arms local collection for a purged ancestor."
         },
+        "database_hidden_write": {
+          "function": "rtdb_database::feeds::adapter_changes::adapter_changes_w33_step::hidden_write",
+          "file": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
+          "find": "    write && (ledger || stored)",
+          "replace": "    write && ledger && stored",
+          "defect": "Reveals a write hidden by the ledger alone."
+        },
         "database_needs_custody": {
           "function": "rtdb_database::serving::serving_step::needs_custody",
           "file": "rust/crates/database/src/serving/serving_step.rs",
@@ -30513,6 +30523,20 @@
           "find": "    due <= judged\n",
           "replace": "    due < judged\n",
           "defect": "Sleeps through the exact premise deadline."
+        },
+        "database_repair_due": {
+          "function": "rtdb_database::feeds::adapter_changes::adapter_changes_w33_step::repair_due",
+          "file": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
+          "find": "    repair && due && reached",
+          "replace": "    repair && due",
+          "defect": "Emits a repair beyond the page frontier."
+        },
+        "database_slice_end": {
+          "function": "rtdb_database::feeds::adapter_changes::adapter_changes_w33_step::slice_end",
+          "file": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
+          "find": "    match end { Some(at) => at, None => i64::MAX }",
+          "replace": "    match end { Some(at) => at, None => i64::MIN }",
+          "defect": "Collapses open ended slices to the first instant."
         },
         "database_surviving_floor": {
           "function": "rtdb_database::feeds::adapter_changes::adapter_changes_w33_step::surviving_floor",

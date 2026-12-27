@@ -81,3 +81,38 @@ fn a_named_floor_can_outlive_the_last_observed_version() {
     assert_eq!(surviving_floor(Some(5), 12, 8, 3), 5);
     assert_eq!(surviving_floor(Some(5), 12, 8, 10), 10);
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (write && ledger) || (write && stored),
+))]
+pub(super) fn hidden_write(write: bool, ledger: bool, stored: bool) -> bool {
+    write && (ledger || stored)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> !repair || !due || !reached,
+))]
+pub(super) fn repair_due(repair: bool, due: bool, reached: bool) -> bool {
+    repair && due && reached
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    end is None ==> out == i64::MAX,
+    end matches Some(at) ==> out == at,
+))]
+pub(super) fn slice_end(end: Option<i64>) -> i64 {
+    match end { Some(at) => at, None => i64::MAX }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn hidden_writes_and_repairs_respect_both_erase_sources_and_page_bounds() {
+    assert!(hidden_write(true, true, false));
+    assert!(hidden_write(true, false, true));
+    assert!(!hidden_write(false, true, true));
+    assert!(repair_due(true, true, true));
+    assert!(!repair_due(true, true, false));
+    assert!(!repair_due(true, false, true));
+    assert_eq!(slice_end(None), i64::MAX);
+    assert_eq!(slice_end(Some(-1)), -1);
+}

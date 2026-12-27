@@ -1422,15 +1422,38 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     includes_time: &(impl Fn(Timestamp) -> bool + Sync), within_frontier: &(impl Fn(u64, [u8; 32]) -> bool + Sync),
     time_at: &(impl Fn(u64) -> Fut + Sync), touches: &mut Vec<AdapterTouch>,
 ) -> Result<Option<u64>> {
-    let (table, scope) = (&request.table, &request.scope);
-    let withheld = false;
     let Some(newest) = events.first() else { return Ok(None); };
     let mut row_memory = budget.projection()?;
-    // The change list borrows events. Prior-image slicing keeps only interval boundaries
-    // and references, even when a single source is split across several valid slices.
     row_memory.charge(events.len().saturating_mul(1024) as u64)?;
-    let erase_end = || Some([key, &[0u8][..]].concat());
-    // The erases of the key: its own erase events and the lineage's erase ledgers.
+    let row = RowHistory { head, request, key, events, erasures };
+    let mut erases = stored_erases(row, storage, positions, scratch, through).await?;
+    let boundaries = ledger_boundaries(row, newest.iid, &mut erases, through, includes, &mut row_memory)?;
+    let (held, erased_from) = held_events(row, storage, positions, scratch, includes, includes_time, within_frontier).await?;
+    let changes = retained_changes(row, budget, erases, &erased_from, held)?;
+    project_ledger(row, storage, budget, scratch, erase_times, &boundaries, newest.iid, erases.reached,
+        within_frontier, time_at, touches).await?;
+    project_versions(row, storage, budget, scratch, erase_times, &boundaries, erases.reached,
+        &erased_from, changes, touches).await?;
+    Ok(erases.reached)
+}
+
+#[derive(Clone, Copy)]
+struct RowHistory<'a> {
+    head: &'a CapturedHead,
+    request: &'a AdapterChangesRequest,
+    key: &'a [u8],
+    events: &'a [StoredEvent],
+    erasures: &'a RangeErasures<'a>,
+}
+
+type HeldEvent = (u64, [u8; 32], bool);
+type RetainedChange<'a> = (usize, &'a StoredEvent, u64, [u8; 32], RowVersion, AdapterChange);
+
+async fn stored_erases(
+    row: RowHistory<'_>, storage: &DatabaseFiles, positions: &mut BTreeMap<Timestamp, u64>, scratch: &mut ReadBudget,
+    through: u64,
+) -> Result<RowErases> {
+    let RowHistory { events, head, .. } = row;
     let mut erases = RowErases { newest: None, reached: None };
     for event in events.iter().filter(|event| matches!(event.operation, StoredOperation::Erase)) {
         let at = match recorded_position(event) {
@@ -1439,196 +1462,353 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         };
         erases = erases.with(at, through);
     }
+    Ok(erases)
+}
+
+fn ledger_boundaries(
+    row: RowHistory<'_>, iid: Iid, erases: &mut RowErases, through: u64,
+    includes: &impl Fn(u64) -> bool, row_memory: &mut ReadBudget,
+) -> Result<BTreeMap<u64, NotedErase>> {
     let mut boundaries = BTreeMap::<u64, NotedErase>::new();
-    for (at, repair, line) in erasures.boundaries_of(newest.iid) {
-        erases = erases.with(at, through);
+    for (at, repair, line) in row.erasures.boundaries_of(iid) {
+        *erases = erases.with(at, through);
         if at <= through && includes(at) {
             row_memory.charge(128)?;
             note(&mut boundaries, at, NotedErase { repair, line });
         }
     }
-    let latest_erasure = erases.reached;
+    Ok(boundaries)
+}
+
+fn observe_erase(erased_from: &mut SeenRangeErase, event: &StoredEvent) {
+    if let StoredOperation::Erase = event.operation {
+        erased_from.observe(event);
+    }
+}
+
+fn hidden_change(event: &StoredEvent, erasures: &RangeErasures<'_>, erased_from: &SeenRangeErase) -> bool {
+    erase_step::hidden_write(
+        matches!(&event.operation, StoredOperation::Put(_) | StoredOperation::Delete(_)),
+        erasures.hides(event), erased_from.covers(event),
+    )
+}
+
+async fn held_events(
+    row: RowHistory<'_>, storage: &DatabaseFiles, positions: &mut BTreeMap<Timestamp, u64>, scratch: &mut ReadBudget,
+    includes: &(impl Fn(u64) -> bool + Sync), includes_time: &(impl Fn(Timestamp) -> bool + Sync),
+    within_frontier: &(impl Fn(u64, [u8; 32]) -> bool + Sync),
+) -> Result<(Vec<Option<HeldEvent>>, SeenRangeErase)> {
+    let RowHistory { head, request, events, erasures, .. } = row;
+    let table = &request.table;
     // Newest first: an erase hides every put at or below it, and a scoped delete is delivered only after a put
     // the scope could read.
     let mut erased_from = SeenRangeErase::default();
     let mut held = Vec::with_capacity(events.len());
     for event in events {
         held.push(None);
-        if let StoredOperation::Erase = event.operation {
-            erased_from.observe(event);
-        }
+        observe_erase(&mut erased_from, event);
         let recorded = recorded_position(event);
-        let in_window = match recorded {
-            Some(position) => includes(position),
-            None => includes_time(event.system_from),
-        };
+        let in_window = recorded.map_or_else(|| includes_time(event.system_from), includes);
         if !in_window { continue; }
-        let hidden = matches!(&event.operation, StoredOperation::Put(_) | StoredOperation::Delete(_))
-            && (erasures.hides(event) || erased_from.covers(event));
-        let stamped = match &event.operation {
-            StoredOperation::Put(cells) if !hidden => written(cells),
-            _ => None,
-        };
-        let at = match stamped.or(recorded) {
-            Some(at) => at,
-            None => position_at(head, storage, positions, scratch, event.system_from).await?,
-        };
+        let hidden = hidden_change(event, erasures, &erased_from);
+        let at = change_position(head, storage, event, hidden, recorded, positions, scratch).await?;
         let receipt = writer_change_key(table, event.header());
         if !request.retains_event(at, receipt) { continue; }
         if !within_frontier(at, receipt) { continue; }
         if let Some(slot) = held.last_mut() { *slot = Some((at, receipt, hidden)); }
     }
+    Ok((held, erased_from))
+}
+
+async fn change_position(
+    head: &CapturedHead, storage: &DatabaseFiles, event: &StoredEvent, hidden: bool, recorded: Option<u64>,
+    positions: &mut BTreeMap<Timestamp, u64>, scratch: &mut ReadBudget,
+) -> Result<u64> {
+    let stamped = match &event.operation {
+        StoredOperation::Put(cells) if !hidden => written(cells),
+        _ => None,
+    };
+    match stamped.or(recorded) {
+        Some(at) => Ok(at),
+        None => position_at(head, storage, positions, scratch, event.system_from).await,
+    }
+}
+
+fn retained_changes<'a>(
+    row: RowHistory<'a>, budget: &mut ReadBudget, erases: RowErases, erased_from: &SeenRangeErase, held: Vec<Option<HeldEvent>>,
+) -> Result<Vec<RetainedChange<'a>>> {
+    let RowHistory { events, .. } = row;
     let order = oldest_first(&held);
     let mut changes = Vec::with_capacity(order.len());
     for index in order {
         let (Some(event), Some(&Some((at, receipt, hidden)))) = (events.get(index), held.get(index)) else {
             return Err(crate::errors::broken_read("A page names an event that its row history lacks"));
         };
-        let disclose_redaction = redaction_disclosed(scope.for_table(scope_column_at_change(head, table, event.system_from, Some(at)).is_some()));
-        let end = if matches!(event.operation, StoredOperation::Erase) { key.len().saturating_add(1) } else { 0 };
-        charge_touch(budget, key, end)?;
-        let version = RowVersion {
-            stored: stored(&event.operation), hidden,
-            alone: hidden && !erased_from.covers(event) && erasures.slot(event) == Some(Slot::Tombstone),
-            // Every version after the cursor is held (`open_window`), so an erase alone can have taken the trace of an image.
-            commit: RowCommit { at, newest_erase: erases.newest, discloses: disclose_redaction },
-        };
-        let change = match version.told() {
-            Told::Put => {
-                let StoredOperation::Put(cells) = &event.operation else {
-                    return Err(crate::errors::broken_read("A page shows an image that its row history lacks"));
-                };
-                AdapterChange::Put { cells: request.retained_image(cells, budget)?, valid: event.valid_time }
-            }
-            Told::Delete => AdapterChange::Delete,
-            Told::ErasedImage => AdapterChange::ErasedImage,
-            Told::ErasedRemoval => AdapterChange::ErasedRemoval,
-            Told::Erase => AdapterChange::Erase { end: erase_end() },
-        };
+        let (version, change) = retained_change(row, event, at, hidden, erases, erased_from, budget)?;
         changes.push((index, event, at, receipt, version, change));
     }
-    for (&at, &NotedErase { repair, line }) in &boundaries {
-        let erase = LedgerErase {
-            repair,
-            stored: events.iter().any(|event| matches!(event.operation, StoredOperation::Erase) && recorded_position(event) == Some(at)),
-        };
+    Ok(changes)
+}
+
+fn retained_change(
+    row: RowHistory<'_>, event: &StoredEvent, at: u64, hidden: bool, erases: RowErases,
+    erased_from: &SeenRangeErase, budget: &mut ReadBudget,
+) -> Result<(RowVersion, AdapterChange)> {
+    let RowHistory { head, request, key, erasures, .. } = row;
+    let (table, scope) = (&request.table, &request.scope);
+    let disclose_redaction = redaction_disclosed(scope.for_table(scope_column_at_change(head, table, event.system_from, Some(at)).is_some()));
+    let end = if matches!(event.operation, StoredOperation::Erase) { key.len().saturating_add(1) } else { 0 };
+    charge_touch(budget, key, end)?;
+    let version = RowVersion {
+        stored: stored(&event.operation), hidden,
+        alone: hidden && !erased_from.covers(event) && erasures.slot(event) == Some(Slot::Tombstone),
+        // Every version after the cursor is held (`open_window`), so an erase alone can have taken the trace of an image.
+        commit: RowCommit { at, newest_erase: erases.newest, discloses: disclose_redaction },
+    };
+    let change = reported_change(request, key, event, budget, version)?;
+    Ok((version, change))
+}
+
+fn reported_change(
+    request: &AdapterChangesRequest, key: &[u8], event: &StoredEvent, budget: &mut ReadBudget, version: RowVersion,
+) -> Result<AdapterChange> {
+    let erase_end = || Some([key, &[0u8][..]].concat());
+    let change = match version.told() {
+        Told::Put => {
+            let StoredOperation::Put(cells) = &event.operation else {
+                return Err(crate::errors::broken_read("A page shows an image that its row history lacks"));
+            };
+            AdapterChange::Put { cells: request.retained_image(cells, budget)?, valid: event.valid_time }
+        }
+        Told::Delete => AdapterChange::Delete,
+        Told::ErasedImage => AdapterChange::ErasedImage,
+        Told::ErasedRemoval => AdapterChange::ErasedRemoval,
+        Told::Erase => AdapterChange::Erase { end: erase_end() },
+    };
+    Ok(change)
+}
+
+fn ledger_entry(events: &[StoredEvent], at: u64, repair: bool) -> LedgerErase {
+    LedgerErase {
+        repair,
+        stored: events.iter().any(|event| matches!(event.operation, StoredOperation::Erase) && recorded_position(event) == Some(at)),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn project_ledger<Fut: Future<Output = Result<Timestamp>> + Send>(
+    row: RowHistory<'_>, storage: &DatabaseFiles, budget: &mut ReadBudget, scratch: &mut ReadBudget,
+    erase_times: &mut BTreeMap<u64, EraseBatch>, boundaries: &BTreeMap<u64, NotedErase>, iid: Iid,
+    latest_erasure: Option<u64>, within_frontier: &(impl Fn(u64, [u8; 32]) -> bool + Sync),
+    time_at: &(impl Fn(u64) -> Fut + Sync), touches: &mut Vec<AdapterTouch>,
+) -> Result<()> {
+    let RowHistory { head, request, key, events, .. } = row;
+    let (table, scope) = (&request.table, &request.scope);
+    for (&at, &NotedErase { repair, line }) in boundaries {
+        let erase = ledger_entry(events, at, repair);
         if !erase.is_told() { continue; }
         let time = erase_time(erase_times, scratch, time_at, at).await?;
         let position = Some(at);
         let visible = readable_address(head, table, key, time, position, scope)
             || readable_before(head, table, events, time, position, scope);
-        let erase_receipt = change_event_key(table, ChangeEventOrder::Ledger, &[&newest.iid.0]);
-        if request.retains_event(at, erase_receipt) && within_frontier(at, erase_receipt) {
-            if erase_ends_feed(head, storage, request, scratch, erase_times, Some(key), time, (at, line), visible).await? {
-                return Err(cursor_expired());
-            }
-            charge_touch(budget, key, key.len().saturating_add(1))?;
-            touches.push(AdapterTouch {
-                origin: PutOrigin::Unstated, transition_cut: None, admission: None,
-                at, event_key: erase_receipt, key: key.to_vec(),
-                change: AdapterChange::Erase { end: erase_end() }, visible,
-                before: Vec::new(), withheld, latest_erasure,
-            });
+        let marker = change_event_key(table, ChangeEventOrder::Ledger, &[&iid.0]);
+        if request.retains_event(at, marker) && within_frontier(at, marker) {
+            project_marker(row, storage, budget, scratch, erase_times, at, line, time, marker, visible, latest_erasure, touches).await?;
         }
-        let image_receipt = change_event_key(table, ChangeEventOrder::ExactImage, &[&newest.iid.0]);
-        let generation = generation_at(head, table, at);
-        let at_cut = |event: &StoredEvent| event_at_or_before(event, time, position) && of_generation(event, generation);
-        if !erase.puts_again(visible) || !request.retains_event(at, image_receipt) || !within_frontier(at, image_receipt) { continue; }
-        // The marker clears the key over all valid time, so each slice it still holds is put again. The slices share
-        // the one repair receipt the writer signed, so a page delivers them together.
-        for (slice, survivor) in erasures.surviving(events, at_cut) {
-            if !readable_at(head, table, survivor, time, position, scope) { continue; }
-            let StoredOperation::Put(cells) = &survivor.operation else { continue };
-            charge_touch(budget, key, 0)?;
-            let valid = Interval::from_micros(slice.from, slice.to.unwrap_or(i64::MAX))?;
-            let cells = request.retained_image(cells, budget)?;
-            touches.push(AdapterTouch {
-                origin: put_again(head, table, scope, time, at), transition_cut: None, admission: None,
-                at, event_key: image_receipt, key: key.to_vec(),
-                change: AdapterChange::Put { cells, valid },
-                before: Vec::new(), visible: true, withheld, latest_erasure,
-            });
+        let receipt = change_event_key(table, ChangeEventOrder::ExactImage, &[&iid.0]);
+        if erase_step::repair_due(erase.puts_again(visible), request.retains_event(at, receipt), within_frontier(at, receipt)) {
+            repair_slices(row, budget, at, time, receipt, latest_erasure, touches)?;
         }
     }
-    for (index, event, at, receipt, version, mut change) in changes {
-        let basis = Basis::new(head.cut().basis.database_id(), at);
-        let governed = rtdb_domain::scope::ScopeTagColumn::builtin(table).is_some()
-            || head.fold().meta.definition(table, basis).is_some_and(|definition| definition.visibility.is_some());
-        let admits_marker = admits_reader(scope, &Access { governed });
-        let visible = match version.told() {
-            Told::Put => readable_at(head, table, event, event.system_from, Some(at), scope),
-            Told::ErasedImage | Told::ErasedRemoval => admits_marker,
-            Told::Delete => readable_address(head, table, key, event.system_from, Some(at), scope),
-            Told::Erase => {
-                readable_address(head, table, key, event.system_from, Some(at), scope)
-                    || readable_before(head, table, events, event.system_from, Some(at), scope)
-            }
-        };
-        // The erase that a boundary at the same version names is this one, and its line counts here.
-        let line = boundaries.get(&at).map_or(EraseLine::Own, |noted| noted.line).max(erasures.line_at(at));
-        if matches!(version.told(), Told::Erase)
-            && erase_ends_feed(head, storage, request, scratch, erase_times, Some(key), event.system_from, (at, line), visible).await?
-        {
-            return Err(cursor_expired());
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn project_marker(
+    row: RowHistory<'_>, storage: &DatabaseFiles, budget: &mut ReadBudget, scratch: &ReadBudget,
+    erase_times: &mut BTreeMap<u64, EraseBatch>, at: u64, line: EraseLine, time: Timestamp, erase_receipt: [u8; 32],
+    visible: bool, latest_erasure: Option<u64>, touches: &mut Vec<AdapterTouch>,
+) -> Result<()> {
+    let RowHistory { head, request, key, .. } = row;
+    let erase_end = || Some([key, &[0u8][..]].concat());
+    if erase_ends_feed(head, storage, request, scratch, erase_times, Some(key), time, (at, line), visible).await? {
+        return Err(cursor_expired());
+    }
+    charge_touch(budget, key, key.len().saturating_add(1))?;
+    touches.push(AdapterTouch {
+        origin: PutOrigin::Unstated, transition_cut: None, admission: None,
+        at, event_key: erase_receipt, key: key.to_vec(),
+        change: AdapterChange::Erase { end: erase_end() }, visible,
+        before: Vec::new(), withheld: false, latest_erasure,
+    });
+    Ok(())
+}
+
+fn repair_slices(
+    row: RowHistory<'_>, budget: &mut ReadBudget, at: u64, time: Timestamp, image_receipt: [u8; 32],
+    latest_erasure: Option<u64>, touches: &mut Vec<AdapterTouch>,
+) -> Result<()> {
+    let RowHistory { head, request, key, events, erasures } = row;
+    let (table, scope) = (&request.table, &request.scope);
+    let position = Some(at);
+    let generation = generation_at(head, table, at);
+    let at_cut = |event: &StoredEvent| event_at_or_before(event, time, position) && of_generation(event, generation);
+    // The marker clears the key over all valid time, so each slice it still holds is put again. The slices share
+    // the one repair receipt the writer signed, so a page delivers them together.
+    for (slice, survivor) in erasures.surviving(events, at_cut) {
+        if !readable_at(head, table, survivor, time, position, scope) { continue; }
+        let StoredOperation::Put(cells) = &survivor.operation else { continue };
+        charge_touch(budget, key, 0)?;
+        let valid = Interval::from_micros(slice.from, erase_step::slice_end(slice.to))?;
+        let cells = request.retained_image(cells, budget)?;
+        touches.push(AdapterTouch {
+            origin: put_again(head, table, scope, time, at), transition_cut: None, admission: None,
+            at, event_key: image_receipt, key: key.to_vec(),
+            change: AdapterChange::Put { cells, valid },
+            before: Vec::new(), visible: true, withheld: false, latest_erasure,
+        });
+    }
+    Ok(())
+}
+
+fn row_visibility(row: RowHistory<'_>, basis: Basis, event: &StoredEvent, version: RowVersion) -> (bool, bool) {
+    let RowHistory { head, request, key, events, .. } = row;
+    let (table, scope) = (&request.table, &request.scope);
+    let at = basis.position();
+    let governed = rtdb_domain::scope::ScopeTagColumn::builtin(table).is_some()
+        || head.fold().meta.definition(table, basis).is_some_and(|definition| definition.visibility.is_some());
+    let admits_marker = admits_reader(scope, &Access { governed });
+    let visible = match version.told() {
+        Told::Put => readable_at(head, table, event, event.system_from, Some(at), scope),
+        Told::ErasedImage | Told::ErasedRemoval => admits_marker,
+        Told::Delete => readable_address(head, table, key, event.system_from, Some(at), scope),
+        Told::Erase => {
+            readable_address(head, table, key, event.system_from, Some(at), scope)
+                || readable_before(head, table, events, event.system_from, Some(at), scope)
         }
-        let mut before = Vec::new();
+    };
+    (visible, admits_marker)
+}
+
+fn prior_images<'a>(
+    row: RowHistory<'a>, version: RowVersion, erased_from: &SeenRangeErase, event: &StoredEvent,
+    index: usize, generation: u64, reads_prior: impl Fn(&StoredEvent) -> bool,
+) -> BeforeImages<&'a StructFields<Value>> {
+    let RowHistory { events, erasures, .. } = row;
+    let prior = events.iter().skip(index + 1).take_while(move |previous| of_generation(previous, generation));
+    if version.asks_ended() {
+        change_before_images(prior.map(|previous| {
+            let image = prior_image(previous, version, erasures, erased_from, &reads_prior);
+            (valid_slice(previous.valid_time), image)
+        }), valid_slice(event.valid_time))
+    } else {
+        BeforeImages { readable: Vec::new(), masked: false }
+    }
+}
+
+fn prior_image<'a>(
+    previous: &'a StoredEvent, version: RowVersion, erasures: &RangeErasures<'_>, erased_from: &SeenRangeErase,
+    reads_prior: &impl Fn(&StoredEvent) -> bool,
+) -> Option<PriorImage<&'a StructFields<Value>>> {
+    let masked = |previous: &StoredEvent| version.commit.replaced_hidden(matches!(previous.operation, StoredOperation::Redacted))
+        .then_some(PriorImage::Masked);
+    match &previous.operation {
+        StoredOperation::Redacted => masked(previous),
+        StoredOperation::Put(_) | StoredOperation::Delete(_)
+            if erasures.hides(previous) || erased_from.covers(previous) => masked(previous),
+        StoredOperation::Put(cells) => reads_prior(previous).then_some(PriorImage::Readable(cells)),
+        _ => None,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn told_images(
+    request: &AdapterChangesRequest, event: &StoredEvent, version: RowVersion, visible: bool, admits_marker: bool,
+    images: BeforeImages<&StructFields<Value>>, mut change: AdapterChange, budget: &mut ReadBudget,
+) -> Result<(super::row_change::Telling, AdapterChange, Vec<(Interval, StructFields<Value>)>)> {
+    let mut before = Vec::new();
+    let ended = Ended { readable: !images.readable.is_empty(), masked: images.masked };
+    let telling = version.telling(ended, visible, admits_marker, event.valid_time == Interval::ALL);
+    if matches!(telling.told, Told::ErasedRemoval) { change = AdapterChange::ErasedRemoval; }
+    if telling.shows_ended {
+        for (valid, cells) in images.readable {
+            budget.charge((4 * size_of::<(Interval, StructFields<Value>)>()) as u64)?;
+            let cells = request.retained_image(cells, budget)?;
+            before.push((Interval::from_micros(valid.from, erase_step::slice_end(valid.to))?, cells));
+        }
+    }
+    Ok((telling, change, before))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn project_versions(
+    row: RowHistory<'_>, storage: &DatabaseFiles, budget: &mut ReadBudget, scratch: &ReadBudget,
+    erase_times: &mut BTreeMap<u64, EraseBatch>, boundaries: &BTreeMap<u64, NotedErase>, latest_erasure: Option<u64>,
+    erased_from: &SeenRangeErase, changes: Vec<RetainedChange<'_>>, touches: &mut Vec<AdapterTouch>,
+) -> Result<()> {
+    let RowHistory { head, request, key, events, .. } = row;
+    let (table, scope) = (&request.table, &request.scope);
+    for (index, event, at, receipt, version, change) in changes {
+        let basis = Basis::new(head.cut().basis.database_id(), at);
+        let (visible, admits_marker) = row_visibility(row, basis, event, version);
+        check_erase_delivery(row, storage, scratch, erase_times, boundaries, event, at, version, visible).await?;
         // The declaration in force at this commit judges the images that the commit replaces, whatever they were written under.
         let reads_prior = |previous: &StoredEvent| readable_at(head, table, previous, event.system_from, Some(at), scope);
         let generation = generation_at(head, table, at);
-        let prior = events.iter().skip(index + 1).take_while(move |previous| of_generation(previous, generation));
-        let images = if version.asks_ended() {
-            let masked = |previous: &StoredEvent| version.commit.replaced_hidden(matches!(previous.operation, StoredOperation::Redacted))
-                .then_some(PriorImage::Masked);
-            change_before_images(prior.map(|previous| {
-                let image = match &previous.operation {
-                    StoredOperation::Redacted => masked(previous),
-                    StoredOperation::Put(_) | StoredOperation::Delete(_)
-                        if erasures.hides(previous) || erased_from.covers(previous) => masked(previous),
-                    StoredOperation::Put(cells) => reads_prior(previous).then_some(PriorImage::Readable(cells)),
-                    _ => None,
-                };
-                (valid_slice(previous.valid_time), image)
-            }), valid_slice(event.valid_time))
-        } else {
-            BeforeImages { readable: Vec::new(), masked: false }
-        };
-        let ended = Ended { readable: !images.readable.is_empty(), masked: images.masked };
-        let telling = version.telling(ended, visible, admits_marker, event.valid_time == Interval::ALL);
-        if matches!(telling.told, Told::ErasedRemoval) { change = AdapterChange::ErasedRemoval; }
-        if telling.shows_ended {
-            for (valid, cells) in images.readable {
-                budget.charge((4 * size_of::<(Interval, StructFields<Value>)>()) as u64)?;
-                let cells = request.retained_image(cells, budget)?;
-                before.push((Interval::from_micros(valid.from, valid.to.unwrap_or(i64::MAX))?, cells));
-            }
-        }
+        let images = prior_images(row, version, erased_from, event, index, generation, reads_prior);
+        let (telling, change, before) = told_images(request, event, version, visible, admits_marker, images, change, budget)?;
         let admission = telling.admitted.then_some(event.admission.as_ref()).flatten();
         if let Some(admission) = admission { budget.charge(admission.encoded().len() as u64)?; }
         let admission = admission.cloned();
         let transition_cut = (telling.can_transit && clear_history(events, index, basis, before.len())).then_some(basis);
         touches.push(AdapterTouch {
             at, event_key: receipt, key: key.to_vec(), change, admission, before, origin: telling.origin,
-            transition_cut, visible: telling.visible, withheld, latest_erasure,
+            transition_cut, visible: telling.visible, withheld: false, latest_erasure,
         });
-        // The marker of an erase comes only at the version of the erase, so each slice that the row holds here is put again
-        // beside the event, under its receipt.
         if !telling.ends_row { continue; }
-        let at_cut = |older: &StoredEvent| event_at_or_before(older, event.system_from, Some(at)) && of_generation(older, generation);
-        for (slice, survivor) in erasures.surviving(events, at_cut) {
-            if std::ptr::eq(survivor, event) || !reads_prior(survivor) { continue; }
-            let StoredOperation::Put(cells) = &survivor.operation else { continue };
-            charge_touch(budget, key, 0)?;
-            let valid = Interval::from_micros(slice.from, slice.to.unwrap_or(i64::MAX))?;
-            let cells = request.retained_image(cells, budget)?;
-            touches.push(AdapterTouch {
-                origin: put_again(head, table, scope, event.system_from, at), transition_cut: None, admission: None,
-                at, event_key: receipt, key: key.to_vec(),
-                change: AdapterChange::Put { cells, valid },
-                before: Vec::new(), visible: true, withheld, latest_erasure,
-            });
-        }
+        surviving_images(row, budget, event, at, receipt, generation, reads_prior, latest_erasure, touches)?;
     }
-    Ok(latest_erasure)
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn surviving_images(
+    row: RowHistory<'_>, budget: &mut ReadBudget, event: &StoredEvent, at: u64, receipt: [u8; 32], generation: u64,
+    reads_prior: impl Fn(&StoredEvent) -> bool, latest_erasure: Option<u64>, touches: &mut Vec<AdapterTouch>,
+) -> Result<()> {
+    let RowHistory { head, request, key, events, erasures } = row;
+    let (table, scope) = (&request.table, &request.scope);
+    let at_cut = |older: &StoredEvent| event_at_or_before(older, event.system_from, Some(at)) && of_generation(older, generation);
+    for (slice, survivor) in erasures.surviving(events, at_cut) {
+        if std::ptr::eq(survivor, event) || !reads_prior(survivor) { continue; }
+        let StoredOperation::Put(cells) = &survivor.operation else { continue };
+        charge_touch(budget, key, 0)?;
+        let valid = Interval::from_micros(slice.from, erase_step::slice_end(slice.to))?;
+        let cells = request.retained_image(cells, budget)?;
+        touches.push(AdapterTouch {
+            origin: put_again(head, table, scope, event.system_from, at), transition_cut: None, admission: None,
+            at, event_key: receipt, key: key.to_vec(),
+            change: AdapterChange::Put { cells, valid },
+            before: Vec::new(), visible: true, withheld: false, latest_erasure,
+        });
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn check_erase_delivery(
+    row: RowHistory<'_>, storage: &DatabaseFiles, scratch: &ReadBudget, erase_times: &mut BTreeMap<u64, EraseBatch>,
+    boundaries: &BTreeMap<u64, NotedErase>, event: &StoredEvent, at: u64, version: RowVersion, visible: bool,
+) -> Result<()> {
+    let RowHistory { head, request, key, erasures, .. } = row;
+    // The erase that a boundary at the same version names is this one, and its line counts here.
+    let line = boundaries.get(&at).map_or(EraseLine::Own, |noted| noted.line).max(erasures.line_at(at));
+    if matches!(version.told(), Told::Erase)
+        && erase_ends_feed(head, storage, request, scratch, erase_times, Some(key), event.system_from, (at, line), visible).await?
+    {
+        return Err(cursor_expired());
+    }
+    Ok(())
 }
 
 fn stored<C, U>(operation: &rtdb_format::event::Operation<C, U>) -> Stored {
