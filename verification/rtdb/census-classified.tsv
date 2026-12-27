@@ -1573,6 +1573,20 @@ rust/crates/adapter-feeds/src/read_files.rs	standing_rows	shell	passes the call 
 rust/crates/adapter-feeds/src/read_files.rs	visit_full_trie_events	shell	passes the call to persisted::visit_full_trie_events
 rust/crates/adapter-feeds/src/read_files.rs	with_read_context	shell	passes the call to the buffer pool
 rust/crates/adapter-feeds/src/read_files.rs	with_read_context_source	shell	passes the call to the buffer pool
+rust/crates/adapter-feeds/src/read_progress.rs	address	shell	Binds the watched table and lineage keys to change_place.
+rust/crates/adapter-feeds/src/read_progress.rs	amend	shell	Edits the table entry and removes it when watch_step::idle says it has no postings.
+rust/crates/adapter-feeds/src/read_progress.rs	count	shell	Writes the new registration count returned by WatchChange::counted and reports an invariant violation on failure.
+rust/crates/adapter-feeds/src/read_progress.rs	default	shell	Allocates empty posting maps and an uninitialized translation cache.
+rust/crates/adapter-feeds/src/read_progress.rs	observes	shell	Looks up the watched table and lazily translates names for watch_step::named when wakes needs them. observes_watched_place combines the matches.
+rust/crates/adapter-feeds/src/read_progress.rs	observes_router	shell	Looks up the router registration and place observation for router_place_observed.
+rust/crates/adapter-feeds/src/read_progress.rs	place	shell	Posts the name and forwards its edge to watch_step::follow when the translation cache exists.
+rust/crates/adapter-feeds/src/read_progress.rs	place_digest	shell	Forwards the digest and registration change to post inside amend.
+rust/crates/adapter-feeds/src/read_progress.rs	post	shell	Applies watch_step::count to one posting and reports a registration invariant violation on failure.
+rust/crates/adapter-feeds/src/read_progress.rs	router_table	shell	Posts the registration in the router table map.
+rust/crates/adapter-feeds/src/read_progress.rs	watches_router	shell	Reads whether the router registration map has any entries.
+rust/crates/adapter-feeds/src/read_progress.rs	watches_router_table	shell	Looks up the table in the router registration map maintained by post.
+rust/crates/adapter-feeds/src/read_progress.rs	whole	shell	Applies WatchChange::count to the whole-table slot through amend.
+rust/crates/adapter-feeds/src/read_progress.rs	witness_table	shell	Posts the registration in the witness table map.
 rust/crates/adapter-feeds/src/read_tokens.rs	admit_answers	shell	passes the call to the custody
 rust/crates/adapter-feeds/src/read_tokens.rs	check_readable	shell	asks the issuer
 rust/crates/adapter-feeds/src/read_tokens.rs	confirm_answers	shell	passes the call to the custody
