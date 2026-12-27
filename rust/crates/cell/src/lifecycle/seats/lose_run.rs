@@ -4,7 +4,7 @@
 //! that point. The segments are held before the End gives up the pool's route to them. If records of the segment before the
 //! lost one go too, every one of its members is asked last, right before the seal. After an answered End the seat is given
 //! back, the certificate of the End is checked, and the collection of the lost database is armed. That collection puts the
-//! legal holds of the lost database on record before it frees them, so nobody is told of the loss before it is armed. A
+//! retention pins that ended with the lost database on record before it frees them, so nobody is told of the loss before it is armed. A
 //! repeat finds the End and arms it. `verification/verus/lose_run` mounts this file.
 
 #![allow(unexpected_cfgs)]

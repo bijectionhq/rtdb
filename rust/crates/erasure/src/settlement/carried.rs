@@ -31,7 +31,7 @@ impl ErasureRecords<'_> {
         let pending = !lost.outstanding.is_empty();
         let stated = record_at(lost.destroyed.iter().map(|region| Some(region.recorded_at)));
         let mut evidence = PurgeFacts {
-            erased, databases: vec![DatabaseId::from_uuid(self.issuer)], held: rtdb_typed::held_losses::copies_of(&erase.held_losses),
+            erased, databases: vec![DatabaseId::from_uuid(self.issuer)], held: erase.retained_copies,
             backups: 0, pages: 0, derived: 0, sections: 0,
             settled: carried_observation(destroyed, pending, stated.map(|at| at.0)).map(Timestamp),
             audited: &Default::default(), routers: &Default::default(), routers_at: None, kept_totals: Default::default(),
@@ -45,7 +45,7 @@ impl ErasureRecords<'_> {
                 replica_unavailable_regions: outstanding_since(lost.outstanding),
             },
         };
-        Ok(Some(RetiredErase { state, erase_ordinals: erase.erase_ordinals, held_losses: erase.held_losses }))
+        Ok(Some(RetiredErase { state, erase_ordinals: erase.erase_ordinals }))
     }
 }
 

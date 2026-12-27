@@ -12,7 +12,7 @@
 //! - [`KeeperRelease`](keeper_release::KeeperRelease) (`collection/keeper-journal/<db>/<segment>`): each store's settlement, indexed under `keeper-release/<db>/<segment>/<pool>` while owed.
 //! - `collection/keeper-registration/<db>` closes permanently before final journal cleanup.
 //! - [`LogKeysRetired`] (`collection/log-keys-retired/<db>`): create-only proof that no key of an ended log is left.
-//! - [`LossHolds`] (`collection/loss-holds/<db>`): whether legal holds let the remains of a declared loss go. Decided once.
+//! - [`LostCut`] (`collection/lost-cut/<db>`): up to where a declared loss is continued, and which pins ended with it.
 //! - [`KeySweepCursor`] (`collection/key-sweep/<db>`): restartable lexicographic cursor bound to a stable live or terminal sweep scope.
 //! - `collection/segment-demand/<db>`: fresh write identity advertising possible segment work.
 //! - [`RetiredKeyLeases`] (`collection/retired-key-leases/<db>`): bounded keeper-witnessed `L_KEY` lease deadlines
@@ -35,7 +35,7 @@ use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible};
 use bytes::Bytes;
 use logkeeper_contract::{Lsn, Refusal, RootFetch, SegmentId, SegmentRef, WriteError};
 use rtdb_blob::{Dated, error::Error as StorageError, key::ObjectKey};
-use rtdb_log::{AppendAuthority, DatabaseLog, TrimBasis, lost_end::LostEnd, database_scope::{HistoryGivenUp, RegionalSegmentDrop, SegmentKeepers, TerminalSegments}, segment_log::{DropCoveredError, DropDisposition}};
+use rtdb_log::{AppendAuthority, DatabaseLog, TrimBasis, database_scope::{HistoryGivenUp, RegionalSegmentDrop, SegmentKeepers, TerminalSegments}, segment_log::{DropCoveredError, DropDisposition}};
 use rtdb_keys::names::{KeyringId, LineageId, UnitSeal};
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_reclaim::decide_late_birth;
@@ -150,7 +150,7 @@ pub enum CollectionKey {
     KeeperRegistration { database: Uuid },
     KeeperRelease { database: Uuid, segment: Uuid, pool: String },
     LogKeysRetired { database: Uuid },
-    LossHolds { database: Uuid },
+    LostCut { database: Uuid },
     KeySweepCursor { database: Uuid },
     SegmentDropCursor { database: Uuid },
     WriterDropCursor { database: Uuid },
@@ -177,7 +177,7 @@ impl CollectionKey {
             | Self::KeeperRegistration { database }
             | Self::KeeperRelease { database, .. }
             | Self::LogKeysRetired { database }
-            | Self::LossHolds { database }
+            | Self::LostCut { database }
             | Self::KeySweepCursor { database }
             | Self::SegmentDropCursor { database }
             | Self::WriterDropCursor { database }
@@ -199,7 +199,7 @@ impl CollectionKey {
         match self {
             Self::RootRegister { .. } => Some(CollectionKind::RootRegister),
             Self::LogKeysRetired { .. } => Some(CollectionKind::LogKeysRetired),
-            Self::LossHolds { .. } => Some(CollectionKind::LossHolds),
+            Self::LostCut { .. } => Some(CollectionKind::LostCut),
             Self::KeySweepCursor { .. } => Some(CollectionKind::KeySweepCursor),
             Self::SegmentDropCursor { .. } => Some(CollectionKind::SegmentDropCursor),
             Self::WriterDropCursor { .. } => Some(CollectionKind::WriterDropCursor),
@@ -253,7 +253,7 @@ impl CollectionKey {
             Self::KeeperRelease { segment, pool, .. } => format!("{}/{pool}", segment.simple()),
             Self::StagedPayload { address, .. } => address.to_string(),
             Self::Tombstone { version, .. } => version.simple().to_string(),
-            Self::RootRegister { .. } | Self::LogKeysRetired { .. } | Self::LossHolds { .. } | Self::KeySweepCursor { .. }
+            Self::RootRegister { .. } | Self::LogKeysRetired { .. } | Self::LostCut { .. } | Self::KeySweepCursor { .. }
             | Self::SegmentDropCursor { .. } | Self::WriterDropCursor { .. } | Self::RetiredKeyLeases { .. } | Self::SegmentDemand { .. }
             | Self::FinalRetirement { .. } | Self::ClaimsClosed { .. } | Self::ErasesClosed { .. } | Self::HeldAnswerFloor { .. }
             | Self::KeeperRegistration { .. } | Self::DisposalReady { .. } | Self::DisposalSettled { .. } => return Ok(directory.into_key()),
@@ -265,7 +265,7 @@ impl CollectionKey {
         match kind {
             CollectionKind::RootRegister => Some(Self::RootRegister { database }),
             CollectionKind::LogKeysRetired => Some(Self::LogKeysRetired { database }),
-            CollectionKind::LossHolds => Some(Self::LossHolds { database }),
+            CollectionKind::LostCut => Some(Self::LostCut { database }),
             CollectionKind::KeySweepCursor => Some(Self::KeySweepCursor { database }),
             CollectionKind::SegmentDropCursor => Some(Self::SegmentDropCursor { database }),
             CollectionKind::WriterDropCursor => Some(Self::WriterDropCursor { database }),
@@ -1014,9 +1014,9 @@ mod late_writes;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lease_edit_run;
 pub use late_writes::LateWrites;
-mod loss_holds;
+mod lost_cut;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod loss_step;
+mod lost_cut_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod object_names;
@@ -1033,9 +1033,7 @@ pub use retirement::{SegmentExtent, SegmentRetirementState, SweepStep, settles_b
 #[cfg(test)]
 use retirement::SEGMENT_RETIREMENT_FORMAT;
 use retirement::{Edit as DropEdit, Live as LiveDrop, extent_matches};
-pub use loss_holds::{
-    AboveEnd, AdmittedLossDecision, LossDecisionRefusal, LossHoldDecision, LossHoldState, LossHolds, LossHoldsAnswer, LossNamed, LossRemains, NoneStandsBasis,
-};
+pub use lost_cut::{LostCut, MAX_LOST_PINS, PinsLost};
 pub use staged_payload::StagedPayloadKey;
 
 type KeeperReceipt = rtdb_log::KeeperJournaled<SegmentKeepers>;
@@ -1447,11 +1445,11 @@ impl<'a> CollectionRecords<'a> {
 
     /// Removes the root register of a database whose ending is stored.
     /// A disposal tombstone authorizes puncture of the former writer's staged payloads before its birth record goes. Those of
-    /// a declared loss wait for the decision about legal holds, and a later call retires them.
+    /// a declared loss wait until its cut is recorded, and a later call retires them.
     pub async fn delete_root_register(&self, ended: &StoredEnding, time: &rtdb_log::KeeperTime) -> Result<()> {
         let database = ended.database();
         let disposed = self.is_disposed(database).await?;
-        if disposed && key_step::should_retire_disposed_payloads(disposed, self.loss_remains(ended).await?.kept()) {
+        if disposed && key_step::should_retire_disposed_payloads(disposed, self.awaits_lost_cut(ended).await?) {
             self.retire_disposed_payloads(database, time).await?;
         }
         let key = CollectionKey::RootRegister { database }.encode()?;
@@ -2008,48 +2006,8 @@ impl<'a> CollectionRecords<'a> {
         self.retire_local_segments(log, &given_up).await
     }
 
-    async fn drop_below_lost_candidate(
-        &self, log: &DatabaseLog, ended: &rtdb_log::database_scope::EndedLog,
-        settled: &BTreeSet<Uuid>, candidate: rtdb_log::database_scope::TerminalSegment,
-    ) -> Result<()> {
-        let id = Uuid::from_u128(candidate.id().0);
-        if matches!(drop_step::below_lost_step(settled.contains(&id), false), drop_step::BelowLostStep::Skip) {
-            return Ok(());
-        }
-        let receipt = self.take_over_segment(log, candidate.keepers()).await?;
-        let record = self.edit_segment_drop(log.database(), id, DropEdit::End(terminal_extent(&candidate))).await?
-            .ok_or_else(malformed_retirement)?;
-        if matches!(drop_step::below_lost_step(false, record.state.deadline().is_some()), drop_step::BelowLostStep::Drop) {
-            let acknowledgement = log.drop_terminal_segment(ended, &candidate, &receipt).await?;
-            self.acknowledge_segment_drop(log, record.extent, acknowledgement).await?;
-        }
-        Ok(())
-    }
-
-    /// Drops the keys of the segments of the released loss `lost` that hold nothing above its end. A quorum sealed them, and
-    /// the successor continues from them, so they need no decision about legal holds. The last segment stays, and so does the
-    /// one before it where that was given up too, with the members its installation recorded and every other key that a
-    /// listing would find.
-    pub async fn retire_below_lost(&self, log: &DatabaseLog, released: &HistoryGivenUp, lost: LostEnd) -> Result<()> {
-        let end = loss_holds::end_at(lost)?;
-        if !collection_w35_step::names_log(lost.db().as_u128(), log.database().as_u128()) { return Err(malformed_retirement()); }
-        self.recover_segment_leases(log).await?;
-        let (local, ended) = match log.terminal_segments(released).await.map_err(rtdb_log::log_error)? {
-            TerminalSegments::Unconfirmed => return Ok(()),
-            TerminalSegments::Local { segments, ended } => (segments, ended),
-        };
-        let settled: BTreeSet<Uuid> = self.segment_retirements(log.database()).await?.into_iter()
-            .filter(|(_, row)| row.state.deadline().is_some()).map(|(segment, _)| segment).collect();
-        // Newest first: the first is the lost segment. The oldest key goes first, as in a whole retirement.
-        let below: Vec<_> = local.into_iter().skip(1).filter(|segment| segment.end().0 <= end).collect();
-        for candidate in below.into_iter().rev() {
-            self.drop_below_lost_candidate(log, &ended, &settled, candidate).await?;
-        }
-        Ok(())
-    }
-
-    /// Drops the keys of every segment a released declared loss left, the lost one among them. Only once the decision about
-    /// legal holds is recorded ([`LossHolds::settled`]).
+    /// Drops the keys of every segment a released declared loss left, the lost one among them. Only once its cut is recorded
+    /// ([`Self::record_lost_cut`]).
     pub async fn retire_lost_segments(&self, log: &DatabaseLog, released: &HistoryGivenUp) -> Result<()> {
         self.retire_local_segments(log, released).await
     }
@@ -3564,7 +3522,7 @@ mod tests {
             CollectionKey::Tombstone { database: db, version },
             CollectionKey::SegmentRetirement { database: db, segment: job },
             CollectionKey::StagedPayload { database: db, address: "~objects/00000000000040008000000000000001/00".parse().unwrap() },
-            CollectionKey::LossHolds { database: db },
+            CollectionKey::LostCut { database: db },
             CollectionKey::HeldAnswerFloor { database: db },
             CollectionKey::DisposalReady { database: db },
             CollectionKey::DisposalSettled { database: db },
@@ -3669,22 +3627,22 @@ mod tests {
         assert_eq!(records.staged_payload_page(db, &mut rtdb_blob::ListingWalk::begin()).await.unwrap().unwrap().len(), 1);
         assert!(store.keys().fresh(&object, seal).await.unwrap().page_key(leaf).is_ok());
 
-        // Nobody decided about the legal holds of the lost database, so its payload stays and the clock is not asked.
+        // The cut of the lost database is not recorded, so its payload stays and the clock is not asked.
         let lost = Uuid::from_u128(4);
         lineage_secrets::write_birth(&store, lost, founder).await.unwrap();
-        let undecided = PhysicalObjectName { database_id: lost, sequence: 3 };
-        let undecided_key = ObjectKey::new(undecided.to_string()).unwrap();
-        let undecided_seal = publication.assign(&undecided_key).await.unwrap().seal;
+        let uncut = PhysicalObjectName { database_id: lost, sequence: 3 };
+        let uncut_key = ObjectKey::new(uncut.to_string()).unwrap();
+        let uncut_seal = publication.assign(&uncut_key).await.unwrap().seal;
         records.claim_staged_payload(lost, StagedPayloadKey {
-            address: undecided, epoch: 1, seal: undecided_seal,
+            address: uncut, epoch: 1, seal: uncut_seal,
             units: ProtectedUnits::new(BTreeSet::from([KeyId([4; 32])])).unwrap(),
         }).await.unwrap();
         records.write_tombstone(lost, Some(founder), DisposalEnd::DeclaredLoss).await.unwrap();
         let loss = records.stored_ending(lost).await.unwrap().unwrap();
         records.delete_root_register(&loss, &time).await.unwrap();
         assert_eq!(records.staged_payload_page(lost, &mut rtdb_blob::ListingWalk::begin()).await.unwrap().unwrap().len(), 1);
-        let kept = Leaf { object: u32::from(undecided_seal.object), page: 0 };
-        assert!(store.keys().fresh(&undecided_key, undecided_seal).await.unwrap().page_key(kept).is_ok());
+        let kept = Leaf { object: u32::from(uncut_seal.object), page: 0 };
+        assert!(store.keys().fresh(&uncut_key, uncut_seal).await.unwrap().page_key(kept).is_ok());
 
         records.write_tombstone(db, Some(founder), DisposalEnd::Dropped { end: 5 }).await.unwrap();
         let ended = records.stored_ending(db).await.unwrap().unwrap();

@@ -1,14 +1,14 @@
 // Composition laws over the collection and reclaim-ledger pure step modules.
 use crate::disposal_plan::{
     BirthRefAction, CondemnedVerdict, DamageAction, DisposedErrorKind, DisposedOutcome, StrayHeadVerdict,
-    earliest_timestamp, final_retirement_pending, graph_member_entries, judge_birth_reference,
+    earliest_timestamp, graph_member_entries, judge_birth_reference,
     judge_condemned_deadline, judge_damage_incident, judge_disposed_error, judge_disposed_progress,
     judge_stray_head, later_timestamp, lineage_holds_present, member_missing_birth_record,
     next_disposal_micros, register_matches_cut, should_stream_reach, stray_candidate_kept,
 };
 use crate::drop_step::{
-    BelowLostStep, LostSettlement, PredecessorAdmit, ReadyWriteAction, RecordCasOutcome, SweepErrorAction,
-    WindowDecision, admit_predecessor_extent, below_lost_step, judge_lost_settlement,
+    LostSettlement, PredecessorAdmit, ReadyWriteAction, RecordCasOutcome, SweepErrorAction,
+    WindowDecision, admit_predecessor_extent, judge_lost_settlement,
     may_settle_from_journal, needs_tombstone_acknowledgement, ready_write_action, retirement_cas_step,
     seals_require_replace, should_advance_drop_cursor, should_remember_settled_row, sweep_error_cursor,
     window_overflow,
@@ -70,8 +70,6 @@ fn drop_window_and_settlement_laws(len: usize, cap: usize, resumed: bool, more: 
     assert(ape2 is CheckJournal);
     let jls = judge_lost_settlement(true, false);
     assert(jls is Held);
-    let bls = below_lost_step(true, false);
-    assert(bls is Skip);
     let rwa = ready_write_action(false, false, false);
     assert(rwa is Conflict);
     let sec = sweep_error_cursor(true);
@@ -148,8 +146,6 @@ fn disposal_and_audit_laws(a: i64, b: i64, live_len: usize, outgoing_len: usize)
     assert(mmb == false);
     let ssr = should_stream_reach(true, true);
     assert(ssr == false);
-    let frp = final_retirement_pending(false, 0);
-    assert(frp == false);
     let lhp = lineage_holds_present(false, false, false, false);
     assert(lhp == false);
     let _ = next_disposal_micros(a, b);

@@ -4,11 +4,11 @@
 //! stays. The receipt is given up at its own register before ([`crate::purge_archive::PurgeArchive::give_up`]), so an erase
 //! has a receipt or this record and never both.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use rtdb_log::terminal_register::{cas, component, read};
 use rtdb_store::register::{Expected, RegisterStore, unsettled};
-use rtdb_typed::{held_losses::HeldLosses, purge::MissingLine};
+use rtdb_typed::purge::MissingLine;
 use rtdb_value::{coord::{DatabaseId, TimedCut}, error::{Anomaly, Code, FaultKind, Kind, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -23,7 +23,8 @@ pub struct UnprovenErase {
     pub target: Timestamp,
     pub erase_by: Timestamp,
     pub erase_ordinals: BTreeSet<u32>,
-    pub held_losses: BTreeMap<u32, HeldLosses>,
+    /// How many copies the erase made in `sys.held`.
+    pub retained_copies: u64,
     /// Never empty.
     pub missing: BTreeSet<MissingLine>,
 }

@@ -22,9 +22,9 @@ The same rule holds for authority and keys, and their records state what is cut 
 
 ## What is there today
 
-The six gRPC services declare 112 RPCs in `rust/proto/`, counted on 2026-12-27.
-`rtdb.data.v1.Data` has 38, `rtdb.cell.v1.Cell` 35, `rtdb.operator.v1.Operator` 27, `rtdb.v1.Rtdb` 5, `rtdb.admin.v1.Admin` 6 and `rtdb.maintenance.v1.Maintenance` 1.
-The internal `rtdb.peer.v1.PeerPort` has one more, which makes 113.
+The six gRPC services declare 110 RPCs in `rust/proto/`, counted on 2026-12-27.
+`rtdb.data.v1.Data` has 38, `rtdb.cell.v1.Cell` 33, `rtdb.operator.v1.Operator` 27, `rtdb.v1.Rtdb` 5, `rtdb.admin.v1.Admin` 6 and `rtdb.maintenance.v1.Maintenance` 1.
+The internal `rtdb.peer.v1.PeerPort` has one more, which makes 111.
 
 ## The six primitives
 
@@ -74,14 +74,13 @@ No primitive names a pool, a member, a shard or a route.
 | `ArmedDeadlines`, `FiredDeadlines`, `PendingOwnerCounterWakes` | Read over the table of pending deadlines, then Watch. The caller names databases or a feed-key interval, never a pool. |
 | `PoolWatch`, `PoolHeadReplay`, `FeedPosition`, `Route`, `RouteChanges`, `RouteSnapshot`, `PoolEnvelope` | Peer. The [router](#the-router) is their only reader. |
 | `GrantRoots`, `RotateGrantRoot` | Operator surface. |
-| `ReadLossHolds`, `DecideLossHolds` | Retain. The caller states that its retention holds are released. Why it may say so is Bijection's. |
 
 ### The other services
 
 | Today | Endgame |
 | --- | --- |
 | `Rtdb`: `Query`, `Transact`, `TxStatus`, `Changes`, `Capabilities` | The SQL form of Read, Commit and Watch. `TxStatus` is the repeat of a Commit under its retry key. |
-| `Admin`: `CreateDatabase`, `DeleteDatabase`, `ForkDatabase`, `RestoreDatabase`, `SuspendDatabase`, `ResumeDatabase` | Database and Attest. An application reaches them through the `AdminClient` of `rtdb-client`. |
+| `Admin`: `CreateDatabase`, `DeleteDatabase`, `ForkDatabase`, `RestoreDatabase`, `SuspendDatabase`, `ResumeDatabase` | Database and Attest. An application reaches them through the `AdminClient` of `rtdb-client`. `DeleteDatabase` with `cascade_forks` ends a database and all its forks in one idempotent call (built, unverified). |
 | `Operator`: all 27 | They stay on the operator listener, as RTDB's own administration of its cell. No application calls them. |
 | `Maintenance.Apply`, `PeerPort.Mark` | Peer, as today. |
 
@@ -175,7 +174,10 @@ Each step is a hard cutover that lands alone, and none leaves an alias.
    In `rtdb-lineage` a retention hold is a set of opaque unit digests that the family's `ForkFence` keeps from erasure.
    `fork_retention` records which children keep a parent's files, and `unconfirmed_holds` what an ended database left undecided.
    The crate names no custody and no legal process, and `kernel_vocabulary.py` holds it to that.
-   The conflict `HoldGated`, the due job `HoldFenceClose` and the calls `ReadLossHolds` and `DecideLossHolds` still have their names, because they are on the wire or in another crate's records.
+   The conflict `HoldGated` and the due job `HoldFenceClose` still have their names, because they are on the wire or in another crate's records.
+   A declared loss asks nobody (built, unverified): `ReadLossHolds`, `DecideLossHolds` and the answer about holds in `DeclareLoss` are gone, and `DatabaseEnd` tells the pins that were lost with a database as `PinsLost`.
+   A restore and an erase carry no statement about holds either: `RestoreHolds`, `EraseHolds` and `HeldLosses` are gone.
+   What is left of a decision about holds is the `HoldDecision` in the order of a drop, the one in a regional recovery, and the copies in `sys.held`.
    `sys.held` keeps the images that an erase must pass over, under an opaque hold id.
    In the other storage crates the identifiers and the hash domains of a held image say `retention_hold`.
    The stored message `rtdb.tx.LegalHold` keeps its name, which stands on four lines of `rtdb-tx`.

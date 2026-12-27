@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_catalog::TableCatalog;
 use rtdb_fold_core::erasure::{ErasedSubjects, LineageErasures};
-use rtdb_fold_persisted::{HeadState, catalog::{PageCache, roots::FollowedSuccessors}, census::{CensusFold, predates_generation, table_id}, expiry_entries::{expiry_keys, shown_ends}, history::DbHead, live::LiveIndex};
+use rtdb_fold_persisted::{HeadState, catalog::{PageCache, roots::FollowedSuccessors}, census::{CensusFold, predates_generation, table_id}, expiry_entries::{expiry_keys, shown_ends}, live::LiveIndex};
 use rtdb_value::census::CensusRegister;
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_keys::lineage::{ErasedPlaces, ErasedRows, LineageKeys};
@@ -152,22 +152,6 @@ fn without_live_row(
         if retains_name(live.map(|live| live.at_place(table, place))) { named.insert(CensusEntry::Group(name.to_owned())); }
     }
     named
-}
-
-/// The entries of the declarations in `head` that name the key of a row in `ended`, or one of `places`, where `head` shows no
-/// live row of it. The erase lies at `position` of the head's own database. `masks` are those that a read of `head` applies.
-/// It judges the head alone and raises nothing: an older root can keep a declaration that the head forgot.
-pub fn standing_names(
-    head: &DbHead, tables: &TableCatalog, masks: &LineageErasures, keys: &LineageKeys, position: u64, ended: &ErasedSubjects,
-    places: &ErasedPlaces,
-) -> BTreeSet<CensusEntry> {
-    let counters = erased_counters(head.census_declarations(), keys, Some(std::slice::from_ref(ended)));
-    let groups = erased_groups(head.census_declarations(), places);
-    if census_step::names_nothing(counters.len(), groups.len()) { return BTreeSet::new(); }
-    let masks = head.source_erasures(masks);
-    let generation = |table: &TableRef| census_step::generation_of(head.table(table).map(|table| table.generation));
-    let live = LiveRows { census: head.census_fold(), tables, masks: &masks, keys, reflected_at: position, generation: &generation };
-    without_live_row(&counters, groups, Some(&live))
 }
 
 /// The newest root of a member, and the masks that a read of it applies. Each erase of the member's ledger chain is in them,

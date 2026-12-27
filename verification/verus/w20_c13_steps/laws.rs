@@ -1,6 +1,6 @@
 //! Composition of the production decisions at their boundary cases.
 
-use crate::{cold_tier_step, ended_copies_step, held_losses_step, node_step, request_body_step, slice_step};
+use crate::{cold_tier_step, ended_copies_step, node_step, request_body_step, slice_step};
 use vstd::prelude::*;
 
 verus! {
@@ -20,15 +20,6 @@ proof fn a_nonempty_reused_run_starts_at_zero(start: usize, end: usize, last: us
 {
 }
 
-proof fn the_last_slot_leaves_no_further_visit(found: usize, most: usize)
-    requires found < most,
-    ensures
-        ended_copies_step::next_slot(1, found, most) == Some(0usize),
-        !ended_copies_step::can_visit(0, found, most),
-        !ended_copies_step::can_visit(1, most, most),
-{
-}
-
 proof fn an_unscoped_expiry_search_stops_at_its_first_hit()
     ensures
         ended_copies_step::keep_searching(false, false),
@@ -45,20 +36,6 @@ proof fn inherited_memory_still_fits_a_page(execution: usize, layout: usize)
 
 proof fn a_stateless_reader_needs_flight(enabled: bool)
     ensures node_step::reader_ready(true, enabled) == enabled,
-{
-}
-
-proof fn loss_codes_round_trip_in_order(removed: bool, earlier_hold: bool)
-    ensures
-        held_losses_step::kind(held_losses_step::code(removed)) == Some(removed),
-        held_losses_step::before(held_losses_step::code(false), held_losses_step::code(true), earlier_hold),
-        held_losses_step::kind(3) == None,
-{
-}
-
-proof fn grouped_counts_are_independent_of_batching(a: u64, b: u64, c: u64)
-    ensures held_losses_step::accumulated(held_losses_step::accumulated(a, b) as u64, c)
-        == held_losses_step::accumulated(a, held_losses_step::accumulated(b, c) as u64),
 {
 }
 

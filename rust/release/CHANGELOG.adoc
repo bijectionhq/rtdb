@@ -368,6 +368,23 @@ An earlier release said `EFFECT_NOT_APPLIED`, also to a caller whose chain expir
 The reason and the status code stay the same.
 A client that reads one of these reasons as "no database was born" has to read the effect, and repeats the same request with a chain that admits it.
 
+=== RTDB tells which pins a loss took, and asks nobody about legal holds
+
+RTDB keeps retention pins by the ids that callers give them and does not know why a caller placed one.
+
+* `ReadLossHolds` and `DecideLossHolds` are gone, with their two access bits (2048 and 8192). A grant that sets one of them is refused.
+* `DatabaseEnd` answers `lost_cut` beside the signed statement of a loss: the successor, the last shared version, whether a later commit can have been acknowledged, and the ids of the pins that ended with the lost database. RTDB records it before it destroys anything of that database, and waits for no answer. Ask again until it is present, and act on it on your side.
+* `RestoreRequest.holds` and `RestoreDatabaseRequest.holds` are gone. A restore names the suspension that it runs under. A hosted caller decides about its own holds before it orders one.
+* `EraseStatusReply` no longer tells `holds` and `held_losses`.
+* This changes stored records and the log. Reset the databases of an earlier build.
+
+=== One call deletes a database with its forks
+
+`DeleteDatabaseRequest.cascade_forks` ends the database and every database that was forked from it, however deep. One write decides about the whole tree, and RTDB finishes it also if the caller goes away.
+Suspend the database first, so that no fork of it is born meanwhile.
+A fork that this pool cannot judge, for example because another pool serves it, refuses the call with `rtdb.cell/family-elsewhere` before anything ends.
+A repeat with the field over a database that was dropped without it is refused with `rtdb.cell/dropped-alone`.
+
 === Lifecycle refusals name the head, the scope and the table
 
 Some refusals lost what the protocol promises in them on the way to the caller.
@@ -376,7 +393,7 @@ Some refusals lost what the protocol promises in them on the way to the caller.
 * `Suspend` over the suspension of another caller, `Resume` of another suspension, `SealTerminal` of a suspended database and a wake of one answer `suspended` with its scope and its fence. Both fields were missing.
 * `unknown_table` names the table also for a dropped table and for a placed row.
 * An order that lost a race for the head answers `busy` with the code `rtdb/head-moved` and `UNAVAILABLE`: it did nothing, so send it again under the same retry key. It answered `invalid_request`.
-* A restore whose hold decision names an older last commit answers `invalid_request` with the remedy `HOLD_DECISION_OUTDATED`.
+* A restore that names an older last commit answers `invalid_request` with the remedy `LAST_COMMIT_OUTDATED`.
 
 === The drop of a database under a hidden restore names the restore
 
@@ -386,7 +403,7 @@ If the restore was finished or given up since, the refusal carries no id. Then l
 
 === A control write that may stand no longer says that nothing happened
 
-`RaiseFloor`, `ReleaseFeedPin`, `PinFeed`, `Handoff`, `RotateGrantRoot` and `DecideLossHolds` could answer `EFFECT_NOT_APPLIED` although the write stood or its outcome was not known, for example when the writer left after it had recorded the write.
+`RaiseFloor`, `ReleaseFeedPin`, `PinFeed`, `Handoff` and `RotateGrantRoot` could answer `EFFECT_NOT_APPLIED` although the write stood or its outcome was not known, for example when the writer left after it had recorded the write.
 They now answer `EFFECT_MAY_HAVE_APPLIED` there.
 The reason and the status code stay the same.
 

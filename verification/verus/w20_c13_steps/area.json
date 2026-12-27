@@ -1,10 +1,9 @@
 {
-  "summary": "Slice bounds, deadline sweeps, node settings, held losses, gRPC framing and cold-tier selection.",
+  "summary": "Slice bounds, deadline sweeps, node settings, gRPC framing and cold-tier selection.",
   "caller_sources": [
     "rust/crates/format/src/batch_ipc/slice.rs",
     "rust/crates/row-deadlines/src/ended_copies.rs",
     "rust/crates/host/src/config/node.rs",
-    "rust/crates/typed/src/held_losses.rs",
     "rust/crates/grpc/src/request_body.rs",
     "rust/crates/maintenance/src/compact/cold_tier.rs"
   ],
@@ -34,7 +33,6 @@
     "proof::ended_copies_step::deadline_matches": "rust/crates/row-deadlines/src/ended_copies_step.rs",
     "proof::ended_copies_step::include_expiry": "rust/crates/row-deadlines/src/ended_copies_step.rs",
     "proof::ended_copies_step::visit_expiries": "rust/crates/row-deadlines/src/ended_copies_step.rs",
-    "proof::ended_copies_step::take_slot": "rust/crates/row-deadlines/src/ended_copies_step.rs",
     "proof::ended_copies_step::reuse_listing": "rust/crates/row-deadlines/src/ended_copies_step.rs",
     "proof::node_step::cache_limit": "rust/crates/host/src/config/node_step.rs",
     "proof::node_step::spill_limit": "rust/crates/host/src/config/node_step.rs",
@@ -44,14 +42,6 @@
     "proof::node_step::valid_budget": "rust/crates/host/src/config/node_step.rs",
     "proof::node_step::slice_count": "rust/crates/host/src/config/node_step.rs",
     "proof::node_step::admits_page": "rust/crates/host/src/config/node_step.rs",
-    "proof::held_losses_step::loss_number": "rust/crates/typed/src/held_losses_step.rs",
-    "proof::held_losses_step::removed_kind": "rust/crates/typed/src/held_losses_step.rs",
-    "proof::held_losses_step::add_versions": "rust/crates/typed/src/held_losses_step.rs",
-    "proof::held_losses_step::ordered_pair": "rust/crates/typed/src/held_losses_step.rs",
-    "proof::held_losses_step::ascending": "rust/crates/typed/src/held_losses_step.rs",
-    "proof::held_losses_step::report_fits": "rust/crates/typed/src/held_losses_step.rs",
-    "proof::held_losses_step::hold_matches": "rust/crates/typed/src/held_losses_step.rs",
-    "proof::held_losses_step::places_fit": "rust/crates/typed/src/held_losses_step.rs",
     "proof::request_body_step::small_budget": "rust/crates/grpc/src/request_body_step.rs",
     "proof::request_body_step::large_budget": "rust/crates/grpc/src/request_body_step.rs",
     "proof::request_body_step::large_message": "rust/crates/grpc/src/request_body_step.rs",
@@ -76,12 +66,9 @@
     "proof::cold_tier_step::manifest_room": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
     "proof::laws::a_child_range_stays_within_its_parent": "verification/verus/w20_c13_steps/laws.rs",
     "proof::laws::a_nonempty_reused_run_starts_at_zero": "verification/verus/w20_c13_steps/laws.rs",
-    "proof::laws::the_last_slot_leaves_no_further_visit": "verification/verus/w20_c13_steps/laws.rs",
     "proof::laws::an_unscoped_expiry_search_stops_at_its_first_hit": "verification/verus/w20_c13_steps/laws.rs",
     "proof::laws::inherited_memory_still_fits_a_page": "verification/verus/w20_c13_steps/laws.rs",
     "proof::laws::a_stateless_reader_needs_flight": "verification/verus/w20_c13_steps/laws.rs",
-    "proof::laws::loss_codes_round_trip_in_order": "verification/verus/w20_c13_steps/laws.rs",
-    "proof::laws::grouped_counts_are_independent_of_batching": "verification/verus/w20_c13_steps/laws.rs",
     "proof::laws::an_empty_message_finishes_at_its_prefix": "verification/verus/w20_c13_steps/laws.rs",
     "proof::laws::a_whole_quantum_renews_the_timer": "verification/verus/w20_c13_steps/laws.rs",
     "proof::laws::only_aged_dated_runs_above_level_zero_promote": "verification/verus/w20_c13_steps/laws.rs",
@@ -394,23 +381,6 @@
         }
       ]
     },
-    "w20_c13_ended_copies_take_slot": {
-      "defect": "Consumes a slot after reaching the enrollment limit.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
-          "find": "    if left == 0 || found == most { None } else { Some(left - 1) }",
-          "replace": "    if left == 0 || found > most { None } else { Some(left - 1) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
-          "function": "take_slot",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w20_c13_ended_copies_reuse_listing": {
       "defect": "Reuses reachability after retained roots changed.",
       "mutate": [
@@ -560,142 +530,6 @@
         {
           "file": "rust/crates/host/src/config/node_step.rs",
           "function": "admits_page",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c13_held_losses_loss_number": {
-      "defect": "Emits the reserved loss tag.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/held_losses_step.rs",
-          "find": "fn loss_number(removed: bool) -> u32 {\n    if removed { 2 } else { 1 }\n}",
-          "replace": "fn loss_number(removed: bool) -> u32 {\n    if removed { 3 } else { 1 }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/held_losses_step.rs",
-          "function": "loss_number",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c13_held_losses_removed_kind": {
-      "defect": "Accepts the reserved tag as a removal.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/held_losses_step.rs",
-          "find": "    match tag { 1 => Some(false), 2 => Some(true), _ => None }",
-          "replace": "    match tag { 1 => Some(false), 3 => Some(true), _ => None }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/held_losses_step.rs",
-          "function": "removed_kind",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c13_held_losses_add_versions": {
-      "defect": "Undercounts a saturated sum.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/held_losses_step.rs",
-          "find": "    if more > u64::MAX - total { u64::MAX } else { total + more }",
-          "replace": "    if more > u64::MAX - total { total } else { total + more }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/held_losses_step.rs",
-          "function": "add_versions",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c13_held_losses_ordered_pair": {
-      "defect": "Admits duplicate loss lines.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/held_losses_step.rs",
-          "find": "fn ordered_pair(a: u32, b: u32, earlier_hold: bool) -> bool {\n    a < b || (a == b && earlier_hold)\n}",
-          "replace": "fn ordered_pair(a: u32, b: u32, earlier_hold: bool) -> bool {\n    a <= b || (a == b && earlier_hold)\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/held_losses_step.rs",
-          "function": "ordered_pair",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c13_held_losses_ascending": {
-      "defect": "Permits a repeated kind or unfound place.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/held_losses_step.rs",
-          "find": "    previous < next",
-          "replace": "    previous <= next"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/held_losses_step.rs",
-          "function": "ascending",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c13_held_losses_report_fits": {
-      "defect": "Excludes a report at the byte limit.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/held_losses_step.rs",
-          "find": "    lines <= max_lines && bytes <= max_bytes",
-          "replace": "    lines <= max_lines && bytes < max_bytes"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/held_losses_step.rs",
-          "function": "report_fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c13_held_losses_hold_matches": {
-      "defect": "Applies the hold check to removals.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/held_losses_step.rs",
-          "find": "    kind != 1 || same_hold",
-          "replace": "    kind != 2 || same_hold"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/held_losses_step.rs",
-          "function": "hold_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c13_held_losses_places_fit": {
-      "defect": "Accepts missing places without enough room for omissions.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/held_losses_step.rs",
-          "find": "    matched && omissions_fit",
-          "replace": "    matched || omissions_fit"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/held_losses_step.rs",
-          "function": "places_fit",
           "category": "postcondition not satisfied"
         }
       ]

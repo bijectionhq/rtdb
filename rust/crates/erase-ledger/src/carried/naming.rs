@@ -110,12 +110,6 @@ pub(super) fn positions_ascending(prev: u64, next: u64) -> bool {
     prev < next
 }
 
-/// Whether a carried erase record names at least one operation and stores every hold as a digest.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (has_ordinals && all_holds_digested)))]
-pub(super) fn carried_erase_valid(has_ordinals: bool, all_holds_digested: bool) -> bool {
-    has_ordinals && all_holds_digested
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

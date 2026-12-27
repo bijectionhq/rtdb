@@ -26,10 +26,6 @@ pub open spec fn label_shaped(len: usize) -> bool {
     len == 0 || len == 32
 }
 
-pub open spec fn ascends(left: Option<u32>, right: Option<u32>) -> bool {
-    right matches Some(after) && (left matches Some(before) ==> before < after)
-}
-
 pub open spec fn extended(section: bool, addresses: bool, retired_receipt: bool, retired_effect: bool) -> bool {
     section || addresses || retired_receipt || retired_effect
 }
@@ -70,18 +66,6 @@ pub(crate) fn extends_record(section: bool, addresses: bool, retired_receipt: bo
 ))]
 pub(crate) fn label_length(len: usize) -> bool {
     len == 0 || len == 32
-}
-
-/// Whether the losses of one operation may follow those of another. One without an ordinal sorts first.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> ascends(left, right),
-))]
-pub(crate) fn ordinals_ascend(left: Option<u32>, right: Option<u32>) -> bool {
-    match (left, right) {
-        (Some(before), Some(after)) => before < after,
-        (None, Some(_)) => true,
-        (_, None) => false,
-    }
 }
 
 /// A ledger has one partition, and an attachment marks it once.

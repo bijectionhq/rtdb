@@ -234,14 +234,6 @@ pub(crate) fn should_stream_reach(coverage_known: bool, unsettled: bool) -> bool
     coverage_known && !unsettled
 }
 
-/// Whether a final-retirement pass still leaves pending work.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (held || settled_pending > 0usize),
-))]
-pub(crate) fn final_retirement_pending(held: bool, settled_pending: usize) -> bool {
-    held || settled_pending > 0
-}
-
 /// Whether any lineage condition holds a database's disposal back.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (live_children || pending_edit || has_edges || owes_loss),

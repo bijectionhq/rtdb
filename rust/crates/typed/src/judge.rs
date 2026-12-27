@@ -12,9 +12,8 @@ use crate::generation_floor::{GenerationFloors, LiveGenerations};
 use rtdb_index::{lifecycle::{Preparation, SectionCoverage, StageLease, stage_live_at}, total::Overflow};
 use crate::submit::{edit_time::written, sorts::Ask};
 use crate::submit::{ExpiredEvent, ScopedHolder, ScopedHolderRead, ScopedUnique, SubmitWork, UniqueCondition, UniqueRead, WitnessError};
-use crate::held_losses::{LossKind, LossTally, MAX_UNFOUND};
 use crate::query::tuple_expr::compare_values;
-use crate::{erase::{hold_cover::covered, open_units::{Barred, open_in_ledger}, HELD_IMAGE, HOLD_ID, SOURCE_ID, held_attachments, held_image, hold_unit, valid_held_attachments}, filter::{Predicate, ValidSelect, places::each_pair}, model::{valid_time::{gap_at, kept_parts}, expiry_live_at, retention_hold_definition, ColumnType, Defined, IndexDef, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
+use crate::{erase::{hold_cover::covered, open_units::{Barred, open_in_ledger}, HELD_IMAGE, HOLD_ID, SOURCE_ID, held_attachments, held_image, valid_held_attachments}, filter::{Predicate, ValidSelect, places::each_pair}, model::{valid_time::{gap_at, kept_parts}, expiry_live_at, retention_hold_definition, ColumnType, Defined, IndexDef, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
 use rtdb_value::{place::{row_key, split_key, with_row_key}, key_id::{GenerationUnit, is_held_preparation, is_held_source, is_held_unit}};
 use sha2::{Digest as _, Sha256};
 
@@ -103,13 +102,13 @@ pub enum BatchOutcome {
         /// The row deadlines its removals cancelled, in the order of the removals.
         cancelled: Vec<RowDeadlineCancelled>,
         erasures: Vec<[u8; 16]>,
-        /// What each erase took from the holds, by its operation. The transaction record keeps it beside the frame, and no
-        /// answer to the commit names it.
-        held_losses: BTreeMap<u32, crate::held_losses::HeldLosses>,
+        /// How many copies its erases made in `sys.held`. The transaction record keeps it beside the frame, and no answer to
+        /// the commit names it.
+        retained_copies: u64,
         /// How many versions its erases leave to later records ([`crate::erase::parts`]). The transaction record says so in an
         /// effect, and the frame does not repeat it.
         rows_owed: usize,
-        /// How many of the copies in `held_losses` stand already, in records ahead of this one ([`crate::submit::CopyPresence`]).
+        /// How many of the copies in `retained_copies` stand already, in records ahead of this one ([`crate::submit::CopyPresence`]).
         /// The transaction record says so in an effect.
         copies_ahead: u64,
         fit_denials: Vec<crate::submit::BoundGroup>,
@@ -1965,9 +1964,7 @@ fn materialize<'v, V: Predecessor>(
     let mut adds = Vec::new();
     let mut row_deadlines = Vec::new();
     let mut erasures = Vec::new();
-    let mut tallies = BTreeMap::new();
-    // The held copies whose standing version an erase of this batch ended: the erase and the hold of each.
-    let mut ended_copies = BTreeMap::new();
+    let mut retained_copies = 0;
     // Two erases of one batch under one hold can reach one version. Its copy counts for the first of them.
     let mut held_keys = BTreeSet::new();
     let mut erased = ErasedVersions::default();
@@ -2252,7 +2249,6 @@ fn materialize<'v, V: Predecessor>(
                 let precopied: BTreeSet<(TableName, Vec<u8>, VersionAt)> = family.iter().flatten()
                     .filter(|version| version.presence == crate::submit::CopyPresence::PresentLocal)
                     .map(|version| (version.source.table.clone(), version.source.key.clone(), version.source.version)).collect();
-                let mut losses = LossTally::default();
                 // The versions with an image that this erase closes, where it has a hold: the issuer's own and then the family's.
                 let mut closed: Vec<ClosedVersion> = Vec::new();
                 // Exactly the versions that carry an erased unit are erased, each as a tombstone over its own valid-time
@@ -2266,13 +2262,6 @@ fn materialize<'v, V: Predecessor>(
                         if !precopied.contains(&(source.table.clone(), source.key.clone(), source.version)) {
                             closed.push(ClosedVersion { source, image, database: None, ahead: false });
                         }
-                    }
-                    // A lift ends its own hold's copies, which is no loss of the hold.
-                    if source.table.is_retention_hold() && let Some(Value::Id(hold)) = source.row.as_ref().and_then(|copy| copy.columns.get(HOLD_ID))
-                        && !closing.contains(&hold_unit(hold))
-                        && overlay.stored(&source.table, &source.key)?.is_some_and(|standing| !standing.units.is_disjoint(&erase.units))
-                    {
-                        ended_copies.entry((source.table.clone(), source.key.clone())).or_insert((ordinal, hold.clone()));
                     }
                     let (versions, units) = rows.entry((source.table.clone(), source.key.clone())).or_default();
                     versions.insert(source.version);
@@ -2288,13 +2277,11 @@ fn materialize<'v, V: Predecessor>(
                     });
                 }
                 if let Some(hold) = &erase.hold {
-                    let unfound = held_account::met(&held_on(hold, &closed), MAX_UNFOUND)
+                    held_account::met(&held_on(hold, &closed), crate::submit::MAX_UNFOUND)
                         .map_err(|places| Refusal::HoldUnfound { mutation, places })?;
-                    losses.unfound(unfound);
                     // A copy that stands already counts here, and only if this decision would have made it. The register of the
                     // preparation compares the count, so no copy stands that an erase before this one should have taken.
                     let covered = covered(&closed, |version| hold.covers(&version.source.table, version.image));
-                    losses.outside((closed.len() - covered.len()) as u64);
                     let mut versions = Vec::with_capacity(covered.len());
                     let mut found = Vec::with_capacity(covered.len());
                     for ClosedVersion { source, image, database, ahead } in covered {
@@ -2306,9 +2293,8 @@ fn materialize<'v, V: Predecessor>(
                         found.push(copy);
                     }
                     let account = held_account::account(&versions);
-                    losses.copied(account.puts.len() as u64 + account.ahead);
+                    retained_copies += account.puts.len() as u64 + account.ahead;
                     copies_ahead += account.ahead;
-                    for _ in 0..account.lost { losses.add(LossKind::NotCopied, &hold.id); }
                     let copies = account.puts.iter().map(|at| found.get_mut(*at).and_then(Option::take).ok_or(Refusal::EvidenceUnavailable))
                         .collect::<Result<Vec<Row>, _>>()?;
                     if !copies.is_empty() {
@@ -2330,7 +2316,6 @@ fn materialize<'v, V: Predecessor>(
                     });
                 }
                 erasures.push(erasure_id(identity.position, ordinal));
-                tallies.insert(ordinal, losses);
             }
             Mutation::RowDeadline(edit) => {
                 row_deadlines.push(row_deadline_receipt(edit, mutation, identity.fingerprint, identity.time, identity.position)?);
@@ -2480,11 +2465,6 @@ fn materialize<'v, V: Predecessor>(
         cancelled.retain(|ended| dropped.contains(&ended.address.key.table)
             || !left.contains(&ended.address.key.table, &ended.address.key.bytes));
     }
-    // A copy of which the batch leaves a version standing is no loss of its hold.
-    for ((table, key), (ordinal, hold)) in &ended_copies {
-        if overlay.stored(table, key)?.is_none() && let Some(losses) = tallies.get_mut(ordinal) { losses.add(LossKind::Removed, hold); }
-    }
-    let held_losses = tallies.into_iter().map(|(ordinal, losses)| (ordinal, losses.finish())).collect();
     // Maintenance writes have no submitted ordinal.
     let arm_end = writes.len();
     let folded = folded_expiry(judged, &overlay, &writes)?;
@@ -2521,7 +2501,7 @@ fn materialize<'v, V: Predecessor>(
     }
     Ok(Some(BatchOutcome::Writes {
         branch, writes, bindings: binding_verdicts, adds, condition_adds, row_deadlines,
-        cancelled, erasures, held_losses, rows_owed: left.map_or(0, |left| left.versions), copies_ahead, fit_denials: Vec::new(),
+        cancelled, erasures, retained_copies, rows_owed: left.map_or(0, |left| left.versions), copies_ahead, fit_denials: Vec::new(),
     }))
 }
 

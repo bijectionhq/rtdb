@@ -1656,7 +1656,7 @@ async fn a_signed_drop_carries_the_facts_of_its_order_and_a_record_that_contradi
 
     let own = |birth_key: &[u8]| Coverage::Database { id: db.0.into_bytes(), birth_key: birth_key.to_vec(), labels: LabelCoverage::All };
     let ask = async |coverage: Coverage, rights: Right, asked: DecodedDatabaseEnd| {
-        Arc::clone(&fixture.heads).bind(issue(coverage, RightSet::only(rights)), None).database_end(asked).await.map(|(statement, _)| statement)
+        Arc::clone(&fixture.heads).bind(issue(coverage, RightSet::only(rights)), None).database_end(asked).await.map(|(end, _)| end.map(|end| end.statement))
     };
     let mut expected = EndStatedByPool {
         cell: "cell".into(), pool: "pool".into(), database: db.0,
@@ -1694,7 +1694,7 @@ async fn a_signed_drop_carries_the_facts_of_its_order_and_a_record_that_contradi
     };
     refused(db.0).await;
     let configured = Arc::clone(&fixture.heads).bind(reader(&["orders"]).await, None);
-    assert_eq!(configured.database_end(end_asked(db.0, db.0.as_bytes())).await.map(|(statement, _)| statement), unknown());
+    assert_eq!(configured.database_end(end_asked(db.0, db.0.as_bytes())).await.map(|(end, _)| end.map(|end| end.statement)), unknown());
 
     // The record of the disposal adds its time, and from then on only a grant that names the birth is told.
     let records = fixture.registers.control_records();
@@ -1728,7 +1728,7 @@ async fn a_node_that_cannot_report_a_contradiction_signs_no_end() {
     let issue = route_feed_chains(&fixture, store).await;
     let live = fixture.create("live", 82).await;
     let bound = Arc::clone(&fixture.heads).bind(issue(Coverage::Cell, RightSet::only(Right::Read)), None);
-    assert_eq!(bound.database_end(end_asked(live.0, live.0.as_bytes())).await.map(|(statement, _)| statement), Err(Reason::Unavailable(Empty {})));
+    assert_eq!(bound.database_end(end_asked(live.0, live.0.as_bytes())).await.map(|(end, _)| end.map(|end| end.statement)), Err(Reason::Unavailable(Empty {})));
 }
 
 #[tokio::test]
@@ -1740,8 +1740,10 @@ async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_he
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
+    let storage = crate::cell::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(1)));
     let fixture = Fixture::with_root_fetch(DueStore::new(store.clone()), None, CellHeadsCollaborators {
-        incidents: Some(incidents.clone()), ..Default::default()
+        incidents: Some(incidents.clone()),
+        footprint_inventory: Some(rtdb_cell::head_access::FootprintInventory::new(storage.storage().clone())), ..Default::default()
     });
     let issue = route_feed_chains(&fixture, store).await;
     let (pool, successor) = (Pool::new("pool"), Uuid::from_u128(90));
@@ -1828,11 +1830,28 @@ async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_he
     // The pool signs the loss with the successor that the head names. A living database gets no statement, and one whose drop
     // order cannot be read has to be asked for again.
     let signed = async |coverage: Coverage, db: Uuid| {
-        Arc::clone(&fixture.heads).bind(issue(coverage, read), None).database_end(end_asked(db, db.as_bytes())).await.map(|(statement, _)| statement)
+        Arc::clone(&fixture.heads).bind(issue(coverage, read), None).database_end(end_asked(db, db.as_bytes())).await.map(|(end, _)| end.map(|end| end.statement))
     };
     let statement = verified_end(&signed(Coverage::Cell, lost.0).await.unwrap().unwrap(), lost.0, lost.0.as_bytes());
     assert_eq!(statement.cause, StatedCause::Lost { successor, shared: None });
     assert_eq!((statement.head_version, statement.recorded_at), (hot.version.0 + 1, None));
+    // Nothing says which pins were lost until a pass recorded it.
+    let lost_cut = async || {
+        let bound = Arc::clone(&fixture.heads).bind(issue(Coverage::Cell, read), None);
+        bound.database_end(end_asked(lost.0, lost.0.as_bytes())).await.map(|(end, _)| end.unwrap().lost_cut)
+    };
+    assert_eq!(lost_cut().await, Ok(None));
+    let recorded = |successor: Uuid| Bytes::from(serde_json::json!({
+        "format": 1, "successor": successor, "end_at": 1, "end_version": 101, "sealed_at_end": false,
+        "pins_lost": { "pin_ids": [[7u8; 32], [8u8; 32]], "complete": true },
+    }).to_string());
+    let at = |db: Uuid| rtdb_blob::key::ObjectKey::new(format!("collection/lost-cut/{}", db.simple())).unwrap();
+    let units = storage.storage().store();
+    units.create(&at(lost.0), recorded(successor)).await.unwrap();
+    assert_eq!(lost_cut().await, Ok(Some(proto::LostCut {
+        successor_database_id: Bytes::copy_from_slice(successor.as_bytes()), end_version: Some(101), sealed_at_end: false,
+        pins_lost: Some(proto::PinsLost { pin_ids: vec![Bytes::from(vec![7; 32]), Bytes::from(vec![8; 32])], complete: true }),
+    })));
     assert_eq!(signed(Coverage::Cell, live.0).await, Ok(None));
     assert_eq!(signed(Coverage::Cell, dropped.0).await, Err(Reason::Unavailable(Empty {})));
     for db in [closed.0, Uuid::from_u128(85)] {

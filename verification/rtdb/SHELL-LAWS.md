@@ -225,7 +225,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`logkeeper-domain-issuance`](shells/logkeeper-domain-issuance.json) | 6 | 0 | - | `aws/terraform`, `identity-aws`, `identity-issuer`, `identity` |
 | [`logkeeper-head-domains`](shells/logkeeper-head-domains.json) | 21 | 3 | - | `aws/terraform`, `cell-membership`, `cell-records`, `deploy`, `host` |
 | [`lost-regions`](shells/lost-regions.json) | 23 | 0 | - | `adapter-server`, `cell`, `erase-ledger`, `erasure`, `keys`, `lineage`, `writer` |
-| [`lost-roots`](shells/lost-roots.json) | 41 | 3 | - | `adapter-server`, `cell`, `erasure`, `log`, `reclaim-ledger`, `reclaim` |
+| [`lost-roots`](shells/lost-roots.json) | 37 | 3 | - | `adapter-server`, `cell`, `erasure`, `log`, `reclaim-ledger`, `reclaim` |
 | [`mark-fold-inputs`](shells/mark-fold-inputs.json) | 3 | 0 | - | `tx`, `writer` |
 | [`mark-fold`](shells/mark-fold.json) | 3 | 0 | - | `history` |
 | [`member-account-control`](shells/member-account-control.json) | 3 | 0 | - | `cell`, `identity` |

@@ -150,7 +150,7 @@ pub(super) fn roots_remain(live: usize, pending: usize, birth: bool, listed: usi
 }
 
 /// Whether the issuer itself stores nothing more and opens none of its files: it `ended`, its writers can claim no further
-/// upload, none is open, and none of its `roots` is left. A lost database whose legal holds are undecided keeps its claims, so a
+/// upload, none is open, and none of its `roots` is left. A lost database whose cut is not recorded keeps its claims, so a
 /// writer that was cut off can still store a file after a reading that found no upload.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (ended && claims_closed && !open_upload && !roots),

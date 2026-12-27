@@ -373,9 +373,9 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
     let fingerprint = *batch.fingerprint();
     // A scope the answer names is the denied arm's, whose rows no effect carries.
     let receipt_units = submit.denied_units(batch.outcome());
-    let held_losses = match batch.outcome() {
-        BatchOutcome::Writes { held_losses, .. } => held_losses.clone(),
-        BatchOutcome::Refused(_) => Default::default(),
+    let retained_copies = match batch.outcome() {
+        BatchOutcome::Writes { retained_copies, .. } => *retained_copies,
+        BatchOutcome::Refused(_) => 0,
     };
     let left = match batch.outcome() {
         BatchOutcome::Writes { writes, .. } => predecessor.left_counts(writes, cut.system_time),
@@ -384,7 +384,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
     Ok(Decision::Append {
         tx: ResolvedTransact {
             fingerprint, receipt, metadata, effects, receipt_namespace: None, admitted_at: now, census_moment,
-            receipt_units, ended_labels: Default::default(), held_losses, dated_units: Vec::new(),
+            receipt_units, ended_labels: Default::default(), retained_copies, dated_units: Vec::new(),
             request: Some(recorded),
             adapter_frame: Some(frame), write_admission: None, wakeup_retirements: None,
             opened: super::super::opened::Opened::requested(&input.canonical_request).leaving(left), appended: None,
@@ -429,7 +429,7 @@ fn sources_retired<'v>(
             fingerprint,
             receipt, metadata: Metadata::default(), effects: Vec::new(), receipt_namespace: None, admitted_at: now,
             census_moment,
-            receipt_units: Default::default(), ended_labels: Default::default(), held_losses: Default::default(), dated_units: Vec::new(),
+            receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
             request: Some(RecordedRequest::of_canonical(request, &canonical_request, Answered::Refused)?), adapter_frame: None, write_admission: None,
             wakeup_retirements: firing.retirements.clone(),
             opened: super::super::opened::Opened::requested(&canonical_request), appended: None,

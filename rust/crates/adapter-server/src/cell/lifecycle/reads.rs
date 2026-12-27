@@ -1,4 +1,4 @@
-//! The lifecycle calls that order nothing: ReadSuspension, ListForks and ReadLossHolds.
+//! The lifecycle calls that order nothing: ReadSuspension and ListForks.
 //!
 //! A call here holds [`DeskReads`] and never the desk, so it cannot give an order. The node that answers may still end a
 //! restore that another caller left pending.

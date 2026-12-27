@@ -6,8 +6,6 @@ mod slice_step;
 mod ended_copies_step;
 #[path = "../../../rust/crates/host/src/config/node_step.rs"]
 mod node_step;
-#[path = "../../../rust/crates/typed/src/held_losses_step.rs"]
-mod held_losses_step;
 #[path = "../../../rust/crates/grpc/src/request_body_step.rs"]
 mod request_body_step;
 #[path = "../../../rust/crates/maintenance/src/compact/cold_tier_step.rs"]

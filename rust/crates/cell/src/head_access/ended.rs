@@ -5,10 +5,11 @@ use rtdb_cell_records::records::{ControlRecords, DatabaseEnd, DropHolds, DropRec
 use rtdb_head_look::told_end::{AudienceRead, EndRead, EndStatement, HeadLook, KeptEnd, hears_end, state_end};
 use rtdb_domain::tenant::TenantMember;
 use rtdb_log::{DatabaseLog, head_annex::ControlKind};
+use rtdb_reclaim_ledger::collection::{CollectionRecords, LostCut};
 use rtdb_value::{end_order::DropOrdered, error::{Anomaly, Code, Result}};
 use uuid::Uuid;
 
-use super::{Db, HeadAccess, Pool, keeper_refusal};
+use super::{Db, FootprintInventory, HeadAccess, Pool, keeper_refusal};
 use crate::lifecycle::acts::DropEvidence;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -54,6 +55,9 @@ pub struct StatedEnd {
     pub ordered: Option<DropOrdered>,
     /// When the control process recorded the end, by its own clock. `None` until disposal.
     pub recorded_at_millis: Option<i64>,
+    /// What a loss lost, with the pins that ended with it. `None` for any other end, and until a pass recorded it, which it
+    /// does before anything of the lost database goes. The pool does not sign it.
+    pub lost_cut: Option<LostCut>,
 }
 
 impl StatedEnd {
@@ -61,7 +65,7 @@ impl StatedEnd {
         let EndedAt { head_version, position, unreadable_by_micros, dropped_at_micros, ordered: _, recorded_at_millis: _ } =
             EndedAt::of(head.version.0, head.value.recorded().0, drop.map(|drop| &drop.record), 0);
         let ordered = drop.map(|drop| drop.ordered);
-        Self { pool: pool.clone(), end, head_version, position, unreadable_by_micros, dropped_at_micros, ordered, recorded_at_millis: None }
+        Self { pool: pool.clone(), end, head_version, position, unreadable_by_micros, dropped_at_micros, ordered, recorded_at_millis: None, lost_cut: None }
     }
 
     /// Whether `kept` tells the same of this end. A fact that an older build did not record is no contradiction.
@@ -219,6 +223,24 @@ impl LookedEnd {
     }
 }
 
+/// Adds to the end of the lost `db` the cut that a pass recorded for exactly this loss. An end whose cut could not be read is
+/// not told: silence would say that nothing is recorded yet.
+async fn with_lost_cut(answer: EndAnswer, db: Db, inventory: Option<&FootprintInventory>) -> EndAnswer {
+    let stated = match answer {
+        EndAnswer::Ended(stated) => stated,
+        other => return other,
+    };
+    let Some(heir) = heir_of(&stated.end) else { return EndAnswer::Ended(stated) };
+    let Some(inventory) = inventory else { return EndAnswer::AskAgain(None) };
+    match CollectionRecords::new(inventory.0.store().as_ref()).lost_cut(db.0).await {
+        Ok(Some(cut)) if cut.successor.as_u128() != heir => {
+            EndAnswer::Disagreement("The head and the record of the lost cut name different successors".to_owned())
+        }
+        Ok(lost_cut) => EndAnswer::Ended(Box::new(StatedEnd { lost_cut, ..*stated })),
+        Err(error) => EndAnswer::AskAgain(Some(error)),
+    }
+}
+
 impl HeadAccess {
     /// `None` where no record names a pool of the storage domain of `db`.
     pub(super) async fn read_through(&self, records: &ControlRecords, db: Db, birth: &NamedRecord) -> Result<Option<ReadThrough>> {
@@ -286,8 +308,10 @@ impl HeadAccess {
     ///
     /// The caller hears it under the rule of [`Self::told_end`]. The head is read in every case, also where disposal keeps the
     /// end, so a wrong record is not signed. That does not replace the look at the head of the system that deletes on it.
+    /// `inventory` reads what a loss lost, and a node without one tells no loss.
     pub async fn stated_end(
         &self, database: Uuid, member: Option<TenantMember<'_>>, covers: impl Fn(&Pool, &[u8]) -> Result<bool>, birth_key: &[u8],
+        inventory: Option<&FootprintInventory>,
     ) -> Result<EndAnswer> {
         let db = Db(database);
         let records = self.registers.control_records();
@@ -309,7 +333,8 @@ impl HeadAccess {
         let looked = LookedEnd::of(head, through.pool(), loss.as_ref()).await;
         let recorded = kept_end(kept.as_ref(), loss.as_ref(), looked.stated.as_ref());
         let statement = state_end(heard, looked.look, recorded);
-        Ok(looked.answer(statement, recorded, kept.and_then(|kept| kept.at).map(|at| at.recorded_at_millis)))
+        let answer = looked.answer(statement, recorded, kept.and_then(|kept| kept.at).map(|at| at.recorded_at_millis));
+        Ok(with_lost_cut(answer, db, inventory).await)
     }
 }
 
@@ -330,7 +355,7 @@ async fn selected_drop(settled: &SettledHead) -> Result<Option<SelectedDrop>> {
         DropEvidence::ForkDiscard { .. } => return Ok(None),
     };
     let shown = rtdb_log::end_order::shown_order(&head.annex, &envelope).map_err(keeper_refusal)?;
-    let ordered = match record.holds { DropHolds::Ordered(_) => true, DropHolds::Unbound => false };
+    let ordered = match record.holds { DropHolds::Ordered(_) => true, DropHolds::Family { .. } | DropHolds::Unbound => false };
     if !ended_step::order_stands(ordered, shown.is_some()) { return Err(keeper_refusal(Refusal::Corrupted)); }
     Ok(Some(SelectedDrop { record, ordered: shown.map_or(DropOrdered::ByNobody, DropOrdered::By) }))
 }

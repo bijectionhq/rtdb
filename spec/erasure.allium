@@ -188,13 +188,7 @@ entity EraseStatusAnswer {
     -- It says nothing of whether an erase stands there, and only a caller that may ask for an erase of the database hears it.
     -- NoDecision above the head needs a head confirmed after the request, so a deposed writer refuses the route instead.
     -- A missing object or a retired cut keeps its own refusal and never reads as NoDecision.
-    -- Beside a pending, purged or retired erase the answer tells what the erase took from the holds, the same at every read. The commit's own answer and its retry tell nothing of it.
-    -- A hold's id in that list is for the service that erases, never for the caller of the commit or an app.
-    -- Beside a pending erase alone the answer also names what stands in the issuer's head now and can hold the purge: the enrollment of an interest's wake on an erased place, and a census counter or group that names an erased row or place without a live row.
-    -- Neither the pending statement nor any other signature covers that list, and it is not what the erase job has established. An empty list never says that nothing holds the erase.
-    -- It lists at most 32 and reads at most 16 pages of the erase's ledger entry and 4096 deadline slots. Where a bound or a failed read left something out it says that more can stand, and the status answers all the same.
-    -- It names no row key and no place. A caller who may erase but not read the whole database learns the kinds alone.
-    -- It does not look for a wake that only an older checkpoint keeps, a kept root, an upload, a key lease, a log frame, or what another member of the family holds.
+    -- The receipt and the last word without a proof tell how many copies the erases of that record made in sys.held. No answer names a hold, a unit of one, or what stands in the issuer's head and can hold the purge.
     erased_at: history/Version
     covered: Boolean
     recovery_copies_punctured: Boolean
@@ -1136,12 +1130,12 @@ invariant ReplacedRegionIsOutstanding {
 -- A fork's writer whose write an ancestor's fence refuses logs the issuer once the fence has stood for a minute, and the refusal itself does not name it.
 -- An issuer that no writer can open, such as a quarantined one, leaves its instance standing until an operator clears the quarantine or the issuer ends and its masking mark is closed.
 -- A declared loss ends its issuer too. A collection pass over the lost database flags every living relative with what the lost database never published, then closes its masking mark, and then removes its instances and its places in the queue.
--- The pass waits for neither a root of the successor nor the decision about legal holds. The loss asks for the pass, and so does a hold timer of the lost issuer. A fork that is under way holds it.
--- The instance is the short fence of an erase, also where that erase runs under a legal hold. Its removal releases no legal hold: neither one on rows, nor the hold on the log of the lost database.
+-- The pass does not wait for a root of the successor. The loss asks for the pass, and so does a hold timer of the lost issuer. A fork that is under way holds it.
+-- The instance is the short fence of an erase, also where that erase runs under a retention hold. Its removal releases no retention hold on rows.
 -- Before the mark of an ended issuer closes, its record of lost holds states whether a caller may have been told of a hold that the end cut off. That is false only for a loss whose segment was sealed at its end, and for a drop of which no part is lost for good. A record that is missing or damaged counts as told, and then every unit is gated, because nobody knows which units it named.
 -- An instance of a legal hold is on that record before a gate ignores it and before it leaves the slot, whoever finds it: a gate, a pass, or a hold or restore that meets it in the slot. A hold that nobody was told of is dropped with that entry.
 -- The publication of a hold's erase names the units of the hold, so they are known also where the log is lost before the erase ledger names them. The digests leave the record of lost holds with the decision.
--- The units of a hold that somebody may have been told of, its erase committed or not, stay gated in every descendant until the custodian decides about the loss, or until the drop's order with its hold decision admits the disposal. The slot is free for other holds meanwhile. The wait for the loss does not end as empty while such a hold is on record.
+-- The units of a hold that somebody may have been told of, its erase committed or not, stay gated in every descendant until the lost cut names the hold, or until the drop's order with its hold decision admits the disposal. The slot is free for other holds meanwhile.
 -- A gate leaves out an ended issuer's publication as soon as the wait for it is over, also one that a delayed writer added after the last pass.
 -- A gate that saw a publication and finds it gone opens once the issuer's mark covers the erase, or once the mark is closed below it and the issuer's record of owed erases is stored. A closed mark without that record keeps the gate closed.
 -- A successor promotes a stopped writer's committed hold to publication or removes an uncommitted instance before publishing the owed mask.
@@ -1181,16 +1175,15 @@ invariant ReplacedRegionIsOutstanding {
 -- A hold may also name records by table and id. Of each of them the erase copies every version that it closes, whatever units it carries: a version from before its row had a unit of its own carries none that says which record it is of.
 -- Several erases of the same units under different holds in one batch file each version under each hold that is on it, and under no other.
 -- RTDB cannot tell a derived unit from any other, so the caller names each one that can stand for a held unit.
--- A unit of the hold that is told to stand must be on a version that the erase closes. Otherwise the erase is refused before a copy is written or a unit closed. Any other unit that no closed version carries is told by its place in the counts of the erase.
+-- A unit of the hold that is told to stand must be on a version that the erase closes. Otherwise the erase is refused before a copy is written or a unit closed. Any other unit can be on none.
 -- An erase that names only a subject's own unit cannot mask, purge or refuse a held copy.
 -- An erase that names the subject's held unit too closes that unit for every hold. It removes each standing copy of a version that carries the subject, and no later erase makes one. The caller decides which of the two an erase names.
 -- Such an erase names each held unit beside the unit it is derived from and carries no hold, or it is refused. So no ledger forgets a unit before its held unit.
 -- An erase under a hold makes no copy of a version whose held unit is closed, whether an earlier erase or another erase of the same decision closed it, and in either order there. The erase itself goes on.
--- Each erase counts, by hold, the versions that it closed under its hold without a copy and the standing copies that it ended. A copy of which the decision leaves a version standing, or that stood no more before it, is not counted. A lift ends its own hold's copies, which is no loss.
--- A client's Delete of a copy in sys.held is not counted as a loss either: it is an ordinary write, and only erases are counted.
--- It also counts the copies it made, those that records before it wrote included, and each of them once, and the versions that went without a copy because its hold is not on them.
+-- The record of an erase counts the copies that its erases made, those that records before it wrote included, and each of them once.
+-- It tells of no version that went without a copy and of no copy that ended.
 -- Two erases of one batch that reach the same version under one hold write one copy of it.
--- The counts are fixed at the erase's own decision, and its log record, ledger entry and stored receipt carry them. Kinds that were not counted are told as such, and a list that the bound cut tells how many lines it left out.
+-- The count is fixed at the erase's own decision, and its log record, ledger entry and stored receipt carry it.
 -- Where erases retire, a fork cut before an erase and a database restored to a cut before it forget both units together. A domain enables retirement only if its producers never use a unit again.
 -- The hold unit is derived from the hold ID in the RTDB legal-hold unit domain.
 -- Erasing the hold unit selects and removes every copy under that hold.

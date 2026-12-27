@@ -1027,16 +1027,14 @@ fn an_erase_counts_the_copies_ahead_of_it_and_writes_the_others() {
         });
     }
     let judged = |ops: Vec<Mutation>| {
-        let BatchOutcome::Writes { writes, held_losses, copies_ahead, .. } = outcome(&view, &submit(ops)) else { panic!("writes") };
+        let BatchOutcome::Writes { writes, retained_copies, copies_ahead, .. } = outcome(&view, &submit(ops)) else { panic!("writes") };
         let put = writes.iter().filter(|write| matches!(write, Write::Put { table, .. } if table.is_retention_hold())).count();
-        let copies: Vec<_> = held_losses.values().map(|losses| losses.copies()).collect();
-        let lost: u64 = held_losses.values().flat_map(|losses| losses.lines()).map(|line| line.versions).sum();
-        (put, copies, copies_ahead, lost)
+        (put, retained_copies, copies_ahead)
     };
-    assert_eq!(judged(vec![held(&ada)]), (1, vec![3], 2, 0));
-    assert_eq!(judged(vec![held(&ada), held(&bob)]), (1, vec![3, 0], 2, 0));
+    assert_eq!(judged(vec![held(&ada)]), (1, 3, 2));
+    assert_eq!(judged(vec![held(&ada), held(&bob)]), (1, 3, 2));
     let takes = Mutation::Erase(EraseUnits { units: [bob.clone(), held_unit(&bob)].into(), permit: [1; 32], hold: None, requested_at: None });
-    assert_eq!(judged(vec![held(&ada), takes]), (1, vec![2, 0], 1, 1), "the register then sees one copy too many, and nothing closes");
+    assert_eq!(judged(vec![held(&ada), takes]), (1, 2, 1), "the register then sees one copy too many, and nothing closes");
 }
 
 /// Unrun. The copies under a hold are exactly the versions that carry one of its units. Two holds of one batch each get the
@@ -1069,7 +1067,7 @@ fn a_hold_copies_the_versions_that_carry_its_units_and_no_other() {
         held(b"first", &[(one.as_slice(), HeldUnit::Stands), (b"unit/gone".as_slice(), HeldUnit::MayBeGone)]), held(b"second", &[(two.as_slice(), HeldUnit::Stands)]),
     ];
     for (view, copies_written, standing) in [(&own, 4, 0), (&family, 4, 0), (&ahead, 0, 4)] {
-        let BatchOutcome::Writes { writes, held_losses, copies_ahead, .. } = outcome(view, &submit(ops())) else { panic!("writes") };
+        let BatchOutcome::Writes { writes, retained_copies, copies_ahead, .. } = outcome(view, &submit(ops())) else { panic!("writes") };
         let copied: Vec<_> = writes.iter().filter_map(|write| match write {
             Write::Put { table, row } if table.is_retention_hold() => Some((row.columns["hold"].clone(), row.columns["source_id"].clone())),
             _ => None,
@@ -1080,8 +1078,7 @@ fn a_hold_copies_the_versions_that_carry_its_units_and_no_other() {
                 .map(|(hold, source)| (Value::Id(hold), Value::Id(source.to_vec())));
             assert_eq!(copied, expected, "exactly the versions that carry a unit of each hold");
         }
-        let told: Vec<_> = held_losses.values().map(|losses| (losses.copies(), losses.outside(), losses.unfound().to_vec(), losses.lines().len())).collect();
-        assert_eq!(told, [(2, 2, vec![0], 0), (2, 2, vec![], 0)], "the first hold's unit at place 0 is carried by nothing");
+        assert_eq!(retained_copies, 4, "two versions under each hold");
     }
     let erased = |view: &View| {
         let BatchOutcome::Writes { writes, .. } = outcome(view, &submit(ops())) else { panic!("writes") };
@@ -1108,13 +1105,13 @@ fn a_hold_copies_every_version_of_a_record_that_it_names() {
     })]);
     let other = TableName::new("app", "another").unwrap();
     for (rows, copied) in [(vec![], vec![]), (vec![(table(), &b"a"[..])], vec![b"a".to_vec()]), (vec![(other, &b"a"[..])], vec![])] {
-        let BatchOutcome::Writes { writes, held_losses, .. } = outcome(&view, &erase(&rows)) else { panic!("writes") };
+        let BatchOutcome::Writes { writes, retained_copies, .. } = outcome(&view, &erase(&rows)) else { panic!("writes") };
         let sources: Vec<_> = writes.iter().filter_map(|write| match write {
             Write::Put { table, row } if table.is_retention_hold() => Some(row.columns["source_id"].clone()),
             _ => None,
         }).collect();
         assert_eq!(sources, copied.iter().cloned().map(Value::Id).collect::<Vec<_>>());
-        assert_eq!(held_losses[&0].outside(), 2 - copied.len() as u64);
+        assert_eq!(retained_copies, copied.len() as u64);
     }
     for named in [(table(), &b""[..]), (TableName::new("sys", "held").unwrap(), &b"a"[..])] {
         assert_eq!(decide(&view, &erase(&[named])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
@@ -1135,8 +1132,8 @@ fn a_held_unit_that_stands_and_is_not_found_refuses_the_erase() {
     let standing = [(b"unit/file".as_slice(), HeldUnit::MayBeGone), (b"unit/moved".as_slice(), HeldUnit::Stands), (b"unit/row".as_slice(), HeldUnit::Stands)];
     assert_eq!(decide(&view, &erase(&standing)).unwrap_err(), Refusal::HoldUnfound { mutation: 0, places: vec![1] });
     let gone = standing.map(|(unit, _)| (unit, HeldUnit::MayBeGone));
-    let BatchOutcome::Writes { held_losses, .. } = outcome(&view, &erase(&gone)) else { panic!("writes") };
-    assert_eq!((held_losses[&0].copies(), held_losses[&0].unfound()), (1, &[0, 1][..]));
+    let BatchOutcome::Writes { retained_copies, .. } = outcome(&view, &erase(&gone)) else { panic!("writes") };
+    assert_eq!(retained_copies, 1);
 
     let (held, source_unit) = (rtdb_value::key_id::held_unit(b"unit/row"), rtdb_value::key_id::held_source(b"a"));
     let generation = rtdb_value::key_id::GenerationUnit { protection: [8; 32], generation: 1 }.to_unit();
@@ -1168,96 +1165,6 @@ fn a_batch_names_an_erased_version_once_for_each_unit() {
     let first = (1, BTreeSet::from([ada.clone()]), 1, true);
     assert_eq!(judged(vec![erase(&ada, 1), erase(&ada, 2)]), (vec![first.clone()], 2));
     assert_eq!(judged(vec![erase(&ada, 1), erase(&bob, 2), erase(&ada, 3)]), (vec![first, (2, BTreeSet::from([bob]), 1, false)], 3));
-}
-
-#[test]
-fn an_erase_counts_what_each_hold_loses_and_a_lift_counts_nothing() {
-    use rtdb_typed::held_losses::{HeldLosses, LossKind};
-    use rtdb_value::key_id::held_unit;
-
-    let erase = |units: &[Vec<u8>], hold: Option<&[u8]>| Mutation::Erase(EraseUnits {
-        units: units.iter().cloned().collect(), permit: [1; 32],
-        hold: hold.map(|id| Hold { id: id.to_vec(), at: rtdb_typed::submit::HoldAt::Source, on: [(b"unit/ada".to_vec(), HeldUnit::MayBeGone)].into(), rows: [].into() }),
-        requested_at: None,
-    });
-    let judged = |view: &View, ops: Vec<Mutation>| {
-        let BatchOutcome::Writes { writes, held_losses, .. } = outcome(view, &submit(ops)) else { panic!("writes") };
-        (writes, held_losses)
-    };
-    let lines = |losses: &HeldLosses| {
-        assert_eq!((losses.counted().iter().copied().collect::<Vec<_>>(), losses.omitted()), (LossKind::ALL.to_vec(), 0));
-        losses.lines().iter().map(|line| (line.kind, line.hold.as_bytes().to_vec(), line.versions)).collect::<Vec<_>>()
-    };
-    let (ada, bob) = (b"unit/ada".to_vec(), b"unit/bob".to_vec());
-    let held = |hold: &[u8]| erase(std::slice::from_ref(&ada), Some(hold));
-    let takes = erase(&[bob.clone(), held_unit(&bob)], None);
-    let mut view = defined();
-    for (id, units) in [(b"a", &[b"unit/ada".as_slice(), b"unit/bob"][..]), (b"b", &[b"unit/ada".as_slice()][..])] {
-        let source = row(id, "a row", units);
-        view.rows.insert((table(), source.key()), vec![source.clone()]);
-        view.unit_versions.push(carrying(source, 50));
-    }
-
-    let missed = (LossKind::NotCopied, b"hold".to_vec(), 1);
-    for (ops, holding) in [(vec![held(b"hold"), takes.clone()], 0), (vec![takes.clone(), held(b"hold")], 1)] {
-        let (_, losses) = judged(&view, ops);
-        assert_eq!(losses.keys().copied().collect::<Vec<_>>(), [0, 1], "every erase has its own counts");
-        assert_eq!((lines(&losses[&holding]), lines(&losses[&(1 - holding)])), (vec![missed.clone()], Vec::new()));
-    }
-
-    let mut standing = view;
-    let copies: Vec<_> = [b"first".as_slice(), b"second"].into_iter().flat_map(|hold| {
-        let (writes, losses) = judged(&standing, vec![held(hold)]);
-        assert!(lines(&losses[&0]).is_empty());
-        writes.into_iter().filter_map(|write| match write {
-            Write::Put { table, row } if table == retention_hold_definition().table => Some(row),
-            _ => None,
-        })
-    }).collect();
-    assert_eq!(copies.len(), 4);
-    standing.unit_versions.clear();
-    for copy in copies {
-        standing.rows.insert((retention_hold_definition().table, copy.key()), vec![copy.clone()]);
-        standing.unit_versions.push(UnitVersion { table: retention_hold_definition().table, ..carrying(copy, 60) });
-    }
-    let (_, losses) = judged(&standing, vec![takes.clone()]);
-    assert_eq!(lines(&losses[&0]), [(LossKind::Removed, b"first".to_vec(), 1), (LossKind::Removed, b"second".to_vec(), 1)]);
-    let lift = erase(&[rtdb_typed::erase::hold_unit(b"first")], None);
-    let (_, losses) = judged(&standing, vec![lift.clone()]);
-    assert!(lines(&losses[&0]).is_empty(), "a lift ends its own hold's copies");
-    let (_, losses) = judged(&standing, vec![takes, lift]);
-    assert_eq!(lines(&losses[&0]), [(LossKind::Removed, b"second".to_vec(), 1)]);
-    assert!(lines(&losses[&1]).is_empty());
-}
-
-/// A copy that was written again stands under another unit. An older version of it can go without a loss of the hold.
-#[test]
-fn an_erase_counts_a_held_copy_as_removed_only_if_no_version_of_it_stands() {
-    use rtdb_typed::held_losses::{HeldLosses, LossKind};
-
-    let (old, new) = (b"unit/old".to_vec(), b"unit/new".to_vec());
-    let erase = |unit: &[u8]| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [1; 32], hold: None, requested_at: None });
-    let held = retention_hold_definition().table;
-    let copy = |id: &[u8], unit: &[u8]| Row {
-        columns: [(rtdb_typed::erase::HOLD_ID.to_owned(), Value::Id(b"hold".to_vec()))].into(), ..row(id, "a copy", &[unit])
-    };
-    let mut view = defined();
-    for (id, versions) in [(b"twice", &[old.as_slice(), &new][..]), (b"once.", &[old.as_slice()][..])] {
-        for (at, unit) in versions.iter().enumerate() {
-            let written = copy(id, unit);
-            view.rows.insert((held.clone(), written.key()), vec![written.clone()]);
-            view.unit_versions.push(UnitVersion { table: held.clone(), ..carrying(written, 50 + at as i64) });
-        }
-    }
-    let removed = |ops: Vec<Mutation>| {
-        let BatchOutcome::Writes { held_losses, .. } = outcome(&view, &submit(ops)) else { panic!("writes") };
-        let of = |losses: &HeldLosses| losses.lines().iter().filter(|line| line.kind == LossKind::Removed).map(|line| line.versions).sum::<u64>();
-        held_losses.values().map(of).collect::<Vec<_>>()
-    };
-    assert_eq!(removed(vec![erase(&old)]), [1], "the copy with a newer version stands, the other is gone");
-    assert_eq!(removed(vec![erase(&new)]), [1], "an older version does not come back");
-    assert_eq!(removed(vec![erase(&old), erase(&new)]), [1, 1]);
-    assert_eq!(removed(vec![erase(&new), erase(&old), erase(&old)]), [1, 1, 0], "a copy is lost once");
 }
 
 #[test]

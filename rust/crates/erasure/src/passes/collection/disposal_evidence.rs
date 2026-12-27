@@ -72,11 +72,9 @@ pub enum UnreadWait {
     /// The last segment opens, so what kept this pass from certifying it has passed.
     LastSegment,
     Segment(UndecidedSegment),
-    /// Nobody decided whether a legal hold protects what is left of this declared loss.
-    LossHolds { successor: Uuid, end_version: rtdb_value::coord::Version, since_micros: i64 },
-    /// The ended database left `holds` legal holds on `units` units, and somebody may have been told that they were placed.
+    /// The dropped database left `holds` retention holds on `units` units, and somebody may have been told that they were placed.
     UnconfirmedHolds { holds: usize, units: usize },
-    /// The record of the legal holds that the ended database left can not be read, or takes no more, with `code`.
+    /// The record of the retention holds that the dropped database left can not be read, or takes no more, with `code`.
     UnconfirmedHoldsUnread { code: String },
     /// The ended database left legal holds that no clear and current decision covers.
     HoldRelease,
@@ -138,24 +136,16 @@ impl std::fmt::Display for UnreadWait {
                 }
                 write!(f, " The pool of these keepers cannot retire meanwhile.")
             }
-            Self::LossHolds { successor, end_version: rtdb_value::coord::Version(end), since_micros } => write!(f, "No decision about legal holds is recorded for this declared loss \
-                        (successor {successor}, end at version {end}), which counts as a hold since {since_micros} microseconds of Unix time. Its last log \
-                        segment and the objects outside the log that can hold a lost commit are kept, as far as they still exist. Erases that \
-                        they may contain are not proven complete. It continues once `decide_loss_holds` records a decision for exactly this \
-                        loss, or once every keeper of the segment says that it stores nothing or is recorded as destroyed, and no such \
-                        object is left. If the record says that nothing was left, an object came after that, and only a decision ends \
-                        its wait."),
-            Self::UnconfirmedHolds { holds, units } => write!(f, "The ended database left {holds} legal holds on {units} units, and a caller may have been told \
-                        that they were placed. Until somebody decides, its successor and every fork of it refuse each write to one of these \
-                        units (`rtdb.error/busy-erasure-fenced` or `rtdb/hold-gated`) and each restore. Every other write goes on. Only the custodian of the \
-                        legal holds can end this: for a declared loss with `decide_loss_holds`, for a drop with the hold decision in its order. \
+            Self::UnconfirmedHolds { holds, units } => write!(f, "The dropped database left {holds} retention holds on {units} units, and a caller may have been told \
+                        that they were placed. Until somebody decides, every fork of it refuses each write to one of these \
+                        units (`rtdb.error/busy-erasure-fenced` or `rtdb/hold-gated`) and each restore. Every other write goes on. Only the hold \
+                        decision in the order of the drop can end this. \
                         The record `lineage/<database>/unconfirmed-holds` names the units by their digests."),
-            Self::UnconfirmedHoldsUnread { code } => write!(f, "The record `lineage/<database>/unconfirmed-holds` of the legal holds that the ended database left failed ({code}). \
-                        An outage explains one such pass. While it fails, nobody knows which units the record named. So the successor of the \
-                        database and every fork of it refuse each write (`rtdb.error/busy-erasure-fenced`), and a hold of the database that still \
-                        stands in the family's fence slot stops every other hold and restore of the family. A person puts the object back from a version of the bucket, or the custodian of the legal holds \
-                        decides, which writes the record anew: for a declared loss with `decide_loss_holds`, for a drop with the hold \
-                        decision in its order."),
+            Self::UnconfirmedHoldsUnread { code } => write!(f, "The record `lineage/<database>/unconfirmed-holds` of the retention holds that the dropped database left failed ({code}). \
+                        An outage explains one such pass. While it fails, nobody knows which units the record named. So \
+                        every fork of the database refuses each write (`rtdb.error/busy-erasure-fenced`), and a hold of the database that still \
+                        stands in the family's fence slot stops every other hold and restore of the family. A person puts the object back from a version of the bucket, or the hold \
+                        decision in the order of the drop writes the record anew."),
             Self::HoldRelease => write!(f, "The ended database left legal holds, or the record of them failed, and the hold decision in the \
                         order of its drop is missing or may be older than one of them. The database and the units of its holds are kept. \
                         A person puts a failed record back from a version of the bucket, or the custodian of the legal holds decides."),
@@ -166,7 +156,7 @@ impl std::fmt::Display for UnreadWait {
                         cause lasts. ")?,
                     None => write!(f, "none is kept. ")?,
                 }
-                write!(f, "Everything that is left of the lost database is kept, no decision about it can be recorded, and erases \
+                write!(f, "Everything that is left of the lost database is kept, nothing says which pins it lost, and erases \
                     that its log may contain are not proven complete. Passes go on once the End and the control record that it names \
                     can be read again: put their exact bytes back, from a version of the bucket or a copy. Without such a copy nothing \
                     ends this wait, also no order, and the last segment of the lost log, its key and its files stay for good. The \

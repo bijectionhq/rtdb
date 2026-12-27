@@ -35,9 +35,6 @@ pub struct ArchivedPurge {
     /// Retained after the selector is removed, including the local-only case.
     pub recovery_bucket: Option<String>,
     pub erase_ordinals: std::collections::BTreeSet<u32>,
-    /// What each erase took from the holds, as its ledger entry said: the entry goes at retirement and this stays.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub held_losses: std::collections::BTreeMap<u32, rtdb_typed::held_losses::HeldLosses>,
     pub erased: TimedCut,
     /// When the erasure was asked for, as its ledger entry said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -75,7 +72,7 @@ impl ArchivedPurge {
             && self.erase_by == entry.erase_by;
         let same_metadata = self.requested_at == entry.requested_at
             && self.evidence.kept_totals == entry.kept_totals
-            && self.held_losses == entry.held_losses && self.recovery_bucket == entry.recovery_bucket;
+            && self.evidence.held == entry.retained_copies && self.recovery_bucket == entry.recovery_bucket;
         let discharged = self.evidence.durable_settlement.as_ref().is_some_and(|settlement| {
             entry.discharged_by(self.erased.basis.database_id(), settlement)
         });
@@ -305,7 +302,7 @@ pub(crate) mod tests {
             number: 1, erase_ordinals: [2, 7].into(), tables: vec![], t_e: Timestamp(10), erase_by: Timestamp(200),
             scope: vec![issuer.into_bytes()], recovery_bucket: None, inflight_micros: 3_600_000_000,
             units: vec![], resolves: vec![], rows_owed: false, part_of: None, purged_generations: Default::default(), kept_totals: Default::default(),
-            custody_edep: None, page_set: 0, held_losses: Default::default(), requested_at: None,
+            custody_edep: None, page_set: 0, retained_copies: 0, requested_at: None,
         }
     }
 
@@ -313,7 +310,7 @@ pub(crate) mod tests {
         let database = DatabaseId::from_uuid(issuer);
         let erased = TimedCut { basis: Cut::new(database.0, position), system_time: Timestamp(10) };
         ArchivedPurge {
-            held_losses: Default::default(), requested_at: None, recovery_bucket: None, erase_ordinals: [2, 7].into(), erased,
+            requested_at: None, recovery_bucket: None, erase_ordinals: [2, 7].into(), erased,
             observed: Timestamp(90), target: Timestamp(100), erase_by: Timestamp(200),
             evidence: PurgeEvidence {
                 surfaces: StoreSurface::BASE.into_iter().map(|surface| if surface == StoreSurface::Log {

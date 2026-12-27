@@ -125,7 +125,7 @@ impl Reclamation<'_> {
     async fn remains(&self, issuer: Uuid, log: Option<&DatabaseLog>) -> Result<(bool, bool)> {
         let store = self.storage.store().as_ref();
         let held = match CollectionRecords::new(store).stored_ending(issuer).await? {
-            Some(ended) => CollectionRecords::new(store).loss_waits(&ended).await?,
+            Some(ended) => CollectionRecords::new(store).awaits_lost_cut(&ended).await?,
             None => true,
         };
         let gone = !held && self.nothing_left_to_read(issuer, log).await?;

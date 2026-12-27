@@ -39,20 +39,16 @@ pub(super) fn resume(order: &ResumeDatabase) -> proto::ResumeDatabaseRequest {
 }
 
 pub(super) fn restore(order: &RestoreDatabase) -> proto::RestoreDatabaseRequest {
-    use proto::restore_holds::{Decision, NoneStands};
     proto::RestoreDatabaseRequest {
         retry_key: order.key.as_bytes().to_vec(), suspension: Some(suspension(&order.suspension)),
         to: Some(cut(order.suspension.stopped.database, order.to)), keep_undone_as: order.keep_undone_as.clone(),
-        holds: Some(proto::RestoreHolds {
-            restored_database_id: order.holds.0.0.to_vec(), decision: Some(Decision::NoneStands(NoneStands {})),
-        }),
     }
 }
 
 pub(super) fn delete(order: &DeleteDatabase) -> proto::DeleteDatabaseRequest {
     proto::DeleteDatabaseRequest {
         name: order.name.clone(), holds: Some(holds(&order.holds)), writer_epoch: order.writer_epoch,
-        owed_counters_abandoned: order.owed_counters_abandoned,
+        owed_counters_abandoned: order.owed_counters_abandoned, cascade_forks: order.cascade_forks,
     }
 }
 
@@ -141,7 +137,7 @@ fn standing(database: DatabaseId, told: Option<proto::Cut>) -> Result<Standing, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::admin::{NoHoldStands, OrderKey};
+    use crate::admin::OrderKey;
 
     const DB: DatabaseId = DatabaseId([7; 16]);
 
@@ -189,7 +185,7 @@ mod tests {
     fn a_restore_says_what_became_of_the_undone_head() {
         let restore = |keep: Option<&str>| RestoreDatabase {
             key: key(), suspension: suspended(&order(), answer()).unwrap(), to: Standing { version: Version(2), time: None },
-            keep_undone_as: keep.map(str::to_owned), holds: NoHoldStands(DB),
+            keep_undone_as: keep.map(str::to_owned),
         };
         let rewind = || Some(proto::restored_database::Rewind { through: 2, at: 12, through_time_micros: Some(5) });
         let told = |rewind, kept: Option<DatabaseId>| proto::RestoredDatabase { scope: scope(DB), rewind, kept_database_id: kept.map(|id| id.0.to_vec()) };

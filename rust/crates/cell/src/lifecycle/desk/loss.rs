@@ -4,7 +4,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod loss_step;
 
-use rtdb_cell_records::records::{LossHolds, LossPlan, LossStated, ReceiptRecord};
+use rtdb_cell_records::records::{LossPlan, LossStated, ReceiptRecord};
 use rtdb_cell_records::standing::ReceiptKey;
 
 use super::admission::ReceiptClaim;
@@ -23,8 +23,6 @@ const LOSS_PRINCIPAL: &str = "declare-loss";
 pub(crate) struct LossDeclaration {
     pub name: DatabaseName,
     pub evidence: LossEvidence,
-    /// What the operator found about legal holds. It is recorded, and nothing here judges it.
-    pub holds: LossHolds,
     pub custody_edep: Option<u64>,
 }
 
@@ -34,8 +32,8 @@ impl LossDeclaration {
             h.update(loss_step::frame_length(bytes.len()).to_be_bytes());
             h.update(bytes);
         }
-        let Self { name, evidence: LossEvidence { keepers, replaced, terminated, statement, confirmed }, holds, custody_edep } = self;
-        let mut h = Sha256::new_with_prefix(b"rtdb/declare-loss/v3\0");
+        let Self { name, evidence: LossEvidence { keepers, replaced, terminated, statement, confirmed }, custody_edep } = self;
+        let mut h = Sha256::new_with_prefix(b"rtdb/declare-loss/v4\0");
         framed(&mut h, name.as_str().as_bytes());
         for named in [keepers, replaced] {
             h.update(loss_step::frame_length(named.len()).to_be_bytes());
@@ -50,8 +48,7 @@ impl LossDeclaration {
             framed(&mut h, instance.as_bytes());
         }
         framed(&mut h, statement.as_bytes());
-        let accepted = match holds { LossHolds::NoneKnown => false, LossHolds::LossAccepted => true };
-        let (flags, custody) = loss_step::trailer(*confirmed, accepted, *custody_edep);
+        let (flags, custody) = loss_step::trailer(*confirmed, *custody_edep);
         h.update(flags);
         h.update(custody.to_be_bytes());
         h.finalize().into()
@@ -127,7 +124,7 @@ impl LifecycleDesk {
             Some(plan) => plan,
             None => {
                 let Some((pool, database)) = locate.await? else { return Ok(None) };
-                self.plan_loss(caller, pool, database, declaration.holds, now_millis, budget).await?
+                self.plan_loss(caller, pool, database, now_millis, budget).await?
             }
         };
         self.with_receipt(&scope, receipt, now_millis, fingerprint, ReceiptHome::Pool, ReceiptClaim::Loss(plan), move |_, _| async move {
@@ -135,7 +132,7 @@ impl LifecycleDesk {
             let held = self.records.receipts().read(key).await?.map(|record| record.value);
             let LossPlan { database, pool, successor, expected_version, window, stated } =
                 recorded_plan(held, fingerprint)?.ok_or_else(plan_unavailable)?;
-            let LossDeclaration { name, evidence, holds: _, custody_edep } = declaration;
+            let LossDeclaration { name, evidence, custody_edep } = declaration;
             self.dispatch(&pool, LifecycleAct::DeclareLost {
                 custody_edep, successor: (name.clone(), successor), name, db: database, expected_version, window, evidence, stated,
             }, budget).await
@@ -149,7 +146,7 @@ impl LifecycleDesk {
     /// records. This plan names the sealed successor and version, so the act finishes that loss. It answers it to a
     /// declaration with the same statement and refuses any other.
     async fn plan_loss(
-        &self, caller: &CallerScope, pool: Pool, database: Db, holds: LossHolds, now_millis: i64, budget: &DispatchBudget,
+        &self, caller: &CallerScope, pool: Pool, database: Db, now_millis: i64, budget: &DispatchBudget,
     ) -> Result<LossPlan> {
         // A ledger is never re-created from an earlier cut: refused before any record or act.
         self.records.refuse_ledger_rebuild(&self.cell, database).await?;
@@ -166,7 +163,7 @@ impl LifecycleDesk {
             Some(HeadView { version, standing: Standing::Live { .. }, .. }) => (Db(crate::fresh_uuid(self.entropy())?), version),
             Some(HeadView { standing: Standing::Ended(_), .. }) | None => return Err(ended()),
         };
-        let stated = LossStated { holds, stated_by: caller.principal().to_owned(), stated_at_millis: now_millis };
+        let stated = LossStated { stated_by: caller.principal().to_owned(), stated_at_millis: now_millis };
         Ok(LossPlan { database, pool, successor, expected_version, window: self.policy.resolve(None)?, stated })
     }
 }

@@ -450,7 +450,7 @@ pub struct Hold {
 pub enum HeldUnit {
     /// A version that the erase closes carries it. If none does, the erase is refused as [`Refusal::HoldUnfound`].
     Stands,
-    /// No version need carry it any more. If none does, the erase goes on and [`crate::held_losses::HeldLosses::unfound`] says so.
+    /// No version need carry it any more. If none does, the erase goes on.
     MayBeGone,
 }
 
@@ -1656,6 +1656,9 @@ impl From<Branch> for SubmitSite {
     }
 }
 
+/// The most units of a hold that one refusal names ([`Refusal::HoldUnfound`]).
+pub const MAX_UNFOUND: usize = 256;
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Refusal {
     OutsideWindow(WindowSide),
@@ -1806,7 +1809,7 @@ pub enum Refusal {
     UnitIdTooShort,
     /// No version that the erase `mutation` closes carries a unit of its hold that stands ([`HeldUnit::Stands`]). Nothing is
     /// written or closed. The units are named by their places in the ascending order of [`Hold::on`], at most the first
-    /// [`crate::held_losses::MAX_UNFOUND`] of them.
+    /// [`MAX_UNFOUND`] of them.
     #[serde(skip)]
     HoldUnfound { mutation: usize, places: Vec<u32> },
 }

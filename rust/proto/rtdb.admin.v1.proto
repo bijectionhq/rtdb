@@ -21,7 +21,8 @@ service Admin {
   rpc CreateDatabase(CreateDatabaseRequest) returns (NamedDatabase);
   // Afterwards the name serves nothing, and disposal deletes what no live root reaches. A retry answers the same
   // ErasureProof for 24 hours; after that, a deleted database is refused NOT_FOUND. Only a principal the host's
-  // database administration grant admits may delete, including a database they created.
+  // database administration grant admits may delete, including a database they created. With `cascade_forks` it deletes
+  // the database and its whole fork tree.
   rpc DeleteDatabase(DeleteDatabaseRequest) returns (ErasureProof);
   // Branches a database at one of its versions, under a name and an id of its own. The child inherits every row, the
   // audience and the birth statement of its parent, and no row deadline and no reaction. The parent goes on unchanged.
@@ -111,24 +112,15 @@ message ResumedDatabase {
 }
 message RestoreDatabaseRequest {
   bytes retry_key = 1;
-  // As SuspendDatabase answered it. The owner looked at the legal holds while it stood.
+  // As SuspendDatabase answered it. The restore runs only while it stands, and ends it.
   Suspension suspension = 2;
   // A committed version of the same database that survives.
   Cut to = 3;
   // Keeps the undone head as a fork under this name. Absent discards it.
   optional string keep_undone_as = 4;
-  RestoreHolds holds = 5;
-}
-// What the owner of the legal holds decided. A restore undoes commits, and a hold is a commit, so none is ordered while a
-// hold stands or while the owner cannot tell. RTDB cannot check it, and refuses an order without it.
-message RestoreHolds {
-  // The 16-byte id of the database that the decision allows to restore.
-  bytes restored_database_id = 1;
-  // No legal hold stood in this database, nor in the ledger that records its holds, while the suspension stood.
-  message NoneStands {}
-  oneof decision {
-    NoneStands none_stands = 2;
-  }
+  // A decision about legal holds, which RTDB no longer asks for.
+  reserved 5;
+  reserved "holds";
 }
 message RestoredDatabase {
   // The database after the restore.
@@ -156,6 +148,16 @@ message DeleteDatabaseRequest {
   // Gives up the owner counters that the database still owes. Without it the call is refused while one is owed. The
   // Dropped in the proof tells how many were lost.
   bool owed_counters_abandoned = 4;
+  // Also ends every database that was forked from this one, their forks included. One write decides about the whole tree, with
+  // the drop of `name`. The answer comes once every member ended, and a call that was cut short is repeated as it was. RTDB
+  // finishes the tree also if nobody repeats it.
+  //
+  // The holds above are the decision about every member, and no member is suspended first. Each one gives up the owner
+  // counters that it owes. Suspend `name` first: from then on no fork of it is born.
+  //
+  // Refused `rtdb.cell/family-elsewhere` before anything ends while this pool cannot tell the state of a member, for example
+  // because another pool serves it. A repeat over a database that was dropped without its forks is refused.
+  bool cascade_forks = 5;
 }
 message ErasureProof {
   // The name that the deleted database had.

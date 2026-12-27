@@ -14,7 +14,7 @@ pub use member::GatedLane;
 mod wakeup_cuts;
 mod wakeup_debt;
 mod ended_copies;
-pub use ended_copies::{StandingWakes, StoredIndex, Unreached};
+pub use ended_copies::{StoredIndex, Unreached};
 mod lost_page;
 mod stored;
 mod page_sweep;

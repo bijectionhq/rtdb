@@ -185,8 +185,9 @@ message DatabaseEndReply {
     //    7 last position of the database
     //    8 by when the data of a drop is unreadable
     //    9 a lower bound for the time of a drop
-    //   10 false if nobody ordered the drop, otherwise the order that made
-    //      this End, 32 bytes. The head shows the same bytes. They are a digest
+    //   10 false if no order named this database: nobody ordered the drop, or
+    //      it ended as a fork of a database that was deleted with
+    //      cascade_forks. Otherwise the order that made this End, 32 bytes. The head shows the same bytes. They are a digest
     //      that tells nothing by itself: whoever has the signed release of legal
     //      holds that an order stood on computes it from that release
     //   11 when the end was recorded, null before the disposal
@@ -205,6 +206,35 @@ message DatabaseEndReply {
     // Gone without a cause: the head has an End and names no kind.
     rtdb.data.v1.Refusal refusal = 3;
   }
+  // What a declared loss lost, beside a statement of kind 3 only. It is not
+  // signed. Absent until RTDB recorded it, which it does before it destroys
+  // anything of the lost database, and then the same for ever, except that an
+  // id can still be added to the pins. Ask again until it is present.
+  LostCut lost_cut = 4;
+}
+
+// The cut up to which the successor of a lost database continues its history,
+// and what ended with the rest.
+message LostCut {
+  // The successor that the End of the lost database names. It stays this one
+  // when the successor is lost too.
+  bytes successor_database_id = 1;
+  // Always present: the successor shares every version up to it with the lost
+  // database, and its own first commit lies above it.
+  optional uint64 end_version = 2;
+  // No commit above end_version was ever acknowledged. If false, such commits
+  // can have been acknowledged, and they are lost.
+  bool sealed_at_end = 3;
+  PinsLost pins_lost = 4;
+}
+
+// The retention pins that ended with a lost database. RTDB does not know why a
+// caller placed one, and asks nobody before it destroys what they kept.
+message PinsLost {
+  // The 32-byte ids that the callers gave them, in ascending order.
+  repeated bytes pin_ids = 1;
+  // If false, there can be more, and every pin on the database is lost.
+  bool complete = 2;
 }
 
 // ForkAttachable: whether a fork that Fork reserved can still be attached. It

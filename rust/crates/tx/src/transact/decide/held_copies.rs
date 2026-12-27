@@ -135,7 +135,7 @@ pub(crate) fn decide_held_copies<'v>(
         erasure, adapter: None, reservation_guard: None, admission: None, decision: None, cancelled_deadlines: Vec::new(),
     };
     let tx = ResolvedTransact {
-        receipt_units: Default::default(), ended_labels: Default::default(), held_losses: Default::default(), dated_units: Vec::new(),
+        receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
         fingerprint, receipt, metadata, effects, receipt_namespace: key.namespace, admitted_at: now, census_moment,
         request: Some(canonical(record.member, record.unit, record.part, record.removes(), dependency)),
         adapter_frame: None, write_admission: None, wakeup_retirements: None, opened: Default::default(), appended: None,
@@ -232,7 +232,7 @@ mod tests {
             fingerprint, receipt_namespace: key.namespace,
             request: Some(canonical([2; 16], unit, 0, order.removes(), None)),
             effects: effects.into_iter().chain([Effect::HeldCopies { unit, step }]).collect(),
-            metadata: Metadata::default(), receipt_units: Default::default(), ended_labels: Default::default(), held_losses: Default::default(),
+            metadata: Metadata::default(), receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0,
             dated_units: Vec::new(), admitted_at: Timestamp(30), census_moment: Timestamp(30), adapter_frame: None, write_admission: None,
             wakeup_retirements: None, opened: Default::default(), appended: None,
         }

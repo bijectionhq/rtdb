@@ -61,6 +61,12 @@ impl SeenHolds {
 
     /// Whether a hold that it names waits for a decision, or nobody knows which ones it named.
     pub fn waits(&self) -> bool { unconfirmed_holds_step::waits(self.failed, self.record.kept().next().is_some()) }
+
+    /// The ids of the holds that still stand, as their callers named them, and whether that is all of them. A record that
+    /// is missing or damaged can not say which ones there were.
+    pub fn lost_requests(&self) -> (BTreeSet<[u8; 32]>, bool) {
+        (self.record.kept().map(|hold| hold.identity.request_id).collect(), !self.failed)
+    }
 }
 
 /// The retention authority's decision about the retention holds of one ended database, bound to the version of the record that was read

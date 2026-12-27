@@ -60,14 +60,6 @@ pub struct Unreached {
     pub next: Option<ListContinuation>,
 }
 
-/// The wakes one bounded search of the head found.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StandingWakes {
-    pub enrollments: BTreeSet<Uuid>,
-    /// Whether the search read every slot it was asked for.
-    pub whole: bool,
-}
-
 /// The enrollment of the slot `row`, where its wake covers no change past `erased` and names one of `places`.
 fn wake_on(row: &Row, erased: Version, places: &ErasedPlaces) -> Result<Option<Uuid>> {
     let (address, slots): (RowAddress, Slots) = decode_value(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
@@ -195,30 +187,6 @@ impl RowDeadlineIndex<'_> {
             found = wake_on(&row, erased, places)?;
             Ok(found.is_none())
         }).await?;
-        Ok(found)
-    }
-
-    /// The enrollments whose wake stands in the slots of `roots` now, by the rule of [`Self::wake_of_erased`]. It searches only
-    /// `tables`, and ends after `rows` slots or `most` enrollments. No checkpoint is searched.
-    pub async fn standing_wakes(
-        &self, roots: RowDeadlineRoots, erased: Version, places: &ErasedPlaces, tables: &BTreeSet<TableRef>, rows: usize, most: usize,
-    ) -> Result<StandingWakes> {
-        let mut found = StandingWakes { enrollments: BTreeSet::new(), whole: true };
-        let Some(root) = self.pages.root(roots.slots).await? else { return Ok(found) };
-        let mut left = rows;
-        for table in tables {
-            let slots = RowRange { table: Some(table), start: &[], end: None }.fired_keys();
-            rtdb_cow_tree::visit(&self.pages, &root, slots, self.memory, |row| {
-                let Some(remaining) = ended_copies_step::take_slot(left, found.enrollments.len(), most) else {
-                    found.whole = false;
-                    return Ok(false);
-                };
-                left = remaining;
-                found.enrollments.extend(wake_on(&row, erased, places)?);
-                Ok(true)
-            }).await?;
-            if !found.whole { break; }
-        }
         Ok(found)
     }
 
@@ -464,15 +432,6 @@ mod tests {
         for elsewhere in [ended("holds", b"other-place"), ended("others", b"erased-place")] {
             assert_eq!(index.wake_of_erased(woken, kept(5, 5), &elsewhere).await.unwrap(), None);
         }
-        let tables = BTreeSet::from([TableRef::new("public", "holds")]);
-        let standing = async |roots: RowDeadlineRoots, erased: &ErasedPlaces, rows: usize, most: usize| {
-            index.standing_wakes(roots, Version(5), erased, &tables, rows, most).await.unwrap()
-        };
-        let named = |whole| StandingWakes { enrollments: BTreeSet::from([enrollment]), whole };
-        let none = |whole| StandingWakes { enrollments: BTreeSet::new(), whole };
-        assert_eq!(standing(woken, &erased, 1, 1).await, named(true));
-        assert_eq!(standing(woken, &erased, 0, 1).await, none(false), "a search that ends early says so");
-        assert_eq!(standing(woken, &ended("holds", b"other-place"), 1, 1).await, none(true));
         let unrecorded = ErasedPlaces::unrecorded(keys.clone());
         assert_eq!(index.wake_of_erased(woken, kept(5, 5), &unrecorded).await.unwrap(), Some(enrollment), "nothing says which rows ended");
 
@@ -481,7 +440,6 @@ mod tests {
         ])).await.unwrap();
         let consumed = index.record_wakeup_cut(consumed, Version(8)).await.unwrap();
         assert_eq!(index.wake_of_erased(consumed, kept(6, 5), &erased).await.unwrap(), Some(enrollment), "a restore to version 6 delivers it");
-        assert_eq!(standing(consumed, &erased, 2, 1).await, none(true), "only the head is searched");
         let trimmed = index.trim_wakeup_cuts_below(consumed, Version(8)).await.unwrap();
         assert_eq!(index.wake_of_erased(trimmed, kept(8, 5), &erased).await.unwrap(), None);
         let stored = index.list_unreached(trimmed, None, None).await.unwrap();

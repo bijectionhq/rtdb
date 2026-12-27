@@ -1,8 +1,8 @@
 //! What a certified recovery image tells of the source's open erases, and where the replacement's Cell keeps it.
 //!
 //! The ledger of a lost region is gone, so nobody there can say what was erased. The image of a database therefore carries
-//! each of its erases that has no receipt yet ([`open_erases`]): its position, its times, its operations, and what it took
-//! from the holds with each hold as a digest. No unit in clear, no name and no asker is in it. The base object holds the
+//! each of its erases that has no receipt yet ([`open_erases`]): its position, its times, its operations, and how many
+//! copies it made for the holds. No unit in clear, no hold, no name and no asker is in it. The base object holds the
 //! list, so the certificate covers it.
 //!
 //! It also names each open erase that an entry of the source resolved or continued, and each open erase of a native transaction,
@@ -20,12 +20,11 @@ mod answer;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod naming;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use rtdb_keys::family_head::recovery::image::AppliedClosure;
 use rtdb_log::terminal_register::{cas, component, read};
 use rtdb_store::{register::{Expected, RegisterStore, unsettled}, value_envelope::{decode_value, encode_value}};
-use rtdb_typed::held_losses::HeldLosses;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{coord::Version, error::{Anomaly, Code, FaultKind, Kind, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
@@ -50,8 +49,8 @@ pub struct CarriedErase {
     pub erase_by: Timestamp,
     /// Never empty.
     pub erase_ordinals: BTreeSet<u32>,
-    /// Each hold is a digest ([`HeldLosses::digested`]).
-    pub held_losses: BTreeMap<u32, HeldLosses>,
+    /// How many copies the erase made in `sys.held`.
+    pub retained_copies: u64,
 }
 
 /// An open erase as the image names it, with what tells whether a replacement masks it.
@@ -76,20 +75,20 @@ pub fn units_digest(units: &BTreeSet<[u8; 32]>) -> [u8; 32] {
 
 impl CarriedErase {
     fn check(&self) -> Result<()> {
-        if !naming::carried_erase_valid(!self.erase_ordinals.is_empty(), self.held_losses.values().all(HeldLosses::holds_digested)) {
-            return Err(malformed("A carried erase names no operation or a hold in clear"));
+        if self.erase_ordinals.is_empty() {
+            return Err(malformed("A carried erase names no operation"));
         }
         Ok(())
     }
 }
 
 impl ImagedErase {
-    fn of(issuer: Uuid, position: u64, entry: Entry) -> Self {
+    fn of(position: u64, entry: Entry) -> Self {
         let removal_due = entry.removal_due();
         Self {
             erase: CarriedErase {
                 position, t_e: entry.t_e, requested_at: entry.requested_at, erase_by: entry.erase_by, erase_ordinals: entry.erase_ordinals,
-                held_losses: entry.held_losses.into_iter().map(|(ordinal, losses)| (ordinal, losses.digested(issuer.into_bytes()))).collect(),
+                retained_copies: entry.retained_copies,
             },
             removal_due, units: units_digest(&entry.units.into_iter().collect()),
         }
@@ -216,7 +215,7 @@ pub async fn open_erases(
         });
         for erase in names.masked { record_unsettled_masked(&archive, erase, &mut open.resolved).await?; }
         if names.whole_rows { whole_rows.push(WholeRows { position, erase_by: entry.erase_by }); }
-        if names.own { open.own.push(ImagedErase::of(issuer, position, entry)); }
+        if names.own { open.own.push(ImagedErase::of(position, entry)); }
     }
     let encoded = check_image_room(issuer, open.encode()?, room)?;
     Ok(OpenErases { encoded, whole_rows })
@@ -280,7 +279,7 @@ mod tests {
     fn imaged(position: u64) -> ImagedErase {
         let mut entry = crate::purge_archive::tests::entry(ISSUER);
         entry.units = vec![[1; 32], [2; 32]];
-        ImagedErase::of(ISSUER, position, entry)
+        ImagedErase::of(position, entry)
     }
 
     fn carried(position: u64) -> CarriedErase { imaged(position).erase }
@@ -327,7 +326,7 @@ mod tests {
             entry.units = vec![[1; 32], [2; 32]];
             let effect = entry.family_erase(Version(3)).unwrap().expect("an erase by unit has a family effect").effect;
             assert_eq!(effect.erase_by != entry.erase_by, late);
-            let erase = |position| ImagedErase::of(ISSUER, position, entry.clone());
+            let erase = |position| ImagedErase::of(position, entry.clone());
             let closure = AppliedClosure { issuer: ISSUER, position: 3, erase: effect };
             assert_eq!(answered(erase(3), ISSUER, std::slice::from_ref(&closure)), Ok(vec![erase(3).erase]));
             assert_eq!(answered(erase(3), ISSUER, &[]), refused(ISSUER, 3));
@@ -336,7 +335,7 @@ mod tests {
             let short = AppliedClosure { erase: FamilyEraseEffect { units: [[1; 32]].into(), ..closure.erase.clone() }, ..closure };
             assert_eq!(answered(erase(3), ISSUER, &[short]), refused(ISSUER, 3), "a unit that the replacement does not mask");
         }
-        let rows = ImagedErase::of(ISSUER, 3, crate::purge_archive::tests::entry(ISSUER));
+        let rows = ImagedErase::of(3, crate::purge_archive::tests::entry(ISSUER));
         let empty = AppliedClosure { issuer: ISSUER, position: 3, erase: FamilyEraseEffect {
             t_e: rows.erase.t_e, erase_by: rows.removal_due, inflight_micros: 1, units: BTreeSet::new(),
         } };

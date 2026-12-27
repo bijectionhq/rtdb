@@ -43,16 +43,8 @@ fn a_missing_measurement_never_certifies_the_final_footprint() {
 
 proof fn a_missing_head_is_an_answer_but_not_a_page()
     ensures
-        reads_step::checked(reads_step::head(reads_step::Reply::<u64, u64, u64>::Head(None))) == Ok(None),
-        reads_step::checked(reads_step::page(reads_step::Reply::<u64, u64, u64>::Head(None))) == Err(()),
-{
-}
-
-proof fn only_one_reader_accepts_a_hold(holds: Option<u64>)
-    ensures
-        reads_step::checked(reads_step::holds(reads_step::Reply::<u64, u64, u64>::LossHolds(holds))) == Ok(holds),
-        reads_step::checked(reads_step::head(reads_step::Reply::<u64, u64, u64>::LossHolds(holds))) == Err(()),
-        reads_step::checked(reads_step::page(reads_step::Reply::<u64, u64, u64>::LossHolds(holds))) == Err(()),
+        reads_step::checked(reads_step::head(reads_step::Reply::<u64, u64>::Head(None))) == Ok(None),
+        reads_step::checked(reads_step::page(reads_step::Reply::<u64, u64>::Head(None))) == Err(()),
 {
 }
 

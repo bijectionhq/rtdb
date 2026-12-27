@@ -13,7 +13,6 @@
     "rust/crates/trust/src/capability.rs",
     "rust/crates/xtql/src/bind.rs",
     "rust/crates/typed/src/submit.rs",
-    "rust/crates/typed/src/held_losses.rs",
     "rust/crates/typed/src/read/work.rs"
   ],
   "flags": [

@@ -496,27 +496,6 @@ impl DatabaseLog {
         self.retirement_after_description(segment.db(), segment.id, Ok(Some(segment.clone()))).await
     }
 
-    /// Whether nothing of the segments that `head`, a declared loss, gave up is stored anywhere any more: every member says so
-    /// itself, or its exact store is recorded as destroyed. An answer that is missing, or a segment of another pool, is no.
-    /// Where no image reaches the end, the segment before the last one was given up too.
-    pub async fn lost_segments_stored_nowhere(
-        &self, head: &logkeeper_contract::Versioned<Head>, destroyed: &dyn DestroyedStores,
-    ) -> Result<bool> {
-        let Some(lost) = self.lost_segment(head).await.map_err(log_error)? else { return Ok(false) };
-        let end = head.value.recorded();
-        let last = Named {
-            db: lost.db(), id: lost.id, members: lost.members(), issued_by_ms: lost.genesis.issued_ms(), base: lost.genesis.base, end,
-        };
-        let replaced = head.value.unrooted_segment().map(|header| Named {
-            db: &header.db, id: header.id(), members: header.members.as_slice(), issued_by_ms: header.issued_ms(),
-            base: header.base, end,
-        });
-        for named in [Some(last), replaced].into_iter().flatten() {
-            if !decided(self.stored_nowhere(&named, named.base.0, destroyed).await)? { return Ok(false); }
-        }
-        Ok(true)
-    }
-
     /// Every member answers for itself. A quorum is not enough, because one returning member can serve a sealed segment.
     async fn stored_nowhere(
         &self, named: &Named<'_>, from: u64, destroyed: &dyn DestroyedStores,

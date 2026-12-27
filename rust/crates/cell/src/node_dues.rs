@@ -30,7 +30,8 @@ use rtdb_cell_due::database_dues::DatabaseDue;
 use rtdb_cell_due::due_queue::{DueKind, DueMarker};
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use crate::lifecycle::awaited_births::AwaitedBirths;
-use crate::lifecycle::acts::{ImportEnd, LifecycleActs, UnboundEnd, WakeBasis};
+use crate::lifecycle::acts::{DropEvidence, ImportEnd, LifecycleActs, UnboundEnd, WakeBasis};
+use crate::lifecycle::{desk::ActDispatcher, family::Families};
 use rtdb_cell_membership::membership::{HotWriter, Membership, NamedWriter};
 use crate::seat::SeatKind;
 use rtdb_cell_due::due_store::DueStore;
@@ -899,8 +900,7 @@ impl PoolDueWork for NodePoolDueWork {
         // A refused keeper wake must not suppress the independent regional
         // follow. Neither acceptance nor an empty drop journal pays a lease.
         let wake = self.log.wake_retirements(db.0);
-        let destroyed = crate::disposal::RecordedStores::new(self.registers.control_records(), self.cell.clone());
-        let collected = collection.collect_parked(opener, &self.log, db.0, &destroyed).await;
+        let collected = collection.collect_parked(opener, &self.log, db.0).await;
         let collected = self.arming_damaged(db, db, collected).await?;
         wake?;
         if collected.pending > 0 && let Some(mover) = &self.family_peers {
@@ -1022,6 +1022,9 @@ pub struct NodeDueParts {
     pub cell: Cell,
     pub pool: Pool,
     pub acts: Arc<LifecycleActs>,
+    /// The acts of every node of the pool. A descendant of a dropped database has a writer of its own, maybe on another node.
+    pub pool_acts: Arc<dyn ActDispatcher>,
+    pub monotonic: Arc<dyn bijection_effects::Monotonic>,
     pub registers: DueStore,
     pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
     pub log: PoolLog,
@@ -1039,6 +1042,8 @@ pub struct NodeDueExecutor {
     cell: Cell,
     pool: Pool,
     acts: Arc<LifecycleActs>,
+    pool_acts: Arc<dyn ActDispatcher>,
+    monotonic: Arc<dyn bijection_effects::Monotonic>,
     registers: DueStore,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
     log: PoolLog,
@@ -1056,6 +1061,8 @@ impl NodeDueExecutor {
             cell: parts.cell,
             pool: parts.pool,
             acts: parts.acts,
+            pool_acts: parts.pool_acts,
+            monotonic: parts.monotonic,
             registers: parts.registers,
             memory: parts.memory,
             log: parts.log,
@@ -1330,6 +1337,7 @@ impl NodeDueExecutor {
     async fn dispose_head(&self, db: Db, head: Head, since: Millis) -> Result<FireOutcome> {
         match head {
             head @ Head::End { cause: EndCause::Terminal { .. } | EndCause::Split { .. }, .. } => {
+                self.end_family(db).await?;
                 match LogEnded::read(self.registers.directory().shared(), &self.cell, db.0, &head).await {
                     Ok(ended) => match self.work.dispose(ended).await? {
                         None => Ok(FireOutcome::Done),
@@ -1347,6 +1355,20 @@ impl NodeDueExecutor {
             Head::Hot { .. } | Head::Cold(..) => self.look_at_unended(db, since).await,
             Head::End { .. } => Ok(FireOutcome::Superseded),
         }
+    }
+
+    /// Carries out what the drop of `db` decided about its forks, if its caller did not. The disposal of `db` waits for them
+    /// anyway, since it frees no database that a fork is linked to.
+    async fn end_family(&self, db: Db) -> Result<()> {
+        let Some(view) = self.acts.heads().head_view(db).await? else { return Ok(()) };
+        if !matches!(view.standing, Standing::Ended(TerminalDecision::Dropped { .. })) { return Ok(()); }
+        let (DropEvidence::Named { record, .. } | DropEvidence::Unbound { record }) = self.acts.heads().selected_drop(db, view.version).await?
+            else { return Ok(()) };
+        let records = self.registers.control_records();
+        let families = Families {
+            cell: &self.cell, pool: &self.pool, records: &records, acts: self.pool_acts.as_ref(),
+        };
+        families.end(db, &record, &DispatchBudget::standard(&self.monotonic)).await
     }
 
     async fn look_at_unended(&self, db: Db, since: Millis) -> Result<FireOutcome> {

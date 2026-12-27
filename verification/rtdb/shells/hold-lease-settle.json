@@ -64,7 +64,7 @@
       ],
       "require": {
         "only a closed mark, a lost one, or none of an unborn database lets a disposal be admitted": "async fn require_ended_mark\\([\\s\\S]*?DisposalEnd::Unborn => return Ok\\(\\(\\)\\),\\s*DisposalEnd::Dropped \\{ \\.\\. \\} \\| DisposalEnd::UnsealedFork \\{ \\.\\. \\} \\| DisposalEnd::DeclaredLoss => \\{\\}\\s*\\}\\s*if let Some\\(marks\\) = storage\\.masking_marks\\(\\) && !marks\\.is_left_open\\(storage\\.store\\(\\)\\.as_ref\\(\\), database\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}[\\s\\S]*?Err\\(kept\\(UnreadWait::MaskingMark\\)\\)",
-        "a lost database's places in the fence slot go only after its relatives are flagged and its mark is closed": "pub\\(super\\) async fn settle_lost_issuer\\([\\s\\S]*?MarkStanding::Closed\\(closed\\) => closed,\\s*MarkStanding::Open\\(_\\) => \\{\\s*if !record_lost_erases\\(storage, lost\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}\\s*UnconfirmedHolds::open\\(store, database, !lost\\.sealed_at_end\\(\\)\\)\\.await\\?;\\s*marks\\.close\\(store, lost\\)\\.await\\?\\s*\\}\\s*MarkStanding::Lost => \\{[\\s\\S]*?return Ok\\(\\(\\)\\);\\s*\\}\\s*\\};\\s*(?://[^\\n]*\\n\\s*)*if !born \\{ return Ok\\(\\(\\)\\); \\}\\s*settle_slot\\(storage, database, &closed, lineage_secrets::lineage_of\\(store, database\\)\\.await\\?\\)\\.await"
+        "a lost database's places in the fence slot go only after its relatives are flagged and its mark is closed": "pub\\(super\\) async fn settle_lost_issuer\\([\\s\\S]*?MarkStanding::Closed\\(closed\\) => closed,\\s*MarkStanding::Open\\(_\\) => \\{\\s*if !record_lost_erases\\(storage, lost\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}\\s*UnconfirmedHolds::open\\(store, database, !lost\\.sealed_at_end\\(\\)\\)\\.await\\?;\\s*marks\\.close\\(store, lost\\)\\.await\\?\\s*\\}\\s*MarkStanding::Lost => \\{[\\s\\S]*?return Ok\\(\\(\\)\\);\\s*\\}\\s*\\};\\s*(?://[^\\n]*\\n\\s*)*if !born \\{ return Ok\\(\\(\\)\\); \\}\\s*(?://[^\\n]*\\n\\s*)*match closed\\.settle_instances\\(store, lineage_secrets::lineage_of\\(store, database\\)\\.await\\?\\)\\.await \\{"
       }
     },
     {
@@ -80,11 +80,11 @@
     },
     {
       "paths": [
-        "rust/crates/reclaim-ledger/src/collection/loss_holds.rs"
+        "rust/crates/reclaim-ledger/src/collection/lost_cut.rs"
       ],
       "require": {
-        "the custodian's decision is recorded before the holds of the lost database are released": "self\\.replace_loss_holds\\(&held, &tag, next\\)\\.await\\?;\\s*self\\.release_lost_holds\\(named\\.database\\)\\.await\\?;",
-        "a lost database's holds are released only on the decision that is recorded about its loss": "let seen = UnconfirmedHolds::seen\\(self\\.store, database\\)\\.await\\?;\\s*let ruling = match self\\.loss_holds\\(database\\)\\.await\\? \\{\\s*Some\\(record\\) if record\\.decided\\(\\) => HoldRuling::Decided \\{ current: true \\},\\s*_ => HoldRuling::Unknown,\\s*\\};\\s*let Some\\(release\\) = HoldRelease::decide\\(seen, ruling\\)"
+        "the cut names the pins of a lost database before they are released": "if named != cut \\{[\\s\\S]*?if !matches!\\(self\\.store\\.replace\\(&key, &tag, named\\.encode\\(\\)\\?\\)\\.await\\?, ReplaceOutcome::Replaced\\(_\\)\\) \\{ continue; \\}\\s*\\}\\s*let Some\\(release\\) = HoldRelease::decide\\(seen,",
+        "the pins of a lost database are released only where its cut is recorded": "let seen = UnconfirmedHolds::seen\\(self\\.store, database\\)\\.await\\?;\\s*if seen\\.is_final\\(\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*let Some\\(\\(cut, tag\\)\\) = self\\.tagged_lost_cut\\(database\\)\\.await\\? else \\{ return Ok\\(\\(\\)\\) \\};\\s*let \\(kept, readable\\) = seen\\.lost_requests\\(\\);"
       }
     },
     {

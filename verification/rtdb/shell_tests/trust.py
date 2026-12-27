@@ -1976,7 +1976,7 @@ class TrustShellTests(ShellCase):
             ("a unit variant of a tagged enum drops the fields beside its tag",
              alone + "    CellWide,\n", "CellWide,\n"),
             ("a unit variant of a tagged enum drops the fields beside its tag",
-             alone + "    SealedEmpty,\n", "SealedEmpty,\n"),
+             alone + "    Expired,\n", "Expired,\n"),
             ("a tagged enum on one line has a unit variant",
              "pub enum PoolCeiling {\n", "pub enum PoolCeiling { Everywhere,\n"),
             ("a tagged enum accepts unknown fields",

@@ -27,7 +27,6 @@
     "proof::drop_step::ready_write_action": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::drop_step::sweep_error_cursor": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::drop_step::judge_lost_settlement": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-    "proof::drop_step::below_lost_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::drop_step::should_remember_settled_row": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::drop_step::needs_tombstone_acknowledgement": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::drop_step::seals_require_replace": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
@@ -58,7 +57,6 @@
     "proof::disposal_plan::stray_candidate_kept": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
     "proof::disposal_plan::member_missing_birth_record": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
     "proof::disposal_plan::should_stream_reach": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-    "proof::disposal_plan::final_retirement_pending": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
     "proof::disposal_plan::lineage_holds_present": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
     "proof::disposal_plan::next_disposal_micros": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
     "proof::disposal_plan::graph_member_entries": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
@@ -153,13 +151,13 @@
         }
       ]
     },
-    "retire_disposed_payloads_ignores_loss_hold": {
-      "defect": "Staged payloads of a declared loss are retired while legal holds still keep them.",
+    "retire_disposed_payloads_ignores_the_lost_cut": {
+      "defect": "Staged payloads of a declared loss are retired before its cut is recorded.",
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
-          "find": "pub(crate) fn should_retire_disposed_payloads(is_disposed: bool, loss_kept: bool) -> bool {\n    is_disposed && !loss_kept\n}",
-          "replace": "pub(crate) fn should_retire_disposed_payloads(is_disposed: bool, loss_kept: bool) -> bool {\n    is_disposed\n}"
+          "find": "pub(crate) fn should_retire_disposed_payloads(is_disposed: bool, awaits_cut: bool) -> bool {\n    is_disposed && !awaits_cut\n}",
+          "replace": "pub(crate) fn should_retire_disposed_payloads(is_disposed: bool, awaits_cut: bool) -> bool {\n    is_disposed\n}"
         }
       ],
       "expect": [
@@ -387,23 +385,6 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
           "function": "judge_lost_settlement",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "below_lost_drops_already_settled": {
-      "defect": "A segment already carrying a settlement deadline is dropped again.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "find": "    if in_settled_set || row_has_deadline {\n        BelowLostStep::Skip\n    } else {\n        BelowLostStep::Drop\n    }",
-          "replace": "    if in_settled_set {\n        BelowLostStep::Skip\n    } else {\n        BelowLostStep::Drop\n    }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "function": "below_lost_step",
           "category": "postcondition not satisfied"
         }
       ]
@@ -914,23 +895,6 @@
         {
           "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
           "function": "should_stream_reach",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "final_retirement_drops_held_flag": {
-      "defect": "A final retirement that kept loss-held objects reports zero pending.",
-      "mutate": [
-        {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-          "find": "pub(crate) fn final_retirement_pending(held: bool, settled_pending: usize) -> bool {\n    held || settled_pending > 0\n}",
-          "replace": "pub(crate) fn final_retirement_pending(held: bool, settled_pending: usize) -> bool {\n    settled_pending > 0\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/erasure/src/passes/collection/disposal_plan.rs",
-          "function": "final_retirement_pending",
           "category": "postcondition not satisfied"
         }
       ]

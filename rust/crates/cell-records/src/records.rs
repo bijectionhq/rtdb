@@ -860,7 +860,7 @@ pub fn check_receipt_admission(key: &ReceiptKey, now_millis: i64, max_future_ske
 }
 
 mod receipts;
-pub use receipts::{RetryId, DropPlan, LifecycleOutcome, LossHolds, LossPlan, LossStated, ResumeEvidence, ForkRetryKey, ReceiptRecord};
+pub use receipts::{RetryId, DropPlan, LifecycleOutcome, LossPlan, LossStated, ResumeEvidence, ForkRetryKey, ReceiptRecord};
 
 /// Passive typed facade over all `rtdb-cell` control-plane families.
 #[derive(Clone)]

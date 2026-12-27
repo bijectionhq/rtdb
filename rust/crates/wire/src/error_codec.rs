@@ -280,7 +280,7 @@ mod tests {
         for remedy in [
             NativeRemedy::PinEndTooEarly { earliest: Timestamp(51) }, NativeRemedy::PinSettled, NativeRemedy::PageTokenExpired,
             NativeRemedy::CutPastHead { greatest: None }, NativeRemedy::CutPastHead { greatest: Some(8) },
-            NativeRemedy::RestorePastHead { greatest: 8 }, NativeRemedy::CutBeforeFloor { floor: 9 }, NativeRemedy::HoldDecisionOutdated,
+            NativeRemedy::RestorePastHead { greatest: 8 }, NativeRemedy::CutBeforeFloor { floor: 9 }, NativeRemedy::LastCommitOutdated,
             NativeRemedy::KeyFromFuture, NativeRemedy::CursorUnusable, NativeRemedy::RetentionTooLong { greatest_seconds: 60 },
             NativeRemedy::PredecessorMoved, NativeRemedy::BoundLowered, NativeRemedy::HoldsOverRestore { restore: None },
             NativeRemedy::HoldsOverRestore { restore: Some([0; 32]) },

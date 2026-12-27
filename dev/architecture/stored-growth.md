@@ -69,7 +69,7 @@ The other rows are small. They are listed so that nobody takes them for bounded.
 | `collection/claims-closed` | stays | Mark after which no writer of the database stores anything | One per disposed database | Never |
 | `collection/erases-closed` | stays | Mark after which nothing is stored for an erase of the database | One per disposed database | Never |
 | `lineage/<ended>/unconfirmed-holds` | stays | Retention holds that an ended database left in the slot of its family, and whether the retention authority decided. No sweep removes it, before the decision or after | One per ended database, at most 32 MiB (`rtdb/unconfirmed-holds-full` past that), one entry per hold | Never |
-| `collection/loss-holds` | stays | Decision about the holds on a declared loss | One per lost database | Never |
+| `collection/lost-cut` | stays | What a declared loss lost: its end, and the ids of at most 4,096 pins | One per lost database | Never |
 | `collection/disposal-ready` | overwritten | Proof that a disposal was prepared | One per disposed database | Never |
 | `collection/disposal-settled` | stays | Receipt of a disposal | One per disposed database | Never |
 | `collection/object-admission` | stays | Admission of a stored name | Stored name | Never |

@@ -5077,7 +5077,7 @@ class TransactionShellTests(ShellCase):
             ("let copy = Some(held_copy(hold, source, image, &closing, database));",))
         self.check_rejected_replacements(
             shell, "both copying paths of an erase take their copy from the one function",
-            "for _ in 0..account.lost { losses.add(LossKind::NotCopied, &hold.id); }", ("",))
+            "retained_copies += account.puts.len() as u64 + account.ahead;", ("retained_copies += account.puts.len() as u64;",))
         self.check_rejected_replacements(
             shell, "the judge refuses an erase whose held units do not stand beside their own units",
             "|| !crate::erase::names_its_held_units(erase)", ("",))
@@ -5158,44 +5158,20 @@ class TransactionShellTests(ShellCase):
             ("the copy membership rule sees the record tag and the exact hold suffix", 'unit.strip_prefix(b"hold:").map(<[u8]>::len)', ("Some(32)", "None")),
             ("the judge refuses a hold that names no unit or a unit of another kind",
              "!crate::erase::names_what_it_is_on(hold)", ("hold.id.is_empty()",)),
-            ("an erase whose hold names a standing unit that no closed version carries is refused before anything is counted or written, and any other such unit is told by its place",
+            ("an erase whose hold names a standing unit that no closed version carries is refused before anything is counted or written",
              ".map_err(|places| Refusal::HoldUnfound { mutation, places })?;", (".unwrap_or_default();",)),
-            ("an erase whose hold names a standing unit that no closed version carries is refused before anything is counted or written, and any other such unit is told by its place",
-             "losses.unfound(unfound);", ("",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_an_erase_tells_what_it_took_from_the_holds_and_its_commit_does_not(self):
+    def test_the_ledger_and_the_receipt_repeat_the_copies_that_the_record_counts(self):
         shell = "held-copy-subject-erase"
-        law = "an erase counts each standing copy it ends once under its hold, and a lift counts none"
-        self.check_rejected_replacements(shell, law, "&& !closing.contains(&hold_unit(hold))", ("",))
-        self.check_rejected_replacements(shell, law, ".is_some_and(|standing| !standing.units.is_disjoint(&erase.units))", (".is_some()",))
-        self.check_rejected_replacements(shell, law, "if overlay.stored(table, key)?.is_none() && let Some(losses)", ("if let Some(losses)",))
-        self.check_rejected_replacements(shell, law, "losses.add(LossKind::Removed, hold);", ("",))
-        self.check_rejected_replacements(shell, law, "tallies.insert(ordinal, losses);", ("let _ = losses;",))
-        law = "a list of held losses that its bound cuts tells how many lines it left out, and no debug output prints a hold"
-        self.check_rejected_replacements(shell, law, "omitted: total - lines.len() as u64, lines,", ("omitted: 0, lines,",))
-        self.check_rejected_replacements(shell, law, "unfound.len().saturating_sub(MAX_UNFOUND) as u64", ("0",))
-        self.check_rejected_replacements(shell, law, 'f.write_str("HoldName(..)")', ('write!(f, "{:?}", self.0)',))
-        for law, name in (("the wire reply of an erase prints no hold", "Loss"), ("the stored record of an erase prints no hold", "Line")):
-            shown = f'f.debug_struct("{name}").field("kind", &self.kind)'
-            self.check_rejected_replacements(shell, law, shown, (f'f.debug_struct("{name}").field("hold", &self.hold).field("kind", &self.kind)',))
-        self.check_rejected_replacements(
-            shell, "the wire generator derives no Debug for a held loss",
-            'config.skip_debug([".rtdb.data.v1.HeldLosses.Loss"]);', ("",))
-        self.check_rejected_replacements(
-            shell, "the record generator derives no Debug for a held loss",
-            'config.skip_debug([".rtdb.tx.HeldErasureLosses.Line"]);', ("",))
-        law = "a replayed record names the held losses of each of its erases and of nothing else, and a missing copy only under that erase's hold"
-        self.check_rejected_replacements(shell, law, "let (at, lost) = losses.next().ok_or_else(invalid_record)?;",
-            ("let Some((at, lost)) = losses.next() else { continue };",))
-        self.check_rejected_replacements(shell, law, "|| !lost.fits(erase.hold.as_ref())", ("",))
-        self.check_rejected_replacements(shell, law, "|| losses.next().is_some() ||", ("||",))
-        self.check_rejected_replacements(shell, law, "|| !tx.metadata.is_empty() || !tx.held_losses.is_empty()", ("|| !tx.metadata.is_empty()",))
-        self.check_rejected_replacements(shell, "the ledger notice of an erase repeats its record's held losses",
-            ".with_held_losses(tx.held_losses.clone())", ("",))
-        self.check_rejected_replacements(shell, "the stored receipt repeats the held losses of its ledger entry",
-            "&& self.held_losses == entry.held_losses &&", ("&&",))
+        law = "a replayed record counts copies only where one of its erases has a hold, and a refusal counts none"
+        self.check_rejected_replacements(shell, law, " if erase.hold.is_some()))", ("))",))
+        self.check_rejected_replacements(shell, law, "|| !tx.metadata.is_empty() || tx.retained_copies != 0", ("|| !tx.metadata.is_empty()",))
+        self.check_rejected_replacements(shell, "the ledger notice of an erase repeats the count of copies of its record",
+            ".with_retained_copies(tx.retained_copies)", ("",))
+        self.check_rejected_replacements(shell, "the stored receipt counts the copies of its ledger entry",
+            "&& self.evidence.held == entry.retained_copies &&", ("&&",))
 
     def test_no_subject_erase_masks_purges_or_refuses_a_held_copy(self):
         shell, law = "held-copy-subject-erase", "no subject erase masks, purges or refuses a held copy"

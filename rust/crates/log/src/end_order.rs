@@ -108,6 +108,10 @@ mod tests {
         assert_eq!(stated_order(&quarantine_only), Ok(Some(EndOrder::on_release(&[5; 32], None, Some(&[6; 32])))));
         let unbound = json!({ "evidence": { "Named": { "record": { "holds": "unbound" }, "scope": "Ordinary" } } });
         assert_eq!(stated_order(unbound.to_string().as_bytes()), Ok(None));
+        let family = json!({ "evidence": { "Named": { "record": { "holds": { "family": {
+            "root": "00000000-0000-0000-0000-000000000001", "statement": { "restore": null, "decision": "target_only" },
+        } } }, "scope": "Ordinary" } } });
+        assert_eq!(stated_order(family.to_string().as_bytes()), Ok(None), "the order names the root of the family alone");
     }
 
     #[test]

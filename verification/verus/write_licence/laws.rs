@@ -7,8 +7,8 @@
 // - The frame ends the row of each event that a `FoldExpired` counts, and the event is due.
 // - A `SetGlobal` lies in no table, so `licensed` has no row for it. The check admits it in a batch alone, and compares the
 //   globals of the record with those that the operations declare.
-// - The judge meets the other checks of `check_record`: the results of adds and condition adds, the ids and held losses of
-//   erases, row deadlines and the cancelled ones, fences, generation floors, the owner counter, instant series, the writes of
+// - The judge meets the other checks of `check_record`: the results of adds and condition adds, the ids and the count of
+//   copies of erases, row deadlines and the cancelled ones, fences, generation floors, the owner counter, instant series, the writes of
 //   unit bindings, and the pages of the seed, the sweep, the reclamation and the index expiry.
 // The batches of `transact/tests/pairs.rs`, which the model simulation shares, reach puts, adds, erases, holds, bindings, row
 // deadlines, folds, globals, condition adds, instant series and generation floors. The pairs alone also raise fences and add to owner

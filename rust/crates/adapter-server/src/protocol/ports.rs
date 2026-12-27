@@ -22,15 +22,10 @@ pub enum RowChangeResponse {
     },
 }
 
-/// The status of one erase and, beside it, what the erase took from the holds. Neither the receipt's seal nor the pending
-/// statement covers the losses.
+/// The status of one erase and the proof of its issuer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EraseAnswer {
     pub status: EraseStatus,
-    /// Absent where the erase counted nothing.
-    pub held_losses: Option<proto::HeldLosses>,
-    /// Present beside a pending erase alone. Its statement does not cover it.
-    pub holds: Option<proto::EraseHolds>,
     /// The signed births that lead from the database asked to an ancestor that issued the erase. Empty where it issued it itself.
     pub issuer_lineage: Vec<proto::ReadCutEvidence>,
 }

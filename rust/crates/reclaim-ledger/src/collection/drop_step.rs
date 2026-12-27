@@ -63,15 +63,6 @@ pub(crate) enum LostSettlement {
     Held,
 }
 
-/// What a `retire_below_lost` candidate requires after reading its journal row.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum BelowLostStep {
-    Skip,
-    Drop,
-}
-
 /// Refuse an oversized page before reading or following any row.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
     WindowDecision::Oversized => window_len > cap,
@@ -181,19 +172,6 @@ pub(crate) fn judge_lost_settlement(has_deadline: bool, journal_settled: bool) -
         LostSettlement::Settled
     } else {
         LostSettlement::Held
-    }
-}
-
-/// Decides whether a candidate segment below a declared loss must be dropped or skipped as already settled.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
-    BelowLostStep::Drop => !in_settled_set && !row_has_deadline,
-    BelowLostStep::Skip => in_settled_set || row_has_deadline,
-}))]
-pub(crate) fn below_lost_step(in_settled_set: bool, row_has_deadline: bool) -> BelowLostStep {
-    if in_settled_set || row_has_deadline {
-        BelowLostStep::Skip
-    } else {
-        BelowLostStep::Drop
     }
 }
 

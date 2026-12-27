@@ -26,11 +26,9 @@
     "proof::wakeup_step::delete_target": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
     "proof::reads_step::suspension": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
     "proof::reads_step::forks": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
-    "proof::reads_step::loss_holds": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
     "proof::reads_step::request": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
     "proof::reads_step::take_head": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
     "proof::reads_step::take_page": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
-    "proof::reads_step::take_holds": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
     "proof::reads_step::accept": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
     "proof::zone_map_step::label_length": "rust/crates/index/src/zone_map_step.rs",
     "proof::zone_map_step::label_slot": "rust/crates/index/src/zone_map_step.rs",
@@ -71,7 +69,6 @@
     "proof::laws::equal_bounds_survive_but_reversed_bounds_do_not": "verification/verus/w25_c15_steps/laws.rs",
     "proof::laws::a_missing_measurement_never_certifies_the_final_footprint": "verification/verus/w25_c15_steps/laws.rs",
     "proof::laws::a_missing_head_is_an_answer_but_not_a_page": "verification/verus/w25_c15_steps/laws.rs",
-    "proof::laws::only_one_reader_accepts_a_hold": "verification/verus/w25_c15_steps/laws.rs",
     "proof::laws::repeating_a_label_preserves_the_mask": "verification/verus/w25_c15_steps/laws.rs",
     "proof::laws::numeric_and_temporal_overflow_share_only_the_range_class": "verification/verus/w25_c15_steps/laws.rs",
     "proof::laws::moving_keeps_the_old_floor_even_with_a_deadline_store": "verification/verus/w25_c15_steps/laws.rs",
@@ -280,12 +277,12 @@
       ]
     },
     "w25_c15_reads_suspension": {
-      "defect": "Asks for loss holds in place of the head.",
+      "defect": "Asks for the forks in place of the head.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
           "find": "    Query::Suspension(db)",
-          "replace": "    Query::LossHolds(db)"
+          "replace": "    Query::Forks(db, None)"
         }
       ],
       "expect": [
@@ -309,23 +306,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
           "function": "forks",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c15_reads_loss_holds": {
-      "defect": "Asks for the head in place of loss holds.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
-          "find": "    Query::LossHolds(db)",
-          "replace": "    Query::Suspension(db)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
-          "function": "loss_holds",
           "category": "postcondition not satisfied"
         }
       ]
@@ -377,23 +357,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
           "function": "take_page",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c15_reads_take_holds": {
-      "defect": "Rejects a matching holds reply.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
-          "find": "        Reply::LossHolds(value) => Some(value),",
-          "replace": "        Reply::LossHolds(value) => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
-          "function": "take_holds",
           "category": "postcondition not satisfied"
         }
       ]

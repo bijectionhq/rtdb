@@ -242,9 +242,12 @@ impl LifecycleApi {
         let name = DatabaseName::parse(&request.name).map_err(|e| before(refusal(&e)))?;
         let db = self.installed(&name, holds.dropped).await.map_err(before)?;
         let holds = DropHolds::ordered(holds, db).map_err(|e| before(refusal(&e)))?;
+        if request.cascade_forks {
+            self.desk.require_family_here(&self.pool, db).await.map_err(|e| before(refusal(&e)))?;
+        }
         let lo_micros = self.fork_time_lower(caller).await.map_err(|e| before(refusal(&e)))?;
         let record = self.desk.drop_record(lo_micros, DropOrigin {
-            caller_label: caller.principal().as_bytes().to_vec(), retry: None, scope_epoch: Some(request.writer_epoch),
+            caller_label: caller.principal().as_bytes().to_vec(), retry: None, scope_epoch: Some(request.writer_epoch), cascade_forks: request.cascade_forks,
         }, holds, rtdb_cell_records::records::DropCounters::ordered(request.owed_counters_abandoned)).map_err(|e| before(refusal(&e)))?;
         let (now, key) = self.fresh_receipt_key(caller);
         let req = LifecycleRequest::Drop {
@@ -255,10 +258,15 @@ impl LifecycleApi {
             scope: DropScope::Ordinary,
             lost: None,
         };
-        match self.desk.admit(caller, &key, now, req).await {
-            Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(Refused::open(refusal(&e)))),
-            Err(error) => Err(Refused::open(refusal(&error))),
+        let outcome = self.desk.admit(caller, &key, now, req).await.map_err(|error| Refused::open(refusal(&error)))?;
+        // The first Drop of a database decides, so a repeat that asks for less or for more changes nothing about the forks.
+        if let LifecycleOutcome::Dropped { database, record, .. } = &outcome {
+            self.desk.end_family(&self.pool, *database, record).await.map_err(|error| Refused::open(refusal(&error)))?;
+            if request.cascade_forks && !record.origin.cascade_forks {
+                return Err(Refused::open(refusal(&rtdb_cell::lifecycle::family::dropped_alone(db))));
+            }
         }
+        self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(Refused::open(refusal(&e))))
     }
 
     /// The database that `name` serves or served in this pool. `asked` is the database that the caller means. It decides what a

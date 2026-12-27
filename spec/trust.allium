@@ -372,9 +372,8 @@ rule OidcConfersOnlyConfiguredAccess {
 }
 
 enum Access {
-    -- The access bits of an assigned chain: read 1, write 2, shape 4, recover 8, erase 16, export 32, suspend 64, read_suspension 128, resume 256, restore 512, drop 1024, decide_loss_holds 2048, split 4096, read_loss_holds 8192.
+    -- The access bits of an assigned chain: read 1, write 2, shape 4, recover 8, erase 16, export 32, suspend 64, read_suspension 128, resume 256, restore 512, drop 1024, split 4096. Bits 2048 and 8192 name no act and are refused.
     -- Each bit from suspend on admits its own act on one database, only in a leaf over exactly that database. No other bit implies it, and it implies none.
-    -- decide_loss_holds admits the decision about the legal holds on what is left of one lost database, and read_loss_holds the question how it stands.
     read
     write
     shape
@@ -386,9 +385,7 @@ enum Access {
     resume
     restore
     drop
-    decide_loss_holds
     split
-    read_loss_holds
 }
 
 value CapabilityLink {
@@ -484,7 +481,7 @@ rule AssignedChainCarriesAccess {
 rule AccessAdmitsItsVerbs {
     -- An assigned leaf's access narrows its rights per verb.
     -- Read admits reads and feeds, Write admits appends under the writer epoch and handoff, Shape admits feeds of the assigned interval and forks, and Recover admits lifecycle Create and Fork.
-    -- Suspend, ReadSuspension, Resume, Restore, Drop, ReadLossHolds, DecideLossHolds, RaiseFloor and the split of a range are acts on one database. Each needs an access bit of its own in a leaf that covers exactly that database, compared by its id and birth key and never by a name.
+    -- Suspend, ReadSuspension, Resume, Restore, Drop, RaiseFloor and the split of a range are acts on one database. Each needs an access bit of its own in a leaf that covers exactly that database, compared by its id and birth key and never by a name.
     -- So a leaf for a Resume admits no Drop, and neither Read, Write, Shape, Recover nor coverage of the whole cell admits any act.
     -- A leaf whose only right is retire_pool admits no lifecycle verb, whatever its access and coverage. It retires pools and orders nothing of a database.
     -- No subject is admitted to the terminal seal that names a single successor. It carries no decision about legal holds, and a Drop ends the database with one.
@@ -516,8 +513,6 @@ rule AccessAdmitsItsVerbs {
             or (verb == "resume" and leaf.access.contains(resume))
             or (verb == "restore" and leaf.access.contains(restore))
             or (verb == "drop" and leaf.access.contains(drop))
-            or (verb == "read_loss_holds" and leaf.access.contains(read_loss_holds))
-            or (verb == "decide_loss_holds" and leaf.access.contains(decide_loss_holds))
             or (verb == "split" and leaf.access.contains(split))
         ))
     ensures:

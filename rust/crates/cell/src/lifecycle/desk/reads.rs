@@ -35,26 +35,18 @@ impl DeskReads {
         step::accept(step::take_page(reply)).map_err(|()| other_answer())
     }
 
-    /// How the decision about the holds on the lost `db` stands, or `None` where none is open.
-    pub async fn loss_holds(&self, caller: &CallerScope, pool: &Pool, db: Db) -> Result<Option<LossHolds>> {
-        let reply = self.ask(caller, pool, step::loss_holds(db)).await?;
-        step::accept(step::take_holds(reply)).map_err(|()| other_answer())
-    }
-
     async fn ask(
         &self, caller: &CallerScope, pool: &Pool, query: step::Query<Db>,
-    ) -> Result<step::Reply<HeadView, ForksView, LossHolds>> {
+    ) -> Result<step::Reply<HeadView, ForksView>> {
         let (pool, query) = step::request(pool.clone(), query);
         let read = match query {
             step::Query::Suspension(db) => LifecycleRead::Suspension { db },
             step::Query::Forks(db, after) => LifecycleRead::Forks { db, after },
-            step::Query::LossHolds(db) => LifecycleRead::LossHolds { db },
         };
         let answer = self.0.read(caller, LifecycleReadRequest { pool, read }).await?;
         Ok(match answer {
             LifecycleReadAnswer::Head(head) => step::Reply::Head(head),
             LifecycleReadAnswer::Forks(page) => step::Reply::Forks(page),
-            LifecycleReadAnswer::LossHolds(holds) => step::Reply::LossHolds(holds),
             _ => step::Reply::Other,
         })
     }

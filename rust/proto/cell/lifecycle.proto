@@ -562,9 +562,8 @@ message KeepUndone {
   string keep_as = 1;
 }
 
-// Restore is the same-database Rewind operation. It undoes commits, and a legal hold is a commit, so it runs on a
-// suspended database only: scope, suspension_retry_key and fence_cut name the suspension under which the caller looked at
-// the holds. RTDB compares all of them with the standing suspension before it undoes or records anything. Any other
+// Restore is the same-database Rewind operation. It undoes commits, so it runs on a suspended database only: scope,
+// suspension_retry_key and fence_cut name the suspension under which the caller decided what to undo. RTDB compares all of them with the standing suspension before it undoes or records anything. Any other
 // standing is refused, with Suspended or WriterEpochStale, and changes nothing. A suspended database stays suspended.
 // A caller that presents a capability restores under the suspension of any such caller, and not only under its own. The
 // freeze of the operator or of Control is refused Suspended and stands, and so is one on which an ordered Drop or a fence
@@ -583,9 +582,9 @@ message KeepUndone {
 // database has moved on or its pool has changed. It counts a stored receipt only when the head shows that restore.
 
 message RestoreRequest {
-  // 10 held a cut with a log position.
-  reserved 1, 3, 10;
-  reserved "database_id", "to_micros";
+  // 10 held a cut with a log position, and 11 a decision about legal holds.
+  reserved 1, 3, 10, 11;
+  reserved "database_id", "to_micros", "holds";
   rtdb.data.v1.ScopeRef scope = 5;
   bytes retry_key = 2;
   rtdb.data.v1.NamedCut to = 6;
@@ -598,25 +597,10 @@ message RestoreRequest {
   // Required: the retry key and the fence of the suspension of scope, as its receipt answers them.
   bytes suspension_retry_key = 9;
   rtdb.data.v1.NamedCut fence_cut = 13;
-  // Required. RTDB cannot check it, and refuses an order without one.
-  RestoreHolds holds = 11;
   // LIFECYCLE_MODE_REPLAY_ONLY answers what became of this order and starts no restore. NoDecision means that the order did
   // nothing under this key. It can still arrive, so only a repeat in LIFECYCLE_MODE_ORDER decides it. An order that began
   // and has no outcome, or that another pool can have taken, is Unavailable. An expired key is KeyExpired.
   LifecycleMode mode = 12;
-}
-
-// What the owner of the legal holds decided before it ordered a Restore. The owner orders none while a hold stands, or
-// while it cannot tell.
-message RestoreHolds {
-  // Required: the 16-byte id of the database that the decision allows to restore. The issuer states it where it decides.
-  bytes restored_database_id = 1;
-  // No legal hold stood in this database, nor in the ledger that records its holds, while it was in the suspension that
-  // the order names.
-  message NoneStands {}
-  oneof decision {
-    NoneStands none_stands = 2;
-  }
 }
 
 message RestoreDone {
@@ -987,132 +971,5 @@ message ResumeReply {
   oneof result {
     ResumptionReceipt resumed = 1;
     rtdb.data.v1.Refusal refusal = 2;
-  }
-}
-
-// ReadLossHolds and DecideLossHolds. What is left of a lost database waits for a decision about legal holds. The first
-// answers how that stands. The second records what the owner of the holds decided about exactly one loss, and what is left
-// can be destroyed at any moment after that. An exact repeat answers the same, any other second decision is refused.
-// Each needs an access bit of its own, 8192 (ReadLossHolds) or 2048 (DecideLossHolds), which no other bit implies, in a grant
-// that covers exactly the lost database, by its id and its birth key, and a caller in that database's audience. The right to
-// read decides nothing. The request names only the id: the birth key comes from the birth record. Coverage of the whole cell
-// and the configured operator are refused. A database that this cell does not know is refused Forbidden, as one without the
-// right is.
-
-// One loss. A database is lost at most once.
-message LossNamed {
-  // 4 held a log position.
-  reserved 4;
-  // The Cell's name. Another one is refused OTHER_LOSS.
-  string cell = 1;
-  bytes lost_database_id = 2;
-  // The successor that the End of the lost log names. It stays this one when the successor is lost too.
-  bytes successor_database_id = 3;
-  // Required: the version up to which the successor continues the lost history. The successor shares every version up to it with
-  // the lost database, and its own first commit lies above it.
-  optional uint64 end_version = 5;
-}
-
-message ReadLossHoldsRequest {
-  string cell = 1;
-  bytes lost_database_id = 2;
-}
-
-message DecideLossHoldsRequest {
-  // As ReadLossHolds answered it.
-  LossNamed loss = 1;
-  LossHoldDecision decision = 2;
-}
-
-// "A hold stands" is no decision and is not sent: without one, everything stays.
-message LossHoldDecision {
-  // Why the owner can say that no hold stands, although it cannot read the lost commits.
-  enum Basis {
-    // Refused as an invalid request.
-    BASIS_UNSPECIFIED = 0;
-    // It had read every commit up to `end_version`, and there was none above it. Refused while `above_end` is unknown.
-    READ_TO_END = 1;
-    // Nobody was ever told of a hold that the owner's own record lacks. RTDB cannot check it.
-    CONFIRMED_BY_CUSTODY = 2;
-  }
-  // No hold stood at `version` of `database_id`, the commit in which the owner read its holds and wrote that this loss is
-  // decided. No hold that covers the remains can be committed after it. RTDB records it, and checks only that a version
-  // of the successor lies above `end_version`.
-  message NoneStands {
-    // 2 held a number that no one said how to count.
-    reserved 2;
-    bytes database_id = 1;
-    // Required: the version of that commit.
-    optional uint64 version = 4;
-    Basis basis = 3;
-  }
-  // The holds that stand were released for this loss by a signed statement, named by its 32-byte digest. RTDB checks no
-  // signature and cannot give the statement back.
-  message Released { bytes statement_digest = 1; }
-  // The immutable birth must record standalone custody for this target.
-  message Standalone {}
-  oneof decision {
-    NoneStands none_stands = 1;
-    Released released = 2;
-    Standalone standalone = 3;
-  }
-}
-
-message LossHoldState {
-  message Waiting { sint64 since_micros = 1; }
-  message Decided {
-    LossHoldDecision decision = 1;
-    sint64 since_micros = 2;
-  }
-  // RTDB found nothing of the remains any more, so it waits for no decision. This frees nothing: what a slow writer stores
-  // later stays, the operator is told, and a decision is then judged and recorded as in `waiting`.
-  message NothingLeft { sint64 since_micros = 1; }
-  // Both claims barriers stand and disposal has settled. The custodian owes no decision.
-  // This is neither a decision nor evidence that all physical bytes are gone.
-  message SealedEmpty {}
-  oneof state {
-    Waiting waiting = 1;
-    Decided decided = 2;
-    NothingLeft nothing_left = 3;
-    SealedEmpty sealed_empty = 4;
-  }
-}
-
-message LossHolds {
-  enum AboveEnd {
-    ABOVE_END_UNSPECIFIED = 0;
-    // The lost segment was sealed at `end_version`.
-    NOTHING_ACKNOWLEDGED = 1;
-    // A quorum can have acknowledged commits above `end_version` before it was lost.
-    UNKNOWN = 2;
-  }
-  LossNamed loss = 1;
-  AboveEnd above_end = 2;
-  LossHoldState state = 3;
-}
-
-message LossHoldsRefused {
-  enum Reason {
-    REASON_UNSPECIFIED = 0;
-    OTHER_LOSS = 1;
-    UNREAD_ABOVE_END = 2;
-    READ_TOO_EARLY = 3;
-    ALREADY_DECIDED = 4;
-  }
-  Reason reason = 1;
-  // The decision that stands. Present with ALREADY_DECIDED only.
-  LossHoldState.Decided standing = 2;
-}
-
-message LossHoldsReply {
-  bytes database_id = 100;
-  // No loss of this database waits yet. It is no decision: ask, or send it, again later.
-  message NotOpen {}
-  oneof answer {
-    LossHolds holds = 1;
-    NotOpen not_open = 2;
-    // Nothing was recorded or changed.
-    LossHoldsRefused refused = 3;
-    rtdb.data.v1.Refusal refusal = 4;
   }
 }

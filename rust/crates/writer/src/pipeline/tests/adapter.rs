@@ -10134,12 +10134,12 @@ async fn a_purge_finds_the_row_of_an_earlier_table_that_no_erase_entry_names() {
         let (_, sealing) = root.store.as_ref().clone().confined_to(rtdb_keys::names::LineageId(DATABASE.into_bytes())).publication(tag);
         let ledger = root.erase_ledger();
         ledger.write(&sealing, OwedEntry {
-            erase_ordinals: owed.erase_ordinals.clone(), held_losses: owed.held_losses.clone(), position, t_e: owed.t_e, erase_by: owed.erase_by,
+            erase_ordinals: owed.erase_ordinals.clone(), retained_copies: owed.retained_copies, position, t_e: owed.t_e, erase_by: owed.erase_by,
             requested_at: owed.requested_at, erased: &[], versions: &[], places: &BTreeSet::new(), units: &units, after: None, resolves: &[],
             rows_owed: false, part_of: None, scope: vec![DATABASE], inflight: owed.inflight().unwrap(),
         }).await.unwrap();
         ledger.publish_and_mark(position, None, Issued {
-            time: owed.t_e, requested_at: owed.requested_at, ordinals: &owed.erase_ordinals, held_losses: &owed.held_losses, units: &units,
+            time: owed.t_e, requested_at: owed.requested_at, ordinals: &owed.erase_ordinals, retained_copies: owed.retained_copies, units: &units,
             resolves: &[], rows_owed: false, part_of: None, rows: Rows::NONE,
         }).await.unwrap();
 
@@ -10733,9 +10733,7 @@ async fn a_commit_that_erases_a_held_and_an_unheld_person_leaves_no_copy_of_thei
         let entry = rtdb_erase_ledger::erase_ledger::entry(
             root.store.as_ref(), &root.options.domain, DATABASE, receipt.basis.position(),
         ).await.unwrap();
-        assert_eq!(entry.held_losses.keys().copied().collect::<std::collections::BTreeSet<_>>(), entry.erase_ordinals);
-        let lost: Vec<_> = entry.held_losses.values().flat_map(|losses| losses.lines()).map(|line| (line.kind, line.versions)).collect();
-        assert_eq!(lost, if kept { Vec::new() } else { vec![(rtdb_typed::held_losses::LossKind::NotCopied, 1)] });
+        assert_eq!(entry.retained_copies, if kept { 2 } else { 1 });
         let sources = retention_hold_sources(&root).await;
         assert!(sources.contains(&Value::Binary(b"own".to_vec())), "the held person's own row keeps its copy");
         assert_eq!(sources.contains(&Value::Binary(b"shared".to_vec())), kept);
@@ -10983,8 +10981,7 @@ async fn a_held_erase_of_more_copies_than_one_record_carries_writes_them_ahead_a
     assert!(positions.iter().any(|at| *at < position), "a copy that went ahead does not have the position of the erase");
 
     let entry = rtdb_erase_ledger::erase_ledger::entry(writer.store.as_ref(), &writer.options.domain, DATABASE, position).await.unwrap();
-    let counted: Vec<_> = entry.held_losses.values().map(|losses| (losses.copies(), losses.lines().len())).collect();
-    assert_eq!(counted, [(u64::from(HELD_ROWS), 0)], "each copy counts once, whichever record wrote it");
+    assert_eq!(entry.retained_copies, u64::from(HELD_ROWS), "each copy counts once, whichever record wrote it");
 
     let head = writer.head().cut();
     let again = submit(&mut writer, epoch, erase).await;
@@ -12495,7 +12492,7 @@ async fn retire_erase(cell: &Cell, domain: &str, position: u64) {
     }).collect();
     let archive = ArchivedPurge {
         recovery_bucket: entry.recovery_bucket.clone(), erase_ordinals: entry.erase_ordinals.clone(),
-        held_losses: entry.held_losses.clone(), erased, requested_at: entry.requested_at,
+        erased, requested_at: entry.requested_at,
         observed: settled, target: settled, erase_by: entry.erase_by,
         evidence: PurgeEvidence {
             surfaces, key_posture: [4; 32], databases, held: 0, audit: [5; 32], kept_totals: entry.kept_totals.clone(),

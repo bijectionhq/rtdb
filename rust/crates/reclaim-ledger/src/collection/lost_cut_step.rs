@@ -1,0 +1,58 @@
+//! Which declared loss a lost cut is of, and what waits for it. Verus area `lost_cut`.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: loss_record = RTDB.Reclaim.LossRecord.sameName
+pub(super) open spec fn same_loss_name_spec(expected: (u128, u128, u64), recorded: (u128, u128, u64)) -> bool {
+    recorded == expected
+}
+
+// lean-link: loss_record = RTDB.Reclaim.LossRecord.corroborates
+pub(super) open spec fn corroborates_spec(
+    sealed: bool, no_later_ack: bool, recorded: u64, requested: Option<u64>,
+) -> bool {
+    sealed == no_later_ack && match requested {
+        Some(version) => version == recorded,
+        None => true,
+    }
+}
+}
+
+/// Compare names on the same coordinate, either two durable positions or two end versions.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> same_loss_name_spec(expected, recorded),
+    out <==> (expected == recorded),
+))]
+pub(super) fn same_loss_name(expected: (u128, u128, u64), recorded: (u128, u128, u64)) -> bool {
+    expected.0 == recorded.0 && expected.1 == recorded.1 && expected.2 == recorded.2
+}
+
+/// Every read has the loss certificate. An opening also has the version line of the lost log.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> corroborates_spec(sealed, no_later_ack, recorded, requested),
+))]
+pub(super) fn corroborates(sealed: bool, no_later_ack: bool, recorded: u64, requested: Option<u64>) -> bool {
+    if sealed != no_later_ack { return false; }
+    match requested {
+        None => true,
+        Some(version) => recorded == version,
+    }
+}
+
+/// Whether nothing of a database may go yet: it was lost, and what was lost with it is not on record.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (lost && !recorded)))]
+pub(super) fn awaits_cut(lost: bool, recorded: bool) -> bool { lost && !recorded }
+
+/// Whether the ids that are on record name every pin that was lost. One reading that could not name them all settles that for
+/// good, and so does one that found more than the record holds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (recorded && readable && named <= capacity),
+))]
+pub(super) fn names_every_pin(recorded: bool, readable: bool, named: usize, capacity: usize) -> bool {
+    recorded && readable && named <= capacity
+}

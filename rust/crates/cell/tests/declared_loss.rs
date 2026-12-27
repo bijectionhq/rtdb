@@ -19,7 +19,7 @@ use rtdb_cell::lifecycle::seats::{Reopening, Rolled};
 use rtdb_cell::seat::SeatKind;
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::records::{
-    ControlRecords, ForkDiscard, ForkDiscardTarget, LifecycleOutcome, LossHolds, LossStated, QuarantineEvidenceRecord,
+    ControlRecords, ForkDiscard, ForkDiscardTarget, LifecycleOutcome, LossStated, QuarantineEvidenceRecord,
     NamedRecord, RestoreReceipt, RouteClaim, TerminalSealEvidenceRecord,
 };
 use rtdb_cell::residency::Residency;
@@ -37,7 +37,7 @@ const QUIET_MS: u64 = 100;
 const HOT_VERSION: u64 = 2;
 
 fn stated() -> LossStated {
-    LossStated { holds: LossHolds::NoneKnown, stated_by: "operator.c1.alice".into(), stated_at_millis: 1_000 }
+    LossStated { stated_by: "operator.c1.alice".into(), stated_at_millis: 1_000 }
 }
 
 struct NoopReporter;
@@ -161,10 +161,6 @@ impl HeadAuthority for QuietHeads {
     async fn edit_census_register(&self, _: Db, _: CensusRegister) -> Result<()> { Ok(()) }
     async fn restore_points(&self, _: Db) -> Result<RestorePoints> { unreachable!() }
     async fn lost_erases(&self, _: Db) -> Result<rtdb_cell::lifecycle::desk::LostErases> { unreachable!() }
-    async fn loss_holds(&self, _: Db) -> Result<Option<rtdb_cell::lifecycle::desk::LossHolds>> { unreachable!() }
-    async fn decide_loss_holds(
-        &self, _: rtdb_reclaim_ledger::collection::AdmittedLossDecision,
-    ) -> Result<rtdb_cell::lifecycle::desk::LossHoldsAnswer> { unreachable!() }
     async fn head_view(&self, db: Db) -> Result<Option<HeadView>> {
         Ok(self.standings.lock().get(&db).cloned().map(|(v, p, s)| HeadView {
             version: v,

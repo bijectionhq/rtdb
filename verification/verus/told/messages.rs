@@ -281,10 +281,6 @@ pub mod kept {
         pub table: u8, pub place: u8, pub id: u8, pub column: u8, pub delta: Option<i64>, pub min_bound: Option<i64>,
         pub max_bound: Option<i64>,
     }
-    pub struct HeldErasureLosses {
-        pub ordinal: u8, pub counted: u8, pub lines: u8, pub omitted: Option<u64>, pub copies: Option<u64>,
-        pub outside: Option<u64>, pub unfound: u8, pub unfound_omitted: Option<u64>,
-    }
     /// Carried whole.
     pub struct TableRef { pub schema: Option<String>, pub table: Option<String> }
     /// These five are carried whole.

@@ -20,7 +20,7 @@ use rtdb_wire::{
 use crate::{
     cell::v1::{
         fork_filter_entry::Ids, fork_request::{BoundTo, Inherits}, id_range, seal_terminal_request::Cause, ForkFilter, ForkFilterEntry, ForkRequest, IdRange,
-        LossNamed, RegionLoss, RestoreRequest, SealTerminalRequest},
+        RegionLoss, RestoreRequest, SealTerminalRequest},
     data::v1::{
         changes_open, erase_units::Spared, history_window::{End, Start}, index_def::{total::{Bound as BoundOfTotal, Limit}, Total}, instant_series_edit::{span, Span}, seal_fence_range::Upper, sealed_changes_request, valid_time_bound::Bound,
         BoundedAdd, ChangesOpen, ChangesRestored, Cut, Empty, EraseUnits, FenceId, FieldDelta, HistoryWindow, Hold, Lineage, NamedCut, PinFeedRequest,
@@ -201,15 +201,6 @@ pub struct DeltaForm {
     pub max_bound: Option<i64>,
 }
 
-/// A lost database and the one that goes on from it.
-#[derive(Clone, Copy)]
-pub struct LossForm<'a> {
-    pub cell: &'a str,
-    pub lost: &'a [u8],
-    pub successor: &'a [u8],
-    pub end_version: Option<u64>,
-}
-
 /// A lost region: the Cell that is fenced, and the one that takes its place.
 #[derive(Clone, Copy)]
 pub struct RegionLossForm<'a> {
@@ -315,7 +306,7 @@ pub fn statement(wire: &HoldDecision) -> StatementForm<'_> {
     }
 }
 
-/// The cut that a restore goes back to and the cut of the fence that it was decided behind.
+/// The cut that a restore goes back to and the cut of the fence of its suspension.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.to is None <==> wire.to is None, out.to matches Some(cut) ==> wire.to == Some(*cut),
     out.fence_cut is None <==> wire.fence_cut is None, out.fence_cut matches Some(cut) ==> wire.fence_cut == Some(*cut),
@@ -323,7 +314,7 @@ pub fn statement(wire: &HoldDecision) -> StatementForm<'_> {
 ))]
 pub fn restore(wire: &RestoreRequest) -> RestoreForm<'_> {
     let RestoreRequest {
-        scope: _, retry_key, to, keep_undone: _, custody_edep: _, suspension_retry_key, fence_cut, holds: _, mode: _,
+        scope: _, retry_key, to, keep_undone: _, custody_edep: _, suspension_retry_key, fence_cut, mode: _,
     } = wire;
     RestoreForm { to: to.as_ref(), fence_cut: fence_cut.as_ref(), retry_key, suspension_retry_key }
 }
@@ -649,17 +640,6 @@ pub fn add(wire: &BoundedAdd) -> AddForm {
 pub fn delta(wire: &FieldDelta) -> DeltaForm {
     let FieldDelta { table: _, place: _, id: _, column: _, delta, min_bound, max_bound } = wire;
     DeltaForm { delta: *delta, min_bound: *min_bound, max_bound: *max_bound }
-}
-
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-    out.cell@ == wire.cell@, out.lost@ == wire.lost_database_id@, out.successor@ == wire.successor_database_id@,
-    out.end_version == wire.end_version,
-))]
-pub fn loss(wire: &LossNamed) -> LossForm<'_> {
-    let LossNamed { cell, lost_database_id, successor_database_id, end_version } = wire;
-    LossForm {
-        cell: cell.as_str(), lost: lost_database_id, successor: successor_database_id, end_version: *end_version,
-    }
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures

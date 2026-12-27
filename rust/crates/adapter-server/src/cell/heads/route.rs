@@ -58,6 +58,7 @@ mod told_step;
 mod lasting_step;
 mod unjudged;
 mod database_end;
+pub(crate) use database_end::SignedEnd;
 mod fork_attachable;
 mod footprint;
 pub use footprint::FloorsSealer;

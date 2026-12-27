@@ -205,7 +205,7 @@ impl LifecycleDesk {
         let holds = rtdb_cell_records::records::DropHolds::ordered(holds, database)?;
         let key = self.records.receipt_key(&pool, receipt_key)?;
         let original = self.records.receipts().read(&key).await?.and_then(|record| record.value.drop_plan);
-        let origin = rtdb_cell_records::records::DropOrigin { caller_label, retry: None, scope_epoch: Some(writer_epoch) };
+        let origin = rtdb_cell_records::records::DropOrigin { caller_label, retry: None, scope_epoch: Some(writer_epoch), cascade_forks: false };
         let counters = rtdb_cell_records::records::DropCounters::ordered(counters_abandoned);
         let (name, record) = match original {
             Some(plan) if plan.database == database => (plan.name, DropRecord { origin, counters, ..plan.record }),

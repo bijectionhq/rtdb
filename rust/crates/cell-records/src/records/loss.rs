@@ -7,9 +7,8 @@ use super::*;
 #[serde(deny_unknown_fields)]
 pub struct LossRecord {
     pub successor: Db,
-    /// `None` when nobody recorded the shared prefix before the disposal of the successor deleted what tells it. This is an
-    /// answer to the owner of the database and no basis for a decision on legal holds, which take the position of a loss from
-    /// the End of the lost log.
+    /// `None` when nobody recorded the shared prefix before the disposal of the successor deleted what tells it. What the
+    /// loss lost, with its pins, is on the record of its cut ([`rtdb_reclaim_ledger::collection::LostCut`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub surviving: Option<SurvivingCut>,
     pub stage: LossStage,

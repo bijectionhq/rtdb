@@ -99,7 +99,7 @@ impl Remedy {
         match self {
             Self::CutPastHead { .. } => StorageRefusal::BasisAhead,
             Self::RetentionTooLong { .. } => StorageRefusal::QuotaExceeded,
-            Self::PinSettled | Self::HoldDecisionOutdated | Self::PredecessorMoved | Self::BoundLowered
+            Self::PinSettled | Self::LastCommitOutdated | Self::PredecessorMoved | Self::BoundLowered
             | Self::HoldsOverRestore { .. } => StorageRefusal::GuardConflict,
             Self::PinEndTooEarly { .. } | Self::PageTokenExpired | Self::RestorePastHead { .. } | Self::CutBeforeFloor { .. }
             | Self::KeyFromFuture | Self::CursorUnusable => StorageRefusal::InvalidRequest,

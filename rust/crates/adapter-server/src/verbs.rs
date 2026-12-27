@@ -32,8 +32,8 @@ use crate::protocol::decode::cell::{
     DecodedListForks, DecodedReadSuspension, DecodedRestore, DecodedRestoreChain, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSealTerminal, DecodedSealsAfter,
     DecodedSuspend, DecodedWriterContinuation, LifecycleDecodeError,
 };
-use crate::cell::heads::route::{BoundHeads, NodeHeads, OpenedScope};
-use crate::cell::lifecycle::{BoundLifecycle, BoundLifecycleReads, LossHoldsOrder, LossHoldsQuestion, Verb as LifecycleVerb};
+use crate::cell::heads::route::{BoundHeads, NodeHeads, OpenedScope, SignedEnd};
+use crate::cell::lifecycle::{BoundLifecycle, BoundLifecycleReads, Verb as LifecycleVerb};
 use crate::protocol::decode::data::{
     DecodedChangesOpen, DecodedFloorRequest, DecodedFootprintRequest, DecodedRead, DecodedSealedChanges, DecodedSealedRead,
     DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedRaiseFloor, DecodedReleaseFeedPin, FeedCursor, PinFeedOrder, SealedChangeRange, SealedReadDecodeError,
@@ -1137,11 +1137,11 @@ where
 {
     use proto::erase_status_reply::Outcome;
     let database_id = to_wire(request.database);
-    let (mut held_losses, mut holds, mut issuer_lineage) = (None, None, Vec::new());
+    let mut issuer_lineage = Vec::new();
     let (answered, _) = at_bound(bound, Some(request.database), || status(request)).await;
     let outcome = match answered {
         Ok(answer) => {
-            (held_losses, holds, issuer_lineage) = (answer.held_losses, answer.holds, answer.issuer_lineage);
+            issuer_lineage = answer.issuer_lineage;
             match answer.status {
                 EraseStatus::Pending(pending) => Outcome::Pending(pending),
                 EraseStatus::Unproven(unproven) => Outcome::Unproven(unproven),
@@ -1151,7 +1151,7 @@ where
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::EraseStatus, reason, false)),
     };
-    Ok(proto::EraseStatusReply { database_id, outcome: Some(outcome), held_losses, holds, issuer_lineage })
+    Ok(proto::EraseStatusReply { database_id, outcome: Some(outcome), issuer_lineage })
 }
 
 /// A raise of the bound database's history floor, which `raise` records and answers sealed: where it went, the floor in
@@ -1320,12 +1320,12 @@ pub async fn database_end(
     let asked = DecodedDatabaseEnd::try_from(request)?;
     let database_id = Bytes::copy_from_slice(&asked.database.0);
     Ok(UnaryAnswer::from_unerasable(backend.database_end(asked).await, NoErasable::Directory, |answer| {
-        let outcome = match answer {
-            Ok(Some(statement)) => Outcome::Statement(statement),
-            Ok(None) => Outcome::NotEnded(proto::Empty {}),
-            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::DatabaseEnd, reason, true)),
+        let (outcome, lost_cut) = match answer {
+            Ok(Some(SignedEnd { statement, lost_cut })) => (Outcome::Statement(statement), lost_cut),
+            Ok(None) => (Outcome::NotEnded(proto::Empty {}), None),
+            Err(reason) => (Outcome::Refusal(proto::Refusal::for_verb(Verb::DatabaseEnd, reason, true)), None),
         };
-        proto::DatabaseEndReply { database_id, outcome: Some(outcome) }
+        proto::DatabaseEndReply { database_id, outcome: Some(outcome), lost_cut }
     }))
 }
 
@@ -1905,23 +1905,6 @@ pub async fn resume(backend: &BoundLifecycle, request: proto::ResumeRequest) -> 
         Err(refused) => Answer::Refusal(proto::Refusal::for_order(verb, refused)),
     };
     Ok(proto::ResumeReply { database_id, result: Some(result) })
-}
-
-pub async fn read_loss_holds(backend: &BoundLifecycleReads, request: proto::ReadLossHoldsRequest) -> Result<proto::LossHoldsReply, Status> {
-    use proto::loss_holds_reply::Answer;
-    let lost = LossHoldsQuestion::try_from(&request)?;
-    let answer = backend.read_loss_holds(lost).await
-        .unwrap_or_else(|reason| Answer::Refusal(proto::Refusal::for_verb(Verb::ReadLossHolds, reason, true)));
-    Ok(proto::LossHoldsReply { database_id: request.lost_database_id, answer: Some(answer) })
-}
-
-pub async fn decide_loss_holds(backend: &BoundLifecycle, request: proto::DecideLossHoldsRequest) -> Result<proto::LossHoldsReply, Status> {
-    use proto::loss_holds_reply::Answer;
-    let order = LossHoldsOrder::try_from(&request)?;
-    let database_id = Bytes::copy_from_slice(order.loss.database.as_bytes());
-    let answer = backend.decide_loss_holds(order).await
-        .unwrap_or_else(|refused| Answer::Refusal(proto::Refusal::for_write(Verb::DecideLossHolds, refused)));
-    Ok(proto::LossHoldsReply { database_id, answer: Some(answer) })
 }
 
 pub(crate) enum WatchRequest {

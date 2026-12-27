@@ -143,7 +143,6 @@
     "proof::carried::binding_flags": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::add": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::delta": "rust/crates/adapter-api/src/carried.rs",
-    "proof::carried::loss": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::region_loss": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::import": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::restored": "rust/crates/adapter-api/src/carried.rs",
@@ -167,7 +166,6 @@
     "proof::kept_fields::add": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::delta": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::binding_flags": "rust/crates/tx/src/family/kept_fields.rs",
-    "proof::kept_fields::losses": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::count": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::count_message": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::window": "rust/crates/tx/src/family/kept_fields.rs",
@@ -1682,23 +1680,6 @@
         }
       ]
     },
-    "the_copies_are_the_versions_outside": {
-      "defect": "The versions that no hold covered are told as copies that were made.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
-          "find": "copies: *copies, outside: *outside",
-          "replace": "copies: *outside, outside: *copies"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
-          "function": "losses",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_kept_issuer_swaps_its_numbers": {
       "defect": "The epoch of a stored issuer is read from its generation.",
       "mutate": [
@@ -2329,23 +2310,6 @@
         {
           "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
           "function": "pin",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_loss_swaps_lost_and_successor": {
-      "defect": "A decision about a lost database names its successor as the lost one.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "lost: lost_database_id, successor: successor_database_id,",
-          "replace": "lost: successor_database_id, successor: lost_database_id,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "function": "loss",
           "category": "postcondition not satisfied"
         }
       ]

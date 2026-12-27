@@ -29,13 +29,6 @@ proof fn custody_only_takes_away(operation: Operation, evidence: Evidence)
 {
 }
 
-/// The evidence that settles a loss speaks for its whole region, unless the database is standalone and exempt.
-proof fn a_managed_loss_is_settled_for_its_region(evidence: Evidence)
-    requires disposal_step::admitted(false, Operation::Loss, evidence),
-    ensures disposal_step::speaks_for_region(evidence),
-{
-}
-
 /// An order that answers one fence answers no other, so a head that moved on refuses it.
 proof fn an_order_answers_one_fence(told: Option<u64>, read: Option<u64>, one: Option<u64>, other: Option<u64>)
     requires disposal_step::answers(told, read, one), disposal_step::answers(told, read, other),

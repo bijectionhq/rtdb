@@ -1,12 +1,12 @@
 //! Whether an order may undo what a database committed after the cut that it names, or lift a suspension.
 //!
-//! An order from outside the cell names one suspension. It runs only while exactly that suspension stands, so no commit and
-//! no legal hold lies between what its sender judged and what the restore undoes. An operator's order names the last commit
+//! An order from outside the cell names one suspension. It runs only while exactly that suspension stands, so no
+//! commit lies between what its sender judged and what the restore undoes. An operator's order names the last commit
 //! that the operator saw, for the same reason.
 //!
 //! An operator freezes a database to look at something, and Control freezes one for a fence rebuild. So a caller of a hosted
 //! cell does not restore under their freeze. It does under the freeze of any hosted caller, because the service that freezes a
-//! database and reads its holds need not be the one that restores it. A Drop has no such rule: a legal hold is the means to
+//! database need not be the one that restores it. A Drop has no such rule: a legal hold is the means to
 //! stop a deletion, and a freeze is not.
 //!
 //! A Resume names the suspension by the epoch and the retry key of the order that began it. A caller of a hosted cell lifts
@@ -40,9 +40,9 @@ pub(super) struct Frozen<'a> {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Ground<'a> {
-    /// No hold stood under the suspension `named`, and `by` orders the restore that ends it.
+    /// The suspension `named` stands, and `by` orders the restore that ends it.
     Suspension { named: Frozen<'a>, by: Party<'a> },
-    /// An operator of the cell answers for the holds of a database that serves, through the last commit that the operator saw.
+    /// An operator of the cell restores a database that serves, and names the last commit that the operator saw.
     Operator { last_commit: u64 },
 }
 
@@ -72,7 +72,7 @@ pub(super) enum Refusal {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RestoreRefusal {
-    /// The hold decision is about another database.
+    /// The order is about another database.
     OtherDatabase,
     /// The target lies past the head.
     PastHead,
@@ -184,7 +184,7 @@ pub(crate) open spec fn may_lift(by: Party, began_by: Party, relied_on: bool) ->
     }
 }
 
-/// A hosted caller restores under the freeze of any hosted caller. The one that froze the database and read its holds need
+/// A hosted caller restores under the freeze of any hosted caller. The one that froze the database need
 /// not be the one that restores it.
 pub(crate) open spec fn may_undo(by: Party, began_by: Party, relied_on: bool) -> bool {
     by is Cell || (began_by is Caller && !relied_on)
@@ -323,7 +323,7 @@ pub(crate) fn relies(order: SuspensionOrder) -> bool {
     }
 }
 
-/// `restored` is the database that the order's hold decision names, and `database` the one whose head is `stand`.
+/// `restored` is the database that the order's statement names, and `database` the one whose head is `stand`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Ok <==> restored == database && holds_good(database, ground, stand),

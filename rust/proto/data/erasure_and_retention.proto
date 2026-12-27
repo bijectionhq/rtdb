@@ -460,94 +460,13 @@ message EraseStatusReply {
     PurgeReceipt retired = 4;
     EraseUnproven unproven = 8;
   }
-  // What the erase took from the legal holds. Beside pending, purged, retired and unproven alike, and the same at every read: the
-  // erase's own decision fixed it. Absent beside a refusal, and where the erase counted no kind of loss. That says that the
-  // losses are unknown, and never that there were none.
-  // It is no part of the pending statement nor of the receipt's seal.
-  HeldLosses held_losses = 5;
-  // What can hold the erase. Beside pending alone. It is no part of the pending statement, so no signature covers it.
-  // Absent where an ancestor issued the erase, whether a legal hold, a fork or only time stands in its way.
-  EraseHolds holds = 6;
+  reserved 5, 6;
+  reserved "held_losses", "holds";
   // The signed births that lead from database_id to the ancestor that issued the erase, the nearest first: the first names
   // database_id as its child, each next one the source of the one before, and the last has the issuer as its source. The erase
   // lies at or before the cut of each. `erased` names the issuer. Empty where database_id issued the erase itself.
   // An answer that names another database without them proves nothing, and a client must refuse it.
   repeated ReadCutEvidence issuer_lineage = 7;
-}
-
-// What stands in the database of a pending erase NOW and can hold its purge, as far as a bounded look at its head finds it.
-// Each names something that only a person or a handler ends. It is not what the erase job has established: that job judges
-// the holds later, once every kept root reflects the erase. So an empty list never says that nothing holds the erase.
-// Not looked for: a wake that only an older checkpoint keeps, a kept root, an upload, a key lease, a log frame, and
-// whatever another database of the fork family holds. No row key and no place is told, since those are erased content.
-message EraseHolds {
-  // A reaction's wake names the place of an erased row. An Advance consumes it, whether or not its handler did
-  // the work, or the enrollment is withdrawn and gives up what it owes.
-  message Wake {
-    // 16 bytes. Absent where the caller may not read the reactions of the whole database.
-    optional bytes enrollment = 1;
-  }
-  // A census declaration names the key or the place of an erased row that no live row has. Replace the register without it.
-  message CensusName {
-    // Absent where the caller may not read the whole database.
-    oneof name {
-      string counter = 1;
-      string group = 2;
-    }
-  }
-  message Hold {
-    // Unset where this client does not know the kind: something stands that it cannot name, never nothing.
-    oneof held {
-      Wake wake = 1;
-      CensusName census = 2;
-    }
-  }
-  // At most 32. A caller who may not see the names gets each kind once.
-  repeated Hold holds = 1;
-  // More can stand than the list names: a bound ended the look, or a part of it could not be read.
-  // Always said. If it is not there, more can stand.
-  optional bool more = 2;
-}
-
-// What one erase took from the legal holds. For the service that erases. A hold's id in it must never reach the caller of
-// the commit nor an app: it tells that a person is under a hold.
-// Every number and holds_digested are always said, zero and false as well. One that is not there is unknown, and never none.
-message HeldLosses {
-  enum Kind {
-    KIND_UNSPECIFIED = 0;
-    // The erase closed the version under the hold without a copy, since an erase of a held unit takes it.
-    KIND_NOT_COPIED = 1;
-    // The erase ended a copy that stood under the hold. The lift of a hold ends its copies and is no loss.
-    KIND_REMOVED = 2;
-    // 3 is reserved: a copy that a hold still owed when its version went. It is not counted yet and never sent.
-    reserved 3;
-  }
-  message Loss {
-    // The hold as its erase named it.
-    bytes hold = 1;
-    Kind kind = 2;
-    // Above zero.
-    optional uint64 versions = 3;
-  }
-  // The kinds the erase counted, ascending. A kind missing here was NOT COUNTED, which is not the same as none.
-  repeated Kind counted = 1;
-  // Ascending by kind and hold, each pair once. A counted kind without a line lost nothing, where omitted is zero.
-  repeated Loss losses = 2;
-  // How many further lines a bound left out. The list is whole only at zero.
-  optional uint64 omitted = 3;
-  // The copies that the erase made. Each counts once.
-  optional uint64 copies = 4;
-  // The versions that the erase closed without a copy because they carry no unit that its hold is on. Those that the hold
-  // covers and that an erase of a held unit took are KIND_NOT_COPIED and are not counted here.
-  optional uint64 outside = 5;
-  // The units of the hold that no version closed by the erase carries. A unit is named by its place in the ascending byte order
-  // of the units in Hold.on, from zero, so keep what was sent. Strictly ascending, at most the first 256.
-  repeated uint32 unfound = 6;
-  // How many further units were found nowhere.
-  optional uint64 unfound_omitted = 7;
-  // Loss.hold is a digest and not the id: SHA-256 over the ASCII text "rtdb.held-loss.hold.v1", a zero byte, the 16 bytes of the
-  // database that issued the erase, and the id. A replacement of a lost region answers so, because no hold's id leaves its region.
-  optional bool holds_digested = 8;
 }
 
 // Current recovery evidence for the exact database and writer generation.

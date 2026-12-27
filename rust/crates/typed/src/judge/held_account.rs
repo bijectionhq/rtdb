@@ -1,8 +1,8 @@
-//! What an erase under a hold owes that hold: which of the versions that it closes are copied, and which count as lost.
+//! What an erase under a hold owes that hold: which of the versions that it closes are copied.
 //!
 //! `erase::hold_cover` gives the versions that the hold is on. The judge records of each whether an erase of a held unit takes
 //! it from every hold, whether a version before it has the same copy and whether that copy stands in an earlier record. Each
-//! version has one fate, so the numbers that the erase reports add up to the versions under its hold.
+//! version has one fate, so the copies count each version under its hold at most once.
 
 #![allow(unexpected_cfgs)]
 
@@ -44,18 +44,16 @@ pub(super) struct Account {
     pub puts: Vec<usize>,
     /// The copies that stand ahead of the decision.
     pub ahead: u64,
-    /// The versions under the hold that get no copy.
-    pub lost: u64,
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(super) enum Fate { Lost, Repeated, Ahead, Put }
+pub(super) enum Fate { Taken, Repeated, Ahead, Put }
 
 pub(super) open spec fn fate(version: Covered) -> Fate {
     if version.taken {
-        Fate::Lost
+        Fate::Taken
     } else if version.repeated {
         Fate::Repeated
     } else if version.ahead {
@@ -80,7 +78,7 @@ pub(super) open spec fn of_fate(versions: Seq<Covered>, wanted: Fate) -> Seq<usi
 /// Every version has one fate.
 pub(super) proof fn each_version_counts_once(versions: Seq<Covered>)
     ensures
-        of_fate(versions, Fate::Lost).len() + of_fate(versions, Fate::Repeated).len() + of_fate(versions, Fate::Ahead).len()
+        of_fate(versions, Fate::Taken).len() + of_fate(versions, Fate::Repeated).len() + of_fate(versions, Fate::Ahead).len()
             + of_fate(versions, Fate::Put).len() == versions.len(),
     decreases versions.len(),
 {
@@ -116,17 +114,16 @@ pub(super) proof fn put_has_copy(versions: Seq<Covered>, i: int)
     }
 }
 
-/// The places of the units of the hold that no closed version carries, in order. With `standing`, only of those that the hold
-/// says stand.
-pub(super) open spec fn unmet(units: Seq<HeldOn>, standing: bool) -> Seq<u32>
+/// The places of the units that the hold says stand and that no closed version carries, in order.
+pub(super) open spec fn unmet(units: Seq<HeldOn>) -> Seq<u32>
     decreases units.len(),
 {
     if units.len() == 0 {
         Seq::empty()
     } else {
-        let before = unmet(units.drop_last(), standing);
+        let before = unmet(units.drop_last());
         let last = units.last();
-        if !last.carried && (last.stands || !standing) { before.push((units.len() - 1) as u32) } else { before }
+        if !last.carried && last.stands { before.push((units.len() - 1) as u32) } else { before }
     }
 }
 
@@ -137,18 +134,16 @@ pub(super) open spec fn unmet(units: Seq<HeldOn>, standing: bool) -> Seq<u32>
     out.puts@ == of_fate(versions@, Fate::Put),
     forall|i: int| 0 <= i < out.puts@.len() ==> owed_copy(versions@, #[trigger] out.puts@[i]),
     out.ahead == of_fate(versions@, Fate::Ahead).len(),
-    out.lost == of_fate(versions@, Fate::Lost).len(),
-    out.puts@.len() + out.ahead + out.lost + of_fate(versions@, Fate::Repeated).len() == versions@.len(),
+    out.puts@.len() + out.ahead + of_fate(versions@, Fate::Taken).len() + of_fate(versions@, Fate::Repeated).len() == versions@.len(),
 ))]
 pub(super) fn account(versions: &[Covered]) -> Account {
-    let mut out = Account { puts: Vec::new(), ahead: 0, lost: 0 };
+    let mut out = Account { puts: Vec::new(), ahead: 0 };
     let mut next: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            next <= versions@.len(), out.ahead <= next, out.lost <= next,
+            next <= versions@.len(), out.ahead <= next,
             out.puts@ == of_fate(versions@.take(next as int), Fate::Put),
             out.ahead == of_fate(versions@.take(next as int), Fate::Ahead).len(),
-            out.lost == of_fate(versions@.take(next as int), Fate::Lost).len(),
         decreases versions@.len() - next,
     ))]
     while next < versions.len() {
@@ -160,7 +155,6 @@ pub(super) fn account(versions: &[Covered]) -> Account {
             assert(longer.last() == version);
         }
         let fresh = held_account_step::needs_copy(version.taken, version.repeated);
-        out.lost = held_account_step::counted(out.lost, version.taken);
         out.ahead = held_account_step::counted(out.ahead, held_account_step::counts_ahead(fresh, version.ahead));
         if held_account_step::needs_put(fresh, version.ahead) { out.puts.push(next); }
         next += 1;
@@ -176,29 +170,26 @@ pub(super) fn account(versions: &[Covered]) -> Account {
     out
 }
 
-/// The units of the hold that no closed version carries, or the first `most` of those among them that the hold says stand: then
-/// the erase is refused.
+/// Refuses with the first `most` units that the hold says stand and that no closed version carries.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires most > 0,
     ensures match out {
-        Ok(places) => places@ == unmet(units@, false) && unmet(units@, true).len() == 0,
+        Ok(()) => unmet(units@).len() == 0,
         Err(places) => places@.len() > 0 && places@.len() <= most
-            && places@ == unmet(units@, true).take(places@.len() as int)
-            && (places@.len() < most ==> places@ == unmet(units@, true)),
+            && places@ == unmet(units@).take(places@.len() as int)
+            && (places@.len() < most ==> places@ == unmet(units@)),
     },
 ))]
 #[allow(clippy::cast_possible_truncation, reason = "A hold names far fewer units than a place can number.")]
-pub(super) fn met(units: &[HeldOn], most: usize) -> Result<Vec<u32>, Vec<u32>> {
-    let mut unfound: Vec<u32> = Vec::new();
+pub(super) fn met(units: &[HeldOn], most: usize) -> Result<(), Vec<u32>> {
     let mut standing: Vec<u32> = Vec::new();
     let mut next: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             most > 0, next <= units@.len(), standing@.len() <= most,
-            unfound@ == unmet(units@.take(next as int), false),
-            standing@.len() <= unmet(units@.take(next as int), true).len(),
-            standing@ == unmet(units@.take(next as int), true).take(standing@.len() as int),
-            standing@.len() < most ==> standing@ == unmet(units@.take(next as int), true),
+            standing@.len() <= unmet(units@.take(next as int)).len(),
+            standing@ == unmet(units@.take(next as int)).take(standing@.len() as int),
+            standing@.len() < most ==> standing@ == unmet(units@.take(next as int)),
         decreases units@.len() - next,
     ))]
     while next < units.len() {
@@ -211,17 +202,16 @@ pub(super) fn met(units: &[HeldOn], most: usize) -> Result<Vec<u32>, Vec<u32>> {
         }
         #[cfg(verus_keep_ghost)]
         proof_decl! {
-            let ghost before = unmet(units@.take(next as int), true);
+            let ghost before = unmet(units@.take(next as int));
             let ghost told = standing@;
         }
-        if held_account_step::missing(unit.carried) { unfound.push(next as u32); }
         if held_account_step::report_unit(unit.carried, unit.stands, standing.len(), most) {
             standing.push(next as u32);
         }
         next += 1;
         #[cfg(verus_keep_ghost)]
         proof! {
-            let now = unmet(units@.take(next as int), true);
+            let now = unmet(units@.take(next as int));
             assert(now.take(before.len() as int) =~= before);
             if standing@.len() == told.len() {
                 assert(now.take(told.len() as int) =~= before.take(told.len() as int));
@@ -233,7 +223,7 @@ pub(super) fn met(units: &[HeldOn], most: usize) -> Result<Vec<u32>, Vec<u32>> {
     }
     #[cfg(verus_keep_ghost)]
     proof! { assert(units@.take(next as int) =~= units@); }
-    if standing.len() > 0 { Err(standing) } else { Ok(unfound) }
+    if standing.len() > 0 { Err(standing) } else { Ok(()) }
 }
 
 /// Whether the copy of a version carries this unit of its image. The generation of a key that this decision closes stays in the
@@ -255,20 +245,20 @@ mod tests {
     }
 
     #[test]
-    fn each_version_under_the_hold_is_copied_or_lost_once() {
+    fn each_version_under_the_hold_is_copied_at_most_once() {
         let version = |taken, repeated, ahead| Covered { taken, repeated, ahead };
         assert_eq!(account(&[
             version(true, true, true), version(false, false, false), version(false, true, false), version(false, false, true),
             version(false, false, false),
-        ]), Account { puts: vec![1, 4], ahead: 1, lost: 1 });
+        ]), Account { puts: vec![1, 4], ahead: 1 });
     }
 
     #[test]
     fn a_unit_that_has_to_stand_and_is_met_nowhere_refuses_the_erase() {
         let unit = |stands, carried| HeldOn { stands, carried };
-        assert_eq!(met(&[unit(true, true), unit(false, false), unit(false, true), unit(false, false)], 2), Ok(vec![1, 3]));
+        assert_eq!(met(&[unit(true, true), unit(false, false), unit(false, true), unit(false, false)], 2), Ok(()));
         assert_eq!(met(&[unit(false, false), unit(true, false), unit(true, false), unit(true, false)], 2), Err(vec![1, 2]));
         assert_eq!(met(&[unit(true, false), unit(true, false)], 1), Err(vec![0]));
-        assert_eq!(met(&[], 2), Ok(vec![]));
+        assert_eq!(met(&[], 2), Ok(()));
     }
 }

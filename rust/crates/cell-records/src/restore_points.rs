@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RestorePoints {
-    /// The last commit. An operator reads it before looking at the legal holds, and the hold decision of a restore names it.
+    /// The last commit. An operator reads it before looking at the data, and the order of a restore names it.
     pub last_commit: Version,
     pub readable_floor: ReadableFloor,
     pub restorable: RestorableRange,

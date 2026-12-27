@@ -3,7 +3,6 @@ mod hosted;
 mod hosted_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lifecycle_step;
-mod loss_holds;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reach_step;
 mod reads;
@@ -14,7 +13,6 @@ mod verb_step;
 
 use hosted::LifecycleApi;
 pub use reads::BoundLifecycleReads;
-pub(crate) use loss_holds::{LossHoldsOrder, LossHoldsQuestion};
 pub use verb_step::Verb;
 use verb_step::{FreshCopy, Gate, copies_to_fresh_audience, gate, needed};
 use crate::protocol::decode::admin::DecodedDatabaseFork;

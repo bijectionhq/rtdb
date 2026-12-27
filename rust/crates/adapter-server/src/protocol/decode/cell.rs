@@ -1121,15 +1121,9 @@ impl TryFrom<proto::RestoreRequest> for DecodedRestore {
         retry_key(suspension_retry_key).map_err(Malformed)?;
         let suspension_retry_key = suspension_retry_key.to_vec();
         let fence = named_cut("fence_cut", fence_cut, scope.database_id).map_err(Malformed)?;
-        let undecided = || Malformed(invalid_request_status("A Restore names what the owner of the legal holds decided"));
-        let holds = request.holds.ok_or_else(undecided)?;
-        let restored = Db(uuid::Uuid::from_bytes(decode_database_id(&holds.restored_database_id).map_err(Malformed)?.0));
-        let basis = match holds.decision.ok_or_else(undecided)? {
-            proto::restore_holds::Decision::NoneStands(_) => RestoreBasis::NoneStands {
-                writer_epoch: scope.writer_epoch,
-                retry_key: suspension_retry_key,
-                fence,
-            },
+        let statement = RestoreStatement {
+            restored: scope.database_id,
+            basis: RestoreBasis::Suspension { writer_epoch: scope.writer_epoch, retry_key: suspension_retry_key, fence },
         };
         let mode = lifecycle_mode(request.mode);
         let keep_name = match request.keep_undone {
@@ -1145,7 +1139,7 @@ impl TryFrom<proto::RestoreRequest> for DecodedRestore {
             custody_edep: request.custody_edep,
             keep_name,
             retry_key: request.retry_key,
-            statement: RestoreStatement { restored, basis },
+            statement,
             mode,
         })
     }
@@ -1695,10 +1689,6 @@ mod tests {
             keep_undone: Some(proto::KeepUndone { keep_as: "orders-before-rewind".into() }),
             suspension_retry_key: Bytes::from_static(&[7; 24]),
             fence_cut: Some(proto::NamedCut { database_id: database_id.clone(), position: Some(20), time_micros: Some(90) }),
-            holds: Some(proto::RestoreHolds {
-                restored_database_id: database_id.clone(),
-                decision: Some(proto::restore_holds::Decision::NoneStands(proto::restore_holds::NoneStands {})),
-            }),
             mode: proto::LifecycleMode::ReplayOnly.into(),
         };
         let decoded = DecodedRestore::try_from(request.clone()).unwrap();
@@ -1708,19 +1698,17 @@ mod tests {
         assert_eq!(decoded.keep_name.unwrap().as_str(), "orders-before-rewind");
         assert_eq!(decoded.retry_key, request.retry_key);
         assert_eq!(decoded.mode, Some(proto::LifecycleMode::ReplayOnly));
-        assert_eq!(decoded.statement, RestoreStatement { restored: database, basis: RestoreBasis::NoneStands {
+        assert_eq!(decoded.statement, RestoreStatement { restored: database, basis: RestoreBasis::Suspension {
             writer_epoch: 7, retry_key: vec![7; 24], fence: TerminalCut { position: 20, time_micros: Some(90) },
         } });
 
-        // The suspension and the decision about the holds are required, and the fence is one of this database.
-        let incomplete: [fn(&mut proto::RestoreRequest); 7] = [
+        // The suspension is required, and the fence is one of this database.
+        let incomplete: [fn(&mut proto::RestoreRequest); 5] = [
             |request| request.to.as_mut().unwrap().position = None,
             |request| request.fence_cut.as_mut().unwrap().position = None,
             |request| request.suspension_retry_key = Bytes::new(),
             |request| request.fence_cut = None,
             |request| request.fence_cut.as_mut().unwrap().database_id = Bytes::from_static(&[4; 16]),
-            |request| request.holds = None,
-            |request| request.holds.as_mut().unwrap().decision = None,
         ];
         for remove in incomplete {
             let mut request = request.clone();

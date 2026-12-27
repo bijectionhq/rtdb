@@ -2664,7 +2664,7 @@ mod tests {
             name: name(), successor_name: name(), successor: Db(uuid::Uuid::from_u128(2)),
             window: std::time::Duration::from_secs(1), custody_edep: None, evidence: evidence(),
             stated: rtdb_cell_records::records::LossStated {
-                holds: rtdb_cell_records::records::LossHolds::LossAccepted, stated_by: "operator.c1.alice".into(), stated_at_millis: 1_000,
+                stated_by: "operator.c1.alice".into(), stated_at_millis: 1_000,
             },
             born: crate::lifecycle::acts::Born { version: 1, lsn: 0, writer_epoch: 1, birth_bytes: Vec::new(), loss_cut: None },
         };

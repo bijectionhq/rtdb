@@ -443,12 +443,12 @@
       ]
     },
     "w23_c19_loss_step_flags": {
-      "defect": "Swaps confirmation and acceptance.",
+      "defect": "Swaps confirmation and custody.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
-          "find": "    [flag(confirmed), flag(accepted), flag(present)]\n",
-          "replace": "    [flag(accepted), flag(confirmed), flag(present)]\n"
+          "find": "    [flag(confirmed), flag(present)]\n",
+          "replace": "    [flag(present), flag(confirmed)]\n"
         }
       ],
       "expect": [
@@ -464,8 +464,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
-          "find": "    (flags(confirmed, accepted, edep.is_some()), custody_word(edep))\n",
-          "replace": "    (flags(confirmed, accepted, false), custody_word(edep))\n"
+          "find": "    (flags(confirmed, edep.is_some()), custody_word(edep))\n",
+          "replace": "    (flags(confirmed, false), custody_word(edep))\n"
         }
       ],
       "expect": [

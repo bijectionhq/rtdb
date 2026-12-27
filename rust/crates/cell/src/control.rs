@@ -1218,7 +1218,7 @@ impl ControlPlane {
         let scope = self.admin_drop_scope(caller, &pool, db, holds_read_after_quarantine, budget).await?;
         let lo_micros = self.admin_drop_fork_time(caller, &pool, budget).await?;
         let origin = DropOrigin {
-            caller_label: caller.principal().as_bytes().to_vec(), retry: None, scope_epoch: Some(writer_epoch.get()),
+            caller_label: caller.principal().as_bytes().to_vec(), retry: None, scope_epoch: Some(writer_epoch.get()), cascade_forks: false,
         };
         let record = self.desk.drop_record(lo_micros, origin, holds, rtdb_cell_records::records::DropCounters::ordered(owed_counters_abandoned))?;
         let (now, key) = self.receipt_key(operator).await?;
@@ -1275,7 +1275,7 @@ impl ControlPlane {
 
     async fn admin_restore(
         &self, operator: &AdminCall, caller: &CallerScope, name: String, as_of_micros: i64,
-        holds: rtdb_cell_records::records::RestoreStatement, keep_undone: Option<String>, budget: &DispatchBudget,
+        statement: rtdb_cell_records::records::RestoreStatement, keep_undone: Option<String>, budget: &DispatchBudget,
     ) -> Result<Reply> {
         let db_name = DatabaseName::parse(&name)?;
         let Some((pool, db)) = self.bound(&name).await? else { return Ok(Reply::Gone) };
@@ -1288,7 +1288,7 @@ impl ControlPlane {
         let keep_as = keep_undone.as_deref().map(DatabaseName::parse).transpose()?;
         let (now, key) = self.receipt_key(operator).await?;
         match self.desk.admit_until(caller, &key, now, LifecycleRequest::Restore {
-            custody_edep: None, name: Some(db_name), pool, db, target: to, statement: holds,
+            custody_edep: None, name: Some(db_name), pool, db, target: to, statement,
             sender: rtdb_cell_records::standing::SuspensionParty::operator(&key.principal),
             keep_as, history_window: None,
         }, budget).await? {
@@ -1307,13 +1307,13 @@ impl ControlPlane {
         &self, operator: &AdminCall, caller: &CallerScope, name: String,
         keepers: Vec<String>, replaced: Vec<String>,
         terminated: Vec<String>, statement: String, confirmed: bool,
-        holds: rtdb_cell_records::records::LossHolds, retry_key: [u8; 32], custody_edep: Option<u64>,
+        retry_key: [u8; 32], custody_edep: Option<u64>,
         budget: &DispatchBudget,
     ) -> Result<Reply> {
         let declaration = LossDeclaration {
             name: DatabaseName::parse(&name)?,
             evidence: LossEvidence::from_operator(keepers, replaced, terminated, statement, confirmed)?,
-            holds, custody_edep,
+            custody_edep,
         };
         self.require_operator(operator).await?;
         let locate = self.bound(&name);
@@ -1352,8 +1352,8 @@ impl ControlPlane {
 
     async fn execute_admin_mutation(&self, operator: &AdminCall, caller: &CallerScope, request: Request, budget: &DispatchBudget) -> Result<Reply> {
         match request {
-            Request::Restore { name, as_of_micros, holds, keep_undone } => {
-                self.admin_restore(operator, caller, name, as_of_micros, holds, keep_undone, budget).await
+            Request::Restore { name, as_of_micros, statement, keep_undone } => {
+                self.admin_restore(operator, caller, name, as_of_micros, statement, keep_undone, budget).await
             }
             Request::Move { name, to_pool } => {
                 let db_name = DatabaseName::parse(&name)?;
@@ -1372,8 +1372,8 @@ impl ControlPlane {
 
     async fn execute_admin_route_or_policy(&self, operator: &AdminCall, caller: &CallerScope, request: Request, budget: &DispatchBudget) -> Result<Reply> {
         match request {
-            Request::DeclareLoss { name, keepers, replaced, terminated, statement, confirmed, holds, retry_key, custody_edep } => {
-                self.admin_declare_loss(operator, caller, name, keepers, replaced, terminated, statement, confirmed, holds, retry_key, custody_edep, budget).await
+            Request::DeclareLoss { name, keepers, replaced, terminated, statement, confirmed, retry_key, custody_edep } => {
+                self.admin_declare_loss(operator, caller, name, keepers, replaced, terminated, statement, confirmed, retry_key, custody_edep, budget).await
             }
             Request::Route { name, pool } => {
                 self.require_operator(operator).await?;

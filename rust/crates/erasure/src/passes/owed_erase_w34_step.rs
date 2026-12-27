@@ -30,12 +30,6 @@ pub(super) fn unnamed_above(mark: Option<u64>, rooted: u64) -> u64 {
     }
 }
 
-/// Whether the holds of a lost database go now: only after its record says that the custodian `decided`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> decided == Some(true)))]
-pub(super) fn releases(decided: Option<bool>) -> bool {
-    match decided { Some(decided) => decided, None => false }
-}
-
 /// What a disposal says that it waits for. Only an erase that can never be published waits for the `family`, whose members
 /// have to be flagged. Any other one waits for its publication, `owed`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

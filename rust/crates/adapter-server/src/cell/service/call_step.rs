@@ -47,8 +47,6 @@ pub(super) enum CellCall {
     ReadSuspension,
     ListForks,
     Resume,
-    ReadLossHolds,
-    DecideLossHolds,
 }
 
 /// Who a call is for.
@@ -101,8 +99,7 @@ pub(super) open spec fn audience(call: CellCall) -> OpenTo {
         | CellCall::WriterContinuation | CellCall::Route | CellCall::DatabaseEnd | CellCall::ForkAttachable | CellCall::RouteChanges | CellCall::RouteSnapshot
         | CellCall::ConfirmScopes => OpenTo::Readers,
         CellCall::Create | CellCall::Drop | CellCall::Fork | CellCall::DiscardFork | CellCall::Attach | CellCall::Restore
-        | CellCall::SealTerminal | CellCall::Suspend | CellCall::ReadSuspension | CellCall::ListForks | CellCall::Resume
-        | CellCall::ReadLossHolds | CellCall::DecideLossHolds => OpenTo::Lifecycle,
+        | CellCall::SealTerminal | CellCall::Suspend | CellCall::ReadSuspension | CellCall::ListForks | CellCall::Resume => OpenTo::Lifecycle,
     }
 }
 
@@ -119,8 +116,7 @@ pub(super) fn open_to(call: CellCall) -> OpenTo {
         | CellCall::WriterContinuation | CellCall::Route | CellCall::DatabaseEnd | CellCall::ForkAttachable | CellCall::RouteChanges | CellCall::RouteSnapshot
         | CellCall::ConfirmScopes => OpenTo::Readers,
         CellCall::Create | CellCall::Drop | CellCall::Fork | CellCall::DiscardFork | CellCall::Attach | CellCall::Restore
-        | CellCall::SealTerminal | CellCall::Suspend | CellCall::ReadSuspension | CellCall::ListForks | CellCall::Resume
-        | CellCall::ReadLossHolds | CellCall::DecideLossHolds => OpenTo::Lifecycle,
+        | CellCall::SealTerminal | CellCall::Suspend | CellCall::ReadSuspension | CellCall::ListForks | CellCall::Resume => OpenTo::Lifecycle,
     }
 }
 

@@ -539,7 +539,7 @@ fn a_refused_admin_order_or_pool_retirement_may_have_applied() {
 fn a_writer_error_says_whether_the_write_stands_in_the_refusal_of_every_unkeyed_write() {
     let refused = Anomaly::from_code(Kind::Route(rtdb_value::error::RouteRefusal::NoWriter).code(), "the writer left");
     let open = refused.clone().with_prior_use_unknown();
-    for verb in [Verb::PinFeed, Verb::ReleaseFeedPin, Verb::RaiseFloor, Verb::Handoff, Verb::RotateGrantRoot, Verb::DecideLossHolds] {
+    for verb in [Verb::PinFeed, Verb::ReleaseFeedPin, Verb::RaiseFloor, Verb::Handoff, Verb::RotateGrantRoot] {
         for (error, effect) in [(&refused, Effect::NotApplied), (&open, Effect::MayHaveApplied)] {
             let reason = reason_for_anomaly(error);
             let refusal = Refusal::for_write(verb, WriteRefused::of(reason.clone(), error));

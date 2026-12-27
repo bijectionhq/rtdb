@@ -58,7 +58,6 @@
     "proof::arrow_step::tags_set": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
     "proof::arrow_step::drops_zone": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
     "proof::collection_step::raises_floor": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-    "proof::collection_step::took_out": "rust/crates/erasure/src/passes/collection/collection_step.rs",
     "proof::collection_step::still_seeks": "rust/crates/erasure/src/passes/collection/collection_step.rs",
     "proof::collection_step::walks_on": "rust/crates/erasure/src/passes/collection/collection_step.rs",
     "proof::collection_step::competes": "rust/crates/erasure/src/passes/collection/collection_step.rs",
@@ -802,23 +801,6 @@
         {
           "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
           "function": "raises_floor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w16_c08_collection_took_out": {
-      "defect": "Tells a filter that took nothing out as one that did.",
-      "mutate": [
-        {
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-          "find": "{ before != after }",
-          "replace": "{ let _ = after; before > 0 }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
-          "function": "took_out",
           "category": "postcondition not satisfied"
         }
       ]

@@ -34,7 +34,6 @@ use rtdb_cell_records::records::{
     WriterAdmission,
 };
 use rtdb_cell_records::standing::Standing;
-use rtdb_reclaim_ledger::collection::{AdmittedLossDecision, CollectionRecords, LossHolds, LossHoldsAnswer};
 
 #[path = "node_heads_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -71,7 +70,6 @@ impl NodeHeads {
 
     pub fn seats(&self) -> &Arc<Seats> { &self.seats }
 
-    fn losses(&self) -> CollectionRecords<'_> { CollectionRecords::new(self.seats.opener().store().as_ref()) }
 
     /// The version of `db`'s head once any `Hot{me}` head this node holds is parked: a seal that ends or
     /// restores always seals a `Cold` head. A head another node writes is not this node's to seal.
@@ -421,17 +419,6 @@ impl HeadAuthority for NodeHeads {
 
     async fn recorded_forks(&self, db: Db) -> Result<rtdb_lineage::lineage::RecordedForks> {
         self.seats.recorded_forks(db).await
-    }
-
-    async fn loss_holds(&self, db: Db) -> Result<Option<LossHolds>> { self.losses().custody_question(db.0).await }
-
-    async fn decide_loss_holds(&self, admitted: AdmittedLossDecision) -> Result<LossHoldsAnswer> {
-        crate::lifecycle::may_stand();
-        Ok(match self.losses().decide_loss_holds(admitted, self.wall.now().as_micros()).await? {
-            None => LossHoldsAnswer::NotOpen,
-            Some(Ok(holds)) => LossHoldsAnswer::Holds(holds),
-            Some(Err(refusal)) => LossHoldsAnswer::Refused(refusal),
-        })
     }
 
     async fn head_view(&self, db: Db) -> Result<Option<HeadView>> {

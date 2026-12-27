@@ -19,7 +19,6 @@ pub mod held_read;
 pub mod history;
 pub mod ordered_reads;
 mod place_census;
-pub mod standing_holds;
 pub mod read_capture;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_capture_step;

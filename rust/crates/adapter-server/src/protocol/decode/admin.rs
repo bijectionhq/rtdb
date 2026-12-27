@@ -69,12 +69,9 @@ impl TryFrom<admin::RestoreDatabaseRequest> for DecodedRestore {
         retry_key(&request.retry_key)?;
         let NamedSuspension { scope, retry_key: suspended_by, fence } = NamedSuspension::of(request.suspension.as_ref())?;
         let target = cut("to", request.to.as_ref(), scope.database_id)?;
-        let holds = present("holds", request.holds.as_ref()).map_err(field_refused)?;
-        let restored = reserved_uuid(&holds.restored_database_id)?;
-        let basis = match present("holds.decision", holds.decision.as_ref()).map_err(field_refused)? {
-            admin::restore_holds::Decision::NoneStands(_) => {
-                RestoreBasis::NoneStands { writer_epoch: scope.writer_epoch, retry_key: suspended_by, fence }
-            }
+        let statement = RestoreStatement {
+            restored: scope.database_id,
+            basis: RestoreBasis::Suspension { writer_epoch: scope.writer_epoch, retry_key: suspended_by, fence },
         };
         Ok(Self {
             custody_edep: None,
@@ -82,7 +79,7 @@ impl TryFrom<admin::RestoreDatabaseRequest> for DecodedRestore {
             target,
             keep_name: request.keep_undone_as.as_deref().map(name).transpose()?,
             retry_key: request.retry_key.into(),
-            statement: RestoreStatement { restored, basis },
+            statement,
             mode: Some(proto::LifecycleMode::Order),
         })
     }
@@ -149,10 +146,6 @@ mod tests {
             suspension: Some(suspension()),
             to: Some(at(DATABASE, Some(4))),
             keep_undone_as: None,
-            holds: Some(admin::RestoreHolds {
-                restored_database_id: DATABASE.to_vec(),
-                decision: Some(admin::restore_holds::Decision::NoneStands(admin::restore_holds::NoneStands {})),
-            }),
         }
     }
 
@@ -161,14 +154,11 @@ mod tests {
         let decoded = DecodedRestore::try_from(restore()).unwrap();
         assert_eq!(decoded.scope, ScopeRef { database_id: Db(uuid::Uuid::from_bytes(DATABASE)), writer_epoch: 3 });
         assert_eq!(decoded.target, TerminalCut { position: 4, time_micros: Some(9) });
-        assert_eq!(decoded.statement.basis, RestoreBasis::NoneStands {
+        assert_eq!(decoded.statement.basis, RestoreBasis::Suspension {
             writer_epoch: 3, retry_key: vec![1; 16], fence: TerminalCut { position: 12, time_micros: Some(9) },
         });
-        for undecided in [
-            admin::RestoreDatabaseRequest { holds: None, ..restore() },
-            admin::RestoreDatabaseRequest {
-                holds: Some(admin::RestoreHolds { restored_database_id: DATABASE.to_vec(), decision: None }), ..restore()
-            },
+        assert_eq!(decoded.statement.restored, decoded.scope.database_id);
+        for incomplete in [
             admin::RestoreDatabaseRequest { suspension: None, ..restore() },
             admin::RestoreDatabaseRequest { suspension: Some(admin::Suspension { fence: None, ..suspension() }), ..restore() },
             admin::RestoreDatabaseRequest { to: Some(at([8; 16], Some(4))), ..restore() },
@@ -176,7 +166,7 @@ mod tests {
             admin::RestoreDatabaseRequest { retry_key: vec![2; 15], ..restore() },
             admin::RestoreDatabaseRequest { keep_undone_as: Some(String::new()), ..restore() },
         ] {
-            assert!(DecodedRestore::try_from(undecided).is_err());
+            assert!(DecodedRestore::try_from(incomplete).is_err());
         }
     }
 

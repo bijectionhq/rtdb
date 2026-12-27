@@ -32,6 +32,10 @@ pub const DROP_RESTORE: Code = Code::new("rtdb.cell/drop-restore", Kind::Incorre
 pub const DROP_WRITER: Code = Code::new("rtdb.cell/drop-writer", Kind::Incorrect(IncorrectKind::Invalid));
 /// An operator's drop that does not name the quarantine over which its holds were read, or that names one where none stands.
 pub const DROP_QUARANTINE: Code = Code::new("rtdb.cell/drop-quarantine", Kind::Incorrect(IncorrectKind::Invalid));
+/// A drop of a whole fork tree met a member whose state its pool cannot tell. Another pool may serve it.
+pub const FAMILY_ELSEWHERE: Code = Code::new("rtdb.cell/family-elsewhere", Kind::Busy(BusyKind::Busy));
+/// An order for a whole fork tree names a database that an earlier drop ended alone.
+pub const DROPPED_ALONE: Code = Code::new("rtdb.cell/dropped-alone", Kind::Incorrect(IncorrectKind::Invalid));
 /// The birth or the disposal of a database is under way, so it is not told as gone. The caller asks again.
 pub const DATABASE_UNDER_WAY: Code = Code::new("rtdb.multi/database-under-way", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const DUE_CONFIG: Code = Code::new("rtdb.multi/due-config", Kind::Incorrect(IncorrectKind::Invalid));

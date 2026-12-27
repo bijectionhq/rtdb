@@ -129,8 +129,6 @@ const CELL_CALLS: &[(&str, CellCall)] = &[
     (cell_paths::READ_SUSPENSION, CellCall::ReadSuspension),
     (cell_paths::LIST_FORKS, CellCall::ListForks),
     (cell_paths::RESUME, CellCall::Resume),
-    (cell_paths::READ_LOSS_HOLDS, CellCall::ReadLossHolds),
-    (cell_paths::DECIDE_LOSS_HOLDS, CellCall::DecideLossHolds),
 ];
 
 const CELL_CALL_ORDINALS: &[(CellCall, u8)] = &[
@@ -167,8 +165,6 @@ const CELL_CALL_ORDINALS: &[(CellCall, u8)] = &[
     (CellCall::ReadSuspension, 30),
     (CellCall::ListForks, 31),
     (CellCall::Resume, 32),
-    (CellCall::ReadLossHolds, 33),
-    (CellCall::DecideLossHolds, 34),
 ];
 
 fn lookup_cell_call(path: &str) -> Option<CellCall> {
@@ -569,8 +565,6 @@ impl CellService {
     lifecycle!(read_suspension, ReadSuspension, proto::ReadSuspensionRequest, proto::ReadSuspensionReply, reads);
     lifecycle!(list_forks, ListForks, proto::ListForksRequest, proto::ListForksReply, reads);
     lifecycle!(resume, Resume, proto::ResumeRequest, proto::ResumeReply);
-    lifecycle!(read_loss_holds, ReadLossHolds, proto::ReadLossHoldsRequest, proto::LossHoldsReply, reads);
-    lifecycle!(decide_loss_holds, DecideLossHolds, proto::DecideLossHoldsRequest, proto::LossHoldsReply);
 }
 
 fn parse_rotation(body: proto::RotateGrantRootRequest) -> Result<rtdb_trust::rotation::Rotation, WriteRefused> {
@@ -766,8 +760,6 @@ fn dispatch_lifecycle_control(service: CellService, call: CellCall, request: htt
         CellCall::ReadSuspension => unary_route!(service, request, read_suspension, proto::ReadSuspensionRequest, proto::ReadSuspensionReply),
         CellCall::ListForks => unary_route!(service, request, list_forks, proto::ListForksRequest, proto::ListForksReply),
         CellCall::Resume => unary_route!(service, request, resume, proto::ResumeRequest, proto::ResumeReply),
-        CellCall::ReadLossHolds => unary_route!(service, request, read_loss_holds, proto::ReadLossHoldsRequest, proto::LossHoldsReply),
-        CellCall::DecideLossHolds => unary_route!(service, request, decide_loss_holds, proto::DecideLossHoldsRequest, proto::LossHoldsReply),
         _ => Box::pin(async move { Ok(unimplemented()) }),
     }
 }
@@ -784,11 +776,10 @@ mod tests {
         cell_paths::CONFIRM_SCOPES, cell_paths::WRITER_CONTINUATION, cell_paths::DATABASE_END,
         cell_paths::FORK_ATTACHABLE,
     ];
-    const LIFECYCLE: [&str; 13] = [
+    const LIFECYCLE: [&str; 11] = [
         cell_paths::CREATE, cell_paths::DROP, cell_paths::FORK, cell_paths::DISCARD_FORK, cell_paths::ATTACH,
         cell_paths::RESTORE, cell_paths::SEAL_TERMINAL, cell_paths::SUSPEND, cell_paths::READ_SUSPENSION,
         cell_paths::LIST_FORKS, cell_paths::RESUME,
-        cell_paths::READ_LOSS_HOLDS, cell_paths::DECIDE_LOSS_HOLDS,
     ];
 
     #[test]
@@ -910,10 +901,10 @@ mod tests {
         use crate::protocol::status::lost_effect;
 
         for verb in [Verb::Create, Verb::Drop, Verb::Fork, Verb::DiscardFork, Verb::Attach, Verb::Restore,
-            Verb::SealTerminal, Verb::Suspend, Verb::Resume, Verb::DecideLossHolds, Verb::RotateGrantRoot] {
+            Verb::SealTerminal, Verb::Suspend, Verb::Resume, Verb::RotateGrantRoot] {
             assert_eq!(lost_effect(verb), RefusalEffect::MayHaveApplied, "{verb:?}");
         }
-        for verb in [Verb::ReadSuspension, Verb::ListForks, Verb::ReadLossHolds] {
+        for verb in [Verb::ReadSuspension, Verb::ListForks] {
             assert_eq!(lost_effect(verb), RefusalEffect::NotApplied, "{verb:?}");
         }
     }

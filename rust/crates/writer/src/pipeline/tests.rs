@@ -5123,11 +5123,10 @@ async fn a_released_lost_database_loses_the_files_only_it_reached_and_its_succes
     let tail: std::collections::BTreeSet<_> = collection.log_tail_claims(DATABASE).await.unwrap().into_iter()
         .filter(|claim| matches!(claim.claimant, rtdb_unit_store::publication::claims::Claimant::LogTail { position, .. } if position > at))
         .map(|claim| claim.object).filter(|object| only_lost.contains(object)).collect();
-    collect_all(&cell).await;
     let kept = stored_keys(&cell).await;
-    assert!(tail.is_subset(&kept), "what a lost record can name waits for the decision about retention holds: {:?}",
+    assert!(tail.is_subset(&kept), "what a lost record can name stays until the cut is recorded: {:?}",
         tail.difference(&kept).collect::<Vec<_>>());
-    cell.logs.free_loss(witness).await.unwrap();
+    cell.logs.record_loss(witness).await.unwrap();
     for at_micros in [10 + 120_000_011, 10 + 180_000_016, 10 + 240_000_021] {
         cell.at(at_micros);
         collect_all(&cell).await;
@@ -5203,7 +5202,7 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
     cell.loss_successor(DATABASE, durable.through.0, durable.root_publish.root).await;
     let _lost = cell.writer(DATABASE, 1).await;
     let witness = cell.logs.declare_loss(DATABASE, CHILD, durable.through.0).await.unwrap();
-    cell.logs.free_loss(witness).await.unwrap();
+    cell.logs.record_loss(witness).await.unwrap();
     root_the_successor(&cell).await;
     let store = cell.store.as_ref();
     let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement);
@@ -5231,7 +5230,7 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
 }
 
 /// Unrun. The database is lost in the middle of a publication, whose fence instance gates every write of its descendants. A
-/// collection pass frees the slot before the successor has a root and before anybody decided about retention holds, and then the
+/// collection pass frees the slot before the successor has a root and before the cut of the loss is recorded, and then the
 /// successor writes. The hold on the lost log stays where it was.
 #[tokio::test]
 async fn a_successor_writes_after_its_predecessor_was_lost_in_the_middle_of_a_publication() {
@@ -5266,11 +5265,12 @@ async fn a_successor_writes_after_its_predecessor_was_lost_in_the_middle_of_a_pu
 
 /// Unrun. The database is lost while a retention hold of it stands in the slot. The hold is on record before it leaves the slot. A
 /// stalled writer that wakes after the pass places none, and the successor can place a hold of its own at once. Whether the units
-/// stay gated follows from what the End says, and the decision ends it.
+/// stay gated follows from what the End says. The cut of the loss names a hold that may have been told, and only then its units are free.
 #[tokio::test]
-async fn a_hold_of_a_lost_database_leaves_the_slot_on_record_and_waits_for_the_custodian() {
+async fn a_hold_of_a_lost_database_leaves_the_slot_on_record_and_ends_once_the_cut_names_it() {
     use rtdb_format::log_record::scope::FreezeAttempt;
-    use rtdb_lineage::{errors::FENCE_ISSUER_ENDED, lineage::{fork_fence::{ForkFence, HoldOpen, HoldRuling}, unconfirmed_holds::{HoldRelease, UnconfirmedHolds}}};
+    use rtdb_lineage::{errors::FENCE_ISSUER_ENDED, lineage::{fork_fence::{ForkFence, HoldOpen}, unconfirmed_holds::UnconfirmedHolds}};
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
 
     let (cell, _lost, at) = a_lost_database_and_its_successor().await;
     let store = cell.store.as_ref();
@@ -5291,9 +5291,13 @@ async fn a_hold_of_a_lost_database_leaves_the_slot_on_record_and_waits_for_the_c
     let record = UnconfirmedHolds::of(store, DATABASE).await.unwrap().unwrap();
     assert_eq!((record.told, record.holds.len()), (!witness.sealed_at_end(), 1));
     assert_eq!(record.kept().count(), if record.told { 1 } else { 0 });
-    let seen = UnconfirmedHolds::seen(store, DATABASE).await.unwrap();
-    let release = HoldRelease::decide(seen, HoldRuling::Decided { current: true }).unwrap();
-    assert!(UnconfirmedHolds::decide(store, release).await.unwrap());
+    let collection = CollectionRecords::new(store);
+    collection.release_lost_pins(DATABASE).await.unwrap();
+    assert_eq!(UnconfirmedHolds::of(store, DATABASE).await.unwrap(), Some(record.clone()), "no cut names it yet");
+    cell.logs.record_loss(witness).await.unwrap();
+    let lost = collection.lost_cut(DATABASE).await.unwrap().unwrap().pins_lost;
+    assert_eq!((lost.pin_ids, lost.complete), (if record.told { BTreeSet::from([[1; 32]]) } else { BTreeSet::new() }, true));
+    collection.release_lost_pins(DATABASE).await.unwrap();
     assert_eq!(UnconfirmedHolds::of(store, DATABASE).await.unwrap().unwrap().kept().count(), 0);
 }
 
@@ -5332,7 +5336,7 @@ async fn a_release_waits_for_a_fork_under_way_and_admits_no_other() {
 
     let (cell, _lost, at) = a_lost_database_and_its_successor().await;
     let witness = cell.logs.declare_loss(DATABASE, CHILD, at).await.unwrap();
-    cell.logs.free_loss(witness).await.unwrap();
+    cell.logs.record_loss(witness).await.unwrap();
     root_the_successor(&cell).await;
     let store = cell.store.as_ref();
     let collection = rtdb_reclaim_ledger::collection::CollectionRecords::new(store);
@@ -5362,7 +5366,7 @@ async fn a_release_waits_for_a_fork_under_way_and_admits_no_other() {
 async fn dropping_an_unrooted_loss_successor_releases_and_collects_its_predecessor() {
     let (cell, _lost, at) = a_lost_database_and_its_successor().await;
     let witness = cell.logs.declare_loss(DATABASE, CHILD, at).await.unwrap();
-    cell.logs.free_loss(witness).await.unwrap();
+    cell.logs.record_loss(witness).await.unwrap();
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
     let store = cell.store.as_ref();
     let collection = rtdb_reclaim_ledger::collection::CollectionRecords::new(store);

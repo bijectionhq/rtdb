@@ -270,15 +270,10 @@ impl CellLogs {
         rtdb_log::lost_end::LostEnd::checked(lost, &sealed.value)
     }
 
-    /// Lets what is left of `lost` go, as the custodian's decision that no retention hold can cover it does.
-    pub async fn free_loss(&self, lost: rtdb_log::lost_end::LostEnd) -> Result<()> {
-        use rtdb_reclaim_ledger::collection::{CollectionRecords, LossHoldDecision, LossNamed};
-        let records = CollectionRecords::new(self.store.as_ref());
-        let line = rtdb_history::frame_header::FrameCoordinates::default();
-        records.open_loss_holds(lost, line, 0).await?;
-        let decided = records.decide_loss_holds(LossNamed::of(lost, line)?.admit(rtdb_history::disposal::Custody::Standalone, LossHoldDecision::Standalone).unwrap(), 0).await?;
-        assert!(decided.is_some_and(|decided| decided.is_ok_and(|holds| holds.settled())));
-        Ok(())
+    /// Records what `lost` lost, as the pass that releases its log does, so what is left of it may go.
+    pub async fn record_loss(&self, lost: rtdb_log::lost_end::LostEnd) -> Result<()> {
+        rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref())
+            .record_lost_cut(lost, rtdb_history::frame_header::FrameCoordinates::default()).await
     }
 
     /// Builds in this process every compaction `writer`'s root of `db_id` offers, and has `writer` accept each one, as a

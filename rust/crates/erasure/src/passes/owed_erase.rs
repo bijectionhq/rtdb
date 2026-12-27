@@ -193,8 +193,8 @@ async fn loss_coordinates(store: &UnitStore, database: Uuid) -> Result<Option<Fr
     })
 }
 
-/// Takes the instances of the ended database, whose mark is `closed`, out of the fence slot of `family`, and tells an operator
-/// of the legal holds among them that wait for a decision, or that the record of them failed.
+/// Takes the instances of the dropped database, whose mark is `closed`, out of the fence slot of `family`, and tells an operator
+/// of the retention holds among them that wait for a decision, or that the record of them failed.
 pub(super) async fn settle_slot(storage: &crate::ErasureStorage, database: Uuid, closed: &ClosedMark, family: Uuid) -> Result<()> {
     let wait = match closed.settle_instances(storage.store().as_ref(), family).await {
         Ok(record) => {
@@ -209,36 +209,6 @@ pub(super) async fn settle_slot(storage: &crate::ErasureStorage, database: Uuid,
     Ok(())
 }
 
-/// Whether a legal hold that the lost `database` left waits for the custodian: on its record or still in the slot of the family,
-/// or the record is missing or can not be read. A database without a birth record has no family whose slot it could stand in.
-pub(super) async fn holds_wait(store: &UnitStore, database: Uuid) -> Result<bool> {
-    use owed_erase_step::HoldAction;
-    let kept = match UnconfirmedHolds::of(store, database).await {
-        Ok(record) => record.map(|record| record.kept().next().is_some()),
-        Err(error) if error.fate().turn() == Turn::Stop => return Ok(true),
-        Err(error) => return Err(error),
-    };
-    match owed_erase_step::hold_action(kept) {
-        HoldAction::Wait => Ok(true),
-        HoldAction::CheckBirth => lineage_secrets::has_birth(store, database).await,
-        HoldAction::CheckSlot => {
-            let born = lineage_secrets::has_birth(store, database).await?;
-            let standing = born && ForkFence::stands(store, lineage_secrets::lineage_of(store, database).await?, database).await?;
-            Ok(owed_erase_step::slot_wait(born, standing))
-        }
-    }
-}
-
-/// Releases the holds of a lost database that the custodian decided about. The call that recorded the decision can have stopped
-/// before it did.
-async fn release_decided_holds(records: &CollectionRecords<'_>, database: Uuid) -> Result<()> {
-    let holds = records.loss_holds(database).await;
-    if holds.is_ok_and(|holds| owed_erase_w34_step::releases(holds.map(|holds| holds.decided()))) {
-        records.release_lost_holds(database).await?;
-    }
-    Ok(())
-}
-
 /// Tells an operator of an instance that a database without its masking mark still has in the fence slot of its family.
 async fn tell_standing_instance(storage: &crate::ErasureStorage, database: Uuid, born: bool) -> Result<()> {
     let store = storage.store().as_ref();
@@ -249,9 +219,9 @@ async fn tell_standing_instance(storage: &crate::ErasureStorage, database: Uuid,
 }
 
 /// Frees what a lost database left in the fence slot of its family. Each instance gates the writes of its descendants, its
-/// successor among them. So this waits for neither a root of the successor nor the decision about legal holds. The instance of
-/// a hold leaves the slot too, but its units stay gated from the record of the lost database until that decision
-/// ([`settle_slot`]).
+/// successor among them. So this does not wait for a root of the successor. The instance of a hold leaves the slot too, but its
+/// units stay gated from the record of the lost database until the cut of the loss names it
+/// ([`CollectionRecords::release_lost_pins`]).
 ///
 /// The End in `lost` comes first. Then every living relative is flagged with what the lost database never published. Then it is
 /// stored whether a commit above the end can have been answered, so whether somebody may have been told of a hold. Then the
@@ -262,7 +232,6 @@ async fn tell_standing_instance(storage: &crate::ErasureStorage, database: Uuid,
 pub(super) async fn settle_lost_issuer(storage: &crate::ErasureStorage, lost: LostEnd) -> Result<()> {
     let (store, database) = (storage.store().as_ref(), lost.db());
     let records = CollectionRecords::new(store);
-    release_decided_holds(&records, database).await?;
     let born = lineage_secrets::has_birth(store, database).await?;
     // Its disposal closed the mark before it forgot the family.
     if !born && records.fork_staging_closed(database).await? { return Ok(()); }
@@ -283,7 +252,15 @@ pub(super) async fn settle_lost_issuer(storage: &crate::ErasureStorage, lost: Lo
     };
     // Without its birth record nobody can name the slot of its family, which the disposal tells. The mark is closed all the same.
     if !born { return Ok(()); }
-    settle_slot(storage, database, &closed, lineage_secrets::lineage_of(store, database).await?).await
+    // A record that failed keeps the instances in the slot. The release of the lost pins writes it anew, and a later pass goes on.
+    match closed.settle_instances(store, lineage_secrets::lineage_of(store, database).await?).await {
+        Ok(_) => Ok(()),
+        Err(error) if error.fate().turn() == Turn::Stop => {
+            tracing::warn!(%database, code = %error.code.name, "The record of the pins that a lost database left failed, so its cut can not name them all");
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
 }
 
 /// Refuses to admit the disposal of the ended `database` while its masking mark is open, and tells an operator. A publisher that

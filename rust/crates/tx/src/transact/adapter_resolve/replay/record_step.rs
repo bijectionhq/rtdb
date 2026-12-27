@@ -16,13 +16,6 @@ pub(super) enum Placing {
     Refused,
 }
 
-#[cfg(verus_keep_ghost)]
-verus! {
-pub(crate) open spec fn bounded_sum(total: u64, more: u64) -> int {
-    if total + more <= u64::MAX { total + more } else { u64::MAX as int }
-}
-}
-
 /// Whether a premise may say what it does. `created` tells of the binding that it names whether this batch created it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (created is Some && (says_created ==> created == Some(true))),
@@ -63,13 +56,7 @@ pub(super) fn placing(same: bool, at_home: bool, to_home: bool) -> Placing {
     }
 }
 
-/// The copies counted so far and those of one more erase, as far as the count reaches.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == bounded_sum(total, more)))]
-pub(super) fn add_copies(total: u64, more: u64) -> u64 {
-    if more <= u64::MAX - total { total + more } else { u64::MAX }
-}
-
-/// Whether the losses of a record account for a copy step. Only a step that finishes names all its copies.
+/// Whether the copies that a record counts account for a copy step. Only a step that finishes names all its copies.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (finished is Some && finished->Some_0 <= counted),
 ))]

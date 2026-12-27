@@ -477,10 +477,6 @@ impl HeadAuthority for Trace {
 
 
     async fn lost_erases(&self, _db: Db) -> Result<crate::lifecycle::desk::LostErases> { Ok(Default::default()) }
-    async fn loss_holds(&self, _: Db) -> Result<Option<crate::lifecycle::desk::LossHolds>> { Ok(None) }
-    async fn decide_loss_holds(
-        &self, _: rtdb_reclaim_ledger::collection::AdmittedLossDecision,
-    ) -> Result<crate::lifecycle::desk::LossHoldsAnswer> { Ok(crate::lifecycle::desk::LossHoldsAnswer::NotOpen) }
     async fn restore_points(&self, _db: Db) -> Result<RestorePoints> {
         self.events.lock().push("points".into());
         Ok(RestorePoints {
@@ -1607,7 +1603,7 @@ async fn a_restore_runs_only_under_the_suspension_it_names_and_ends_it() {
         SuspensionId { database_id: db.0, writer_epoch: epoch, retry_key: key.to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") }, fence, None,
     ).unwrap();
     let order = |position| super::RestoreOrder {
-        statement: RestoreStatement { restored: db, basis: RestoreBasis::NoneStands {
+        statement: RestoreStatement { restored: db, basis: RestoreBasis::Suspension {
             writer_epoch: 3, retry_key: b"looked".to_vec(), fence: TerminalCut { position: 10, time_micros: Some(700) },
         } },
         ..restore_to(db, position, 1)
@@ -2405,7 +2401,7 @@ async fn declared_loss_births_the_successor_then_ends_the_lost_database() {
 
 fn stated() -> rtdb_cell_records::records::LossStated {
     rtdb_cell_records::records::LossStated {
-        holds: rtdb_cell_records::records::LossHolds::NoneKnown, stated_by: "operator.c1.alice".into(), stated_at_millis: 1_000,
+        stated_by: "operator.c1.alice".into(), stated_at_millis: 1_000,
     }
 }
 

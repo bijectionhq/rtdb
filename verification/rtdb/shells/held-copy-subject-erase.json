@@ -21,11 +21,11 @@
       "require": {
         "every judged held put checks attachment membership before its unit closures": "fn unerased\\([^\\n]*\\n\\s*let Write::Put \\{ table, row \\} = write else \\{ return Ok\\(\\(\\)\\) \\};\\s*let admitted = if table\\.is_retention_hold\\(\\) \\{ valid_held_attachments\\(row\\) \\} else \\{ !row\\.units\\.iter\\(\\)\\.any\\(\\|unit\\| is_held_unit\\(unit\\) \\|\\| is_held_preparation\\(unit\\) \\|\\| is_held_source\\(unit\\)\\) \\};\\s*if !admitted \\{ return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\); \\}\\s*unclosed\\(view, closing, &row\\.units, mutation\\)",
         "no copy is made of a version whose held unit an erase named, in its own batch or before it, and the erase goes on": "fn\\s*kept_copy\\([\\s\\S]*?let\\s*held:\\s*Vec<\\&Vec<u8>>\\s*=\\s*copy\\.units\\.iter\\(\\)\\.filter\\(\\|unit\\|\\s*is_held_unit\\(unit\\)\\)\\.collect\\(\\);\\s*let\\s*taken\\s*=\\s*match\\s*open_in_ledger\\(\\&held,\\s*\\|unit\\|\\s*if\\s*closing\\.contains\\(\\*unit\\)\\s*\\{\\s*Ok\\(true\\)\\s*\\}\\s*else\\s*\\{\\s*view\\.is_erased\\(unit\\)\\s*\\}\\)\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*=>\\s*false,\\s*Err\\(Barred::Closed\\(_\\)\\)\\s*=>\\s*true,\\s*Err\\(Barred::Unread\\(_\\)\\)\\s*=>\\s*return\\s*Err\\(Refusal::EvidenceUnavailable\\),\\s*\\};\\s*Ok\\(\\(!taken\\)\\.then_some\\(copy\\)\\)",
-        "both copying paths of an erase take their copy from the one function": "closed\\.push\\(ClosedVersion\\s*\\{\\s*source,\\s*image,\\s*database:\\s*None,\\s*ahead:\\s*false\\s*\\}\\);[\\s\\S]*?closed\\.push\\(ClosedVersion\\s*\\{\\s*source,\\s*image,\\s*database:\\s*Some\\(version\\.database\\),\\s*ahead:\\s*version\\.presence\\s*!=\\s*crate::submit::CopyPresence::Absent,\\s*\\}\\);[\\s\\S]*?let\\s*covered\\s*=\\s*covered\\(\\&closed,\\s*\\|version\\|\\s*hold\\.covers\\(\\&version\\.source\\.table,\\s*version\\.image\\)\\);\\s*losses\\.outside\\(\\(closed\\.len\\(\\)\\s*\\-\\s*covered\\.len\\(\\)\\)\\s*as\\s*u64\\);[\\s\\S]*?for\\s*ClosedVersion\\s*\\{\\s*source,\\s*image,\\s*database,\\s*ahead\\s*\\}\\s*in\\s*covered\\s*\\{\\s*let\\s*copy\\s*=\\s*kept_copy\\(view,\\s*hold,\\s*source,\\s*image,\\s*\\&closing,\\s*database\\)\\?;\\s*versions\\.push\\(held_account::Covered\\s*\\{\\s*taken:\\s*copy\\.is_none\\(\\),\\s*ahead,\\s*repeated:\\s*copy\\.as_ref\\(\\)\\.is_some_and\\(\\|copy\\|\\s*!held_keys\\.insert\\(copy\\.key\\(\\)\\)\\),\\s*\\}\\);\\s*found\\.push\\(copy\\);\\s*\\}[\\s\\S]*?let\\s*account\\s*=\\s*held_account::account\\(\\&versions\\);\\s*losses\\.copied\\(account\\.puts\\.len\\(\\)\\s*as\\s*u64\\s*\\+\\s*account\\.ahead\\);\\s*copies_ahead\\s*\\+=\\s*account\\.ahead;\\s*for\\s*_\\s*in\\s*0\\.\\.account\\.lost\\s*\\{\\s*losses\\.add\\(LossKind::NotCopied,\\s*\\&hold\\.id\\);\\s*\\}",
+        "both copying paths of an erase take their copy from the one function": "closed\\.push\\(ClosedVersion\\s*\\{\\s*source,\\s*image,\\s*database:\\s*None,\\s*ahead:\\s*false\\s*\\}\\);[\\s\\S]*?closed\\.push\\(ClosedVersion\\s*\\{\\s*source,\\s*image,\\s*database:\\s*Some\\(version\\.database\\),\\s*ahead:\\s*version\\.presence\\s*!=\\s*crate::submit::CopyPresence::Absent,\\s*\\}\\);[\\s\\S]*?let\\s*covered\\s*=\\s*covered\\(\\&closed,\\s*\\|version\\|\\s*hold\\.covers\\(\\&version\\.source\\.table,\\s*version\\.image\\)\\);[\\s\\S]*?for\\s*ClosedVersion\\s*\\{\\s*source,\\s*image,\\s*database,\\s*ahead\\s*\\}\\s*in\\s*covered\\s*\\{\\s*let\\s*copy\\s*=\\s*kept_copy\\(view,\\s*hold,\\s*source,\\s*image,\\s*\\&closing,\\s*database\\)\\?;\\s*versions\\.push\\(held_account::Covered\\s*\\{\\s*taken:\\s*copy\\.is_none\\(\\),\\s*ahead,\\s*repeated:\\s*copy\\.as_ref\\(\\)\\.is_some_and\\(\\|copy\\|\\s*!held_keys\\.insert\\(copy\\.key\\(\\)\\)\\),\\s*\\}\\);\\s*found\\.push\\(copy\\);\\s*\\}[\\s\\S]*?let\\s*account\\s*=\\s*held_account::account\\(\\&versions\\);\\s*retained_copies\\s*\\+=\\s*account\\.puts\\.len\\(\\)\\s*as\\s*u64\\s*\\+\\s*account\\.ahead;\\s*copies_ahead\\s*\\+=\\s*account\\.ahead;",
         "the judge refuses an erase whose held units do not stand beside their own units": "if view\\.has_open_ancestor\\(\\) \\|\\| !crate::erase::names_its_held_units\\(erase\\)\\s*\\|\\|",
-        "an erase whose hold names a standing unit that no closed version carries is refused before anything is counted or written, and any other such unit is told by its place": "let\\s*carried:\\s*BTreeSet<\\&\\[u8\\]>\\s*=\\s*closed\\.iter\\(\\)\\.flat_map\\(\\|version\\|\\s*\\&version\\.image\\.units\\)[\\s\\S]*?stands:\\s*\\*held\\s*==\\s*HeldUnit::Stands,\\s*carried:\\s*carried\\.contains\\(unit\\.as_slice\\(\\)\\),[\\s\\S]*?let\\s*unfound\\s*=\\s*held_account::met\\(\\&held_on\\(hold,\\s*\\&closed\\),\\s*MAX_UNFOUND\\)\\s*\\.map_err\\(\\|places\\|\\s*Refusal::HoldUnfound\\s*\\{\\s*mutation,\\s*places\\s*\\}\\)\\?;\\s*losses\\.unfound\\(unfound\\);[\\s\\S]*?let\\s*covered\\s*=\\s*covered\\(\\&closed,\\s*\\|version\\|\\s*hold\\.covers\\(\\&version\\.source\\.table,\\s*version\\.image\\)\\);\\s*losses\\.outside\\(\\(closed\\.len\\(\\)\\s*\\-\\s*covered\\.len\\(\\)\\)\\s*as\\s*u64\\);",
+        "an erase whose hold names a standing unit that no closed version carries is refused before anything is counted or written": "let\\s*carried:\\s*BTreeSet<\\&\\[u8\\]>\\s*=\\s*closed\\.iter\\(\\)\\.flat_map\\(\\|version\\|\\s*\\&version\\.image\\.units\\)[\\s\\S]*?stands:\\s*\\*held\\s*==\\s*HeldUnit::Stands,\\s*carried:\\s*carried\\.contains\\(unit\\.as_slice\\(\\)\\),[\\s\\S]*?held_account::met\\(\\&held_on\\(hold,\\s*\\&closed\\),\\s*crate::submit::MAX_UNFOUND\\)\\s*\\.map_err\\(\\|places\\|\\s*Refusal::HoldUnfound\\s*\\{\\s*mutation,\\s*places\\s*\\}\\)\\?;[\\s\\S]*?let\\s*covered\\s*=\\s*covered\\(\\&closed,\\s*\\|version\\|\\s*hold\\.covers\\(\\&version\\.source\\.table,\\s*version\\.image\\)\\);",
         "the judge refuses a hold that names no unit or a unit of another kind": "\\|\\|\\s*erase\\.hold\\.as_ref\\(\\)\\.is_some_and\\(\\|hold\\|\\s*!crate::erase::names_what_it_is_on\\(hold\\)\\)",
-        "the judge takes each owed copy once by its accounted place and checks every destination before emitting the puts": "found\\.push\\(copy\\);\\s*\\}\\s*let account = held_account::account\\(&versions\\);\\s*losses\\.copied\\(account\\.puts\\.len\\(\\) as u64 \\+ account\\.ahead\\);\\s*copies_ahead \\+= account\\.ahead;\\s*for _ in 0\\.\\.account\\.lost \\{ losses\\.add\\(LossKind::NotCopied, &hold\\.id\\); \\}\\s*let copies = account\\.puts\\.iter\\(\\)\\.map\\(\\|at\\| found\\.get_mut\\(\\*at\\)\\.and_then\\(Option::take\\)\\.ok_or\\(Refusal::EvidenceUnavailable\\)\\)\\s*\\.collect::<Result<Vec<Row>, _>>\\(\\)\\?;\\s*if !copies\\.is_empty\\(\\) \\{\\s*view\\.require_hold_destinations\\(copies\\.iter\\(\\)\\.map\\(Row::key\\)\\.collect\\(\\)\\)\\?;\\s*let table = retention_hold_definition\\(\\)\\.table;\\s*emitted\\.extend\\(copies\\.into_iter\\(\\)\\.map\\(\\|row\\| Write::Put \\{ table: table\\.clone\\(\\), row \\}\\)\\);"
+        "the judge takes each owed copy once by its accounted place and checks every destination before emitting the puts": "found\\.push\\(copy\\);\\s*\\}\\s*let account = held_account::account\\(&versions\\);\\s*retained_copies \\+= account\\.puts\\.len\\(\\) as u64 \\+ account\\.ahead;\\s*copies_ahead \\+= account\\.ahead;\\s*let copies = account\\.puts\\.iter\\(\\)\\.map\\(\\|at\\| found\\.get_mut\\(\\*at\\)\\.and_then\\(Option::take\\)\\.ok_or\\(Refusal::EvidenceUnavailable\\)\\)\\s*\\.collect::<Result<Vec<Row>, _>>\\(\\)\\?;\\s*if !copies\\.is_empty\\(\\) \\{\\s*view\\.require_hold_destinations\\(copies\\.iter\\(\\)\\.map\\(Row::key\\)\\.collect\\(\\)\\)\\?;\\s*let table = retention_hold_definition\\(\\)\\.table;\\s*emitted\\.extend\\(copies\\.into_iter\\(\\)\\.map\\(\\|row\\| Write::Put \\{ table: table\\.clone\\(\\), row \\}\\)\\);"
       }
     },
     {
@@ -91,19 +91,10 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/judge.rs"
+        "rust/crates/typed/src/submit.rs"
       ],
       "require": {
-        "an erase counts each standing copy it ends once under its hold, and a lift counts none": "if source\\.table\\.is_retention_hold\\(\\) && let Some\\(Value::Id\\(hold\\)\\) = source\\.row\\.as_ref\\(\\)\\.and_then\\(\\|copy\\| copy\\.columns\\.get\\(HOLD_ID\\)\\)\\s*&& !closing\\.contains\\(&hold_unit\\(hold\\)\\)\\s*&& overlay\\.stored\\(&source\\.table, &source\\.key\\)\\?\\.is_some_and\\(\\|standing\\| !standing\\.units\\.is_disjoint\\(&erase\\.units\\)\\)\\s*\\{\\s*ended_copies\\.entry\\(\\(source\\.table\\.clone\\(\\), source\\.key\\.clone\\(\\)\\)\\)\\.or_insert\\(\\(ordinal, hold\\.clone\\(\\)\\)\\);[\\s\\S]*?tallies\\.insert\\(ordinal, losses\\);[\\s\\S]*?if overlay\\.stored\\(table, key\\)\\?\\.is_none\\(\\) && let Some\\(losses\\) = tallies\\.get_mut\\(ordinal\\) \\{ losses\\.add\\(LossKind::Removed, hold\\); \\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed/src/held_losses.rs"
-      ],
-      "require": {
-        "a standing unit missing from all versions has a place in the refusal": "pub const MAX_UNFOUND: usize = [1-9][0-9_]*;",
-        "a list of held losses that its bound cuts tells how many lines it left out, and no debug output prints a hold": "impl std::fmt::Debug for HoldName \\{\\s*fn fmt\\([^\\n]*f\\.write_str\\(\"HoldName\\(\\.\\.\\)\"\\) \\}[\\s\\S]*?let\\s*unfound_omitted\\s*=\\s*unfound\\.len\\(\\)\\.saturating_sub\\(MAX_UNFOUND\\)\\s*as\\s*u64;\\s*unfound\\.truncate\\(MAX_UNFOUND\\);\\s*HeldLosses\\s*\\{\\s*counted:\\s*LossKind::ALL\\.into\\(\\),\\s*omitted:\\s*total\\s*\\-\\s*lines\\.len\\(\\)\\s*as\\s*u64,\\s*lines,\\s*copies:\\s*self\\.copies,\\s*outside:\\s*self\\.outside,\\s*unfound,\\s*unfound_omitted,\\s*digested:\\s*false,\\s*\\}"
+        "a standing unit missing from all versions has a place in the refusal": "pub const MAX_UNFOUND: usize = [1-9][0-9_]*;"
       }
     },
     {
@@ -111,7 +102,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
-        "a replayed record names the held losses of each of its erases and of nothing else, and a missing copy only under that erase's hold": "(?s)!tx\\.held_losses\\.is_empty\\(\\)\\s*\\|\\| tx\\.effects.*?let \\(at, lost\\) = losses\\.next\\(\\)\\.ok_or_else\\(invalid_record\\)\\?;.*?\\*at as usize != ordinal \\|\\| !lost\\.fits\\(erase\\.hold\\.as_ref\\(\\)\\).*?!erased\\.is_empty\\(\\) \\|\\| losses\\.next\\(\\)\\.is_some\\(\\).*?!tx\\.metadata\\.is_empty\\(\\) \\|\\| !tx\\.held_losses\\.is_empty\\(\\)"
+        "a replayed record counts copies only where one of its erases has a hold, and a refusal counts none": "(?s)\\|\\| tx\\.retained_copies != 0\\s*\\|\\| tx\\.effects.*?if tx\\.retained_copies != 0 && !ops\\.iter\\(\\)\\.any\\(\\|op\\| matches!\\(op, adapter::Mutation::Erase\\(erase\\) if erase\\.hold\\.is_some\\(\\)\\)\\) \\{\\s*return Err\\(invalid_record\\(\\)\\);.*?!tx\\.metadata\\.is_empty\\(\\) \\|\\| tx\\.retained_copies != 0"
       }
     },
     {
@@ -119,17 +110,7 @@
         "rust/crates/erase-ledger/src/purge_archive.rs"
       ],
       "require": {
-        "the stored receipt repeats the held losses of its ledger entry": "&& self\\.held_losses == entry\\.held_losses &&"
-      }
-    },
-    {
-      "paths": [
-        "rust/proto/data/submit.proto",
-        "rust/proto/data/evidence.proto",
-        "rust/crates/typed-memory/src/memory/submissions.rs"
-      ],
-      "forbid": {
-        "no answer to a commit names what its erase took from a hold": "(?i)held_?loss"
+        "the stored receipt counts the copies of its ledger entry": "&& self\\.evidence\\.held == entry\\.retained_copies &&"
       }
     },
     {
@@ -137,39 +118,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "the ledger notice of an erase repeats its record's held losses": "\\.with_held_losses\\(tx\\.held_losses\\.clone\\(\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/wire/data.rs"
-      ],
-      "require": {
-        "the wire reply of an erase prints no hold": "impl std::fmt::Debug for held_losses::Loss \\{\\s*fn fmt\\([^\\n]*\\n\\s*f\\.debug_struct\\(\"Loss\"\\)\\.field\\(\"kind\", &self\\.kind\\)\\.field\\(\"versions\", &self\\.versions\\)\\.finish_non_exhaustive\\(\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/family.rs"
-      ],
-      "require": {
-        "the stored record of an erase prints no hold": "impl std::fmt::Debug for held_erasure_losses::Line \\{\\s*fn fmt\\([^\\n]*\\n\\s*f\\.debug_struct\\(\"Line\"\\)\\.field\\(\"kind\", &self\\.kind\\)\\.field\\(\"versions\", &self\\.versions\\)\\.finish_non_exhaustive\\(\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/wire/adapter_bindings.rs"
-      ],
-      "require": {
-        "the wire generator derives no Debug for a held loss": "config\\.skip_debug\\(\\[\"\\.rtdb\\.data\\.v1\\.HeldLosses\\.Loss\"\\]\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/build.rs"
-      ],
-      "require": {
-        "the record generator derives no Debug for a held loss": "config\\.skip_debug\\(\\[\"\\.rtdb\\.tx\\.HeldErasureLosses\\.Line\"\\]\\);"
+        "the ledger notice of an erase repeats the count of copies of its record": "\\.with_retained_copies\\(tx\\.retained_copies\\)"
       }
     },
     {

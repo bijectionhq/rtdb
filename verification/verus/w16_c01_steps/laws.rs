@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{cut_rule_step, history_pin_slot_step, record_step, submit_step};
+use crate::{cut_rule_step, history_pin_slot_step, submit_step};
 use vstd::prelude::*;
 
 verus! {
@@ -61,21 +61,6 @@ proof fn a_tip_never_passes_its_commit(last: u64, commit: u64)
 proof fn a_smaller_batch_never_reaches_further(last: u64, commit: u64, later: u64, further: u64)
     requires last <= later, commit <= further,
     ensures submit_step::least(last, commit) <= submit_step::least(later, further),
-{
-}
-
-/// The copies of a record count the same whichever of its erases comes first, also at the end of the count.
-proof fn counted_copies_ignore_the_order(total: u64, one: u64, other: u64)
-    ensures
-        record_step::bounded_sum(record_step::bounded_sum(total, one) as u64, other)
-            == record_step::bounded_sum(record_step::bounded_sum(total, other) as u64, one),
-{
-}
-
-/// A step that the losses so far account for stays accounted for when another erase adds its own.
-proof fn a_later_erase_never_takes_a_copy_back(finished: u64, total: u64, more: u64)
-    requires finished <= total,
-    ensures finished <= record_step::bounded_sum(total, more),
 {
 }
 

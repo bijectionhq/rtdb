@@ -929,12 +929,12 @@
       ]
     },
     "w26_c18_held_account": {
-      "defect": "Exchanges ahead and lost counts.",
+      "defect": "Counts the new copies as those that stand ahead.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/judge/held_account.rs",
           "find": "        each_version_counts_once(versions@);\n    }\n    out\n",
-          "replace": "        each_version_counts_once(versions@);\n    }\n    Account { puts: out.puts, ahead: out.lost, lost: out.ahead }\n"
+          "replace": "        each_version_counts_once(versions@);\n    }\n    Account { ahead: out.puts.len() as u64, puts: out.puts }\n"
         }
       ],
       "expect": [
@@ -950,8 +950,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/judge/held_account.rs",
-          "find": "if standing.len() > 0 { Err(standing) } else { Ok(unfound) }",
-          "replace": "Ok(unfound)"
+          "find": "if standing.len() > 0 { Err(standing) } else { Ok(()) }",
+          "replace": "Ok(())"
         }
       ],
       "expect": [

@@ -771,6 +771,8 @@ pub fn node(
         cell: cell.clone(),
         pool: pool.clone(),
         acts: Arc::clone(&acts),
+        pool_acts: Arc::new(OnlyNode(Arc::clone(&acts))),
+        monotonic: Arc::clone(effects.monotonic()),
         registers: registers.clone(),
         memory: due_memory,
         log: log.clone(),
@@ -792,6 +794,21 @@ pub fn node(
         claims: Arc::default(),
     }));
     Node { acts, seats, due_runner, log, handle }
+}
+
+/// The acts of a pool whose only node this is.
+struct OnlyNode(Arc<LifecycleActs>);
+
+#[async_trait::async_trait]
+impl rtdb_cell::lifecycle::desk::ActDispatcher for OnlyNode {
+    async fn dispatch(
+        &self, _: &Pool, act: rtdb_cell::lifecycle::desk::LifecycleAct, _: &rtdb_cell_membership::dispatch::DispatchBudget,
+    ) -> Result<rtdb_cell_records::records::LifecycleOutcome> { self.0.act(act).await }
+    async fn read(
+        &self, _: &Pool, read: rtdb_cell::lifecycle::desk::LifecycleRead, _: &rtdb_cell_membership::dispatch::DispatchBudget,
+    ) -> Result<rtdb_cell::lifecycle::desk::LifecycleReadAnswer> { self.0.read(read).await }
+    async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
+    async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
 }
 
 pub fn registers() -> DueStore {

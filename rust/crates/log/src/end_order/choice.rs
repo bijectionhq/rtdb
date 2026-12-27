@@ -11,6 +11,8 @@ use vstd::prelude::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Deserialize)))]
 pub(super) enum Holds {
     Ordered(Statement),
+    /// The order names the root of the family and not this database.
+    Family {},
     Unbound,
 }
 
@@ -46,7 +48,7 @@ pub(super) enum Source {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == match holds {
-        Holds::Unbound => Source::Unordered,
+        Holds::Unbound | Holds::Family {} => Source::Unordered,
         Holds::Ordered(order) => match order.decision {
             Decision::Released { statement } => Source::Release {
                 statement, restore: order.restore,

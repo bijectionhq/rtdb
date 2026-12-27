@@ -139,12 +139,6 @@ pub struct Resumed {
     pub head: Standing,
 }
 
-/// The word of the owner of the legal holds that none stood while the suspension stood, for this database and no other.
-///
-/// A restore undoes commits, and a hold is a commit. RTDB cannot check the word and orders nothing without it.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct NoHoldStands(pub DatabaseId);
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RestoreDatabase {
     pub key: OrderKey,
@@ -152,7 +146,6 @@ pub struct RestoreDatabase {
     pub to: Standing,
     /// Keeps the undone head as a fork under this name. `None` discards it.
     pub keep_undone_as: Option<String>,
-    pub holds: NoHoldStands,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -203,6 +196,9 @@ pub struct DeleteDatabase {
     pub writer_epoch: u64,
     /// Gives up the owner counters that the database still owes. The order is refused without it while one is owed.
     pub owed_counters_abandoned: bool,
+    /// Also ends every database that was forked from this one, their forks included, under the same decision about the holds.
+    /// Each fork gives up the owner counters that it owes. One write decides about the whole tree.
+    pub cascade_forks: bool,
 }
 
 /// RTDB's record of the end of a database. It is not a signature.
@@ -279,7 +275,7 @@ impl AdminClient {
         messages::restored(order, told)
     }
 
-    /// Ends a suspended database for good. Its name serves nothing afterwards.
+    /// Ends a suspended database for good, and its forks where the order says so. Its name serves nothing afterwards.
     pub async fn delete_database(&self, order: &DeleteDatabase) -> Result<ErasureProof, Anomaly> {
         let message = messages::delete(order);
         let session = DatabaseSession::new(order.holds.dropped);

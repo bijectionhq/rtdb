@@ -113,8 +113,6 @@ verbs! {
     ReadSuspension,
     ListForks,
     Resume,
-    ReadLossHolds,
-    DecideLossHolds,
     CreateDatabase,
     DeleteDatabase,
     ForkDatabase,

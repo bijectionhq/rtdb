@@ -25,13 +25,6 @@ use rtdb_value::{
 
 pub(crate) mod proto {
     include!(concat!(env!("OUT_DIR"), "/rtdb.tx.rs"));
-
-    /// A hold's id tells that a person is under a hold, so a record logged whole prints none.
-    impl std::fmt::Debug for held_erasure_losses::Line {
-        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.debug_struct("Line").field("kind", &self.kind).field("versions", &self.versions).finish_non_exhaustive()
-        }
-    }
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

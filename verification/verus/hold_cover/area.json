@@ -32,14 +32,14 @@
     "proof::laws::no_version_is_copied_twice": "verification/verus/hold_cover/laws.rs"
   },
   "controls": {
-    "held_account_trades_lost_for_ahead": {
-      "defect": "The receipt claims a copy stands ahead when it has been lost.",
-      "mutate": [{"file": "rust/crates/typed/src/judge/held_account.rs", "find": "    out\n}", "replace": "    Account { puts: out.puts, ahead: out.lost, lost: out.ahead }\n}"}],
+    "held_account_trades_new_for_ahead": {
+      "defect": "The count of the copies that stand ahead is that of the new ones.",
+      "mutate": [{"file": "rust/crates/typed/src/judge/held_account.rs", "find": "    out\n}", "replace": "    Account { ahead: out.puts.len() as u64, puts: out.puts }\n}"}],
       "expect": [{"file": "rust/crates/typed/src/judge/held_account.rs", "function": "account", "category": "postcondition not satisfied"}]
     },
     "unmet_standing_promises_are_ignored": {
       "defect": "A missing unit that the hold says must stand no longer refuses the erase.",
-      "mutate": [{"file": "rust/crates/typed/src/judge/held_account.rs", "find": "if standing.len() > 0 { Err(standing) } else { Ok(unfound) }", "replace": "Ok(unfound)"}],
+      "mutate": [{"file": "rust/crates/typed/src/judge/held_account.rs", "find": "if standing.len() > 0 { Err(standing) } else { Ok(()) }", "replace": "Ok(())"}],
       "expect": [{"file": "rust/crates/typed/src/judge/held_account.rs", "function": "met", "category": "postcondition not satisfied"}]
     },
     "hold_loses_an_ordinary_attachment": {

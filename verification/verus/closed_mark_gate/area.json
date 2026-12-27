@@ -6,7 +6,7 @@
     "rust/crates/erasure/src/passes/owed_erase.rs",
     "rust/crates/lineage/src/lineage/unconfirmed_holds.rs",
     "rust/crates/erasure/src/passes/collector.rs",
-    "rust/crates/reclaim-ledger/src/collection/loss_holds.rs",
+    "rust/crates/reclaim-ledger/src/collection/lost_cut.rs",
     "rust/crates/erasure/src/passes/collection/disposal_evidence.rs"
   ],
   "flags": [

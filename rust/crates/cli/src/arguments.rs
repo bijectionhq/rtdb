@@ -54,7 +54,7 @@ OPERATOR is --trust FILE and either --identity-url URL --identity-ca FILE (the i
 (a PKCS#8 DER key; the certificate is not renewed).\n\
 An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P} (window_secs, tenant_grants), drop (writer_epoch, holds,\n\
 holds_read_after_quarantine, owed_counters_abandoned), fork\n\
-(tier, window_secs), restore (holds, keep_undone), move (to_pool), declare_loss (keepers, replaced, terminated, statement, confirmed, holds, retry_key),\n\
+(tier, window_secs), restore (statement, keep_undone), move (to_pool), declare_loss (keepers, replaced, terminated, statement, confirmed, retry_key),\n\
 route, set_history_window (window_secs, bounded by the pool's HistoryPolicy)\n\
 resolve, restore_points, pool_signer (pool), members (pool), settle_member (pool, node, instance, because),\n\
 read_pool_kek (pool) or rotate_pool_kek (pool, replaces); see `admin::Request`.\n\
@@ -73,18 +73,17 @@ the quarantine, which RTDB cannot check. A hold committed just before it is miss
 digest is refused, and so is one that names a digest for a database that is not quarantined.\n\
 A drop is refused while the database owes owner counters. Resume it and settle them, or send owed_counters_abandoned: true\n\
 to give them up.\n\
-restore undoes commits, and a legal hold is a commit. holds is what the owner of the holds decided, with the id of the\n\
-database: {\"restored\":DB,\"basis\":{\"standalone\":{\"last_commit\":N}}} for a standalone database, or the basis\n\
-{\"released\":{\"statement\":[32 bytes],\"last_commit\":N}} for holds that a signed statement released. RTDB cannot check it. Take\n\
-last_commit from restore_points before you look at the holds. If anything was committed since, the call is refused with\n\
+restore undoes commits. statement names the database by its id and what you looked at:\n\
+{\"restored\":DB,\"basis\":{\"standalone\":{\"last_commit\":N}}} for a standalone database. Take last_commit from restore_points\n\
+before you look at the data. If anything was committed since, the call is refused with\n\
 rtdb/head-moved: ask again and look again, or suspend a database that is written all the time. A suspended\n\
-database takes only {\"none_stands\":{\"writer_epoch\":E,\"retry_key\":[bytes],\"fence\":{\"position\":P,\"time_micros\":T}}}\n\
-with the values of its suspension receipt: no hold stood while that suspension stood, and the restore ends it.\n\
-RTDB refuses an operator restore of a managed database, including under suspension. Only its custodian may restore\n\
+database takes only {\"suspension\":{\"writer_epoch\":E,\"retry_key\":[bytes],\"fence\":{\"position\":P,\"time_micros\":T}}}\n\
+with the values of its suspension receipt, and the restore ends that suspension.\n\
+RTDB refuses an operator restore of a managed database, including under suspension. Only its owner may restore\n\
 it under a matching freeze. Control checks the immutable birth even after a fork, loss or regional replacement.\n\
 When a restore gave no answer, the same request can be sent again, unchanged. It cannot undo anything twice: a restore is a\n\
 commit itself, so once it landed, the request with its old N is refused with rtdb/head-moved. That refusal means that the\n\
-restore landed or that somebody committed. Then look at the data, and at the holds, before you order anything. Never only put\n\
+restore landed or that somebody committed. Then look at the data before you order anything. Never only put\n\
 the new last_commit into the request: that is another order, and it undoes everything that was committed since. If a request\n\
 or restore_points is refused with rtdb.multi/log-refused-busy, the\n\
 restore can still stand halfway. The database does not open then, and RTDB finishes the restore or takes it back by itself,\n\
@@ -104,15 +103,10 @@ Do not declare a database lost only because it is slow. One that can still be re
 silent for up to its hint_ttl_secs (30 s) plus the time of its start, and the call can wait for less. So wait longer than that\n\
 before you name a silent keeper, and name only one whose instance is terminated for good. The successor holds nothing\n\
 that was written after the surviving point. The declaration also ends the lost log for good. The\n\
-last part of the lost log and its keys stay until the owner of the holds decides about exactly this loss, with the call\n\
-DecideLossHolds of rtdb.cell.v1. The decision for a drop of the successor does not count. After 24 hours without one an alert\n\
-comes. Kept is not readable: no RTDB command reads these commits back, and a copy of the bucket or of a keeper's disk is\n\
-encrypted. After the decision their keys are destroyed. So if somebody needs the last commits, save them as readable data before\n\
-you declare the loss.\n\
-State what you found in holds: \"none_known\" when no hold is known that can cover commits after the surviving point, or\n\
-\"loss_accepted\" when one may, or when you cannot tell, and the loss is accepted all the same. RTDB does not check it, and it\n\
-releases nothing: only the later decision does. A call without it is refused, and the End keeps your answer, your principal\n\
-and the time.\n\
+last part of the lost log and its keys are destroyed once RTDB recorded what was lost: the version up to which the successor\n\
+goes on, and the ids of the retention pins that ended with the database. DatabaseEnd of rtdb.cell.v1 answers both. RTDB asks\n\
+nobody before that. No RTDB command reads the lost commits back, and a copy of the bucket or of a keeper's disk is encrypted.\n\
+So if somebody needs the last commits, save them as readable data before you declare the loss.\n\
 If the keepers of the segment before are lost for good as well, and no checkpoint covers its end, the call is refused. Then\n\
 name each member of that segment that is gone in replaced, a second list beside keepers, under a new key. Name them one by\n\
 one, and only after the cloud provider's own record shows for each that its instance is terminated and its store deleted. That\n\

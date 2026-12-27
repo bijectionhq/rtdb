@@ -58,13 +58,6 @@ proof fn a_retired_receipt_is_never_ordinary(resolution: bool, held_copies: bool
 {
 }
 
-/// Pairwise order of the operations is order of all of them.
-proof fn ascending_ordinals_are_transitive(first: Option<u32>, second: Option<u32>, third: Option<u32>)
-    requires outcome_step::ascends(first, second), outcome_step::ascends(second, third),
-    ensures outcome_step::ascends(first, third), !outcome_step::ascends(second, first),
-{
-}
-
 proof fn a_kept_page_is_also_gathered(leaves: usize, rows: usize, at_depth: bool, fits: bool)
     requires layout_step::kept_whole(leaves, rows, fits),
     ensures layout_step::gathered(leaves, at_depth, fits),

@@ -18,14 +18,6 @@ fn data_replacement_names_the_exact_prior<T>(issuer: u128, author: Option<u128>,
     }
 }
 
-fn a_complete_hold_report_requires_both_scans(ledger: bool, wakes: Option<bool>, found: usize, limit: usize) {
-    let whole = handle_step::hold_scan_complete(ledger, wakes);
-    let more = handle_step::more_holds(whole, found, limit);
-    assert(!more <==> (ledger && wakes == Some(true) && found <= limit));
-    let failed = handle_step::more_holds(false, 0, limit);
-    assert(failed);
-}
-
 proof fn bounded_search_is_by_unit(attached: bool, unnamed: Option<u64>)
     requires content_step::bounded(attached, unnamed),
     ensures

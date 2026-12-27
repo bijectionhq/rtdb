@@ -10,9 +10,8 @@ use rtdb_fold_persisted::history::held_copies_step::HeldCopiesStep;
 use rtdb_value::{coord::{LogCut, LogId}, id::Iid};
 
 use {
-    rtdb_typed::held_losses::{HeldLosses, LossRecord},
     rtdb_typed::submit::{Evidence, Head},
-    crate::family::{self, array, entity_id, entity_id_of, fields, fields_of, iid_of, interval, interval_of, kept_fields::{self, LossCounts}, placement, placement_of, proto, refusal::{adapter_refusal, adapter_refusal_of}, required, table_of, table_ref, timestamp_of, typed::{add_result, add_result_of, branch, branch_of, cancelled_deadline, cancelled_deadline_of, row_deadline, row_deadline_cancelled, row_deadline_cancelled_of, row_deadline_of}},
+    crate::family::{self, array, entity_id, entity_id_of, fields, fields_of, iid_of, interval, interval_of, placement, placement_of, proto, refusal::{adapter_refusal, adapter_refusal_of}, required, table_of, table_ref, timestamp_of, typed::{add_result, add_result_of, branch, branch_of, cancelled_deadline, cancelled_deadline_of, row_deadline, row_deadline_cancelled, row_deadline_cancelled_of, row_deadline_of}},
 };
 
 use super::*;
@@ -57,7 +56,7 @@ impl TransactionRecord {
             .map(|unit| dated_work::unit_from_message(unit, &receipt)).collect::<Result<_>>()?;
         let receipt_units = receipt_units_of(message.receipt_units_count, message.receipt_units)?;
         let ended_labels = ended_labels_of(message.ended_labels_count, message.ended_labels)?;
-        let held_losses = held_losses_of(family::listed(message.held_losses_count, message.held_losses, "the losses of the holds")?)?;
+        let retained_copies = required(message.retained_copies, "the copies that its erases made")?;
         let tx = ResolvedTransact {
             fingerprint: required(fingerprint, "a record's fingerprint")?.try_into()
                 .map_err(|_| family::invalid("A tx outcome record's fingerprint is not 32 bytes"))?,
@@ -66,7 +65,7 @@ impl TransactionRecord {
             dated_units,
             receipt_units,
             ended_labels,
-            held_losses,
+            retained_copies,
             effects: message.effects.into_iter().map(effect_of).collect::<Result<_>>()?,
             write_admission: None,
             wakeup_retirements: None,
@@ -128,41 +127,6 @@ fn ended_labels_of(count: Option<u64>, labels: Vec<Vec<u8>>) -> Result<BTreeSet<
         return Err(invalid_record());
     }
     Ok(labels.into_iter().collect())
-}
-
-fn held_losses_message(ordinal: u32, losses: &HeldLosses) -> proto::HeldErasureLosses {
-    let LossRecord { counted, lines, omitted, copies, outside, unfound, unfound_omitted, digested: _ } = losses.clone().into();
-    proto::HeldErasureLosses {
-        ordinal: Some(ordinal), counted, unfound,
-        omitted: Some(omitted), copies: Some(copies), outside: Some(outside), unfound_omitted: Some(unfound_omitted),
-        lines: lines.into_iter().map(|(hold, kind, versions)| proto::held_erasure_losses::Line {
-            hold: Some(hold), kind: Some(kind), versions: Some(versions),
-        }).collect(),
-    }
-}
-
-/// One encoding per map, as for the units: strictly ascending operations, each with its losses in their one form.
-fn held_losses_of(messages: Vec<proto::HeldErasureLosses>) -> Result<BTreeMap<u32, HeldLosses>> {
-    // One without an ordinal sorts below the first operation, and is refused below.
-    if !messages.is_sorted_by(|left, right| outcome_step::ordinals_ascend(left.ordinal, right.ordinal)) { return Err(invalid_record()); }
-    messages.into_iter().map(|message| {
-        let LossCounts { omitted, copies, outside, unfound_omitted } = kept_fields::losses(&message);
-        let record = LossRecord {
-            counted: message.counted,
-            omitted: required(omitted, "how many lines of an erase's losses are left out")?,
-            copies: required(copies, "the copies of an erase")?,
-            outside: required(outside, "the versions outside a hold")?,
-            unfound: message.unfound,
-            unfound_omitted: required(unfound_omitted, "how many unfound units are left out")?,
-            // Its own log names each hold itself.
-            digested: false,
-            lines: message.lines.into_iter().map(|line| Ok((
-                required(line.hold, "the hold of a loss")?, required(line.kind, "the kind of a loss")?,
-                required(line.versions, "the versions of a loss")?,
-            ))).collect::<Result<_>>()?,
-        };
-        Ok((required(message.ordinal, "the operation of an erase's losses")?, HeldLosses::try_from(record).map_err(|_| invalid_record())?))
-    }).collect()
 }
 
 pub(super) fn trust_message(edit: &rtdb_fold_persisted::history::TrustRevocations) -> proto::TrustRevocations {
@@ -254,11 +218,10 @@ fn encode_tx(tx: &ResolvedTransact, include_metadata: bool) -> Result<Vec<u8>> {
         dated_units: tx.dated_units().iter().map(dated_work::unit_message).collect(),
         receipt_units_count: outcome_step::declared_count(tx.receipt_units.len()),
         ended_labels_count: outcome_step::declared_count(tx.ended_labels.len()),
-        held_losses_count: outcome_step::declared_count(tx.held_losses.len()),
         receipt_units: tx.receipt_units.iter().cloned().collect(),
         ended_labels: tx.ended_labels.iter().cloned().collect(),
         recorded_request: Some(request.as_bytes().to_vec()),
-        held_losses: tx.held_losses.iter().map(|(ordinal, losses)| held_losses_message(*ordinal, losses)).collect(),
+        retained_copies: Some(tx.retained_copies),
     };
     recorded::encode_record(&tx.fingerprint, length, message.encoded_len(), write, |mut bytes| {
         message.encode(&mut bytes).ok()?;
@@ -1084,7 +1047,7 @@ mod tests {
                 reservation_guard: None, admission: None, decision: None,
                 cancelled_deadlines: Vec::new(),
             },
-            metadata, effects, receipt_units: Default::default(), ended_labels: Default::default(), held_losses: Default::default(), dated_units: Vec::new(), receipt_namespace: Some([1; 32]), admitted_at: Timestamp(20), census_moment: Timestamp(30),
+            metadata, effects, receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(), receipt_namespace: Some([1; 32]), admitted_at: Timestamp(20), census_moment: Timestamp(30),
             request: Some(request), adapter_frame: None, write_admission: None, wakeup_retirements: None, opened: Default::default(), appended: None,
         }
     }

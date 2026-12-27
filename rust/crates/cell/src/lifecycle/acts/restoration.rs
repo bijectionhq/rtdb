@@ -161,8 +161,8 @@ impl LifecycleActs {
     /// and carries the recorded [`RestoreReceipt`] (with cut proof and marker seal) in the outcome.
     /// A restore or a Resume left pending by an earlier call is ended first. When the restore was this order's, its receipt
     /// answers.
-    /// The order is judged under the turn, before anything is written: what it says of the legal holds must fit the head
-    /// it would undo, and a hosted caller must have begun the suspension that it ends ([`RestoreStatement::admit`]).
+    /// The order is judged under the turn, before anything is written: the last commit or the suspension it names must be that of
+    /// the head it would undo, and a hosted caller must have begun the suspension that it ends ([`RestoreStatement::admit`]).
     /// A refusal that no later attempt can escape is recorded under the order's key before it is answered
     /// ([`RestoreStatement::refused_for_good`]), so that a repeat hears for certain that nothing was undone.
     pub async fn restore(&self, db: Db, order: RestoreOrder) -> Result<LifecycleOutcome> {

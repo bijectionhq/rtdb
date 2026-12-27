@@ -178,9 +178,9 @@ impl DomainCollection {
     }
 
     pub async fn collect_parked(
-        &self, opener: &DatabaseOpener, pool: &PoolLog, db: Uuid, destroyed: &dyn rtdb_log::unread::DestroyedStores,
+        &self, opener: &DatabaseOpener, pool: &PoolLog, db: Uuid,
     ) -> Result<Collected> {
-        self.reach.collect_parked(&self.erasure(opener), pool, db, destroyed).await
+        self.reach.collect_parked(&self.erasure(opener), pool, db).await
     }
 
     pub async fn history_writer_needed(&self, opener: &DatabaseOpener, log: &DatabaseLog, head: &Versioned<Head>) -> Result<rtdb_erasure::HistoryWriter> {

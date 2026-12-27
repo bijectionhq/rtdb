@@ -2910,11 +2910,10 @@ async fn a_member_that_comes_back_before_the_end_is_written_refuses_the_loss() {
 }
 
 /// A loss that gave up two segments, each on keepers of its own. The End stands above the point where the successor starts,
-/// and only its control record says where that is. A log that cannot read that record names no start. The remains are gone
-/// only once every member of both segments is: the older segment holds acknowledged commits as well.
+/// and only its control record says where that is. A log that cannot read that record names no start.
 #[tokio::test(start_paused = true)]
-async fn a_loss_of_two_segments_names_its_start_and_is_gone_only_when_both_are() {
-    use crate::{lost_end::{LostEnd, LostSegment, Survivor}, unread::NoneDestroyed};
+async fn a_loss_of_two_segments_names_its_start_only_where_the_control_record_is_read() {
+    use crate::lost_end::{LostEnd, LostSegment, Survivor};
     use logkeeper_contract::{Ending, LossEvidence, Lsn, Record, RootBasis};
 
     let cell = CellId::new("cell").unwrap();
@@ -2970,15 +2969,6 @@ async fn a_loss_of_two_segments_names_its_start_and_is_gone_only_when_both_are()
     let line = log.loss_line(&ended).await.unwrap();
     assert_eq!(line.version(Lsn(0)).unwrap(), rtdb_value::coord::Version(100), "an imported database counts versions from its import on");
     assert_eq!(on(last, false).surviving(&ended, lost).await.unwrap().durable(), None, "without the record no start is made up");
-
-    assert!(!log.lost_segments_stored_nowhere(&ended, &NoneDestroyed).await.unwrap(), "silence proves nothing");
-    for one in [last, before] {
-        assert!(!log.lost_segments_stored_nowhere(&ended, &Shredded(one.to_vec())).await.unwrap(), "the other segment can come back");
-    }
-    let all = Shredded(members.clone());
-    assert!(log.lost_segments_stored_nowhere(&ended, &all).await.unwrap());
-    keepers.restart(before[0].keeper);
-    assert!(!log.lost_segments_stored_nowhere(&ended, &all).await.unwrap(), "a member that answers outranks its record");
 }
 
 /// The segments that `log` hands to a ledger that stores every row.

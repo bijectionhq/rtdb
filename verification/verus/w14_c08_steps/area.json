@@ -52,7 +52,6 @@
     "proof::outcome_step::admission_route": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
     "proof::outcome_step::extends_record": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
     "proof::outcome_step::label_length": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
-    "proof::outcome_step::ordinals_ascend": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
     "proof::outcome_step::lineage_mark_ok": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
     "proof::outcome_step::declared_count": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
     "proof::layout_step::owner": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
@@ -83,7 +82,6 @@
     "proof::laws::an_admitted_entry_stays_admitted_under_a_larger_limit": "verification/verus/w14_c08_steps/laws.rs",
     "proof::laws::published_versions_follow_their_seals": "verification/verus/w14_c08_steps/laws.rs",
     "proof::laws::a_retired_receipt_is_never_ordinary": "verification/verus/w14_c08_steps/laws.rs",
-    "proof::laws::ascending_ordinals_are_transitive": "verification/verus/w14_c08_steps/laws.rs",
     "proof::laws::a_kept_page_is_also_gathered": "verification/verus/w14_c08_steps/laws.rs",
     "proof::laws::the_next_cell_is_order_free": "verification/verus/w14_c08_steps/laws.rs",
     "proof::laws::literal_tags_read_back": "verification/verus/w14_c08_steps/laws.rs"
@@ -689,31 +687,14 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
-          "find": "    len == 0 || len == 32\n}\n\n/// Whether the losses",
-          "replace": "    len <= 32\n}\n\n/// Whether the losses"
+          "find": "    len == 0 || len == 32\n}\n\n/// A ledger has one partition",
+          "replace": "    len <= 32\n}\n\n/// A ledger has one partition"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
           "function": "label_length",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c08_outcome_ordinals_ascend": {
-      "defect": "Takes the losses of one operation twice.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
-          "find": "        (Some(before), Some(after)) => before < after,",
-          "replace": "        (Some(before), Some(after)) => before <= after,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
-          "function": "ordinals_ascend",
           "category": "postcondition not satisfied"
         }
       ]

@@ -12,10 +12,6 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> candidate <= held))]
 pub(super) fn raises_floor(candidate: u64, held: u64) -> bool { candidate > held }
 
-/// Whether a filter over `before` entries took one out.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> after == before))]
-pub(super) fn took_out(before: usize, after: usize) -> bool { before != after }
-
 /// Whether some of the `wanted` objects are not `answered` yet.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> wanted <= answered))]
 pub(super) fn still_seeks(answered: usize, wanted: usize) -> bool { answered < wanted }

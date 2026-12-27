@@ -1,11 +1,10 @@
 //! The one way to taint files for a rewrite: an erase steps a table's `last_erase`, which taints the files admitted
 //! before it. Its taints come with the erase ledger entry they owe.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use rtdb_fold_core::erasure::EraseMark;
 use rtdb_index::kept_total::KeptTotalIdentity;
-use rtdb_typed::held_losses::HeldLosses;
 use rtdb_value::{id::{Iid, TableRef}, timestamp::Timestamp, coord::Version};
 
 use super::CatalogEvent;
@@ -60,8 +59,8 @@ pub struct OwedNotice {
     purged_generations: rtdb_value::key_id::PurgedGenerations,
     custody_edep: Option<u64>,
     erase_ordinals: BTreeSet<u32>,
-    /// What each of the record's erases took from the holds, by its operation.
-    held_losses: BTreeMap<u32, HeldLosses>,
+    /// How many copies the record's erases made in `sys.held`.
+    retained_copies: u64,
     /// The place of each row the record's erases name, by its keyed digest.
     places: BTreeSet<(TableRef, Iid)>,
 }
@@ -72,7 +71,7 @@ impl ErasedRows {
         OwedNotice {
             rows: self, erase_by, requested_at, rows_owed: taint_step::leaves_rows_at_first(), part_of: None,
             kept_totals: BTreeSet::new(), purged_generations: Default::default(), custody_edep: None,
-            erase_ordinals: BTreeSet::new(), held_losses: BTreeMap::new(), places: BTreeSet::new(),
+            erase_ordinals: BTreeSet::new(), retained_copies: 0, places: BTreeSet::new(),
         }
     }
 
@@ -124,10 +123,10 @@ impl OwedNotice {
         self
     }
 
-    pub fn held_losses(&self) -> &BTreeMap<u32, HeldLosses> { &self.held_losses }
+    pub fn retained_copies(&self) -> u64 { self.retained_copies }
 
-    pub fn with_held_losses(mut self, losses: BTreeMap<u32, HeldLosses>) -> Self {
-        self.held_losses = losses;
+    pub fn with_retained_copies(mut self, copies: u64) -> Self {
+        self.retained_copies = copies;
         self
     }
 

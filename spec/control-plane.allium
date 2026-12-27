@@ -1597,7 +1597,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- A principal with the grant to create alone orders none of the others.
 -- ForkDatabase, RestoreDatabase, SuspendDatabase and ResumeDatabase are orders of the configured account under a retry key that the account chose. Their refusals speak of every attempt under that key, as those of a capability's orders do.
 -- ForkDatabase branches a whole database at a version that the caller names, under a name and an unused id that it names too. The child keeps its parent's audience, explicit ceilings and birth statement, and has no row deadline and no reaction. It needs no Attach.
--- RestoreDatabase and ResumeDatabase name the whole suspension that SuspendDatabase answered: its scope, its retry key and its fence. RestoreDatabase also needs the decision of the owner of the legal holds.
+-- RestoreDatabase and ResumeDatabase name the whole suspension that SuspendDatabase answered: its scope, its retry key and its fence. Neither carries a statement about legal holds: an administrator that has any decides about them before it orders a restore.
 -- An administrator that knows a suspension lifts it whoever began it, unless a Drop was ordered over it or a fence rebuild relies on it.
 -- An account credential carries no public cell lifecycle authority.
 -- An admitted Drop decodes its serving scope and checks its retry key and caller label length before lifecycle dispatch.
@@ -1657,6 +1657,13 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- Cell/DatabaseEnd states the same digest, and rtdb head-look prints it. An End of an ordered drop that shows no order is not signed.
 -- What is kept of a disposed database says that time, and whether its drop was ordered or RTDB ended a database that no name served.
 -- DeleteDatabase returns an ErasureProof containing the encoded Dropped reply and that same reply's recorded unreadability deadline.
+-- DeleteDatabase with cascade_forks ends the database and every database that descends from it, under the one hold decision of its order.
+-- The End of the root selects a drop record that says so, in one write. So the whole tree is decided or nothing is, and a repeat finds the same decision.
+-- The order is refused before that write while the pool of the root cannot answer for some member of the tree. Nothing has ended then.
+-- Each descendant is dropped after its parent, under a record that names the root and its decision. A dropped database admits no fork, so no fork is missed.
+-- The call answers only when every descendant has ended. If it stops before, its repeat goes on, and otherwise the due disposal of the root does, which waits for every fork of it anyway.
+-- An order for the tree of a root that was already dropped alone is refused, and so nobody widens a drop afterwards.
+-- The unpaid counters of a descendant are given up with it. A quarantined descendant, and one that another pool took over after the decision, keep the call and the disposal of the root waiting.
 
 -- Control opens cell accounts in the cell's region and residency regime as quota headroom requires.
 -- A member pool shares the cell's storage domain and runs in its own account's private VPC and ECS cluster in the cell region.
@@ -2128,12 +2135,10 @@ rule DeclareLostSealsAfterTheLeaseAndCleansUpOnNotLost {
     -- A rewind is finished from its receipt and the parked base, and no keeper of its segment is asked. The receipt keeps the fence. A finisher that reads fewer erases than the receipt names is refused.
     -- Open: a stamp's receipt keeps no fence. If its keepers are lost before its head is parked, the database stays hidden until a quorum is back. Nothing ends a restore whose receipt cannot be read.
     -- A receipt that cannot be read refuses every act on its restore before a keeper is asked, whether it names a rewind or a stamp.
-    -- What was written after the surviving point is not in the successor, also when a legal hold covers it. The operator states what they found about holds. RTDB records the answer with the principal and the time, and it releases nothing. Collection waits for a decision.
-    -- Once the successor is rooted or has ended, nothing else needs the lost database, and the owner of the legal holds has decided about exactly this loss, collection destroys the segment keys of the lost log. Without a decision they stay.
-    -- The decision comes through DecideLossHolds, and ReadLossHolds answers how it stands. Each needs an access bit of its own, which gives nothing else, in a grant that covers exactly the lost database, and a caller in its audience. The right to read decides nothing. No other access gives either, and the configured operator is refused. Until somebody decides, what is left stays. The birth record and the record of the loss stay for ever.
-    -- ReadLossHolds reports NothingLeft for an empty pass, which leaves the custodian's work open for a late claim.
-    -- SealedEmpty ends that work after both claims barriers and permanent disposal settlement for that loss, read before the still-empty record.
-    -- It grants no release and proves no physical destruction.
+    -- What was written after the surviving point is not in the successor. RTDB asks nobody about it: the declaration gives it up.
+    -- Once the successor is rooted or has ended and nothing else needs the lost database, a pass records the lost cut and then collection destroys the segment keys of the lost log.
+    -- The lost cut names the successor, the version up to which it continues the lost history, and the opaque ids of the pins that ended with the lost database, with whether that list is complete. DatabaseEnd tells it beside the signed end, unsigned, and leaves it out until it is recorded.
+    -- The birth record and the record of the loss stay for ever.
     -- A copy of the bucket or of a keeper's disk made before is ciphertext, which nobody can read after that.
     -- Kept is not readable: no RTDB command reads the kept commits back. Whoever needs them saves them as readable data before the declaration.
     when: LossDeclared(db)
@@ -2383,7 +2388,7 @@ rule AttachPublishesAReservedFork {
     -- Cell.Fork and Cell.DiscardFork decode the child, exact parent cut and its verified evidence, bounded filter, feed key, and retry key before lifecycle dispatch.
     -- Fork and PrepareFork reopen an existing child birth before checking whether the parent is suspended.
     -- A suspended or suspending parent refuses a fresh fork before staging a new child, while an existing reservation can still be attached under the child's identity.
-    -- A Drop of the parent ends none of its forks. A living fork is read, written, suspended, resumed and dropped as before, and a prepared one is attached or discarded.
+    -- A Drop of the parent ends none of its forks unless its order says so (cascade_forks). A living fork is read, written, suspended, resumed and dropped as before, and a prepared one is attached or discarded.
     -- The disposal of the parent waits until each of them is gone, and so do the records of the parent that a hosted caller lists its forks by.
     -- A parent cut uses an Exact batch seal checked at its authenticated physical position.
     -- A retired certified parent cut is refused before fork dispatch.

@@ -126,16 +126,6 @@ impl LifecycleActs {
             LifecycleAct::MarkMoved { name, db, to_pool, authority } => self.mark_moved(db, name.as_ref(), to_pool, &authority).await,
             LifecycleAct::EditHistoryWindow { db, window, .. } => self.edit_history_window(db, window).await,
             LifecycleAct::EditCensusRegister { db, declaration, .. } => self.edit_census_register(db, declaration).await,
-            LifecycleAct::DecideLossHolds { loss, decision } => {
-                let db = rtdb_store::register::Db(loss.database);
-                let custody = self.records.custody(&self.cell, db).await?;
-                let admitted = loss.admit(custody, decision).ok_or_else(|| Anomaly::from_code(
-                    rtdb_cell_records::errors::LOSS_EVIDENCE,
-                    format!("{db} requires its custodian's decision before disposal of loss remains"),
-                ))?;
-                crate::lifecycle::begun();
-                self.heads.decide_loss_holds(admitted).await.map(LifecycleOutcome::LossHolds)
-            }
             LifecycleAct::Extension { .. } => Err(rtdb_cell_records::extension::unsupported()),
             LifecycleAct::ClearQuarantine { db, seal, .. } => self.clear_quarantine(db, &seal).await,
             LifecycleAct::SealTerminal { db, evidence, .. } => return Ok(ActDispatch::SealTerminal(TerminalSeal { db, evidence })),

@@ -173,7 +173,7 @@ impl SubmitFrame {
             fingerprint: super::fingerprint::ordered_fingerprint(submission, &submission.submit, tag).map_err(|_| invalid_frame())?,
             outcome: BatchOutcome::Writes {
                 branch, writes: Vec::new(), bindings: Vec::new(), adds: Vec::new(), condition_adds: Vec::new(),
-                row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(), held_losses: Default::default(), rows_owed: 0, copies_ahead: 0, fit_denials: Vec::new(),
+                row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(), retained_copies: 0, rows_owed: 0, copies_ahead: 0, fit_denials: Vec::new(),
             },
         })
     }
@@ -333,7 +333,7 @@ fn applied_of(applied: proto::submit_frame::Writes) -> Result<BatchOutcome> {
     {
         return Err(invalid_frame());
     }
-    Ok(BatchOutcome::Writes { branch, writes, bindings: Vec::new(), adds, condition_adds, row_deadlines, cancelled, erasures, held_losses: Default::default(), rows_owed: 0, copies_ahead: 0, fit_denials })
+    Ok(BatchOutcome::Writes { branch, writes, bindings: Vec::new(), adds, condition_adds, row_deadlines, cancelled, erasures, retained_copies: 0, rows_owed: 0, copies_ahead: 0, fit_denials })
 }
 
 /// Whether an add changed a value without a write, a primary branch reports what did not fit, or results are out of order.

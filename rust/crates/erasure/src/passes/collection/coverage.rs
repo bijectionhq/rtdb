@@ -30,12 +30,6 @@ mod gaps;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod certified;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod leftover;
-
-/// Whether one of the positions `roots` lies past `end`, the point where the successor of a lost database starts.
-pub(super) fn leaves_past(end: u64, roots: &[u64]) -> bool { leftover::any_past(end, roots) }
 
 /// What the stored evidence says of a declared loss.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -70,7 +70,7 @@ pub(super) fn include_relative(prior: bool, settled: bool) -> bool {
 pub(super) struct Asked {
     /// Every line of the receipt is settled, and the receipt is published.
     pub(super) proved: bool,
-    /// A legal hold applies to what the issuer left, or nobody ruled on it yet.
+    /// The cut of the issuer's loss is not recorded yet, or no ending of the issuer is stored.
     pub(super) held: bool,
     /// Nothing that the issuer stored is left but the records of its erases, its log can not be read, every other database
     /// that an open line names has gone too, and the storage of every lost region that the family came from is stated destroyed.

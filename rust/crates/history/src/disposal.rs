@@ -140,15 +140,15 @@ mod tests {
 
     #[test]
     fn exemptions_never_spread_and_a_release_is_not_a_managed_restore() {
-        for op in [Operation::Restore, Operation::Drop, Operation::Loss] {
+        for op in [Operation::Restore, Operation::Drop] {
             assert!(Custody::Standalone.admits(op, Evidence::TargetOnly));
             assert!(!Custody::Managed.admits(op, Evidence::TargetOnly));
         }
         assert!(!Evidence::TargetOnly.covers_family_member());
         assert!(!Evidence::ParentEnd.covers_region());
         assert!(!Custody::Managed.admits(Operation::Restore, Evidence::Release));
-        assert!(Custody::Managed.admits(Operation::Loss, Evidence::Release));
-        assert!(!Custody::Managed.admits(Operation::Loss, Evidence::ParentEnd));
+        assert!(Custody::Managed.admits(Operation::Drop, Evidence::Release));
+        assert!(!Custody::Managed.admits(Operation::Restore, Evidence::ParentEnd));
     }
 
     #[test]

@@ -92,7 +92,8 @@ The caller writes the key down first, because only that key finds out what becam
 An error says whether any send of the order may have had an effect.
 
 A suspension is kept as it was answered: a resume, a restore and a delete are ordered over it.
-A restore and a delete also carry what the owner of the legal holds decided, about exactly one database.
+A delete also carries what the owner of the legal holds decided, and with `cascade_forks` it ends every fork of the database under that one decision.
+A restore carries no statement about holds.
 An answer about another database, name or key is not an answer.
 
 ### Narrowed tokens

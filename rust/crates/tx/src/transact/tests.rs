@@ -531,7 +531,7 @@ fn transaction_entries_use_one_schema_and_refuse_a_retired_descriptor() -> Resul
     let put = Effect::Delete { table: TableRef::new("app", "rows"), id: EntityId::Integer(1), valid: Interval::ALL, units: Default::default() };
     for effects in [vec![], vec![put]] {
         let tx = ResolvedTransact {
-            receipt_units: Default::default(), ended_labels: Default::default(), held_losses: Default::default(), dated_units: Vec::new(),
+            receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
             fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), receipt_namespace: None,
             effects: effects.clone(), admitted_at: Timestamp(30), census_moment: Timestamp(30),
             request: Some(request(b"key")), adapter_frame: None, write_admission: None, wakeup_retirements: None,
@@ -595,7 +595,7 @@ fn a_transaction_and_its_dedicated_turn_end_share_one_continuing_entry() -> Resu
     use rtdb_history::Entry;
 
     let tx = ResolvedTransact {
-        receipt_units: Default::default(), ended_labels: Default::default(), held_losses: Default::default(), dated_units: Vec::new(),
+        receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
         fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), receipt_namespace: None,
         effects: Vec::new(), admitted_at: Timestamp(30), census_moment: Timestamp(30),
         request: Some(request(b"key")), adapter_frame: None, write_admission: None, wakeup_retirements: None,
@@ -837,7 +837,7 @@ fn owner_custody_edep_is_canonical_and_required_on_the_matching_record() -> Resu
     );
 
     let mut tx = ResolvedTransact {
-        receipt_units: Default::default(), ended_labels: Default::default(), held_losses: Default::default(), dated_units: Vec::new(),
+        receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
         fingerprint: [9; 32], receipt: receipt(decoded.key.as_bytes()), metadata: Metadata::default(), receipt_namespace: None,
         effects: vec![Effect::Delete { table: TableRef::new("app", "notes"), id: EntityId::String("a".into()), valid: Interval::ALL, units: Default::default() }],
         admitted_at: Timestamp(30), census_moment: Timestamp(30), request: Some(recorded),
@@ -1414,7 +1414,7 @@ fn held_record(place: &[u8], key: &[u8], cell: rtdb_value::cell::Cell) -> Result
     let mut appended = MetadataSections::default();
     appended.row_addresses = Some(addresses);
     let tx = ResolvedTransact {
-        receipt_units: Default::default(), ended_labels: Default::default(), held_losses: Default::default(), dated_units: Vec::new(),
+        receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
         fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects: effects.clone(),
         receipt_namespace: None, admitted_at: Timestamp(30), census_moment: Timestamp(30), request: Some(request(b"key")),
         adapter_frame: None, write_admission: None, wakeup_retirements: None, opened: Default::default(), appended: Some(appended),
@@ -1436,7 +1436,7 @@ fn a_record_declaring_or_writing_a_typed_table_reads_the_registry_and_each_writt
     );
     let state = TransactState::new(head.clone(), Arc::clone(&budget));
     let tx = |effects: Vec<Effect>| TransactionRecord::Tx(ResolvedTransact {
-        receipt_units: Default::default(), ended_labels: Default::default(), held_losses: Default::default(), dated_units: Vec::new(),
+        receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
         fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects, receipt_namespace: None, admitted_at: Timestamp(30),
         census_moment: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, write_admission: None, wakeup_retirements: None, opened: Default::default(), appended: None,
     });
@@ -1726,7 +1726,7 @@ fn ordered_erase_replay(
     meta.install_text_epochs(key.clone(), place.clone(), PlaceEpochs::from_sources(before, None, sources)?);
     let head = head.with_meta(Arc::new(meta));
     let record = ResolvedTransact {
-        receipt_units: Default::default(), ended_labels: Default::default(), held_losses: Default::default(), dated_units: Vec::new(),
+        receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
         fingerprint: [9; 32], receipt, metadata: Metadata::default(), receipt_namespace: None,
         effects: vec![Effect::EraseVersions {
             table: table.clone(), id, iid, versions: vec![mark], ends_visible: false, kept_counts: Default::default(),
@@ -1832,7 +1832,7 @@ fn an_ordered_erase_replays_text_corrections_without_the_masked_versions() -> Re
         })]),
     )]))?);
     let record = TransactionRecord::Tx(ResolvedTransact {
-        receipt_units: Default::default(), ended_labels: Default::default(), held_losses: Default::default(), dated_units: Vec::new(),
+        receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
         fingerprint: [9; 32], receipt, metadata, effects, receipt_namespace: None, admitted_at: Timestamp(30),
         census_moment: Timestamp(30), request: Some(request(idempotency_key)), adapter_frame: None, write_admission: None, wakeup_retirements: None,
         opened: Default::default(), appended: None,
@@ -1863,7 +1863,7 @@ fn a_hold_release_has_a_hold_edit_and_a_transaction_batch() -> Result<()> {
     let entry_of = |metadata: Metadata| -> Result<rtdb_log::segment_log::Entry<rtdb_format::log_record::ContinuingRecord>> {
         let sections = metadata.sections(Timestamp(0), &head.snapshot().addresses())?;
         let tx = ResolvedTransact {
-            receipt_units: Default::default(), ended_labels: Default::default(), held_losses: Default::default(), dated_units: Vec::new(),
+            receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
             fingerprint: [9; 32], receipt: receipt(b"key"), metadata, effects: Vec::new(), receipt_namespace: None, admitted_at: Timestamp(30),
             census_moment: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, write_admission: None, wakeup_retirements: None, opened: Default::default(), appended: None,
         };
@@ -2136,7 +2136,7 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
     let mut metadata = Metadata::default();
     metadata.set_custody_edep(Some(next), &effects);
     let tx = TransactionRecord::Tx(ResolvedTransact {
-        receipt_units: Default::default(), ended_labels: Default::default(), held_losses: Default::default(), dated_units: Vec::new(),
+        receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
         fingerprint, receipt: Receipt { basis: Basis::new([1; 16], 3), ..receipt(request.key.as_bytes()) },
         metadata, receipt_namespace: Some(principal), effects,
         admitted_at: Timestamp(30), census_moment: Timestamp(30), request: Some(RecordedRequest::of(&request, Answered::Applied(Branch::Primary))?),
@@ -3500,7 +3500,7 @@ fn a_wakeup_retirement_rides_only_the_frameless_sources_retired_refusal() -> Res
     };
     let retired = Anomaly::from_code(Kind::Conflict(rtdb_value::error::ConflictKind::ReactionSourcesRetired).code(), "retired");
     let record = |outcome: Outcome, frame: Option<Vec<u8>>| ResolvedTransact {
-        receipt_units: Default::default(), ended_labels: Default::default(), held_losses: Default::default(), dated_units: Vec::new(),
+        receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
         fingerprint: [9; 32], receipt: Receipt { outcome, erasure: None, ..receipt(b"key") }, metadata: Metadata::default(),
         effects: Vec::new(), receipt_namespace: Some([1; 32]), admitted_at: Timestamp(30), census_moment: Timestamp(30),
         request: Some(request(b"key")), adapter_frame: frame, write_admission: None,

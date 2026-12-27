@@ -37,7 +37,6 @@
     "proof::laws::a_region_covers_its_members": "verification/verus/w29_c04_steps/laws.rs",
     "proof::laws::only_its_owner_rewinds_a_managed_database": "verification/verus/w29_c04_steps/laws.rs",
     "proof::laws::custody_only_takes_away": "verification/verus/w29_c04_steps/laws.rs",
-    "proof::laws::a_managed_loss_is_settled_for_its_region": "verification/verus/w29_c04_steps/laws.rs",
     "proof::laws::an_order_answers_one_fence": "verification/verus/w29_c04_steps/laws.rs"
   },
   "controls": {
@@ -76,12 +75,12 @@
       ]
     },
     "w29_c04_disposal_is_restore": {
-      "defect": "Takes the settlement of a loss for a restore.",
+      "defect": "Takes a drop for a restore.",
       "mutate": [
         {
           "file": "rust/crates/history/src/disposal_step.rs",
-          "find": "        Operation::Drop | Operation::Loss => false,\n",
-          "replace": "        Operation::Drop => false,\n        Operation::Loss => true,\n"
+          "find": "        Operation::Drop => false,\n",
+          "replace": "        Operation::Drop => true,\n"
         }
       ],
       "expect": [
@@ -97,8 +96,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/disposal_step.rs",
-          "find": "        Operation::Restore | Operation::Loss => false,\n",
-          "replace": "        Operation::Restore => true,\n        Operation::Loss => false,\n"
+          "find": "        Operation::Restore => false,\n",
+          "replace": "        Operation::Restore => true,\n"
         }
       ],
       "expect": [

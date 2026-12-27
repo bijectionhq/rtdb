@@ -27,7 +27,6 @@ pub enum Evidence {
 pub enum Operation {
     Restore,
     Drop,
-    Loss,
 }
 
 /// A visible single-process head. No quarantine, hidden restore or declared loss can stand here.
@@ -105,7 +104,7 @@ pub(crate) fn covers_member(evidence: Evidence) -> bool {
 pub(crate) fn is_restore(operation: Operation) -> bool {
     match operation {
         Operation::Restore => true,
-        Operation::Drop | Operation::Loss => false,
+        Operation::Drop => false,
     }
 }
 
@@ -113,7 +112,7 @@ pub(crate) fn is_restore(operation: Operation) -> bool {
 pub(crate) fn is_drop(operation: Operation) -> bool {
     match operation {
         Operation::Drop => true,
-        Operation::Restore | Operation::Loss => false,
+        Operation::Restore => false,
     }
 }
 

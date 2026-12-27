@@ -1,7 +1,6 @@
 //! Which access bit of an assigned chain admits which verb.
 //!
-//! An act stops, wakes, rewinds, ends or splits one database, reads its suspension, or reads or decides how the legal holds
-//! of a lost one stand. Each act has a bit of its own, and only a chain over exactly one database orders one. So a grant signed for a
+//! An act stops, wakes, rewinds, ends or splits one database, or reads its suspension. Each act has a bit of its own, and only a chain over exactly one database orders one. So a grant signed for a
 //! Resume permits no Drop, and coverage of the whole cell permits no act on anybody's database. A chain whose only right is to
 //! retire pools orders nothing of any database, whatever its access. The Verus area `lifecycle_access` proves all three.
 //! A name that a chain over one database binds begins with the id of that database, so two chains over different databases
@@ -35,11 +34,7 @@ pub(crate) const RESTORE: u16 = 0x200;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(crate) const DROP: u16 = 0x400;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(crate) const DECIDE_LOSS_HOLDS: u16 = 0x800;
-#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(crate) const SPLIT: u16 = 0x1000;
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(crate) const READ_LOSS_HOLDS: u16 = 0x2000;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(crate) const RAISE_FLOOR: u16 = 0x4000;
 /// The one right `RetirePool` in a set of rights.
@@ -76,10 +71,6 @@ pub enum AccessVerb {
     ReadSuspension,
     /// The end of a suspension that the caller's own order began.
     Resume,
-    /// The read of how the legal holds of a lost database stand. It decides nothing.
-    ReadLossHolds,
-    /// The decision about the legal holds of a lost database. It lets go what a hold can cover.
-    DecideLossHolds,
     /// Ask the writer to advance one database's history floor, subject to all live holds.
     RaiseFloor,
 }
@@ -113,9 +104,7 @@ pub open spec fn needed(verb: AccessVerb) -> (u16, u16) {
         AccessVerb::Resume => (0x100, 0x100),
         AccessVerb::Restore => (0x200, 0x200),
         AccessVerb::Drop => (0x400, 0x400),
-        AccessVerb::DecideLossHolds => (0x800, 0x800),
         AccessVerb::Split => (0x1000, 0x1000),
-        AccessVerb::ReadLossHolds => (0x2000, 0x2000),
         AccessVerb::RaiseFloor => (0x4000, 0x4000),
     }
 }
@@ -137,7 +126,7 @@ pub open spec fn held(rights: u16, bits: u16, verb: AccessVerb) -> bool {
 /// The verbs that touch one database that exists, and need a chain over exactly that one.
 pub open spec fn act(verb: AccessVerb) -> bool {
     verb is Suspend || verb is ReadSuspension || verb is Resume || verb is Restore || verb is Drop
-        || verb is ReadLossHolds || verb is DecideLossHolds || verb is Split || verb is RaiseFloor
+        || verb is Split || verb is RaiseFloor
 }
 
 /// A chain over the cell creates and forks. One over a single database orders the acts on it, each with its own bit, and
@@ -174,9 +163,7 @@ pub const fn admits(bits: u16, verb: AccessVerb) -> bool {
         AccessVerb::Resume => bits & RESUME != 0,
         AccessVerb::Restore => bits & RESTORE != 0,
         AccessVerb::Drop => bits & DROP != 0,
-        AccessVerb::DecideLossHolds => bits & DECIDE_LOSS_HOLDS != 0,
         AccessVerb::Split => bits & SPLIT != 0,
-        AccessVerb::ReadLossHolds => bits & READ_LOSS_HOLDS != 0,
         AccessVerb::RaiseFloor => bits & RAISE_FLOOR != 0,
     }
 }
@@ -186,7 +173,7 @@ pub const fn admits(bits: u16, verb: AccessVerb) -> bool {
 pub const fn is_act(verb: AccessVerb) -> bool {
     match verb {
         AccessVerb::Suspend | AccessVerb::ReadSuspension | AccessVerb::Resume | AccessVerb::Restore | AccessVerb::Drop
-        | AccessVerb::ReadLossHolds | AccessVerb::DecideLossHolds | AccessVerb::Split | AccessVerb::RaiseFloor => true,
+        | AccessVerb::Split | AccessVerb::RaiseFloor => true,
         AccessVerb::Read | AccessVerb::Write | AccessVerb::Feed | AccessVerb::Create | AccessVerb::Fork => false,
     }
 }

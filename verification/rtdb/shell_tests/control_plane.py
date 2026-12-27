@@ -509,11 +509,6 @@ class ControlPlaneShellTests(ShellCase):
              "String::deserialize(deserializer)?", "String::deserialize(deserializer).unwrap_or_default()"),
             ("the extension reader propagates both string and base64 errors",
              "STANDARD.decode(encoded).map_err(D::Error::custom)", "Ok(STANDARD.decode(encoded).unwrap_or_default())"),
-            ("an ended read needs both the database birth and its final audience",
-             "self.0.ended_audience(cell, db).await? else { return Ok(None) }",
-             "self.0.ended_audience(cell, db).await? else { return Ok(Some(binding)) }"),
-            ("an ended read needs both the database birth and its final audience",
-             "Ok(Some(DatabaseBinding { access, ..binding }))", "Ok(Some(binding))"),
         ):
             self.check_rejected_replacements("lifecycle-receipts", law, original, (replacement,))
 

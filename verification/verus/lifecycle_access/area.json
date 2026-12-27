@@ -1,5 +1,5 @@
 {
-  "summary": "Which access bit of an assigned chain admits which lifecycle verb. Suspend, ReadSuspension, Resume, Restore, Drop, ReadLossHolds, DecideLossHolds, RaiseFloor and Split each need a bit of their own, and a chain over exactly one database. No other right admits any of them, and a chain over the cell admits none. With Recover a chain over one database creates and forks it. That the Create names the id and the birth key of the chain is a source obligation of the shell lifecycle-receipts. The names that it binds begin with the id of its database, so two such chains never want one name. A chain over key ranges gets no lifecycle verb. A chain whose only right is to retire pools gets none either, whatever it covers.",
+  "summary": "Which access bit of an assigned chain admits which lifecycle verb. Suspend, ReadSuspension, Resume, Restore, Drop, RaiseFloor and Split each need a bit of their own, and a chain over exactly one database. No other right admits any of them, and a chain over the cell admits none. With Recover a chain over one database creates and forks it. That the Create names the id and the birth key of the chain is a source obligation of the shell lifecycle-receipts. The names that it binds begin with the id of its database, so two such chains never want one name. A chain over key ranges gets no lifecycle verb. A chain whose only right is to retire pools gets none either, whatever it covers.",
   "caller_sources": [
     "rust/crates/trust/src/access.rs",
     "rust/crates/trust/src/capability.rs",
@@ -25,9 +25,7 @@
     "proof::access_step::lifecycle_holds": "rust/crates/trust/src/access_step.rs",
     "proof::laws::the_right_to_retire_a_pool_orders_nothing_of_a_database": "verification/verus/lifecycle_access/laws.rs",
     "proof::laws::any_other_right_leaves_the_access_to_decide": "verification/verus/lifecycle_access/laws.rs",
-    "proof::laws::only_the_floor_bit_on_one_database_requests_retirement": "verification/verus/lifecycle_access/laws.rs",
-    "proof::laws::only_its_own_bit_decides_about_a_loss": "verification/verus/lifecycle_access/laws.rs",
-    "proof::laws::the_right_to_decide_about_a_loss_gives_nothing_else": "verification/verus/lifecycle_access/laws.rs"
+    "proof::laws::only_the_floor_bit_on_one_database_requests_retirement": "verification/verus/lifecycle_access/laws.rs"
   },
   "controls": {
     "the_right_to_retire_a_pool_orders_databases": {
@@ -188,23 +186,6 @@
         }
       ]
     },
-    "the_read_of_the_holds_decides": {
-      "defect": "A grant that was signed to read how the legal holds of a lost database stand also decides about them.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/access_step.rs",
-          "find": "        AccessVerb::DecideLossHolds => bits & DECIDE_LOSS_HOLDS != 0,",
-          "replace": "        AccessVerb::DecideLossHolds => bits & DECIDE_LOSS_HOLDS != 0 || bits & READ_LOSS_HOLDS != 0,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/access_step.rs",
-          "function": "admits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_grant_for_a_resume_drops": {
       "defect": "A grant that was signed to wake a database ends it.",
       "mutate": [
@@ -256,30 +237,13 @@
         }
       ]
     },
-    "recover_decides_about_a_loss": {
-      "defect": "A chain that may create and fork databases also decides that no legal hold covers what is left of a lost one.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/access_step.rs",
-          "find": "        AccessVerb::DecideLossHolds => bits & DECIDE_LOSS_HOLDS != 0,",
-          "replace": "        AccessVerb::DecideLossHolds => bits & DECIDE_LOSS_HOLDS != 0 || bits & RECOVER != 0,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/access_step.rs",
-          "function": "admits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_chain_over_the_cell_decides_about_every_loss": {
       "defect": "A chain over the whole cell decides about the loss of any database.",
       "mutate": [
         {
           "file": "rust/crates/trust/src/access_step.rs",
           "find": "        Reach::Cell => !is_act(verb) && admits(bits, verb),",
-          "replace": "        Reach::Cell => (!is_act(verb) || matches!(verb, AccessVerb::DecideLossHolds)) && admits(bits, verb),"
+          "replace": "        Reach::Cell => (!is_act(verb) || matches!(verb, AccessVerb::Drop)) && admits(bits, verb),"
         }
       ],
       "expect": [

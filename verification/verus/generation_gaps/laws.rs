@@ -1,5 +1,4 @@
 use crate::certified::{Certified, certifies, in_order, sealed};
-use crate::leftover::any_past;
 use crate::gaps::{gaps, holds, within};
 use vstd::prelude::*;
 
@@ -123,18 +122,6 @@ fn a_root_past_the_end_is_unknown_without_a_loss(evidence: &Certified, first: u6
     let held = evidence.through_held_end(first, end);
     assert(certifies(evidence.root, evidence.retired, evidence.packs@, at as int));
     assert(!checked && !held);
-}
-
-/// The root that the answer to a loss names holds the collection wherever the successor starts at or before the end.
-fn a_named_leftover_holds_the_collection(evidence: &Certified, live_through: u64, end: u64, start: u64, roots: &[u64], Ghost(i): Ghost<int>)
-    requires
-        start <= end,
-        0 <= i < roots@.len(),
-        evidence.root == Some(roots@[i]),
-{
-    let loss = evidence.through_loss(live_through, end);
-    let left = any_past(start, roots);
-    assert(loss.leftover is Some ==> left);
 }
 
 }

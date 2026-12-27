@@ -17,7 +17,7 @@ use rtdb_wire::told::reach::{reach, Reach};
 
 use crate::family::proto::{
     self, erase_units::Spared, hold_step::Command as HoldCommand, mutation::{BindingRef, Retract}, retract_bound, typed_index_def::{total::{Bound, Limit}, Total}, typed_valid_time, AdapterSubmission, BoundedAdd, CountRange, Cut, Effects,
-    Empty, EntityId, EraseUnits, FieldDelta, Guard, GuardedWrite, HeldErasureLosses, HoldRelease, HoldRetain, HoldStep, LegalHold, PutRow, RetractBound,
+    Empty, EntityId, EraseUnits, FieldDelta, Guard, GuardedWrite, HoldRelease, HoldRetain, HoldStep, LegalHold, PutRow, RetractBound,
     TableRef, TypedValidTime, Window, scoped_unique::Holder, Filter, Predicate, TypedTable, ValidSelect,
 };
 
@@ -71,14 +71,6 @@ pub(crate) struct DeltaFields {
 pub(crate) struct BindingFlags {
     pub(crate) must_exist: Option<bool>,
     pub(crate) attach_only: Option<bool>,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct LossCounts {
-    pub(crate) omitted: Option<u64>,
-    pub(crate) copies: Option<u64>,
-    pub(crate) outside: Option<u64>,
-    pub(crate) unfound_omitted: Option<u64>,
 }
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
@@ -226,16 +218,6 @@ pub(crate) fn delta(wire: &FieldDelta) -> DeltaFields {
 pub(crate) fn binding_flags(wire: &BindingRef) -> BindingFlags {
     let BindingRef { place: _, subject: _, proposed_unit: _, must_exist, descendant: _, attach_only } = wire;
     BindingFlags { must_exist: *must_exist, attach_only: *attach_only }
-}
-
-/// What an erase left to the holds: the numbers that its status tells years later.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-    out.omitted == wire.omitted, out.copies == wire.copies, out.outside == wire.outside,
-    out.unfound_omitted == wire.unfound_omitted,
-))]
-pub(crate) fn losses(wire: &HeldErasureLosses) -> LossCounts {
-    let HeldErasureLosses { ordinal: _, counted: _, lines: _, omitted, copies, outside, unfound: _, unfound_omitted } = wire;
-    LossCounts { omitted: *omitted, copies: *copies, outside: *outside, unfound_omitted: *unfound_omitted }
 }
 
 /// The range that a guard or a constraint of a request counts, every field as it was stored.

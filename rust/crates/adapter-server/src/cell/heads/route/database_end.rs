@@ -1,6 +1,7 @@
 //! The signed answer to how a database ended.
 
 use bytes::Bytes;
+use rtdb_reclaim_ledger::collection::{LostCut, PinsLost};
 use rtdb_adapter_api::evidence::database_end::{EndStatedByPool, SharedCut, StatedCause, birth_key_digest, sign_database_end};
 use rtdb_auth::AnswerRelease;
 use rtdb_cell::head_access::ended::{END_DISAGREES_TOTAL, EndAnswer, StatedEnd};
@@ -11,12 +12,28 @@ use rtdb_value::timestamp::Timestamp;
 use super::{BoundHeads, covers, reach_step::CellRead};
 use crate::cell::heads::address_step::end_micros;
 use crate::protocol::{Outcome as Reply, decode::cell::DecodedDatabaseEnd, gone, lifecycle::refusal};
-use crate::protocol::proto::{Empty, refusal::{GoneCause, Reason}};
+use crate::protocol::proto::{self, Empty, refusal::{GoneCause, Reason}};
+
+/// How a database ended: the envelope that the pool signed, and beside it, unsigned, what a loss lost.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct SignedEnd {
+    pub(crate) statement: Bytes,
+    pub(crate) lost_cut: Option<proto::LostCut>,
+}
+
+/// The log position of the cut stays inside. A caller knows versions only.
+fn wire_cut(cut: LostCut) -> proto::LostCut {
+    let LostCut { database: _, successor, end_at: _, end_version, sealed_at_end, pins_lost: PinsLost { pin_ids, complete } } = cut;
+    proto::LostCut {
+        successor_database_id: Bytes::copy_from_slice(successor.as_bytes()), end_version: Some(end_version.0), sealed_at_end,
+        pins_lost: Some(proto::PinsLost { pin_ids: pin_ids.iter().map(|id| Bytes::copy_from_slice(id)).collect(), complete }),
+    }
+}
 
 impl BoundHeads {
     /// What this pool states of how the database ended, as a signed envelope, and `None` while it lives. A capability hears
     /// it where a route question would tell it the end. A node that cannot report a contradiction signs nothing.
-    pub(crate) async fn database_end(&self, asked: DecodedDatabaseEnd) -> Reply<(Option<Bytes>, AnswerRelease)> {
+    pub(crate) async fn database_end(&self, asked: DecodedDatabaseEnd) -> Reply<(Option<SignedEnd>, AnswerRelease)> {
         let DecodedDatabaseEnd { database, birth_key, challenge } = asked;
         let access = &self.heads.access;
         let capability = self.principal.capability().ok_or(Reason::Unauthorized(Default::default()))?;
@@ -28,9 +45,9 @@ impl BoundHeads {
         let now = watch.wall.now();
         capability.check(now).map_err(|error| refusal(&error))?;
         let db = database.uuid();
-        let answer = access.stated_end(db, self.principal.tenant_member(), covers(capability, db, now), &birth_key)
+        let answer = access.stated_end(db, self.principal.tenant_member(), covers(capability, db, now), &birth_key, self.heads.footprint_inventory.as_ref())
             .await.map_err(|error| refusal(&error))?;
-        let (pool, statement) = match answer {
+        let (pool, end) = match answer {
             EndAnswer::Unknown => return Err(Reason::Unauthorized(Default::default())),
             EndAnswer::AskAgain(error) => {
                 if let Some(error) = error { tracing::warn!(database = %db, code = %error.code.name, "The head of a database could not be read for a signed end"); }
@@ -44,7 +61,7 @@ impl BoundHeads {
             EndAnswer::NotEnded { pool } => (pool, None),
             EndAnswer::Ended(stated) => {
                 let StatedEnd {
-                    pool, end, head_version, position, unreadable_by_micros, dropped_at_micros, ordered, recorded_at_millis,
+                    pool, end, head_version, position, unreadable_by_micros, dropped_at_micros, ordered, recorded_at_millis, lost_cut,
                 } = *stated;
                 let stated = EndStatedByPool {
                     cell: access.cell().to_owned(), pool: watch.serving_pool().to_owned(), database: db,
@@ -62,12 +79,13 @@ impl BoundHeads {
                     head_version, position, recorded_at: recorded_at_millis.map(|millis| Timestamp(end_micros(millis))),
                     challenge, observed_at: Timestamp(now.as_micros()),
                 };
-                (pool, Some(sign_database_end(stated, &signer).map_err(|error| refusal(&error))?.into()))
+                let statement = sign_database_end(stated, &signer).map_err(|error| refusal(&error))?.into();
+                (pool, Some(SignedEnd { statement, lost_cut: lost_cut.map(wire_cut) }))
             }
         };
         let pool = rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())
             .map_err(|_| Reason::Unauthorized(Default::default()))?;
         let release = watch.release_directory(&self.heads, self.renewed().await?, DirectoryRead::Route { pool: &pool, id: database.0, birth_key: &birth_key })?;
-        Ok((statement, release))
+        Ok((end, release))
     }
 }

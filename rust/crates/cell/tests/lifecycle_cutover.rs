@@ -324,10 +324,6 @@ impl HeadAuthority for FakeHeads {
     async fn append_history_window(&self, _db: Db, _window: Duration) -> Result<u64> { Ok(1) }
     async fn edit_census_register(&self, _db: Db, _declaration: CensusRegister) -> Result<()> { Ok(()) }
     async fn lost_erases(&self, _db: Db) -> Result<rtdb_cell::lifecycle::desk::LostErases> { Ok(Default::default()) }
-    async fn loss_holds(&self, _: Db) -> Result<Option<rtdb_cell::lifecycle::desk::LossHolds>> { Ok(None) }
-    async fn decide_loss_holds(
-        &self, _: rtdb_reclaim_ledger::collection::AdmittedLossDecision,
-    ) -> Result<rtdb_cell::lifecycle::desk::LossHoldsAnswer> { Ok(rtdb_cell::lifecycle::desk::LossHoldsAnswer::NotOpen) }
     async fn restore_points(&self, _db: Db) -> Result<RestorePoints> {
         Ok(RestorePoints {
             last_commit: Version(1),
@@ -1497,7 +1493,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_ends_only_the_sus
     assert_eq!(err.code.name, rtdb_value::error::SUSPENDED);
     assert!(heads.heads.lock()[&suspended_db].3.is_suspended());
 
-    let named = order(RestoreBasis::NoneStands {
+    let named = order(RestoreBasis::Suspension {
         writer_epoch: 1, retry_key: b"s".to_vec(), fence: TerminalCut { position: 5, time_micros: None },
     });
     let named_key = ReceiptKey { issued_at_millis: 4_030, principal: "alice".into(), key: "rest-named".into() };
@@ -1531,7 +1527,7 @@ async fn a_restore_that_is_refused_for_good_is_without_effect_on_every_repeat() 
         pool: Pool::new("p1"),
         db,
         target: TerminalCut { position, time_micros: None },
-        statement: RestoreStatement { restored: db, basis: RestoreBasis::NoneStands {
+        statement: RestoreStatement { restored: db, basis: RestoreBasis::Suspension {
             writer_epoch: 1, retry_key: named.to_vec(), fence: TerminalCut { position: 5, time_micros: None },
         } },
         sender: rtdb_cell_records::standing::SuspensionParty::caller("owner"),
@@ -2040,6 +2036,8 @@ fn due_harness_recording(
         cell: Cell::new("c1"),
         pool: Pool::new("p1"),
         acts: acts.clone(),
+        pool_acts: Arc::new(DirectDispatcher { acts: acts.clone(), dispatches: Mutex::default() }),
+        monotonic: rtdb_effects::system::effects().monotonic().clone(),
         registers: registers.clone(),
         memory: rtdb_budget::memory::MemoryBudget::new(1 << 20),
         log: test_pool_log(),

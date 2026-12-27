@@ -490,13 +490,9 @@ pub enum EraseStatusAnswer {
     IssuedByAncestor(Option<rtdb_value::coord::DatabaseId>),
 }
 
-/// The state of one erase, what it took from the holds and the head it was read at.
+/// The state of one erase and the head it was read at.
 pub struct EraseStatusRead {
     pub state: rtdb_typed::purge::ErasureState,
-    /// Absent where the erase's record counted nothing. For the service that erases, never for the caller or an app.
-    pub held_losses: Option<rtdb_typed::held_losses::HeldLosses>,
-    /// What can hold the erase, while it is pending.
-    pub holds: Option<crate::standing_holds::StandingHolds>,
     pub read_at: rtdb_value::coord::TimedCut,
     /// The signed births that lead from the database that was asked to the one that issued the erase, the nearest first. Empty
     /// where it issued the erase itself.
@@ -555,7 +551,7 @@ impl AdapterLifecyclePort<'_> {
 
     /// The state of the erase the batch at `position` recorded; a position not yet applied is refused not found, and so is
     /// one of this database's own line without that erase. A position that it inherited names the database that wrote it.
-    /// The held-copy count is read from the erase's own batch, and the held losses from its ledger entry or stored receipt.
+    /// The count of held copies is the one of the erase's ledger entry or stored receipt.
     /// The cut is the head the state was read at.
     pub async fn erase_status(
         &self, position: u64, ordinal: u32, cancellation: &CancellationToken,
@@ -1623,7 +1619,7 @@ impl HostedDatabase {
         if !can_be_recorded(position, current.basis.position()) {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is recorded at this position"));
         }
-        let recorded = match self.handle.recorded_erase(position, ordinal).await {
+        let retired = match self.handle.recorded_erase(position, ordinal).await {
             Err(error) if error.code == crate::errors::UNKNOWN_ERASURE => {
                 use rtdb_writer::cut_evidence::PositionHolder;
                 return match self.handle.writes.position_holder(position).await? {
@@ -1633,21 +1629,16 @@ impl HostedDatabase {
             }
             recorded => recorded?,
         };
-        let held_losses = recorded.held_losses;
-        if let Some(state) = recorded.retired {
-            return Ok(EraseStatusAnswer::Recorded(EraseStatusRead { state, held_losses, holds: None, read_at: current, births: Vec::new() }));
+        if let Some(state) = retired {
+            return Ok(EraseStatusAnswer::Recorded(EraseStatusRead { state, read_at: current, births: Vec::new() }));
         }
         let erased = rtdb_value::coord::Cut::new(current.basis.database_id(), position);
         let state = self.handle.erase_status(erased, &head).await?;
-        let holds = match &state {
-            rtdb_typed::purge::ErasureState::Pending { .. } => Some(self.handle.standing_holds(position, &head).await),
-            rtdb_typed::purge::ErasureState::Purged { .. } | rtdb_typed::purge::ErasureState::Unproven { .. } => None,
-        };
-        Ok(EraseStatusAnswer::Recorded(EraseStatusRead { state, held_losses, holds, read_at: current, births: Vec::new() }))
+        Ok(EraseStatusAnswer::Recorded(EraseStatusRead { state, read_at: current, births: Vec::new() }))
     }
 
-    /// The answer for an erase of the ancestor `issuer`, which can have ended. What can hold it is not looked for here, so a
-    /// pending answer has the same form whether a retention hold, a fork or only time stands in the way.
+    /// The answer for an erase of the ancestor `issuer`, which can have ended. A pending answer has the same form
+    /// whether a retention hold, a fork or only time stands in the way.
     async fn inherited_erase_status(
         &self, issuer: Option<rtdb_value::coord::DatabaseId>, position: u64, ordinal: u32, read_at: rtdb_value::coord::TimedCut,
     ) -> Result<EraseStatusAnswer> {
@@ -1656,8 +1647,8 @@ impl HostedDatabase {
             None => None,
         };
         Ok(match inherited {
-            Some(crate::adapter::InheritedErase { state, held_losses, births }) =>
-                EraseStatusAnswer::Recorded(EraseStatusRead { state, held_losses, holds: None, read_at, births }),
+            Some(crate::adapter::InheritedErase { state, births }) =>
+                EraseStatusAnswer::Recorded(EraseStatusRead { state, read_at, births }),
             None => EraseStatusAnswer::IssuedByAncestor(issuer),
         })
     }

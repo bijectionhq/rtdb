@@ -23,6 +23,7 @@ mod drop_judge_step;
 mod drop_park_step;
 mod end_run;
 pub mod equivocation;
+pub mod family;
 mod incident;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_answer;

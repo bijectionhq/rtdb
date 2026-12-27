@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{cut_step, ending_step, fork_page_step, loss_step, section_step, size_step};
+use crate::{cut_step, ending_step, fork_page_step, section_step, size_step};
 use vstd::prelude::*;
 
 verus! {
@@ -13,30 +13,6 @@ fn a_hidden_suffix_is_charged_at_the_next_visible_fork(prefix: u64, suffix: u64,
     let advanced = fork_page_step::finish_page(true, Some(next), visible.0, visible.1);
     assert(advanced == Some((fork_page_step::total(prefix, hidden.1) as u64, Some(next))));
     assert(visible.1 == 0);
-}
-
-/// M59. Both the decision and any accepted wire tag survive the reverse trip.
-fn a_told_basis_is_read_back(basis: loss_step::Basis, tag: i32) {
-    let written = loss_step::basis_number(basis);
-    let read = loss_step::basis_read(written);
-    assert(read == Some(basis));
-    if let Some(decoded) = loss_step::basis_read(tag) {
-        let canonical = loss_step::basis_number(decoded);
-        assert(canonical == tag);
-    } else {
-        assert(tag != 1 && tag != 2);
-    }
-}
-
-/// A statement, even an all-zero one, has a different width from either database identifier.
-fn a_digest_names_no_database(bytes: &[u8]) {
-    let database = loss_step::names_database(bytes);
-    let statement = loss_step::is_statement_digest(bytes);
-    assert(statement is Some <==> bytes@.len() == 32);
-    assert(database ==> statement is None);
-    if let Some(digest) = statement {
-        assert(!database && digest@ == bytes@);
-    }
 }
 
 /// The continuation and the last page together count every withheld name exactly once.

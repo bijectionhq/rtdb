@@ -29,10 +29,10 @@ proof fn refusal_evidence_and_outcome_agree(decision: Result<bool, u64>)
 {
 }
 
-proof fn missing_custody_is_distinct_from_explicit_zero(confirmed: bool, accepted: bool)
+proof fn missing_custody_is_distinct_from_explicit_zero(confirmed: bool)
     ensures
-        loss_step::suffix(confirmed, accepted, None).1 == loss_step::suffix(confirmed, accepted, Some(0)).1,
-        loss_step::suffix(confirmed, accepted, None).0[2] != loss_step::suffix(confirmed, accepted, Some(0)).0[2],
+        loss_step::suffix(confirmed, None).1 == loss_step::suffix(confirmed, Some(0)).1,
+        loss_step::suffix(confirmed, None).0[1] != loss_step::suffix(confirmed, Some(0)).0[1],
 {
 }
 

@@ -102,7 +102,8 @@ fn ordered_holds(dropped: Db, stored: Option<&DropRecord>, selected: &SelectedOr
         return OrderedHolds::Unknown;
     };
     match &stored.holds {
-        DropHolds::Unbound => OrderedHolds::Unknown,
+        // The drop of the root is judged for the whole family, and a descendant waits for that judgement as any branch does.
+        DropHolds::Unbound | DropHolds::Family { .. } => OrderedHolds::Unknown,
         DropHolds::Ordered(statement) if statement.dropped != dropped || !statement.evidence().covers_family_member() => OrderedHolds::Unknown,
         DropHolds::Ordered(statement) => match serde_json::to_string(statement) {
             Ok(decision) => OrderedHolds::Clear {

@@ -747,6 +747,7 @@ impl Cell {
         );
         let opened = rtdb_identity::issuer_records::StorageBinding::in_memory(DOMAIN);
         self.registers.control_records().bind_pool_domain(&pool, &opened).await?;
+        let pool_acts = Arc::new(rtdb_cell::agent::pool_acts::PoolActs::new(network.clone(), &identity, Arc::clone(effects.wall()))?);
         let agent = Agent::new(AgentParts {
             network,
             job_client: rtdb_identity::network_caps::bind(
@@ -766,6 +767,7 @@ impl Cell {
             addr,
             standing,
             store_admitted: watch::channel(true).1,
+            pool_acts,
             read_placement: None,
             views,
             options: AgentOptions {
@@ -1580,7 +1582,6 @@ impl Node {
                 rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
                 evidence,
                 rtdb_cell_records::records::LossStated {
-                    holds: rtdb_cell_records::records::LossHolds::NoneKnown,
                     stated_by: "operator.e2e.alice".into(),
                     stated_at_millis: 1_000,
                 },

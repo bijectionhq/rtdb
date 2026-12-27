@@ -385,10 +385,6 @@ mod restore_tests {
             keep_undone: None,
             suspension_retry_key: vec![9; 16].into(),
             fence_cut: Some(proto::NamedCut { database_id: to.database_id.clone(), position: Some(12), time_micros: None }),
-            holds: Some(proto::RestoreHolds {
-                restored_database_id: to.database_id.clone(),
-                decision: Some(proto::restore_holds::Decision::NoneStands(proto::restore_holds::NoneStands {})),
-            }),
             mode: proto::LifecycleMode::Order.into(),
         }).unwrap();
         let scope = proto::ServingScope::placed(reference.clone(), "p", "c");

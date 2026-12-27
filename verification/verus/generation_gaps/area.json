@@ -22,7 +22,6 @@
     "proof::certified::Certified::through_end": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
     "proof::certified::Certified::through_loss": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
     "proof::certified::Certified::through_held_end": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
-    "proof::leftover::any_past": "rust/crates/erasure/src/passes/collection/coverage/leftover.rs",
     "proof::laws::an_uncertified_position_is_named": "verification/verus/generation_gaps/laws.rs",
     "proof::laws::no_gap_means_that_everything_is_certified": "verification/verus/generation_gaps/laws.rs",
     "proof::laws::a_generation_is_covered_once": "verification/verus/generation_gaps/laws.rs",
@@ -31,8 +30,7 @@
     "proof::laws::a_held_end_owes_nothing": "verification/verus/generation_gaps/laws.rs",
     "proof::laws::a_loss_owes_nothing_above_its_durable_point": "verification/verus/generation_gaps/laws.rs",
     "proof::laws::a_root_past_the_end_of_a_loss_is_named": "verification/verus/generation_gaps/laws.rs",
-    "proof::laws::a_root_past_the_end_is_unknown_without_a_loss": "verification/verus/generation_gaps/laws.rs",
-    "proof::laws::a_named_leftover_holds_the_collection": "verification/verus/generation_gaps/laws.rs"
+    "proof::laws::a_root_past_the_end_is_unknown_without_a_loss": "verification/verus/generation_gaps/laws.rs"
   },
   "controls": {
     "the_rest_of_the_log_is_not_named": {
@@ -308,23 +306,6 @@
         {
           "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
           "function": "through_end",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_leftover_does_not_hold_the_collection": {
-      "defect": "A root past the start of the successor goes before anybody decided about legal holds.",
-      "mutate": [
-        {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/leftover.rs",
-          "find": "if roots[read] > end { return true; }",
-          "replace": "if roots[read] > end { return false; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/erasure/src/passes/collection/coverage/leftover.rs",
-          "function": "any_past",
           "category": "postcondition not satisfied"
         }
       ]

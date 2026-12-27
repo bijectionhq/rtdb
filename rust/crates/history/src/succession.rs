@@ -53,7 +53,7 @@ pub enum Owed {
     RouterRetirements,
     /// Copies under a retention hold whose erase is not closed.
     HeldCopies,
-    /// The custodian's decision about retention holds on the commits above the cut.
+    /// The bounds that a retention authority put on the commits above the cut.
     LogHolds,
     /// A place in the family's one hold-fence slot.
     FamilySlot,
@@ -137,7 +137,7 @@ pub enum Reason {
     ClaimEnds,
     /// The erase masks what it was about.
     Masked,
-    /// The custodian decides before the log is destroyed.
+    /// The custodian decides before the log of a lost region is destroyed.
     Custodian,
     /// The collection pass over the lost database frees it.
     Freed,
@@ -261,7 +261,9 @@ pub fn inherit(succession: Succession, owed: Owed) -> Fate {
         },
         Owed::LogHolds => match succession {
             Branch | Continue | Restore => Ended(NoneStands),
-            Loss | Region => Ended(Custodian),
+            // The cut of the loss names the lost pins, and their authority hears of them from it.
+            Loss => Ended(ClaimEnds),
+            Region => Ended(Custodian),
         },
         Owed::FamilySlot => match succession {
             Branch | Continue => Ended(ParentPays),

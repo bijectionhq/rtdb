@@ -14,12 +14,12 @@ pub open spec fn stored(edep: Option<u64>) -> u64 {
     match edep { None => 0, Some(value) => value }
 }
 
-pub open spec fn bits(confirmed: bool, accepted: bool, present: bool) -> [u8; 3] {
-    [bit_byte(confirmed), bit_byte(accepted), bit_byte(present)]
+pub open spec fn bits(confirmed: bool, present: bool) -> [u8; 2] {
+    [bit_byte(confirmed), bit_byte(present)]
 }
 
-pub open spec fn suffix(confirmed: bool, accepted: bool, edep: Option<u64>) -> ([u8; 3], u64) {
-    (bits(confirmed, accepted, edep is Some), stored(edep))
+pub open spec fn suffix(confirmed: bool, edep: Option<u64>) -> ([u8; 2], u64) {
+    (bits(confirmed, edep is Some), stored(edep))
 }
 
 pub open spec fn words(id: u128) -> (u64, u64) { ((id >> 64) as u64, id as u64) }
@@ -68,15 +68,15 @@ pub(crate) fn custody_word(edep: Option<u64>) -> u64 {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == bits(confirmed, accepted, present),
+    ensures out == bits(confirmed, present),
 ))]
-pub(crate) fn flags(confirmed: bool, accepted: bool, present: bool) -> [u8; 3] {
-    [flag(confirmed), flag(accepted), flag(present)]
+pub(crate) fn flags(confirmed: bool, present: bool) -> [u8; 2] {
+    [flag(confirmed), flag(present)]
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == suffix(confirmed, accepted, edep),
+    ensures out == suffix(confirmed, edep),
 ))]
-pub(crate) fn trailer(confirmed: bool, accepted: bool, edep: Option<u64>) -> ([u8; 3], u64) {
-    (flags(confirmed, accepted, edep.is_some()), custody_word(edep))
+pub(crate) fn trailer(confirmed: bool, edep: Option<u64>) -> ([u8; 2], u64) {
+    (flags(confirmed, edep.is_some()), custody_word(edep))
 }

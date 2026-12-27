@@ -21,7 +21,7 @@
     "rust/crates/lineage/src/lineage/fork_fence.rs",
     "rust/crates/reclaim-ledger/src/collection.rs",
     "rust/crates/reclaim-ledger/src/collection/late_writes.rs",
-    "rust/crates/reclaim-ledger/src/collection/loss_holds.rs",
+    "rust/crates/reclaim-ledger/src/collection/lost_cut.rs",
     "rust/crates/reclaim-ledger/src/collection/staged_payload.rs",
     "rust/crates/reclaim-ledger/src/held_answers.rs",
     "rust/crates/row-deadlines/src/ended_copies.rs",

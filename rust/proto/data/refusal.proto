@@ -491,9 +491,9 @@ message Refusal {
       // Read at least_position or after it. A restore names that version or a later
       // one, under a new retry key.
       CAUSE_CUT_BEFORE_FLOOR = 6;
-      // The database committed after its legal holds were looked at. Look at them
-      // again, and restore with that decision under a new retry key.
-      CAUSE_HOLD_DECISION_OUTDATED = 7;
+      // The database committed after the last commit that the restore names. Look
+      // at the database again, and name its last commit under a new retry key.
+      CAUSE_LAST_COMMIT_OUTDATED = 7;
       // The time in the retry key is ahead of the clock of the cell. Correct the
       // clock, then wait until that time. A new key can take its place only after
       // EFFECT_NOT_APPLIED: the clocks of two nodes differ, so another one can

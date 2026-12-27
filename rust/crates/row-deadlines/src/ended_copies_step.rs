@@ -1,4 +1,4 @@
-//! Listing, expiry searches and bounded wake scans for ended deadlines.
+//! Listing and expiry searches for ended deadlines.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -8,14 +8,6 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub open spec fn can_visit(left: usize, found: usize, most: usize) -> bool {
-    left > 0 && found != most
-}
-
-pub open spec fn next_slot(left: usize, found: usize, most: usize) -> Option<usize> {
-    if can_visit(left, found, most) { Some((left - 1) as usize) } else { None }
-}
-
 pub open spec fn keep_searching(scoped: bool, found: bool) -> bool {
     scoped || !found
 }
@@ -66,13 +58,6 @@ pub(crate) fn include_expiry(named: Option<bool>) -> bool {
 ))]
 pub(crate) fn visit_expiries(scoped: bool, found: bool) -> bool {
     !found || scoped
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == next_slot(left, found, most),
-))]
-pub(crate) fn take_slot(left: usize, found: usize, most: usize) -> Option<usize> {
-    if left == 0 || found == most { None } else { Some(left - 1) }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

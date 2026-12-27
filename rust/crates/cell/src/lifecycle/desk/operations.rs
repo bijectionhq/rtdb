@@ -85,21 +85,6 @@ impl LifecycleDesk {
         self.dispatcher.read(&pool, read, budget).await
     }
 
-    /// Hands a decision about the legal holds on a lost log's remains to a node of `pool`. It carries no receipt: the record
-    /// of the loss answers an exact repeat and refuses any other decision.
-    pub async fn decide_loss_holds(
-        &self, caller: &CallerScope, pool: &Pool, loss: LossNamed, decision: LossHoldDecision,
-    ) -> Result<LossHoldsAnswer> {
-        if caller.in_pool(pool, None) != CallerStep::Held {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::POOL_SCOPE, format!("Caller is not authorized to act on pool {pool}")));
-        }
-        let act = LifecycleAct::DecideLossHolds { loss, decision };
-        match self.dispatch(pool, act, &DispatchBudget::standard(&self.monotonic)).await? {
-            LifecycleOutcome::LossHolds(answer) => Ok(answer),
-            _ => Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The pool did not answer what became of the decision")),
-        }
-    }
-
     /// Refuses the birth of `db` with [`BIRTH_ENDED_UNBORN`] when the caller of `owner` reserved it with this `request` and it
     /// ended unborn. Any other order goes on and gets the answer that an id in use gives, so nobody learns of a birth that is
     /// not its own.

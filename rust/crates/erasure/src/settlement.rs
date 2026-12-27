@@ -56,8 +56,6 @@ fn purged(receipt: ArchivedPurge) -> ErasureState {
 pub struct RetiredErase {
     pub state: ErasureState,
     pub erase_ordinals: BTreeSet<u32>,
-    /// What each erase took from the holds, by its operation.
-    pub held_losses: BTreeMap<u32, rtdb_typed::held_losses::HeldLosses>,
 }
 
 /// What still speaks for an erase whose issuer may have ended.
@@ -113,8 +111,7 @@ impl<'a> ErasureRecords<'a> {
         let mut archived = archive.read(self.issuer, position).await?.ok_or_else(retirement::erase_retired)?;
         archived.evidence.retired = Some(Retirement { floor: retired.floor, digest: retired.digest });
         let erase_ordinals = std::mem::take(&mut archived.erase_ordinals);
-        let held_losses = std::mem::take(&mut archived.held_losses);
-        Ok(Some(RetiredErase { state: purged(archived), erase_ordinals, held_losses }))
+        Ok(Some(RetiredErase { state: purged(archived), erase_ordinals }))
     }
 
     /// What a relative of the issuer can still say of the erase at `position`. `None` where no erase was committed there, and where
@@ -138,11 +135,10 @@ impl<'a> ErasureRecords<'a> {
         if let Some(receipt) = self.receipt(position).await? { return Ok(Some(KeptErase::Receipt(receipt))); }
         let Some(marks) = self.marks else { return Ok(None) };
         let Some(record) = marks.unproven().read(self.issuer, position).await? else { return Ok(None) };
-        let UnprovenErase { erased, requested_at, target, erase_by, erase_ordinals, held_losses, missing } = record;
-        let held = rtdb_typed::held_losses::copies_of(&held_losses);
+        let UnprovenErase { erased, requested_at, target, erase_by, erase_ordinals, retained_copies: held, missing } = record;
         let may_remain = self.owed_since_the_last_word(position).await?;
         Ok(Some(KeptErase::Unproven(RetiredErase {
-            state: ErasureState::Unproven { erased, requested_at, target, erase_by, held, missing, may_remain }, erase_ordinals, held_losses,
+            state: ErasureState::Unproven { erased, requested_at, target, erase_by, held, missing, may_remain }, erase_ordinals,
         })))
     }
 
@@ -150,8 +146,7 @@ impl<'a> ErasureRecords<'a> {
         let Some(archive) = self.purge_archive() else { return Ok(None) };
         Ok(archive.read(self.issuer, position).await?.map(|mut archived| {
             let erase_ordinals = std::mem::take(&mut archived.erase_ordinals);
-            let held_losses = std::mem::take(&mut archived.held_losses);
-            RetiredErase { state: purged(archived), erase_ordinals, held_losses }
+            RetiredErase { state: purged(archived), erase_ordinals }
         }))
     }
 
@@ -250,7 +245,7 @@ impl<'a> ErasureRecords<'a> {
         let routers_at = record_at(routers.iter().map(|retirement| evidence.router_retired_at.get(retirement).copied().map(Timestamp)));
         PurgeFacts {
             erased, databases,
-            held: rtdb_typed::held_losses::copies_of(&entry.held_losses), backups, pages: evidence.patched,
+            held: entry.retained_copies, backups, pages: evidence.patched,
             derived: evidence.sketch_pages, sections: evidence.index_sections, settled: evidence.audits.passed_at().map(Timestamp),
             audited: &evidence.audited, routers: &routers, routers_at, kept_totals,
             family_mask_digest: Some(family_mask_digest),
@@ -300,7 +295,6 @@ impl<'a> ErasureRecords<'a> {
         }
         let receipt = ArchivedPurge {
             recovery_bucket: committed.entry().recovery_bucket.clone(), erase_ordinals: committed.entry().erase_ordinals.clone(),
-            held_losses: committed.entry().held_losses.clone(),
             erased, requested_at, observed, target, erase_by, evidence,
         };
         let pending = ErasureState::Pending {

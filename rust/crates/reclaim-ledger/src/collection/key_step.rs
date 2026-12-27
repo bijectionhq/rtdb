@@ -60,10 +60,10 @@ pub(crate) fn should_commit_log_tail(projected: u64) -> bool {
 
 /// Whether deleting a database's root register must also retire its staged payloads immediately.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (is_disposed && !loss_kept),
+    out <==> (is_disposed && !awaits_cut),
 ))]
-pub(crate) fn should_retire_disposed_payloads(is_disposed: bool, loss_kept: bool) -> bool {
-    is_disposed && !loss_kept
+pub(crate) fn should_retire_disposed_payloads(is_disposed: bool, awaits_cut: bool) -> bool {
+    is_disposed && !awaits_cut
 }
 
 /// Whether an already-present `LogKeysRetired` record agrees with the end position being recorded.

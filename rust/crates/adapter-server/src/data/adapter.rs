@@ -1601,7 +1601,7 @@ impl WriteCall {
                 if error.code == rtdb_database::errors::UNKNOWN_ERASURE { Reason::NoDecision(proto::Empty {}) } else { refusal_of(&error) }
             })?;
         use rtdb_database::serving::{EraseStatusAnswer, EraseStatusRead};
-        let EraseStatusRead { state, held_losses, holds, read_at, births } = match answered {
+        let EraseStatusRead { state, read_at, births } = match answered {
             EraseStatusAnswer::Recorded(read) => read,
             EraseStatusAnswer::IssuedByAncestor(issuer) => return Err(Reason::ErasureIssuedByAncestor(proto::refusal::ErasureIssuedByAncestor {
                 issuer_database_id: issuer.map(to_wire),
@@ -1624,9 +1624,7 @@ impl WriteCall {
                     erasure: rtdb_typed::submit::erasure_id(position, ordinal), erased, requested_at, observed, target, erase_by, evidence,
                 })?,
         };
-        let held_losses = held_losses.map(held_losses_to_wire);
-        let holds = holds.map(|holds| standing_holds_to_wire(holds, self.may_learn_names()));
-        Ok(EraseAnswer { status, held_losses, holds, issuer_lineage })
+        Ok(EraseAnswer { status, issuer_lineage })
     }
 
     /// The evidence of an answer read at `cut`, before its pool statement. The writer signed a tip at or past the cut after
@@ -1913,25 +1911,6 @@ fn refusal_of(error: &Anomaly) -> Reason {
 /// The refusal of a write that the writer answered with `error`.
 fn write_refused(error: &Anomaly) -> WriteRefused { WriteRefused::of(refusal_of(error), error) }
 
-/// The holds as one caller may see them. Without `named` each kind stands once and says neither an enrollment nor a name.
-fn standing_holds_to_wire(standing: rtdb_database::standing_holds::StandingHolds, named: bool) -> proto::EraseHolds {
-    use proto::erase_holds::{CensusName, Hold, Wake, census_name::Name, hold::Held};
-    use rtdb_database::standing_holds::{CensusEntry, StandingHold};
-    let mut holds: Vec<_> = standing.holds.into_iter().map(|hold| Hold { held: Some(match hold {
-        StandingHold::Wake { enrollment } => Held::Wake(Wake {
-            enrollment: named.then(|| bytes::Bytes::copy_from_slice(enrollment.as_bytes())),
-        }),
-        StandingHold::Census(entry) => Held::Census(CensusName {
-            name: named.then(|| match entry {
-                CensusEntry::Counter(counter) => Name::Counter(counter),
-                CensusEntry::Group(group) => Name::Group(group),
-            }),
-        }),
-    }) }).collect();
-    holds.dedup();
-    proto::EraseHolds { holds, more: Some(standing.more) }
-}
-
 fn answer_has_retained_cursor(answer: &rtdb_typed::read::TypedAnswer) -> bool {
     use rtdb_typed::query::Answer;
     match &answer.answer {
@@ -1983,22 +1962,6 @@ fn missing_line_to_wire(line: rtdb_typed::purge::MissingLine) -> proto::erase_un
         MissingLine::Resolutions => whole(Kind::Resolutions),
         MissingLine::LostRegion { region } => Line { kind: Kind::LostRegion as i32, database_id: None, region: Some(region) },
         _ => whole(Kind::Undated),
-    }
-}
-
-fn held_losses_to_wire(losses: rtdb_typed::held_losses::HeldLosses) -> proto::HeldLosses {
-    use rtdb_typed::held_losses::LossKind;
-    let kind = |kind: LossKind| match kind {
-        LossKind::NotCopied => proto::held_losses::Kind::NotCopied as i32,
-        LossKind::Removed => proto::held_losses::Kind::Removed as i32,
-    };
-    proto::HeldLosses {
-        counted: losses.counted().iter().copied().map(kind).collect(),
-        losses: losses.lines().iter().map(|line| proto::held_losses::Loss {
-            hold: bytes::Bytes::copy_from_slice(line.hold.as_bytes()), kind: kind(line.kind), versions: Some(line.versions),
-        }).collect(),
-        omitted: Some(losses.omitted()), copies: Some(losses.copies()), outside: Some(losses.outside()),
-        unfound: losses.unfound().to_vec(), unfound_omitted: Some(losses.unfound_omitted()), holds_digested: Some(losses.holds_digested()),
     }
 }
 
@@ -2227,30 +2190,6 @@ mod tests {
         }
         assert_eq!(refusal_work(None::<u8>, Some(2), Some(WorkRefusal::Other)), None);
         assert_eq!(refusal_work(Some(1), Some(2), Some(WorkRefusal::Other)), Some((1, 2)));
-    }
-
-    #[test]
-    fn a_caller_who_may_not_read_learns_the_kind_of_each_hold_and_no_name() {
-        use proto::erase_holds::{CensusName, Hold, Wake, hold::Held};
-        use rtdb_database::standing_holds::{CensusEntry, StandingHold, StandingHolds};
-
-        let standing = StandingHolds {
-            holds: [
-                StandingHold::Wake { enrollment: uuid::Uuid::from_u128(1) }, StandingHold::Wake { enrollment: uuid::Uuid::from_u128(2) },
-                StandingHold::Census(CensusEntry::Counter("rows".into())), StandingHold::Census(CensusEntry::Group("rows".into())),
-            ].into(),
-            more: true,
-        };
-        let kinds = vec![
-            Hold { held: Some(Held::Wake(Wake { enrollment: None })) }, Hold { held: Some(Held::Census(CensusName { name: None })) },
-        ];
-        assert_eq!(standing_holds_to_wire(standing.clone(), false), proto::EraseHolds { holds: kinds, more: Some(true) });
-        let named = standing_holds_to_wire(standing, true);
-        assert_eq!(named.holds.len(), 4);
-        assert!(named.holds.iter().all(|hold| match hold.held.as_ref().unwrap() {
-            Held::Wake(wake) => wake.enrollment.is_some(),
-            Held::Census(census) => census.name.is_some(),
-        }));
     }
 
     #[test]

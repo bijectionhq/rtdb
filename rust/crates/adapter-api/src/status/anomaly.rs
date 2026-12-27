@@ -593,7 +593,7 @@ mod tests {
         let raced = Anomaly::from_code(Code::new("rtdb/head-moved", Kind::Conflict(ConflictKind::HeadMoved)), "another seal won");
         assert_eq!(anomaly_refusal(&raced), None);
         assert!(matches!(reason_for_anomaly(&raced), Reason::Busy(busy) if busy.code == "rtdb/head-moved"));
-        let outdated = raced.with_remedy(Remedy::HoldDecisionOutdated);
+        let outdated = raced.with_remedy(Remedy::LastCommitOutdated);
         assert!(matches!(reason_for_anomaly(&outdated), Reason::InvalidRequest(request) if request.remedy.is_some()));
     }
 
@@ -736,7 +736,7 @@ mod tests {
             (Remedy::CutPastHead { greatest: None }, Repeat::AsItIs, Cause::CutPastHead, None, None),
             (Remedy::CutPastHead { greatest: Some(8) }, Repeat::AsItIs, Cause::CutPastHead, Some(8), None),
             (Remedy::RestorePastHead { greatest: 8 }, Repeat::WithOtherValues, Cause::RestorePastHead, Some(8), None),
-            (Remedy::HoldDecisionOutdated, Repeat::WithOtherValues, Cause::HoldDecisionOutdated, None, None),
+            (Remedy::LastCommitOutdated, Repeat::WithOtherValues, Cause::LastCommitOutdated, None, None),
             (Remedy::CutBeforeFloor { floor: 9 }, Repeat::WithOtherValues, Cause::CutBeforeFloor, None, Some(9)),
             (Remedy::KeyFromFuture, Repeat::AsItIs, Cause::KeyFromFuture, None, None),
             (Remedy::CursorUnusable, Repeat::WithOtherValues, Cause::CursorUnusable, None, None),

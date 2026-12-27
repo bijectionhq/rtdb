@@ -1214,8 +1214,8 @@ mod tests {
         for verb in [AccessVerb::Create, AccessVerb::Fork, AccessVerb::Drop, AccessVerb::Suspend] {
             assert!(admitted.admits_lifecycle(verb, now).unwrap(), "{verb:?} of the covered database");
         }
-        for verb in [AccessVerb::ReadSuspension, AccessVerb::Resume, AccessVerb::Restore, AccessVerb::ReadLossHolds,
-            AccessVerb::DecideLossHolds, AccessVerb::Split, AccessVerb::RaiseFloor] {
+        for verb in [AccessVerb::ReadSuspension, AccessVerb::Resume, AccessVerb::Restore,
+            AccessVerb::Split, AccessVerb::RaiseFloor] {
             assert!(!admitted.admits_lifecycle(verb, now).unwrap(), "{verb:?} needs its own bit");
         }
         assert!(admitted.covers_database(database, &[9]) && admitted.may_cover_database(database));
@@ -1293,7 +1293,7 @@ mod tests {
         let interval = Coverage::KeyRanges { ranges: vec![KeyRange::bounded(vec![1], vec![5]).unwrap()] };
         let worker = admit(interval.clone(), Access::SHAPE);
         assert!(!worker.admits_lifecycle(AccessVerb::Fork, now).unwrap());
-        let all = Access::from_bits(0x7fff).unwrap();
+        let all = Access::from_bits(0x57ff).unwrap();
         let db = Coverage::Database { id: [1; 16], birth_key: vec![2], labels: LabelCoverage::All };
         let writing = Access::READ.union(Access::WRITE);
         assert!(!admit(db.clone(), writing).admits_floor_request([1; 16], now).unwrap());
@@ -1305,7 +1305,7 @@ mod tests {
         assert!(keeper.admits_floor_request([1; 16], WallTime::from_micros(1_000)).is_err());
         for verb in [
             AccessVerb::Suspend, AccessVerb::ReadSuspension, AccessVerb::Resume, AccessVerb::Restore, AccessVerb::Drop,
-            AccessVerb::Split, AccessVerb::ReadLossHolds, AccessVerb::DecideLossHolds, AccessVerb::RaiseFloor,
+            AccessVerb::Split, AccessVerb::RaiseFloor,
         ] {
             assert!(!shell.admits_lifecycle(verb, now).unwrap(), "Recover admits no act: {verb:?}");
             for coverage in [Coverage::Cell, interval.clone()] {

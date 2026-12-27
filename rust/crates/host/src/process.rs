@@ -1235,12 +1235,12 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         attachments: Arc::new(attachments), addr: addr.clone(), standing: settings.standing,
         store_admitted: settings.store_admitted,
         options: agent_options,
+        pool_acts: lifecycle_acts,
         read_placement,
         views,
     }).await?;
     #[cfg(feature = "servers")]
     let _ = adapter.agent.set(Arc::downgrade(&agent));
-    agent.bind_pool_acts(&lifecycle_acts);
     #[cfg(feature = "servers")]
     {
         heads.access().install_owner_time_seats(agent.seats());

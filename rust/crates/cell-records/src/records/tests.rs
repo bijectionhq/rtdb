@@ -812,7 +812,7 @@ fn a_drop_record_without_its_scope_field_is_refused() {
 #[test]
 fn a_drop_record_without_its_hold_decision_is_refused() {
     assert!(serde_json::from_str::<DropRecord>(
-        r#"{"unreadable_by_micros":10,"origin":{"caller_label":[],"retry":null,"scope_epoch":null}}"#,
+        r#"{"unreadable_by_micros":10,"origin":{"caller_label":[],"retry":null,"scope_epoch":null,"cascade_forks":false}}"#,
     ).is_err());
 }
 

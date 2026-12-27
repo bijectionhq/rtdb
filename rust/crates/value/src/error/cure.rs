@@ -34,7 +34,7 @@ pub enum Remedy {
     /// version to which a restore still goes.
     CutBeforeFloor { floor: u64 },
     /// The database committed after the owner of its retention holds looked at them.
-    HoldDecisionOutdated,
+    LastCommitOutdated,
     /// The time in the retry key is ahead of the clock of the cell by more than the skew that it allows.
     KeyFromFuture,
     /// The cursor of a feed fits neither the feed nor the cut that the request names.
@@ -79,7 +79,7 @@ impl Remedy {
         match self {
             Self::PinSettled | Self::CutPastHead { .. } | Self::KeyFromFuture | Self::PredecessorMoved => Repeat::AsItIs,
             Self::PinEndTooEarly { .. } | Self::PageTokenExpired | Self::RestorePastHead { .. } | Self::CutBeforeFloor { .. }
-            | Self::HoldDecisionOutdated | Self::CursorUnusable | Self::RetentionTooLong { .. } | Self::BoundLowered
+            | Self::LastCommitOutdated | Self::CursorUnusable | Self::RetentionTooLong { .. } | Self::BoundLowered
             | Self::HoldsOverRestore { .. } => {
                 Repeat::WithOtherValues
             }

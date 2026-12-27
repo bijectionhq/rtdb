@@ -64,7 +64,7 @@ impl EndedAt {
     pub fn of(head_version: u64, position: u64, drop: Option<&DropRecord>, recorded_at_millis: i64) -> Self {
         let kept = ended_step::kept_drop(drop.map(|drop| DropFacts {
             unreadable_by: drop.unreadable_by_micros, admitted_at: drop.admitted_at_micros,
-            ordered: match drop.holds { DropHolds::Ordered(_) => true, DropHolds::Unbound => false },
+            ordered: match drop.holds { DropHolds::Ordered(_) => true, DropHolds::Family { .. } | DropHolds::Unbound => false },
         }));
         Self {
             head_version, position, recorded_at_millis,

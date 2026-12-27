@@ -124,36 +124,6 @@ pub(crate) fn who_only_retires_pools_orders_nothing(verb: Verb, reach: Reach, bi
     }
 }
 
-/// Everything else that a grant can hold, over the cell or over the database, does not decide about a loss.
-pub(crate) fn no_other_access_decides_about_a_loss(reach: Reach, rights: u16, bits: u16)
-    requires bits & 0x800 == 0,
-{
-    match needed(Verb::DecideLossHolds) {
-        Some(access) => {
-            let covers = lifecycle_admits(reach, rights, bits, access);
-            let holds = lifecycle_holds(rights, bits, access);
-            let out = gate(Verb::DecideLossHolds, covers, holds);
-            assert(out is Refused);
-        }
-        None => { assert(false); }
-    }
-}
-
-/// Nor does anything but the bit of the question tell how a loss stands. The right to decide does not.
-pub(crate) fn no_other_access_learns_of_a_loss(reach: Reach, rights: u16, bits: u16)
-    requires bits & 0x2000 == 0,
-{
-    match needed(Verb::ReadLossHolds) {
-        Some(access) => {
-            let covers = lifecycle_admits(reach, rights, bits, access);
-            let holds = lifecycle_holds(rights, bits, access);
-            let out = gate(Verb::ReadLossHolds, covers, holds);
-            assert(out is Refused);
-        }
-        None => { assert(false); }
-    }
-}
-
 /// Nobody seals a database for good without naming the children that take its rows.
 pub(crate) fn nobody_seals_a_terminal_without_children() {
     let access = needed(Verb::SealTerminal);
@@ -166,7 +136,7 @@ pub(crate) fn a_shaper_orders_only_a_copy_or_an_attach(verb: Verb, reach: Reach,
 {
     if let Some(access) = needed(verb) {
         assert(7u16 & 8u16 == 0 && 7u16 & 0x40u16 == 0 && 7u16 & 0x80u16 == 0 && 7u16 & 0x100u16 == 0 && 7u16 & 0x200u16 == 0
-            && 7u16 & 0x400u16 == 0 && 7u16 & 0x800u16 == 0 && 7u16 & 0x1000u16 == 0 && 7u16 & 0x2000u16 == 0) by (bit_vector);
+            && 7u16 & 0x400u16 == 0 && 7u16 & 0x1000u16 == 0) by (bit_vector);
         let out = lifecycle_admits(reach, rights, 7, access);
         assert(!out);
     }
@@ -180,9 +150,7 @@ pub open spec fn act_bit(verb: Verb) -> Option<u16> {
         Verb::Resume => Some(0x100u16),
         Verb::Restore => Some(0x200u16),
         Verb::Drop => Some(0x400u16),
-        Verb::DecideLossHolds => Some(0x800u16),
         Verb::Split => Some(0x1000u16),
-        Verb::ReadLossHolds => Some(0x2000u16),
         Verb::Create | Verb::Fork | Verb::DiscardFork | Verb::Attach | Verb::CopyAttach | Verb::SealTerminal => None,
     }
 }

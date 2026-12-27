@@ -1,7 +1,6 @@
 {
   "summary": "Pure decisions for the wire form of a loss, pages of forks, root sections, the end of a process, canonical sizes and cut times.",
   "caller_sources": [
-    "rust/crates/adapter-server/src/cell/lifecycle/loss_holds.rs",
     "rust/crates/adapter-server/src/cell/lifecycle/reads.rs",
     "rust/crates/fold-persisted/src/catalog/pages/section_sizes.rs",
     "rust/crates/host/src/driver.rs",
@@ -17,13 +16,6 @@
   ],
   "required_functions": {
     "proof::laws::a_field_charges_one_tag_then_its_name_and_value": "verification/verus/w21_c04_steps/laws.rs",
-    "proof::loss_step::names_database": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
-    "proof::loss_step::is_statement_digest": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
-    "proof::loss_step::same_cell": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
-    "proof::loss_step::basis_read": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
-    "proof::loss_step::basis_number": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
-    "proof::loss_step::above_end_number": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
-    "proof::loss_step::refusal_number": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
     "proof::fork_page_step::takes_more": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
     "proof::fork_page_step::passed_over": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
     "proof::fork_page_step::count_fork": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
@@ -54,8 +46,6 @@
     "proof::cut_step::from_local": "rust/crates/session/src/serving/multi/cut_step.rs",
     "proof::cut_step::micros": "rust/crates/session/src/serving/multi/cut_step.rs",
     "proof::laws::local_reads_preserve_the_cut_and_refusal": "verification/verus/w21_c04_steps/laws.rs",
-    "proof::laws::a_told_basis_is_read_back": "verification/verus/w21_c04_steps/laws.rs",
-    "proof::laws::a_digest_names_no_database": "verification/verus/w21_c04_steps/laws.rs",
     "proof::laws::a_cursor_hands_its_trailing_forks_on": "verification/verus/w21_c04_steps/laws.rs",
     "proof::laws::the_first_of_three_failures_stands": "verification/verus/w21_c04_steps/laws.rs",
     "proof::laws::a_failure_outranks_the_recorded_cause": "verification/verus/w21_c04_steps/laws.rs",
@@ -69,21 +59,6 @@
       "defect": "The caller loses the count of hidden forks before the cursor.",
       "mutate": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs","find":"        (passed_over(named_over, trailing), 0)","replace":"        (named_over, 0)"}],
       "expect": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs","function":"count_fork","category":"postcondition not satisfied"}]
-    },
-    "loss_accepts_another_cell": {
-      "defect": "A loss request can address a different cell.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs","find":"    requested == serving\n","replace":"    true\n"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs","function":"same_cell","category":"postcondition not satisfied"}]
-    },
-    "loss_reencodes_any_basis_as_read_to_end": {
-      "defect": "The second trip replaces a custody confirmation with a claim to have read through the end.",
-      "mutate": [{"file":"verification/verus/w21_c04_steps/laws.rs","find":"let canonical = loss_step::basis_number(decoded);","replace":"let canonical = loss_step::basis_number(loss_step::Basis::ReadToEnd);"}],
-      "expect": [{"file":"verification/verus/w21_c04_steps/laws.rs","function":"a_told_basis_is_read_back","category":"assertion failed"}]
-    },
-    "loss_drops_the_statement": {
-      "defect": "A complete release statement is discarded.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs","find":"    Some(digest)\n}","replace":"    None\n}"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs","function":"is_statement_digest","category":"postcondition not satisfied"}]
     },
     "a_field_omits_its_value": {
       "defect": "A full field name budget hides the overflow of a nonempty payload.",
@@ -539,23 +514,6 @@
           "file": "rust/crates/session/src/serving/multi/cut_step.rs",
           "function": "micros",
           "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c04_law_a_told_basis_is_read_back": {
-      "defect": "Reads the first number back as the other basis.",
-      "mutate": [
-        {
-          "file": "verification/verus/w21_c04_steps/laws.rs",
-          "find": "let read = loss_step::basis_read(written);",
-          "replace": "let read = loss_step::basis_read(if written == 1 { 2 } else { written });"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/w21_c04_steps/laws.rs",
-          "function": "a_told_basis_is_read_back",
-          "category": "assertion failed"
         }
       ]
     },

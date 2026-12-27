@@ -28,7 +28,6 @@
     "proof::witness_w34_step::live_generation": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w34_step.rs",
     "proof::owed_erase_w34_step::masked_above": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
     "proof::owed_erase_w34_step::unnamed_above": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
-    "proof::owed_erase_w34_step::releases": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
     "proof::owed_erase_w34_step::told_wait": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
     "proof::census_names_w34_step::holds_names": "rust/crates/erasure/src/passes/erasure/census_names/census_names_w34_step.rs",
     "proof::laws::a_page_that_goes_on_names_no_position": "verification/verus/w34_c09_steps/laws.rs",
@@ -237,23 +236,6 @@
         {
           "file": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
           "function": "unnamed_above",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w34_c09_owed_erase_releases": {
-      "defect": "An undecided hold is released.",
-      "mutate": [
-        {
-          "file": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
-          "find": "Some(decided) => decided,",
-          "replace": "Some(_) => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
-          "function": "releases",
           "category": "postcondition not satisfied"
         }
       ]

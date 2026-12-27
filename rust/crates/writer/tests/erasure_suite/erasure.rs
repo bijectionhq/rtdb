@@ -5659,8 +5659,8 @@ async fn late_fenced_upload_blocked_by_absent_keyring_tombstone_live_ring_hold_a
 
 /// Hot-epoch staging (unrun): after a declared loss whose successor is live (`is_disposed(L) == false`), an unheld
 /// hot-epoch `StagedPayloadKey` carrying a closed unit blocks erasure settlement (`ERASE_STAGING_HELD`) until
-/// collection retires it without waiting for the successor to end. Collection does so only after the decision about legal
-/// holds, and the erase stays blocked until then.
+/// collection retires it without waiting for the successor to end. Collection does so only after the cut of the loss is
+/// recorded, and the erase stays blocked until then.
 #[tokio::test]
 async fn declared_loss_retires_unheld_hot_epoch_staged_payloads_and_unblocks_erasure() {
     use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd, FinalRetirement, StagedPayloadKey};
@@ -5701,13 +5701,13 @@ async fn declared_loss_retires_unheld_hot_epoch_staged_payloads_and_unblocks_era
     let blocked = Collector::over(&cell.erasure(), cell.keeper_time(CHILD)).run_erasures(CHILD).await.unwrap_err();
     assert_eq!(blocked.code, rtdb_erasure::errors::ERASE_STAGING_HELD);
 
-    // Nobody decided about retention holds yet, so the payload key and the erase wait.
+    // The cut of the loss is not recorded yet, so the payload key and the erase wait.
     Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     assert_eq!(records.staged_payload_page(DATABASE, &mut rtdb_blob::ListingWalk::begin()).await.unwrap().unwrap().len(), 1);
     let blocked = Collector::over(&cell.erasure(), cell.keeper_time(CHILD)).run_erasures(CHILD).await.unwrap_err();
     assert_eq!(blocked.code, rtdb_erasure::errors::ERASE_STAGING_HELD);
 
-    // Once decided, collecting the lost database retires its unheld hot-epoch staged payload while CHILD stays live.
+    // Once it is, collecting the lost database retires its unheld hot-epoch staged payload while CHILD stays live.
     let end = logkeeper_contract::Head::End {
         end: logkeeper_contract::Lsn(at), root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty,
         last_masking: logkeeper_contract::Lsn(0),
@@ -5715,7 +5715,7 @@ async fn declared_loss_retires_unheld_hot_epoch_staged_payloads_and_unblocks_era
             successor: Some(rtdb_log::log_address::successor_ref(logkeeper_testkit::test_pool("pool"), CHILD)),
         },
     };
-    cell.logs.free_loss(rtdb_log::lost_end::LostEnd::checked(DATABASE, &end).unwrap()).await.unwrap();
+    cell.logs.record_loss(rtdb_log::lost_end::LostEnd::checked(DATABASE, &end).unwrap()).await.unwrap();
     Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     assert!(records.staged_payload_page(DATABASE, &mut rtdb_blob::ListingWalk::begin()).await.unwrap().unwrap().is_empty());
     assert!(records.retired_key_leases(DATABASE).await.unwrap().max_deadline().is_some());

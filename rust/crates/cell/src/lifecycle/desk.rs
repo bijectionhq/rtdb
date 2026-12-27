@@ -52,9 +52,6 @@ use rtdb_history::fork_scope::ForkScopeFilter;
 use crate::decide::LossEvidence;
 use super::drop_park_step::{OrderedScope, ordered_scope};
 use rtdb_cell_records::standing::{ResumeTarget, SuspensionId, SuspensionParty};
-pub use rtdb_reclaim_ledger::collection::{
-    AboveEnd, LossDecisionRefusal, LossHoldDecision, LossHoldState, LossHolds, LossHoldsAnswer, LossNamed, NoneStandsBasis,
-};
 pub use super::receipt_step::{
     AttachClaim, AttachReceipt, ExistingReceipt, FinishReceiptStep, ForkReceipt, OutsiderStep, ReceiptAdmissionStep, ReceiptRoute,
     UnseenOrder, admit_receipt_step, finish_receipt_step, freed_receipt, keeps_every_receipt, no_fork_step, nothing_recorded, outsider_step, unseen_order_step,
@@ -472,6 +469,7 @@ impl LifecycleRequest {
                 h.update(db.0.as_bytes());
                 json(&mut h, &record.origin.caller_label)?;
                 json(&mut h, &record.origin.scope_epoch)?;
+                json(&mut h, &record.origin.cascade_forks)?;
                 json(&mut h, &record.counters.abandoned)?;
                 json(&mut h, scope)?;
                 json(&mut h, lost)?;
@@ -700,11 +698,9 @@ pub enum LifecycleAct {
         /// The version of the lost head that the loss seal replaces.
         expected_version: u64,
         window: Duration, evidence: LossEvidence,
-        /// What the operator answered about legal holds, who it was and when. The End records it.
+        /// Who declared the loss, and when. The End records it.
         stated: rtdb_cell_records::records::LossStated },
     EditCensusRegister { name: DatabaseName, db: Db, declaration: CensusRegister },
-    /// Records a decision about the legal holds on what is left of a lost log. It seals nothing.
-    DecideLossHolds { loss: LossNamed, decision: LossHoldDecision },
     Extension { name: DatabaseName, db: Db, order: ExtensionPayload },
 }
 
@@ -730,7 +726,6 @@ impl LifecycleAct {
             | Self::DeclareLost { db, .. } | Self::EditCensusRegister { db, .. }
             | Self::Extension { db, .. } => Some(*db),
             Self::PrepareFork { child, .. } | Self::DiscardFork { child, .. } => Some(*child),
-            Self::DecideLossHolds { loss, .. } => Some(Db(loss.database)),
             Self::RetirePool { .. } => None,
         }
     }
@@ -742,7 +737,7 @@ impl LifecycleAct {
     pub const fn follows_pool_writer(&self) -> bool {
         match self {
             Self::RetirePool { .. } | Self::Create { .. } | Self::ClearQuarantine { .. } | Self::DeclareLost { .. }
-            | Self::DecideLossHolds { .. } | Self::Drop { scope: DropScope::Quarantined { .. }, .. } | Self::MovePool { .. }
+            | Self::Drop { scope: DropScope::Quarantined { .. }, .. } | Self::MovePool { .. }
             | Self::Adopt { .. } | Self::MarkMoved { .. } | Self::RefuseMove { .. } => false,
             Self::Fork { .. } | Self::PrepareFork { .. } | Self::Attach { .. } | Self::DiscardFork { .. }
             | Self::Drop { scope: DropScope::Ordinary, .. } | Self::Restore { .. } | Self::Suspend { .. } | Self::Resume { .. }
@@ -791,8 +786,6 @@ pub enum LifecycleRead {
     /// The databases born of `db` with an id above `after`, once a restore that hides its head is settled. A suspended or an
     /// ended database answers too, and nothing is woken.
     Forks { db: Db, after: Option<Db> },
-    /// The wait or decision about the declared loss of `db`.
-    LossHolds { db: Db },
 }
 
 /// What [`LifecycleRead::ReplayTerminal`] answers for a database.
@@ -821,7 +814,7 @@ impl LifecycleRead {
         match self {
             Self::Head { db } | Self::Basis { db } | Self::RestorePoints { db } | Self::RestoreTime { db, .. } | Self::ForkPoint { db }
             | Self::ReplayTerminal { db } | Self::ReplayRestore { db, .. } | Self::Suspension { db } | Self::LostErases { db }
-            | Self::Forks { db, .. } | Self::LossHolds { db } => Some(db),
+            | Self::Forks { db, .. } => Some(db),
             Self::ForkBirth { child, .. } => Some(child),
             Self::ForkTime { .. } => None,
         }
@@ -926,7 +919,6 @@ pub enum LifecycleReadAnswer {
     LostErases(LostErases),
     /// `None` before the database's birth.
     Forks(Option<ForksView>),
-    LossHolds(Option<LossHolds>),
 }
 
 impl LifecycleReadAnswer {
@@ -1021,6 +1013,8 @@ impl LifecycleDesk {
     }
 
     pub(crate) fn entropy(&self) -> &dyn bijection_effects::Entropy { self.entropy.as_ref() }
+    pub(super) fn monotonic(&self) -> &Arc<dyn bijection_effects::Monotonic> { &self.monotonic }
+    pub(super) fn dispatcher(&self) -> &dyn ActDispatcher { self.dispatcher.as_ref() }
 
     pub fn cell(&self) -> &Cell { &self.cell }
     pub fn records(&self) -> &ControlRecords { &self.records }

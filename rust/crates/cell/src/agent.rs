@@ -394,6 +394,8 @@ pub struct AgentParts {
     /// Whether the cell admits this node's build to write ([`crate::store_admission::StoreAdmission::admitted`]).
     pub store_admitted: Receiver<bool>,
     pub options: AgentOptions,
+    /// The acts of the whole pool. The new agent serves those of this node.
+    pub pool_acts: Arc<PoolActs>,
     pub read_placement: Option<Arc<rtdb_cell_membership::membership::agent::ObserveReadPlacement>>,
     /// The node's one cut-view opener, shared with its retained-history reads.
     pub views: crate::cut_views::CutViews,
@@ -428,6 +430,7 @@ struct DueWiring<'a> {
     databases: Arc<dyn WriterDatabases>,
     ownership: Arc<dyn rtdb_cell_due::due_runner::ShardOwnership>,
     register_disposal: Arc<ControlRegisterDisposal>,
+    pool_acts: Arc<PoolActs>,
     residency: &'a NodeServing,
     mover: &'a Arc<Mover>,
     presence: &'a NodePresence,
@@ -436,7 +439,7 @@ struct DueWiring<'a> {
 impl DueWiring<'_> {
     /// The node's due runner, and the unborn births that its executor sees.
     fn runner(self) -> Result<(Arc<DueRunner>, Arc<crate::lifecycle::awaited_births::AwaitedBirths>)> {
-        let Self { cell, pool, monotonic, wall, registers, log, databases, ownership, register_disposal, residency, mover, presence } = self;
+        let Self { cell, pool, monotonic, wall, registers, log, databases, ownership, register_disposal, pool_acts, residency, mover, presence } = self;
         let memory = Arc::clone(&databases.opener().settings().memory);
         let incidents = Arc::clone(databases.collection().incidents());
         let work = Arc::new(NodePoolDueWork::new(
@@ -444,8 +447,8 @@ impl DueWiring<'_> {
         ).with_family_peers(Arc::clone(mover)));
         let config = DueRunnerConfig::standard(log.clock_bounds())?;
         let executor = Arc::new(NodeDueExecutor::new(NodeDueParts {
-            cell: cell.clone(), pool: pool.clone(), acts: Arc::clone(residency.acts()), registers: registers.clone(),
-            memory, log, work, wall: Arc::clone(&wall), disposal: register_disposal, incidents,
+            cell: cell.clone(), pool: pool.clone(), acts: Arc::clone(residency.acts()), pool_acts,
+            monotonic: Arc::clone(&monotonic), registers: registers.clone(), memory, log, work, wall: Arc::clone(&wall), disposal: register_disposal, incidents,
         }));
         let awaited_births = Arc::clone(executor.awaited_births());
         let runner = Arc::new(DueRunner::new(DueRunnerParts {
@@ -460,7 +463,7 @@ impl Agent {
     pub async fn new(parts: AgentParts) -> Result<Arc<Self>> {
         let AgentParts {
             network, job_client, monotonic, wall, identity, registers, logs, databases, opened,
-            attachments, addr, standing, store_admitted, options, read_placement, views,
+            attachments, addr, standing, store_admitted, options, pool_acts, read_placement, views,
         } = parts;
         let pool = crate::peer::own_pool(&identity.scope())?;
         let writer_key: KeyDigest = identity.key().digest();
@@ -515,8 +518,9 @@ impl Agent {
         let exit = CancellationToken::new();
         let mover = Arc::new(Mover::new(network, identity, Arc::clone(&wall), residency.clone(), presence.clone(), asked_passes, options.drain_per_second, exit.clone())?);
         let pending_retirements = Arc::clone(databases.collection().pending_retirements());
+        pool_acts.install(residency.acts(), &presence);
         let (due_runner, awaited_births) = DueWiring {
-            cell: cell_id, pool, monotonic, wall, registers, log, databases, ownership, register_disposal,
+            cell: cell_id, pool, monotonic, wall, registers, log, databases, ownership, register_disposal, pool_acts,
             residency: &residency, mover: &mover, presence: &presence,
         }.runner()?;
         Ok(Arc::new(Self {
@@ -561,10 +565,6 @@ impl Agent {
     /// The jobs of this node's databases that no worker took.
     pub fn untaken_jobs(&self) -> &Arc<rtdb_maintenance::jobs::UntakenJobs> { &self.untaken_jobs }
     /// The placement-owner resolver the pool's fired-index check reads a row's slot through (SHARD-v2 R12).
-
-    pub fn bind_pool_acts(&self, acts: &PoolActs) {
-        acts.install(self.acts(), &self.presence);
-    }
 
     /// Advertises this node and waits until its pool is confirmed to have the media it opened. No other part of the node
     /// starts before this answers `true`; it answers `false` when it was cancelled first.

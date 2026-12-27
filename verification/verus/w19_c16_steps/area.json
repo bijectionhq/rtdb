@@ -49,8 +49,6 @@
     "proof::owed_erase_step::ledger_floor": "rust/crates/erasure/src/passes/owed_erase_step.rs",
     "proof::owed_erase_step::named_loss": "rust/crates/erasure/src/passes/owed_erase_step.rs",
     "proof::owed_erase_step::holds_pending": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-    "proof::owed_erase_step::hold_action": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-    "proof::owed_erase_step::slot_wait": "rust/crates/erasure/src/passes/owed_erase_step.rs",
     "proof::owed_erase_step::already_recorded": "rust/crates/erasure/src/passes/owed_erase_step.rs",
     "proof::derive_step::complete_row": "rust/crates/index/src/derive_step.rs",
     "proof::derive_step::key_end": "rust/crates/index/src/derive_step.rs",
@@ -558,40 +556,6 @@
         {
           "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
           "function": "holds_pending",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c16_owed_erase_hold_action": {
-      "defect": "Checks the slot instead of waiting for a kept hold.",
-      "mutate": [
-        {
-          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-          "find": "pub(crate) fn hold_action(kept: Option<bool>) -> HoldAction {\n    match kept {\n        Some(true) => HoldAction::Wait,\n        Some(false) => HoldAction::CheckSlot,\n        None => HoldAction::CheckBirth,\n    }\n}",
-          "replace": "pub(crate) fn hold_action(kept: Option<bool>) -> HoldAction {\n    match kept {\n        Some(true) => HoldAction::CheckSlot,\n        Some(false) => HoldAction::CheckSlot,\n        None => HoldAction::CheckBirth,\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-          "function": "hold_action",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c16_owed_erase_slot_wait": {
-      "defect": "Waits on a cleared slot.",
-      "mutate": [
-        {
-          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-          "find": "pub(crate) fn slot_wait(born: bool, standing: bool) -> bool {\n    born && standing\n}",
-          "replace": "pub(crate) fn slot_wait(born: bool, standing: bool) -> bool {\n    born\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
-          "function": "slot_wait",
           "category": "postcondition not satisfied"
         }
       ]

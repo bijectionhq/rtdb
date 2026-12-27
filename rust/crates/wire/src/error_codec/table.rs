@@ -929,7 +929,7 @@ pub fn remedy_form(remedy: Remedy) -> RemedyForm {
         Remedy::CutPastHead { greatest } => RemedyForm { cause: 4, greatest_position: greatest, ..told },
         Remedy::RestorePastHead { greatest } => RemedyForm { cause: 5, greatest_position: Some(greatest), ..told },
         Remedy::CutBeforeFloor { floor } => RemedyForm { cause: 6, least_position: Some(floor), ..told },
-        Remedy::HoldDecisionOutdated => RemedyForm { cause: 7, ..told },
+        Remedy::LastCommitOutdated => RemedyForm { cause: 7, ..told },
         Remedy::KeyFromFuture => RemedyForm { cause: 8, ..told },
         Remedy::CursorUnusable => RemedyForm { cause: 9, ..told },
         Remedy::RetentionTooLong { greatest_seconds } =>
@@ -959,7 +959,7 @@ pub fn remedy_told(told: RemedyForm) -> Option<Remedy> {
             Some(floor) => Some(Remedy::CutBeforeFloor { floor }),
             None => None,
         },
-        7 => Some(Remedy::HoldDecisionOutdated),
+        7 => Some(Remedy::LastCommitOutdated),
         8 => Some(Remedy::KeyFromFuture),
         9 => Some(Remedy::CursorUnusable),
         10 => match told.greatest_retain_seconds {

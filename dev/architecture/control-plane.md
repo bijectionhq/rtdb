@@ -208,15 +208,15 @@ Restore re-arms inspection from the restored head.
 Lifecycle seals record the exact due set at the committed head version and LSN from the seal outcome.
 A writer-derived exact report uses the applied LSN for ordering within a head version, including on an offset log.
 For a cold restore that LSN identifies the restore marker; the requested historical version identifies the surviving cut.
-Cell.Restore decodes the suspended scope, same-database target, retry key, the suspension's retry key and fence, the hold decision and the optional kept name before lifecycle dispatch.
-A restore undoes commits, and a legal hold is a commit.
-The caller therefore suspends the database, looks at its holds, and orders the restore for exactly that suspension.
+Cell.Restore decodes the suspended scope, same-database target, retry key, the suspension's retry key and fence and the optional kept name before lifecycle dispatch.
+A restore undoes commits, and a pin that the caller placed can be one of them.
+The caller therefore suspends the database, looks at what the restore would undo, and orders it for exactly that suspension. The order says nothing about holds.
 [`admit_restore`](../../rust/crates/cell-records/src/records/restore_step.rs) compares the whole suspension under the database's turn, before the kept fork and before the record, and only its token reaches the seal.
 It also asks who began the suspension, because an operator freezes a database to look at something and Control freezes one for a fence rebuild.
-A hosted caller restores under neither. It restores under the suspension of any hosted caller, because the service that freezes a database and reads its holds need not be the one that restores it.
+A hosted caller restores under neither. It restores under the suspension of any hosted caller, because the service that freezes a database and reads it need not be the one that restores it.
 The configured operator restores under any.
 A `Drop` has no such rule: a legal hold is the means to stop a deletion, and a freeze is not.
-RTDB cannot check the decision itself, since it keeps no record of the holds in force. It checks that nothing was committed after it.
+RTDB checks that nothing was committed after that look.
 An order that arrives after a `Resume` is refused `WriterEpochStale`, one that meets another suspension is refused `Suspended`, and neither undoes anything.
 A refused restore leaves the suspension. The register write that shows the restored head ends it, and retires every epoch through the replaced head.
 Control fixes custody at creation in the immutable name binding. The adapter's `CreateRequest` defaults to managed. Only an explicit `standalone` creation opts out. Native operator creation and control genesis are standalone. This is separate from the signed database class, audience, name, pool and erasure dependency. The custodian decides at provisioning which data needs managed custody. RTDB does not infer a business relationship or authenticate the external register of holds.
@@ -300,16 +300,11 @@ The audience of a fork is that of its attach. A fork that nobody attached has no
 The filter of a fork is opened for the audience of the child, and before its attach for the audience of its parent (`fork_opening_birth_feed_key`).
 An id with a recorded end takes no second birth record (`ControlRecords::create_named` refuses `rtdb.multi/planned-ended`), so a refused birth under it changes neither whom it admits nor its recorded end.
 A declared loss ends the lost log for good. The successor starts at once.
-The operator says in the declaration what they found about legal holds (`holds`): `none_known`, or `loss_accepted` when a hold may cover commits after the surviving point or nobody can tell.
-A call without the answer is refused, and "unknown" is never a default. RTDB records the answer with the principal and the time. It is only that statement, and it releases nothing.
-Commits after the surviving point exist nowhere else, and a hold may cover them. So collection keeps every segment that can hold one, its key and what only the records above the start of the successor name, until the owner of the holds has decided about exactly this loss (`LossHolds`, [Reclamation](reclamation.md)).
-`Cell/ReadLossHolds` answers how that stands, and `Cell/DecideLossHolds` records the decision: no hold stands, a signed statement released them, or the lost birth establishes standalone custody. The decision about a successor's own `Drop` does not count for a database lost earlier. The admitted decision names the lost id, successor and end version before the mutation port can use it. A target exemption cannot authorize a regional destruction record, which covers every family imported from that loss. Only a reading or release is admissible there.
-After a decision the keys are destroyed (`retire_lost_log`). A copy of the bucket or of a keeper's disk made before is ciphertext and cannot be read after that.
-Kept means not destroyed. No RTDB command reads those commits back, so a person who needs them must save them as readable data before the declaration.
-Each call needs a grant with its own access bit, ReadLossHolds (8192) or DecideLossHolds (2048), that covers exactly the lost database, and a caller in the audience that this database had when it ended (`BoundLifecycleReads::admit_loss_holds`).
-Neither bit gives anything else, and no other bit gives either of them. So the right to read decides nothing, and the right to decide does not read. A grant over the whole cell and the configured operator are refused both.
-The calls name the lost database by its id. Its birth key and its audience come from its birth record, so a database born in a feed needs no more, but its grant names that birth key.
-RTDB never deletes the birth record of a lost database, so that comparison stays possible, and it never deletes the record of the loss.
+Commits after the surviving point exist nowhere else, and the declaration gives them up. RTDB asks nobody about them and records no reason: whoever may still need them has to be asked before the call, and that is the caller's own process.
+Once the successor has a root or has ended, the next pass records what was lost (`LostCut`, [Reclamation](reclamation.md)): the successor, the version up to which it continues, and the ids of the pins that ended with the database, with whether that list is complete. Only then collection destroys the log's keys and objects (`retire_lost_log`).
+`Cell/DatabaseEnd` tells it as `lost_cut` beside the signed end, to whoever may read that end, and leaves it out until it is recorded. It is not part of the signed statement.
+A copy of the bucket or of a keeper's disk made before is ciphertext and cannot be read after that.
+No RTDB command reads those commits back.
 The segment before the lost one can be lost too, before any checkpoint covers its end.
 RTDB first tries to recover the boundary from the keepers of that segment, so a member that answers with the records keeps them, whatever the operator named.
 Only a recovery that got nothing from the keepers leads further (`decide::keepers_gave_nothing`). An error of the object store, a register, a key or a permission is returned as it is: nothing is declared and the operator repeats the call.
@@ -324,7 +319,7 @@ It is no sign of a loss. Nothing declares a loss or disposes of a database becau
 Then every member of that segment is asked once in the birth of the successor and once more before the seal (`Seats::give_up_replaced`, `DatabaseLog::account_replaced`). The head, the key home and the listing of stored roots must answer first.
 A root object at or below the end of that segment that does not open refuses the loss with its own error, even when nobody published it: put back from an older version of the object, it can hold the records.
 A signed absence settles a member. Silence settles only a member that `replaced` names by its own id, under the confirmed statement that its instance is terminated and its store gone (premise X-4). A silent member that nobody named refuses the loss (`rtdb.multi/loss-evidence`), and any other answer outranks the statement and refuses it (`rtdb.multi/loss-refuted`). Both name the member.
-The End's control record keeps what was given up: the segment, the first and last lost position, the silent members and the absent ones with their stores (`GivenUp`), and the answer about legal holds with the principal whose call recorded the plan and the time of that call (`LossOrder::stated`). A reader of an End without a root refuses a record that does not account for every member.
+The End's control record keeps what was given up: the segment, the first and last lost position, the silent members and the absent ones with their stores (`GivenUp`), and the principal whose call recorded the plan with the time of that call (`LossOrder::stated`). A reader of an End without a root refuses a record that does not account for every member.
 The seal waits out the lost writer's lease, so the head register asks every member a third time right before it writes the End (`ScopedHeadRegisters::refuse_an_answering_member`). A member that answers there refuses the loss with `rtdb.multi/loss-refuted`, and nothing is written.
 Only a handle of the segment's own pool can ask. The node's log tier binds keeper inspection to its original cell and pool.
 A home lookup or family read can route a log within its domain. Changing pools discards local inspection and append capacity.
@@ -1210,7 +1205,7 @@ Both are checked before anything of the database is read, for these verbs and fo
 
 | Verb | Grant over the cell | Grant over one database |
 | --- | --- | --- |
-| Suspend, ReadSuspension, ListForks, Resume, Restore, Drop, ReadLossHolds, DecideLossHolds, Split | never | the access bit of that act, and for ListForks the one of ReadSuspension |
+| Suspend, ReadSuspension, ListForks, Resume, Restore, Drop, Split | never | the access bit of that act, and for ListForks the one of ReadSuspension |
 | Fork, DiscardFork, Attach | Shape or Recover | Recover, and only for a child of that database |
 | Fork and DiscardFork for a copy | Shape or Recover | also Read, Shape and Export, with the Export right at the source |
 | Attach with a fresh audience | Read, Shape and Export, with the Export right at the source | the same |
@@ -1281,7 +1276,7 @@ For forks of forks the caller asks for the fork in turn, and suspends it first i
 A fork that ended or was lost can have living forks of its own.
 It needs no Suspend, answers under any writer epoch, and keeps its records until the last fork of it is gone, because its disposal waits for them.
 
-`ReadSuspension`, `ListForks` and `ReadLossHolds` hold `DeskReads` and `RecordReads`, which offer no order, so none of them can carry out a change that its caller ordered.
+`ReadSuspension` and `ListForks` hold `DeskReads` and `RecordReads`, which offer no order, so none of them can carry out a change that its caller ordered.
 The node that answers `ReadSuspension` or `ListForks` may still finish or take back a restore that another caller left pending, because it hides the head.
 `Forbidden` never says that no fork is left: a hosted caller also gets it once the disposal removed the birth record.
 A replacement that another Cell imported after the loss of a region is not on the list.
@@ -1352,6 +1347,14 @@ For the successor of a declared loss it names the successor and the parent of th
 An administrator needs `rtdb.cell.v1` for none of it. `SuspendDatabase` answers the suspension that the restore, the resume and the hold decision of the delete are ordered over.
 `ForkDatabase` is the desk's fork in one step, which binds the name and keeps the parent's audience. A filtered fork, a fork for another audience and one that takes its parent's place stay orders of `rtdb.cell.v1` under a capability.
 `rtdb.admin.v1.Admin/DeleteDatabase` returns the database name, the encoded `rtdb.cell.v1.Dropped` reply and the unreadability deadline copied from that reply.
+With `cascade_forks` it ends the database and every database that descends from it (`lifecycle/family.rs`). It is built and unverified.
+The decision is one write: the End of the root selects a drop record that says so (`DropOrigin::cascade_forks`), so the whole tree is decided or nothing is. What follows carries it out.
+Before that write the pool asks for every member of the tree. If it cannot answer for one, because another pool serves it, the order is refused with `rtdb.cell/family-elsewhere` and nothing has ended.
+After it the call drops each descendant, a parent before its forks. A dropped database admits no fork, so none escapes the walk. Each descendant's record names the root and its hold decision (`DropHolds::Family`), so nobody decides about it again.
+The call answers once every descendant has ended. A caller whose call stopped repeats it. If nobody does, the timer that disposes of the root goes on, because the root cannot be disposed of while a fork of it lives.
+So a caller lists no forks, follows no `DatabaseEnd` and waits out no fork that is hidden while its birth is under way.
+A repeat may not widen the order: over a root that was dropped alone it is refused with `rtdb.cell/dropped-alone`. The order says nothing about the unpaid counters of the forks, and they are given up with them.
+Two things keep the answer and the disposal of the root waiting: a member that moved to another pool after the decision, and a quarantined one, which only an operator's order ends.
 Row deadlines run in store-microseconds, rewind on in-place restore with a new event id derived from the restore marker, defer without dropping while suspended, fire once after `Resume`, and fire destination-only after a pool move.
 The slot index binds each rekeyed event to its original arming and the restore marker that rekeyed it.
 A later restore preserves a rekeyed event when its marker survives at the cap, and preserves a pending fire when its fire time is also at or below the cap.

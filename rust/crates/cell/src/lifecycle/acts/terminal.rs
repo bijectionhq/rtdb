@@ -376,6 +376,13 @@ impl LifecycleActs {
             DropHolds::Unbound => DropProof::Unbound {
                 managed: self.records.named(&self.cell, db).await?.map(|birth| birth.value.custody == Custody::Managed),
             },
+            DropHolds::Family { root, statement } => {
+                statement.require_dropped(*root)?;
+                let custody = self.records.custody(&self.cell, db).await?;
+                if custody.admits(Operation::Drop, statement.evidence()) { return Ok(()); }
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::DROP_STATEMENT,
+                    format!("{db} requires its custodian's decision, and the drop of {root} carries none that covers it")));
+            }
             DropHolds::Ordered(statement) => {
                 statement.require_dropped(db)?;
                 let custody = self.records.custody(&self.cell, db).await?;

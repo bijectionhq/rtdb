@@ -52,7 +52,6 @@
     "proof::record_step::gives_back": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
     "proof::record_step::is_reached": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
     "proof::record_step::placing": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
-    "proof::record_step::add_copies": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
     "proof::record_step::copies_counted": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
     "proof::record_step::tells_room": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
     "proof::record_step::ordinals_fit": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
@@ -64,8 +63,6 @@
     "proof::laws::a_part_that_stands_has_its_own_prefixes": "verification/verus/w16_c01_steps/laws.rs",
     "proof::laws::a_tip_never_passes_its_commit": "verification/verus/w16_c01_steps/laws.rs",
     "proof::laws::a_smaller_batch_never_reaches_further": "verification/verus/w16_c01_steps/laws.rs",
-    "proof::laws::counted_copies_ignore_the_order": "verification/verus/w16_c01_steps/laws.rs",
-    "proof::laws::a_later_erase_never_takes_a_copy_back": "verification/verus/w16_c01_steps/laws.rs",
     "proof::laws::a_held_slot_counts_in_its_class_alone": "verification/verus/w16_c01_steps/laws.rs"
   },
   "controls": {
@@ -698,25 +695,8 @@
         }
       ]
     },
-    "w16_c01_record_add_copies": {
-      "defect": "Forgets the copies that pass the end of the count.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
-          "find": "{ total + more } else { u64::MAX }",
-          "replace": "{ total + more } else { total }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
-          "function": "add_copies",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w16_c01_record_copies_counted": {
-      "defect": "Admits more copies than the losses of the record name.",
+      "defect": "Admits more copies than the record counts.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",

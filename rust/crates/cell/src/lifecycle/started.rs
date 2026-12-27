@@ -32,7 +32,7 @@ tokio::task_local! {
 /// The act that this task runs for a caller begins: from here on it may have changed something, and it runs to its end.
 ///
 /// The turn of a database says so itself. An act that writes without a turn, or before its first one, says so before that
-/// write: the mark of a moved name, and a decision about loss holds. A terminal seal and a declared loss may first settle the
+/// write, as the mark of a moved name does. A terminal seal and a declared loss may first settle the
 /// receipt of an earlier Resume, which is done whether or not they are.
 pub(crate) fn begun() { let _ = BEGUN.try_with(|begun| begun.set(true)); }
 

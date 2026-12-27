@@ -139,7 +139,7 @@ pub uninterp spec fn settled() -> bool;
 pub uninterp spec fn own<R>(receipt: R) -> bool;
 /// After what was pending was settled, no receipt stood under the order's key.
 pub uninterp spec fn unrecorded() -> bool;
-/// The order's decision about the legal holds fits the head, whose last version is `frontier`, or ends its suspension.
+/// The order names the last commit of the head, whose last version is `frontier`, or ends its suspension.
 pub uninterp spec fn admitted(frontier: u64, ends_suspension: bool) -> bool;
 /// The state that is undone is kept.
 pub uninterp spec fn kept() -> bool;

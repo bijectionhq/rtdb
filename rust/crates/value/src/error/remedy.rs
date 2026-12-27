@@ -33,7 +33,7 @@ mod tests {
         for remedy in [
             Remedy::PinEndTooEarly { earliest: Timestamp(-7) }, Remedy::PinSettled, Remedy::PageTokenExpired,
             Remedy::CutPastHead { greatest: None }, Remedy::CutPastHead { greatest: Some(u64::MAX) },
-            Remedy::RestorePastHead { greatest: 0 }, Remedy::CutBeforeFloor { floor: 9 }, Remedy::HoldDecisionOutdated,
+            Remedy::RestorePastHead { greatest: 0 }, Remedy::CutBeforeFloor { floor: 9 }, Remedy::LastCommitOutdated,
             Remedy::KeyFromFuture, Remedy::CursorUnusable, Remedy::RetentionTooLong { greatest_seconds: 9 }, Remedy::PredecessorMoved,
             Remedy::BoundLowered, Remedy::HoldsOverRestore { restore: None }, Remedy::HoldsOverRestore { restore: Some([7; 32]) },
         ] {

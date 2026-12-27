@@ -97,8 +97,6 @@ pub enum Verb {
     ReadSuspension,
     ListForks,
     Resume,
-    ReadLossHolds,
-    DecideLossHolds,
     CreateDatabase,
     DeleteDatabase,
     ForkDatabase,
@@ -134,7 +132,7 @@ pub(crate) fn work(verb: Verb) -> Work {
         Verb::SwapFenceLineage | Verb::PinFeed | Verb::ReleaseFeedPin
         | Verb::Handoff | Verb::RaiseFloor | Verb::FenceRegionLoss | Verb::ImportRegionLoss
         | Verb::RecordDestroyedRegion | Verb::ReleaseRegionImport | Verb::SetCellAccount | Verb::RebuildFenceRegisters
-        | Verb::DisposeFenceRebuildMember | Verb::RotateGrantRoot | Verb::DecideLossHolds
+        | Verb::DisposeFenceRebuildMember | Verb::RotateGrantRoot
         | Verb::RegisterGrantRoot | Verb::RemoveGrantRoot | Verb::WidenGrantRoot | Verb::RevokePrincipal => Work::Changes,
         Verb::RetirePool | Verb::Create | Verb::Drop | Verb::Fork | Verb::DiscardFork | Verb::Attach | Verb::Restore
         | Verb::SealTerminal | Verb::Suspend | Verb::Resume | Verb::CreateDatabase
@@ -152,7 +150,7 @@ pub(crate) fn work(verb: Verb) -> Work {
         | Verb::FeedPosition | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::ArmedDeadlines
         | Verb::PendingOwnerCounterWakes | Verb::FiredDeadlines | Verb::ServingScope | Verb::WriterContinuation
         | Verb::Route | Verb::DatabaseEnd | Verb::ForkAttachable | Verb::RouteChanges | Verb::RouteSnapshot | Verb::PoolEnvelope | Verb::ConfirmScopes
-        | Verb::ReadSuspension | Verb::ListForks | Verb::ReadLossHolds | Verb::ReadGrantRoots => Work::Reads,
+        | Verb::ReadSuspension | Verb::ListForks | Verb::ReadGrantRoots => Work::Reads,
     }
 }
 

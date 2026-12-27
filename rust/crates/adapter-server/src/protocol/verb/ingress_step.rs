@@ -310,7 +310,7 @@ pub(crate) fn needs_witness(verb: Verb) -> bool {
         | Verb::ServingScope | Verb::WriterContinuation | Verb::Route | Verb::DatabaseEnd | Verb::ForkAttachable | Verb::RetirePool | Verb::RouteChanges
         | Verb::RouteSnapshot | Verb::PoolEnvelope | Verb::ConfirmScopes | Verb::Create | Verb::Drop | Verb::Fork
         | Verb::DiscardFork | Verb::Attach | Verb::Restore | Verb::SealTerminal | Verb::Suspend
-        | Verb::ReadSuspension | Verb::ListForks | Verb::Resume | Verb::ReadLossHolds | Verb::DecideLossHolds
+        | Verb::ReadSuspension | Verb::ListForks | Verb::Resume
         | Verb::CreateDatabase | Verb::DeleteDatabase | Verb::ForkDatabase | Verb::RestoreDatabase
         | Verb::SuspendDatabase | Verb::ResumeDatabase | Verb::ReadGrantRoots | Verb::RegisterGrantRoot
         | Verb::RemoveGrantRoot | Verb::WidenGrantRoot | Verb::RevokePrincipal => false,
