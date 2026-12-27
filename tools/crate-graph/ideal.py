@@ -43,6 +43,9 @@ EMBEDDED_USES = {
     'rtdb-effects', 'rtdb-history', 'rtdb-typed', 'rtdb-typed-memory', 'rtdb-value',
     'bijection-effects', 'keyhome', 'logkeeper', 'logkeeper-contract', 'logkeeper-durable', 'logkeeper-local',
 }
+# What the C library takes above Foundation: the embedded composition with its wire contract and policies, and the host and
+# session of its ephemeral database. It reaches no protocol server, no account code and no cell by itself.
+FFI_USES = {'adapter-api', 'embedded', 'host', 'scratch', 'session', 'typed-memory'}
 # Crates of the Logkeeper repository that do not carry its name.
 LOGKEEPER_REPOSITORY = {'bijection-effects', 'bijection-primitives', 'dst-engine', 'fault-sites', 'keyhome'}
 LOWER_LAYERS = {
@@ -185,10 +188,14 @@ def permits(src_crate, dst_crate, kind):
         return False
     source, target = MAP[src_crate], MAP[dst_crate]
     src, dst = src_crate.removeprefix('rtdb-'), dst_crate.removeprefix('rtdb-')
+    if dst == 'ffi':
+        return False  # A C library is a leaf, for tests as well.
     if dst == 'embedded':
         # The C ABI is the one artifact that ships the embedded composition.
         return (src in {'conformance', 'ffi'} and kind == 'normal'
                 or src in {'typed-memory', 'host'} and kind == 'dev')
+    if src == 'ffi' and kind != 'dev':
+        return target == 'Foundation' or dst in FFI_USES
     if dst in EXCLUSIVE:
         return src in EXCLUSIVE[dst]
     if dst in TEST_SUPPORT:

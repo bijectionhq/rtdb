@@ -131,6 +131,16 @@ class Architecture(unittest.TestCase):
             ('dev', 'rtdb-typed-memory', 'logkeeper-local'),
         })
 
+    def test_the_c_library_is_a_leaf_that_takes_no_server_crate(self):
+        for name in sorted(ideal.MAP.keys() - {'rtdb-ffi'}):
+            for kind in ('normal', 'build', 'dev'):
+                self.assertFalse(ideal.permits(name, 'rtdb-ffi', kind), f'{kind} {name} -> rtdb-ffi')
+        for name in ('embedded', 'adapter-api', 'typed-memory', 'host', 'session', 'value'):
+            self.assertTrue(ideal.permits('rtdb-ffi', f'rtdb-{name}', 'normal'), name)
+        for name in ('adapter-server', 'auth', 'cell', 'database', 'deploy', 'flight-sql', 'grpc', 'native-api', 'net', 'pgwire', 's3'):
+            for kind in ('normal', 'build'):
+                self.assertFalse(ideal.permits('rtdb-ffi', f'rtdb-{name}', kind), f'{kind} rtdb-ffi -> rtdb-{name}')
+
     def test_only_the_ledger_and_the_log_reach_what_releases_log_records(self):
         packages = {name: package() for name in ideal.MAP}
         for src in ('log', 'reclaim-ledger'):
