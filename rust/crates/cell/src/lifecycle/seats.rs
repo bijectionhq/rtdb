@@ -209,7 +209,7 @@ pub fn erase_only_refusal(grant: SeatGrant, db: &rtdb_domain::placement::DbRef) 
         return None;
     }
     let SeatGrant::ErasureOnly { retired_through, scope: Some(scope), fence } = grant else { return None };
-    rtdb_cell_records::records::WriterAdmission::Suspended { scope, fence, retired_through }.require_unsuspended(db).err()
+    rtdb_writer::WriterAdmission::Suspended { scope, fence, retired_through }.require_unsuspended(db).err()
 }
 
 /// What a writer's roll did (SPEC r4 §3.3; storage's `SeatStatus::needs_reseal`).

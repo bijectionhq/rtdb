@@ -12,7 +12,7 @@
   ],
   "caller_sources": [
     "rust/crates/adapter-server/src/protocol/seal_evidence.rs",
-    "rust/crates/cell-records/src/seal_history.rs",
+    "rust/crates/cell-bridge/src/seal_history.rs",
     "rust/crates/history/src/basis.rs",
     "rust/crates/history/src/frame_header.rs",
     "rust/crates/history/src/lineage/retained.rs",
@@ -61,9 +61,9 @@
     "proof::served::follow": "verification/rtdb/dependencies/restore_pages/served.rs",
     "proof::served::serve": "verification/rtdb/dependencies/restore_pages/served.rs",
     "proof::served::descending": "verification/rtdb/dependencies/restore_pages/served.rs",
-    "proof::served::restore_walk::RestoreWalk::from": "rust/crates/cell-records/src/seal_history/restore_walk.rs",
-    "proof::served::restore_walk::RestoreWalk::next": "rust/crates/cell-records/src/seal_history/restore_walk.rs",
-    "proof::served::restore_walk::RestoreWalk::take": "rust/crates/cell-records/src/seal_history/restore_walk.rs"
+    "proof::served::restore_walk::RestoreWalk::from": "rust/crates/cell-bridge/src/seal_history/restore_walk.rs",
+    "proof::served::restore_walk::RestoreWalk::next": "rust/crates/cell-bridge/src/seal_history/restore_walk.rs",
+    "proof::served::restore_walk::RestoreWalk::take": "rust/crates/cell-bridge/src/seal_history/restore_walk.rs"
   },
   "controls": {
     "equal_floor_does_not_bind_cut": {
@@ -104,14 +104,14 @@
       "defect": "a walk begins without the restore that it was given",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/seal_history/restore_walk.rs",
+          "file": "rust/crates/cell-bridge/src/seal_history/restore_walk.rs",
           "find": "current: Some(marker)",
           "replace": "current: { let _ = marker; None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/seal_history/restore_walk.rs",
+          "file": "rust/crates/cell-bridge/src/seal_history/restore_walk.rs",
           "function": "from",
           "category": "postcondition not satisfied"
         }
@@ -557,14 +557,14 @@
       "defect": "The server stops at a restore exactly on the floor.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/seal_history/restore_walk.rs",
+          "file": "rust/crates/cell-bridge/src/seal_history/restore_walk.rs",
           "find": "if marker.0 < self.floor {",
           "replace": "if marker.0 <= self.floor {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/seal_history/restore_walk.rs",
+          "file": "rust/crates/cell-bridge/src/seal_history/restore_walk.rs",
           "function": "next",
           "category": "postcondition not satisfied"
         }
@@ -574,14 +574,14 @@
       "defect": "A full page names a restore below the floor as its next marker.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/seal_history/restore_walk.rs",
+          "file": "rust/crates/cell-bridge/src/seal_history/restore_walk.rs",
           "find": "if marker.0 < self.floor {",
           "replace": "if self.room > 0 && marker.0 < self.floor {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/seal_history/restore_walk.rs",
+          "file": "rust/crates/cell-bridge/src/seal_history/restore_walk.rs",
           "function": "next",
           "category": "postcondition not satisfied"
         }
@@ -591,14 +591,14 @@
       "defect": "The server accepts a record at another marker than it asked for.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/seal_history/restore_walk.rs",
+          "file": "rust/crates/cell-bridge/src/seal_history/restore_walk.rs",
           "find": "if current?.0 != fields.marker_version.0 { return None; }",
           "replace": "let _ = current?;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/seal_history/restore_walk.rs",
+          "file": "rust/crates/cell-bridge/src/seal_history/restore_walk.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         }
@@ -608,14 +608,14 @@
       "defect": "The server drops the newer caps between records.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/seal_history/restore_walk.rs",
+          "file": "rust/crates/cell-bridge/src/seal_history/restore_walk.rs",
           "find": "current: fields.previous_marker, newer })",
           "replace": "current: fields.previous_marker, newer: None })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/seal_history/restore_walk.rs",
+          "file": "rust/crates/cell-bridge/src/seal_history/restore_walk.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         }
@@ -625,14 +625,14 @@
       "defect": "A page never uses up its capacity.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/seal_history/restore_walk.rs",
+          "file": "rust/crates/cell-bridge/src/seal_history/restore_walk.rs",
           "find": "room: room - 1,",
           "replace": "room,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/seal_history/restore_walk.rs",
+          "file": "rust/crates/cell-bridge/src/seal_history/restore_walk.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         }

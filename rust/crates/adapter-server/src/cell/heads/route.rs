@@ -79,7 +79,7 @@ pub struct NodeHeads {
     access: HeadAccess,
     pool_watch: Option<pool_watch::PoolWatch>,
     /// What the domain's objects keep of each log. A role that opens its storage after its heads binds it then.
-    seal_history: std::sync::OnceLock<rtdb_cell_records::seal_history::SealHistory>,
+    seal_history: std::sync::OnceLock<rtdb_cell_bridge::seal_history::SealHistory>,
     fork_filter_reader: Option<ForkFilterReader>,
     sealed_changes_reader: Option<SealedChangesReader>,
     footprint_inventory: Option<rtdb_cell::head_access::FootprintInventory>,
@@ -96,7 +96,7 @@ impl NodeHeads {
 
     /// Gives heads that were built before their storage opened the history that it keeps. Reads that need it are refused until
     /// then, and a second binding changes nothing.
-    pub fn bind_seal_history(&self, history: rtdb_cell_records::seal_history::SealHistory) { let _ = self.seal_history.set(history); }
+    pub fn bind_seal_history(&self, history: rtdb_cell_bridge::seal_history::SealHistory) { let _ = self.seal_history.set(history); }
 
     pub(crate) fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts { self.frame_facts }
 

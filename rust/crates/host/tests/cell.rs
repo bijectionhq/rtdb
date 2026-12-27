@@ -489,7 +489,7 @@ async fn a_moved_fork_child_rewinds_to_its_reported_inherited_floor() {
 
 async fn rewind_fork_floor(move_pools: bool) {
     use rtdb_cell::head_evidence::ConfirmedKind;
-    use rtdb_cell_records::floor_evidence::FloorEvidence;
+    use rtdb_cell_bridge::floor_evidence::FloorEvidence;
     use rtdb_value::coord::TerminalCut;
     use rtdb_history::lineage::restore::RestoreCutProof;
 
@@ -895,7 +895,7 @@ async fn an_uncheckpointed_fork_loss_keeps_the_selected_parent_prefix_on_wake() 
     let scope = node.serving_scope(successor).await.unwrap().r#ref;
     let observed = node.scoped_head_evidence(successor, scope.writer_epoch).await.unwrap();
     let rtdb_cell::head_evidence::ConfirmedKind::Awake {
-        restorable_floor: rtdb_cell_records::floor_evidence::FloorEvidence::Fork(birth), ..
+        restorable_floor: rtdb_cell_bridge::floor_evidence::FloorEvidence::Fork(birth), ..
     } = observed.kind else { panic!("expected the signed loss birth") };
     let fork = birth.forked(&rtdb_history::frame_facts::AlignedFacts).unwrap().unwrap();
     let rtdb_history::lineage::ForkOrigin::SucceedsLoss {
@@ -939,7 +939,7 @@ async fn a_filtered_loss_signs_the_selected_time_before_the_parent_checkpoint() 
     let scope = node.serving_scope(successor).await.unwrap().r#ref;
     let observed = node.scoped_head_evidence(successor, scope.writer_epoch).await.unwrap();
     let rtdb_cell::head_evidence::ConfirmedKind::Awake {
-        restorable_floor: rtdb_cell_records::floor_evidence::FloorEvidence::Fork(birth), ..
+        restorable_floor: rtdb_cell_bridge::floor_evidence::FloorEvidence::Fork(birth), ..
     } = observed.kind else { panic!("expected the signed loss birth") };
     let fork = birth.forked(&rtdb_history::frame_facts::AlignedFacts).unwrap().unwrap();
     let rtdb_history::lineage::ForkOrigin::SucceedsLoss {
@@ -1026,7 +1026,7 @@ async fn a_moved_loss_successor_rewinds_to_its_reported_inherited_floor() {
 
 async fn rewind_loss_floor(move_pools: bool) {
     use rtdb_cell::head_evidence::ConfirmedKind;
-    use rtdb_cell_records::floor_evidence::FloorEvidence;
+    use rtdb_cell_bridge::floor_evidence::FloorEvidence;
     use rtdb_value::coord::TerminalCut;
     use rtdb_history::lineage::restore::RestoreCutProof;
 
@@ -1643,7 +1643,7 @@ async fn a_pool_move_rehomes_one_head_with_continuous_versions() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pool_move_creates_the_destination_with_the_committed_floor() {
     use rtdb_cell::head_evidence::ConfirmedKind;
-    use rtdb_cell_records::floor_evidence::FloorEvidence;
+    use rtdb_cell_bridge::floor_evidence::FloorEvidence;
     use rtdb_log::restorable_floor::RestorableFloor;
 
     let cell = Cell::new();

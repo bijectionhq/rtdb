@@ -70,7 +70,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/seal_history.rs"
+        "rust/crates/cell-bridge/src/seal_history.rs"
       ],
       "require": {
         "the genesis probe rechecks the same first frame with the same database segment and chain": "let \\(first, limit\\) = page_step::genesis_limit\\(position\\.0\\)\\.ok_or\\(HistoryError::Discontinuous\\)\\?;\\s*let first = Lsn\\(first\\);\\s*let mut source = Source::Archive;\\s*loop \\{\\s*let held = match source \\{\\s*Source::Archive \\| Source::Recheck => archive\\.seals_after\\(position, first, limit\\)\\.await\\?\\s*\\.pop\\(\\)\\.map\\(\\|entry\\| entry\\.into_parts\\(\\)\\.0\\.genesis\\),\\s*Source::Live => log\\.segment_holding\\(first\\)\\.await\\.map_err\\(log_error\\)\\?\\.into_segment_or_loss\\(\\)\\?\\s*\\.map\\(\\|\\(live, _\\)\\| live\\.genesis\\),\\s*\\};\\s*let checked = held\\.map\\(\\|genesis\\| \\{\\s*let usable = page_step::usable_genesis\\(names\\(&genesis\\.log_ref, &log\\.db\\), genesis\\.well_formed\\(\\)\\);\\s*let opens = usable && page_step::opens_at\\(genesis\\.base\\.0, first\\.0, genesis\\.id\\(\\) == segment, chain_base\\(segment\\) == chain\\);\\s*\\(genesis, opens\\)\\s*\\}\\);\\s*match probe_genesis\\(source, checked\\) \\{\\s*Probe::Found\\(genesis\\) => return Ok\\(genesis\\),\\s*Probe::Read\\(next\\) => source = next,\\s*Probe::Missing => return Err\\(HistoryError::Discontinuous\\),",

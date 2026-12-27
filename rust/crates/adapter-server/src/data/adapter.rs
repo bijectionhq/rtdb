@@ -1934,7 +1934,7 @@ mod tests {
             cell.create(DATABASE).await;
             let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
                 ports.row_deadline_store = Some(registers.deadlines().clone());
-                ports.census_fence_reader = Some(Arc::new(registers.control_records()));
+                ports.census_fence_reader = Some(Arc::new(rtdb_cell_bridge::writer_ports::WriterPorts::new(registers.control_records())));
             }));
             let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());
             let writer = Arc::new(HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open));

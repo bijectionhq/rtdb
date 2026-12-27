@@ -26,6 +26,7 @@ use logkeeper_contract::{
     BatchSeal, Checkpoint, EndCause, FeedKey, Head, HeadRecord, HeadVersion, Lsn, Next, Refusal, SealSends, SealSettlement,
     Sealed, SegmentGenesis, SegmentRef, UnknownCause, Versioned, WriteError,
 };
+use rtdb_cell_bridge::standing_admission::StandingAdmission;
 use rtdb_cell_records::pool_name::holder;
 use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_domain::placement::DbRef;
@@ -62,7 +63,8 @@ use super::place_run::{self, At};
 use super::pool_heads_step;
 use super::succession::{EndRoute, MoveRefusal, MoveStep, end_route, move_refusal};
 use crate::PoolLogs;
-use rtdb_cell_records::records::{ControlRecords, ForkDiscard, QuarantineEvidenceRecord, WriterAdmission};
+use rtdb_cell_records::records::{ControlRecords, ForkDiscard, QuarantineEvidenceRecord};
+use rtdb_writer::WriterAdmission;
 use rtdb_cell_records::standing::{Standing, TerminalDecision};
 
 /// How many times a seal whose outcome is unknown is sent again from a head that did not move.

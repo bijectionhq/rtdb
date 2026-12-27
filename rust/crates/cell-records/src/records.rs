@@ -160,7 +160,6 @@ pub use routes::{
 pub use routes::appender::{AppendDispatch, JournalReply, JournalRequest, RouteAppendAuthority, RouteAppender, RouteAppends};
 pub use names::RoutePublication;
 pub use routes::{AttachRecoveryPage, MoveAdmission, MovePhase, MoveRecoveryPage, MoveReservation, NamedMove, Relocation, UnfinishedMove};
-pub use rtdb_writer::WriterAdmission;
 pub use rtdb_log::ScopeRef;
 
 const OWNER: Owner = rtdb_store::register_owner!(persisted "rtdb-cell");
@@ -2052,13 +2051,6 @@ fn prepare_named_record(db: Db, record: &NamedRecord) -> Result<NamedRecord> {
         return Err(Anomaly::from_code(crate::errors::FEED_KEY, "The feed key is too long"));
     }
     Ok(record)
-}
-
-#[async_trait::async_trait]
-impl rtdb_writer::CensusFenceReader for ControlRecords {
-    async fn read(&self, cell: &Cell, db: Db) -> Result<Option<i64>> {
-        self.read_census_fence(cell, db).await
-    }
 }
 
 #[cfg(test)]

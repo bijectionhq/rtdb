@@ -837,7 +837,7 @@ impl ControlPlane {
     pub async fn founder_authority(
         &self, domain: &rtdb_unit_store::unit_store::UnitStore, member: Db,
     ) -> Result<FounderAuthority> {
-        self.desk.records().member_founder_authority(self.desk.cell(), domain, member).await
+        rtdb_cell_bridge::family_founder::member_founder_authority(self.desk.records(), self.desk.cell(), domain, member).await
     }
 
     /// Raises the bound for a founder after in-process operator admission.

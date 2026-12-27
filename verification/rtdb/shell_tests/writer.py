@@ -1085,7 +1085,7 @@ class WriterShellTests(ShellCase):
             ("a birth record's register family admits no replacement (P11)",
              "WriteDiscipline::CreateThenDelete, \"name-binding\"", "WriteDiscipline::CasThenDelete, \"name-binding\""),
             ("the hosted opener receives the control records as its reservation policy reader",
-             "reservation_policy: rtdb_writer::ReservationPolicy::Controlled(Arc::new(registers.control_records())),", "reservation_policy: rtdb_writer::ReservationPolicy::Fixed(None),"),
+             "reservation_policy: rtdb_writer::ReservationPolicy::Controlled(Arc::new(WriterPorts::new(registers.control_records()))),", "reservation_policy: rtdb_writer::ReservationPolicy::Fixed(None),"),
             ("opening a hosted writer binds the control reader instead of a fixed reservation policy",
              "reservation_policy: self.ports.reservation_policy.clone(),", "reservation_policy: ReservationPolicy::Fixed(None),"),
             ("a fresh single-log grant reads its own database policy after deciding replay",

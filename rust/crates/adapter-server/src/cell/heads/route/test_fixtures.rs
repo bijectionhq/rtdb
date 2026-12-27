@@ -314,7 +314,7 @@ impl Fixture {
         let store = rtdb_unit_store::memory::writer_for(database);
         put_birth_root(store.as_ref(), database, &empty_birth(), None).await.unwrap();
         Self::with_source(registers, source, CellHeadsCollaborators {
-            seal_history: Some(rtdb_cell_records::seal_history::SealHistory::new(store, "domain".into())), ..Default::default()
+            seal_history: Some(rtdb_cell_bridge::seal_history::SealHistory::new(store, "domain".into())), ..Default::default()
         }, None)
     }
 

@@ -13,6 +13,7 @@ verify = true
 [features]
 test-support = ["rtdb-collection/test-support", "rtdb-writer/test-support"]
 verus = [
+    "rtdb-cell-bridge/verus",
     "logkeeper-contract/verus",
     "logkeeper-effects/verus",
     "rtdb-attachment/verus",
@@ -40,6 +41,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-cell-bridge.workspace = true
 rtdb-attachment.workspace = true
 logkeeper-effects.workspace = true
 rtdb-domain.workspace = true

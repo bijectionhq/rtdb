@@ -759,7 +759,7 @@ async fn control_census_fence_only_moves_forward_and_forgets() {
     assert_eq!(records.advance_census_fence(&cell, db, 500).await.unwrap(), 500);
     assert_eq!(records.advance_census_fence(&cell, db, 300).await.unwrap(), 500);
     assert_eq!(records.advance_census_fence(&cell, db, 900).await.unwrap(), 900);
-    assert_eq!(rtdb_writer::CensusFenceReader::read(&records, &cell, db).await.unwrap(), Some(900));
+    assert_eq!(records.read_census_fence(&cell, db).await.unwrap(), Some(900));
     records.forget_census_fence(&cell, db).await.unwrap();
     assert_eq!(records.read_census_fence(&cell, db).await.unwrap(), None);
 }
@@ -1341,7 +1341,6 @@ async fn a_cells_named_census_lists_its_cell_pool_catalog_root_beside_installati
 #[tokio::test]
 async fn reservation_limits_require_a_routed_dedicated_birth_and_preserve_its_ceilings() {
     use rtdb_typed::reservation::{ChargingLimits, StockLimit, DatabaseOrdering};
-    use rtdb_writer::ReservationLimitsReader;
     let records = ControlRecords::on(RegisterStore::in_memory());
     let cell = Cell::new("one");
     let db = Db(Uuid::from_u128(12));

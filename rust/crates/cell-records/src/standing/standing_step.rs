@@ -83,7 +83,7 @@ pub fn relied_on_update_needed(is_suspended_unrelied: bool, order_relies: bool) 
     is_suspended_unrelied && order_relies
 }
 
-/// Retired-epoch floor exposed by `Standing::stand` and `Standing::writer_admission` (`u64::MAX` when ended).
+/// Retired-epoch floor exposed by `Standing::stand` and `Standing::retired_through` (`u64::MAX` when ended).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         is_ended ==> out == u64::MAX,

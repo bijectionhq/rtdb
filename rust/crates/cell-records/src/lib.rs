@@ -15,7 +15,6 @@ pub mod ended_name;
 pub mod errors;
 pub mod extension;
 pub mod feed_keys;
-pub mod floor_evidence;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod gone_answer;
 pub mod grant_roots;
@@ -30,7 +29,6 @@ pub mod registers;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod registers_step;
 pub mod restore_points;
-pub mod seal_history;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod settlement;
 pub mod standing;

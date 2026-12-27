@@ -7,14 +7,14 @@
       }
     },
     {
-      "paths": ["rust/crates/cell-records/src/floor_evidence.rs"],
+      "paths": ["rust/crates/cell-bridge/src/floor_evidence.rs"],
       "require": {
         "nonzero floors require an exact boundary and unavailable evidence fails closed": "(?s)if floor\\.position > 0 \\{\\s*let boundary = exact_floor_frame\\(&VerifiedFloorFrames, log, head, history, Version\\(floor\\.position\\)\\)\\.await\\?;\\s*return Ok\\(FloorEvidence::Exact \\{ floor, boundary \\}\\);.*?pub async fn exact_floor_frame\\(.*?let archive = history\\.map\\(\\|history\\| history\\.archive\\(log\\)\\);\\s*read\\.floor_frame\\(log, head, archive\\.as_ref\\(\\), version\\)\\.await\\?\\s*\\.ok_or_else\\(floor_unavailable\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/seal_history.rs"
+        "rust/crates/cell-bridge/src/seal_history.rs"
       ],
       "require": {
         "the signed version of every history boundary is checked for undo": "if !page_step::archived_frame\\(frame\\.position\\(\\)\\?\\.0, boundary\\.0, names\\(&frame\\.witness\\.genesis\\.log_ref,\\s*&log\\.db\\)\\) \\{\\s+return Err\\(HistoryError::Discontinuous\\);\\s+\\}\\s+if first == Some\\(boundary\\) && let Some\\(\\(segment, chain\\)\\) = genesis \\{\\s+let opened = &frame\\.witness\\.genesis;\\s+if opened\\.base != boundary \\|\\| opened\\.id\\(\\) != segment \\|\\| chain_base\\(segment\\) != chain \\{\\s+return Err\\(HistoryError::Discontinuous\\);\\s+\\}\\s+\\}\\s+let version = frame\\.checked_home_version\\(log\\.database\\(\\)\\.into\\(\\), boundary, log\\.facts\\(\\)\\)\\?;\\s+if let Some\\(mark\\) = observed\\.undone_restore\\(&log\\.db, version\\)\\? \\{\\s*return Err\\(HistoryError::Undone\\(mark\\)\\);\\s*\\}"

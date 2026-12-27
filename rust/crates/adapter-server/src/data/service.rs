@@ -2927,7 +2927,7 @@ mod tests {
         cell.create(db_uuid).await;
         let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
             ports.row_deadline_store = Some(registers.deadlines().clone());
-            ports.census_fence_reader = Some(Arc::new(registers.control_records()));
+            ports.census_fence_reader = Some(Arc::new(rtdb_cell_bridge::writer_ports::WriterPorts::new(registers.control_records())));
         }));
         let seat = Seat::new(logs.writer(db_uuid, 1).await.unwrap());
         let placed = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
@@ -3236,7 +3236,7 @@ mod tests {
         cell.create(db_uuid).await;
         let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
             ports.row_deadline_store = Some(registers.deadlines().clone());
-            ports.census_fence_reader = Some(Arc::new(registers.control_records()));
+            ports.census_fence_reader = Some(Arc::new(rtdb_cell_bridge::writer_ports::WriterPorts::new(registers.control_records())));
         }));
         let seat = Seat::new(logs.writer(db_uuid, 1).await.unwrap());
         let placed = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
@@ -3514,7 +3514,7 @@ mod tests {
         cell.create(db_uuid).await;
         let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
             ports.row_deadline_store = Some(registers.deadlines().clone());
-            ports.census_fence_reader = Some(Arc::new(registers.control_records()));
+            ports.census_fence_reader = Some(Arc::new(rtdb_cell_bridge::writer_ports::WriterPorts::new(registers.control_records())));
         }));
         let seat = Seat::new(logs.writer(db_uuid, 1).await.unwrap());
         let pool = seat.handle().files().engine_files().clone();

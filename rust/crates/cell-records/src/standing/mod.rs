@@ -37,7 +37,6 @@ use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::counter::follows;
 use rtdb_value::coord::{Lsn, SuspensionFence, TerminalCut, Version};
 use rtdb_value::error::{Anomaly, HeldScope, Result};
-use rtdb_writer::WriterAdmission;
 use rtdb_log::ScopeRef;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -622,7 +621,7 @@ impl StandingRefusal {
     pub fn into_anomaly(self) -> Anomaly {
         match self {
             Self::Ended(_) => Anomaly::gone("The database has already ended"),
-            Self::Quarantined => Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, "The database is quarantined and refuses this lifecycle transition"),
+            Self::Quarantined => Anomaly::from_code(rtdb_log::errors::WRITER_QUARANTINED, "The database is quarantined and refuses this lifecycle transition"),
             Self::ResumeBusy { fingerprint } => Anomaly::from_code(rtdb_log::errors::RESUMING, "The database has a pending Resume")
                 .with_context("resume-id", rtdb_value::ordered_hex::hex_bytes(&fingerprint).into())
                 .with_prior_use_unknown(),
@@ -1131,7 +1130,8 @@ impl Standing {
     pub fn require_due_work(&self, log: &rtdb_log::DatabaseLog) -> Result<()> {
         self.require_unquarantined(rtdb_store::register::Db(log.database()))?;
         self.require_not_resuming()?;
-        self.writer_admission().require_unsuspended(&log.db)
+        let Some((identity, cut)) = self.closing() else { return Ok(()) };
+        Err(identity.refusal(cut, &Pool::new(log.db.pool.name.as_str()), &Cell::new(log.db.cell.as_str())))
     }
 
     /// Refuses `db` while this standing records a quarantine: a quarantined database has no writer and serves no
@@ -1140,32 +1140,16 @@ impl Standing {
         if standing_step::quarantine_refuses_access(self.is_quarantined()) { Err(quarantined(db)) } else { Ok(()) }
     }
 
-    /// What this live standing admits of a writer epoch's calls: a suspending or suspended database admits no commit
-    /// but an erase, and refuses every other call with its suspension's scope and fence. An ended standing admits
-    /// nothing; its head's `End` answers first.
-    pub fn writer_admission(&self) -> WriterAdmission {
-        match self {
-            Self::Live { service: Service::Suspending { identity, cut, retired_through }
-                | Service::Suspended { identity, fence: cut, retired_through, .. }, .. } => WriterAdmission::Suspended {
-                scope: ScopeRef { database_id: rtdb_store::register::Db(identity.database_id), writer_epoch: identity.writer_epoch },
-                fence: Some(cut.fence()),
-                retired_through: *retired_through,
-            },
-            Self::Live { service, .. } => WriterAdmission::Serving {
-                retired_through: standing_step::stand_retired_floor(false, service.retired_through()),
-            },
-            Self::Ended(_) => WriterAdmission::Serving {
-                retired_through: standing_step::stand_retired_floor(true, 0),
-            },
-        }
-    }
+    /// The highest writer epoch that a resume retired, and the last epoch of all once the database ended.
+    pub fn retired_through(&self) -> u64 { self.stand().retired }
 
-    /// An adapter reader's scope check over this standing: the database must be unquarantined, `writer_epoch` the
-    /// head's unretired `current_epoch`, and the database unsuspended.
-    pub fn require_reader_scope(&self, db: &rtdb_domain::placement::DbRef, current_epoch: rtdb_value::coord::WriterEpoch, writer_epoch: u64) -> Result<()> {
-        self.require_unquarantined(Db(db.db))?;
-        self.require_not_resuming()?;
-        self.writer_admission().require_scope(db, current_epoch.0, writer_epoch)
+    /// The suspension that closes this database to every commit but an erase, from its decision on, and its cut.
+    pub fn closing(&self) -> Option<(&SuspensionId, &SuspensionCut)> {
+        match self {
+            Self::Live { service: Service::Suspending { identity, cut, .. } | Service::Suspended { identity, fence: cut, .. }, .. } =>
+                Some((identity, cut)),
+            Self::Live { service: Service::Serving { .. } | Service::Resuming { .. }, .. } | Self::Ended(_) => None,
+        }
     }
 
     /// Encodes `Standing` for the head annex's opaque control section.
@@ -1211,7 +1195,7 @@ impl Standing {
 }
 
 pub fn quarantined(db: Db) -> Anomaly {
-    Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, format!("Database {db} is quarantined after a writer equivocation"))
+    Anomaly::from_code(rtdb_log::errors::WRITER_QUARANTINED, format!("Database {db} is quarantined after a writer equivocation"))
 }
 
 #[cfg(test)]
@@ -1471,30 +1455,20 @@ mod tests {
     }
 
     #[test]
-    fn a_suspension_admits_reads_only_as_suspended_with_its_scope_and_fence_and_a_quarantine_refuses_readers() {
-        let db = rtdb_domain::placement::Scope {
-            cell: "cell".to_owned().try_into().unwrap(),
-            pool: rtdb_domain::placement::PoolId::new("domain".to_owned().try_into().unwrap(), "pool".to_owned().try_into().unwrap()),
-        }.db(Uuid::from_u128(1));
+    fn a_suspension_refuses_with_its_fence_and_the_log_reads_a_quarantine_from_the_standing() {
         let suspended = Standing::default()
             .step(StandingEvent::BeginSuspend { identity: id(), cut: cut(9, 5) })
             .and_then(|suspending| suspending.step(StandingEvent::CompleteSuspend { identity: id(), cut: cut(9, 5), fence_sealed: Some(kept(5)) }))
             .unwrap();
-        let WriterAdmission::Suspended { scope, fence, .. } = suspended.writer_admission() else {
-            panic!("a suspended standing admits only as suspended");
-        };
-        assert_eq!(scope.writer_epoch, id().writer_epoch);
-        assert_eq!(fence.map(|fence| (fence.at, fence.version)), Some((Lsn(9), Version(109))));
+        assert_eq!(suspended.closing(), Some((&id(), &cut(9, 5))));
+        assert_eq!((Standing::default().closing(), Standing::default().retired_through()), (None, 0));
         let refused = id().refusal(&cut(9, 5), &Pool::new("pool"), &Cell::new("cell"));
         assert_eq!(refused.suspension_fence(), Some((109, Some(1_000))), "a caller is told the version, and names it again");
-        assert_eq!(suspended.require_reader_scope(&db, rtdb_value::coord::WriterEpoch(7), 7).unwrap_err().code.name, rtdb_value::error::SUSPENDED);
-        assert!(Standing::default().require_reader_scope(&db, rtdb_value::coord::WriterEpoch(7), 7).is_ok());
         let quarantined = Standing::Live {
             service: Service::default(),
             quarantine: Some(Quarantine { evidence_digest: [1; 32], verified_through: None }),
             retired_move: None, unbound: false,
         };
-        assert_eq!(quarantined.require_reader_scope(&db, rtdb_value::coord::WriterEpoch(7), 7).unwrap_err().code.name, rtdb_value::error::WRITER_QUARANTINED);
         // The log refuses a seal over this mark, and reads it from the same bytes.
         let suspended_too = suspended.step(StandingEvent::RecordQuarantine(Quarantine {
             evidence_digest: [1; 32], verified_through: None,

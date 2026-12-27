@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/pool-feed/src/lib.rs",
     "rust/crates/tx/src/transact/ended_labels.rs",
-    "rust/crates/cell-records/src/floor_evidence.rs",
+    "rust/crates/cell-bridge/src/floor_evidence.rs",
     "rust/crates/columnar/src/documents/union.rs",
     "rust/crates/history/src/audit.rs",
     "rust/crates/host/src/worker.rs"
@@ -26,7 +26,7 @@
     "proof::unnamed_label_step::is_unknown": "rust/crates/tx/src/transact/unnamed_label_step.rs",
     "proof::unnamed_label_step::put_facts": "rust/crates/tx/src/transact/unnamed_label_step.rs",
     "proof::unnamed_label_step::is_standing": "rust/crates/tx/src/transact/unnamed_label_step.rs",
-    "proof::floor_step::is_empty_image": "rust/crates/cell-records/src/floor_step.rs",
+    "proof::floor_step::is_empty_image": "rust/crates/cell-bridge/src/floor_evidence/floor_step.rs",
     "proof::union_step::needs_nullable": "rust/crates/columnar/src/documents/union_step.rs",
     "proof::union_step::replaces_children": "rust/crates/columnar/src/documents/union_step.rs",
     "proof::placed::placed_step::has_room": "rust/crates/history/src/audit/placed_step.rs",
@@ -214,14 +214,14 @@
       "defect": "Takes a log with records for one that never held any.",
       "mutate": [
         {
-          "file": "rust/crates/cell-records/src/floor_step.rs",
+          "file": "rust/crates/cell-bridge/src/floor_evidence/floor_step.rs",
           "find": "    through == 0 && empty_basis\n",
           "replace": "    empty_basis\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-records/src/floor_step.rs",
+          "file": "rust/crates/cell-bridge/src/floor_evidence/floor_step.rs",
           "function": "is_empty_image",
           "category": "postcondition not satisfied"
         }

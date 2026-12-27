@@ -630,7 +630,7 @@ async fn table_totals_and_suspension_identity_are_preserved_across_a_pool_move()
 #[tokio::test]
 async fn parent_erase_masking_a_suspended_child_advances_version_and_census_gives_head_changed_with_same_identity() {
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::ForkCut};
-    use rtdb_cell_records::records::WriterAdmission;
+    use rtdb_writer::WriterAdmission;
 
     let fixture = Fixture::new().await;
     let parent = fixture.log.database();
@@ -714,7 +714,7 @@ async fn table_totals_fence_the_first_batch_after_a_wake_and_after_a_resume() {
     let shared_logs = fixture.cell.logs().with_storage(
         fixture.cell.storage().reattached(|ports| {
             ports.row_deadline_store = Some(fixture.access.registers.deadlines().clone());
-            ports.census_fence_reader = Some(Arc::new(fixture.access.registers.control_records()));
+            ports.census_fence_reader = Some(Arc::new(rtdb_cell_bridge::writer_ports::WriterPorts::new(fixture.access.registers.control_records())));
         }),
     );
 
@@ -819,7 +819,7 @@ async fn census_overtaken_by_a_wake(at: HeldAt) -> (StorageTotals, Timestamp) {
     let fixture = Fixture::over(DueStore::new(opened.registers)).await;
     let database = fixture.log.database();
     let shared_logs = fixture.cell.logs().with_storage(fixture.cell.storage().reattached(|ports| {
-        ports.census_fence_reader = Some(Arc::new(fixture.access.registers.control_records()));
+        ports.census_fence_reader = Some(Arc::new(rtdb_cell_bridge::writer_ports::WriterPorts::new(fixture.access.registers.control_records())));
     }));
     shared_logs.set_time(10_000);
     let writer = shared_logs.writer(database, 1).await.unwrap();

@@ -229,10 +229,10 @@ impl Seats {
             let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&old.head).map_err(log_error)?;
             let floor_frame = if floor.position > 0 {
                 let storage = self.databases.opener();
-                let history = rtdb_cell_records::seal_history::SealHistory::new(
+                let history = rtdb_cell_bridge::seal_history::SealHistory::new(
                     Arc::clone(storage.buffers().object_store()), storage.domain_name().to_owned(),
                 );
-                Some(rtdb_cell_records::floor_evidence::exact_floor_frame(
+                Some(rtdb_cell_bridge::floor_evidence::exact_floor_frame(
                     read.as_ref(), from_log, old, Some(&history), Version(floor.position),
                 ).await?)
             } else {

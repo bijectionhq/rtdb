@@ -11,6 +11,7 @@
 use std::{collections::HashMap, sync::{Arc, Weak}};
 
 use parking_lot::Mutex;
+use rtdb_cell_bridge::standing_admission::StandingAdmission;
 use rtdb_budget::lru::Lru;
 use rtdb_database::{
     DatabaseHandle, ScopeFilter,

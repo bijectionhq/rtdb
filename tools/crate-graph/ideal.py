@@ -27,7 +27,7 @@ BANDS = {
                     'query-operators query-scan sql sql-indexes xtql',
     'Database serving': 'database typed-memory embedded',
     'Write resolution': 'resolve',
-    'Control plane': 'cell-records cell-membership cell-due cell pool-feed head-look',
+    'Control plane': 'cell-records cell-bridge cell-membership cell-due cell pool-feed head-look',
     'Data plane': 'session',
     'Protocols': 'adapter-api adapter-server client flight-sql grpc native-api pgwire',
     'Provider leaves': 'azure gcs s3 store-fs',
@@ -123,14 +123,15 @@ USES = {
     'query-scan': 'blob unit-store plan',
     'resolve': 'database eval keys plan query sql tx unit-store',  # It implements the database's resolution port over the query engine.
     'cell-records': 'head-look',
+    'cell-bridge': 'cell-records',  # It answers the ports of the write path from the registers.
     'cell-membership': 'cell-records',
     'cell-due': 'cell-records cell-membership',
-    'cell': 'cell-records cell-membership cell-due database pool-feed head-look',
+    'cell': 'cell-bridge cell-records cell-membership cell-due database pool-feed head-look',
     'auth': 'outbound principal trust',
     'principal': 'trust',
     'session': 'database principal trust',
     'adapter-api': 'recovery-proof trust',  # A client verifies a recovery receipt without key custody or storage.
-    'adapter-server': 'cell-records cell-membership cell-due grpc identity keys log net pool-feed trust',  # Peer relays carry NetStream; the cell ingress admits client certificates.
+    'adapter-server': 'cell-bridge cell-records cell-membership cell-due grpc identity keys log net pool-feed trust',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'client': 'adapter-api identity net outbound trust',  # Identity certifies the writers of a cell. Trust names the header that carries a capability chain. The channels of gRPC run over the network port.
     'flight-sql': 'grpc lang',
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.

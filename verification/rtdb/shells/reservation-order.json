@@ -57,7 +57,7 @@
         "rust/crates/cell/src/databases.rs"
       ],
       "require": {
-        "the hosted opener receives the control records as its reservation policy reader": "reservation_policy: rtdb_writer::ReservationPolicy::Controlled\\(Arc::new\\(registers\\.control_records\\(\\)\\)\\),"
+        "the hosted opener receives the control records as its reservation policy reader": "reservation_policy: rtdb_writer::ReservationPolicy::Controlled\\(Arc::new\\(WriterPorts::new\\(registers\\.control_records\\(\\)\\)\\)\\),"
       }
     },
     {

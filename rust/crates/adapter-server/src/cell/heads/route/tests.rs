@@ -388,7 +388,7 @@ async fn heads_built_before_their_storage_read_a_database_that_never_wrote_once_
     let line = || fixture.heads.access.version_line("pool", db.0, fixture.heads.seal_history.get());
 
     assert_eq!(line().await.unwrap_err().code, rtdb_erasure::errors::SEAL_UNAVAILABLE);
-    fixture.heads.bind_seal_history(rtdb_cell_records::seal_history::SealHistory::new(store, "domain".into()));
+    fixture.heads.bind_seal_history(rtdb_cell_bridge::seal_history::SealHistory::new(store, "domain".into()));
     assert!(line().await.unwrap().is_some());
 }
 
@@ -719,7 +719,7 @@ async fn pool_watch_waits_for_the_fenced_end_of_a_roll() {
 
 #[tokio::test]
 async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_retired_anchor() {
-    use rtdb_cell_records::seal_history::{HistoryStart, SealHistory};
+    use rtdb_cell_bridge::seal_history::{HistoryStart, SealHistory};
     use rtdb_reclaim_ledger::{seal_archive::Archive, seal_archive::SegmentRange};
     use rtdb_log::restorable_floor::RestorableFloor;
 
@@ -768,7 +768,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
 
     let mut bad = anchor.clone();
     bad.seal.as_mut().unwrap().chain[0] ^= 1;
-    assert!(matches!(history.page(&log, HistoryStart::After(bad), Lsn(4), 2).await, Err(rtdb_cell_records::seal_history::HistoryError::Discontinuous)));
+    assert!(matches!(history.page(&log, HistoryStart::After(bad), Lsn(4), 2).await, Err(rtdb_cell_bridge::seal_history::HistoryError::Discontinuous)));
 
     use proto::seals_after_request::Start;
     let id = query(db).database_id;
@@ -2590,7 +2590,7 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
 
 #[tokio::test]
 async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
-    use rtdb_cell_records::seal_history::SealHistory;
+    use rtdb_cell_bridge::seal_history::SealHistory;
     use rtdb_reclaim_ledger::{seal_archive::Archive, seal_archive::SegmentRange};
     use rtdb_log::restorable_floor::RestorableFloor;
 
@@ -3149,7 +3149,7 @@ async fn a_footprint_read_asks_the_audience_unless_the_configuration_names_the_r
         let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
         let history = rtdb_unit_store::memory::writer_for(Uuid::from_u128(91));
         let fixture = Fixture::with_parts(DueStore::new(store.clone()), CellHeadsCollaborators {
-            seal_history: Some(rtdb_cell_records::seal_history::SealHistory::new(history, "domain".into())),
+            seal_history: Some(rtdb_cell_bridge::seal_history::SealHistory::new(history, "domain".into())),
             census_client_roots: assigned.then(|| RootId::try_from("routes".to_owned()).unwrap()).into_iter().collect(),
             ..Default::default()
         });
@@ -3203,7 +3203,7 @@ async fn a_footprint_read_asks_the_audience_unless_the_configuration_names_the_r
 #[tokio::test]
 async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
     use proto::seals_after_request::Start;
-    use rtdb_cell_records::seal_history::SealHistory;
+    use rtdb_cell_bridge::seal_history::SealHistory;
     use rtdb_history::frame_header::RestoredControlFields;
     use rtdb_log::{restorable_floor::RestorableFloor};
 

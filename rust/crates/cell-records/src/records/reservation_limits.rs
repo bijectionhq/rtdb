@@ -53,22 +53,9 @@ impl ControlRecords {
             NumberedEdit::Moved(current) => ReservationLimitEdit::Conflict(current),
         })
     }
-}
 
-fn charges(limits: ChargingLimits) -> Charges {
-    Charges {
-        attempt_micros: limits.attempt_lease_micros.get(), stock_count: limits.stock.count.get(),
-        stock_micros: limits.stock.lease_micros.get(),
-    }
-}
-
-fn key(cell: &Cell, db: Db) -> Result<RegisterKey> {
-    ControlFamily::ReservationLimits.key(cell.as_str(), &[&db.to_string()])
-}
-
-#[async_trait::async_trait]
-impl rtdb_writer::ReservationLimitsReader for ControlRecords {
-    async fn read(&self, cell: &Cell, db: Db) -> Result<Option<rtdb_typed::reservation::ChargingLimits>> {
+    /// The limits in force for `db`: the override that Control recorded, or else the provision of its birth.
+    pub async fn effective_reservation_limits(&self, cell: &Cell, db: Db) -> Result<Option<ChargingLimits>> {
         let ordering = self.named(cell, db).await?.map(|birth| birth.value.ordering.dedicated());
         let provision = match limit_read(ordering) {
             LimitRead::MissingBirth => return Err(Anomaly::from_code(
@@ -80,4 +67,15 @@ impl rtdb_writer::ReservationLimitsReader for ControlRecords {
         let recorded = self.reservation_limits().read(&key(cell, db)?).await?;
         Ok(effective_limits(provision, recorded.map(|record| record.value.limits)))
     }
+}
+
+fn charges(limits: ChargingLimits) -> Charges {
+    Charges {
+        attempt_micros: limits.attempt_lease_micros.get(), stock_count: limits.stock.count.get(),
+        stock_micros: limits.stock.lease_micros.get(),
+    }
+}
+
+fn key(cell: &Cell, db: Db) -> Result<RegisterKey> {
+    ControlFamily::ReservationLimits.key(cell.as_str(), &[&db.to_string()])
 }

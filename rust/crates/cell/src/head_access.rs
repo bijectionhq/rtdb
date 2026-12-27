@@ -3,6 +3,7 @@ use std::{sync::Arc, time::Duration};
 use logkeeper_effects::Monotonic;
 
 use logkeeper_contract::{Head, Lsn, NO_ROOT, Refusal, Versioned};
+use rtdb_cell_bridge::standing_admission::StandingAdmission;
 use rtdb_domain::placement::DbRef;
 use rtdb_fold_persisted::durable_roots::{ColdRoot, StoredRoots};
 use rtdb_unit_store::unit_store::UnitStore;
@@ -24,7 +25,7 @@ use rtdb_pool_feed::{FeedChange, FeedStanding, PoolFeed, PoolFeedVerifier};
 use rtdb_history::continuation::{Continuation, LiveWriter, continuation};
 use rtdb_cell_records::standing::{Service, Standing};
 use rtdb_head_look::told_end::hears_end;
-use rtdb_cell_records::seal_history::{HistoryError, HistoryStart, SealHistory};
+use rtdb_cell_bridge::seal_history::{HistoryError, HistoryStart, SealHistory};
 
 mod audience;
 pub use audience::{AdmittedDatabase, FootprintAudience, ForkOpening};
@@ -805,7 +806,7 @@ impl HeadAccess {
     ) -> Result<Served<(u64, Continuation)>> {
         self.served(pool, database, |log, observed, standing| {
             let live = LiveWriter {
-                epoch: observed.writer_epoch.0, retired_through: standing.writer_admission().retired_through(),
+                epoch: observed.writer_epoch.0, retired_through: standing.retired_through(),
                 restored_at: observed.last_restore(&log.db)?.map(|restore| restore.marker_position().0),
             };
             Ok((live.epoch, continuation(asked, restored_at, live)))
@@ -1066,7 +1067,7 @@ impl HeadAccess {
     pub async fn restore_chain(
         &self, pool: &str, database: AdmittedDatabase, writer_epoch: Option<u64>,
         history: &SealHistory, from_marker: Option<u64>, limit: usize,
-    ) -> std::result::Result<rtdb_cell_records::seal_history::RestoreChainPage, HistoryError> {
+    ) -> std::result::Result<rtdb_cell_bridge::seal_history::RestoreChainPage, HistoryError> {
         let database = database.uuid();
         let pool_log = self.logs.of(&Pool::new(pool)).await?;
         let db = Db(database);

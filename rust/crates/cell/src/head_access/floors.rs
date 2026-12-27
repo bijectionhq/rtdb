@@ -24,7 +24,7 @@ mod floors_step;
 
 use std::collections::BTreeSet;
 
-use rtdb_cell_records::seal_history::ChainEnd;
+use rtdb_cell_bridge::seal_history::ChainEnd;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_lineage::{lineage, lineage::Birth, lineage::Parent};
 use rtdb_value::coord::Version;

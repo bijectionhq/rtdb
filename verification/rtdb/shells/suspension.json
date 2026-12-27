@@ -116,7 +116,6 @@
         "rust/crates/cell/src/lifecycle/acts/suspension.rs"
       ],
       "require": {
-        "the head supplies the suspension scope and original fence for narrowed admission": "\\| Service::Suspended \\{ identity, fence: cut, retired_through, \\.\\. \\}, \\.\\. \\} => WriterAdmission::Suspended \\{\\s*scope: ScopeRef \\{ database_id: rtdb_store::register::Db\\(identity\\.database_id\\), writer_epoch: identity\\.writer_epoch \\},\\s*fence: Some\\(cut\\.fence\\(\\)\\)",
         "suspension is admitted only over its observed serving predecessor under an epoch that the verified step accepts": "if before\\.head\\.version\\.0 != expected_version \\|\\| !log\\.holds_pool\\(&before\\.head\\) \\|\\| identity\\.database_id != db\\.0 \\{[\\s\\S]*?standing\\.require_unquarantined\\(db\\)\\?;\\s*let Standing::Live \\{ service: Service::Serving \\{ retired_through, \\.\\. \\}, \\.\\. \\} = &standing else \\{[^}]*?\\};\\s*match suspend_writer_step\\(identity\\.writer_epoch, before\\.writer_epoch\\.0, \\*retired_through\\) \\{\\s*SuspendWriter::Frozen => \\{\\}\\s*SuspendWriter::Newer => return Err\\([\\s\\S]*?SuspendWriter::Retired => return Err\\(",
         "a parked head takes the suspension at its own cut with the exact seal and by one compare": "if matches!\\(&before\\.head\\.value, Head::Sealed \\{ \\.\\. \\}\\) \\{\\s*let writer_epoch = before\\.writer_epoch\\.0;\\s*return Ok\\(ParkedHead \\{ head: self\\.suspend_parked\\(db, &log, &before, identity, standing\\)\\.await\\?, writer_epoch \\}\\);[\\s\\S]*?async fn suspend_parked\\([\\s\\S]*?let at = before\\.head\\.value\\.recorded\\(\\)\\.0;[\\s\\S]*?head_position: at, head_version: successor,[\\s\\S]*?let \\(cut, fence_sealed\\) = self\\.suspension_cut\\(db, before, parked, None\\)\\.await\\?;\\s*let standing = standing\\.suspend_at\\(identity, cut, fence_sealed\\)\\?;\\s*let head = log\\.suspend_parked\\(before, standing\\.encode\\(\\)\\?\\)\\.ours\\(\\)\\.await\\.map_err\\(write_error\\)",
         "a suspended cut at log position zero is refused unless its version is zero too": "if at == Lsn\\(0\\) \\{[\\s\\S]*?if line\\.version\\(at\\)\\? != Version\\(0\\) \\{ return Err\\(unsealed\\(\\)\\); \\}\\s*return Ok\\(\\(parked\\.suspended_at\\(Version\\(0\\)\\), None\\)\\);",
@@ -129,6 +128,14 @@
         "a successor must exceed the entire retired floor": "ResumeStep::Retired\\(retired_through\\)\\s*=>\\s*\\{\\s*return\\s*Err\\(StandingRefusal::EpochRetired\\s*\\{\\s*retired_through,\\s*attempted:\\s*selected\\.successor_epoch\\s*\\}\\);[\\s\\S]*?if successor_epoch != selected\\.successor_epoch",
         "a matching prior suspension returns the original fence without another park": "if let Standing::Live \\{ service: Service::Suspended \\{ identity: held, fence: cut, fence_sealed, \\.\\. \\}, \\.\\. \\} = &current\\s*&& held == &identity\\s*\\{\\s*return Ok\\(LifecycleOutcome::Suspended \\{ identity, cut: \\*cut, sealed: self\\.heads\\.kept_seal\\(db, \\*fence_sealed\\)\\.await\\? \\}\\)",
         "a completed desk receipt takes precedence over another Resume dispatch": "ReceiptAdmissionStep::Replay\\(outcome\\) => return Ok\\(outcome\\),\\s*ReceiptAdmissionStep::Dispatch => \\{\\}[\\s\\S]*?match work\\(created_fresh, selected\\)\\.await \\{\\s*Ok\\(outcome\\) => return Ok\\(self\\.complete_receipt\\(pool, receipt_key, now_millis, fingerprint, outcome\\)\\.await\\?\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-bridge/src/standing_admission.rs"
+      ],
+      "require": {
+        "the head supplies the suspension scope and original fence for narrowed admission": "match self\\.closing\\(\\) \\{\\s*Some\\(\\(identity, cut\\)\\) => WriterAdmission::Suspended \\{\\s*scope: ScopeRef \\{ database_id: Db\\(identity\\.database_id\\), writer_epoch: identity\\.writer_epoch \\},\\s*fence: Some\\(cut\\.fence\\(\\)\\)"
       }
     },
     {

@@ -40,6 +40,7 @@ memory = ["rtdb-log/memory"]
 # `MemoryMedia::simulated`: virtual-clock keepers for deterministic simulation. No production build enables it.
 sim = ["memory", "rtdb-format/sim", "rtdb-identity/sim", "rtdb-index/sim", "rtdb-log/sim", "rtdb-read-tiers/sim"]
 verus = [
+    "rtdb-cell-bridge/verus",
     "logkeeper-contract/verus",
     "logkeeper-effects/verus",
     "rtdb-adapter-api?/verus",
@@ -91,6 +92,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-cell-bridge.workspace = true
 rtdb-telemetry.workspace = true
 rtdb-attachment.workspace = true
 logkeeper-effects.workspace = true

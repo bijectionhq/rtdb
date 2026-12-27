@@ -67,7 +67,7 @@ impl Timed {
         let storage = cell.storage().reattached(|ports| {
             ports.due_reporter = Some(CellDueReporter::new(registers.clone(), rtdb_store::register::Cell::new("cell"), pool.clone(), "node-1"));
             ports.row_deadline_store = Some(registers.deadlines().clone());
-            ports.census_fence_reader = Some(Arc::new(registers.control_records()));
+            ports.census_fence_reader = Some(Arc::new(rtdb_cell_bridge::writer_ports::WriterPorts::new(registers.control_records())));
         });
         let logs = cell.logs().with_storage(storage);
         Self { cell, logs, registers, pool }

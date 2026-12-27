@@ -16,6 +16,7 @@ default-members = [
     "rust/crates/buggify",
     "rust/crates/catalog",
     "rust/crates/cell",
+    "rust/crates/cell-bridge",
     "rust/crates/cell-due",
     "rust/crates/cell-membership",
     "rust/crates/cell-records",
@@ -252,6 +253,7 @@ keyhome = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "e23eef9
 rtdb-cell = { path = "rust/crates/cell" }
 rtdb-cell-due = { path = "rust/crates/cell-due" }
 rtdb-cell-membership = { path = "rust/crates/cell-membership" }
+rtdb-cell-bridge = { path = "rust/crates/cell-bridge" }
 rtdb-cell-records = { path = "rust/crates/cell-records" }
 rtdb-head-look = { path = "rust/crates/head-look" }
 rtdb-pool-feed = { path = "rust/crates/pool-feed" }

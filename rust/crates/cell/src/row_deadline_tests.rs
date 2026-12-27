@@ -753,7 +753,7 @@ async fn an_erase_ends_the_armed_interest_of_its_row_and_settles() {
     let storage = cell.storage().reattached(|ports| {
         ports.due_reporter = Some(CellDueReporter::new(registers.clone(), rtdb_store::register::Cell::new("cell"), pool.clone(), "test"));
         ports.row_deadline_store = Some(registers.deadlines().clone());
-        ports.census_fence_reader = Some(Arc::new(registers.control_records()));
+        ports.census_fence_reader = Some(Arc::new(rtdb_cell_bridge::writer_ports::WriterPorts::new(registers.control_records())));
     });
     let passes = cell.collection().erasure(&storage);
     let logs = cell.logs().with_storage(storage);
@@ -1079,7 +1079,7 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
     let storage = cell.storage().reattached(|ports| {
         ports.due_reporter = Some(CellDueReporter::new(registers.clone(), rtdb_store::register::Cell::new("cell"), pool.clone(), "test"));
         ports.row_deadline_store = Some(registers.deadlines().clone());
-        ports.census_fence_reader = Some(Arc::new(registers.control_records()));
+        ports.census_fence_reader = Some(Arc::new(rtdb_cell_bridge::writer_ports::WriterPorts::new(registers.control_records())));
     });
     let writer_logs = cell.logs().with_storage(storage.clone());
 

@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use logkeeper_contract::{Checkpoint, CheckpointEvidence, FeedKey, Head, Lsn, Refusal, Versioned, WriteError};
+use rtdb_cell_bridge::standing_admission::StandingAdmission;
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_fold_persisted::durable_roots::{ColdImage as RootImage, ColdRoot};
 use rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth;

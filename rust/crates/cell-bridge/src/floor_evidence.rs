@@ -9,7 +9,6 @@ use rtdb_writer::runtime::{FloorFrameRead, VerifiedFloorFrames};
 
 use crate::seal_history::SealHistory;
 
-#[path = "floor_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod floor_step;
 
@@ -20,7 +19,7 @@ pub enum FloorEvidence {
 }
 
 fn floor_unavailable() -> Anomaly {
-    Anomaly::from_code(rtdb_erasure::errors::SEAL_UNAVAILABLE, "The observed restorable floor's evidence is unavailable")
+    Anomaly::from_code(rtdb_writer::errors::SEAL_UNAVAILABLE, "The observed restorable floor's evidence is unavailable")
 }
 
 pub async fn restorable_floor(

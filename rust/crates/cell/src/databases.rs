@@ -10,6 +10,7 @@ mod databases_step;
 
 use std::sync::Arc;
 
+use rtdb_cell_bridge::writer_ports::WriterPorts;
 use rtdb_maintenance::jobs::{DomainJobs, JobReply, JobRequest, JobWorkers, Renewals, request_job};
 use rtdb_writer::{DatabaseOpener, PoolPorts, WriterHandle};
 use rtdb_store::register::{Cell, Pool};
@@ -74,11 +75,11 @@ pub fn pool_ports(
         masking_marks: Some(rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
             registers.directory().shared().clone(), domain.as_str().to_owned(), lease,
         )),
-        census_fence_reader: Some(Arc::new(registers.control_records())),
-        reservation_policy: rtdb_writer::ReservationPolicy::Controlled(Arc::new(registers.control_records())),
+        census_fence_reader: Some(Arc::new(WriterPorts::new(registers.control_records()))),
+        reservation_policy: rtdb_writer::ReservationPolicy::Controlled(Arc::new(WriterPorts::new(registers.control_records()))),
         row_deadline_store: Some(registers.deadlines().clone()),
         fence_registers: None,
-        principal_revocations: Some(Arc::new(registers.control_records())),
+        principal_revocations: Some(Arc::new(WriterPorts::new(registers.control_records()))),
         // The serving host injects the cell's grant-root observation (`rtdb_host::process::node_domain`).
         admission_roots: None,
         // The serving host injects the pool's recorder, which needs the pool's logs.

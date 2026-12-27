@@ -22,7 +22,7 @@ mod handoff_step;
 #[path = "../../../rust/crates/geometry/src/measurement_step.rs"]
 mod measurement_step;
 
-#[path = "../../../rust/crates/cell-records/src/seal_history/page_step.rs"]
+#[path = "../../../rust/crates/cell-bridge/src/seal_history/page_step.rs"]
 mod seal_history_step;
 
 mod laws;

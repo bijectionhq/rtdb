@@ -3600,6 +3600,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-catalog",
  "rtdb-cell",
+ "rtdb-cell-bridge",
  "rtdb-cell-due",
  "rtdb-cell-membership",
  "rtdb-cell-records",
@@ -3852,6 +3853,7 @@ dependencies = [
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-catalog",
+ "rtdb-cell-bridge",
  "rtdb-cell-due",
  "rtdb-cell-membership",
  "rtdb-cell-records",
@@ -3903,6 +3905,32 @@ dependencies = [
  "tonic-prost",
  "tower",
  "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "rtdb-cell-bridge"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "logkeeper-contract",
+ "rtdb-blob",
+ "rtdb-cell-records",
+ "rtdb-domain",
+ "rtdb-effects",
+ "rtdb-fold-persisted",
+ "rtdb-history",
+ "rtdb-identity",
+ "rtdb-lineage",
+ "rtdb-log",
+ "rtdb-reclaim-ledger",
+ "rtdb-store",
+ "rtdb-tx",
+ "rtdb-tx-contract",
+ "rtdb-typed",
+ "rtdb-unit-store",
+ "rtdb-value",
+ "rtdb-writer",
  "uuid",
 ]
 
@@ -4967,6 +4995,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-catalog",
  "rtdb-cell",
+ "rtdb-cell-bridge",
  "rtdb-cell-due",
  "rtdb-cell-membership",
  "rtdb-cell-records",

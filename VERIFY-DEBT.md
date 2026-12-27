@@ -896,6 +896,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- refactor(cell-bridge,cell-records,cell,adapter-server,host)!: the ports of a writer and the evidence of a head stand above the registers (2026-12-27, by reading). Nothing was compiled, linted, tested or proved.
+  Owes `cargo test --locked` of `rtdb-cell-bridge`, `rtdb-cell-records`, `rtdb-cell-due`, `rtdb-cell`, `rtdb-adapter-server` and `rtdb-host`, and `cargo metadata --locked` here and in `bench`, whose lock files were edited by hand.
+  Owes the Verus areas `history_page`, `restore_spans`, `w19_c19_steps` and `w28_c13_steps`, the dependency area `restore_pages`, the link area `history_page`, and the in-place proofs of `rtdb-cell-bridge` and `rtdb-cell-records`, whose source paths moved.
+  Owes `python3 verification/rtdb/shell_gate.py` with `--selftest`, because the rules of `founder-authority`, `reservation-order`, `restore-chain` and `suspension` changed and eight more shells name new paths, and the regenerated census, inventory and trace.
 - refactor(attachment,log,writer,row-deadlines,cell-records,cell-due)!: what a database owes is a contract, and the scope of a call belongs to the log (2026-12-27, by reading). Nothing was compiled, linted, tested or proved.
   Owes `cargo test --locked` of `rtdb-attachment`, `rtdb-log`, `rtdb-writer`, `rtdb-database`, `rtdb-row-deadlines`, `rtdb-cell-records`, `rtdb-cell-due`, `rtdb-cell`, `rtdb-collection`, `rtdb-adapter-server`, `rtdb-engine-memory` and `rtdb-host`, and `cargo metadata --locked` here and in `bench`, whose lock files were edited by hand.
   Owes the Verus areas `coord_engine_steps`, `due_report`, `w13_c08_steps` and `w22_c17_steps`, the link area `due_report`, and the in-place proofs of `rtdb-attachment`, `rtdb-log`, `rtdb-writer` and `rtdb-row-deadlines`, whose source paths moved.

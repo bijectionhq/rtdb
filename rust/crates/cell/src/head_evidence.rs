@@ -1,6 +1,7 @@
 //! Read-only evidence of a cell's durable head, usable without an attached database.
 
 use logkeeper_contract::{Checkpoint, CheckpointEvidence, Digest32, DurablePoint, Head, Lsn, SealedCut, Versioned};
+use rtdb_cell_bridge::standing_admission::StandingAdmission;
 use rtdb_log::{DatabaseLog, PoolLog, ended::{HeadEnd, head_end}, log_error, scoped_head::HeadObservation};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_cell_records::registers::Registers;
@@ -13,9 +14,9 @@ use {
 };
 
 
-use rtdb_cell_records::floor_evidence::{FloorEvidence, restorable_floor};
+use rtdb_cell_bridge::floor_evidence::{FloorEvidence, restorable_floor};
 use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
-use rtdb_cell_records::seal_history::SealHistory;
+use rtdb_cell_bridge::seal_history::SealHistory;
 use rtdb_head_look::{read_head_end, told_end::{EndRead, LossRead, NameRead, ToldEnd, told_end}};
 
 #[path = "head_evidence_step.rs"]

@@ -380,7 +380,7 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
 #[tokio::test]
 async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_intervals() {
     use logkeeper_contract::chain_base;
-    use rtdb_cell_records::seal_history::SealHistory;
+    use rtdb_cell_bridge::seal_history::SealHistory;
     use rtdb_history::frame_header::RestoredControlFields;
     use proto::seals_after_request::Start;
 
@@ -526,7 +526,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
 #[tokio::test]
 async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering() {
     use proto::restore_chain_page::End;
-    use rtdb_cell_records::seal_history::SealHistory;
+    use rtdb_cell_bridge::seal_history::SealHistory;
     use rtdb_history::frame_header::RestoredControlFields;
     use rtdb_log::{restorable_floor::RestorableFloor};
 
@@ -762,7 +762,7 @@ async fn retained_floor_answers_the_live_floor_and_pending_collection() {
 #[tokio::test]
 async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lowered_by_a_promotable_fork() {
     use proto::incarnation::Opened;
-    use rtdb_cell_records::seal_history::SealHistory;
+    use rtdb_cell_bridge::seal_history::SealHistory;
     use rtdb_history::frame_header::{FrameCoordinates, RestoredControlFields};
     use rtdb_log::{restorable_floor::RestorableFloor};
 

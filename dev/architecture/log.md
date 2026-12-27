@@ -856,7 +856,7 @@ Use `next.marker()` as `from_marker` and `RestoreChainStart::Continue(next)` to 
 This binds the database and carries the order and cap obligations over the page break.
 A bare `FromMarker` starts a fresh query.
 Retain a copy before verifying a reply if a refusal must leave a retry possible.
-The server's [page walk](../../rust/crates/cell-records/src/seal_history/restore_walk.rs) uses the same step for each record.
+The server's [page walk](../../rust/crates/cell-bridge/src/seal_history/restore_walk.rs) uses the same step for each record.
 It names a record for reading only at or above the floor observed by that request.
 A name strictly below that floor ends the page as `Floor`, even when the page is also full.
 

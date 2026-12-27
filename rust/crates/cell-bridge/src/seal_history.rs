@@ -37,7 +37,7 @@ pub enum HistoryError {
     Retired(u64),
     Undone(rtdb_history::lineage::RestoreMark),
     /// The database left the pool read: the route's pool and generation (round 28 G3).
-    Moved { pool: rtdb_store::register::Pool, route_generation: crate::records::RouteGeneration },
+    Moved { pool: rtdb_store::register::Pool, route_generation: rtdb_cell_records::records::RouteGeneration },
     Unsealable,
     Discontinuous,
     Read(Anomaly),
@@ -102,7 +102,7 @@ impl SealHistory {
     }
 
     async fn restore_head(
-        log: &DatabaseLog, registers: &crate::registers::Registers,
+        log: &DatabaseLog, registers: &rtdb_cell_records::registers::Registers,
         here: (&rtdb_store::register::Cell, &rtdb_store::register::Pool),
     ) -> Result<rtdb_log::scoped_head::HeadObservation, HistoryError> {
         use logkeeper_contract::Head;
@@ -120,15 +120,15 @@ impl SealHistory {
         let (cell, pool) = here;
         let db = rtdb_store::register::Db(log.database());
         Err(match registers.control_records().departure(cell, pool, db, &observed.head).await.map_err(HistoryError::Read)? {
-            crate::records::Departure::Moved(route) => {
+            rtdb_cell_records::records::Departure::Moved(route) => {
                 HistoryError::Moved { pool: route.pool, route_generation: route.generation }
             }
-            crate::records::Departure::Gone => HistoryError::Retired(observed.head.value.recorded().0),
+            rtdb_cell_records::records::Departure::Gone => HistoryError::Retired(observed.head.value.recorded().0),
         })
     }
 
     pub async fn restore_chain(
-        &self, log: &DatabaseLog, registers: &crate::registers::Registers, here: (&rtdb_store::register::Cell, &rtdb_store::register::Pool),
+        &self, log: &DatabaseLog, registers: &rtdb_cell_records::registers::Registers, here: (&rtdb_store::register::Cell, &rtdb_store::register::Pool),
         from_marker: Option<u64>, max: usize,
     ) -> Result<RestoreChainPage, HistoryError> {
         let observed = Self::restore_head(log, registers, here).await?;

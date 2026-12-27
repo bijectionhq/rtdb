@@ -9,10 +9,10 @@ use rtdb_cell_records::{name::DatabaseName, pool_class::PoolClass, records::{For
 use rtdb_history::lineage::{AdmittedDigest, BirthStatement, ForkPurpose, LineagePolicy};
 use rtdb_adapter_api::carried::{self, ForkForm, IdsForm, RestoreForm, SealForm};
 use rtdb_adapter_api::status::{field_refused, invalid_request_status};
-use rtdb_cell_records::{
-    records::{Cell, Db, ForkSource, MAX_CURSOR_FIELD_BYTES, Pool, RoutePosition, ScopeRef, TerminalSealEvidenceRecord},
-    seal_history::HistoryStart,
+use rtdb_cell_records::records::{
+    Cell, Db, ForkSource, MAX_CURSOR_FIELD_BYTES, Pool, RoutePosition, ScopeRef, TerminalSealEvidenceRecord,
 };
+use rtdb_cell_bridge::seal_history::HistoryStart;
 use rtdb_log::{feed_key::FeedInterval, terminal_register::TerminalSource, writer_seal::WriterSeal};
 use rtdb_pool_feed::FeedPosition;
 use rtdb_value::{coord::{DatabaseId, TerminalCut, Version}, error::Anomaly, id::TableRef};

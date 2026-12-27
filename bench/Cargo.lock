@@ -3291,6 +3291,7 @@ dependencies = [
  "rtdb-auth",
  "rtdb-budget",
  "rtdb-cell",
+ "rtdb-cell-bridge",
  "rtdb-cell-due",
  "rtdb-cell-membership",
  "rtdb-cell-records",
@@ -3513,6 +3514,7 @@ dependencies = [
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-catalog",
+ "rtdb-cell-bridge",
  "rtdb-cell-due",
  "rtdb-cell-membership",
  "rtdb-cell-records",
@@ -3563,6 +3565,27 @@ dependencies = [
  "tower",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "rtdb-cell-bridge"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "logkeeper-contract",
+ "rtdb-cell-records",
+ "rtdb-domain",
+ "rtdb-fold-persisted",
+ "rtdb-history",
+ "rtdb-lineage",
+ "rtdb-log",
+ "rtdb-reclaim-ledger",
+ "rtdb-store",
+ "rtdb-tx",
+ "rtdb-typed",
+ "rtdb-unit-store",
+ "rtdb-value",
+ "rtdb-writer",
 ]
 
 [[package]]
@@ -4345,6 +4368,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-catalog",
  "rtdb-cell",
+ "rtdb-cell-bridge",
  "rtdb-cell-due",
  "rtdb-cell-membership",
  "rtdb-cell-records",
