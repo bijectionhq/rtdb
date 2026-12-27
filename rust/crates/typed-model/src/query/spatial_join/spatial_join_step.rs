@@ -245,7 +245,7 @@ fn page_fits(left: LeftPage, rows: u32) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == sound_distance(distance)))]
-fn distance_is_sound(distance: Option<u64>) -> bool {
+pub(super) fn distance_is_sound(distance: Option<u64>) -> bool {
     match distance {
         Some(bits) => admission::valid_distance(bits),
         None => true,

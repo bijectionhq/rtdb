@@ -149,6 +149,22 @@ fn left_ranking(left: &Shape) -> Option<LeftRanking<'_>> {
     Some(LeftRanking { index, project, page: spatial_join_step::nearest_page(rank, *limit, after.is_some()) })
 }
 
+fn check_stored_point(row: &Row, lon: F64, lat: F64, detail: &'static str) -> ReadResult<()> {
+    if point(lon.0, lat.0) { return Ok(()); }
+    Err(of_row(rtdb_value::error::Anomaly::from_code(crate::errors::STORED_GEOMETRY, detail), row))
+}
+
+fn scalar_origin(value: Option<&Value>, radius_m: F64) -> ReadResult<Option<SpatialArea>> {
+    let origin = value.map(|value| match value {
+        Value::Null => Origin::Null,
+        Value::Point { lon, lat } => Origin::Point(*lon, *lat),
+        _ => Origin::Other,
+    });
+    let coordinates = spatial_join_step::origin_point(origin)
+        .map_err(|()| crate::read::invalid_predicate("A correlated nearest origin is a point or geometry column"))?;
+    Ok(coordinates.map(|(lon, lat)| SpatialArea::Near { lon, lat, radius_m }))
+}
+
 fn geometry_origin(wkb: &[u8], radius_m: F64, work: &mut GeometryWork) -> ReadResult<Option<SpatialArea>> {
     let Some(origin) = stored_region(wkb, work)? else { return Ok(None) };
     if let Coords::Point([lon, lat]) = origin.coords {
@@ -191,16 +207,12 @@ impl Query {
     pub fn join_right(&self, row: &Row, column: &str, after: Option<RankedCursor>, limit: u32) -> ReadResult<Option<Query>> {
         let Shape::SpatialJoin { right, relation, distance_m, .. } = &self.shape else { return Err(super::other_shape()) };
         relation.check_distance(*distance_m).map_err(crate::read::invalid_predicate)?;
-        if distance_m.is_some_and(|distance| !admission::valid_distance(distance.0.to_bits())) {
+        if !spatial_join_step::distance_is_sound(distance_m.map(|distance| distance.0.to_bits())) {
             return Err(crate::read::invalid_predicate(join_refusal(JoinFault::Distance)));
         }
         let wkb = match row.columns.get(column) {
             Some(Value::Point { lon, lat }) => {
-                if !point(lon.0, lat.0) {
-                    return Err(of_row(rtdb_value::error::Anomaly::from_code(
-                        crate::errors::STORED_GEOMETRY, "A stored join point lies outside WGS84",
-                    ), row));
-                }
+                check_stored_point(row, *lon, *lat, "A stored join point lies outside WGS84")?;
                 ground_point([lon.0, lat.0]).wkb()
             }
             Some(Value::Geometry(wkb)) => {
@@ -252,22 +264,11 @@ impl Query {
         let area = match row.columns.get(origin) {
             Some(Value::Geometry(wkb)) => geometry_origin(wkb, *radius_m, &mut GeometryWork::default())
                 .map_err(|refusal| of_row(refusal, row))?,
-            other => {
-                let origin = other.map(|value| match value {
-                    Value::Null => Origin::Null,
-                    Value::Point { lon, lat } => Origin::Point(*lon, *lat),
-                    _ => Origin::Other,
-                });
-                spatial_join_step::origin_point(origin)
-                    .map_err(|()| crate::read::invalid_predicate("A correlated nearest origin is a point or geometry column"))?
-                    .map(|(lon, lat)| SpatialArea::Near { lon, lat, radius_m: *radius_m })
-            }
+            other => scalar_origin(other, *radius_m)?,
         };
         let Some(area) = area else { return Ok(None) };
-        if let SpatialArea::Near { lon, lat, .. } = &area && !point(lon.0, lat.0) {
-            return Err(of_row(rtdb_value::error::Anomaly::from_code(
-                crate::errors::STORED_GEOMETRY, "A stored nearest origin lies outside WGS84",
-            ), row));
+        if let SpatialArea::Near { lon, lat, .. } = &area {
+            check_stored_point(row, *lon, *lat, "A stored nearest origin lies outside WGS84")?;
         }
         Ok(Some(right.probe(area, *per, None)))
     }

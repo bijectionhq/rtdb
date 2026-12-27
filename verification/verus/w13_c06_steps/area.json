@@ -38,6 +38,7 @@
     "proof::projection_step::keep_erasure": "rust/crates/typed-model/src/index_projection/projection_step.rs",
     "proof::projection_step::hash_backfills": "rust/crates/typed-model/src/index_projection/projection_step.rs",
     "proof::projection_step::covered_column": "rust/crates/typed-model/src/index_projection/projection_step.rs",
+    "proof::projection_step::covered_term": "rust/crates/typed-model/src/index_projection/projection_step.rs",
     "proof::ranked_seed_step::committed_start": "rust/crates/typed-model/src/operators/maintained/ranked_state/ranked_seed_step.rs",
     "proof::ranked_seed_step::exact_probe": "rust/crates/typed-model/src/operators/maintained/ranked_state/ranked_seed_step.rs",
     "proof::ranked_seed_step::same_scope": "rust/crates/typed-model/src/operators/maintained/ranked_state/ranked_seed_step.rs",
@@ -433,6 +434,23 @@
         {
           "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
           "function": "hash_backfills",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c06_covered_term": {
+      "defect": "A posting evaluates a spatial predicate without the geometry evaluator.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
+          "find": "all_columns_covered && !spatial",
+          "replace": "all_columns_covered"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
+          "function": "covered_term",
           "category": "postcondition not satisfied"
         }
       ]

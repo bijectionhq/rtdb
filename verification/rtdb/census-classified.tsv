@@ -39454,7 +39454,7 @@ rust/crates/typed-model/src/index_projection.rs	kept_group	shell	typed total ada
 rust/crates/typed-model/src/index_projection.rs	maintained_keys	shell	typed index declaration adapter over projection_step and index encodings
 rust/crates/typed-model/src/index_projection.rs	matches	shell	typed image and covered field adapter over the index codecs
 rust/crates/typed-model/src/index_projection.rs	matches_row	shell	typed image and covered field adapter over the index codecs
-rust/crates/typed-model/src/index_projection.rs	new	shell	typed image and covered field adapter over the index codecs
+rust/crates/typed-model/src/index_projection.rs	new	shell	Collects top-level terms, flattening spatial conjunctions with conjuncts. covered_column and covered_term select the tests a posting can answer.
 rust/crates/typed-model/src/index_projection.rs	ordered_measures	shell	typed index declaration adapter over projection_step and index encodings
 rust/crates/typed-model/src/index_projection.rs	ordered_slices	shell	typed image and covered field adapter over the index codecs
 rust/crates/typed-model/src/index_projection.rs	ordered_value	shell	typed image and covered field adapter over the index codecs
@@ -39957,17 +39957,19 @@ rust/crates/typed-model/src/query/spatial_join.rs	check_cut	shell	Passes the out
 rust/crates/typed-model/src/query/spatial_join.rs	check_join	shell	join_fault of spatial_join_step decides; hands each side to its own check
 rust/crates/typed-model/src/query/spatial_join.rs	check_nearest	shell	nearest_fault of spatial_join_step decides; hands each side to its own check
 rust/crates/typed-model/src/query/spatial_join.rs	check_spatial_index	shell	looks up one index and words its absence
+rust/crates/typed-model/src/query/spatial_join.rs	check_stored_point	shell	Attaches the source row to a stored geometry refusal when point rejects the coordinates.
 rust/crates/typed-model/src/query/spatial_join.rs	geometry_origin	shell	Decodes stored WKB, skips empty geometries and selects Near for a point or NearGeometry for another shape.
 rust/crates/typed-model/src/query/spatial_join.rs	join_left	shell	Copies the admitted spatial selector and staged edits, projecting all columns with the left continuation and JOIN_LEFT_ROWS bound.
 rust/crates/typed-model/src/query/spatial_join.rs	join_predicates	shell	Borrows the left and right predicates from either join shape.
 rust/crates/typed-model/src/query/spatial_join.rs	join_refusal	shell	words each fault of a spatial join
-rust/crates/typed-model/src/query/spatial_join.rs	join_right	shell	Checks stored WKB with stored_geometry and attaches the left row identity on refusal before building the Intersects probe.
+rust/crates/typed-model/src/query/spatial_join.rs	join_right	shell	Checks distance_is_sound and routes the left geometry through stored_region or check_stored_point before building the Intersects probe.
 rust/crates/typed-model/src/query/spatial_join.rs	join_scope	shell	Projects section cursor presence and both predicates' has_membership results into Scope.
 rust/crates/typed-model/src/query/spatial_join.rs	left_ranking	shell	Borrows the index and projection and projects the vector mode, limit and cursor presence into nearest_page.
 rust/crates/typed-model/src/query/spatial_join.rs	nearest_left	shell	Copies the requested shape and substitutes all columns and the outer left continuation on its ranked variants. check_nearest owns admission.
 rust/crates/typed-model/src/query/spatial_join.rs	nearest_left_index	shell	Borrows the index from left_ranking on the nearest join shape.
 rust/crates/typed-model/src/query/spatial_join.rs	nearest_refusal	shell	words each fault of a correlated nearest read
-rust/crates/typed-model/src/query/spatial_join.rs	nearest_right	shell	Attaches row identity to a geometry_origin refusal and delegates other values to origin_point before constructing the distance probe.
+rust/crates/typed-model/src/query/spatial_join.rs	nearest_right	shell	Builds the nearest probe from geometry_origin or scalar_origin and checks any point against the stored row.
+rust/crates/typed-model/src/query/spatial_join.rs	scalar_origin	shell	Projects a non-geometry value into origin_point and maps its coordinates or schema refusal to the nearest probe.
 rust/crates/typed-model/src/query/spatial_join.rs	stored_region	shell	validates a stored spatial-join left geometry and maps corruption or work limits to STORED_GEOMETRY or LimitExceeded
 rust/crates/typed-model/src/query/staged.rs	additions	shell	Iterates replacement rows and delegates visibility to Row::live_at.
 rust/crates/typed-model/src/query/staged.rs	changes	shell	Zips keys with the same map's values and borrows each replacement.

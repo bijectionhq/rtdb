@@ -114,3 +114,11 @@ pub(crate) fn hash_backfills(non_null: usize) -> bool {
 pub(crate) fn covered_column(id: bool, retained: bool) -> bool {
     id || retained
 }
+
+/// Spatial predicates need the geometry evaluator even when all referenced fields are retained.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !spatial && all_columns_covered,
+))]
+pub(crate) fn covered_term(spatial: bool, all_columns_covered: bool) -> bool {
+    all_columns_covered && !spatial
+}

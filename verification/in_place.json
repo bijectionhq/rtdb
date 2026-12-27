@@ -127400,6 +127400,7 @@
         "rtdb_typed_model::filter::valid::ValidSelect::span": "rust/crates/typed-model/src/filter/valid.rs",
         "rtdb_typed_model::filter::valid::ValidSelect::within": "rust/crates/typed-model/src/filter/valid.rs",
         "rtdb_typed_model::index_projection::projection_step::covered_column": "rust/crates/typed-model/src/index_projection/projection_step.rs",
+        "rtdb_typed_model::index_projection::projection_step::covered_term": "rust/crates/typed-model/src/index_projection/projection_step.rs",
         "rtdb_typed_model::index_projection::projection_step::float_recipe": "rust/crates/typed-model/src/index_projection/projection_step.rs",
         "rtdb_typed_model::index_projection::projection_step::grouped_residue": "rust/crates/typed-model/src/index_projection/projection_step.rs",
         "rtdb_typed_model::index_projection::projection_step::hash_backfills": "rust/crates/typed-model/src/index_projection/projection_step.rs",
@@ -130521,6 +130522,13 @@
           "file": "rust/crates/typed-model/src/query/tuple_expr/tuple_step.rs",
           "find": "pub(crate) fn comparison_failure(left: bool, right: bool, comparable: bool) -> bool {\n    left || right || !comparable\n}",
           "replace": "pub(crate) fn comparison_failure(left: bool, right: bool, comparable: bool) -> bool {\n    left || right || comparable\n}"
+        },
+        "w13_c06_covered_term": {
+          "function": "rtdb_typed_model::index_projection::projection_step::covered_term",
+          "file": "rust/crates/typed-model/src/index_projection/projection_step.rs",
+          "find": "all_columns_covered && !spatial",
+          "replace": "all_columns_covered",
+          "defect": "A posting evaluates a spatial predicate without the geometry evaluator."
         },
         "w13_c06_covered_column": {
           "function": "rtdb_typed_model::index_projection::projection_step::covered_column",

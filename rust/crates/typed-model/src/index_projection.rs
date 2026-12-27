@@ -299,13 +299,12 @@ impl<'a> CoveredFilter<'a> {
             matches!(column, Column::Id),
             matches!(column, Column::Field(name) if fields.contains(name)),
         );
-        let terms = match filter {
-            Some(filter) if filter.has_spatial() => crate::seek::conjuncts(filter).into_iter()
-                .filter(|term| !term.has_spatial() && term.references_only(&covered)).collect(),
-            Some(Filter::And(terms)) => terms.iter().filter(|term| term.references_only(&covered)).collect(),
-            Some(filter) if filter.references_only(&covered) => vec![filter],
-            _ => Vec::new(),
+        let mut terms = match filter {
+            Some(filter) if filter.has_spatial() => crate::seek::conjuncts(filter),
+            Some(Filter::And(terms)) => terms.iter().collect(),
+            single => single.into_iter().collect(),
         };
+        terms.retain(|term| projection_step::covered_term(term.has_spatial(), term.references_only(&covered)));
         Self { fields, terms }
     }
 
@@ -460,6 +459,24 @@ mod tests {
                 assert_eq!(decoded.valid.is_some(), valid_time);
             }
         }
+    }
+
+    #[test]
+    fn a_posting_checks_only_covered_conjuncts_outside_spatial_alternatives() {
+        use crate::{filter::{Column, Filter}, query::SpatialArea};
+
+        let id = Filter::IsNull(Column::Id);
+        let spatial = Filter::Spatial {
+            column: "location".into(),
+            area: SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(1.0) },
+        };
+        let filter = Filter::And(vec![
+            Filter::And(vec![id.clone(), spatial.clone()]),
+            Filter::Or(vec![id.clone(), spatial]),
+            Filter::IsNull(Column::Field("missing".into())),
+        ]);
+        let fields = ["location".to_owned()];
+        assert_eq!(CoveredFilter::new(&fields, Some(&filter)).terms, vec![&id]);
     }
 
     #[test]
