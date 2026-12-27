@@ -11226,6 +11226,7 @@
         "rtdb_cell::lifecycle::seats::loss::loss_step::seal_refusal": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
         "rtdb_cell::lifecycle::seats::loss::loss_step::terms_stand": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
         "rtdb_cell::lifecycle::seats::movement::movement_step::candidate": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+        "rtdb_cell::lifecycle::seats::movement::movement_step::deadline_roots": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
         "rtdb_cell::lifecycle::seats::movement::movement_step::exact_version": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
         "rtdb_cell::lifecycle::seats::movement::movement_step::matching_control": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
         "rtdb_cell::lifecycle::seats::movement::movement_step::move_gone": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
@@ -124860,7 +124861,10 @@
           "find": "    dropped || loss_decided || ended_record\n}",
           "replace": "    dropped || ended_record\n}"
         }
-      }
+      },
+      "areas_only": [
+        "rust/crates/cell-registers/src/records/fork/attach_end_step.rs"
+      ]
     },
     "rust/crates/adapter-feeds": {
       "required": {
