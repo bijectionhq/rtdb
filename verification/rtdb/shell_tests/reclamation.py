@@ -24,9 +24,9 @@ class ReclamationShellTests(ShellCase):
 
     def test_retained_job_roots_and_due_targets_keep_home_coordinates(self):
         self.check_rejected_replacements(
-            "owner-catalog-maintenance", "a job root preserves the Home wire field and refuses a non-Home owner",
-            "if owner.is_some_and(|owner| owner != HOME_OWNER) {",
-            ("if false {",),
+            "owner-catalog-maintenance", "a job root rejects the retired owner field and every unknown field",
+            "#[serde(deny_unknown_fields)]\npub struct JobRoot {",
+            ("pub struct JobRoot {", "#[serde(deny_unknown_fields)]\npub struct JobRoot {\n    pub owner: Option<u32>,"),
         )
         self.check_rejected_replacements(
             "shard-due-route", "a retained due target keeps the Home default and the retired owner payload",
