@@ -8,6 +8,7 @@
     "rust/crates/seal/src/record.rs",
     "rust/crates/crypto/src/sign.rs",
     "rust/crates/crypto/src/signed.rs",
+    "rust/crates/crypto/src/signing_key.rs",
     "rust/crates/pool-feed/src/lib.rs"
   ],
   "flags": [
@@ -49,6 +50,7 @@
     "proof::sign_step::detached_payload_fits": "rust/crates/crypto/src/sign_step.rs",
     "proof::sign_step::der_signature_allowed": "rust/crates/crypto/src/sign_step.rs",
     "proof::sign_step::signing_context_valid": "rust/crates/crypto/src/sign_step.rs",
+    "proof::sign_step::cose_signature": "rust/crates/crypto/src/sign_step.rs",
     "proof::feed_step::classify_head_step": "rust/crates/pool-feed/src/feed_step.rs",
     "proof::feed_step::successors_header_valid": "rust/crates/pool-feed/src/feed_step.rs",
     "proof::feed_step::successor_entry_valid": "rust/crates/pool-feed/src/feed_step.rs",
@@ -660,6 +662,23 @@
         {
           "file": "rust/crates/crypto/src/sign_step.rs",
           "function": "signing_context_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cose_signature_rejects_complete": {
+      "defect": "Rejects a complete fixed-width signature.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/sign_step.rs",
+          "find": "    Some(signature)\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/sign_step.rs",
+          "function": "cose_signature",
           "category": "postcondition not satisfied"
         }
       ]
