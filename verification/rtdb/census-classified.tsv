@@ -25112,10 +25112,12 @@ rust/crates/log/src/segment_log.rs	following	shell	authority::answered decides; 
 rust/crates/log/src/segment_log.rs	follows	shell	authority::goes_on, prepared::bind decides; thin structural adapter
 rust/crates/log/src/segment_log.rs	frame	shell	seated_on decides the stand; then seal_plain seals the prepared text; open callees: prepare_plain (this file), seal_plain (this file)
 rust/crates/log/src/segment_log.rs	frame_idle_beacon	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/segment_log.rs	frame_place	shell	Asks the installed interpreter for required coordinates and maps the extension_place verdict to frame admission.
 rust/crates/log/src/segment_log.rs	fresh_head	shell	Repeats fresh_round while it asks for another one; round_step::judged ends the rounds.
 rust/crates/log/src/segment_log.rs	fresh_round	shell	Reads the head once and carries out what round_step::judged says of the answer.
 rust/crates/log/src/segment_log.rs	from_anomaly	shell	refusal::unopened decides; thin structural adapter
 rust/crates/log/src/segment_log.rs	from_opening_error	shell	refusal::unopened decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	genesis_header	shell	Builds the birth header only after filter_matches checks the stated and derived filter digests.
 rust/crates/log/src/segment_log.rs	group	shell	hands a verified reply to extend_prefix and stops the batch at a failed one
 rust/crates/log/src/segment_log.rs	group_digest	shell	prepared::digest, authority::route, cover::remaining decides; thin structural adapter
 rust/crates/log/src/segment_log.rs	has_head_lease	shell	authority::named_epoch decides; thin structural adapter
@@ -25182,6 +25184,7 @@ rust/crates/log/src/segment_log.rs	require_settlement	shell	authority::speaks de
 rust/crates/log/src/segment_log.rs	same_seat	shell	thin log engine shell
 rust/crates/log/src/segment_log.rs	sample_idle_time	shell	segment_step::idle_sample_matches decides; thin async I/O shell over log ports
 rust/crates/log/src/segment_log.rs	seal	shell	prepares the plain text and passes it to seal_plain; open callees: seal_plain (this file)
+rust/crates/log/src/segment_log.rs	seal_plain	shell	Passes the address and the header-specific encoder to record protection before assembling the prepared frame.
 rust/crates/log/src/segment_log.rs	seated	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/segment_log.rs	seated_on	shell	thin log engine shell
 rust/crates/log/src/segment_log.rs	segment	shell	thin adapter delegating to log contract or runtime primitives
@@ -25210,6 +25213,7 @@ rust/crates/log/src/segment_log.rs	unframe_payload	shell	thin structural dispatc
 rust/crates/log/src/segment_log.rs	untaken	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/segment_log.rs	upper	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/segment_log.rs	validate_retained_operation	shell	thin log engine shell
+rust/crates/log/src/segment_log.rs	verified_record	shell	Authenticates the stored envelope before asking frame_place and opens whether the interpreter may open the frame.
 rust/crates/log/src/segment_log.rs	verify_idle_stamp_chains	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/segment_log.rs	wait_local_at_least	shell	thin predicate/accessor over log state
 rust/crates/log/src/segment_log.rs	whole	shell	thin log engine shell

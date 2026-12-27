@@ -3075,7 +3075,7 @@ class HistoryShellTests(ShellCase):
              "fields.marker_position.0, fields.marker_version.0, at.0, address.stream, address.version.0",
              "at.0, address.version.0, at.0, address.stream, address.version.0"),
             ("the appender derives the header at the addressed position and supplies it to the record sealer",
-             "if birth.filter_digest() != derived {", "if false {"),
+             "if !record_step::filter_matches(birth.filter_digest().map(|d| d.0), derived.map(|d| d.0)) {", "if false {"),
             ("a keyless restore opening matches its signed fields and the committed header digest",
              "if parsed.fields != expected_fields {", "if false {"),
             ("an import seals only its signed source and version at physical one",

@@ -894,8 +894,8 @@ class LogShellTests(ShellCase):
               "        }\n        let frame = match commitment::verify_stored_frame(segment, at, record, batch, self.replication()) {",
               "let frame = match commitment::verify_stored_frame(segment, at, record, batch, logkeeper_contract::Replication::LocalSingleKeeper) {")),
             ("only the installed interpreter can quarantine malformed opaque contents",
-             "Some(Err(error)) if error.code == rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED => Place::Uninstalled,",
-             ("Some(Err(error)) if error.code == rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED => Place::Malformed,",)),
+             "ExtensionPlace::Uninstalled => Place::Uninstalled,",
+             ("ExtensionPlace::Uninstalled => Place::Malformed,",)),
             ("a base-only reader's FRAME_EXTENSION_UNSUPPORTED refusal caches no verified clean verdict so a later installed reader can still quarantine the same bytes",
              "(Opens::Extension, _) => Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame }),",
              ("(Opens::Extension, _) => {\n"

@@ -1393,20 +1393,11 @@ impl SegmentLog {
         let address = coordinates.address(lsn)?;
         let (opening, ciphertext, restore_opening) = match header {
             HeaderInput::Genesis { birth, filter } => {
-                let filter = match filter {
-                    Some(filter) => {
-                        let staged = self.fork_birth.as_ref().and_then(|(_, staged)| staged.as_deref())
-                            .ok_or_else(crate::seal_pack::malformed)?;
-                        Some((filter, staged))
-                    }
-                    None => None,
-                };
-                let encode = |digest, derived| {
-                    if birth.filter_digest() != derived {
-                        return Err(crate::seal_pack::malformed());
-                    }
-                    Ok(FrameHeader::Genesis { segment, birth, coordinates, digest })
-                };
+                let filter = filter.map(|filter| {
+                    self.fork_birth.as_ref().and_then(|(_, staged)| staged.as_deref())
+                        .map(|staged| (filter, staged)).ok_or_else(crate::seal_pack::malformed)
+                }).transpose()?;
+                let encode = |digest, derived| Self::genesis_header(segment, birth, coordinates, digest, derived);
                 protection.seal(lsn, address, SealHeader::Genesis { filter, encode: &encode }, plain.bytes()).await?
             }
             HeaderInput::Idle { time, floor, rounds, tail } => {
@@ -1434,6 +1425,16 @@ impl SegmentLog {
             }
         };
         plain.finish_frame(opening, ciphertext, restore_opening)
+    }
+
+    fn genesis_header(
+        segment: SegmentId, birth: rtdb_history::lineage::Birth, coordinates: FrameCoordinates,
+        digest: [u8; 32], derived: Option<rtdb_history::lineage::FilterDigest>,
+    ) -> Result<FrameHeader> {
+        if !record_step::filter_matches(birth.filter_digest().map(|d| d.0), derived.map(|d| d.0)) {
+            return Err(crate::seal_pack::malformed());
+        }
+        Ok(FrameHeader::Genesis { segment, birth, coordinates, digest })
     }
 
     pub async fn open_restore_opening(
@@ -1512,21 +1513,26 @@ impl SegmentLog {
         };
         let header = &frame.opening.header;
         let protection = self.protection.as_deref();
-        let place = if !header.requires_extension() {
-            Place::Aligned
-        } else {
-            match protection.map(|protection| protection.coordinates(header).and_then(|coordinates| coordinates.address(at))) {
-                None => Place::Uninstalled,
-                Some(Ok(_)) => Place::Told,
-                Some(Err(error)) if error.code == rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED => Place::Uninstalled,
-                Some(Err(_)) => Place::Malformed,
-            }
-        };
+        let place = Self::frame_place(at, header, protection);
         match (frame_step::opens(protection.is_some(), place), protection) {
             (Opens::Yes, Some(protection)) => Ok((frame, protection)),
             (Opens::Extension, _) => Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame }),
             (Opens::Fault, _) => Err(self.commitment_fault(segment, at, batch.seal()).await),
             (Opens::Unprotected | Opens::Yes, _) => Err(SegmentLogError::Corrupted),
+        }
+    }
+
+    fn frame_place(at: Lsn, header: &FrameHeader, protection: Option<&dyn commitment::RecordProtection>) -> Place {
+        use crate::segment_step::{ExtensionPlace, extension_place};
+        let required = header.requires_extension();
+        let address = protection.filter(|_| required)
+            .map(|port| port.coordinates(header).and_then(|coordinates| coordinates.address(at)));
+        let unsupported = matches!(&address, Some(Err(error)) if error.code == rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED);
+        match extension_place(required, protection.is_some(), matches!(address, Some(Ok(_))), unsupported) {
+            ExtensionPlace::Aligned => Place::Aligned,
+            ExtensionPlace::Told => Place::Told,
+            ExtensionPlace::Uninstalled => Place::Uninstalled,
+            ExtensionPlace::Malformed => Place::Malformed,
         }
     }
 
