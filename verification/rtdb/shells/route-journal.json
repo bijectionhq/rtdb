@@ -617,6 +617,7 @@
         "rust/crates/cell-registers/src/records/pool_hold.rs"
       ],
       "require": {
+        "the hold check forwards the raw tag count and continuation from the first pool page": "pub\\s+async\\s+fn\\s+pool_holds_segments\\([^{]*\\{\\s*let prefix = ControlFamily::PoolSegmentHold\\.prefix\\(pool\\.as_str\\(\\), &\\[\\]\\)\\?;\\s*let \\(tags, next\\) = self\\.store\\.scan_page\\(prefix\\.as_str\\(\\), None, 1\\)\\.await\\?;\\s*Ok\\(hold_step::holds_any\\(tags\\.len\\(\\), next\\.is_some\\(\\)\\)\\)\\s*\\}",
         "a hold on a pool is named by its key alone": "let \\(tags, next\\) = self\\.store\\.scan_page\\(prefix\\.as_str\\(\\), after, limit\\)\\.await\\?;[\\s\\S]*?for tag in tags \\{\\s*let key = tag\\.key\\(\\);\\s*let named = key\\.strip_prefix\\(prefix\\.as_str\\(\\)\\)\\.and_then\\(rtdb_value::ordered_hex::parse_simple_uuid\\)\\.map\\(Db\\);[\\s\\S]*?if self\\.pool_segment_hold_key\\(pool, database\\)\\?\\.as_str\\(\\) != key \\{[\\s\\S]*?continue;\\s*\\}\\s*held\\.push\\(HeldPoolSegments \\{ database, tag \\}\\);"
       }
     },
