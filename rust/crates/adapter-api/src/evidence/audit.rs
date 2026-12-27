@@ -126,30 +126,100 @@ fn decode_read_audit(wire: &proto::ReadAuditEvidence) -> Result<ReadAuditEvidenc
     Ok(ReadAuditEvidence { cut_frame, quorum_anchor, row_proofs })
 }
 
-fn encode_typed_value(encoder: &mut CanonicalRowEncoder, value: &Value) {
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod value_step {
+    use rtdb_typed_model::model::{F32, F64, Value};
+    use std::collections::BTreeMap;
+    #[cfg(verus_keep_ghost)]
+    use vstd::prelude::*;
+
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+    pub(super) enum Fixed<'a> {
+        Null,
+        Bool(bool),
+        Int(i64),
+        Float(&'a F64),
+        Decimal(u8, i128),
+        Time(i64),
+        Point(&'a F64, &'a F64),
+    }
+
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+    pub(super) enum Part<'a> {
+        Fixed(Fixed<'a>),
+        Text(&'a String),
+        Binary(&'a Vec<u8>),
+        Vector(&'a Vec<F32>),
+        List(&'a Vec<Value>),
+        Struct(&'a BTreeMap<String, Value>),
+    }
+
+    /// The canonical row format shares one byte representation for ids, geometry and binary.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == match value {
+            Value::Null => Part::Fixed(Fixed::Null),
+            Value::Bool(v) => Part::Fixed(Fixed::Bool(*v)),
+            Value::Int64(v) => Part::Fixed(Fixed::Int(*v)),
+            Value::Float64(v) => Part::Fixed(Fixed::Float(v)),
+            Value::Decimal { scale, unscaled } => Part::Fixed(Fixed::Decimal(*scale, *unscaled)),
+            Value::Timestamp(v) => Part::Fixed(Fixed::Time(*v)),
+            Value::Point { lon, lat } => Part::Fixed(Fixed::Point(lon, lat)),
+            Value::Utf8(v) => Part::Text(v),
+            Value::Binary(v) => Part::Binary(v),
+            Value::Geometry(v) => Part::Binary(v),
+            Value::Id(v) => Part::Binary(v),
+            Value::Vector(v) => Part::Vector(v),
+            Value::List(v) => Part::List(v),
+            Value::Struct(v) => Part::Struct(v),
+        },
+    ))]
+    pub(super) fn project(value: &Value) -> Part<'_> {
+        Part::Fixed(match value {
+            Value::Null => Fixed::Null,
+            Value::Bool(v) => Fixed::Bool(*v),
+            Value::Int64(v) => Fixed::Int(*v),
+            Value::Float64(v) => Fixed::Float(v),
+            Value::Decimal { scale, unscaled } => Fixed::Decimal(*scale, *unscaled),
+            Value::Timestamp(v) => Fixed::Time(*v),
+            Value::Point { lon, lat } => Fixed::Point(lon, lat),
+            Value::Utf8(v) => return Part::Text(v),
+            Value::Binary(v) | Value::Id(v) | Value::Geometry(v) => return Part::Binary(v),
+            Value::Vector(v) => return Part::Vector(v),
+            Value::List(v) => return Part::List(v),
+            Value::Struct(v) => return Part::Struct(v),
+        })
+    }
+}
+
+fn encode_fixed(encoder: &mut CanonicalRowEncoder, value: value_step::Fixed<'_>) {
+    use value_step::Fixed;
     match value {
-        Value::Null => encoder.write_null(),
-        Value::Bool(v) => encoder.write_bool(*v),
-        Value::Int64(v) => encoder.write_i64(*v),
-        Value::Float64(v) => encoder.write_f64(v.0),
-        Value::Decimal { scale, unscaled } => encoder.write_decimal(*scale, *unscaled),
-        Value::Utf8(v) => encoder.write_utf8(v),
-        Value::Binary(v) | Value::Id(v) | Value::Geometry(v) => encoder.write_binary(v),
-        Value::Timestamp(v) => encoder.write_timestamp(*v),
-        Value::Vector(values) => {
-            encoder.begin_list(values.len());
-            for v in values {
-                encoder.write_f32(v.0);
-            }
-        }
-        Value::Point { lon, lat } => encoder.write_point(lon.0, lat.0),
-        Value::List(values) => {
-            encoder.begin_list(values.len());
-            for v in values {
-                encode_typed_value(encoder, v);
-            }
-        }
-        Value::Struct(fields) => {
+        Fixed::Null => encoder.write_null(),
+        Fixed::Bool(v) => encoder.write_bool(v),
+        Fixed::Int(v) => encoder.write_i64(v),
+        Fixed::Float(v) => encoder.write_f64(v.0),
+        Fixed::Decimal(scale, unscaled) => encoder.write_decimal(scale, unscaled),
+        Fixed::Time(v) => encoder.write_timestamp(v),
+        Fixed::Point(lon, lat) => encoder.write_point(lon.0, lat.0),
+    }
+}
+
+fn encode_list<T>(encoder: &mut CanonicalRowEncoder, values: &[T], write: impl Fn(&mut CanonicalRowEncoder, &T)) {
+    encoder.begin_list(values.len());
+    for v in values {
+        write(encoder, v);
+    }
+}
+
+fn encode_typed_value(encoder: &mut CanonicalRowEncoder, value: &Value) {
+    use value_step::Part;
+    match value_step::project(value) {
+        Part::Fixed(fixed) => encode_fixed(encoder, fixed),
+        Part::Text(v) => encoder.write_utf8(v),
+        Part::Binary(v) => encoder.write_binary(v),
+        Part::Vector(values) => encode_list(encoder, values, |encoder, v| encoder.write_f32(v.0)),
+        Part::List(values) => encode_list(encoder, values, encode_typed_value),
+        Part::Struct(fields) => {
             let non_null: Vec<_> = fields.iter().filter_map(|(name, value)| {
                 audit_step::named_field(audit_step::Scope::Member, name, value, value.is_null())
             }).collect();
@@ -379,6 +449,25 @@ mod tests {
 
     use super::*;
     use crate::typed::rows::{ReadExtra, ReadExtras, encode};
+
+    #[test]
+    fn canonical_lists_keep_null_slots_and_point_order() {
+        let value = Value::List(vec![
+            Value::Null,
+            Value::Point { lon: F64(7.5), lat: F64(-3.0) },
+            Value::Vector(vec![F32(1.0), F32(-0.0)]),
+        ]);
+        let mut actual = CanonicalRowEncoder::new();
+        encode_typed_value(&mut actual, &value);
+        let mut expected = CanonicalRowEncoder::new();
+        expected.begin_list(3);
+        expected.write_null();
+        expected.write_point(7.5, -3.0);
+        expected.begin_list(2);
+        expected.write_f32(1.0);
+        expected.write_f32(-0.0);
+        assert_eq!(actual.finish(), expected.finish());
+    }
 
     fn test_def() -> TableDef {
         let col = |name: &str, ty: ColumnType| ColumnDef { name: name.to_owned(), ty, nullable: true, backfill: None };

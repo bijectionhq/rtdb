@@ -55,6 +55,8 @@ rust/crates/adapter-api/src/evidence/audit.rs	encode_arrow_cell	shell	picks the 
 rust/crates/adapter-api/src/evidence/audit.rs	encode_arrow_items	shell	writes each item of a list in its order
 rust/crates/adapter-api/src/evidence/audit.rs	encode_arrow_number	shell	writes one cell by the type of its column; audit_step::written_scale decides on a decimal
 rust/crates/adapter-api/src/evidence/audit.rs	encode_arrow_struct	shell	sorts the named_field members by name and passes their exact count and values to the canonical encoder
+rust/crates/adapter-api/src/evidence/audit.rs	encode_fixed	shell	Emits the tag and payload chosen by value_step::project for fixed-width canonical values.
+rust/crates/adapter-api/src/evidence/audit.rs	encode_list	shell	Writes the original list length and passes every element in order to the selected canonical writer.
 rust/crates/adapter-api/src/evidence/audit.rs	encode_typed_value	shell	dispatches each typed variant to its canonical writer, recursing in list order and counting only the named_field members of a struct
 rust/crates/adapter-api/src/evidence/audit.rs	extract_ipc_rows	shell	gives the canonical bytes of each row of a stream
 rust/crates/adapter-api/src/evidence/audit.rs	take16	shell	reads 16 bytes, and refuses another length

@@ -187,7 +187,7 @@ class ProtocolsShellTests(ShellCase):
         rows = "Both audit row encoders check the first byte of each original column name"
         for law, original, mutant in (
             (values, "encoder.write_point(lon.0, lat.0)", "encoder.write_point(lat.0, lon.0)"),
-            (values, "encode_typed_value(encoder, v);", "if !v.is_null() { encode_typed_value(encoder, v); }"),
+            (values, "Part::List(values) => encode_list(encoder, values, encode_typed_value)", "Part::List(_) => encoder.begin_list(0)"),
             (typed, "Scope::Member, name, value, value.is_null()", "Scope::Member, name, value, false"),
             (typed, "encoder.begin_struct(non_null.len())", "encoder.begin_struct(fields.len())"),
             (arrow, "Scope::Member, field.name().as_str(), col", "Scope::Column(Some(95)), field.name().as_str(), col"),
