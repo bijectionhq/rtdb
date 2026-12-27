@@ -2900,11 +2900,11 @@
           "find": "if index <= u32::MAX as usize",
           "replace": "if index < u32::MAX as usize"
         },
-        "w24_c09_unread_descendant": {
+        "w24_c09_deferred_reservation_reports_history_gap": {
           "function": "rtdb_adapter_api::typed::submit_refusal::submit_refusal_step::report",
           "file": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
-          "find": "Gap::UnreadDescendant => Report::Busy",
-          "replace": "Gap::UnreadDescendant => Report::IncompleteHistory",
+          "find": "        Gap::DeferredReservation => Report::Unavailable,\n",
+          "replace": "        Gap::DeferredReservation => Report::IncompleteHistory,\n",
           "defect": "Treat an unresolved descendant as an incomplete history."
         },
         "w29_c05_routes_answers_order": {
@@ -5715,8 +5715,8 @@
         "w13_c10_native_ordered_frame": {
           "function": "rtdb_adapter_services::protocol::native::native_step::ordered_frame",
           "file": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
-          "find": "    lease || versions || quorum\n",
-          "replace": "    versions || quorum\n"
+          "find": "    versions || quorum\n}",
+          "replace": "    quorum\n}"
         },
         "w13_c10_native_ordered_transaction": {
           "function": "rtdb_adapter_services::protocol::native::native_step::ordered_transaction",
@@ -33088,8 +33088,8 @@
         "a_count_wraps_around": {
           "function": "rtdb_fold_core::erasure::held_step::Held::subjects",
           "file": "rust/crates/fold-core/src/erasure/held_step.rs",
-          "find": ".saturating_add(self.generations)\n",
-          "replace": ".wrapping_add(self.generations)\n"
+          "find": ".saturating_add(self.parts)\n",
+          "replace": ".wrapping_add(self.parts)\n"
         },
         "a_filter_authorizes_stale_runs": {
           "function": "rtdb_fold_core::erasure::closes_step::run_lookup",
@@ -97860,8 +97860,8 @@
         "erase_part_wrong_may_limit_history": {
           "function": "rtdb_tx::transact::adapter_resolve::part_room::may_limit_history",
           "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
-          "find": "    !system && !changed",
-          "replace": "    !system || !changed"
+          "find": "fn may_limit_history(changed: bool) -> bool {\n    !changed",
+          "replace": "fn may_limit_history(changed: bool) -> bool {\n    changed"
         },
         "erase_part_wrong_row_complete": {
           "function": "rtdb_tx::transact::adapter_resolve::part_room::row_complete",
@@ -98304,14 +98304,14 @@
         "state_step_plain_adapter_fences_and_pub_breaks_postcondition": {
           "function": "rtdb_tx::transact::state_step::plain_adapter_fences_and_pub",
           "file": "rust/crates/tx/src/transact/state_step.rs",
-          "find": "    no_span && no_edep && no_lease && no_fences && no_work && no_publication\n}",
-          "replace": "    no_span && no_edep && no_lease && no_fences && no_work\n}"
+          "find": "    no_span && no_edep && no_fences && no_work && no_publication\n}",
+          "replace": "    no_span && no_edep && no_fences && no_work\n}"
         },
         "state_step_plain_adapter_guards_breaks_postcondition": {
           "function": "rtdb_tx::transact::state_step::plain_adapter_guards",
           "file": "rust/crates/tx/src/transact/state_step.rs",
-          "find": "    no_staged_or_witnesses && no_turn_or_closed && no_binding_ops\n}",
-          "replace": "    no_staged_or_witnesses && no_turn_or_closed\n}"
+          "find": "    no_staged_or_witnesses && no_turn_or_closed\n}",
+          "replace": "    no_staged_or_witnesses\n}"
         },
         "state_step_plain_batch_len_valid_breaks_postcondition": {
           "function": "rtdb_tx::transact::state_step::plain_batch_len_valid",
@@ -98622,8 +98622,8 @@
         "tx_rebind_clean_outcome": {
           "function": "rtdb_tx::transact::state::rebind_step::clean_outcome",
           "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
-          "find": "    has_writes && no_bindings && no_erasures\n",
-          "replace": "    has_writes && no_bindings\n"
+          "find": "    has_writes && no_erasures\n}",
+          "replace": "    has_writes\n}"
         },
         "tx_rebind_data_delete": {
           "function": "rtdb_tx::transact::state::rebind_step::data_delete",
@@ -98805,11 +98805,11 @@
           "find": "        (writes_edep || !instant_edits_empty) && !is_refused && (has_adapter_frame || own_order)\n",
           "replace": "        (writes_edep || !instant_edits_empty) && (has_adapter_frame || own_order)\n"
         },
-        "w10_entry_step_entry_section_gate_allows_gen_floor": {
+        "w10_entry_step_entry_section_gate_allows_anchor_attempts": {
           "function": "rtdb_tx::transact::entry::entry_step::entry_section_gate",
           "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
-          "find": "    if has_gen_floor {\n        EntrySectionGate::InvalidRecord\n",
-          "replace": "    if has_gen_floor {\n        EntrySectionGate::Ok\n"
+          "find": "    if has_anchor_attempts {\n        EntrySectionGate::ExtensionUnsupported",
+          "replace": "    if has_anchor_attempts {\n        EntrySectionGate::Ok"
         },
         "w10_entry_step_family_erase_admitted_allows_unmarked_record": {
           "function": "rtdb_tx::transact::entry::entry_step::family_erase_admitted",
@@ -119818,8 +119818,8 @@
         "writer_census_source": {
           "function": "rtdb_writer::pipeline::writer::decisions::decision_step::census_source",
           "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
-          "find": "        None if generation => CensusSource::Publication,",
-          "replace": "        None if generation => CensusSource::Ordinary,",
+          "find": "        None => CensusSource::Ordinary,\n    }\n}",
+          "replace": "        None => CensusSource::Live(0),\n    }\n}",
           "defect": "Use ordinary census time for a generation lease."
         },
         "writer_check_seal": {
@@ -126724,8 +126724,8 @@
         "an_erase_waits_for_no_round": {
           "function": "rtdb_typed_model::submit::sorts::answers",
           "file": "rust/crates/typed-model/src/submit/sorts.rs",
-          "find": "Ask::Round => matches!(sort, Sort::Bound | Sort::Erase | Sort::SettleCounter),",
-          "replace": "Ask::Round => matches!(sort, Sort::Bound | Sort::SettleCounter),"
+          "find": "Ask::Round => matches!(sort, Sort::Erase | Sort::SettleCounter),",
+          "replace": "Ask::Round => matches!(sort, Sort::SettleCounter),"
         },
         "an_erasure_id_is_read_as_zeros": {
           "function": "rtdb_typed_model::submit::erasure::erasure_bytes",
@@ -135322,8 +135322,8 @@
         "w22_c16_client_write_put": {
           "function": "rtdb_typed_engine::client_write::client_write_step::put",
           "file": "rust/crates/typed-engine/src/client_write_step.rs",
-          "find": "    Reach::Table(table, if bound { Act::PutBound } else { Act::Put })\n",
-          "replace": "    Reach::Table(table, Act::Put)\n"
+          "find": "    Reach::Table(table, Act::Put)\n}",
+          "replace": "    Reach::Table(table, Act::Remove)\n}"
         },
         "w22_c16_client_write_removal": {
           "function": "rtdb_typed_engine::client_write::client_write_step::removal",
